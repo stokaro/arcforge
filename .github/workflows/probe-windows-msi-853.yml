@@ -1,13 +1,12 @@
-name: Verify the exact Explorer result after startup and six fresh launches
+name: Verify the complete MSI lifecycle on both native Windows hosts
 on:
   push:
     branches: [probe/windows-msi-853]
 permissions:
   contents: read
-  actions: read
 jobs:
   installed:
-    name: Explorer through the installed ${{ matrix.target }} package
+    name: Complete MSI checks for ${{ matrix.target }} package
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -15,77 +14,49 @@ jobs:
         include:
           - {runner: windows-2025, target: x86_64-pc-windows-msvc}
           - {runner: windows-11-arm, target: aarch64-pc-windows-msvc}
-    timeout-minutes: 26
+    defaults:
+      run:
+        shell: pwsh
+    timeout-minutes: 95
     env:
       TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check missing UI Automation elements and unrelated exceptions
-        shell: pwsh
-        run: ./probe/window-samples.ps1
-      - name: Check that the exact original Windows packages are present
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Check Windows MSI window observations
+        run: ./scripts/test_windows_msi_observer.ps1
+      - name: Install pinned Rust toolchain for the native target
+        run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target "$env:TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          name: arcforge-${{ matrix.target }}
-          github-token: ${{ github.token }}
-          run-id: 49634147682
-          path: ${{ runner.temp }}/bundles
-      - name: Verify the original MSI and package
-        shell: pwsh
+          key: ${{ matrix.target }}
+      - name: Install the .NET SDK for WiX
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 8.0.x
+      - name: Produce the full package with a clean build record
+        run: cargo xtask package --target "$env:TARGET" --variant full
+      - name: Prepare disposable display
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP bundles
-          $msi = @(Get-ChildItem -LiteralPath $dir -Filter *.msi)
-          $zip = @(Get-ChildItem -LiteralPath $dir -Filter *.zip)
-          if ($msi.Count -ne 1 -or $zip.Count -ne 1) { throw 'Expected one MSI and one ZIP' }
-          foreach ($file in @($msi[0],$zip[0])) {
-            $checksum = (Get-Content -Raw -LiteralPath ($file.FullName + '.sha256')).Split(' ')[0]
-            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne $checksum) { throw 'SHA-256 mismatch' }
-          }
-          $dest = Join-Path $env:RUNNER_TEMP package
-          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $dest
-          $bundle = Join-Path $dest $zip[0].BaseName
-          $info = Get-Content -Raw -LiteralPath (Join-Path $bundle BUILD-INFO.json) | ConvertFrom-Json
-          if ($info.target -ne $env:TARGET -or $info.source_commit -ne 'e78f77dca3282e49a0adde95133059af562abad7' -or $info.source_dirty) {
-            throw "Unexpected source revision $($info.source_commit), target $($info.target)"
-          }
-          "PACKAGE_BUNDLE=$bundle" >> $env:GITHUB_ENV
-          "PACKAGE_MSI=$($msi[0].FullName)" >> $env:GITHUB_ENV
-      - name: Prepare the disposable Windows display
-        shell: pwsh
-        run: |
-          # Stage the matching portable executable for the driver only. The test
-          # starts the application installed by the verified per-user MSI.
-          $stage = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug"
-          New-Item -ItemType Directory -Path $stage | Out-Null
-          Copy-Item -LiteralPath (Join-Path $env:PACKAGE_BUNDLE arcforge.exe) -Destination $stage
+          $dest = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET/debug"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item -LiteralPath "target/$env:TARGET/release/arcforge.exe" -Destination $dest
           ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Open two archives and check Test, Extract and Compress in the installed app
-        shell: pwsh
-        run: |
-          $check = Join-Path $env:RUNNER_TEMP registration.ps1
-          python probe/registration.py $check
-          if ($LASTEXITCODE -ne 0) { throw 'Could not isolate the registration scenario' }
-          $dest = Join-Path $env:RUNNER_TEMP registration
-          & $check -Msi $env:PACKAGE_MSI -Bundle $env:PACKAGE_BUNDLE -Output $dest -OpenGl $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH
-          $report = Get-Content -Raw -LiteralPath (Join-Path $dest msi-lifecycle.json) | ConvertFrom-Json
-          $check = @($report.checks | Where-Object name -like 'open-archive-through-registration-*')
-          if ($check.Count -ne 6) { throw 'Expected six independent Explorer checks' }
-          foreach ($case in $check) {
-            if ($case.status -ne 'passed' -or -not $case.details.same_process -or
-              ($case.details.explorer_actions -join ',') -ne 'Compress,Extract,Test') { throw 'Missing Explorer confirmation' }
-          }
+      - name: Verify the original installer lifecycle including upgrades and restoration
+        if: runner.environment == 'github-hosted'
+        run: cargo xtask verify-msi --target $env:TARGET --msi-evidence "$env:RUNNER_TEMP/msi-lifecycle" --opengl $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH
       - name: Remove the disposable display driver
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
-        shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: registration-${{ matrix.target }}
+          name: lifecycle-${{ matrix.target }}
           path: |
-            ${{ runner.temp }}/registration/*05*.png
-            ${{ runner.temp }}/registration/msi-lifecycle.json
+            ${{ runner.temp }}/msi-lifecycle/*.png
+            ${{ runner.temp }}/msi-lifecycle/msi-lifecycle.json
+            dist/*.msi.evidence.json
           retention-days: 7
           if-no-files-found: warn
