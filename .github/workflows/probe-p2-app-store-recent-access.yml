@@ -1,0 +1,61 @@
+name: P2 App Store recent archive access
+
+on:
+  push:
+    branches: [p2/app-store-recent-access]
+    paths:
+      - .github/workflows/probe-p2-app-store-recent-access.yml
+      - scripts/capture_macos_settings_activity.swift
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  recent-archive:
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      PACKAGE_RUN: '49478107778'
+      PACKAGE_COMMIT: 0f1bc44272544c5f281fb5e7a165cd9eca927e11
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the packaged App Store application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          package="$RUNNER_TEMP/app-store-package"
+          unpacked="$RUNNER_TEMP/app-store-unpacked"
+          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "app-store-bundle-$TARGET" --dir "$package"
+          archives=("$package"/*.zip)
+          test "${#archives[@]}" -eq 1
+          (cd "$package" && shasum -a 256 -c "$(basename "${archives[0]}").sha256")
+          ditto -x -k "${archives[0]}" "$unpacked"
+          manifests=("$unpacked"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg target "$TARGET" \
+            '.source_commit == $sha and .source_dirty == false and .target == $target and .variant == "app-store"' \
+            "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/app-store-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/app-store-entitlements.plist")" = true
+          printf 'ARCFORGE_APP_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Replay Open Recent after quitting the App Store application
+        run: swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$RUNNER_TEMP/app-store-recent" app-store-recents
+      - name: Retain native screenshots and report
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-store-recent-access
+          path: |
+            ${{ runner.temp }}/app-store-recent/*.png
+            ${{ runner.temp }}/app-store-recent/report.json
+          if-no-files-found: warn
+          retention-days: 7

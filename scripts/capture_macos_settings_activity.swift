@@ -152,7 +152,9 @@ try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightS
             "Accessibility, input or screen capture permission is unavailable")
 let freeEdition = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "free-edition"
 let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker"
-try require(freeEdition || unpacker || CommandLine.arguments.count == 3, "Pass ArcForge.app and an output directory")
+let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
+try require(freeEdition || unpacker || appStoreRecents || CommandLine.arguments.count == 3,
+            "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
@@ -165,7 +167,7 @@ let large = fixtures.appendingPathComponent("Disk Images.zip")
 let display = CGDisplayBounds(CGMainDisplayID())
 
 var application = Process()
-/// ArcForge Unpacker Free, which Launch Services starts.
+/// The packaged application that Launch Services starts.
 var launched: NSRunningApplication?
 var arcforge = AXUIElementCreateSystemWide()
 var look = "light"
@@ -197,7 +199,7 @@ enum Key {
     static let tab: CGKeyCode = 48, space: CGKeyCode = 49, enter: CGKeyCode = 36, escape: CGKeyCode = 53
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
     static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
-    static let f: CGKeyCode = 3, g: CGKeyCode = 5, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
+    static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
     static let v: CGKeyCode = 9, w: CGKeyCode = 13
 }
 
@@ -1294,10 +1296,16 @@ func makeUnpackerArchives() throws {
 
 /// Open a file, or only the application, as Finder does.
 func openInUnpacker(_ archive: URL?) throws {
+    try openPackagedApplication("com.stokaro.arcforge.unpacker", name: unpackerName, archive: archive)
+}
+
+func openPackagedApplication(_ identifier: String, name: String, archive: URL? = nil) throws {
     let result = run("/usr/bin/open", ["-a", bundle.path] + (archive.map { [$0.path] } ?? []))
     try require(result.status == 0, "open: \(result.output)")
-    let app = try awaitState("\(unpackerName) did not start", timeout: 60) {
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.stokaro.arcforge.unpacker").first
+    let app = try awaitState("\(name) did not start", timeout: 60) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
+            $0.bundleURL?.resolvingSymlinksInPath().path == bundle.resolvingSymlinksInPath().path
+        }
     }
     if launched?.processIdentifier != app.processIdentifier {
         launched = app
@@ -1305,7 +1313,7 @@ func openInUnpacker(_ archive: URL?) throws {
         AXUIElementSetMessagingTimeout(arcforge, 2)
     }
     app.activate()
-    _ = try awaitState("\(unpackerName) did not become active") { foreground() ? true : nil }
+    _ = try awaitState("\(name) did not become active") { foreground() ? true : nil }
     pause(1.5)
 }
 
@@ -1561,6 +1569,113 @@ func captureUnpacker() {
     write()
 }
 
+// MARK: App Store recent archive access
+
+func currentPicker(_ title: String) -> AXUIElement? {
+    let windows = elements(arcforge, "AXWindows")
+    return (windows.flatMap { sheets($0) } + windows).first {
+        let names = buttons($0)
+        return names.contains(title) && names.contains("Cancel")
+    }
+}
+
+func recentArchiveRow(_ name: String) -> AXUIElement? {
+    elements(arcforge, "AXWindows").first { window in
+        descendants(window).contains { row in
+            role(row) == "AXRow" && (cells(row) + [label(row) ?? ""]).contains(name)
+        }
+    }
+}
+
+func openRecent(_ name: String, recording menuScene: String? = nil) throws {
+    let (fileMenu, _) = try openMenu("File")
+    guard let recent = elements(fileMenu).first(where: { label($0) == "Open Recent" }),
+          let position = bounds(recent)
+    else { throw Failure("Open Recent is missing from File") }
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+            mouseCursorPosition: CGPoint(x: position.midX, y: position.midY), mouseButton: .left)?.post(tap: .cghidEventTap)
+    let (submenu, item) = try awaitState("Open Recent did not offer \(name)") {
+        elements(recent).first.flatMap { menu in
+            elements(menu).first { label($0) == name && bounds($0) != nil }.map { (menu, $0) }
+        }
+    }
+    try require(text(item, "AXEnabled") == "1", "\(name) is disabled")
+    if let menuScene {
+        try require(shoot(menuScene, area: union([fileMenu, submenu])), "Open Recent was not captured")
+    }
+    AXUIElementSetMessagingTimeout(item, 1)
+    AXUIElementPerformAction(item, "AXPress" as CFString)
+    record("chose \(name) from File > Open Recent", keys: "AXPress")
+}
+
+func captureAppStoreRecents() throws {
+    let documents = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let folder = documents.appendingPathComponent("ArcForge Recent Access \(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let name = "Recent Ledger.zip"
+    let entry = "Ledger Summary.txt"
+    let file = folder.appendingPathComponent(name)
+    let made = run("/usr/bin/python3", ["-I", "-c",
+        "import sys, zipfile; archive = zipfile.ZipFile(sys.argv[1], 'x'); archive.writestr(sys.argv[2], 'A synthetic ledger.\\n'); archive.close()",
+        file.path, entry])
+    try require(made.status == 0, "The ZIP fixture could not be created")
+    let before = try Data(contentsOf: file)
+    defer {
+        report["archive_unchanged"] = (try? Data(contentsOf: file)) == before
+    }
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try press(Key.o, .maskCommand)
+    _ = try awaitState("The native Open panel did not appear") { currentPicker("Open") }
+    try press(Key.g, [.maskCommand, .maskShift])
+    _ = try awaitState("Go to Folder did not offer a path field") {
+        focused().flatMap { ["AXTextField", "AXComboBox"].contains(role($0)) ? $0 : nil }
+    }
+    let clipboard = NSPasteboard.general
+    clipboard.clearContents()
+    clipboard.setString(file.path, forType: .string)
+    try press(Key.v, .maskCommand)
+    pause(1)
+    try press(Key.enter)
+    pause(1.5)
+    let picker = try awaitState("The Open panel did not select the ZIP") { currentPicker("Open") }
+    try pressButton("Open", in: picker)
+    let first = try awaitState("The Open panel did not grant access to the ZIP") { recentArchiveRow(entry) }
+    try shoot("01-opened-through-panel", window: first)
+
+    let process = processIdentifier()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit through its application menu") { running() ? nil : true }
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try require(processIdentifier() != process, "ArcForge did not launch a new process")
+    _ = try awaitState("The restarted app has no workspace") { archiveWindow() }
+    try require(recentArchiveRow(entry) == nil, "The archive reopened before the recent item was chosen")
+    try openRecent(name, recording: "02-open-recent")
+
+    let result = try awaitState("The recent item opened neither the archive nor a native reauthorization panel", timeout: 25) {
+        if recentArchiveRow(entry) != nil { return "opened_with_no_question" }
+        if currentPicker("Allow") != nil { return "asked_to_allow_file" }
+        return nil
+    }
+    report["reopen_result"] = result
+    if result == "asked_to_allow_file" {
+        guard let panel = currentPicker("Allow") else { throw Failure("The Allow panel closed before capture") }
+        try require(shoot("03-allow-access", area: union([archiveWindow(), panel])), "The Allow panel was not captured")
+        try pressButton("Cancel", in: panel)
+        _ = try awaitState("Cancel did not dismiss the Allow panel") { currentPicker("Allow") == nil ? true : nil }
+        try require(recentArchiveRow(entry) == nil, "Cancel opened the archive")
+        try require(Data(contentsOf: file) == before, "Cancel changed the archive")
+        report["cancel_left_archive_closed_and_unchanged"] = true
+        try openRecent(name)
+        let retry = try awaitState("Open Recent did not ask a second time") { currentPicker("Allow") }
+        try pressButton("Allow", in: retry)
+    }
+    let reopened = try awaitState("The archive listing did not reopen") { recentArchiveRow(entry) }
+    try shoot("04-reopened", window: reopened)
+    try require(Data(contentsOf: file) == before, "Reopening changed the archive")
+}
+
 // MARK: -
 
 func write() {
@@ -1569,6 +1684,15 @@ func write() {
     report["failures"] = failures
     let bytes = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     try? bytes?.write(to: output.appendingPathComponent("report.json"))
+}
+
+if appStoreRecents {
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
+    quit()
+    write()
+    for failure in failures { fputs(failure + "\n", stderr) }
+    exit(failures.isEmpty ? 0 : 1)
 }
 
 try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
