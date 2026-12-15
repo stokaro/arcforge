@@ -1,0 +1,57 @@
+name: Verify persistent App Sandbox recent archives
+
+on:
+  push:
+    branches: [probe/634-persistent-recents]
+
+permissions:
+  contents: read
+
+jobs:
+  recent-archive:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain and select the package SDK
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-app-store
+          save-if: false
+      - name: Build and verify the App Store development package
+        run: |
+          set -euo pipefail
+          cargo xtask package --target "$TARGET" --variant app-store
+          cargo xtask verify-package --target "$TARGET" --variant app-store
+          ditto -x -k dist-app-store/*.zip "$RUNNER_TEMP/recents-package"
+          manifests=("$RUNNER_TEMP/recents-package"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$GITHUB_SHA" --arg target "$TARGET" \
+            '.source_commit == $sha and .source_dirty == false and .target == $target and .variant == "app-store"' \
+            "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          printf 'ARCFORGE_APP_STORE_APP=%s\nPACKAGE_COMMIT=%s\n' "$app" "$GITHUB_SHA" >> "$GITHUB_ENV"
+      - name: Reopen a known archive and ask again after it moves
+        env:
+          ARCFORGE_EXPECT_RECENT_BOOKMARK: '1'
+        run: swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$RUNNER_TEMP/persistent-recents" app-store-recents
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-persistent-recent-archive
+          path: |
+            ${{ runner.temp }}/persistent-recents/*.png
+            ${{ runner.temp }}/persistent-recents/report.json
+          if-no-files-found: warn
+          retention-days: 7
