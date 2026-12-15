@@ -1,0 +1,132 @@
+name: P2 native archive text history
+
+on:
+  push:
+    branches: [probe/p2-690-text-history]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  archive-text-history:
+    runs-on: ${{ matrix.runner }}
+    name: archive text history on ${{ matrix.desktop }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { desktop: gnome, runner: ubuntu-24.04 }
+          - { desktop: plasma, runner: ubuntu-26.04 }
+    env:
+      DESKTOP: ${{ matrix.desktop }}
+      TARGET: x86_64-unknown-linux-gnu
+      PACKAGE_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
+      PACKAGE_RUN: "49383728138"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native Wayland replay packages
+        run: |
+          timeout 150 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 update
+          packages=(dbus-x11 wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xauth xdotool imagemagick
+                    libglib2.0-bin desktop-file-utils xdg-utils python3-xlib python3-pil python3-pyatspi
+                    python3-gi gir1.2-gtk-4.0 at-spi2-core tesseract-ocr tesseract-ocr-eng
+                    libgtk-4-1 libadwaita-1-0 xdg-desktop-portal)
+          case "$DESKTOP" in
+            gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gtk) ;;
+            plasma) packages+=(kwin-wayland plasma-workspace plasma-desktop plasma-integration breeze breeze-icon-theme xdg-desktop-portal-kde) ;;
+          esac
+          timeout 480 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends "${packages[@]}"
+      - name: Verify the exact merged Linux package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dist="$RUNNER_TEMP/package"
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          mkdir -p "$dist"
+          gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs > "$dist/package-run.json"
+          jq -e --arg source "$PACKAGE_SOURCE" --arg job "Native $TARGET" \
+            '.headSha == $source and any(.jobs[]; .name == $job and .conclusion == "success")' "$dist/package-run.json"
+          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --name "arcforge-$TARGET" --dir "$dist"
+          (cd "$dist" && sha256sum --check "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
+          jq -e --arg source "$PACKAGE_SOURCE" --arg target "$TARGET" \
+            '.source_commit == $source and .target == $target and .source_dirty == false' "$dist/$bundle/BUILD-INFO.json"
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
+      - name: Replay text history and comment staging
+        run: |
+          bash scripts/run_linux_desktop_replay.sh "$DESKTOP" "$ARCFORGE_PROBE_APP" \
+            "/tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}" "$PACKAGE_SOURCE" check_wayland_text_history.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: archive-text-history-${{ matrix.desktop }}
+          path: |
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/*.txt
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/flow/*.png
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/flow/replay.json
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/flow/application/wayland-client.log
+          retention-days: 14
+
+  windows-archive-text-history:
+    name: ${{ matrix.runner }} archive text history
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    env:
+      TARGET: ${{ matrix.target }}
+      PRODUCT_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
+      PACKAGE_RUN: "49383728138"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the packaged ArcForge build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packageRun = gh run view $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --json headSha,jobs | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $packageRun.headSha -cne $env:PRODUCT_SOURCE -or
+              -not ($packageRun.jobs | Where-Object { $_.name -ceq "Native $env:TARGET" -and $_.conclusion -ceq 'success' })) {
+              throw 'Unexpected or failed Windows source job.'
+          }
+          $dist = Join-Path $env:RUNNER_TEMP 'package'
+          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
+          gh run download $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the verified package.' }
+          $archive = Join-Path $dist "$bundle.zip"
+          $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $archive).Hash -ine $expected) { throw 'Package checksum mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dist
+          $application = Join-Path $dist $bundle
+          $info = Get-Content -LiteralPath (Join-Path $application 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($info.source_commit -cne $env:PRODUCT_SOURCE -or $info.target -cne $env:TARGET -or $info.source_dirty -ne $false) {
+              throw 'Packaged build identity mismatch.'
+          }
+          $null = New-Item -ItemType Directory -Force -Path "target/$env:TARGET"
+          Move-Item -LiteralPath $application -Destination "target/$env:TARGET/debug"
+      - name: Prepare the native GUI renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay archive text history with native input
+        run: ./scripts/run_windows_native_desktop.ps1 -Check ArchiveTextHistory -Output "$env:RUNNER_TEMP/arcforge-archive-text-history"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: archive-text-history-${{ matrix.target }}
+          path: |
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/*.png
+            /tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}/replay.json
+          retention-days: 14
