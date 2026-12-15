@@ -1587,6 +1587,7 @@ func captureUnpackerTar() throws {
 
 /// Use the row's native command to extract one TAR member from several.
 func captureUnpackerTarSelection(
+    destination: URL = output.appendingPathComponent("extracted-tar-selection-\(look)", isDirectory: true),
     capture: (String, AXUIElement, AXUIElement) throws -> Void = { name, _, panel in try shoot(name, window: panel) }
 ) throws {
     let name = "Route.txt"
@@ -1598,7 +1599,6 @@ func captureUnpackerTarSelection(
             bounds(row).map { $0.isEmpty ? nil : row } ?? nil
         }
     }
-    let destination = output.appendingPathComponent("extracted-tar-selection-\(look)", isDirectory: true)
     let files = FileManager.default
     try files.createDirectory(at: destination, withIntermediateDirectories: false)
     let source = try Data(contentsOf: tarGz)
@@ -2890,7 +2890,9 @@ func captureListing() throws {
         let added = run("/usr/bin/python3", ["-I", "-c", """
             import sys, zipfile
             with zipfile.ZipFile(sys.argv[1], "a", compression=zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(sys.argv[2], "Trip captions\\n\\nLisbon: Early light in Alfama.\\nPorto: Boats on the Douro.\\nBraga: Steps at Bom Jesus.\\n")
+                captions = zipfile.ZipInfo(sys.argv[2], (2026, 1, 15, 10, 30, 0))
+                captions.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(captions, "Trip captions\\n\\nLisbon: Early light in Alfama.\\nPorto: Boats on the Douro.\\nBraga: Steps at Bom Jesus.\\n")
             """, fixture.path, previewEntry])
         try require(added.status == 0, "Could not add the synthetic trip captions")
     }
@@ -3029,7 +3031,9 @@ func captureListing() throws {
             recentArchiveListing(tarGz.lastPathComponent, entry: "Route.txt")
         }
         let tarFrame = try placeWorkspace(tarWindow)
-        try captureUnpackerTarSelection { scene, workspace, panel in
+        let destination = URL(fileURLWithPath: "/Users/Shared/Trip Notes", isDirectory: true)
+        try require(!files.fileExists(atPath: destination.path), "The synthetic listing destination already exists")
+        try captureUnpackerTarSelection(destination: destination) { scene, workspace, panel in
             let sceneNames = ["24-tar-selection-options": "03-extract-selected-options",
                               "25-tar-selection-complete": "04-extract-selected-complete"]
             guard let name = sceneNames[scene], CFEqual(workspace, tarWindow) else {
@@ -3043,6 +3047,7 @@ func captureListing() throws {
         try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
         report["source_tar_gz_unchanged"] = true
         report["selected_tar_files"] = ["Route.txt"]
+        try files.removeItem(at: destination)
     }
 }
 
