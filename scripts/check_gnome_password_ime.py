@@ -179,7 +179,8 @@ def replay(application, output, source):
     def focus(index=0):
         current = wait(f"password field {index + 1}", lambda: field(index))
         if not active(current, pyatspi.STATE_FOCUSED):
-            assert current.queryComponent().grabFocus(), "Could not focus the native GTK password field"
+            x, y = peek_points()[index]
+            desktop.click((x - 60, y))
         return wait(f"focused native password field {index + 1}", lambda: focused_field(index))
 
     def field_text():
@@ -201,14 +202,17 @@ def replay(application, output, source):
         x, y = visible_field_origin
         return has_preedit_underline(desktop.frame().convert("L").load(), x - 335, y)
 
-    def click_visible_peek_icon():
+    def peek_points():
         # This GTK version does not expose the peek glyphs as buttons. Use
         # the rendered Suggest label to locate the two eye glyphs in the
         # right-hand edge of the password fields on the composed desktop.
         image = desktop.frame()
         words = [word for word in ocr(image) if word["text"].casefold() == "suggest"]
         assert len(words) == 1, f"Expected one visible Suggest label, found {len(words)}"
-        x, y = peek_icon_points(image.convert("L").load(), words[0])[0]
+        return peek_icon_points(image.convert("L").load(), words[0])
+
+    def click_visible_peek_icon():
+        x, y = peek_points()[0]
         desktop.click((x, y))
         report["peek_activation"].append("pointer on native icon")
         return x, y
@@ -482,10 +486,14 @@ def replay(application, output, source):
              and (node.name or "").split(", ", 1)[0] == selected_file.name), None))
         click(row)
         click(wait("Enter Password button in the real preview", lambda: button(workspace(), {"enter password"})))
-        _, fields = wait("one secure GTK field to unlock the preview", lambda: dialog(1))
-        assert fields[0].getRoleName() == "password text"
-        if not active(fields[0], pyatspi.STATE_FOCUSED):
-            assert fields[0].queryComponent().grabFocus()
+        def unlock_field():
+            match = dialog(1)
+            if match and active(match[1][0], pyatspi.STATE_FOCUSED):
+                return match[1][0]
+            return None
+
+        assert wait("the focused secure GTK field to unlock the preview",
+                    unlock_field).getRoleName() == "password text"
         paste_secret()
         choose("OK", "Unlock")
         wait("the original file contents in the unlocked preview", lambda: status(MARKER) or any(
