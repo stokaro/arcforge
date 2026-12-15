@@ -22,10 +22,10 @@
 // not let it read a path from its command line.
 //
 // Set ARCFORGE_TEXTEDIT_REPLAY to the compiled TextEdit input driver for
-// "app-store-editor", which stages and saves the edit from another app.
+// "app-store-editor" or "app-store-recovery", which both edit a private copy.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
-// app-store-extraction, app-store-favorites, app-store-handoff.
+// app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -161,7 +161,9 @@ let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3
 let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
-try require(freeEdition || unpacker || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites || appStoreHandoff || CommandLine.arguments.count == 3,
+let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
+let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites || appStoreHandoff || appStoreRecovery
+try require(freeEdition || unpacker || storeReplay || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -1978,7 +1980,7 @@ func captureAppStoreRecents() throws {
 
 // MARK: App Store external editor
 
-func captureAppStoreEditor() throws {
+func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
     guard let editorReplay = environment["ARCFORGE_TEXTEDIT_REPLAY"] else {
         throw Failure("Pass the TextEdit save replay executable")
     }
@@ -2030,6 +2032,11 @@ func captureAppStoreEditor() throws {
     let editor = try JSONSerialization.jsonObject(with: Data(saved.output.utf8)) as? [String: Any]
     try require(editor?["replacement_observed"] as? Bool == true, "TextEdit did not replace the watched copy")
     report["editor"] = editor
+    if recoverAfterRestart {
+        try recoverAppStoreEditorCopy(editorCopy, archive: file, original: before,
+                                      edited: Data((baseline + suffix).utf8))
+        return
+    }
     let question = "Do you want to update “\(entry)” in “\(name)”?"
     func watchedUpdateSheet() -> AXUIElement? {
         let windows = elements(arcforge, "AXWindows")
@@ -2076,6 +2083,73 @@ func captureAppStoreEditor() throws {
     try require(checked.status == 0, "The saved ZIP did not contain exactly the expected bytes")
     report["zip_verified_after_save"] = true
     try shoot("04-verified-zip", window: window)
+}
+
+// MARK: App Store crash recovery
+
+func recoverAppStoreEditorCopy(_ copy: URL, archive: URL, original: Data, edited: Data) throws {
+    let files = FileManager.default
+    let name = copy.lastPathComponent
+    let destination = archive.deletingLastPathComponent().appendingPathComponent("Recovered Files", isDirectory: true)
+    try files.createDirectory(at: destination, withIntermediateDirectories: false)
+    let existing = destination.appendingPathComponent(name)
+    let existingBytes = Data("Already present: keep these bytes.\n".utf8)
+    try existingBytes.write(to: existing)
+    try require(Data(contentsOf: copy) == edited && Data(contentsOf: archive) == original,
+                "The saved editor bytes were not held in a separate private copy")
+
+    guard let originalApp = launched else { throw Failure("ArcForge did not launch through Launch Services") }
+    // Only the disposable replay's verified ArcForge process owns this copy.
+    try require(originalApp.forceTerminate(), "Could not terminate the replay's ArcForge process")
+    _ = try awaitState("The ArcForge process is still running") { originalApp.isTerminated ? true : nil }
+    try require(Data(contentsOf: copy) == edited, "The changed copy disappeared after termination")
+
+    func offer() throws -> AXUIElement {
+        try awaitState("ArcForge did not offer to recover the changed copy", timeout: 25) {
+            currentPicker("Recover…").flatMap { panel in
+                let visible = texts(panel)
+                return visible.contains { $0.contains("session that ended unexpectedly") }
+                    && visible.contains { $0.contains(name) } ? panel : nil
+            }
+        }
+    }
+
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let first = try offer()
+    try require(shoot("03-crash-recovery-offer", area: union([archiveWindow(), first])),
+                "The startup recovery offer was not captured")
+    try pressButton("Cancel", in: first)
+    _ = try awaitState("Cancel did not dismiss recovery") { currentPicker("Recover…") == nil ? true : nil }
+    try require(Data(contentsOf: copy) == edited && Data(contentsOf: archive) == original
+                && files.contentsOfDirectory(atPath: destination.path) == [name]
+                && Data(contentsOf: existing) == existingBytes,
+                "Cancel changed the retained copy, source archive, or destination")
+    report["cancel_preserved_recovery_copy"] = true
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after canceling recovery") { running() ? nil : true }
+
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let second = try offer()
+    try pressButton("Recover…", in: second)
+    try chooseSandboxPath(destination)
+    let recovered = existing.deletingPathExtension().lastPathComponent + " (recovered)." + existing.pathExtension
+    let outputFile = destination.appendingPathComponent(recovered)
+    _ = try awaitState("ArcForge did not recover the edited bytes without replacing the existing file", timeout: 25) {
+        (try? Data(contentsOf: outputFile)) == edited ? true : nil
+    }
+    try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [name, recovered].sorted()
+                && Data(contentsOf: existing) == existingBytes && Data(contentsOf: archive) == original,
+                "Recovery changed the existing file, archive, or destination listing")
+    _ = try awaitState("The private copy remained after recovery") {
+        var info = stat()
+        return lstat(copy.path, &info) == -1 && errno == ENOENT ? true : nil
+    }
+    report["recovered_exact_bytes_without_overwriting"] = true
+    report["source_archive_unchanged"] = true
+    report["private_recovery_copy_removed"] = true
+    if let window = archiveWindow() {
+        try shoot("04-recovered-copy", window: window)
+    }
 }
 
 // MARK: App Store Open With and Finder reveal
@@ -2485,7 +2559,7 @@ func write() {
     try? bytes?.write(to: output.appendingPathComponent("report.json"))
 }
 
-if appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites || appStoreHandoff {
+if storeReplay {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     if appStoreRecents {
         stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
@@ -2495,8 +2569,10 @@ if appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites 
         stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
     } else if appStoreFavorites {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
-    } else {
+    } else if appStoreHandoff {
         stage("App Store native Open With, temporary copy, and Finder reveal") { try captureAppStoreHandoff() }
+    } else {
+        stage("App Store edited copy recovery after termination") { try captureAppStoreEditor(recoverAfterRestart: true) }
     }
     quit()
     write()
