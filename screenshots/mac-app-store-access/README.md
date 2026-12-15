@@ -206,3 +206,30 @@ notice gives the Finder path to change it manually: **File > Get Info**, then
 **Open with > Change All**. The [baseline replay](https://github.com/stokaro/arcforge/actions/runs/49597411581/artifacts/16906544587)
 with package `144093c84e54` reached the same permission refusal and displayed
 only the system's generic file-open error.
+
+## Split ZIP folder access
+
+The [native volume replay](https://github.com/stokaro/arcforge/actions/runs/49602943990/artifacts/16910271477)
+used the ad hoc-signed App Store package from `2ecba8f3a8dd` and the observer
+from `69623fd6f948` on macOS 15.8.3 (24H241) ARM64. These are original light
+appearance captures on a 1,024 × 768 point display at 1×. The open workspace
+is 1,024 × 681 pixels and includes the native title bar. The panel and alert
+frames are 1,024 × 713 screen regions including the system menu bar.
+
+1. Open `Field.zip` through Launch Services with `Field.z01` and `Field.z02`
+   beside it. The fixture comes from [`split-zip-sets.hex`](../../tests/fixtures/split-zip-sets.hex).
+   The system panel asks to open the other volumes. Cancel leaves the set
+   closed and preserves all three files. The alert still offers **Choose File…**.
+2. Repeat the open and choose **Allow**. The archive opens. Quit the app, then
+   open `Field.zip` again. The saved folder grant covers the other volumes.
+   **Test Archive** verifies all 28 entries.
+3. Quit and move the folder aside. Put a copy containing identical volume
+   bytes at its old path. Opening the ZIP requests a fresh folder grant. Cancel
+   leaves the replacement set closed, and all six volume files retain their bytes.
+
+| Scene | Original capture |
+| --- | --- |
+| Opening one volume requests access to its folder | [Folder access](macos-15/19-split-zip-folder-access.png) |
+| The set opens after Allow | [Archive workspace](macos-15/20-split-zip-opened.png) |
+| The reopened set passes its integrity checks | [Test Archive after relaunch](macos-15/21-split-zip-verified-after-restart.png) |
+| A replacement folder needs its own grant | [New folder access](macos-15/22-split-zip-reauthorize-after-replacement.png) |

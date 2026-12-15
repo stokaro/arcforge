@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association]
+        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1195,6 +1195,19 @@ jobs:
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-association
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .zip_handler_unchanged and .finder_guidance_visible and .failures == []' "$output/report.json"
+      - name: Verify the split ZIP folder grant, cancellation, and relaunch
+        if: matrix.scene == 'split-zip'
+        run: |
+          set -euo pipefail
+          export ARCFORGE_SPLIT_ZIP_FIXTURE="$RUNNER_TEMP/split-zip-fixture"
+          python3 -B scripts/generate_archive_availability_fixture.py "$ARCFORGE_SPLIT_ZIP_FIXTURE"
+          output="$RUNNER_TEMP/arcforge-mas-split-zip"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-split-zip
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .cancel_left_set_closed_and_unchanged and .opened_with_folder_access
+            and .reopened_with_saved_folder_access and .entries_verified_after_restart == 28
+            and .replacement_folder_requested_new_access and .original_and_replacement_volumes_unchanged
+            and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |
