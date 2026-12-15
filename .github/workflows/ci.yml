@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard]
+        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, update]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1228,6 +1228,15 @@ jobs:
             and .finder_copied_fixture_url and .paste_cancel_preserved_archive_and_source
             and .finder_paste_saved_exact_zip_entries and .finder_received_exact_archive_member
             and .archive_and_finder_source_preserved_after_outbound_copy and .failures == []' "$output/report.json"
+      - name: Synchronize a ZIP from a folder selected through AppKit
+        if: matrix.scene == 'update'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-update"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-update
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .synchronize_cancel_preserved_inputs and .synchronize_staged_without_writing
+            and .synchronize_cancel_save_preserved_staged_edit and .synchronize_saved_exact_zip and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

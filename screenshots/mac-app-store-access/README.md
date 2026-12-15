@@ -285,3 +285,36 @@ Finder capture is the full 1,024 × 768 display including its system menu bar.
 | --- | --- |
 | Finder paste opens the Add and Replace sheet | [macOS 15](macos-15/26-finder-paste-review.png) · [macOS 26](macos-26/03-finder-paste-review.png) |
 | The copied member arrives in the Finder destination | [macOS 15 Finder](macos-15/27-member-pasted-in-finder.png) |
+
+## Synchronize a ZIP from disk
+
+The native replay used the ad hoc-signed paid App Store package from
+`bb993f79f8ac` and observer `ca5d7acc5497` on ARM64 macOS 15.8.3 (24H241)
+and 26.7.3 (25G342). The window captures include the native title bar and
+measure 1,024 × 681 and 1,024 × 674 pixels respectively. Both runners used
+a 1,024 × 768 point display at 1× in light appearance. The replay creates
+the synthetic ZIP and disk inputs in `/Users/Shared/ArcForge Update Replay`.
+[macOS 15 report](https://github.com/stokaro/arcforge/actions/runs/49638316088/artifacts/16924629979) ·
+[macOS 26 report](https://github.com/stokaro/arcforge/actions/runs/49638316088/artifacts/16926091736)
+
+1. Choose **File > Update from Disk > Synchronize Folder…** and select
+   **Current Files** in the AppKit panel. The native review proposes adding
+   `Checklist.txt`, replacing `Itinerary.txt`, and removing `Obsolete.txt`
+   from the ZIP root. Cancel returns to the original, unedited archive.
+2. Repeat the command and select **Stage Changes**. The outline shows the
+   added and replaced rows and hides the removal. The original ZIP retains
+   its bytes. Cancel the native metadata review on Save. The same edits
+   remain staged, and the original ZIP still retains its bytes.
+3. Save again and confirm the metadata review. An independent ZIP reader
+   verifies exactly two root entries, both payloads, and CRCs. The disk
+   inputs retain their original bytes and modification times.
+
+On these runners the replacement could not retain the old group of the
+archive file. The native Save review disclosed that the new file would use
+the current user's default group. ArcForge repeated the notice after saving.
+
+| Scene | Original capture |
+| --- | --- |
+| Review the addition, replacement, and removal | [macOS 26 synchronization review](macos-26/04-synchronize-review.png) |
+| Approve the metadata before publishing the replacement | [macOS 15 Save review](macos-15/28-synchronize-save-review.png) |
+| The saved ZIP contains exactly the two expected entries | [macOS 26 saved workspace](macos-26/05-synchronized-zip.png) |
