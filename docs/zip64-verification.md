@@ -70,6 +70,31 @@ target, toolchain, CLI hash, verifier runtime, and independent-reader results.
 The generated fixtures use the repository's MIT-licensed verifier and stay on
 the runner. The workflow can also be started by hand.
 
+The same workflow runs the release desktop controller three times on Linux x64
+with synthetic archives of 200,000 and 1,000,000 entries. The always-on
+workspace tests check that Stop removes the pending open, that a new open can
+finish while the canceled one is held, and that late results cannot change the
+new document. The scheduled job checks the exact row counts and adds median
+wall-time limits. It observes the controller before painting and does not
+include native input delivery or window composition.
+
+| Observation | 200,000 entries | 1,000,000 entries |
+| --- | ---: | ---: |
+| First reported progress | 250 ms | 250 ms |
+| Longest gap between status updates or completion | 500 ms | 500 ms |
+| Complete document | 8 s | 20 s |
+| Stop to the next small archive, for each tested stage | 250 ms | Tested on the 200,000-entry fixture |
+
+The controller budgets allow for the difference between the
+[local-disk observations](decisions/open-progress.md#measurements) and hosted
+CI. The scheduled job has a 45-minute job limit and a 12-minute measurement
+step. It retains all three logs, the source and host metadata, runner load
+before and after each sample, and the per-metric budget report. One slow sample
+stays visible in the report. An incomplete replay, an incorrect document, or a
+median above the budget fails the job. Inspect the reported phase and runner
+load when a threshold trips, then repeat the same revision on a comparable host
+before attributing a timing-only failure to a code change.
+
 A local replay on macOS 27.2.1 ARM64 with APFS and the
 [release CLI at `75e7fddf`](https://github.com/stokaro/arcforge/actions/runs/48967754364/artifacts/16616255514)
 passed the materialized offset and record-count checks in 107 seconds. The

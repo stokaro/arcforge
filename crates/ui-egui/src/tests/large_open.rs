@@ -188,7 +188,7 @@ fn stop_a_stalled_open(
     workspace: &mut ArchiveWorkspace,
     path: &Path,
     context: &egui::Context,
-) -> std::sync::Arc<jobs::open_hold::Hold> {
+) -> (std::sync::Arc<jobs::open_hold::Hold>, Instant) {
     let hold = jobs::open_hold::arm_first(path);
     workspace.open(path.to_path_buf(), context);
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -197,9 +197,10 @@ fn stop_a_stalled_open(
         std::thread::sleep(Duration::from_millis(2));
     }
     workspace.poll();
+    let stopped = Instant::now();
     workspace.cancel();
     assert!(workspace.current.is_none());
-    hold
+    (hold, stopped)
 }
 
 fn archives(fixture: &Fixture, names: &[&str]) -> Vec<PathBuf> {
@@ -225,7 +226,7 @@ fn an_open_does_not_wait_for_a_canceled_one() {
     let paths = archives(&fixture, &["stalled", "next"]);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
-    let hold = stop_a_stalled_open(&mut workspace, &paths[0], &context);
+    let (hold, _) = stop_a_stalled_open(&mut workspace, &paths[0], &context);
 
     workspace.open(paths[1].clone(), &context);
     finish_job(&mut workspace);
@@ -305,7 +306,7 @@ fn an_open_waits_while_three_canceled_ones_are_still_ending() {
     let mut workspace = ArchiveWorkspace::default();
     let holds: Vec<_> = paths[..3]
         .iter()
-        .map(|path| stop_a_stalled_open(&mut workspace, path, &context))
+        .map(|path| stop_a_stalled_open(&mut workspace, path, &context).0)
         .collect();
 
     // Stop also ends the open that waits.
@@ -875,6 +876,13 @@ fn measure_whole_open(path: &Path, count: u32, context: &egui::Context) {
     });
     let total = start.elapsed();
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .map(|document| document.snapshot.entries.len()),
+        Some(count as usize)
+    );
     let first = seen
         .iter()
         .find(|(_, status)| reports_open_progress(status))
@@ -960,8 +968,7 @@ fn measure_desktop_open() {
     // Stop an open whose first read does not return, and open the small
     // archive while that one is still held.
     let mut workspace = ArchiveWorkspace::default();
-    let hold = stop_a_stalled_open(&mut workspace, &fixture.path, &context);
-    let stopped = Instant::now();
+    let (hold, stopped) = stop_a_stalled_open(&mut workspace, &fixture.path, &context);
     workspace.open(small, &context);
     finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
     assert_eq!(shown_entry(&workspace), Some("small.txt"));

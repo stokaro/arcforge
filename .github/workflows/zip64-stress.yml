@@ -64,3 +64,54 @@ jobs:
             ${{ runner.temp }}/arcforge-zip64-stress/evidence.json
           if-no-files-found: warn
           retention-days: 30
+
+  desktop-open:
+    name: ZIP64 desktop controller response on Linux x64
+    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: zip64-desktop-${{ env.TARGET }}
+      - name: Install desktop controller build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev
+      - name: Build the release controller replay
+        run: cargo test --locked --release --target "$TARGET" -p arcforge-ui-egui --lib --no-run
+      - name: Compare three controller repeats against the archive-open budgets
+        timeout-minutes: 12
+        run: |
+          report="$RUNNER_TEMP/arcforge-desktop-open-report"
+          mkdir "$report"
+          {
+            printf 'source_commit=%s\ntarget=%s\nrunner_image=%s\n' "$GITHUB_SHA" "$TARGET" "$ImageVersion"
+            rustc --version --verbose
+            lscpu
+            free -m
+          } > "$report/host.txt"
+          for repeat in 1 2 3; do
+            cat /proc/loadavg > "$report/load-before-$repeat.txt"
+            cargo test --locked --release --target "$TARGET" -p arcforge-ui-egui --lib \
+              measure_desktop_open -- --ignored --nocapture --test-threads=1 2>&1 |
+              tee "$report/repeat-$repeat.log"
+            cat /proc/loadavg > "$report/load-after-$repeat.txt"
+          done
+          python3 -B scripts/check_archive_open_budget.py --report "$report/budgets.json" "$report"/repeat-*.log
+      - name: Retain the desktop response measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zip64-desktop-open-linux-x64
+          path: ${{ runner.temp }}/arcforge-desktop-open-report/
+          if-no-files-found: warn
+          retention-days: 30
