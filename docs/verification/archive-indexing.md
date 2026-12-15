@@ -71,3 +71,6 @@ The observed search and selection latencies include the observer and input
 pipeline. Hosted CPU load and per-run sampling can vary, so these runs
 establish baseline observations. Timing regression thresholds and per-frame
 measurements remain open.
+
+The [packaged compression comparison](archive-compression.md) records the
+separate creation measurements and independent output checks.
