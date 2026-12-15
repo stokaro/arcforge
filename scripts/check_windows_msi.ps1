@@ -389,7 +389,9 @@ public static class ArcForgeWindows
     }
 
     // The texts UI Automation reads from a window, such as a task dialog's.
-    public static List<string> Texts(IntPtr window) {
+    public static List<string> Texts(IntPtr window) => Texts(window, null);
+
+    public static List<string> Texts(IntPtr window, string exactName) {
         var texts = new List<string>();
         var root = AutomationElement.FromHandle(window);
         // Ask for each name with its element. A status update can replace
@@ -401,6 +403,14 @@ public static class ArcForgeWindows
         };
         request.Add(AutomationElement.NameProperty);
         using (request.Activate()) {
+            // The archive window has a live outline. For Test we only
+            // need its status, not a snapshot of every row as it changes.
+            if (!string.IsNullOrEmpty(exactName)) {
+                var wanted = new PropertyCondition(AutomationElement.NameProperty, exactName);
+                var status = root.FindFirst(TreeScope.Subtree, wanted);
+                if (status != null) texts.Add(status.Cached.Name);
+                return texts;
+            }
             foreach (AutomationElement element in root.FindAll(TreeScope.Subtree, Condition.TrueCondition)) {
                 string name = element.Cached.Name;
                 if (!string.IsNullOrEmpty(name)) texts.Add(name);
@@ -1158,13 +1168,21 @@ function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
 # Only for a read inside Wait-Window. Discard a stale UI Automation
 # snapshot and let the existing deadline bound the next observation.
 # Never repeat the Explorer command or accept an incomplete match.
-function Get-WindowTextSample([IntPtr]$Window) {
-    try { [ArcForgeWindows]::Texts($Window) }
+function Get-WindowTextSample([IntPtr]$Window, [string]$ExactName = '') {
+    try { [ArcForgeWindows]::Texts($Window, $ExactName) }
     catch {
+        # ElementNotAvailableException can itself wrap a COM exception.
+        # GetBaseException alone would lose the UI Automation diagnosis.
+        for ($cause = $_.Exception; $cause; $cause = $cause.InnerException) {
+            if ($cause -is [System.Windows.Automation.ElementNotAvailableException] -or
+                $cause.Message -ceq 'Expecting object to be local') {
+                Write-Warning "UI Automation could not read window $Window ($($cause.GetType().Name), $($cause.HResult)). Waiting for the next sample."
+                return
+            }
+        }
         $cause = $_.Exception.GetBaseException()
-        if ($cause -isnot [System.Windows.Automation.ElementNotAvailableException] -and
-            $cause.Message -ne 'Expecting object to be local') { throw }
-        Write-Warning "UI Automation could not read window $Window ($($cause.GetType().Name), $($cause.HResult)). Waiting for the next sample."
+        Write-Warning "UI Automation failed for window $Window ($($cause.GetType().FullName), $($cause.HResult))."
+        throw
     }
 }
 function Wait-Window([int]$ProcessId, [scriptblock]$Match, [int]$Seconds = 60) {
@@ -1544,7 +1562,7 @@ Invoke-Check 'open-archive-through-registration' {
     Invoke-ExplorerAction $secondArchive 'Test with ArcForge'
     $expectedTest = 'Tested {0}{1}{2}: the entry is intact.' -f [char]0x201c, $secondName, [char]0x201d
     $tested = Wait-Window $process.Id {
-        $_[0] -eq $second[0] -and @(Get-WindowTextSample $_[0]) -ccontains $expectedTest
+        $_[0] -eq $second[0] -and @(Get-WindowTextSample $_[0] -ExactName $expectedTest) -ccontains $expectedTest
     } 30
     Assert ($null -ne $tested) 'The Explorer Test action did not report a verified archive in the owning window.'
     Save-Capture $second[0] '05c-explorer-test' 'File Explorer tested the selected archive in its existing ArcForge window' -Fit
