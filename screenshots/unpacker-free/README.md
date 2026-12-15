@@ -85,3 +85,27 @@ archives retained their original bytes in both appearances.
 | --- | --- | --- |
 | Native extraction options for one selected file | [Light](macos-15/light/24-tar-selection-options-light.png) | [Dark](macos-15/dark/24-tar-selection-options-dark.png) |
 | Native completion sheet reports one file written | [Light](macos-15/light/25-tar-selection-complete-light.png) | [Dark](macos-15/dark/25-tar-selection-complete-dark.png) |
+
+## Inside an unencrypted ZIP
+
+After the [shared navigation steps](../mac-app-store-access/README.md#preview-and-navigate-nested-archives),
+the `nested-unpacker` scene checks how ArcForge Unpacker Free handles
+three requests in the same `Fieldwork.zip` window.
+
+1. Open `Sealed.zip` with Command-Down. The [workspace](macos-15/light/26-nested-encrypted-light.png)
+   reports encryption and keeps the entry selected. No password field appears.
+2. Open `No Archive.zip`, a plain gzip stream. The [native sheet](macos-15/light/27-nested-plain-gzip-light.png)
+   explains that it contains no TAR archive. Cancel returns to the selected
+   entry without opening another window.
+3. Right-click `Sealed.zip` and choose **Extract Selected…**. The chosen
+   folder stays empty until confirmation. It then contains just that file,
+   byte for byte identical to the encrypted ZIP fixture. This copies the
+   inner archive without interpreting its contents.
+
+The [Intel report](https://github.com/stokaro/arcforge/actions/runs/49666705107/artifacts/16938772818)
+used universal development package `3fe946241d6c` and observer
+`24b65eb3d` on macOS 15.8.3 (24H241), 1920 × 1080 at 1×, light appearance.
+The first capture includes the system title bar. The second covers the
+window and attached sheet. The same checks passed on Apple silicon on
+[macOS 15](https://github.com/stokaro/arcforge/actions/runs/49666705107/artifacts/16938929065)
+and [macOS 26](https://github.com/stokaro/arcforge/actions/runs/49666705107/artifacts/16939563039).

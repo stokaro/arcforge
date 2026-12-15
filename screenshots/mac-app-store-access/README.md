@@ -459,3 +459,32 @@ After extracting `Exhibition Notes.txt`, return to `Design Brief Revised.zip`
 and press Command-T. The sheet must identify the revised ZIP and confirm
 that both entries are intact. Dismiss the sheet and compare both the original
 ZIP and the edited copy with their bytes before extraction.
+
+## Preview and navigate nested archives
+
+The [native replay](https://github.com/stokaro/arcforge/actions/runs/49666705107)
+used universal development packages from `3fe946241d6c` and the
+[observer at `24b65eb3d`](https://github.com/stokaro/arcforge/blob/24b65eb3d70b461f1f641acd328cad0474a1705b/scripts/capture_macos_settings_activity.swift).
+All six jobs passed on macOS 15.8.3 (24H241) on Intel and Apple silicon
+and macOS 26.7.3 (25G342) on Apple silicon. The [paid Intel captures](https://github.com/stokaro/arcforge/actions/runs/49666705107/artifacts/16938684561)
+below show the original windows with their title bars in light appearance
+on a 1920 × 1080 display at 1×.
+
+Run the [Intel verification](../../docs/mac-app-store-setup.md#native-verification-on-intel)
+with the `nested-paid` and `nested-unpacker` scenes. The
+`app-store-nested` mode creates a synthetic `Fieldwork.zip` in its own
+folder and opens it through Launch Services.
+
+1. Select `Observations.zip` and press Command-Down. In the same window,
+   select `Greenhouse.txt` and press Space. The [separate preview](macos-15/36-nested-preview.png)
+   must display the sentence from the fixture. Press Escape.
+2. Go Back, Forward and up to the enclosing archive with Command-Up.
+   The original window must show the expected archive at each step.
+   Returning to the outer ZIP must restore the selected child.
+3. Right-click `Travel.dat` and choose **Open as Archive**. The
+   [TAR.GZ inside](macos-15/37-nested-tar-gz.png) lists `Cities.txt`.
+   Return to the outer ZIP. [Unpacker Free](../unpacker-free/README.md#inside-an-unencrypted-zip)
+   also checks two unsupported children.
+
+The replay compares the original ZIP bytes and the contents of its folder
+after navigation and again after Quit. No other file appeared beside it.

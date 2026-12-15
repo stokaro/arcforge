@@ -77,6 +77,7 @@ write access.
 | Operation | App Store | Adapted by |
 | --- | --- | --- |
 | Open an archive in the Open panel, also while another one is open | Seen | None |
+| Browse and preview entries in nested archives | The [native replay](../screenshots/mac-app-store-access/README.md#preview-and-navigate-nested-archives) opens a ZIP within a ZIP and a TAR.GZ named `Travel.dat`. Back and Command-Up restore the selected child. | None |
 | Open from Finder, `open -a ArcForge file` | Seen | None |
 | Drop an archive on the window | The paid development app on macOS 15 and 26 opened a ZIP dropped from Finder in the empty workspace and preserved the original ZIP bytes. [Native replay](../screenshots/mac-app-store-access/README.md#open-and-add-files-by-dropping-from-finder) | None |
 | Drop files into an open archive | A file dragged from a separate Finder folder opens the native Add and Replace review. Cancel preserves the source and archive. Confirming and saving writes the exact original and added entries and preserves the disk file. [Native replay](../screenshots/mac-app-store-access/README.md#open-and-add-files-by-dropping-from-finder) | None |

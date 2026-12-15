@@ -279,12 +279,17 @@ and the copy goes with the job. The copy reads the entry with the parent's
 decoders, so it may take the memory the user agreed to for the parent.
 The child's own open is a file's open: it takes only what the user agreed
 to for the child, so a child that needs more than is available asks,
-whatever the parent was given. A
-child that does not open gets the alert a file gets, naming the entry and
-its parent ("“fake.zip” in “outer.zip” is not an archive."), with **Open
-in Default App**, the Open As choices for an archive inside other content,
-and **Open Anyway** when a decoder needs more memory than is available:
-the parent's to copy the entry, or the child's to open it. The amount
+whatever the parent was given.
+
+When a child cannot open, the message names the entry and its parent.
+If no action is available, the workspace shows the reason inline.
+[Unpacker Free](../screenshots/unpacker-free/README.md#inside-an-unencrypted-zip)
+does this for an encrypted ZIP. **Extract Selected…** can still copy the
+ZIP itself. When there is a choice, an alert offers the applicable actions.
+These include **Open in Default App** for a file another application might
+read and Open As for an archive inside other content. **Open Anyway**
+can grant a decoder more memory to copy the entry from its parent or
+open the child. The amount
 goes with that document, so after a copy that needed it the parent's
 extraction and Forward take it too without asking. An amount agreed for
 the child goes with the child's level: Forward opens a new copy and asks

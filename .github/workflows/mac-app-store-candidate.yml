@@ -226,6 +226,10 @@ jobs:
             variant: app-store
           - scene: quicklook
             variant: app-store
+          - scene: nested-paid
+            variant: app-store
+          - scene: nested-unpacker
+            variant: unpacker-free
           - scene: unpacker
             variant: unpacker-free
     env:
@@ -322,6 +326,14 @@ jobs:
                 --output "$output" --commit "$PACKAGE_COMMIT"
               jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .status == "passed"
                 and .archive_rows_visible and .open_in_arcforge_absent and .source_unchanged' "$output/report.json"
+              ;;
+            nested-paid|nested-unpacker)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-nested
+              check '.nested_entry_previewed == "Greenhouse.txt" and .back_forward_restored_parent
+                and .tar_gz_opened_by_content == "Cities.txt" and .original_only_and_unchanged'
+              jq -e --arg variant "$VARIANT" '.variant == $variant
+                and ($variant == "app-store" or (.nested_refusals == ["Sealed.zip", "No Archive.zip"]
+                  and .nested_ordinary_copy == "Sealed.zip"))' "$output/report.json"
               ;;
             unpacker)
               xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" unpacker

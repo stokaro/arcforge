@@ -145,6 +145,9 @@ Mach-O slices, and App Sandbox before launching either application.
 The paid application runs Finder drops, folder synchronization, Open Recent,
 extraction through the system folder panel, and Finder Quick Look. Unpacker Free
 runs its native ZIP and TAR.GZ browsing and extraction and refusal checks.
+Both editions [open nested archives](../screenshots/mac-app-store-access/README.md#preview-and-navigate-nested-archives)
+and show a text preview. Unpacker Free also checks that it can extract a
+nested encrypted ZIP as a file even though it cannot open that ZIP.
 Each job records the package and observer commits, the running architecture,
 and the macOS version alongside the replay report. These results cover the
 ad hoc development packages. Record final signing and TestFlight results
