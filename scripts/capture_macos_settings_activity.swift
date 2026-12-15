@@ -3060,10 +3060,10 @@ func captureAppStoreFinderDrop() throws {
         let archiveEntries = try files.contentsOfDirectory(atPath: archives.path).sorted()
         let inputEntries = try files.contentsOfDirectory(atPath: inputs.path).sorted()
         report["finder_drop_fixture_inventory"] = ["root": rootEntries, "archives": archiveEntries, "inputs": inputEntries]
-        // Finder can save its icon-view state in a folder the replay reveals.
-        // Apply that exception only to the two Finder source folders.
+        // Finder can save its icon-view state in a source folder or their
+        // common parent. No other unexpected entry is allowed in the fixture.
         return try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: incoming) == incomingText
-            && rootEntries == [archives.lastPathComponent, inputs.lastPathComponent]
+            && rootEntries.filter { $0 != ".DS_Store" } == [archives.lastPathComponent, inputs.lastPathComponent]
             && archiveEntries.filter { $0 != ".DS_Store" } == [archive.lastPathComponent]
             && inputEntries.filter { $0 != ".DS_Store" } == [incoming.lastPathComponent]
     }
@@ -3107,12 +3107,16 @@ func captureAppStoreFinderDrop() throws {
     try require(sourcesIntact(original), "Staging the dropped file wrote to a fixture")
     try press(Key.s, .maskCommand)
 
-    let publication = try awaitState("Saving the dropped file did not write the ZIP or ask for approval", timeout: 35) {
-        if let review = currentPicker("Save") { return (review as AXUIElement?, nil as Data?) }
-        if let bytes = try? Data(contentsOf: archive), bytes != original { return (nil as AXUIElement?, bytes as Data?) }
+    enum Publication {
+        case review(AXUIElement)
+        case written
+    }
+    let publication: Publication = try awaitState("Saving the dropped file did not write the ZIP or ask for approval", timeout: 35) {
+        if let review = currentPicker("Save") { return .review(review) }
+        if let bytes = try? Data(contentsOf: archive), bytes != original { return .written }
         return nil
     }
-    if let review = publication.0 {
+    if case let .review(review) = publication {
         let detail = texts(review).joined(separator: "\n")
         try require(detail.contains("Save these archive changes?") && detail.contains(archive.path)
                     && sourcesIntact(original), "The Save review did not identify the untouched fixture")
