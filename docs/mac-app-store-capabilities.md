@@ -89,7 +89,7 @@ write access.
 | Extract beside the archive, which the preset Beside does | Seen: one question for the folder; none after a restart. Cancel leaves the folder and the archive as they were | #634 |
 | Open a RAR volume set or a split ZIP | Seen: one question for the folder of the set. Cancel leaves the alert about the missing volume with Choose File…. After Allow the set opens and tests intact, also after a restart without a question. The [native split ZIP replay](../screenshots/mac-app-store-access/README.md#split-zip-folder-access) also verifies that a replacement folder at the same path requires a new grant | #634 |
 | Rebuild Volumes from recovery volumes | Seen: one question for the folder of the set; the rebuilt volume is the lost one byte for byte | #634 |
-| Open a path from an argument, or in Open by Path | Seen: a question for the file, with the file selected in the panel. Cancel leaves the window empty. Another file chosen in that panel is refused with a sentence that names the right one | #634 |
+| Open a path from an argument or in Open by Path | The system preselects the requested file. Cancel leaves the workspace empty. A different file is refused with a message naming the requested one. The direct edition opens the path without a grant. [Native comparison](../screenshots/mac-app-store-access/README.md#open-by-path-in-the-paid-editions) | #634 |
 | Files in the sidebar | Seen: the user's Desktop, Documents and Downloads. Each asks once when it is opened, and the answer stays after a restart. Cancel leaves the folder closed | #634 |
 | A pinned folder in Files | Seen: kept and watched for new archives. The [native replay](../screenshots/mac-app-store-access/README.md#pinned-folder-after-relaunch) verifies the saved folder identity, lists its ZIP after relaunch, and opens it without another Allow panel | #634 |
 | Recent archives after a restart | Seen: the original file and the ZIP published by an in-place Save both reopen through Open Recent without another question. A replacement at the old path needs Allow even if it has identical ZIP bytes. Cancel leaves the workspace empty and both files unchanged. [Replay and captures](../screenshots/mac-app-store-access/README.md#recent-archives) | #634 |
@@ -114,7 +114,7 @@ write access.
 | Notifications, the Dock and recent documents | Not tried | #635 |
 | Programs after an extraction or a save | [Left out](#what-is-left-out). Test tool: a program of macOS runs, inside the sandbox. A user's own program is not found | #635, for example with scripts in the folder macOS has for them, `~/Library/Application Scripts/com.stokaro.arcforge` |
 | Trash the sources afterward | Seen with a preset | None |
-| Midnight Commander integration | The integration is available with the CLI from the direct distributions | #635 |
+| Midnight Commander integration | The packaged direct CLI extracted the selected ZIP into the other panel’s directory. [Helper verification](../screenshots/mac-app-store-access/README.md#open-by-path-in-the-paid-editions) | #635 |
 
 ## Settings and temporary files
 
