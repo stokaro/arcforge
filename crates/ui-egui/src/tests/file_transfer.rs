@@ -231,6 +231,50 @@ fn pasting_an_archive_in_an_empty_window_opens_it() {
 }
 
 #[test]
+fn a_clipboard_request_wakes_the_window_that_cut_the_items() {
+    use arcforge_core::archive::temporary::{Ticket, clipboard_key, process_session};
+
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    TestClipboard::default().install(&mut source);
+    select_entry(&mut source, "notes.txt");
+
+    let source_viewport = egui::ViewportId::from_hash_of("clipboard source");
+    let mut input = egui::RawInput {
+        viewport_id: source_viewport,
+        ..Default::default()
+    };
+    input.viewports.insert(source_viewport, Default::default());
+    let mut output = context.run_ui(input, |ui| {
+        source.dispatch_command(WorkspaceCommand::Cut, ui.ctx());
+    });
+    output.textures_delta.clear();
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+    let session = process_session().unwrap();
+    let ticket = Ticket::find_by_key(&session, &clipboard_key(&copied_text(&source))).unwrap();
+
+    let (wake, requests) = std::sync::mpsc::channel();
+    context.set_repaint_observer(move |info| {
+        if std::thread::current().name() == Some("arcforge-transfer") {
+            let _ = wake.send(info.viewport_id);
+        }
+    });
+    // The target asks between frames. The source must get the callback
+    // even if the root and the active target have nothing left to paint.
+    ticket.request().unwrap();
+    assert_eq!(
+        requests
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap(),
+        source_viewport
+    );
+}
+
+#[test]
 fn copy_extracts_nothing_until_the_window_loses_focus() {
     let _serial = serial();
     let fixture = Fixture::new(b"unused.txt");
