@@ -112,9 +112,28 @@ def sevenzip_inventory(path, sevenzip, directory, solid):
     main, separator, members = listing.partition("----------")
     if not separator or f"Solid = {'+' if solid else '-'}" not in main.splitlines():
         raise ValueError(f"Unexpected solid mode in {path.name}")
-    methods = sorted(set(re.findall(r"^Method = (LZMA2[^\r\n]*)", members, re.M)))
-    if not methods:
-        raise ValueError(f"No LZMA2 member methods in {path.name}")
+    names = set()
+    files = set()
+    methods = set()
+    for entry in members.strip("\n").split("\n\n"):
+        fields = dict(line.split(" = ", 1) for line in entry.splitlines())
+        name = fields["Path"]
+        if name in names:
+            raise ValueError(f"Duplicate 7z member {name}")
+        names.add(name)
+        parts = name.split("/")
+        if parts[0] != ROOT or any(part in {"", ".", ".."} for part in parts):
+            raise ValueError(f"Unexpected 7z path {name}")
+        if fields["Block"]:
+            method = fields["Method"]
+            if re.fullmatch(r"LZMA2:\d+", method) is None:
+                raise ValueError(f"Unexpected 7z method for {name}: {method}")
+            methods.add(method)
+            files.add(name)
+        elif fields["Size"] != "0":
+            raise ValueError(f"Nonempty 7z member {name} has no compression block")
+    if not files:
+        raise ValueError(f"No LZMA2 files in {path.name}")
     run([sevenzip, "x", "-y", f"-o{directory}", str(path)])
     found = {}
     for item in directory.rglob("*"):
@@ -124,7 +143,9 @@ def sevenzip_inventory(path, sevenzip, directory, solid):
             with item.open("rb") as stream:
                 add_file(found, item.relative_to(directory).as_posix(), stream)
     shutil.rmtree(directory)
-    return found, methods
+    if found.keys() != files:
+        raise ValueError(f"7-Zip listing does not match the extracted files in {path.name}")
+    return found, sorted(methods)
 
 
 def independent_inventory(path, recipe, directory, sevenzip, zstd):

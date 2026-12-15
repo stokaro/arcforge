@@ -15,25 +15,25 @@ exact CLI flags, codecs, per-archive output hashes, and all 18 samples.
 
 | ArcForge output | Method and level | Window or dictionary | Output bytes | Median wall time | Median peak RSS |
 | --- | --- | --- | ---: | ---: | ---: |
-| ZIP | Stored | No dictionary | 10,524,718 | 71 ms | 10.3 MiB |
-| ZIP | Deflate 6, flate2 1.1.11 | 32 KiB | 8,448,758 | 237 ms | 10.7 MiB |
-| 7z, individual members | LZMA2 5, sevenz-rust2 0.27.0 | 256 KiB and 1 MiB, from member headers | 8,455,436 | 2,367 ms | 32.2 MiB |
-| 7z, solid | LZMA2 5, sevenz-rust2 0.27.0 | 1 MiB, from member headers | 4,362,206 | 2,557 ms | 26.6 MiB |
-| TAR.GZ | Deflate 6, flate2 1.1.11 | 32 KiB | 8,448,878 | 324 ms | 14.3 MiB |
-| TAR.ZST | Fastest, ruzstd 0.9.1 | 128 KiB from the frame, no external dictionary | 8,438,625 | 227 ms | 18.4 MiB |
+| ZIP | Stored | No dictionary | 10,524,718 | 42 ms | 10.1 MiB |
+| ZIP | Deflate 6, flate2 1.1.11 | 32 KiB | 8,448,758 | 175 ms | 10.5 MiB |
+| 7z, individual members | LZMA2 5, sevenz-rust2 0.27.0 | 256 KiB and 1 MiB, from member headers | 8,455,436 | 803 ms | 29.7 MiB |
+| 7z, solid | LZMA2 5, sevenz-rust2 0.27.0 | 1 MiB, from member headers | 4,362,206 | 629 ms | 26.5 MiB |
+| TAR.GZ | Deflate 6, flate2 1.1.11 | 32 KiB | 8,448,878 | 240 ms | 13.5 MiB |
+| TAR.ZST | Fastest, ruzstd 0.9.1 | 128 KiB from the frame, no external dictionary | 8,438,625 | 125 ms | 16.7 MiB |
 
 Each recipe wrote a new archive three times using the same single-worker
 settings. Wall time includes starting the CLI, reading the corpus, writing the
 archive, and ArcForge's own verification. BSD `time -l` reports the CLI's
 peak resident set per run. Separate validation outside the timed interval
 used Python's ZIP/Gzip/TAR modules, 7-Zip, and Zstandard. Each reader
-reconstructed the exact file-name-to-SHA-256 mapping, with duplicates
+reconstructed the exact file-name-to-SHA-256 mapping, with duplicate file names
 rejected. The independent 7-Zip listing also verified the requested solid
 mode. The archive sizes were stable across the three samples for each case.
 
 On this corpus, the solid 7z recipe compressed the shared regions between
 records and wrote about half as many bytes as ZIP Deflate. The recipe took
-about 2.6 seconds and 26.6 MiB peak RSS on this host. These observations cover
+about 629 ms and 26.5 MiB peak RSS on this host. These observations cover
 creation on one machine with warm filesystem caches. Solid preview latency,
 cancellation, and regression thresholds remain separate checks in
 [#66](https://github.com/stokaro/arcforge/issues/66).
