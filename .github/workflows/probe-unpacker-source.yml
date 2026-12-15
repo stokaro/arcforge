@@ -1,4 +1,4 @@
-name: Observe Unpacker Free archive metadata during Finder-style open
+name: Verify Unpacker Free selected and full extraction
 on:
   push:
     branches: [probe/post847-unpacker-source]
@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2]
+        trial: [1]
     env:
-      PACKAGE_COMMIT: 6f7ea958212e4592fc1da0a10409274ef26a9964
+      PACKAGE_COMMIT: 7fd3fd2460f5fe8bbea82ae5f040a18b81597d47
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,13 +23,14 @@ jobs:
         with:
           name: unpacker-free-bundle-aarch64-apple-darwin
           github-token: ${{ github.token }}
-          run-id: 49516222866
+          run-id: 49548782852
           path: ${{ runner.temp }}/unpacker-input
       - name: Verify the exact Unpacker Free development package
         run: |
           set -euo pipefail
           bundles=("$RUNNER_TEMP/unpacker-input"/*.zip)
           test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -a 256 -c "$(basename "${bundles[0]}").sha256")
           ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/unpacker-package"
           manifests=("$RUNNER_TEMP/unpacker-package"/*/BUILD-INFO.json)
           test "${#manifests[@]}" -eq 1
@@ -39,7 +40,7 @@ jobs:
           app="$(dirname "${manifests[0]}")/ArcForge Unpacker Free.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           printf 'ARCFORGE_UNPACKER_APP=%s\n' "$app" >> "$GITHUB_ENV"
-      - name: Record attributes without writing the fixture
+      - name: Replay selected TAR and full ZIP extraction in both appearances
         run: swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_UNPACKER_APP" "$RUNNER_TEMP/unpacker-capture" unpacker
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
