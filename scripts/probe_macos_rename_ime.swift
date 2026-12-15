@@ -185,7 +185,7 @@ func label(_ node: AXUIElement) -> String {
     return ""
 }
 
-func point(_ element: AXUIElement) throws -> CGPoint {
+func point(_ element: AXUIElement, leadingOffset: CGFloat? = nil) throws -> CGPoint {
     guard let origin = attribute(element, "AXPosition"), CFGetTypeID(origin) == AXValueGetTypeID(),
         let size = attribute(element, "AXSize"), CFGetTypeID(size) == AXValueGetTypeID() else {
         throw ProbeError(description: "The accessibility element has no screen bounds")
@@ -195,7 +195,8 @@ func point(_ element: AXUIElement) throws -> CGPoint {
     AXValueGetValue(origin as! AXValue, .cgPoint, &position)
     AXValueGetValue(size as! AXValue, .cgSize, &bounds)
     try require(bounds.width > 0 && bounds.height > 0, "The button has no visible hit area")
-    return CGPoint(x: position.x + bounds.width / 2, y: position.y + bounds.height / 2)
+    let x = min(leadingOffset ?? bounds.width / 2, bounds.width / 2)
+    return CGPoint(x: position.x + x, y: position.y + bounds.height / 2)
 }
 
 func click(_ location: CGPoint) {
@@ -1113,7 +1114,9 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         guard let control = visibleNode(session, names: ["Show Password"], role: "AXCheckBox") else {
             throw ProbeError(description: "Show Password is missing from the sheet")
         }
-        try click(point(control))
+        // The Japanese candidate window can cover the label. The check
+        // box indicator at the leading edge remains exposed.
+        try click(point(control, leadingOffset: 8))
         try session.wait("Show Password did not switch both fields") {
             passwordField(session) != nil && passwordField(session, named: "Verify") != nil
                 && secure(session) != shown && secure(session, "Verify") != shown
@@ -1246,8 +1249,6 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try focusPassword(creation)
         // A secure AppKit editor can decline the IME switch. The revealed
         // value, after the same hardware keys as the issue, must still be abc.
-        // Prepare the Romaji history when ArcForge has the foreground.
-        // The visible-field shortcut uses this history after the layout reset.
         report["secure_input_source_switch_status"] = TISSelectInputSource(japanese)
         pause(0.7)
         report["secure_input_source"] = currentSource().flatMap(sourceID) ?? ""
@@ -1286,6 +1287,7 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         for _ in 0..<3 where creation.text() != secret { press(53) }
         try require(passwordField(creation) != nil && creation.text() == secret,
                     "Escape dismissed the password prompt or changed the earlier word")
+        try shoot("04-after-escape")
         try compose(creation, after: secret)
         report["candidate_windows_before_hide"] = panels()
         try shoot("05-candidate-before-hide")
