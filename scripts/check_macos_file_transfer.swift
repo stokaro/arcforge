@@ -282,8 +282,13 @@ final class Window {
         process = try Instance(archive)
         element = AXUIElementCreateApplication(process.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 5)
-        _ = try awaitState("the window of \(archive.lastPathComponent) did not open") { window() }
         windows.append(self)
+        do {
+            _ = try awaitState("the window of \(archive.lastPathComponent) did not open") { window() }
+        } catch {
+            quit()
+            throw error
+        }
     }
 
     /// The buttons and texts of the window and its dialogs, for a failure.
@@ -360,7 +365,11 @@ final class Window {
         if process.isRunning {
             killed.append(archive.lastPathComponent)
             process.stop()
-            leftWhenStopped += sessionContents()
+            do {
+                leftWhenStopped += try sessionContents()
+            } catch {
+                failures.append("Could not inspect the stopped session: \(error)")
+            }
             forgetLeftovers()
         }
     }
@@ -376,11 +385,17 @@ let temporaryFolder = storeEdition
 let temporaryRoot = temporaryFolder.appendingPathComponent("arcforge-\(getuid())")
 
 /// What the sessions in the temporary root hold, two levels down.
-func sessionContents() -> [String] {
-    let sessions = (try? fileManager.contentsOfDirectory(atPath: temporaryRoot.path)) ?? []
-    return sessions.sorted().flatMap { session -> [String] in
+func sessionContents() throws -> [String] {
+    let names: [String]
+    do {
+        names = try fileManager.contentsOfDirectory(atPath: temporaryRoot.path)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        return []
+    }
+    return try names.sorted().flatMap { session -> [String] in
+        guard session.hasPrefix("session-") else { return [session] }
         let folder = temporaryRoot.appendingPathComponent(session)
-        let inside = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+        let inside = try fileManager.contentsOfDirectory(atPath: folder.path)
         return [session] + inside.sorted().map { "\(session)/\($0)" }
     }
 }
@@ -450,9 +465,17 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
     } catch {
         result = ["error": "\(error)"]
     }
+    do {
+        let sessions = try sessionContents()
+        result["sessions_after"] = sessions
+        if storeEdition && sessions.contains(where: { $0.hasPrefix("session-") }) {
+            throw Failure("ArcForge left an active session after quitting")
+        }
+    } catch {
+        result["error"] = [result["error"] as? String, "\(error)"].compactMap { $0 }.joined(separator: "\n")
+    }
     result["step"] = title
     result["result"] = result["error"] == nil ? "passed" : "failed"
-    result["sessions_after"] = sessionContents()
     result["sessions_when_stopped"] = leftWhenStopped
     if let error = result["error"] { failures.append("\(title): \(error)") }
     steps.append(result)
@@ -463,7 +486,7 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
 // question is not the review this check answers.
 try expect(NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "").isEmpty,
            "Another ArcForge is running; this check needs the desktop to itself")
-let staleSessions = sessionContents().filter { !$0.contains("/") }
+let staleSessions = try sessionContents().filter { !$0.contains("/") }
 if storeEdition {
     try expect(!staleSessions.contains { $0.hasPrefix("session-") }, "The Store replay needs a clean container")
 }
@@ -507,6 +530,16 @@ step("ArcForge copies a folder and Finder pastes it") {
         return files.isEmpty ? nil : files
     }
     try require(offered.count == 1 && offered[0].lastPathComponent == "Docs", "the clipboard holds \(offered)")
+    if storeEdition {
+        // Prove the directory we inspect for cleanup actually held this transfer.
+        let root = temporaryRoot.resolvingSymlinksInPath().pathComponents
+        let path = offered[0].resolvingSymlinksInPath().pathComponents
+        guard path.starts(with: root), path.count > root.count,
+              path[root.count].hasPrefix("session-") else {
+            throw failed("The Finder copy is outside the app's private session")
+        }
+        try require(try sessionContents().contains(path[root.count]), "The live session was not visible")
+    }
     key(keyV, .maskCommand)
     let pasted = inbox.appendingPathComponent("Docs")
     _ = try awaitState("Finder did not paste the folder") {
@@ -625,7 +658,7 @@ step("Quit from outside asks about a minimized window's changes") {
     try require(pressed == .success, "Don't Save did not take the press (\(pressed.rawValue))")
     _ = try awaitState("ArcForge did not quit after Don't Save", timeout: 15) { window.process.isRunning ? nil : true }
     try require(digest(pending) == original, "Pending.zip changed")
-    let left = sessionContents().filter { $0.hasPrefix("session-") && !$0.contains("/") }
+    let left = try sessionContents().filter { $0.hasPrefix("session-") && !$0.contains("/") }
     try require(left.isEmpty, "the quit left \(left)")
     return [:]
 }
