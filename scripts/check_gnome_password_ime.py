@@ -74,6 +74,30 @@ def password_fields(root):
     return fields
 
 
+def peek_icon_points(pixels, suggest):
+    right = suggest["x"] + suggest["w"]
+    left, top, bottom = right - 19, suggest["y"] - 185, suggest["y"] - 20
+    spans = []
+    for y in range(top, bottom):
+        xs = [x for x in range(left, right + 19) if pixels[x, y] < 136]
+        if len(xs) < 3:
+            continue
+        if spans and y == spans[-1][-1][0] + 1:
+            spans[-1].append((y, xs))
+        else:
+            spans.append([(y, xs)])
+    points = []
+    for span in spans:
+        if not 6 <= len(span) <= 17:
+            continue
+        xs = [x for _, row in span for x in row]
+        if 9 <= max(xs) - min(xs) + 1 <= 23:
+            points.append(((min(xs) + max(xs)) // 2, (span[0][0] + span[-1][0]) // 2))
+    assert len(points) == 2 and abs(points[0][0] - points[1][0]) <= 3, (
+        f"Expected two aligned peek icons in the dialog, found {points}")
+    return points
+
+
 def replay(application, output, source):
     assert os.environ.get("ARCFORGE_REPLAY_SESSION") == "gnome"
     assert os.environ.get("WAYLAND_DISPLAY") and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -145,47 +169,26 @@ def replay(application, output, source):
         current = field()
         return text(current) if current else None
 
-    def click_visible_peek_icon(root, protected_field):
-        # A GTK password entry's peek glyph is not an AT-SPI button on this
-        # runner. Calibrate dialog coordinates against the centered Cancel
-        # label in the composed desktop and locate the glyph by its pixels.
-        cancel = wait("Cancel in the password dialog", lambda: button(shown(root), {"cancel"}))
-        cancel_bounds = cancel.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-        field_bounds = protected_field.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+    def click_visible_peek_icon():
+        # This GTK version does not expose the peek glyphs as buttons. Use
+        # the rendered Suggest label to locate the two eye glyphs in the
+        # right-hand edge of the password fields on the composed desktop.
         image = desktop.frame()
-        found = [word for word in ocr(image) if word["text"].casefold() == "cancel"]
-        assert len(found) == 1, f"Expected one visible Cancel label, found {len(found)}"
-        label = found[0]
-        origin_x = label["x"] + label["w"] // 2 - (cancel_bounds.x + cancel_bounds.width // 2)
-        origin_y = label["y"] + label["h"] // 2 - (cancel_bounds.y + cancel_bounds.height // 2)
-        right = origin_x + field_bounds.x + field_bounds.width
-        middle = origin_y + field_bounds.y + field_bounds.height // 2
-        left = right - 29
-        assert 0 <= left < right + 29 <= image.width and 7 <= middle < image.height - 7
-        pixels = image.convert("L").load()
-        columns = [x for x in range(left, right + 29)
-                   if sum(pixels[x, y] < 136 for y in range(middle - 7, middle + 8)) >= 2]
-        spans = []
-        for x in columns:
-            if spans and x == spans[-1][-1] + 1:
-                spans[-1].append(x)
-            else:
-                spans.append([x])
-        icons = [span for span in spans if 9 <= len(span) <= 23]
-        assert len(icons) == 1, f"Expected one peek glyph near the password field, found {len(icons)}"
-        icon = icons[0]
-        desktop.click(((icon[0] + icon[-1]) // 2, middle))
+        words = [word for word in ocr(image) if word["text"].casefold() == "suggest"]
+        assert len(words) == 1, f"Expected one visible Suggest label, found {len(words)}"
+        x, y = peek_icon_points(image.convert("L").load(), words[0])[0]
+        desktop.click((x, y))
         report["peek_activation"].append("pointer on native icon")
 
     def toggle(show):
-        root, fields = wait("native password prompt", lambda: dialog(2))
+        root, _ = wait("native password prompt", lambda: dialog(2))
         labels = ({"show text", "show password"} if show else {"hide text", "hide password"})
         control = button(shown(root), labels)
         if control is not None:
             action(control)
             report["peek_activation"].append("AT-SPI action")
         else:
-            click_visible_peek_icon(root, fields[0])
+            click_visible_peek_icon()
         wait("revealed field" if show else "secure field", lambda: field() and
              (field().getRoleName() != "password text") == show)
 
