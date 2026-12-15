@@ -126,3 +126,37 @@ The run combined `--large-entry`, `--large-offset`, and `--entry-count`.
 This replay covers CLI write boundaries for [#66](https://github.com/stokaro/arcforge/issues/66).
 The 95.55-second elapsed time includes fixture generation and independent
 verification. It does not measure GUI indexing or frame latency.
+
+## Choose a write budget and recover from a refusal
+
+On macOS 27.2.1 ARM64 with APFS scratch space, ArcForge's desktop controller
+at `306bdcd99fefef006a90895fdd222cc794eff106` ran two opt-in tests with
+real sparse 1 GiB + 17-byte inputs. The tests supply paths at the file picker
+boundary and exercise the real review, controller, archive worker, and
+output checks.
+
+- **New Archive.** Standard skips the input in the review. Choosing Large
+  Archives recalculates the review and shows its 16 GiB per-entry limit.
+  The requested archive is written with the full input length.
+- **Add and Save.** Standard explains the refusal and points to ZIP Write
+  Limits. Switching to Large Archives makes the replacement reviewable.
+  Staging preserves the source. If Standard is active again at Save, the
+  save leaves the source bytes and staged edit in place. Switching back
+  to Large Archives saves the replacement and retains the other file.
+- **Preference.** The workspace gate at the same revision also passed the
+  profile dialog test. It starts at No Limits, persists an explicit choice,
+  and keeps that choice on Cancel.
+
+The [native profile captures](../screenshots/zip-write-limits/README.md#no-limits-by-default)
+show the actual dialogs. The [packaged CLI replay above](#packaged-macos-arm64-boundary-replay)
+independently exercises explicit per-entry and physical-read caps and
+checks the outputs. The [limits inventory](reference/limits.md) records
+the scope of each profile, script override, background budget, and decoder
+constraint.
+
+```sh
+cargo test --locked -p arcforge-ui-egui --all-features --lib desktop_ \
+    -- --ignored --skip measure_desktop_open --test-threads=1
+cargo test --locked -p arcforge-ui-egui --all-features --lib \
+    a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile
+```
