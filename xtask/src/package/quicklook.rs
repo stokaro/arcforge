@@ -32,7 +32,7 @@ const UNPACKER_ENTITLEMENTS: &str =
 
 /// The App Store variant's entitlements, with the reason for each in
 /// docs/mac-app-store-capabilities.md.
-const APP_STORE_ENTITLEMENTS: [(&str, &str); 3] = [
+const APP_STORE_ENTITLEMENTS: [(&str, &str); 2] = [
     (
         APPEX,
         include_str!("../../../release/app-store/ArcForgeQuickLook.entitlements"),
@@ -40,10 +40,6 @@ const APP_STORE_ENTITLEMENTS: [(&str, &str); 3] = [
     (
         APP,
         include_str!("../../../release/app-store/ArcForge.entitlements"),
-    ),
-    (
-        CLI,
-        include_str!("../../../release/app-store/arcforge-cli.entitlements"),
     ),
 ];
 /// Every type of a format the core opens by path. The first fifteen are
@@ -151,7 +147,7 @@ pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 4] = [
 /// docs/decisions/macos-dmg.md. ArcForge Unpacker Free declares only its
 /// own formats, as a viewer, because it changes no archive.
 pub(crate) fn document_types_plist(variant: Variant) -> String {
-    let (types, role): (&[&str], &str) = if variant.has_cli_and_extension() {
+    let (types, role): (&[&str], &str) = if variant.has_quick_look_extension() {
         (&CONTENT_TYPES, "Editor")
     } else {
         (&UNPACKER_CONTENT_TYPES, "Viewer")
@@ -168,7 +164,7 @@ pub(crate) fn document_types_plist(variant: Variant) -> String {
 /// The app's `UTImportedTypeDeclarations` entry; none for ArcForge
 /// Unpacker Free, which opens only types macOS declares.
 pub(crate) fn imported_types_plist(variant: Variant) -> String {
-    if !variant.has_cli_and_extension() {
+    if !variant.has_quick_look_extension() {
         return String::new();
     }
     let declarations: String = IMPORTED_TYPES
@@ -196,7 +192,7 @@ pub(crate) fn bundle_files(variant: Variant) -> Vec<String> {
     let signature = variant
         .application()
         .contents("_CodeSignature/CodeResources");
-    if !variant.has_cli_and_extension() {
+    if !variant.has_quick_look_extension() {
         return vec![signature];
     }
     vec![
@@ -364,7 +360,7 @@ pub(crate) fn verify_signatures(
             .join(target.variant.application().bundle)
             .as_os_str(),
     ])?;
-    if target.variant.has_cli_and_extension() {
+    if target.variant.has_quick_look_extension() {
         codesign(&[
             "--verify".as_ref(),
             "--strict".as_ref(),
@@ -687,7 +683,7 @@ mod tests {
                     "files.user-selected.read-write",
                 ],
                 APPEX => &["app-sandbox", "files.user-selected.read-only"],
-                _ => &["app-sandbox", "inherit"],
+                _ => panic!("unexpected App Store executable: {code}"),
             };
             assert_eq!(keys, expected, "{code}");
             assert_eq!(keys.len(), committed.matches("<key>").count());

@@ -307,8 +307,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
 }
 
 /// Inspect the App Store variant's package. Its sandboxed code is not
-/// started: the app would create a container in the user's Library, and the
-/// bundled CLI runs only as a child of the app.
+/// started: the app would create a container in the user's Library.
 fn verify_app_store_package(
     root: &Path,
     options: &Options,
@@ -705,7 +704,7 @@ fn inspect_package(
         {
             return Err("macOS application Info.plist differs from the package contract".into());
         }
-        if target.variant.has_cli_and_extension() {
+        if target.variant.has_quick_look_extension() {
             crate::package::quicklook::inspect(&directory.0, target)?;
         }
     }

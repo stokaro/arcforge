@@ -60,7 +60,7 @@ const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 /// attached image), after checking each against the bundle: none for a
 /// target without one, or for ArcForge Unpacker Free.
 pub(crate) fn records(directory: &Path, target: &Target) -> Result<Vec<Value>> {
-    if target.minimum_macos.is_some() && target.variant.has_cli_and_extension() {
+    if target.minimum_macos.is_some() && target.variant.has_quick_look_extension() {
         return Ok(vec![quick_look(directory, target)?]);
     }
     if target.target.contains("windows") {

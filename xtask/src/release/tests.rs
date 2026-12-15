@@ -208,7 +208,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             fs::write(&destination, b"fixture signature")?;
         }
     }
-    if target.target.contains("apple") && target.variant.has_cli_and_extension() {
+    if target.target.contains("apple") && target.variant.has_quick_look_extension() {
         let extension = staging.0.join(crate::package::quicklook::APPEX);
         fs::write(
             extension.join("Contents/Info.plist"),
@@ -760,7 +760,22 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     let dist = directory.0.join("dist-app-store");
     bundle_fixture(&root, &dist, store, &store_build)?;
     let (unpacked, _) = inspect_package(&root, &dist, store, &store_build)?;
+    assert_eq!(store.cli, None);
     assert!(!unpacked.0.join("arcforge-cli").exists());
+    let bundled_cli = "ArcForge.app/Contents/MacOS/arcforge-cli";
+    assert!(!unpacked.0.join(bundled_cli).exists());
+    assert!(unpacked.0.join(crate::package::quicklook::APPEX).is_dir());
+
+    let extra_cli = Directory::new()?;
+    crate::package::copy_directory(&unpacked.0, &extra_cli.0)?;
+    fs::write(
+        extra_cli.0.join(bundled_cli),
+        b"unexpected command-line tool",
+    )?;
+    let error = verify_bundle_inventory(&root, &extra_cli.0, store)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains(bundled_cli), "{error}");
     // The release gate reads `dist` and expects no such file there.
     let error = verify_inventory(&manifest, &dist, true, true)
         .unwrap_err()

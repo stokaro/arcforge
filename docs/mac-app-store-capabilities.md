@@ -40,7 +40,7 @@ operations are the same as before.
 | Capability | Reason | Instead |
 | --- | --- | --- |
 | Open in ArcForge in the Quick Look preview | An extension may open its application only with a temporary sandbox exception, and App Review asks for a justification of every one ([decision](decisions/native-preview-hosts.md#open-in-arcforge)) | Open the file in Finder |
-| The CLI beside the application | The store delivers one application | The CLI is inside the application; see [the CLI](#the-command-line-tool) |
+| Command-line and Midnight Commander integration | Terminal cannot start the CLI under inherited App Sandbox entitlements | Use the CLI from a [direct distribution](#the-command-line-tool) |
 | Programs that a preset runs after an operation | The sandbox refuses a program the user installed, and choosing it in a panel does not change that ([Apple](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)). A program of macOS runs, but only inside the sandbox | The other actions afterward: the Trash, a folder for the sources, Show in Finder and the notification. A preset with programs keeps them in its file, and its window offers Remove Programs; [#635](https://github.com/stokaro/arcforge/issues/635) may bring scripts back from `~/Library/Application Scripts` |
 
 Nothing else is left out: no format, no encryption and no other command of the window.
@@ -56,7 +56,7 @@ load the same system libraries as in the full variant.
 
 | Capability | App Store | Adapted by |
 | --- | --- | --- |
-| Browse, preview, test, hash and extract every format in [formats](formats.md), encrypted ones included | Seen with ZIP. Packaging asks the CLI for its providers and compares them with the manifest, as for the full variant | None |
+| Browse, preview, test, hash and extract every format in [formats](formats.md), encrypted ones included | Seen with ZIP on the installed development app. Packaging verifies the desktop executable and the Quick Look extension | None |
 | Create, edit, encrypt, split, repair | Seen: edits saved in place and under a new name, a RAR set with volumes created, a missing volume rebuilt. Encryption and Repair Archive were not tried; they write like the others | None |
 | Passwords remembered in the keychain | Test tool: adds, reads and deletes an item | [#635](https://github.com/stokaro/arcforge/issues/635), also for [items of another variant](#beside-another-variant) |
 
@@ -110,7 +110,7 @@ were. ArcForge asks once per folder and never for the folder of a save.
 | Notifications, the Dock and recent documents | Not tried | #635 |
 | Programs after an extraction or a save | [Left out](#what-is-left-out). Test tool: a program of macOS runs, inside the sandbox. A user's own program is not found | #635, for example with scripts in the folder macOS has for them, `~/Library/Application Scripts/com.stokaro.arcforge` |
 | Trash the sources afterward | Seen with a preset | None |
-| Midnight Commander integration | It runs the CLI from a terminal, which is refused | #635 |
+| Midnight Commander integration | The integration is available with the CLI from the direct distributions | #635 |
 
 ## Settings and temporary files
 
@@ -128,17 +128,14 @@ folders, so nothing had to change.
 
 ## The command-line tool
 
-The CLI is in `Contents/MacOS` as in the full variant, signed with the sandbox
-and `com.apple.security.inherit`. Such a tool has the sandbox of the process that
-starts it, and macOS stops it at once when that process has none. Both were seen:
-a sandboxed parent runs `arcforge-cli version`, and a terminal gets a crash with
-signal 5. So nobody can use it from a terminal or a script today. The application
-does not start it either.
-
-Apple requires a sandbox for every executable in a store application. A CLI with
-its own sandbox, without `inherit`, also stopped at its start in the one way that
-was tried. #635 decides whether the CLI stays and how it can be used. It is kept
-until then because nothing forbids it.
+The paid store package ships the desktop application and its Quick Look
+extension. An earlier development bundle carried an inherited-sandbox CLI.
+A sandboxed test parent ran `arcforge-cli version`, while launching it from
+Terminal ended with signal 5. The desktop app uses the archive core directly,
+so the CLI served neither an in-app workflow nor terminal users there. Both
+direct distributions of ArcForge provide the CLI and its Midnight Commander
+integration. The store package verifier checks the exact file list and rejects
+an embedded or standalone CLI.
 
 ## Entitlements
 
@@ -152,7 +149,6 @@ less.
 | Application | `com.apple.security.files.user-selected.executable` | Extracted programs and scripts keep their permission to run. Without it macOS gives each file the application writes a quarantine attribute that stops it from starting, also when the archive was not downloaded. The App Review asks for a reason for it; this is the reason. A downloaded archive passes its own mark to the files, so Gatekeeper checks them as in the full variant |
 | Application | `com.apple.security.files.user-selected.read-write` | Open, change and create the files the user names |
 | Extension | `com.apple.security.files.user-selected.read-only` | Read the file that Quick Look shows. The same as in the full variant |
-| CLI | `com.apple.security.inherit` | Work with the files of the application that starts it. Apple allows no other sandbox entitlement beside these two |
 
 There is no network entitlement, because ArcForge makes no connection; links open
 in the browser. There is none for Downloads or other standard folders either: the
@@ -177,9 +173,8 @@ before it asks, or uses another way.
 | Some starts | `deny(1) iokit-open-user-client AppleNVMeEANUC` | Nothing; no effect seen |
 | Each start of the extension, macOS 26 | `arcforge-quicklook deny(1) mach-lookup com.apple.backboard.hid-services.xpc` | Nothing; no effect seen |
 
-The CLI as a child of the sandboxed application, with a file that was not
-granted, gets `deny(1) file-read-data` for that file (#633). The application does
-not start it.
+A sandboxed test parent running the CLI from an older development bundle
+received `deny(1) file-read-data` for a file without a grant (#633).
 
 ## Beside another variant
 

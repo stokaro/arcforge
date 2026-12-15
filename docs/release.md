@@ -41,7 +41,7 @@ cargo xtask package --target x86_64-unknown-linux-gnu
 cargo xtask verify-package --target x86_64-unknown-linux-gnu
 ```
 
-Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
+Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. Direct packages contain the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
 For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
@@ -240,20 +240,19 @@ application ([decision](decisions/build-variants.md)). Its ZIP goes to
 `dist-app-store/`, so it is never among the release assets in `dist/`. It
 differs from the macOS bundle described here in this:
 
-- The CLI is in the application only, at `Contents/MacOS/arcforge-cli`.
-- The application, the extension and the CLI are signed ad hoc with the
-  entitlements in [`release/app-store`](../release/app-store): the App Sandbox
-  and, for the first two, the files the user selects. The reasons are in
-  [its capabilities](mac-app-store-capabilities.md#entitlements).
-- There is no disk image, no Developer ID signature and no native evidence.
-  `verify-package --variant app-store` inspects the package and never starts
-  it: a sandboxed app creates a container in the Library of whoever runs it, and
-  the CLI starts only from the application. Packaging asks the CLI about its
-  backends before it signs it.
+- The package contains the application and its Quick Look extension.
+  Both are signed ad hoc with the entitlements in
+  [`release/app-store`](../release/app-store). The app has read-write access
+  to user-selected files and the extension has read-only access. The reasons
+  are in [its capabilities](mac-app-store-capabilities.md#entitlements).
+- `verify-package --variant app-store` checks the exact ZIP inventory, app
+  and extension architecture, signatures, and entitlements. CI runs native
+  tests separately with the sandbox and its own Library container.
 
-CI packages and checks it in the job **App Store variant macOS ARM64**, on main
-only. The package is for tests on a disposable machine. The signature with
-Apple's certificate, the store package and the upload are #636.
+CI packages and checks it in **App Store variant macOS ARM64** on main and
+pull requests labeled `ci-screenshots`. This is a development package for
+disposable machines. Store distribution signing, packaging, and upload are
+tracked in #636.
 
 ### Unpacker Free variant
 
@@ -426,7 +425,7 @@ To regenerate the checked-in native assets on macOS, run
 `--llvm-rc` when LLVM is outside `PATH`. Regular builds use the
 checked-in outputs. [Apple Icon Composer](https://developer.apple.com/icon-composer/)
 
-The packager checks executable architecture and completeness before archiving, and where the host runs the target it also runs the staged CLI's backend check (below). `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
+The packager checks executable architecture and completeness before archiving. For direct packages, it runs the staged CLI's backend check when the host can execute the target. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
 
