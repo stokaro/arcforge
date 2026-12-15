@@ -1,0 +1,79 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "891e60713b0a7614be490cc1923ffabeb7aec913ab6da8862eb3c8b2d7f9f4a8",
+    "driver_commit": "7e3e062d681627c6edc876580499569f927efb12",
+    "product_commit": "7e3e062d681627c6edc876580499569f927efb12"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "actions": {
+    "search": [
+      {
+        "action": "shortcut undo",
+        "value": ""
+      },
+      {
+        "action": "shortcut redo",
+        "value": "Copy"
+      },
+      {
+        "action": "menu undo",
+        "value": ""
+      },
+      {
+        "action": "menu redo",
+        "value": "Copy"
+      }
+    ],
+    "rename": [
+      {
+        "action": "shortcut undo",
+        "value": "Move me.txt"
+      },
+      {
+        "action": "shortcut redo",
+        "value": "Edited name.txt"
+      },
+      {
+        "action": "menu undo",
+        "value": "Move me.txt"
+      },
+      {
+        "action": "menu redo",
+        "value": "Edited name.txt"
+      }
+    ],
+    "comment": [
+      {
+        "action": "shortcut undo",
+        "value": ""
+      },
+      {
+        "action": "shortcut redo",
+        "value": "Delivery note"
+      },
+      {
+        "action": "menu undo",
+        "value": ""
+      },
+      {
+        "action": "menu redo",
+        "value": "Delivery note"
+      }
+    ],
+    "comment_staged_source_unchanged": true,
+    "archive_undo_and_redo": true
+  }
+}
