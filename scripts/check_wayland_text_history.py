@@ -155,7 +155,8 @@ def replay(application, output, source):
         report["stage"] = "search"
         keys("ctrl+f")
         history("search", "", "Copy")
-        keys("Escape")
+        report["stage"] = "close search"
+        click(wait("the Close search button", lambda: button("Close search")))
         move = wait("the Move me.txt row after closing Search", lambda: row("Move me.txt"))
         click(move)
         wait("Move me.txt selected", lambda: row("Move me.txt").getState().contains(pyatspi.STATE_SELECTED))

@@ -143,7 +143,10 @@ try {
     $report.stage = 'search'
     Send-Chord $app.Id 'Ctrl+F'
     Verify-TextHistory 'search' '' 'Copy'
-    Send-Chord $app.Id 'Escape'
+    $report.stage = 'close search'
+    Click-Element (Wait-For 'the Close search button' {
+        Find-Typed $workspace 'Close search' ([System.Windows.Automation.ControlType]::Button)
+    })
     Select-Member 'Move me.txt'
     $report.stage = 'rename'
     Send-Chord $app.Id 'F2'
