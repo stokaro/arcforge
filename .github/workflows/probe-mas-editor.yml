@@ -1,4 +1,4 @@
-name: Verify a pinned folder after App Sandbox relaunch
+name: Verify App Sandbox Open With and Finder reveal
 on:
   push:
     branches: [probe/post847-mas-editor]
@@ -6,7 +6,7 @@ permissions:
   actions: read
   contents: read
 jobs:
-  pinned-folder:
+  handoff:
     runs-on: macos-15
     timeout-minutes: 12
     env:
@@ -27,29 +27,30 @@ jobs:
           archives=("$RUNNER_TEMP/mas-input"/*.zip)
           test "${#archives[@]}" -eq 1
           (cd "$(dirname "${archives[0]}")" && shasum -a 256 -c "$(basename "${archives[0]}").sha256")
-          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/mas-with-favorites"
-          manifests=("$RUNNER_TEMP/mas-with-favorites"/*/BUILD-INFO.json)
+          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/mas-with-handoff"
+          manifests=("$RUNNER_TEMP/mas-with-handoff"/*/BUILD-INFO.json)
           test "${#manifests[@]}" -eq 1
           jq -e --arg sha "$PACKAGE_COMMIT" \
             '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
             "${manifests[0]}"
           app="$(dirname "${manifests[0]}")/ArcForge.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/mas-favorites-entitlements.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/mas-favorites-entitlements.plist")" = true
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/mas-handoff-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/mas-handoff-entitlements.plist")" = true
           printf 'ARCFORGE_APP_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
-      - name: Pin a folder and reopen its ZIP from Files
+      - name: Use Open With and Show in Finder
         run: |
           set -euo pipefail
-          output="$RUNNER_TEMP/mas-favorites"
-          swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$output" app-store-favorites
+          output="$RUNNER_TEMP/mas-handoff"
+          swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$output" app-store-handoff
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
-            and .volume_qualified_folder_bookmark_written and .folder_listed_after_restart_without_question
-            and .file_opened_after_restart_without_question and .archive_unchanged and .failures == []' "$output/report.json"
+            and .cancel_preserved_archive and .explicit_editor_received_private_copy
+            and .finder_selected_failed_source and .private_copy_removed_on_quit
+            and .sources_unchanged and .failures == []' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: macos-app-store-favorites
-          path: ${{ runner.temp }}/mas-favorites/
+          name: macos-app-store-handoff
+          path: ${{ runner.temp }}/mas-handoff/
           if-no-files-found: warn
           retention-days: 7
