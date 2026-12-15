@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Run after verify-package on the disposable macOS desktop. Keep the paid
+# binaries on the runner. Only the reports and synthetic frames go to CI.
+set -euo pipefail
+
+[[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+[[ "$GITHUB_SHA" == "$(git rev-parse HEAD)" ]]
+export PACKAGE_COMMIT="$GITHUB_SHA"
+work="$(mktemp -d "$RUNNER_TEMP/arcforge-full.XXXXXX")"
+output="$RUNNER_TEMP/arcforge-direct-replay"
+mkdir "$output"
+
+archives=(dist/arcforge-*-"$TARGET".zip)
+test "${#archives[@]}" -eq 1
+archive="${archives[0]}"
+(cd dist && shasum -c "$(basename "$archive").sha256")
+ditto -x -k "$archive" "$work/bundle"
+apps=("$work"/bundle/*/ArcForge.app)
+test "${#apps[@]}" -eq 1
+app="${apps[0]}"
+info="$app/Contents/Resources/BUILD-INFO.json"
+jq -e --arg sha "$PACKAGE_COMMIT" --arg target "$TARGET" '
+  .source_commit == $sha and .source_dirty == false and .target == $target
+  and .channel == "direct-download" and .variant == "full"' "$info"
+codesign --verify --deep --strict --verbose=2 "$app"
+codesign --display --entitlements - --xml "$app" > "$work/entitlements.plist"
+if [[ -s "$work/entitlements.plist" ]]; then
+  plutil -convert json -o - "$work/entitlements.plist" | jq -e 'has("com.apple.security.app-sandbox") | not'
+fi
+test ! -e "$app/Contents/_MASReceipt"
+test ! -e "$app/Contents/embedded.provisionprofile"
+cli="$app/Contents/MacOS/arcforge-cli"
+test -x "$cli"
+
+# Use the actual F2 helper protocol and the other panel's empty directory.
+# No MC install or edits to the runner's existing configuration are needed.
+mkdir "$work/source" "$work/other"
+(
+  cd "$work/source"
+  printf 'Notes from Midnight Commander.\n' > Notes.txt
+  /usr/bin/zip -q Archive.zip Notes.txt
+  original="$(shasum -a 256 Archive.zip)"
+  packet="$(printf '%s\n|other|\n%s\n|selection|\nArchive.zip' "$PWD" "$work/other")"
+  printf '%s\n' "$packet" | XDG_STATE_HOME="$work/state" "$cli" __mc-extract --other-panel
+  cmp Notes.txt "$work/other/Archive/Notes.txt"
+  test "$(find "$work/other" -mindepth 1 | LC_ALL=C sort)" = "$(printf '%s\n%s' "$work/other/Archive" "$work/other/Archive/Notes.txt")"
+  test "$original" = "$(shasum -a 256 Archive.zip)"
+)
+jq --arg archive "$(shasum -a 256 "$archive" | cut -d ' ' -f1)" '
+  {source_commit, variant, channel, target, archive_sha256: $archive,
+   app_sandbox: false, store_receipt: false, embedded_profile: false, mc_other_panel_verified: true}' \
+  "$info" > "$output/package.json"
+
+export ARCFORGE_TEXTEDIT_REPLAY="$work/replay"
+xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
+xcrun swift scripts/capture_macos_settings_activity.swift "$app" "$output" full-editor
+jq -e --arg sha "$PACKAGE_COMMIT" '
+  .package_source_commit == $sha and .typed_path_opened and .portable_recent_without_bookmark
+  and .copy_in_app_container == false and .copy_in_private_session and .editor.replacement_observed
+  and .editor_update_staged and .archive_unchanged_before_save and .zip_verified_after_save
+  and .failures == []' "$output/report.json"

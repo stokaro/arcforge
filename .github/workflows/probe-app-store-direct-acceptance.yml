@@ -1,0 +1,101 @@
+name: Verify the paid editions through Open by Path
+on:
+  push:
+    branches: [probe/app-store-direct-acceptance]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  macos-app-store-native:
+    name: App Store typed path
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      PACKAGE_COMMIT: e78f77dca3282e49a0adde95133059af562abad7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-store-bundle-aarch64-apple-darwin
+          github-token: ${{ github.token }}
+          run-id: 49634147682
+          path: ${{ runner.temp }}/arcforge-mas-input
+      - name: Unpack the verified App Store development package for native tests
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/arcforge-mas-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/arcforge-mas-package"
+          manifests=("$RUNNER_TEMP/arcforge-mas-package"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
+            "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          printf 'ARCFORGE_MAS_CI_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Ask for access to a typed path and save the edited copy
+        run: |
+          set -euo pipefail
+          export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/arcforge-mas-textedit-replay"
+          output="$RUNNER_TEMP/arcforge-mas-path"
+          xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-path
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .typed_path_opened
+            and .typed_path_cancel_preserved_archive and .copy_in_app_container and .copy_in_private_session
+            and .editor.replacement_observed and .editor_update_staged and .archive_unchanged_before_save
+            and .zip_verified_after_save and .failures == []' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-app-store-path
+          path: ${{ runner.temp }}/arcforge-mas-path/
+          if-no-files-found: warn
+          retention-days: 7
+
+  macos-full:
+    name: Full edition macOS ARM64
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-full
+      - name: Package the full edition
+        run: cargo xtask package --target "$TARGET"
+      - name: Verify the package and its disk image
+        run: |
+          cargo xtask verify-package --target "$TARGET"
+          cargo xtask verify-dmg --target "$TARGET"
+      - name: Exercise direct path entry, TextEdit, and the Midnight Commander helper
+        run: bash scripts/check_macos_full_integration.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-direct-replay
+          path: |
+            ${{ runner.temp }}/arcforge-direct-replay/*.json
+            ${{ runner.temp }}/arcforge-direct-replay/*.png
+          if-no-files-found: warn
+          retention-days: 7
