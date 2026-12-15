@@ -392,9 +392,19 @@ public static class ArcForgeWindows
     public static List<string> Texts(IntPtr window) {
         var texts = new List<string>();
         var root = AutomationElement.FromHandle(window);
-        foreach (AutomationElement element in root.FindAll(TreeScope.Subtree, Condition.TrueCondition)) {
-            string name = element.Current.Name;
-            if (!string.IsNullOrEmpty(name)) texts.Add(name);
+        // Ask for each name with its element. A status update can replace
+        // a row between FindAll and a separate cross-process Current.Name.
+        var request = new CacheRequest {
+            AutomationElementMode = AutomationElementMode.None,
+            TreeFilter = Automation.RawViewCondition,
+            TreeScope = TreeScope.Element
+        };
+        request.Add(AutomationElement.NameProperty);
+        using (request.Activate()) {
+            foreach (AutomationElement element in root.FindAll(TreeScope.Subtree, Condition.TrueCondition)) {
+                string name = element.Cached.Name;
+                if (!string.IsNullOrEmpty(name)) texts.Add(name);
+            }
         }
         return texts;
     }
@@ -1136,6 +1146,18 @@ function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
     }
     $found
 }
+# Only for a read inside Wait-Window. Discard a stale UI Automation
+# snapshot and let the existing deadline bound the next observation.
+# Never repeat the Explorer command or accept an incomplete match.
+function Get-WindowTextSample([IntPtr]$Window) {
+    try { [ArcForgeWindows]::Texts($Window) }
+    catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -isnot [System.Windows.Automation.ElementNotAvailableException] -and
+            $cause.Message -ne 'Expecting object to be local') { throw }
+        Write-Warning "UI Automation could not read window $Window ($($cause.GetType().Name), $($cause.HResult)). Waiting for the next sample."
+    }
+}
 function Wait-Window([int]$ProcessId, [scriptblock]$Match, [int]$Seconds = 60) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
@@ -1513,7 +1535,7 @@ Invoke-Check 'open-archive-through-registration' {
     Invoke-ExplorerAction $secondArchive 'Test with ArcForge'
     $expectedTest = 'Tested {0}{1}{2}: the entry is intact.' -f [char]0x201c, $secondName, [char]0x201d
     $tested = Wait-Window $process.Id {
-        $_[0] -eq $second[0] -and [ArcForgeWindows]::Texts($_[0]) -contains $expectedTest
+        $_[0] -eq $second[0] -and @(Get-WindowTextSample $_[0]) -ccontains $expectedTest
     } 30
     Assert ($null -ne $tested) 'The Explorer Test action did not report a verified archive in the owning window.'
     Save-Capture $second[0] '05c-explorer-test' 'File Explorer tested the selected archive in its existing ArcForge window' -Fit
@@ -1529,7 +1551,7 @@ Invoke-Check 'open-archive-through-registration' {
     $sampleHash = (Get-FileHash -LiteralPath $Sample).Hash
     Invoke-ExplorerAction $Sample 'Compress with ArcForge'
     $compressionDialog = Wait-Window $process.Id {
-        $_[2] -eq '#32770' -and @([ArcForgeWindows]::Texts($_[0]) | Where-Object { $_ -like '*1 item selected*' }).Count -gt 0
+        $_[2] -eq '#32770' -and @(Get-WindowTextSample $_[0] | Where-Object { $_ -like '*1 item selected*' }).Count -gt 0
     } 30
     Assert ($null -ne $compressionDialog) 'The Explorer Compress action did not start New Archive with the selected file.'
     Save-Capture $compressionDialog[0] '05e-explorer-compress' 'File Explorer opened New Archive with one selected file' -Fit
