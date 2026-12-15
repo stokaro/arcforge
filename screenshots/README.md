@@ -29,6 +29,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive list icon size](archive-list-icon-size/README.md) | View menu, measured row pitch, and selection continuity on the four desktops |
 | [Archive selection variants](archive-selection-variants/README.md) | Shift range, Ctrl add and remove, Select All, blank-space deselection, and inactive-window appearance on Windows, GNOME, and Plasma |
 | [Internal archive edits](archive-internal-edits/README.md) | New Folder, pointer moves, Ctrl-drag copies, and independent verification of the saved ZIP |
+| [Undo and Redo in archive text fields](archive-text-history/README.md) | Text history, staged comments, and archive history with an unchanged source ZIP |
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
@@ -184,6 +185,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Quick Look extension lifecycle](quicklook-lifecycle/README.md) | System Settings' Quick Look sheet at the default election, off and on, on Apple silicon macOS 15 and 26 and Intel macOS 15, with pluginkit, Launch Services and Quick Look host records through install, Replace, repair, upgrade and uninstall beside a competing extension |
 | [Quick Look beside BetterZip](quicklook-betterzip-coexistence/README.md) | Finder ZIP, TAR, and 7z previews as Quick Look switches change, after login, and after uninstall |
 | [Archive opening progress](archive-open-progress/README.md) | The phase, its counter and Stop while ArcForge searches, decodes and lists an archive |
+| [Archive list preparation](archive-index-preparation/README.md) | The first indexed rows, partial count, and Stop while a 40,000-entry ZIP opens on macOS, Windows, and Linux |
 | [Files between ArcForge, file managers and a second window](file-transfer/README.md) | Copy and Paste with Finder, File Explorer and Files, a cut between two windows that removes the source only after the target saved, a TAR that refuses the paste, a Files drop on GNOME Wayland at 1× and 2×, and the quit question for a minimized window on macOS |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 
