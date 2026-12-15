@@ -15,7 +15,7 @@ import pyatspi
 
 from check_linux_archive_selection import ORIGIN_PROBE, pointer_position
 from check_wayland_archive_go import keys, walk
-from check_wayland_pane_replay import App, Desktop
+from check_wayland_pane_replay import App, Desktop, ocr
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 
@@ -87,7 +87,7 @@ def replay(application, output, source):
     report = {"status": "incomplete", "stage": "open new archive", "platform": platform.platform(),
               "product_commit": source, "driver_commit": os.environ.get("GITHUB_SHA"),
               "frames": [], "visual_composition_review": "pending", "display_scale": desktop.scale,
-              "peek_activation": "AT-SPI action"}
+              "peek_activation": []}
     app = None
 
     def frame(label):
@@ -145,11 +145,47 @@ def replay(application, output, source):
         current = field()
         return text(current) if current else None
 
+    def click_visible_peek_icon(root, protected_field):
+        # A GTK password entry's peek glyph is not an AT-SPI button on this
+        # runner. Calibrate dialog coordinates against the centered Cancel
+        # label in the composed desktop and locate the glyph by its pixels.
+        cancel = wait("Cancel in the password dialog", lambda: button(shown(root), {"cancel"}))
+        cancel_bounds = cancel.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        field_bounds = protected_field.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        image = desktop.frame()
+        found = [word for word in ocr(image) if word["text"].casefold() == "cancel"]
+        assert len(found) == 1, f"Expected one visible Cancel label, found {len(found)}"
+        label = found[0]
+        origin_x = label["x"] + label["w"] // 2 - (cancel_bounds.x + cancel_bounds.width // 2)
+        origin_y = label["y"] + label["h"] // 2 - (cancel_bounds.y + cancel_bounds.height // 2)
+        right = origin_x + field_bounds.x + field_bounds.width
+        middle = origin_y + field_bounds.y + field_bounds.height // 2
+        left = right - 29
+        assert 0 <= left < right + 29 <= image.width and 7 <= middle < image.height - 7
+        pixels = image.convert("L").load()
+        columns = [x for x in range(left, right + 29)
+                   if sum(pixels[x, y] < 136 for y in range(middle - 7, middle + 8)) >= 2]
+        spans = []
+        for x in columns:
+            if spans and x == spans[-1][-1] + 1:
+                spans[-1].append(x)
+            else:
+                spans.append([x])
+        icons = [span for span in spans if 9 <= len(span) <= 23]
+        assert len(icons) == 1, f"Expected one peek glyph near the password field, found {len(icons)}"
+        icon = icons[0]
+        desktop.click(((icon[0] + icon[-1]) // 2, middle))
+        report["peek_activation"].append("pointer on native icon")
+
     def toggle(show):
-        root, _ = wait("native password prompt", lambda: dialog(2))
+        root, fields = wait("native password prompt", lambda: dialog(2))
         labels = ({"show text", "show password"} if show else {"hide text", "hide password"})
-        control = wait(f"native peek icon {labels}", lambda: button(shown(root), labels))
-        action(control)
+        control = button(shown(root), labels)
+        if control is not None:
+            action(control)
+            report["peek_activation"].append("AT-SPI action")
+        else:
+            click_visible_peek_icon(root, fields[0])
         wait("revealed field" if show else "secure field", lambda: field() and
              (field().getRoleName() != "password text") == show)
 
@@ -266,11 +302,14 @@ def replay(application, output, source):
         assert all(node.getRoleName() == "password text" for node in fields)
         assert not button(native(), {"ok"}) and not target.exists()
         focus()
+        report["engine_before_hidden_shortcut"] = ime()
         keys("Super_L+space")
-        wait("Mozc after the GNOME input source shortcut", lambda: ime() == "mozc-jp")
+        time.sleep(0.7)
+        report["engine_in_hidden_field"] = ime()
         type_keys("a", "b", "c")
         frame("01-hidden")
-        # No password text is read from the protected widget.
+        # GNOME may decline the input source change for a secure field. Read
+        # the result only once the real peek control has revealed it.
         toggle(True)
         focus()
         report["hidden_input_after_reveal"] = field_text()
@@ -278,6 +317,10 @@ def replay(application, output, source):
         wait("empty revealed field", lambda: field_text() == "")
 
         report["stage"] = "visible Japanese candidate and Return"
+        if ime() != "mozc-jp":
+            keys("Super_L+space")
+        wait("Mozc after the shortcut in the revealed field", lambda: ime() == "mozc-jp")
+        report["engine_in_revealed_field"] = ime()
         convert("")
         frame("02-candidate")
         observed = []
