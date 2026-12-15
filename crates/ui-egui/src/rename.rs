@@ -294,6 +294,11 @@ impl ArchiveWorkspace {
                 .char_limit(255)
                 .return_key(None),
         );
+        // A click that opened the editor from a menu is outside the new
+        // field. Keep the initial focus after egui handles that same click.
+        if selection.is_some() && !response.has_focus() {
+            response.request_focus();
+        }
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_label("New name"));
         // The row behind the editor has the accent color of a focus border.
