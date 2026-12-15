@@ -158,8 +158,10 @@ def replay(application, output, source):
         report["stage"] = "close search"
         click(wait("the Close search button", lambda: button("Close search")))
         move = wait("the Move me.txt row after closing Search", lambda: row("Move me.txt"))
+        report["stage"] = "rename"
         click(move)
         wait("Move me.txt selected", lambda: row("Move me.txt").getState().contains(pyatspi.STATE_SELECTED))
+        wait("the selected member's verified text preview", lambda: status("Data verified"))
         keys("F2")
         history("rename", "Move me.txt", "Edited name.txt")
         keys("Escape")

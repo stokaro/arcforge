@@ -2,14 +2,47 @@ name: P2 native archive text history
 
 on:
   push:
-    branches: [probe/p2-690-text-history]
+    branches: [probe/p2-690-text-history-fixed]
 
 permissions:
   actions: read
   contents: read
 
 jobs:
+  linux-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+          rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build and identify the candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo build --locked -p arcforge -p arcforge-alert-gtk
+          mkdir "$RUNNER_TEMP/candidate"
+          cp target/debug/{arcforge,arcforge-alert-gtk} "$RUNNER_TEMP/candidate/"
+          install -D -m 644 assets/brand/org.stokaro.arcforge.desktop \
+            "$RUNNER_TEMP/candidate/share/applications/org.stokaro.arcforge.desktop"
+          cd "$RUNNER_TEMP/candidate"
+          sha256sum arcforge arcforge-alert-gtk share/applications/org.stokaro.arcforge.desktop > candidate.sha256
+          printf '%s\n' "$GITHUB_SHA" > source-commit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-text-history-linux-candidate
+          path: ${{ runner.temp }}/candidate/
+          retention-days: 7
+
   archive-text-history:
+    needs: linux-candidate
     runs-on: ${{ matrix.runner }}
     name: archive text history on ${{ matrix.desktop }}
     timeout-minutes: 18
@@ -21,9 +54,6 @@ jobs:
           - { desktop: plasma, runner: ubuntu-26.04 }
     env:
       DESKTOP: ${{ matrix.desktop }}
-      TARGET: x86_64-unknown-linux-gnu
-      PACKAGE_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
-      PACKAGE_RUN: "49383728138"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,25 +70,21 @@ jobs:
             plasma) packages+=(kwin-wayland plasma-workspace plasma-desktop plasma-integration breeze breeze-icon-theme xdg-desktop-portal-kde) ;;
           esac
           timeout 480 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends "${packages[@]}"
-      - name: Verify the exact merged Linux package
+      - name: Verify the candidate from this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          dist="$RUNNER_TEMP/package"
-          bundle="arcforge-0.1.0-dev-$TARGET"
-          mkdir -p "$dist"
-          gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs > "$dist/package-run.json"
-          jq -e --arg source "$PACKAGE_SOURCE" --arg job "Native $TARGET" \
-            '.headSha == $source and any(.jobs[]; .name == $job and .conclusion == "success")' "$dist/package-run.json"
-          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --name "arcforge-$TARGET" --dir "$dist"
-          (cd "$dist" && sha256sum --check "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
-          jq -e --arg source "$PACKAGE_SOURCE" --arg target "$TARGET" \
-            '.source_commit == $source and .target == $target and .source_dirty == false' "$dist/$bundle/BUILD-INFO.json"
-          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
+          dist="$RUNNER_TEMP/candidate"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name archive-text-history-linux-candidate --dir "$dist"
+          cd "$dist"
+          test "$(cat source-commit)" = "$GITHUB_SHA"
+          sha256sum --check candidate.sha256
+          chmod +x arcforge arcforge-alert-gtk
+          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/arcforge" >> "$GITHUB_ENV"
       - name: Replay text history and comment staging
         run: |
           bash scripts/run_linux_desktop_replay.sh "$DESKTOP" "$ARCFORGE_PROBE_APP" \
-            "/tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}" "$PACKAGE_SOURCE" check_wayland_text_history.py
+            "/tmp/afh-${{ github.run_id }}-${{ github.run_attempt }}" "$GITHUB_SHA" check_wayland_text_history.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -74,7 +100,7 @@ jobs:
   windows-archive-text-history:
     name: ${{ matrix.runner }} archive text history
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -83,8 +109,7 @@ jobs:
           - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
     env:
       TARGET: ${{ matrix.target }}
-      PRODUCT_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
-      PACKAGE_RUN: "49383728138"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
       run:
         shell: pwsh
@@ -92,31 +117,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify the packaged ArcForge build
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Install the pinned toolchain and native Rust target
         run: |
-          $ErrorActionPreference = 'Stop'
-          $packageRun = gh run view $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --json headSha,jobs | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $packageRun.headSha -cne $env:PRODUCT_SOURCE -or
-              -not ($packageRun.jobs | Where-Object { $_.name -ceq "Native $env:TARGET" -and $_.conclusion -ceq 'success' })) {
-              throw 'Unexpected or failed Windows source job.'
-          }
-          $dist = Join-Path $env:RUNNER_TEMP 'package'
-          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          gh run download $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $dist
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download the verified package.' }
-          $archive = Join-Path $dist "$bundle.zip"
-          $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
-          if ((Get-FileHash -LiteralPath $archive).Hash -ine $expected) { throw 'Package checksum mismatch.' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $dist
-          $application = Join-Path $dist $bundle
-          $info = Get-Content -LiteralPath (Join-Path $application 'BUILD-INFO.json') -Raw | ConvertFrom-Json
-          if ($info.source_commit -cne $env:PRODUCT_SOURCE -or $info.target -cne $env:TARGET -or $info.source_dirty -ne $false) {
-              throw 'Packaged build identity mismatch.'
-          }
-          $null = New-Item -ItemType Directory -Force -Path "target/$env:TARGET"
-          Move-Item -LiteralPath $application -Destination "target/$env:TARGET/debug"
+          rustup show
+          rustup target add $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - name: Build and identify the candidate
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected candidate source.' }
+          cargo build --locked --target $env:TARGET -p arcforge
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "ARCFORGE_PRODUCT_COMMIT=$env:GITHUB_SHA" >> $env:GITHUB_ENV
       - name: Prepare the native GUI renderer
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Replay archive text history with native input
