@@ -13,8 +13,8 @@ use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSBezelStyle, NSBorderType, NSButton, NSButtonType,
-    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSFont, NSModalPanelRunLoopMode,
-    NSScrollView, NSTextView, NSView, NSWindow,
+    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont,
+    NSModalPanelRunLoopMode, NSScrollView, NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{
     MainThreadMarker, NSDefaultRunLoopMode, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
@@ -126,6 +126,72 @@ pub(super) fn add_buttons(
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ReviewKey {
+    DefaultButton,
+    Next,
+    Previous,
+}
+
+fn review_key(key: &str, flags: NSEventModifierFlags) -> Option<ReviewKey> {
+    use NSEventModifierFlags as Flags;
+
+    let held = flags & (Flags::Shift | Flags::Control | Flags::Option | Flags::Command);
+    match key {
+        "\r" | "\u{3}" if held.is_empty() => Some(ReviewKey::DefaultButton),
+        "\t" if held.is_empty() => Some(ReviewKey::Next),
+        "\t" | "\u{19}" if held == Flags::Shift => Some(ReviewKey::Previous),
+        _ => None,
+    }
+}
+
+define_class!(
+    // SAFETY: NSTextView supports subclassing. This view has no custom
+    // state or Drop and is initialized with initWithFrame:.
+    #[unsafe(super = NSTextView)]
+    #[thread_kind = MainThreadOnly]
+    struct ReviewText;
+
+    impl ReviewText {
+        // SAFETY: The signature matches NSResponder's keyDown:.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            let key = event.charactersIgnoringModifiers().and_then(|characters| {
+                review_key(&characters.to_string(), event.modifierFlags())
+            });
+            match (key, self.window()) {
+                (Some(ReviewKey::DefaultButton), Some(window))
+                    if let Some(cell) = window.defaultButtonCell() && cell.isEnabled() =>
+                {
+                    // SAFETY: The sheet owns the enabled default button.
+                    // A nil sender is valid. Respect a default of Cancel.
+                    unsafe { cell.performClick(None) };
+                }
+                (Some(ReviewKey::Next), Some(window)) => window.selectKeyViewFollowingView(self),
+                (Some(ReviewKey::Previous), Some(window)) => window.selectKeyViewPrecedingView(self),
+                _ => {
+                    // SAFETY: NSTextView implements keyDown:. Preserve native
+                    // text selection, copying, scrolling and key equivalents.
+                    let _: () = unsafe { msg_send![super(self), keyDown: event] };
+                }
+            }
+        }
+    }
+);
+
+/// Scrolling text in a review accepts focus for selection and copying.
+/// AppKit can otherwise consume Return and, on macOS 26, Tab (#765).
+pub(super) fn review_text(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSTextView> {
+    let allocated = ReviewText::alloc(mtm).set_ivars(());
+    // SAFETY: NSTextView initializes a default text system for this frame.
+    let text: Retained<ReviewText> = unsafe { msg_send![super(allocated), initWithFrame: frame] };
+    text.setEditable(false);
+    text.setSelectable(true);
+    text.setVerticallyResizable(true);
+    text.setHorizontallyResizable(false);
+    Retained::into_super(text)
+}
+
 /// The Details disclosure of an alert (#504): a disclosure triangle titled
 /// Details, closed, over the technical text in the small system font,
 /// selectable and scrolling when long. AppKit's alert has no Details
@@ -227,14 +293,7 @@ fn details_accessory(
     scroll.setAutohidesScrollers(true);
     scroll.setBorderType(NSBorderType::BezelBorder);
     scroll.setHidden(true);
-    let text = NSTextView::initWithFrame(
-        NSTextView::alloc(mtm),
-        frame(0.0, 0.0, DETAILS_WIDTH, text_height),
-    );
-    text.setEditable(false);
-    text.setSelectable(true);
-    text.setVerticallyResizable(true);
-    text.setHorizontallyResizable(false);
+    let text = review_text(mtm, frame(0.0, 0.0, DETAILS_WIDTH, text_height));
     text.setMaxSize(NSSize::new(DETAILS_WIDTH, 1_000_000.0));
     text.setTextContainerInset(NSSize::new(3.0, DETAILS_GAP / 2.0));
     text.setFont(Some(&small));
@@ -495,4 +554,32 @@ fn run_app_modal(mtm: MainThreadMarker, modal: ModalAlert, appearance: Appearanc
     };
     // SAFETY: Scheduled on the main thread in the default mode only.
     unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSDefaultRunLoopMode) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReviewKey, review_key};
+    use objc2_app_kit::NSEventModifierFlags as Flags;
+
+    #[test]
+    fn only_list_navigation_and_plain_return_leave_the_read_only_text() {
+        use ReviewKey::{DefaultButton, Next, Previous};
+
+        assert_eq!(review_key("\r", Flags::empty()), Some(DefaultButton));
+        assert_eq!(review_key("\u{3}", Flags::NumericPad), Some(DefaultButton));
+        assert_eq!(review_key("\t", Flags::CapsLock), Some(Next));
+        for key in ["\t", "\u{19}"] {
+            assert_eq!(review_key(key, Flags::Shift), Some(Previous));
+        }
+        for key in ["\r", "\u{3}", "\t", "\u{19}"] {
+            for held in [Flags::Control, Flags::Option, Flags::Command] {
+                assert_eq!(review_key(key, held), None);
+                assert_eq!(review_key(key, held | Flags::Shift), None);
+            }
+        }
+        assert_eq!(review_key("\r", Flags::Shift), None);
+        assert_eq!(review_key("c", Flags::Command), None);
+        assert_eq!(review_key("\u{1b}", Flags::empty()), None);
+        assert_eq!(review_key("\u{f701}", Flags::Shift), None);
+    }
 }

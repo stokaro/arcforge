@@ -214,12 +214,8 @@ fn present_input_review(
         let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
-        let text = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
+        let text = alert::review_text(mtm, frame);
         extraction_form::accessibility_label(&text, "Details");
-        text.setEditable(false);
-        text.setSelectable(true);
-        text.setVerticallyResizable(true);
-        text.setHorizontallyResizable(false);
         text.setMaxSize(NSSize::new(width, 1_000_000.0));
         text.setTextContainerInset(NSSize::new(5.0, 5.0));
         text.setFont(Some(&NSFont::systemFontOfSize(13.0)));

@@ -363,33 +363,94 @@ fn saving_through_an_alias_renews_the_original_recent_entry() {
     assert!(fs::symlink_metadata(&alias).unwrap().is_symlink());
 }
 
-fn save_through_recent_archive(fixture: &Fixture, selected: &Path) {
+fn reopen_through_recent_archive(
+    fixture: &Fixture,
+    selected: &Path,
+    context: &egui::Context,
+) -> (ArchiveWorkspace, Arc<State>, Access) {
     let settings = fixture.directory.join("settings.json");
-    let context = egui::Context::default();
-    let (mut original, state) = sandboxed(&context);
-    let access = Access::sandboxed_for_settings(FakeSandbox(Arc::clone(&state)), Some(&settings));
-    original.set_folder_access(access.clone());
-    original.load_settings(settings.clone(), &context);
+    let (mut original, state) = sandboxed(context);
+    original.set_folder_access(Access::sandboxed_for_settings(
+        FakeSandbox(Arc::clone(&state)),
+        Some(&settings),
+    ));
+    original.load_settings(settings.clone(), context);
     state.name(&fixture.path);
-    original.open(selected.to_owned(), &context);
-    settle(&mut original, &context);
-    original.save_opened_recent_archive(&context);
+    original.open(selected.to_owned(), context);
+    settle(&mut original, context);
+    original.save_opened_recent_archive(context);
     drop(original);
     state.restart();
 
+    // Relaunch with a fresh access manager. Only the on-disk grant survives.
+    let access = Access::sandboxed_for_settings(FakeSandbox(Arc::clone(&state)), Some(&settings));
     let mut reopened = ArchiveWorkspace::default();
     reopened.set_folder_access(access.clone());
     reopened.set_native_file_picker(panel);
-    reopened.load_settings(settings.clone(), &context);
+    reopened.load_settings(settings, context);
     assert_eq!(reopened.recent_archives, [selected.to_owned()]);
     assert!(!access.allows(&fixture.path, Use::Read));
-    reopened.open(selected.to_owned(), &context);
-    settle(&mut reopened, &context);
+    reopened.open(selected.to_owned(), context);
+    settle(&mut reopened, context);
     assert!(reopened.document.is_some(), "{:?}", reopened.error);
     assert!(access.allows(&fixture.path, Use::Read));
     assert!(!access.allows(&fixture.path, Use::Save));
     assert!(!access.allows(&fixture.directory, Use::Read));
 
+    (reopened, state, access)
+}
+
+#[test]
+fn the_recent_file_grant_spans_nested_navigation_and_canceled_preview_cleanup() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let inner = stored_zip_entries(&[(b"notes.txt", b"from the child")]);
+    let original =
+        stored_zip_entries(&[(b"inner.zip", &inner), (b"parent.txt", b"from the parent")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let (mut workspace, state, access) =
+        reopen_through_recent_archive(&fixture, &fixture.path, &context);
+
+    let child = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+    workspace.open_entry_as_archive(child, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    let note = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+    workspace.select_row_key(&RowKey::Entry(note), egui::Modifiers::NONE, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, note);
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+    workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+
+    // Keep the worker's request alive after Close cancels its preview.
+    let parent = workspace.document.as_ref().unwrap().snapshot.entries[1].id;
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.select_row_key(&RowKey::Entry(parent), egui::Modifiers::NONE, &context);
+    let preview = requests.try_recv().expect("the parent preview started");
+    assert!(matches!(preview.task, Task::Preview { entry, .. } if entry == parent));
+    workspace.close_document();
+    assert!(workspace.document.is_none());
+    assert!(preview.cancel.is_cancelled());
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.path, Use::Save));
+    assert_eq!(asked(), []);
+
+    drop(preview);
+    let (starts, stops) = balanced(&state);
+    assert!(starts > 0);
+    assert_eq!(starts, stops);
+    assert!(!access.allows(&fixture.path, Use::Read));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+fn save_through_recent_archive(fixture: &Fixture, selected: &Path) {
+    let settings = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let (mut reopened, state, access) = reopen_through_recent_archive(fixture, selected, &context);
     let before = fs::read(&fixture.path).unwrap();
     reopened.edit(EditAction::Comment("saved after relaunch".into()), &context);
     settle(&mut reopened, &context);
