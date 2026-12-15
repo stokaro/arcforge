@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'PasswordInputMethod', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -272,6 +272,10 @@ if ($ChildDesktop) {
                 $reportFile = 'ime.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_ime.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'PasswordInputMethod' {
+                $reportFile = 'password-ime.json'
+                & "$PSScriptRoot/check_windows_password_ime.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
             }
         }
         if ($LASTEXITCODE -eq 0 -and $reportFile) {

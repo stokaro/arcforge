@@ -1,0 +1,276 @@
+# Replay Japanese input in the packaged Win32 password dialog on an isolated CI desktop.
+param(
+    [Parameter(Mandatory)][string]$Application,
+    [Parameter(Mandatory)][string]$Output,
+    [Parameter(Mandatory)][string]$ExpectedDesktop
+)
+
+. "$PSScriptRoot/windows_desktop_input.ps1"
+[ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class ArcForgePasswordReplay {
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32.dll", EntryPoint="SendMessageW")] private static extern IntPtr Send(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    private static extern IntPtr Read(IntPtr window, uint message, IntPtr wparam, StringBuilder text);
+    public static bool IsHidden(IntPtr field) {
+        return Send(field, 0x00D2, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero; // EM_GETPASSWORDCHAR
+    }
+    public static string RevealedValue(IntPtr field) {
+        if (IsHidden(field)) throw new InvalidOperationException("The password is still hidden.");
+        var buffer = new StringBuilder(128);
+        Read(field, 0x000D, new IntPtr(buffer.Capacity), buffer); // WM_GETTEXT, only in the revealed edit
+        return buffer.ToString();
+    }
+}
+'@
+
+$Application = [IO.Path]::GetFullPath($Application)
+$Output = [IO.Path]::GetFullPath($Output)
+$null = New-Item -ItemType Directory -Path $Output
+$fixture = Join-Path $Output 'readme.txt'
+$archive = Join-Path $Output 'Locked.rar'
+$contents = 'ArcForge synthetic password input fixture.'
+[IO.File]::WriteAllText($fixture, "$contents`n")
+$originalHash = (Get-FileHash -LiteralPath $fixture).Hash
+$word = '日本'
+$report = [ordered]@{
+    status = 'incomplete'; product = Get-ProductIdentity $Application; desktop = Get-DesktopIdentity
+    stage = 'start'
+}
+$app = $null
+
+function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+
+function Foreground {
+    $handle = [ArcForgeDesktop]::GetForegroundWindow()
+    if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($handle) -eq $app.Id) { $handle }
+}
+
+function Control([string[]]$Names, [string[]]$Roles = @('Button')) {
+    $handle = Foreground
+    if (-not $handle) { return }
+    $automation = [System.Windows.Automation.AutomationElement]
+    (Get-Root $handle).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
+        $caption = [string]$_.Current.Name
+        ($Roles -contains ($_.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '')) -and
+        ($Names -contains $caption.TrimEnd([char[]]'….:')) -and (Test-Shown $_)
+    } | Select-Object -First 1
+}
+
+function Click-Control([string[]]$Names, [string[]]$Roles = @('Button')) {
+    $control = Wait-For "the enabled $($Names -join '/') control" {
+        $candidate = Control $Names $Roles
+        if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
+    }
+    $bounds = $control.Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt((Foreground), [int]($bounds.Left + $bounds.Width / 2),
+        [int]($bounds.Top + $bounds.Height / 2), $true)
+}
+
+function Get-PasswordDialog([bool]$Confirm) {
+    $handle = Foreground
+    if (-not $handle -or [ArcForgeDesktop]::ClassOf($handle) -cne '#32770') { return }
+    $first = [ArcForgePasswordReplay]::GetDlgItem($handle, 103)
+    $second = [ArcForgePasswordReplay]::GetDlgItem($handle, 105)
+    if ($first -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ClassOf($first) -ceq 'Edit' -and
+        (($second -ne [IntPtr]::Zero) -eq $Confirm)) {
+        @{ window = $handle; first = $first; second = $second }
+    }
+}
+
+function Focus-Edit([IntPtr]$Window, [IntPtr]$Control) {
+    $node = [System.Windows.Automation.AutomationElement]::FromHandle($Control)
+    $bounds = $node.Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($Window, [int]($bounds.Left + $bounds.Width / 2),
+        [int]($bounds.Top + $bounds.Height / 2), $true)
+}
+
+function Set-Hiragana([IntPtr]$Window) {
+    for ($i = 0; $i -lt 4 -and ([ArcForgeDesktop]::LayoutHandle($Window) -band 0xFFFF) -ne 0x0411; $i++) {
+        Press 'Win+Space'
+        Start-Sleep -Milliseconds 400
+    }
+    if (([ArcForgeDesktop]::LayoutHandle($Window) -band 0xFFFF) -ne 0x0411) {
+        throw 'Microsoft Japanese IME did not become active.'
+    }
+    Press 'Ctrl+CapsLock'
+    Start-Sleep -Milliseconds 750
+}
+
+function Capture([string]$Name) {
+    [ArcForgeCaptureDesktop]::Verify($ExpectedDesktop)
+    $size = [ArcForgeDesktop]::Screen()
+    $image = [Drawing.Bitmap]::new($size[0], $size[1])
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($image)
+        try { $graphics.CopyFromScreen(0, 0, 0, 0, $image.Size) }
+        finally { $graphics.Dispose() }
+        $image.Save((Join-Path $Output "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $image.Dispose() }
+}
+
+function Start-ArcForge([string]$SettingsName, [string]$Document = '') {
+    $settings = (New-Item -ItemType Directory -Path (Join-Path $Output $SettingsName)).FullName
+    [IO.File]::WriteAllText((Join-Path $settings 'settings.json'),
+        '{"appearance":"light","window":{"width":900,"height":660}}')
+    $start = [Diagnostics.ProcessStartInfo]::new($Application)
+    $start.UseShellExecute = $false
+    $start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+    if ($Document) { $start.ArgumentList.Add('--'); $start.ArgumentList.Add($Document) }
+    [Diagnostics.Process]::Start($start)
+}
+
+function Compose([IntPtr]$Field, [string]$Prefix = '') {
+    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
+    Press 'Space'
+    Start-Sleep -Milliseconds 500
+    for ($i = 0; $i -lt 7 -and [ArcForgePasswordReplay]::RevealedValue($Field) -cne "$Prefix$word"; $i++) {
+        Press 'Space'
+        Start-Sleep -Milliseconds 350
+    }
+    $null = Wait-For 'the 日本 candidate in the revealed editor' {
+        [ArcForgePasswordReplay]::RevealedValue($Field) -ceq "$Prefix$word"
+    } 6
+}
+
+try {
+    $report.stage = 'open New Archive and select the input'
+    $app = Start-ArcForge 'settings-create'
+    $workspace = Wait-For 'the new ArcForge workspace in the foreground' {
+        $window = [ArcForgeDesktop]::Find($app.Id, 'ArcForge', $false)
+        if ($window -ne [IntPtr]::Zero) {
+            [void][ArcForgeDesktop]::SetForegroundWindow($window)
+            Foreground
+        }
+    } 30
+    Press 'Ctrl+N'
+    Click-Control @('Add files')
+    $null = Enter-DialogPath $app.Id $fixture
+    Press 'Enter'
+    Click-Control @('Review contents')
+    Click-Control @('Choose destination')
+    $null = Enter-DialogPath $app.Id $archive
+    Press 'Enter'
+    for ($i = 0; $i -lt 8 -and -not (Control @('Options')); $i++) {
+        Start-Sleep -Milliseconds 800
+        if ((Foreground) -and (Foreground) -ne $workspace -and -not (Control @('Options'))) { Press 'Enter' }
+    }
+    Click-Control @('Options')
+    Click-Control @('Password')
+    Click-Control @('Encrypt files')
+    $dialog = Wait-For 'the native Win32 password form with two edits' { Get-PasswordDialog $true }
+    if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first) -or
+        -not [ArcForgePasswordReplay]::IsHidden($dialog.second)) { throw 'Both fields must start hidden.' }
+
+    $report.stage = 'type in the hidden and revealed fields'
+    Focus-Edit $dialog.window $dialog.first
+    Set-Hiragana $dialog.window
+    foreach ($key in 'A', 'B', 'C') { Press $key }
+    Capture '01-hidden-ascii'
+    Click-Control @('Show password') @('CheckBox','Button')
+    Focus-Edit $dialog.window $dialog.first
+    if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne 'abc') {
+        throw 'The hidden editor did not enter the three ASCII keystrokes.'
+    }
+    $report.hidden_ascii_verified = $true
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    Set-Hiragana $dialog.window
+    Compose $dialog.first
+    Capture '02-japanese-candidate'
+    Press 'Enter'
+    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
+        throw 'Return closed the password prompt or changed the word.'
+    }
+    Capture '03-confirmed'
+    $report.marked_state_frames_require_visual_review = $true
+
+    $report.stage = 'cancel the reading and toggle visibility'
+    foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
+    Capture '04-before-escape'
+    for ($i = 0; $i -lt 4 -and [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word; $i++) {
+        Press 'Escape'
+    }
+    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
+        throw 'The prompt and the committed word must survive Escape.'
+    }
+    Compose $dialog.first $word
+    Capture '05-candidate-before-hide'
+    Click-Control @('Show password') @('CheckBox','Button')
+    if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first)) { throw 'Visibility did not toggle.' }
+    Capture '06-hidden'
+    Click-Control @('Show password') @('CheckBox','Button')
+    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cnotin @($word, "$word$word")) {
+        throw 'Toggling visibility changed text outside the pending word.'
+    }
+    Capture '07-revealed'
+
+    $report.stage = 'confirm matching values and write the encrypted RAR'
+    Set-Clipboard -Value $word
+    foreach ($edit in $dialog.first, $dialog.second) {
+        Focus-Edit $dialog.window $edit
+        Press 'Ctrl+A'
+        Press 'Ctrl+V'
+    }
+    $null = Wait-For 'the native match message and enabled OK' {
+        $accept = Control @('OK')
+        $accept -and $accept.Current.IsEnabled -and
+            @(Find-NamesContaining $dialog.window 'The passwords match').Count -gt 0
+    }
+    Capture '08-passwords-match'
+    Click-Control @('OK')
+    Click-Control @('Choose destination', 'Create archive')
+    $null = Wait-For 'the native Save dialog or finished creation' {
+        (Control @('Save')) -or (Test-Path -LiteralPath $archive)
+    } 20
+    if (Control @('Save')) { Click-Control @('Save') }
+    $null = Wait-For 'the created archive and completion status' {
+        (Test-Path -LiteralPath $archive) -and
+            @(Find-NamesContaining $workspace 'Created Locked.rar').Count -gt 0
+    } 30
+    $archiveHash = (Get-FileHash -LiteralPath $archive).Hash
+    Capture '09-created'
+    $app.Kill()
+    $app.WaitForExit()
+
+    $report.stage = 'reopen and authenticate a preview from a fresh process'
+    $app = Start-ArcForge 'settings-reopen' $archive
+    $workspace = Wait-For 'the reopened encrypted archive' {
+        $window = [ArcForgeDesktop]::Find($app.Id, 'Locked.rar', $false)
+        if ($window -ne [IntPtr]::Zero -and (Find-Row $window 'readme.txt')) {
+            [void][ArcForgeDesktop]::SetForegroundWindow($window)
+            Foreground
+        }
+    } 25
+    $null = Select-ArchiveRow $app.Id 'readme.txt'
+    Click-Control @('Enter Password')
+    $dialog = Wait-For 'the native password field for the preview' { Get-PasswordDialog $false }
+    Focus-Edit $dialog.window $dialog.first
+    Press 'Ctrl+V'
+    Click-Control @('OK')
+    $null = Wait-For 'the original text in the authenticated preview' {
+        @(Find-NamesContaining $workspace $contents).Count -gt 0
+    }
+    Capture '10-reopened-preview'
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash -or
+        (Get-FileHash -LiteralPath $archive).Hash -cne $archiveHash) {
+        throw 'Creation or preview changed an input file.'
+    }
+    $report.source_files_unchanged = $true
+    $report.status = 'captured'
+    $report.Remove('stage')
+} catch {
+    $report.error = $_.Exception.Message
+    try { Capture 'failure' } catch { Write-Warning $_ }
+    throw
+} finally {
+    if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+    Set-Clipboard -Value ''
+    $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'password-ime.json') -Encoding utf8
+}
