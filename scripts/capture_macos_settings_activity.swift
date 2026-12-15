@@ -3246,7 +3246,7 @@ func captureStoreNested() throws {
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     report["variant"] = free ? "unpacker-free" : "app-store"
     let fixture = run("/usr/bin/python3", ["-B", "-c", """
-        import gzip, io, sys, tarfile, zipfile
+        import base64, gzip, io, sys, tarfile, zipfile
         from scripts.update_conformance_manifest import source_bytes
         target, child, entry, sentence, encrypted, disguised, tar, route = sys.argv[1:]
         data = io.BytesIO()
@@ -3258,13 +3258,17 @@ func captureStoreNested() throws {
             info = tarfile.TarInfo(route)
             info.size, info.mtime = len(places), 1773480360
             notes.addfile(info, io.BytesIO(places))
+        sealed = source_bytes('tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip')
         with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as outer:
             outer.writestr(child, data.getvalue())
             outer.writestr(tar, travel.getvalue())
-            outer.writestr(encrypted, source_bytes('tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip'))
+            outer.writestr(encrypted, sealed)
             outer.writestr(disguised, gzip.compress(b'Just a note.', mtime=0))
+        print(base64.b64encode(sealed).decode('ascii'))
         """, archive.path, child, entry, sentence, encrypted, disguised, tar, route])
-    try require(fixture.status == 0, "Could not make the nested archive fixtures")
+    guard fixture.status == 0, let sealed = Data(base64Encoded: fixture.output), !sealed.isEmpty else {
+        throw Failure("Could not make the nested archive fixtures")
+    }
     let before = try Data(contentsOf: archive)
     func checkParent() throws {
         try require(Data(contentsOf: archive) == before &&
@@ -3391,6 +3395,21 @@ func captureStoreNested() throws {
             try checkParent()
         }
         report["nested_refusals"] = [encrypted, disguised]
+
+        // The outer ZIP stores the encrypted child as an ordinary file.
+        // Extracting it must copy the bytes without opening the inner archive.
+        try selectEntry(encrypted)
+        let destination = output.appendingPathComponent("Selected File", isDirectory: true)
+        try captureSelectedArchiveMember(
+            archive, name: encrypted, data: sealed, destination: destination,
+            captureOptions: { _, _ in try checkParent() },
+            captureCompletion: { owner, completion in
+                try require(CFEqual(owner, window), "The selected extraction changed the outer window")
+                try require(shoot("06-nested-ordinary-copy", area: union([owner, completion])),
+                            "The selected extraction was not captured")
+            })
+        try checkParent()
+        report["nested_ordinary_copy"] = encrypted
     }
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not end after nested navigation") { running() ? nil : true }

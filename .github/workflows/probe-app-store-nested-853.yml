@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         variant: [app-store, unpacker-free]
-        runner: [macos-15]
+        runner: [macos-15, macos-15-intel, macos-26]
     env:
       VARIANT: ${{ matrix.variant }}
-      PACKAGE_COMMIT: e78f77dca3282e49a0adde95133059af562abad7
+      PACKAGE_COMMIT: 3fe946241d6c9dd5ef27dcb9d7143db41ebded01
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -26,7 +26,7 @@ jobs:
         with:
           name: mas-dev-universal-${{ matrix.variant }}
           github-token: ${{ github.token }}
-          run-id: 49634147716
+          run-id: 49661228229
           path: ${{ runner.temp }}/input
       - name: Verify the exact App Store application
         run: |
@@ -60,7 +60,8 @@ jobs:
             and .variant == $variant and .nested_entry_previewed == "Greenhouse.txt"
             and .back_forward_restored_parent and .tar_gz_opened_by_content == "Cities.txt"
             and .original_only_and_unchanged
-            and ($variant == "app-store" or .nested_refusals == ["Sealed.zip", "No Archive.zip"])
+            and ($variant == "app-store" or (.nested_refusals == ["Sealed.zip", "No Archive.zip"]
+                and .nested_ordinary_copy == "Sealed.zip"))
             and .failures == []' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
