@@ -1,0 +1,58 @@
+name: Verify App Sandbox default application guidance
+on:
+  push:
+    branches: [probe/app-store-association-guidance]
+permissions:
+  contents: read
+jobs:
+  association:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      PACKAGE_COMMIT: ${{ github.sha }}
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust and select the package SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-app-store
+      - name: Build and verify the App Store development package
+        run: |
+          cargo xtask package --variant app-store --target "$TARGET"
+          cargo xtask verify-package --variant app-store --target "$TARGET"
+      - name: Trigger the default-application refusal in Formats
+        run: |
+          set -euo pipefail
+          archives=(dist-app-store/*.zip)
+          test "${#archives[@]}" -eq 1
+          (cd "$(dirname "${archives[0]}")" && shasum -a 256 -c "$(basename "${archives[0]}").sha256")
+          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/mas-association-app"
+          manifests=("$RUNNER_TEMP/mas-association-app"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
+            "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/mas-association-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/mas-association-entitlements.plist")" = true
+          output="$RUNNER_TEMP/mas-association"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$app" "$output" app-store-association
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .zip_handler_unchanged and .finder_guidance_visible and .failures == []' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-app-store-association-guidance
+          path: ${{ runner.temp }}/mas-association/
+          if-no-files-found: warn
+          retention-days: 7

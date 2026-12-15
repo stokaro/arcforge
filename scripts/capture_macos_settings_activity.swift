@@ -25,7 +25,7 @@
 // "app-store-editor" or "app-store-recovery", which both edit a private copy.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
-// app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery.
+// app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery, app-store-association.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -162,7 +162,9 @@ let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.argumen
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
-let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites || appStoreHandoff || appStoreRecovery
+let appStoreAssociation = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-association"
+let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
+    || appStoreHandoff || appStoreRecovery || appStoreAssociation
 try require(freeEdition || unpacker || storeReplay || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -2085,6 +2087,39 @@ func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
     try shoot("04-verified-zip", window: window)
 }
 
+// MARK: App Store default application
+
+func captureAppStoreAssociationDenial() throws {
+    let before = handler("zip")
+    try require(!before.hasSuffix(": none") && !before.hasSuffix("/ArcForge.app") && before != "no type",
+                "The disposable test account must start with another default ZIP application")
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let window = try openSettings()
+    _ = try select("Formats", in: window, table: "pages")
+    for _ in 0..<6 where focused().flatMap({ text($0, "AXIdentifier") }) != "row.50" {
+        try press(Key.tab)
+    }
+    _ = try select("ZIP", in: window, table: "row.50")
+    let button = try awaitState("The selected ZIP row did not offer Always Open with ArcForge") {
+        node("row.50.button.1", in: window).flatMap {
+            label($0) == "Always Open with ArcForge" && text($0, "AXEnabled") == "1" ? $0 : nil
+        }
+    }
+    let status = AXUIElementPerformAction(button, "AXPress" as CFString)
+    try require(status == .success, "Could not invoke the native default-application button")
+    let notice = try awaitState("Formats did not show the denied default change", timeout: 25) {
+        texts(window).first { $0.contains("The default application was not changed") }
+    }
+    report["denial_notice"] = notice
+    report["zip_handler_unchanged"] = handler("zip") == before
+    try shoot("01-default-application-denied", window: window)
+    try require(handler("zip") == before, "The ZIP default application changed despite the denial")
+    try require(notice.contains("Finder") && notice.contains("Get Info") && notice.contains("Change All"),
+                "Formats did not show the Finder recovery steps")
+    report["finder_guidance_visible"] = true
+}
+
 // MARK: App Store crash recovery
 
 func recoverAppStoreEditorCopy(_ copy: URL, archive: URL, original: Data, edited: Data) throws {
@@ -2579,8 +2614,10 @@ if storeReplay {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
     } else if appStoreHandoff {
         stage("App Store native Open With, temporary copy, and Finder reveal") { try captureAppStoreHandoff() }
-    } else {
+    } else if appStoreRecovery {
         stage("App Store edited copy recovery after termination") { try captureAppStoreEditor(recoverAfterRestart: true) }
+    } else {
+        stage("App Store default application denial") { try captureAppStoreAssociationDenial() }
     }
     quit()
     write()

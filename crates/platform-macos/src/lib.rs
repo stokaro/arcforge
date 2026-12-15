@@ -600,15 +600,20 @@ pub fn desktop_setup() -> Vec<&'static str> {
 /// Make the application bundle at `application` the default for files named
 /// as one of `names`. It needs macOS 12 or later. macOS may ask the user
 /// about each type, so this waits for the answers, off the event loop. After
-/// an error some types can have changed.
-pub fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
+/// an error some types can have changed. App Sandbox builds give the
+/// Finder instructions if Launch Services refuses permission.
+pub fn make_default(
+    application: &std::path::Path,
+    names: &[String],
+    sandboxed: bool,
+) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos::make_default(application, names)
+        macos::make_default(application, names, sandboxed)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (application, names);
+        let _ = (application, names, sandboxed);
         Err("Launch Services is only on macOS".into())
     }
 }
