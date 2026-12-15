@@ -1338,7 +1338,8 @@ func openInUnpacker(_ archive: URL?) throws {
 }
 
 func openPackagedApplication(_ identifier: String, name: String, archive: URL? = nil) throws {
-    let result = run("/usr/bin/open", ["-a", bundle.path] + (archive.map { [$0.path] } ?? []))
+    let diagnostics = output.appendingPathComponent("arcforge-stderr.log")
+    let result = run("/usr/bin/open", ["--stderr", diagnostics.path, "-a", bundle.path] + (archive.map { [$0.path] } ?? []))
     try require(result.status == 0, "open: \(result.output)")
     let app = try awaitState("\(name) did not start", timeout: 60) {
         NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
@@ -1921,12 +1922,33 @@ func captureAppStoreEditor() throws {
     let action = AXUIElementPerformAction(update, kAXPressAction as CFString)
     try require(action == .success, "Update AXPress failed with \(action.rawValue)")
     record("pressed Update", keys: "AXPress")
+    var observations = [[String: String]]()
+    var previous: [String: String] = [:]
+    defer { report["after_update"] = observations }
     _ = try awaitState("The Update did not stage the replacement", timeout: 25) {
-        guard foreground(), let current = archiveWindow(),
-              focusedWindow().map({ CFEqual($0, current) }) == true,
-              role(focused() ?? current) != "AXSheet" else { return nil as Bool? }
+        guard let current = archiveWindow() else { return nil as Bool? }
         let stagedLabel = "\(entry), Replacement from disk, written when you save"
-        return descendants(current).contains { role($0) == "AXRow" && label($0) == stagedLabel } ? true : nil
+        let activeSheet = watchedUpdateSheet()
+        let rowFocus = focused().flatMap(label) ?? ""
+        let rendered = descendants(current)
+        let staged = rendered.contains { role($0) == "AXRow" && label($0) == stagedLabel }
+        let messages = texts(current).filter {
+            ["review", "staged", "archive changed", "could not", "write"].contains(where: $0.localizedCaseInsensitiveContains)
+        }.joined(separator: " | ")
+        let status: [String: String] = [
+            "window": focusedWindow().flatMap { text($0, "AXTitle") } ?? "",
+            "focused": rowFocus,
+            "sheet": activeSheet.map { CFEqual($0, sheet) ? "same" : "another" } ?? "none",
+            "staged": String(staged),
+            "messages": messages,
+            "edited": text(current, "AXEdited") ?? ""
+        ]
+        if status != previous {
+            observations.append(status)
+            previous = status
+        }
+        let focusInWorkspace = focusedWindow().map { CFEqual($0, current) } == true && role(focused() ?? current) != "AXSheet"
+        return foreground() && (staged || rowFocus == stagedLabel) && focusInWorkspace ? true : nil
     }
     record("verified staged replacement", keys: "")
     try require(Data(contentsOf: file) == before, "Staging modified the source archive before Save")
