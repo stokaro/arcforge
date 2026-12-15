@@ -289,11 +289,7 @@ public static class ArcForgeDesktop
     public static void ClickAt(IntPtr hwnd, int x, int y, bool allowChild, ushort modifier)
     {
         MovePointer(x, y);
-        var target = WindowFromPoint(new Point(x, y));
-        const uint root = 2; // GA_ROOT excludes other top-level owned windows.
-        if (GetForegroundWindow() != hwnd ||
-            (target != hwnd && (!allowChild || GetAncestor(target, root) != hwnd)))
-            throw new InvalidOperationException("The window is not in the foreground under the pointer.");
+        RequirePointerWindow(hwnd, x, y, allowChild);
         IntPtr layout = Layout(hwnd);
         if (modifier != 0) { Send(new[] { KeyEvent(modifier, false, layout) }); Thread.Sleep(25); }
         try
@@ -305,6 +301,41 @@ public static class ArcForgeDesktop
         finally
         {
             if (modifier != 0) { Thread.Sleep(25); Send(new[] { KeyEvent(modifier, true, layout) }); }
+        }
+        Thread.Sleep(90);
+    }
+
+    static void RequirePointerWindow(IntPtr hwnd, int x, int y, bool allowChild)
+    {
+        var target = WindowFromPoint(new Point(x, y));
+        const uint root = 2; // GA_ROOT excludes other top-level owned windows.
+        if (GetForegroundWindow() != hwnd ||
+            (target != hwnd && (!allowChild || GetAncestor(target, root) != hwnd)))
+            throw new InvalidOperationException("The window is not in the foreground under the pointer.");
+    }
+
+    public static void DragWithin(IntPtr hwnd, int x, int y, int endX, int endY, bool copy)
+    {
+        MovePointer(x, y);
+        RequirePointerWindow(hwnd, x, y, true);
+        IntPtr layout = Layout(hwnd);
+        const ushort control = 0x11;
+        if (copy) { Send(new[] { KeyEvent(control, false, layout) }); Thread.Sleep(25); }
+        try
+        {
+            Button(0x0002);
+            try
+            {
+                Thread.Sleep(45);
+                for (int step = 1; step <= 4; step++)
+                    MovePointer(x + (endX - x) * step / 4, y + (endY - y) * step / 4);
+                RequirePointerWindow(hwnd, endX, endY, true);
+            }
+            finally { Button(0x0004); }
+        }
+        finally
+        {
+            if (copy) { Thread.Sleep(90); Send(new[] { KeyEvent(control, true, layout) }); }
         }
         Thread.Sleep(90);
     }
