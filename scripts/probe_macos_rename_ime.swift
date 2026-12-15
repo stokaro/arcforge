@@ -3,6 +3,7 @@
 // Usage on a hosted runner: probe_macos_rename_ime [EXECUTABLE ARCHIVE OUTPUT]
 // Pass --dead-keys before the three paths to replay a US/ABC dead key.
 // Pass --voiceover-captions to capture the system caption panel on the same display.
+// Pass --password-ime with the path to one synthetic input file in place of the archive.
 // Without arguments it reports the permissions and the input sources.
 //
 // A native window gets the same keys first. It shows how many times Return
@@ -124,6 +125,7 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
     // The window server and the activation can take a few seconds.
     let until = Date().addingTimeInterval(10)
     var state = "no window"
+    var clickedWindow = false
     while Date() < until {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                 kCGNullWindowID) as? [[String: Any]] ?? []
@@ -134,7 +136,21 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
         if let info, let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
            let bounds = info[kCGWindowBounds as String] as? NSDictionary, let box = CGRect(dictionaryRepresentation: bounds) {
             if front && abs(box.width - size.width) <= 2 && abs(box.height - size.height) <= 2 { return (box, id, restoredSize) }
-            state = "\(box), active \(front)"
+            let foreground = NSWorkspace.shared.frontmostApplication?.localizedName ?? "none"
+            state = "\(box), active \(front), foreground \(foreground)"
+            if !front && !clickedWindow {
+                let position = CGPoint(x: box.midX, y: box.maxY - 52)
+                let visibleOwner = windows.first { window in
+                    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                          let rectangle = CGRect(dictionaryRepresentation: bounds) else { return false }
+                    return rectangle.contains(position)
+                        && (window[kCGWindowAlpha as String] as? Double ?? 1) > 0
+                }
+                if visibleOwner?[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier {
+                    click(position)
+                    clickedWindow = true
+                }
+            }
         }
         if !front { _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
         pause(0.5)
@@ -993,6 +1009,279 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
     try save()
 }
 
+func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment: [String: String]) throws {
+    try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "The display must be isolated")
+    try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
+                "Native desktop permissions unavailable")
+    guard let original = currentSource(),
+          let parent = keyboardInputSources(includeDisabled: true)?.first(where: { sourceID($0) == romajiParentID }) else {
+        throw ProbeError(description: "The Japanese Romaji keyboard source is unavailable")
+    }
+    let parentWasEnabled = keyboardInputSources(includeDisabled: false)?.contains { sourceID($0) == romajiParentID } ?? false
+    if !parentWasEnabled {
+        try require(TISEnableInputSource(parent) == noErr, "Could not enable the Romaji input method")
+    }
+    defer { if !parentWasEnabled { _ = TISDisableInputSource(parent) } }
+    guard let japanese = romajiInputSources(includeDisabled: true)?.first, let japaneseID = sourceID(japanese) else {
+        throw ProbeError(description: "The Japanese Romaji input mode is unavailable")
+    }
+    let modeWasEnabled = !(romajiInputSources(includeDisabled: false) ?? []).isEmpty
+    if !modeWasEnabled {
+        try require(TISEnableInputSource(japanese) == noErr, "Could not enable the Japanese input mode")
+    }
+    defer {
+        _ = TISSelectInputSource(original)
+        if !modeWasEnabled { _ = TISDisableInputSource(japanese) }
+        NSPasteboard.general.clearContents()
+    }
+
+    let input = try Data(contentsOf: fixture)
+    let marker = String(decoding: input, as: UTF8.self).trimmingCharacters(in: .newlines)
+    let archive = fixture.deletingLastPathComponent().appendingPathComponent("Locked.rar")
+    let secret = "日本" // Published, disposable test data.
+    let size = CGSize(width: 900, height: 660)
+    let display = CGDisplayBounds(CGMainDisplayID())
+    NSApplication.shared.setActivationPolicy(.accessory)
+    var report: [String: Any] = [
+        "status": "incomplete", "platform": ProcessInfo.processInfo.operatingSystemVersionString,
+        "driver_commit": environment["GITHUB_SHA"] ?? "", "product_commit": environment["REPLAY_SOURCE"] ?? "",
+        "input_source": japaneseID, "capture_scale": NSScreen.main?.backingScaleFactor ?? 0,
+    ]
+    func save() throws {
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent("password-ime.json"))
+    }
+    func shoot(_ name: String) throws {
+        try capture(output.appendingPathComponent(name + ".png"), frame: display)
+    }
+    func start(_ args: [String], homeName: String) throws -> Session {
+        let home = output.appendingPathComponent(homeName, isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let settings: [String: Any] = [
+            "appearance": "light", "favorites_visible": false, "inspector_visible": true,
+            "window": ["width": size.width, "height": size.height],
+        ]
+        try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent("settings.json"))
+        return try Session(executable, args, environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }, size: size)
+    }
+    func windowNodes(_ session: Session) -> [AXUIElement] {
+        let roots = attribute(session.ax, "AXWindows") as? [AXUIElement] ?? []
+        return roots.flatMap(descendants)
+    }
+    func visibleNode(_ session: Session, names: Set<String>, role: String) -> AXUIElement? {
+        windowNodes(session).first {
+            attribute($0, "AXRole") as? String == role && names.contains(label($0).trimmingCharacters(in: CharacterSet(charactersIn: "…:")))
+                && ((try? point($0)).map(display.contains) ?? false)
+        }
+    }
+    func button(_ session: Session, _ names: Set<String>) -> AXUIElement? {
+        visibleNode(session, names: names, role: "AXButton")
+    }
+    func choose(_ session: Session, _ names: Set<String>) throws {
+        try session.wait("The expected action \(names.sorted()) is unavailable") {
+            button(session, names).flatMap { attribute($0, "AXEnabled") as? Bool } == true
+        }
+        guard let action = button(session, names) else { throw ProbeError(description: "The action closed") }
+        try click(point(action))
+    }
+    func passwordField(_ session: Session, named name: String = "Password") -> AXUIElement? {
+        visibleNode(session, names: [name], role: "AXTextField")
+    }
+    func secure(_ session: Session, _ name: String = "Password") -> Bool {
+        passwordField(session, named: name).flatMap { attribute($0, "AXSubrole") as? String } == "AXSecureTextField"
+    }
+    func focusPassword(_ session: Session, _ name: String = "Password") throws {
+        guard let field = passwordField(session, named: name) else { throw ProbeError(description: "The password field disappeared") }
+        try click(point(field))
+    }
+    func setShown(_ session: Session, _ shown: Bool) throws {
+        guard let control = visibleNode(session, names: ["Show Password"], role: "AXCheckBox") else {
+            throw ProbeError(description: "Show Password is missing from the sheet")
+        }
+        try click(point(control))
+        try session.wait("Show Password did not switch both fields") {
+            passwordField(session) != nil && passwordField(session, named: "Verify") != nil
+                && secure(session) != shown && secure(session, "Verify") != shown
+        }
+    }
+    func paste(_ value: String) throws {
+        NSPasteboard.general.clearContents()
+        try require(NSPasteboard.general.setString(value, forType: .string), "Could not prepare the test clipboard")
+        press(9, flags: .maskCommand)
+    }
+    func goTo(_ path: URL, in session: Session) throws {
+        press(5, flags: [.maskCommand, .maskShift])
+        pause(0.5)
+        try paste(path.path)
+        try session.wait("The native location field did not receive the fixture path") {
+            session.text().contains(path.lastPathComponent)
+        }
+        press(36)
+        pause(0.7)
+    }
+    func selectJapanese() throws {
+        try require(TISSelectInputSource(japanese) == noErr, "Could not select Japanese Romaji")
+        pause(1.0)
+        try require(currentSource().flatMap(sourceID) == japaneseID, "Japanese Romaji did not become active")
+    }
+    func compose(_ session: Session, after prefix: String) throws {
+        for key: CGKeyCode in [45, 34, 4, 31, 45] { press(key) } // n i h o n
+        for _ in 0..<6 where session.text() != prefix + secret { press(49); pause(0.3) }
+        try session.wait("The native password editor did not show the Japanese candidate") {
+            session.text() == prefix + secret
+        }
+    }
+
+    do {
+        report["stage"] = "choose the input file through New Archive"
+        let creation = try start([], homeName: "settings-create")
+        defer {
+            if creation.process.isRunning {
+                if report["stage"] != nil { try? shoot("failure") }
+                creation.end()
+            }
+        }
+        press(45, flags: .maskCommand) // Command-N.
+        try choose(creation, ["Add Files"])
+        try creation.wait("The native source picker did not open") { button(creation, ["Open", "Choose", "Add"]) != nil }
+        try goTo(fixture, in: creation)
+        try choose(creation, ["Open", "Choose", "Add"])
+        try choose(creation, ["Review Contents"])
+
+        report["stage"] = "review a new RAR and open its native password sheet"
+        try choose(creation, ["Choose Destination"])
+        try creation.wait("The native Save panel did not open") { button(creation, ["Save"]) != nil }
+        try goTo(archive.deletingLastPathComponent(), in: creation)
+        guard let name = visibleNode(creation, names: ["Save As"], role: "AXTextField") else {
+            throw ProbeError(description: "Save As field missing")
+        }
+        try click(point(name))
+        press(0, flags: .maskCommand)
+        try paste(archive.lastPathComponent)
+        try choose(creation, ["Save"])
+        for _ in 0..<6 where button(creation, ["Options"]) == nil {
+            pause(0.75)
+            if button(creation, ["Options"]) == nil { press(36) }
+        }
+        try choose(creation, ["Options"])
+        try choose(creation, ["Password"])
+        try choose(creation, ["Encrypt Files"])
+        try creation.wait("The two secure password fields did not open") {
+            secure(creation) && secure(creation, "Verify")
+        }
+        try require(!FileManager.default.fileExists(atPath: archive.path), "The archive was written before password confirmation")
+        try require(button(creation, ["OK"]).flatMap { attribute($0, "AXEnabled") as? Bool } == false,
+                    "OK is available with two empty password fields")
+
+        report["stage"] = "check hidden typing and visible composition"
+        try focusPassword(creation)
+        // A secure AppKit editor can decline the IME switch. The revealed
+        // value, after the same hardware keys as the issue, must still be abc.
+        report["secure_input_source_switch_status"] = TISSelectInputSource(japanese)
+        pause(0.7)
+        report["secure_input_source"] = currentSource().flatMap(sourceID) ?? ""
+        for key: CGKeyCode in [0, 11, 8] { press(key) } // a b c
+        try shoot("01-hidden-ascii")
+        try setShown(creation, true)
+        try focusPassword(creation)
+        try require(creation.text() == "abc", "The secure editor did not keep the three ASCII keystrokes")
+        report["hidden_ascii_verified"] = true
+        press(0, flags: .maskCommand)
+        press(51)
+        try selectJapanese()
+        try focusPassword(creation)
+        try compose(creation, after: "")
+        try shoot("02-japanese-candidate")
+        for count in 1...2 {
+            press(36)
+            try require(passwordField(creation) != nil && creation.text() == secret,
+                        "Return closed the editor or lost the confirmed word")
+            try shoot("03-confirm-return-\(count)")
+        }
+        report["confirmation_frames_require_visual_review"] = 2
+
+        report["stage"] = "cancel composition and toggle secure presentation"
+        for key: CGKeyCode in [45, 34, 4, 31, 45] { press(key) }
+        try creation.wait("The second reading did not appear in the visible editor") { creation.text() != secret }
+        try shoot("04-before-escape")
+        for _ in 0..<3 where creation.text() != secret { press(53) }
+        try require(passwordField(creation) != nil && creation.text() == secret,
+                    "Escape dismissed the password prompt or changed the earlier word")
+        try compose(creation, after: secret)
+        try setShown(creation, false)
+        try shoot("05-hidden-during-composition")
+        try setShown(creation, true)
+        try focusPassword(creation)
+        try require([secret, secret + secret].contains(creation.text()),
+                    "Toggling Show Password changed text outside the pending word")
+        report["escape_and_toggle_preserved_confirmed_text"] = true
+        try shoot("06-show-again")
+
+        report["stage"] = "accept matching passwords and write the archive"
+        try require(TISSelectInputSource(original) == noErr, "Could not restore the original input source")
+        try focusPassword(creation)
+        press(0, flags: .maskCommand)
+        try paste(secret)
+        try require(button(creation, ["OK"]).flatMap { attribute($0, "AXEnabled") as? Bool } == false,
+                    "OK is available while confirmation is empty")
+        try focusPassword(creation, "Verify")
+        try paste(secret)
+        try creation.wait("Matching values did not enable OK") {
+            button(creation, ["OK"]).flatMap { attribute($0, "AXEnabled") as? Bool } == true
+        }
+        try shoot("07-matching-passwords")
+        try choose(creation, ["OK"])
+        try choose(creation, ["Choose Destination", "Create Archive"])
+        let writingDeadline = Date().addingTimeInterval(4)
+        while button(creation, ["Save"]) == nil && !FileManager.default.fileExists(atPath: archive.path)
+            && Date() < writingDeadline { pause(0.2) }
+        if button(creation, ["Save"]) != nil {
+            try choose(creation, ["Save"])
+        }
+        try creation.wait("The encrypted RAR was not written and opened", 25) {
+            FileManager.default.fileExists(atPath: archive.path) && creation.names() == [fixture.lastPathComponent]
+        }
+        try shoot("08-created")
+        let storedArchive = try Data(contentsOf: archive)
+        report["archive_written"] = !storedArchive.isEmpty
+        creation.end()
+
+        report["stage"] = "reopen without retained credentials and unlock the preview"
+        let reopened = try start([archive.path], homeName: "settings-reopen")
+        defer {
+            if report["stage"] != nil { try? shoot("failure") }
+            reopened.end()
+        }
+        try reopened.wait("The encrypted file did not appear", 20) { reopened.names() == [fixture.lastPathComponent] }
+        guard let row = reopened.rows()[fixture.lastPathComponent] else { throw ProbeError(description: "The encrypted row disappeared") }
+        try click(point(row))
+        try choose(reopened, ["Enter Password"])
+        try reopened.wait("The reopened preview did not ask for a secure password") { secure(reopened) }
+        try focusPassword(reopened)
+        try paste(secret)
+        try choose(reopened, ["OK"])
+        try reopened.wait("The unlocked preview did not show the original member", 20) {
+            windowNodes(reopened).contains {
+                (attribute($0, "AXValue") as? String)?.contains(marker) == true || label($0).contains(marker)
+            }
+        }
+        try shoot("09-reopened-preview")
+        try require(try Data(contentsOf: fixture) == input, "The file supplied to New Archive changed")
+        try require(try Data(contentsOf: archive) == storedArchive, "Preview changed the encrypted archive")
+        report["original_input_and_encrypted_archive_unchanged"] = true
+        report["status"] = "captured"
+        report.removeValue(forKey: "stage")
+    } catch {
+        report["error"] = String(describing: error)
+        if !FileManager.default.fileExists(atPath: output.appendingPathComponent("failure.png").path) {
+            try? shoot("failure")
+        }
+        try save()
+        throw error
+    }
+    try save()
+}
+
 if CommandLine.arguments.count == 1 {
     try preflight()
 } else if CommandLine.arguments[1] == "--native", CommandLine.arguments.count == 3,
@@ -1007,6 +1296,13 @@ if CommandLine.arguments.count == 1 {
     )
 } else if CommandLine.arguments[1] == "--voiceover-captions", CommandLine.arguments.count == 5 {
     try replayVoiceOverCaptions(
+        URL(fileURLWithPath: CommandLine.arguments[2]),
+        fixture: URL(fileURLWithPath: CommandLine.arguments[3]),
+        output: URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true),
+        environment: ProcessInfo.processInfo.environment
+    )
+} else if CommandLine.arguments[1] == "--password-ime", CommandLine.arguments.count == 5 {
+    try replayPasswordIME(
         URL(fileURLWithPath: CommandLine.arguments[2]),
         fixture: URL(fileURLWithPath: CommandLine.arguments[3]),
         output: URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true),

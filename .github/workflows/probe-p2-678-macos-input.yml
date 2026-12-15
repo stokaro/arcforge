@@ -2,7 +2,7 @@ name: P2 macOS native input
 
 on:
   push:
-    branches: [probe/p2-678-macos-input, probe/p2-678-macos-voiceover]
+    branches: [probe/p2-678-macos-input, probe/p2-678-macos-voiceover, probe/p2-678-macos-password]
     paths:
       - .github/workflows/probe-p2-678-macos-input.yml
       - scripts/probe_macos_rename_ime.swift
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [dead-keys, voiceover-captions]
+        scenario: ${{ fromJSON(github.ref_name == 'probe/p2-678-macos-password' && '["password-ime"]' || '["dead-keys","voiceover-captions"]') }}
     env:
       REPLAY_PRODUCT_RUN: '48766904759'
       REPLAY_SOURCE: 116db7128d58fe67555ffca33523a2ce26d0dca1
@@ -69,6 +69,14 @@ jobs:
         run: |
           set -euo pipefail
           base="$RUNNER_TEMP/arcforge-dead-key"
+          if [[ "$REPLAY_SCENARIO" == password-ime ]]; then
+            mkdir -p "$base/input"
+            printf 'ArcForge synthetic password input fixture.\n' > "$base/input/readme.txt"
+            swiftc scripts/probe_macos_rename_ime.swift -o "$base/replay"
+            "$base/replay" --password-ime "$base/ArcForge.app/Contents/MacOS/arcforge" \
+              "$base/input/readme.txt" "$base/results"
+            exit
+          fi
           python3 - "$base/Sample.zip" "$REPLAY_SCENARIO" <<'PY'
           import sys
           from zipfile import ZIP_DEFLATED, ZipFile
