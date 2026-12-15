@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "session": "gnome",
+  "fixture_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "actions": {
+    "Help": {
+      "active_handler": true,
+      "target": "/stokaro/arcforge/blob/194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49/docs/zip-browser.md"
+    },
+    "Release Notes": {
+      "active_handler": true,
+      "target": "docs/release-notes.md"
+    },
+    "License and Notices": {
+      "active_handler": true,
+      "target": "THIRD_PARTY_NOTICES.md"
+    },
+    "Report an Issue\u2026": {
+      "active_handler": true,
+      "target": "/stokaro/arcforge/issues/new"
+    },
+    "Copy Diagnostics": {
+      "redacted": true,
+      "bytes": 821
+    },
+    "Desktop Setup\u2026": {
+      "dialog_observed": true,
+      "focus_returned": true
+    },
+    "Show Settings File": {
+      "selected": "settings.json",
+      "file_manager": "GNOME Files"
+    }
+  },
+  "source_bytes_unchanged": true
+}

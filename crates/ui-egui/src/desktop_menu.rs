@@ -620,9 +620,8 @@ impl ArchiveWorkspace {
                 if let Some((target, anchor)) = popup {
                     self.open_desktop_menu(target, anchor, ui.ctx());
                 } else if ui.input(|input| input.pointer.any_released()) {
-                    ui.ctx().data_mut(|data| {
-                        data.remove::<MenuReturnFocus>(menu_return_focus_id(ui.ctx()));
-                    });
+                    let id = menu_return_focus_id(ui.ctx());
+                    ui.ctx().data_mut(|data| data.remove::<MenuReturnFocus>(id));
                 }
 
                 let left = menu_right + 12.0 * scale;
@@ -664,8 +663,8 @@ impl ArchiveWorkspace {
 
     /// Menu state for a window with live keyboard focus.
     pub fn desktop_menus_for_input(&self, context: &egui::Context) -> Vec<MenuEntry> {
-        let return_focus =
-            context.data(|data| data.get_temp::<MenuReturnFocus>(menu_return_focus_id(context)));
+        let id = menu_return_focus_id(context);
+        let return_focus = context.data(|data| data.get_temp::<MenuReturnFocus>(id));
         let edits_text = if let Some(previous) = return_focus {
             previous
                 .id
@@ -1749,6 +1748,54 @@ mod tests {
     use super::*;
     use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
     use egui::accesskit::{Role, Toggled};
+
+    #[test]
+    fn a_pointer_release_inside_the_workspace_clears_the_windows_caption_menu_focus() {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let editor = egui::Id::unique("comment-editor");
+        let focus = menu_return_focus_id(&context);
+        context.data_mut(|data| {
+            data.insert_temp(
+                focus,
+                MenuReturnFocus {
+                    id: Some(editor),
+                    cursor: None,
+                },
+            );
+        });
+        let position = egui::pos2(600.0, 130.0);
+        for pressed in [true, false] {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 600.0),
+                    )),
+                    focused: true,
+                    events: vec![
+                        egui::Event::PointerMoved(position),
+                        egui::Event::PointerButton {
+                            pos: position,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ui| {
+                    workspace.show_windows_title_bar(ui, 32.0, 140.0);
+                },
+            );
+            output.textures_delta.clear();
+        }
+        assert!(!menu_retains_editor(&context, editor));
+        assert_eq!(
+            workspace.desktop_menus_for_input(&context),
+            workspace.desktop_menus()
+        );
+    }
 
     /// #689: the bar is a menu bar, each title a menu item with a pop-up,
     /// and the open menu carries its title.
