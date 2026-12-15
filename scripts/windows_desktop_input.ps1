@@ -500,6 +500,31 @@ public static class ArcForgeDesktop
         return new[] { frame.Left, frame.Top, frame.Right, frame.Bottom };
     }
 
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+
+    // Capture a single verified HWND, even when the hosted desktop paints an
+    // unrelated topmost overlay over it without taking keyboard focus.
+    public static void CaptureWindow(IntPtr hwnd, string file)
+    {
+        if (!GetWindowRect(hwnd, out NativeRect bounds))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "GetWindowRect");
+        var frame = Frame(hwnd);
+        var region = Rectangle.FromLTRB(frame.Left - bounds.Left, frame.Top - bounds.Top,
+            frame.Right - bounds.Left, frame.Bottom - bounds.Top);
+        using var bitmap = new Bitmap(bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, PixelFormat.Format32bppRgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            IntPtr dc = graphics.GetHdc();
+            try
+            {
+                if (!PrintWindow(hwnd, dc, 2)) throw new InvalidOperationException("PrintWindow failed.");
+            }
+            finally { graphics.ReleaseHdc(dc); }
+        }
+        using var cropped = bitmap.Clone(region, PixelFormat.Format32bppRgb);
+        cropped.Save(file, ImageFormat.Png);
+    }
+
     public static bool HasFrameStyle(IntPtr hwnd)
     {
         const int styleIndex = -16; // GWL_STYLE

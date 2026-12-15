@@ -31,7 +31,7 @@ $workspace = [IntPtr]::Zero
 function Capture([string]$Name, [IntPtr]$Window) {
     $pidOfWindow = [int][ArcForgeDesktop]::ProcessOf($Window)
     if ($pidOfWindow -eq 0) { throw 'The observed window closed before capture.' }
-    $null = [ArcForgeDesktop]::Capture($Window, $pidOfWindow, (Join-Path $Output "$Name.png"))
+    [ArcForgeDesktop]::CaptureWindow($Window, (Join-Path $Output "$Name.png"))
 }
 
 function Use-Help([string]$Label) {
