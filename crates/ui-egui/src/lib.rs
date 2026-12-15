@@ -6410,8 +6410,7 @@ impl ArchiveWorkspace {
                 }
                 if self.preview_is_loading(entry.id)
                     && (self.embedded_quick_look.is_some()
-                        || image::ImageFormat::from_path(&entry.name.display)
-                            .is_ok_and(|format| format.reading_enabled()))
+                        || preview_image::has_image_name(&entry.name.display))
                 {
                     return true;
                 }
