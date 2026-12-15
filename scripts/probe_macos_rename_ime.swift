@@ -849,7 +849,7 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
 
     NSApplication.shared.setActivationPolicy(.accessory)
     let originalBytes = try Data(contentsOf: fixture)
-    let size = CGSize(width: 1080, height: 680)
+    let size = CGSize(width: 900, height: 660)
     let home = output.appendingPathComponent("settings", isDirectory: true)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     let settings: [String: Any] = ["appearance": "light", "favorites_visible": false, "inspector_visible": true,
