@@ -179,18 +179,24 @@ def replay(application, output, source):
         x, y = peek_icon_points(image.convert("L").load(), words[0])[0]
         desktop.click((x, y))
         report["peek_activation"].append("pointer on native icon")
+        return x, y
 
     def toggle(show):
-        root, _ = wait("native password prompt", lambda: dialog(2))
-        labels = ({"show text", "show password"} if show else {"hide text", "hide password"})
-        control = button(shown(root), labels)
-        if control is not None:
-            action(control)
-            report["peek_activation"].append("AT-SPI action")
-        else:
-            click_visible_peek_icon()
-        wait("revealed field" if show else "secure field", lambda: field() and
-             (field().getRoleName() != "password text") == show)
+        wait("native password prompt", lambda: dialog(2))
+        x, y = click_visible_peek_icon()
+        # GTK keeps the password-text AT-SPI role even with the value visibly
+        # revealed. The hovered icon's inverse action proves its actual state.
+        expected = "hide text" if show else "show text"
+
+        def peek_tooltip():
+            region = (x - 90, y + 10, x + 90, y + 67)
+            words = ocr(desktop.frame(), region=region, psm="6")
+            return expected in " ".join(word["text"].casefold() for word in words)
+
+        wait(f"the native {expected} tooltip after toggling", peek_tooltip, timeout=7)
+        frame("peek-revealed" if show and "peek-revealed" not in report["frames"] else
+              f"peek-{'revealed' if show else 'hidden'}-{len(report['peek_activation'])}")
+        desktop.move((1430, 890))
 
     def type_keys(*letters):
         xdotool("key", "--delay", "120", *letters)
