@@ -50,6 +50,11 @@ $found = Wait-Window $PID $match 5
 if ($found[0] -ne 22 -or [ArcForgeWindows]::Calls -ne 4) { throw 'Missing, partial or incorrect sample accepted' }
 [ArcForgeWindows]::Failure = [System.Windows.Automation.ElementNotAvailableException]::new()
 if (@(Get-WindowTextSample ([intptr]22)).Count -ne 0) { throw 'A vanished element created a match' }
+# ElementNotAvailableException can carry a lower-level error. Its
+# innermost message alone cannot identify the missing Automation element.
+[ArcForgeWindows]::Failure = [System.Windows.Automation.ElementNotAvailableException]::new(
+    'The text element was replaced', [System.Runtime.InteropServices.COMException]::new(''))
+if (@(Get-WindowTextSample ([intptr]22)).Count -ne 0) { throw 'A vanished element with an inner error created a match' }
 [ArcForgeWindows]::Failure = [InvalidOperationException]::new('Expecting object to be local with a different cause')
 $failed = $false
 try { Get-WindowTextSample ([intptr]22) } catch {
