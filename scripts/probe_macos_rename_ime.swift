@@ -1169,7 +1169,7 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         press(0, flags: .maskCommand)
         try paste(archive.lastPathComponent)
         try creation.wait("Save As did not receive Locked.rar") { focusedValue(creation) == archive.lastPathComponent }
-        try choose(creation, ["Save"])
+        press(36) // The Save panel's default action while its name field has focus.
         for _ in 0..<6 where button(creation, ["Options"]) == nil {
             pause(0.75)
             if button(creation, ["Options"]) == nil { press(36) }
@@ -1252,10 +1252,10 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try choose(creation, ["OK"])
         try choose(creation, ["Choose Destination", "Create Archive"])
         let writingDeadline = Date().addingTimeInterval(4)
-        while button(creation, ["Save"]) == nil && !FileManager.default.fileExists(atPath: archive.path)
+        while !focusedValue(creation).hasSuffix(".rar") && !FileManager.default.fileExists(atPath: archive.path)
             && Date() < writingDeadline { pause(0.2) }
-        if button(creation, ["Save"]) != nil {
-            try choose(creation, ["Save"])
+        if focusedValue(creation).hasSuffix(".rar") {
+            press(36)
         }
         try creation.wait("The encrypted RAR was not written and opened", 25) {
             FileManager.default.fileExists(atPath: archive.path) && creation.names() == [fixture.lastPathComponent]
