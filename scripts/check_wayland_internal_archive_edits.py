@@ -88,6 +88,10 @@ def replay(application, output, source):
         try:
             xdotool("mousedown", "1")
             try:
+                # Cross the drag threshold while the pointer is still on the source row.
+                time.sleep(0.12)
+                desktop.move((start_x + 16, start_y))
+                time.sleep(0.12)
                 for step in (0.25, 0.5, 0.75, 1):
                     desktop.move((round(start_x + (target_x - start_x) * step),
                                   round(start_y + (target_y - start_y) * step)))
@@ -118,6 +122,15 @@ def replay(application, output, source):
                         and visible(control) and control.getState().contains(pyatspi.STATE_SENSITIVE)):
                     return program, control
         return None
+
+    def active_picker():
+        if focused(archive) is None:
+            return next(save_dialog(), None)
+        return None
+
+    def typed_save_target():
+        picker = active_picker()
+        return picker is not None and str(saved) in editor_values(picker[1], focused_only=True)
 
     try:
         app = App(application, output / "application", desktop, archive)
@@ -163,8 +176,14 @@ def replay(application, output, source):
 
         report["stage"] = "save as"
         keys("ctrl+shift+s")
-        provider, control = wait("the native Save As chooser", save_button)
+        provider, _ = wait("the focused native Save As chooser", active_picker)
         assert ("kde" if session == "plasma" else "gtk") in provider.casefold(), provider
+        keys("alt+n" if session == "plasma" else "ctrl+l", "ctrl+a")
+        xdotool("type", "--clearmodifiers", "--delay", "12", str(saved))
+        wait("the verified Save As target", typed_save_target)
+        report["save_target_verified"] = True
+        button_provider, control = wait("the Save button in the chooser", save_button)
+        assert button_provider == provider
         frame("04-save-chooser")
         actions = control.queryAction()
         action = next((index for index in range(actions.nActions)
