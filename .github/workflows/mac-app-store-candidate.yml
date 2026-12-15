@@ -1,0 +1,98 @@
+name: Mac App Store development candidates
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mac-app-store-candidate.yml
+      - release/app-store/**
+      - release/targets.json
+      - scripts/macos_sign.py
+      - xtask/src/package/**
+      - xtask/src/package.rs
+      - xtask/src/release/**
+      - xtask/src/variant.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+
+jobs:
+  slices:
+    name: Store development slice (${{ matrix.variant }}, ${{ matrix.target }})
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [app-store, unpacker-free]
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned toolchain and select the common macOS SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mas-candidate-${{ matrix.variant }}-${{ matrix.target }}
+      - name: Build and verify the development ZIP
+        run: |
+          cargo xtask package --variant "$VARIANT" --target "$TARGET"
+          cargo xtask verify-package --variant "$VARIANT" --target "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mas-dev-slice-${{ matrix.variant }}-${{ matrix.target }}
+          path: |
+            dist-${{ matrix.variant }}/*.zip
+            dist-${{ matrix.variant }}/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  universal:
+    name: Verify the universal development bundle (${{ matrix.variant }})
+    needs: slices
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [app-store, unpacker-free]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned toolchain and select the common macOS SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mas-dev-slice-${{ matrix.variant }}-*
+          merge-multiple: true
+          path: dist-${{ matrix.variant }}
+      - name: Assemble and verify the development ZIP against both slices
+        run: |
+          cargo xtask package-universal --variant "$VARIANT"
+          cargo xtask verify-package --variant "$VARIANT" --target universal-apple-darwin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mas-dev-universal-${{ matrix.variant }}
+          path: |
+            dist-${{ matrix.variant }}/*-universal-apple-darwin-*.zip
+            dist-${{ matrix.variant }}/*-universal-apple-darwin-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7

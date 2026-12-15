@@ -168,7 +168,10 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         staging.0.join("BUILD-INFO.json"),
         serde_json::to_vec(build)?,
     )?;
-    fs::write(staging.0.join("DEPENDENCIES.json"), b"{}")?;
+    fs::write(
+        staging.0.join("DEPENDENCIES.json"),
+        serde_json::to_vec(&json!({"target": target.target}))?,
+    )?;
     fs::write(staging.0.join("DEVELOPMENT-BUNDLE.txt"), b"fixture")?;
     for (source, destination) in
         crate::package::application_icon_files(&target.target, target.variant)
@@ -2359,7 +2362,10 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
         br#"{"target": "universal-apple-darwin", "packages": []}"#,
     )?;
     refused("list different packages");
-    fs::write(merged.join("DEPENDENCIES.json"), b"{}")?;
+    fs::write(
+        merged.join("DEPENDENCIES.json"),
+        br#"{"target":"universal-apple-darwin"}"#,
+    )?;
     universal::compare(&merged, &parts)?;
     fs::remove_file(merged.join("docs/example.md"))?;
     refused("missing: [\"docs/example.md\"]");
@@ -2399,7 +2405,18 @@ fn universal_store_bundles_keep_their_own_files_and_thin_code() -> Result<()> {
             assert_eq!(slice["archive_sha256"], part.digest);
             assert_eq!(part.target.variant, variant);
         }
-        fs::write(merged.join("DEPENDENCIES.json"), br#"{}"#)?;
+        fs::write(
+            merged.join("DEPENDENCIES.json"),
+            br#"{"target":"x86_64-apple-darwin"}"#,
+        )?;
+        let error = universal::compare(&merged, &parts)
+            .expect_err("the universal dependency inventory names a thin target")
+            .to_string();
+        assert!(error.contains("expected universal-apple-darwin"), "{error}");
+        fs::write(
+            merged.join("DEPENDENCIES.json"),
+            br#"{"target":"universal-apple-darwin"}"#,
+        )?;
         let slices = universal::compare(&merged, &parts)?;
         assert_eq!(
             slices.len(),
@@ -2407,6 +2424,29 @@ fn universal_store_bundles_keep_their_own_files_and_thin_code() -> Result<()> {
         );
         assert!(slices.iter().any(|slice| slice["architecture"] == "arm64"));
         assert!(slices.iter().any(|slice| slice["architecture"] == "x86_64"));
+    }
+    Ok(())
+}
+
+#[test]
+fn universal_store_bundles_refuse_two_dirty_inputs_at_the_same_commit() -> Result<()> {
+    for variant in [Variant::AppStore, Variant::UnpackerFree] {
+        let manifest = Manifest::load(&crate::workspace_root()?)?.for_macos_variant(variant)?;
+        let directory = Directory::new()?;
+        let root = directory.0.join("source");
+        let dist = directory.0.join("dist");
+        fixture_root(&root)?;
+        for slice in &manifest.universal.slices {
+            let target = manifest.target(&slice.target)?;
+            let build = build_info(&manifest, target, Some(COMMIT), true);
+            bundle_fixture(&root, &dist, target, &build)?;
+        }
+
+        let error = universal::parts(&root, &dist, &manifest, Some(COMMIT), true)
+            .err()
+            .expect("accepted dirty store input")
+            .to_string();
+        assert!(error.contains("clean source checkout"), "{error}");
     }
     Ok(())
 }

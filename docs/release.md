@@ -256,7 +256,7 @@ container for TextEdit, Open Recent, and Quick Look. Store distribution
 signing, packaging, and upload are tracked in #636.
 
 For a universal development package, build both architectures of one
-Store variant from the same source revision with the same SDK. Run
+Store variant from the same clean source revision with the same SDK. Run
 `cargo xtask package-universal --variant app-store` in the same checkout.
 The assembler reads the Intel and Apple silicon ZIPs from `dist-app-store/`,
 joins the app and Quick Look executables, and signs the result ad hoc.
@@ -268,7 +268,10 @@ The same commands with `--variant unpacker-free` use `dist-unpacker-free/`.
 The universal Unpacker package contains its own app, with the same dependency
 and executable exclusions checked for both architectures. Both Store variants
 retain the input ZIP digests in their build records. The universal ZIPs are
-development artifacts for testing the sandbox and layout.
+development artifacts for testing the sandbox and layout. The
+**Mac App Store development candidates** workflow builds both thin ZIPs for
+each product and stores the verified universal ZIP as an Actions artifact.
+The workflow runs on relevant pull requests and can also be started manually.
 
 ### Unpacker Free variant
 

@@ -76,6 +76,11 @@ pub(crate) fn parts<'a>(
     commit: Option<&str>,
     dirty: bool,
 ) -> Result<Vec<Part<'a>>> {
+    if manifest.universal.variant.sandboxed() && (dirty || commit.is_none()) {
+        return Err(
+            "universal Store bundles require a clean source checkout and an exact commit".into(),
+        );
+    }
     manifest
         .universal
         .slices
@@ -146,6 +151,7 @@ pub(super) fn inspect(
 pub(crate) fn compare(universal: &Path, parts: &[Part]) -> Result<Vec<Value>> {
     let first = parts.first().ok_or("the universal bundle has no parts")?;
     let files = shared_files(universal, first.target)?;
+    let inventory = dependencies(universal, super::UNIVERSAL)?;
     for part in parts {
         let expected = part.shared_files()?;
         if files != expected {
@@ -157,7 +163,7 @@ pub(crate) fn compare(universal: &Path, parts: &[Part]) -> Result<Vec<Value>> {
             )
             .into());
         }
-        if dependencies(universal)? != dependencies(&part.directory.0)? {
+        if inventory != dependencies(&part.directory.0, &part.target.target)? {
             return Err(format!(
                 "{DEPENDENCIES} of the universal bundle and of {} list different packages",
                 part.target.filename()
@@ -216,14 +222,19 @@ pub(crate) fn compare(universal: &Path, parts: &[Part]) -> Result<Vec<Value>> {
     Ok(records)
 }
 
-/// The bundle's package inventory without the target it names.
-fn dependencies(bundle: &Path) -> Result<Value> {
+/// Validate the inventory's target, then compare the remaining fields.
+fn dependencies(bundle: &Path, target: &str) -> Result<Value> {
     let mut inventory: Value =
         serde_json::from_slice(&read_small(&bundle.join(DEPENDENCIES), 16 * 1024 * 1024)?)?;
-    inventory
+    let actual = inventory
         .as_object_mut()
         .ok_or("the package inventory is not a JSON object")?
         .remove("target");
+    if actual.as_ref().and_then(Value::as_str) != Some(target) {
+        return Err(
+            format!("{DEPENDENCIES} names another target or omits it; expected {target}").into(),
+        );
+    }
     Ok(inventory)
 }
 
