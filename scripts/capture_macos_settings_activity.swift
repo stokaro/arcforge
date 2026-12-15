@@ -22,11 +22,12 @@
 // not let it read a path from its command line.
 //
 // Set ARCFORGE_TEXTEDIT_REPLAY to the compiled TextEdit input driver for
-// "app-store-editor" or "app-store-recovery", which both edit a private copy.
+// the editor, path and recovery modes, which edit a private copy.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
-// app-store-association, app-store-split-zip, app-store-keychain,
+// app-store-association, app-store-split-zip, app-store-keychain, app-store-clipboard,
+// app-store-update, app-store-finder-drop, app-store-path, full-editor,
 // app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
@@ -158,9 +159,14 @@ try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightS
             "Accessibility, input or screen capture permission is unavailable")
 let freeEdition = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "free-edition"
 let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker"
+let fullEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "full-editor"
+let appStorePath = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-path"
 let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
 let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
 let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
+let appStoreClipboard = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-clipboard"
+let appStoreUpdate = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-update"
+let appStoreFinderDrop = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-finder-drop"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
@@ -170,9 +176,10 @@ let appStoreKeychain = CommandLine.arguments.count == 4 && CommandLine.arguments
 let listingPaid = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-paid"
 let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-listing-free"
 let listingCapture = listingPaid || listingFree
-let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
+let packagedReplay = fullEditor || appStorePath || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
     || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
-try require(freeEdition || unpacker || storeReplay || listingCapture || CommandLine.arguments.count == 3,
+    || appStoreClipboard || appStoreUpdate || appStoreFinderDrop
+try require(freeEdition || unpacker || packagedReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -229,9 +236,10 @@ func stage(_ name: String, _ body: () throws -> Void) {
 enum Key {
     static let tab: CGKeyCode = 48, space: CGKeyCode = 49, enter: CGKeyCode = 36, escape: CGKeyCode = 53
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
-    static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
+    static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29
+    static let one: CGKeyCode = 18, f2: CGKeyCode = 120
     static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
-    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45, z: CGKeyCode = 6
+    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45, z: CGKeyCode = 6, c: CGKeyCode = 8
 }
 
 let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
@@ -245,8 +253,10 @@ func foreground() -> Bool {
 
 /// Press a key with its modifiers as key events of their own, as a keyboard
 /// sends them.
-func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], text: String? = nil) throws {
-    try require(foreground(), "ArcForge is not the active application")
+func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], text: String? = nil,
+           inApplication bundleIdentifier: String? = nil) throws {
+    let active = bundleIdentifier.map { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == $0 } ?? foreground()
+    try require(active, "The expected application is not in front")
     let source = CGEventSource(stateID: .hidSystemState)
     func post(_ code: CGKeyCode, down: Bool, _ state: CGEventFlags, modifier: Bool = false) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
@@ -384,17 +394,18 @@ func audit(_ window: AXUIElement) -> [String: Any] {
 
 // MARK: Starting and stopping
 
-func start(_ archive: URL) throws {
+func start(_ archive: URL?) throws {
     application = Process()
     application.executableURL = bundle.appendingPathComponent("Contents/MacOS/arcforge")
-    application.arguments = [archive.path]
+    application.arguments = archive.map { [$0.path] } ?? []
     application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
     try application.run()
     arcforge = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(arcforge, 2)
-    _ = try awaitState("ArcForge did not show \(archive.lastPathComponent)", timeout: 60) {
-        archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent)
+    _ = try awaitState("ArcForge did not show \(archive?.lastPathComponent ?? "the empty workspace")", timeout: 60) {
+        guard let archive else { return archiveWindow().map { _ in true } }
+        return archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent) == true ? true : nil
     }
     NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not become active") { foreground() ? true : nil }
@@ -2026,9 +2037,89 @@ func captureAppStoreRecents() throws {
     }
 }
 
-// MARK: App Store external editor
+// MARK: Open by Path in the paid editions
 
-func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
+/// A plain string, with no Finder URL or grant attached, in the real AppKit
+/// path field. The sandboxed edition needs another panel for this new file.
+func openByPath(_ file: URL, entry: String, sandboxed: Bool) throws {
+    if sandboxed {
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    } else {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+        try start(nil)
+    }
+    let before = try Data(contentsOf: file)
+    let workspace = try awaitState("Open by Path needs an empty workspace") { emptyWorkspace() }
+    let clipboard = NSPasteboard.general
+    defer { clipboard.clearContents() }
+    func enterPath() throws {
+        let (menu, _) = try openMenu("File")
+        guard let item = elements(menu).first(where: { label($0) == "Open by Path…" && text($0, "AXEnabled") == "1" })
+        else { throw Failure("Open by Path is unavailable in the File menu") }
+        AXUIElementSetMessagingTimeout(item, 1)
+        AXUIElementPerformAction(item, "AXPress" as CFString)
+        let prompt = try awaitState("Open by Path did not focus the native field") {
+            guard let alert = currentPicker("Open"), texts(alert).contains("Open Archive by Path"),
+                  let field = focused(), role(field) == "AXTextField",
+                  descendants(alert).contains(where: { CFEqual(field, $0) }) else { return nil as AXUIElement? }
+            return alert
+        }
+        clipboard.clearContents()
+        try require(clipboard.setString(file.path, forType: .string), "Could not copy the path as text")
+        try press(Key.a, .maskCommand)
+        try press(Key.v, .maskCommand)
+        _ = try awaitState("The path field did not show the entire path") {
+            focused().flatMap { text($0, "AXValue") == file.path ? true : nil }
+        }
+        try pressButton("Open", in: prompt)
+    }
+    try enterPath()
+    if sandboxed {
+        let grant = try awaitState("The store app did not ask for file access") { currentPicker("Allow") }
+        try require(shoot("00-allow-path", area: union([workspace, grant])), "The file selection was not captured")
+        try pressButton("Cancel", in: grant)
+        _ = try awaitState("Cancel did not return to the empty workspace") {
+            guard currentPicker("Allow") == nil, let empty = emptyWorkspace(), CFEqual(empty, workspace),
+                  focusedWindow().map({ CFEqual($0, workspace) }) == true else { return nil as Bool? }
+            return true
+        }
+        try require(Data(contentsOf: file) == before, "Cancel changed the archive")
+        report["typed_path_cancel_preserved_archive"] = true
+        try enterPath()
+        let retry = try awaitState("Open by Path did not ask again for access") { currentPicker("Allow") }
+        try pressButton("Allow", in: retry)
+    }
+    let opened = try awaitState("Open by Path did not show the archive's own listing") {
+        currentPicker("Allow") ?? recentArchiveListing(file.lastPathComponent, entry: entry)
+    }
+    try require(CFEqual(opened, workspace) && currentPicker("Allow") == nil, "Unexpected file access prompt")
+    try require(Data(contentsOf: file) == before, "Opening the typed path changed the archive")
+    report["typed_path_opened"] = true
+    if !sandboxed {
+        let settings = home.appendingPathComponent("settings.json")
+        let path = file.path.utf8.map { String(format: "%02x", $0) }.joined()
+        _ = try awaitState("The direct app did not record the path in portable settings") {
+            guard let data = try? Data(contentsOf: settings),
+                  let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let recents = values["recent_archives"] as? [[String: String]],
+                  recents.first?["encoding"] == "unix-bytes-hex", recents.first?["value"] == path,
+                  values["recent_archive_bookmarks"] == nil else { return nil as Bool? }
+            return true
+        }
+        report["portable_recent_without_bookmark"] = true
+    }
+}
+
+func emptyWorkspace() -> AXUIElement? {
+    guard let workspace = archiveWindow(), buttons(workspace).contains("Open Archive…"),
+          !descendants(workspace).contains(where: { role($0) == "AXOutline" && label($0) == "Archive contents" })
+    else { return nil }
+    return workspace
+}
+
+// MARK: External editor
+
+func captureEditor(recoverAfterRestart: Bool = false) throws {
     guard let editorReplay = environment["ARCFORGE_TEXTEDIT_REPLAY"] else {
         throw Failure("Pass the TextEdit save replay executable")
     }
@@ -2050,8 +2141,12 @@ func captureAppStoreEditor(recoverAfterRestart: Bool = false) throws {
     try require(made.status == 0, "Could not make the editor fixture")
     let before = try Data(contentsOf: file)
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
-    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
-    let window = try awaitState("The archive handed off by Launch Services did not open") {
+    if fullEditor || appStorePath {
+        try openByPath(file, entry: entry, sandboxed: appStorePath)
+    } else {
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
+    }
+    let window = try awaitState("The archive for TextEdit did not open") {
         recentArchiveListing(name, entry: entry)
     }
     guard let row = namedArchiveRow(entry, in: window) else {
@@ -2578,6 +2673,557 @@ func captureAppStoreExtraction() throws {
     try pressButton("Done", in: completion)
 }
 
+// MARK: App Store clipboard
+
+func captureAppStoreClipboard() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let fixture = documents.appendingPathComponent("ArcForge Clipboard Replay \(UUID().uuidString)", isDirectory: true)
+    let archiveFolder = fixture.appendingPathComponent("Archives", isDirectory: true)
+    let finderFolder = fixture.appendingPathComponent("Finder Input", isDirectory: true)
+    let inbox = fixture.appendingPathComponent("Finder Output", isDirectory: true)
+    defer {
+        NSPasteboard.general.clearContents()
+        try? files.removeItem(at: fixture)
+    }
+    for folder in [archiveFolder, finderFolder, inbox] {
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    let archive = archiveFolder.appendingPathComponent("Field Notes.zip")
+    let finderFile = finderFolder.appendingPathComponent("Outside.txt")
+    let kept = "Kept.txt"
+    let keptText = "Existing ZIP content.\n"
+    let outside = Data("File copied from Finder.\n".utf8)
+    try outside.write(to: finderFile)
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "x") as archive:
+            entry = zipfile.ZipInfo(sys.argv[2], (2026, 1, 15, 10, 30, 0))
+            archive.writestr(entry, sys.argv[3])
+        """, archive.path, kept, keptText])
+    try require(made.status == 0, "Could not make the clipboard ZIP")
+    let original = try Data(contentsOf: archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+    let window = try awaitState("The installed app did not list the clipboard ZIP") {
+        recentArchiveListing(archive.lastPathComponent, entry: kept)
+    }
+
+    let finder = "com.apple.finder"
+    let clipboard = NSPasteboard.general
+    func clipboardFiles() -> [URL] {
+        clipboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+    func activateArcForge() throws {
+        launched?.activate()
+        _ = try awaitState("ArcForge did not return after Finder") { foreground() ? true : nil }
+    }
+    func archiveFocusedWithoutPasteDialog() -> Bool {
+        guard foreground(), let front = focusedWindow(), CFEqual(front, window) else { return false }
+        return currentPicker("Allow") == nil && currentPicker("Stage Changes") == nil
+    }
+    func archiveEdited() -> Bool? {
+        if let edited = text(window, "AXEdited") { return edited == "1" }
+        guard let save = descendants(window).first(where: { role($0) == "AXButton" && label($0) == "Save" }),
+              let enabled = text(save, "AXEnabled") else { return nil }
+        return enabled == "1"
+    }
+    func awaitPasteDialogDismissal(_ action: String, edited: Bool) throws {
+        _ = try awaitState("\(action) did not return focus to the archive with the expected edit state") {
+            archiveFocusedWithoutPasteDialog() && archiveEdited() == edited ? true : nil
+        }
+    }
+    func unchanged(_ archiveBytes: Data) throws -> Bool {
+        try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: finderFile) == outside
+            && files.contentsOfDirectory(atPath: archiveFolder.path) == [archive.lastPathComponent]
+            && files.contentsOfDirectory(atPath: finderFolder.path) == [finderFile.lastPathComponent]
+            && files.contentsOfDirectory(atPath: inbox.path).isEmpty
+    }
+
+    clipboard.clearContents()
+    let revealed = run("/usr/bin/open", ["-R", finderFile.path])
+    try require(revealed.status == 0, "Finder could not reveal the fixture file")
+    _ = try awaitState("Finder did not activate to copy the fixture") {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == finder ? true : nil
+    }
+    try press(Key.c, .maskCommand, inApplication: finder)
+    _ = try awaitState("Finder did not copy the selected file URL") {
+        clipboardFiles().map { $0.resolvingSymlinksInPath() } == [finderFile.resolvingSymlinksInPath()] ? true : nil
+    }
+    report["finder_copied_fixture_url"] = true
+    try activateArcForge()
+    try awaitPasteDialogDismissal("Activation", edited: false)
+
+    try press(Key.v, .maskCommand)
+    let first = try awaitState("Paste did not open an authorization panel or Add review") {
+        currentPicker("Allow") ?? currentPicker("Stage Changes")
+    }
+    let asked = currentPicker("Allow") != nil
+    report["paste_asked_for_access"] = asked
+    if asked {
+        try pressButton("Cancel", in: first)
+        try awaitPasteDialogDismissal("Canceling the authorization", edited: false)
+        try require(unchanged(original), "Canceling the paste authorization changed a fixture")
+        try press(Key.v, .maskCommand)
+        let retry = try awaitState("Repeating the paste did not ask for access") { currentPicker("Allow") }
+        try pressButton("Allow", in: retry)
+    }
+    let canceled = try awaitState("Paste did not show an Add review") { currentPicker("Stage Changes") }
+    try pressButton("Cancel", in: canceled)
+    try awaitPasteDialogDismissal("Canceling Add review", edited: false)
+    try require(unchanged(original) && namedArchiveRow(finderFile.lastPathComponent, in: window) == nil,
+                "Canceling the paste review staged or wrote a file")
+    report["paste_cancel_preserved_archive_and_source"] = true
+
+    try press(Key.v, .maskCommand)
+    let reviewOrGrant = try awaitState("Repeating the paste did not open the review") {
+        currentPicker("Allow") ?? currentPicker("Stage Changes")
+    }
+    if currentPicker("Allow") != nil { try pressButton("Allow", in: reviewOrGrant) }
+    let review = try awaitState("The approved paste did not show the Add review") { currentPicker("Stage Changes") }
+    try require(texts(review).contains { $0.contains(finderFile.lastPathComponent) },
+                "The Add review did not identify the Finder file")
+    try shoot("01-finder-paste-review", window: review)
+    try pressButton("Stage Changes", in: review)
+    try awaitPasteDialogDismissal("Staging the paste", edited: true)
+    try require(unchanged(original), "Staging the paste wrote to a fixture")
+    try press(Key.s, .maskCommand)
+    let saved = try awaitState("Save did not write the ZIP from the Finder paste", timeout: 35) {
+        (try? Data(contentsOf: archive)).flatMap { $0 == original ? nil : $0 }
+    }
+    let check = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        from pathlib import Path
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            finder_file = Path(sys.argv[2])
+            assert sorted(archive.namelist()) == sorted([finder_file.name, sys.argv[3]])
+            assert archive.testzip() is None
+            assert archive.read(finder_file.name) == finder_file.read_bytes()
+            assert archive.read(sys.argv[3]) == sys.argv[4].encode()
+        """, archive.path, finderFile.path, kept, keptText])
+    try require(check.status == 0 && unchanged(saved), "Save did not preserve both file payloads")
+    try awaitPasteDialogDismissal("Saving the ZIP", edited: false)
+    report["finder_paste_saved_exact_zip_entries"] = true
+
+    let row = try awaitState("The saved ZIP did not show the file to copy") {
+        namedArchiveRow(kept, in: window)
+    }
+    try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+                "Could not focus the archive member to copy")
+    _ = try awaitState("The archive member was not selected") {
+        text(row, "AXSelected") == "1" ? true : nil
+    }
+    clipboard.clearContents()
+    try press(Key.c, .maskCommand)
+    let opened = run("/usr/bin/open", [inbox.path])
+    try require(opened.status == 0, "Finder could not open the test destination")
+    _ = try awaitState("Finder did not focus the clipboard destination") { () -> Bool? in
+        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == finder,
+              let front = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow") else { return nil }
+        return label(front) == inbox.lastPathComponent ? true : nil
+    }
+    _ = try awaitState("ArcForge offered no copy of the archive member to Finder") {
+        clipboardFiles().map(\.lastPathComponent) == [kept] ? true : nil
+    }
+    try press(Key.v, .maskCommand, inApplication: finder)
+    let copied = inbox.appendingPathComponent(kept)
+    _ = try awaitState("Finder did not write the copied archive member") {
+        (try? Data(contentsOf: copied)) == Data(keptText.utf8) ? true : nil
+    }
+    try require(files.contentsOfDirectory(atPath: inbox.path) == [kept] && Data(contentsOf: archive) == saved
+                && Data(contentsOf: finderFile) == outside, "The Finder paste wrote unexpected files or changed a source")
+    try require(shoot("02-member-pasted-in-finder", area: display), "The Finder paste was not captured")
+    report["finder_received_exact_archive_member"] = true
+    report["archive_and_finder_source_preserved_after_outbound_copy"] = true
+}
+
+// MARK: App Store folder synchronization
+
+func captureAppStoreUpdate() throws {
+    let files = FileManager.default
+    let fixture = URL(fileURLWithPath: "/Users/Shared/ArcForge Update Replay", isDirectory: true)
+    let source = fixture.appendingPathComponent("Current Files", isDirectory: true)
+    let archives = fixture.appendingPathComponent("Archives", isDirectory: true)
+    let archive = archives.appendingPathComponent("Field Notes.zip")
+    let updates = ["Itinerary.txt": Data("Revised itinerary.\n".utf8),
+                   "Checklist.txt": Data("New checklist.\n".utf8)]
+    try files.createDirectory(at: fixture, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: fixture) }
+    for folder in [source, archives] {
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    let inputDate = Date(timeIntervalSince1970: 1_770_000_000)
+    for (name, data) in updates {
+        let file = source.appendingPathComponent(name)
+        try data.write(to: file)
+        try files.setAttributes([.modificationDate: inputDate], ofItemAtPath: file.path)
+    }
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "x") as archive:
+            for name, payload in (("Itinerary.txt", b"Original itinerary."), ("Obsolete.txt", b"Old note.")):
+                archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), payload)
+        """, archive.path])
+    try require(made.status == 0, "Could not make the synchronization ZIP")
+    let original = try Data(contentsOf: archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+    let window = try awaitState("The installed app did not list the synchronization ZIP") {
+        recentArchiveListing(archive.lastPathComponent, entry: "Obsolete.txt")
+    }
+
+    func diskInputsUnchanged() throws -> Bool {
+        guard try files.contentsOfDirectory(atPath: source.path).sorted() == updates.keys.sorted(),
+              try files.contentsOfDirectory(atPath: archives.path) == [archive.lastPathComponent] else { return false }
+        return try updates.allSatisfy { name, bytes in
+            let path = source.appendingPathComponent(name)
+            let metadata = try files.attributesOfItem(atPath: path.path)
+            return try Data(contentsOf: path) == bytes && metadata[.modificationDate] as? Date == inputDate
+        }
+    }
+
+    func awaitWorkspace(after action: String, edited: Bool) throws {
+        _ = try awaitState("\(action) did not return to the archive with the expected edit state") {
+            guard foreground(), let front = focusedWindow(), CFEqual(front, window),
+                  currentPicker("Stage Changes") == nil, currentPicker("Save") == nil, sandboxOpenPicker() == nil else { return nil as Bool? }
+            let edit = text(window, "AXEdited") ?? descendants(window)
+                .first(where: { role($0) == "AXButton" && label($0) == "Save" })
+                .flatMap { text($0, "AXEnabled") }
+            return edit == (edited ? "1" : "0") ? true : nil
+        }
+    }
+
+    func reviewSynchronization() throws -> AXUIElement {
+        let (fileMenu, _) = try openMenu("File")
+        guard let updating = elements(fileMenu).first(where: { label($0) == "Update from Disk" }),
+              let position = bounds(updating) else { throw Failure("Update from Disk is missing from File") }
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                mouseCursorPosition: CGPoint(x: position.midX, y: position.midY), mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        let sync = try awaitState("Synchronize Folder is missing or disabled") {
+            elements(updating).first.flatMap { menu in
+                elements(menu).first {
+                    label($0) == "Synchronize Folder…" && text($0, "AXEnabled") == "1" && bounds($0) != nil
+                }
+            }
+        }
+        AXUIElementSetMessagingTimeout(sync, 1)
+        AXUIElementPerformAction(sync, "AXPress" as CFString)
+        _ = try awaitState("Synchronize Folder did not open a folder picker", sandboxOpenPicker)
+        try chooseSandboxPath(source) {
+            let action: AXUIElement = try awaitState("The picker did not select the synthetic update folder") {
+                guard let panel = sandboxOpenPicker() else { return nil }
+                let controls = descendants(panel)
+                let folders = controls.filter { role($0) == "AXPopUpButton" }.flatMap { item in
+                    [label(item), text(item, "AXValue")].compactMap { $0 }
+                }
+                report["synchronization_picker_locations"] = folders
+                guard folders.contains(source.lastPathComponent) else { return nil }
+                return controls.first {
+                    role($0) == "AXButton" && text($0, "AXEnabled") == "1"
+                        && ["Open", "Choose"].contains(label($0) ?? "")
+                }
+            }
+            AXUIElementSetMessagingTimeout(action, 2)
+            try require(AXUIElementPerformAction(action, "AXPress" as CFString) == .success,
+                        "The native picker did not confirm the requested update folder")
+            record("confirmed the selected update folder", keys: "AXPress")
+        }
+        let review = try awaitState("The selected folder did not open synchronization review") {
+            currentPicker("Stage Changes")
+        }
+        let reviewText = texts(review).joined(separator: "\n")
+        for line in ["Archive folder · Archive root", "Disk folder ·", source.lastPathComponent,
+                     "Add · Checklist.txt", "Replace · Itinerary.txt", "Remove · Obsolete.txt"] {
+            try require(reviewText.contains(line), "Synchronization review did not show \(line)")
+        }
+        return review
+    }
+
+    try awaitWorkspace(after: "Opening the ZIP", edited: false)
+    let first = try reviewSynchronization()
+    try pressButton("Cancel", in: first)
+    try awaitWorkspace(after: "Canceling synchronization", edited: false)
+    try require(Data(contentsOf: archive) == original && diskInputsUnchanged()
+                && namedArchiveRow("Obsolete.txt", in: window) != nil
+                && namedArchiveRow("Checklist.txt", in: window) == nil,
+                "Canceling synchronization changed the archive or disk files")
+    report["synchronize_cancel_preserved_inputs"] = true
+
+    let approved = try reviewSynchronization()
+    try shoot("01-synchronize-review", window: approved)
+    try pressButton("Stage Changes", in: approved)
+    try awaitWorkspace(after: "Staging synchronization", edited: true)
+    _ = try awaitState("The staged ZIP did not reflect the proposed addition, replacement, and removal") {
+        namedArchiveRow("Checklist.txt, Added from disk, written when you save", in: window) != nil
+            && namedArchiveRow("Itinerary.txt, Replacement from disk, written when you save", in: window) != nil
+            && namedArchiveRow("Obsolete.txt", in: window) == nil ? true : nil
+    }
+    try require(Data(contentsOf: archive) == original && diskInputsUnchanged(),
+                "Staging synchronization wrote to the archive or disk files")
+    report["synchronize_staged_without_writing"] = true
+
+    func reviewSave() throws -> AXUIElement {
+        try press(Key.s, .maskCommand)
+        let review = try awaitState("Save did not show the metadata review", timeout: 35) {
+            currentPicker("Save")
+        }
+        let detail = texts(review).joined(separator: "\n")
+        try require(detail.contains("Save these archive changes?") && detail.contains(archive.path)
+                    && detail.contains("Entry · Itinerary.txt"),
+                    "The metadata review did not identify the expected archive and replacement")
+        try require(Data(contentsOf: archive) == original && diskInputsUnchanged(),
+                    "The archive or its disk inputs changed before Save was confirmed")
+        return review
+    }
+
+    let canceledSave = try reviewSave()
+    try pressButton("Cancel", in: canceledSave)
+    try awaitWorkspace(after: "Canceling the Save review", edited: true)
+    try require(Data(contentsOf: archive) == original && diskInputsUnchanged(),
+                "Canceling the Save review wrote to the archive or its disk inputs")
+    report["synchronize_cancel_save_preserved_staged_edit"] = true
+
+    let confirmedSave = try reviewSave()
+    try shoot("02-synchronize-save-review", window: confirmedSave)
+    try pressButton("Save", in: confirmedSave)
+    _ = try awaitState("Save did not publish the synchronized ZIP", timeout: 35) {
+        (try? Data(contentsOf: archive)).map { $0 == original ? nil : true } ?? nil
+    }
+    try awaitWorkspace(after: "Saving synchronization", edited: false)
+    _ = try awaitState("The saved workspace did not list the synchronized files") {
+        namedArchiveRow("Checklist.txt", in: window) != nil && namedArchiveRow("Itinerary.txt", in: window) != nil
+            && namedArchiveRow("Obsolete.txt", in: window) == nil ? true : nil
+    }
+    let checked = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        from pathlib import Path
+        folder = Path(sys.argv[2])
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert sorted(archive.namelist()) == ["Checklist.txt", "Itinerary.txt"]
+            assert archive.testzip() is None
+            for name in archive.namelist():
+                assert archive.read(name) == (folder / name).read_bytes()
+        """, archive.path, source.path])
+    try require(checked.status == 0 && diskInputsUnchanged(),
+                "The saved ZIP did not contain exactly the disk inputs or it changed them")
+    try shoot("03-synchronized-zip", window: window)
+    report["synchronize_saved_exact_zip"] = true
+}
+
+// MARK: App Store Finder drop
+
+func captureAppStoreFinderDrop() throws {
+    let files = FileManager.default
+    let fixture = URL(fileURLWithPath: "/Users/Shared/ArcForge Finder Drop Replay", isDirectory: true)
+    try files.createDirectory(at: fixture, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: fixture) }
+    let archives = fixture.appendingPathComponent("Archive Source", isDirectory: true)
+    let inputs = fixture.appendingPathComponent("File Source", isDirectory: true)
+    try files.createDirectory(at: archives, withIntermediateDirectories: false)
+    try files.createDirectory(at: inputs, withIntermediateDirectories: false)
+    let archive = archives.appendingPathComponent("Field Notes.zip")
+    let incoming = inputs.appendingPathComponent("Outside.txt")
+    let incomingText = Data("Notes from the Finder drop.\n".utf8)
+    try incomingText.write(to: incoming)
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "x") as archive:
+            archive.writestr(zipfile.ZipInfo("Kept.txt", (2026, 1, 15, 10, 30, 0)), b"Existing ZIP content.")
+        """, archive.path])
+    try require(made.status == 0, "Could not make the Finder drop ZIP")
+    let original = try Data(contentsOf: archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let window = try awaitState("The installed app did not show an empty workspace") {
+        emptyWorkspace()
+    }
+
+    func hit(_ point: CGPoint, owner: pid_t) -> Bool {
+        var node: AXUIElement?
+        var observed: pid_t = 0
+        return AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),
+                                               Float(point.x), Float(point.y), &node) == .success
+            && node.map { AXUIElementGetPid($0, &observed) == .success && observed == owner } == true
+    }
+
+    func dragFromFinder(_ file: URL) throws {
+        let revealed = run("/usr/bin/open", ["-R", file.path])
+        try require(revealed.status == 0, "Finder could not reveal the synthetic drop item")
+        let sourceFolder = file.deletingLastPathComponent().lastPathComponent
+        let front = try awaitState("Finder did not focus the synthetic folder") { () -> (NSRunningApplication, AXUIElement)? in
+            guard let finder = NSWorkspace.shared.frontmostApplication, finder.bundleIdentifier == "com.apple.finder",
+                  let window = element(AXUIElementCreateApplication(finder.processIdentifier), "AXFocusedWindow"),
+                  label(window) == sourceFolder else { return nil }
+            return (finder, window)
+        }
+
+        let (finder, finderWindow) = front
+        try press(Key.one, .maskCommand, inApplication: "com.apple.finder")
+        var size = CGSize(width: 472, height: 408)
+        var origin = CGPoint(x: display.maxX - size.width - 12, y: display.minY + 126)
+        guard let sizeValue = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin) else {
+            throw Failure("Could not encode the Finder source frame")
+        }
+        try require(AXUIElementSetAttributeValue(finderWindow, "AXSize" as CFString, sizeValue) == .success
+                    && AXUIElementSetAttributeValue(finderWindow, "AXPosition" as CFString, position) == .success,
+                    "Finder did not accept the source frame")
+
+        let source: CGPoint = try awaitState("The selected Finder item had no visible drag grip") {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier,
+                  let finderFrame = bounds(finderWindow) else { return nil }
+            let names = [file.lastPathComponent, file.deletingPathExtension().lastPathComponent]
+            let target = file.resolvingSymlinksInPath()
+            for item in descendants(finderWindow, limit: 900) {
+                let url = (attribute(item, "AXURL") as? URL)?.resolvingSymlinksInPath()
+                let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { text(item, $0) }
+                let matches = labels.contains { title in names.contains { title == $0 || title.hasPrefix($0 + ", ") } }
+                guard url == target || matches, let frame = bounds(item),
+                      frame.width < finderFrame.width / 2, frame.height < finderFrame.height / 2 else { continue }
+                let point = CGPoint(x: frame.midX, y: frame.minY + frame.height / 3)
+                if finderFrame.contains(point) && hit(point, owner: finder.processIdentifier) { return point }
+            }
+            return nil
+        }
+
+        // Finder sits on the right, exposing the center of the ArcForge
+        // workspace on the left. Hit-test both endpoints before emitting input.
+        let goal: CGPoint = try awaitState("No visible ArcForge drop target remained beside Finder") {
+            guard let archiveFrame = bounds(window), let finderFrame = bounds(finderWindow) else { return nil }
+            let outline = descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            let content = outline.flatMap(bounds) ?? archiveFrame.insetBy(dx: archiveFrame.width * 0.25, dy: 80)
+            for column in [0.35, 0.18, 0.60, 0.80] {
+                for row in [0.50, 0.68, 0.36] {
+                    let point = CGPoint(x: content.minX + content.width * column, y: content.minY + content.height * row)
+                    if display.contains(point) && archiveFrame.contains(point) && !finderFrame.contains(point)
+                        && hit(point, owner: processIdentifier()) {
+                        return point
+                    }
+                }
+            }
+            return nil
+        }
+        let pointer = CGEventSource(stateID: .hidSystemState)
+        func post(_ kind: CGEventType, at point: CGPoint) throws {
+            guard let event = CGEvent(mouseEventSource: pointer, mouseType: kind,
+                                      mouseCursorPosition: point, mouseButton: .left) else {
+                throw Failure("Could not construct a Finder drag pointer event")
+            }
+            event.post(tap: .cghidEventTap)
+            pause(0.08)
+        }
+        try post(.mouseMoved, at: source)
+        try post(.leftMouseDown, at: source)
+        var heldAt = source
+        var released = false
+        defer { if !released { try? post(.leftMouseUp, at: heldAt) } }
+        for step in 1...18 {
+            let fraction = CGFloat(step) / 18
+            heldAt = CGPoint(x: source.x + (goal.x - source.x) * fraction,
+                             y: source.y + (goal.y - source.y) * fraction)
+            try post(.leftMouseDragged, at: heldAt)
+        }
+        try post(.leftMouseUp, at: goal)
+        released = true
+        record("dragged \(file.lastPathComponent) from Finder to ArcForge", keys: "Quartz pointer")
+        launched?.activate()
+        _ = try awaitState("ArcForge did not return after the Finder drop") { foreground() ? true : nil }
+    }
+
+    func workspaceEdited() -> Bool? {
+        if let edited = text(window, "AXEdited") { return edited == "1" }
+        guard let save = descendants(window).first(where: { role($0) == "AXButton" && label($0) == "Save" }),
+              let enabled = text(save, "AXEnabled") else { return nil }
+        return enabled == "1"
+    }
+
+    func sourcesIntact(_ archiveBytes: Data) throws -> Bool {
+        let rootEntries = try files.contentsOfDirectory(atPath: fixture.path).sorted()
+        let archiveEntries = try files.contentsOfDirectory(atPath: archives.path).sorted()
+        let inputEntries = try files.contentsOfDirectory(atPath: inputs.path).sorted()
+        report["finder_drop_fixture_inventory"] = ["root": rootEntries, "archives": archiveEntries, "inputs": inputEntries]
+        // Finder can save its icon-view state in a source folder or their
+        // common parent. No other unexpected entry is allowed in the fixture.
+        return try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: incoming) == incomingText
+            && rootEntries.filter { $0 != ".DS_Store" } == [archives.lastPathComponent, inputs.lastPathComponent]
+            && archiveEntries.filter { $0 != ".DS_Store" } == [archive.lastPathComponent]
+            && inputEntries.filter { $0 != ".DS_Store" } == [incoming.lastPathComponent]
+    }
+
+    try dragFromFinder(archive)
+    _ = try awaitState("The ZIP dropped into the empty workspace was not opened") {
+        recentArchiveListing(archive.lastPathComponent, entry: "Kept.txt").flatMap { CFEqual($0, window) ? $0 : nil }
+    }
+    try require(sourcesIntact(original), "Opening the dropped ZIP changed a fixture")
+    try shoot("01-opened-by-finder-drop", window: window)
+    report["finder_drop_opened_zip"] = true
+
+    func reviewDrop() throws -> AXUIElement {
+        try dragFromFinder(incoming)
+        let review = try awaitState("The incoming Finder file did not open Add review") {
+            currentPicker("Stage Changes")
+        }
+        try require(texts(review).joined(separator: "\n").contains("Add · Outside.txt"),
+                    "The review did not identify the dropped file")
+        return review
+    }
+
+    let canceled = try reviewDrop()
+    try pressButton("Cancel", in: canceled)
+    _ = try awaitState("Cancel did not return to the clean archive") {
+        guard foreground(), let front = focusedWindow(), CFEqual(front, window),
+              currentPicker("Stage Changes") == nil && workspaceEdited() == false else { return nil as Bool? }
+        return true
+    }
+    try require(sourcesIntact(original) && namedArchiveRow("Outside.txt", in: window) == nil,
+                "Canceling the Finder drop staged or wrote a file")
+    report["finder_drop_cancel_preserved_inputs"] = true
+
+    let accepted = try reviewDrop()
+    try shoot("02-review-finder-drop", window: accepted)
+    try pressButton("Stage Changes", in: accepted)
+    _ = try awaitState("The dropped item was not staged") {
+        currentPicker("Stage Changes") == nil && workspaceEdited() == true
+            && namedArchiveRow("Outside.txt, Added from disk, written when you save", in: window) != nil ? true : nil
+    }
+    try require(sourcesIntact(original), "Staging the dropped file wrote to a fixture")
+    try press(Key.s, .maskCommand)
+
+    enum Publication {
+        case review(AXUIElement)
+        case written
+    }
+    let publication: Publication = try awaitState("Saving the dropped file did not write the ZIP or ask for approval", timeout: 35) {
+        if let review = currentPicker("Save") { return .review(review) }
+        if let bytes = try? Data(contentsOf: archive), bytes != original { return .written }
+        return nil
+    }
+    if case let .review(review) = publication {
+        let detail = texts(review).joined(separator: "\n")
+        try require(detail.contains("Save these archive changes?") && detail.contains(archive.path)
+                    && sourcesIntact(original), "The Save review did not identify the untouched fixture")
+        try pressButton("Save", in: review)
+    }
+    let saved = try awaitState("Save did not publish the dropped file and return to the clean workspace", timeout: 35) {
+        guard currentPicker("Save") == nil, workspaceEdited() == false,
+              let bytes = try? Data(contentsOf: archive), bytes != original else { return nil as Data? }
+        return bytes
+    }
+    let checked = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        from pathlib import Path
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert sorted(archive.namelist()) == ["Kept.txt", "Outside.txt"]
+            assert archive.testzip() is None
+            assert archive.read("Kept.txt") == b"Existing ZIP content."
+            assert archive.read("Outside.txt") == Path(sys.argv[2]).read_bytes()
+        """, archive.path, incoming.path])
+    try require(checked.status == 0 && sourcesIntact(saved), "The saved ZIP did not preserve the exact two entry payloads")
+    try shoot("03-finder-drop-saved", window: window)
+    report["finder_drop_saved_exact_zip"] = true
+}
+
 // MARK: App Store Files
 
 func captureAppStoreFavorites() throws {
@@ -2609,10 +3255,28 @@ func captureAppStoreFavorites() throws {
         clickRow(at: CGPoint(x: frame.midX, y: frame.midY), kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
     }
 
-    let window = try awaitState("The new app showed no workspace") { archiveWindow() }
-    let add = try awaitState("The Files sidebar has no Pin Folder to Sidebar button") {
-        descendants(window).first { role($0) == "AXButton" && label($0) == "Pin Folder to Sidebar" }
+    // Identify the Files workspace by the control this replay actually uses.
+    // The title and subrole of an untitled window can vary between macOS releases.
+    func filesWorkspace(_ phase: String) throws -> (AXUIElement, AXUIElement) {
+        try awaitState("The Files sidebar did not expose Pin Folder to Sidebar \(phase)", timeout: 45) {
+            guard foreground() else { return nil }
+            let windows = elements(arcforge, "AXWindows")
+            report["files_workspace_\(phase)"] = [
+                "windows": windows.count, "standard_window": archiveWindow() != nil,
+                "focused_window": focusedWindow() != nil
+            ] as [String: Any]
+            for window in windows where role(window) == "AXWindow" {
+                if let button = descendants(window).first(where: {
+                    role($0) == "AXButton" && label($0) == "Pin Folder to Sidebar"
+                }) {
+                    return (window, button)
+                }
+            }
+            return nil
+        }
     }
+
+    let (window, add) = try filesWorkspace("at_launch")
     try click(add)
     _ = try? awaitState("The pin folder panel", timeout: 3) { currentPicker("Open") ?? currentPicker("Choose") }
     try chooseSandboxPath(place)
@@ -2640,20 +3304,50 @@ func captureAppStoreFavorites() throws {
     _ = try awaitState("ArcForge did not quit after pinning the folder") { running() ? nil : true }
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
     try require(processIdentifier() != first, "ArcForge did not restart")
-    let restarted = try awaitState("ArcForge showed no workspace after restart") { archiveWindow() }
+    let (restarted, _) = try filesWorkspace("after_restart")
     let pinned = try awaitState("The pinned folder did not return after restart") {
         sidebarItem(place.lastPathComponent, in: restarted)
     }
     if sidebarItem(name, in: restarted) == nil {
         try click(pinned)
     }
-    let listed = try awaitState("The pinned folder did not list its ZIP after restart") {
+    _ = try awaitState("The pinned folder did not list its ZIP after restart") {
         currentPicker("Allow") ?? sidebarItem(name, in: restarted)
     }
     try require(currentPicker("Allow") == nil, "The pinned folder asked for access again after restart")
     report["folder_listed_after_restart_without_question"] = true
     try shoot("02-folder-listed-after-restart", window: restarted)
-    try click(listed)
+    // The test process changes the folder while the app stays idle.
+    // No panel, refresh shortcut or direct file-open event supplies new access.
+    let arriving = place.appendingPathComponent("Incoming Notes.zip")
+    let renamed = place.appendingPathComponent("Revised Notes.zip")
+    func waitForChange(_ operation: String, present: URL?, absent: URL?) throws {
+        let listing = try awaitState("The pinned folder did not observe \(operation)", timeout: 20) {
+            if currentPicker("Allow") != nil { return false }
+            guard sidebarItem(name, in: restarted) != nil else { return nil as Bool? }
+            if let present, sidebarItem(present.lastPathComponent, in: restarted) == nil { return nil }
+            if let absent, sidebarItem(absent.lastPathComponent, in: restarted) != nil { return nil }
+            return true
+        }
+        try require(listing, "The watcher asked for another grant during \(operation)")
+    }
+    try require(sidebarItem(arriving.lastPathComponent, in: restarted) == nil &&
+                sidebarItem(renamed.lastPathComponent, in: restarted) == nil, "The watcher fixture already exists")
+    try files.copyItem(at: file, to: arriving)
+    try waitForChange("an added archive", present: arriving, absent: renamed)
+    try files.moveItem(at: arriving, to: renamed)
+    try waitForChange("a renamed archive", present: renamed, absent: arriving)
+    try require(Data(contentsOf: renamed) == before, "The renamed ZIP changed")
+    try shoot("03-watched-folder-renamed", window: restarted)
+    try files.removeItem(at: renamed)
+    try waitForChange("a removed archive", present: nil, absent: renamed)
+    try require(!files.fileExists(atPath: arriving.path) && !files.fileExists(atPath: renamed.path),
+                "A watcher fixture was left on disk")
+    report["folder_watched_after_restart_without_question"] = true
+    let refreshed = try awaitState("The original ZIP disappeared after refreshing the folder") {
+        sidebarItem(name, in: restarted)
+    }
+    try click(refreshed)
     let opened = try awaitState("Files did not open its ZIP after restart") {
         currentPicker("Allow") ?? recentArchiveListing(name, entry: entry)
     }
@@ -3004,9 +3698,9 @@ func captureListingZipEdits(
     return copy
 }
 
-func captureListingExtraction(_ scene: String, _ workspace: AXUIElement, _ panel: AXUIElement, _ frame: CGRect,
+func captureListingSheet(_ scene: String, _ workspace: AXUIElement, _ panel: AXUIElement, _ frame: CGRect,
                               _ capture: (String, AXUIElement, CGRect) throws -> Void) throws {
-    _ = try awaitState("The selected extraction sheet did not settle within the frame") {
+    _ = try awaitState("The listing sheet did not settle within the frame") {
         bounds(panel).flatMap { !$0.isEmpty && frame.contains($0) ? true : nil }
     }
     // The context click can leave a row tooltip underneath the sheet.
@@ -3107,19 +3801,42 @@ func captureListingCreation(
                 "Creation changed the input folder's contents")
     report["created_zip_entries"] = names
     report["creation_inputs_unchanged"] = true
+    let createdBefore = try Data(contentsOf: archive)
     let edited = try captureListingZipEdits(source: archive, window: window, frame: frame, capture: capture)
+    let editedBefore = try Data(contentsOf: edited)
     let extractedName = "Exhibition Notes.txt"
     guard let contents = inputs["Overview.txt"] else { throw Failure("The listing could not verify the selected payload") }
     try captureSelectedArchiveMember(
         edited, name: extractedName, data: contents, destination: folder.appendingPathComponent("Extracted", isDirectory: true),
         captureOptions: { workspace, panel in
-            try captureListingExtraction("05-extract-selected-zip", workspace, panel, frame, capture)
+            try captureListingSheet("05-extract-selected-zip", workspace, panel, frame, capture)
         },
         captureCompletion: { _, _ in }
     )
     report["paid_zip_selected_extraction"] = extractedName
-    try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [name, edited.lastPathComponent].sorted(),
-                "Extraction changed the set of archive files")
+    _ = try awaitState("The extraction report did not return to the revised ZIP") {
+        guard sheets(window).isEmpty,
+              let current = recentArchiveListing(edited.lastPathComponent, entry: extractedName),
+              CFEqual(current, window) else { return nil as Bool? }
+        return true
+    }
+    try press(Key.t, .maskCommand)
+    let result = try awaitState("Test Archive did not verify both entries in the revised ZIP", timeout: 35) {
+        sheets(window).first { sheet in
+            texts(sheet).contains("All 2 entries in “\(edited.lastPathComponent)” are intact.")
+                && buttons(sheet).contains("OK")
+        }
+    }
+    try captureListingSheet("06-test-revised-zip", window, result, frame, capture)
+    try pressButton("OK", in: result)
+    _ = try awaitState("The archive test result did not close") {
+        sheets(window).isEmpty && foreground() ? true : nil
+    }
+    try require(Data(contentsOf: archive) == createdBefore && Data(contentsOf: edited) == editedBefore
+                && files.contentsOfDirectory(atPath: destination.path).sorted() == [name, edited.lastPathComponent].sorted(),
+                "The archive test or extraction changed a ZIP or left unexpected files")
+    report["paid_tested_zip"] = edited.lastPathComponent
+    report["paid_test_preserved_archives"] = true
 }
 
 func captureListing() throws {
@@ -3290,7 +4007,7 @@ func captureListing() throws {
             guard let name = sceneNames[scene], CFEqual(workspace, tarWindow) else {
                 throw Failure("The TAR selection did not belong to the listing workspace")
             }
-            try captureListingExtraction(name, workspace, panel, tarFrame, capture)
+            try captureListingSheet(name, workspace, panel, tarFrame, capture)
         }
         try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
         report["source_tar_gz_unchanged"] = true
@@ -3320,20 +4037,28 @@ if listingCapture {
     exit(failures.isEmpty ? 0 : 1)
 }
 
-if storeReplay {
+if packagedReplay {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     if appStoreRecents {
         stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
+    } else if fullEditor || appStorePath {
+        stage("Open by Path and save through TextEdit") { try captureEditor() }
     } else if appStoreEditor {
-        stage("App Store TextEdit round trip") { try captureAppStoreEditor() }
+        stage("App Store TextEdit round trip") { try captureEditor() }
     } else if appStoreExtraction {
         stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
+    } else if appStoreClipboard {
+        stage("App Store Finder clipboard round trip") { try captureAppStoreClipboard() }
+    } else if appStoreUpdate {
+        stage("App Store folder synchronization") { try captureAppStoreUpdate() }
+    } else if appStoreFinderDrop {
+        stage("App Store genuine Finder file drops") { try captureAppStoreFinderDrop() }
     } else if appStoreFavorites {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
     } else if appStoreHandoff {
         stage("App Store native Open With, temporary copy, and Finder reveal") { try captureAppStoreHandoff() }
     } else if appStoreRecovery {
-        stage("App Store edited copy recovery after termination") { try captureAppStoreEditor(recoverAfterRestart: true) }
+        stage("App Store edited copy recovery after termination") { try captureEditor(recoverAfterRestart: true) }
     } else if appStoreAssociation {
         stage("App Store default application denial") { try captureAppStoreAssociationDenial() }
     } else if appStoreSplitZip {
