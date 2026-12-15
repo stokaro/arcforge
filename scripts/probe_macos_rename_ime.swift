@@ -124,6 +124,7 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
     // The window server and the activation can take a few seconds.
     let until = Date().addingTimeInterval(10)
     var state = "no window"
+    var clickedWindow = false
     while Date() < until {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                 kCGNullWindowID) as? [[String: Any]] ?? []
@@ -134,7 +135,21 @@ func windowFrame(for application: Process, size: CGSize, display: CGRect) throws
         if let info, let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
            let bounds = info[kCGWindowBounds as String] as? NSDictionary, let box = CGRect(dictionaryRepresentation: bounds) {
             if front && abs(box.width - size.width) <= 2 && abs(box.height - size.height) <= 2 { return (box, id, restoredSize) }
-            state = "\(box), active \(front)"
+            let foreground = NSWorkspace.shared.frontmostApplication?.localizedName ?? "none"
+            state = "\(box), active \(front), foreground \(foreground)"
+            if !front && !clickedWindow {
+                let position = CGPoint(x: box.midX, y: box.maxY - 52)
+                let visibleOwner = windows.first { window in
+                    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                          let rectangle = CGRect(dictionaryRepresentation: bounds) else { return false }
+                    return rectangle.contains(position)
+                        && (window[kCGWindowAlpha as String] as? Double ?? 1) > 0
+                }
+                if visibleOwner?[kCGWindowOwnerPID as String] as? Int32 == application.processIdentifier {
+                    click(position)
+                    clickedWindow = true
+                }
+            }
         }
         if !front { _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
         pause(0.5)
