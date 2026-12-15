@@ -195,11 +195,14 @@ def replay(application, output, source):
             keys("Return")
         else:
             assert action is not None and actions.doAction(action), provider
-        wait("the newly saved archive focused", lambda: saved.is_file() and focused(saved))
+        report["save_picker"] = provider
+        report["stage"] = "publish the new ZIP"
+        wait("the new ZIP at the verified destination", saved.is_file)
+        report.update(verify(archive, original, saved))
+        report["stage"] = "focus the saved archive"
+        wait("the newly saved archive focused", lambda: focused(saved))
         assert focused(saved)["surface"] == surface
         frame("05-saved-copy")
-        report["save_picker"] = provider
-        report.update(verify(archive, original, saved))
         report["wayland"] = app.scale_record()
         report["status"] = "passed"
         report.pop("stage")

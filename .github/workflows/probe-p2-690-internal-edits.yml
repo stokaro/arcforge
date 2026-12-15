@@ -54,6 +54,7 @@ jobs:
           - { desktop: plasma, runner: ubuntu-26.04 }
     env:
       DESKTOP: ${{ matrix.desktop }}
+      REPLAY_OUTPUT: /tmp/afe-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,17 +85,17 @@ jobs:
       - name: Drag, create a folder, and verify Save As
         run: |
           bash scripts/run_linux_desktop_replay.sh "$DESKTOP" "$ARCFORGE_PROBE_APP" \
-            "$RUNNER_TEMP/arcforge-internal-archive-edits" "$GITHUB_SHA" check_wayland_internal_archive_edits.py
+            "$REPLAY_OUTPUT" "$GITHUB_SHA" check_wayland_internal_archive_edits.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
           name: internal-archive-edits-${{ matrix.desktop }}
           path: |
-            ${{ runner.temp }}/arcforge-internal-archive-edits/*.log
-            ${{ runner.temp }}/arcforge-internal-archive-edits/*.txt
-            ${{ runner.temp }}/arcforge-internal-archive-edits/flow/*.png
-            ${{ runner.temp }}/arcforge-internal-archive-edits/flow/replay.json
-            ${{ runner.temp }}/arcforge-internal-archive-edits/flow/application/wayland-client.log
+            ${{ env.REPLAY_OUTPUT }}/*.log
+            ${{ env.REPLAY_OUTPUT }}/*.txt
+            ${{ env.REPLAY_OUTPUT }}/flow/*.png
+            ${{ env.REPLAY_OUTPUT }}/flow/replay.json
+            ${{ env.REPLAY_OUTPUT }}/flow/application/wayland-client.log
           retention-days: 14
 
   windows-internal-archive-edits:
