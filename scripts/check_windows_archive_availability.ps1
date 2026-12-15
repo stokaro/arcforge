@@ -58,7 +58,7 @@ function Assert-Toolbar($Expected) {
     $observed
 }
 
-function Assert-Menu([string]$Key, $Expected, [string]$Frame) {
+function Assert-Menu([string]$Key, $Expected, [string]$Frame, [string]$Selection = "") {
     $first = @($Expected.Keys)[0]
     Send-Chord $app.Id "Alt+$Key"
     $null = Wait-For "open menu containing $first" { [ArcForgeDesktop]::PopupContains($app.Id, $first) }
@@ -69,6 +69,7 @@ function Assert-Menu([string]$Key, $Expected, [string]$Frame) {
             throw "Menu $name enabled: $($observed[$name]); expected $($Expected[$name])."
         }
     }
+    if ($Selection -and -not (Test-Selected $workspace $Selection)) { throw "$Selection lost selection." }
     Save-Frame $Frame
     Send-Chord $app.Id 'Escape'
     $null = Wait-For "$first menu item to close" { -not [ArcForgeDesktop]::PopupContains($app.Id, $first) }
@@ -117,17 +118,24 @@ try {
             Save-Frame 'split-04-read-only-reason'
             $result.read_only_reason_visible = $true
         }
-        Select-Member $scenario.member
+        $marker = $scenario.member
+        Select-Member $marker
+        if (-not $writable) {
+            Send-Chord $app.Id 'Right'
+            $marker = 'log-01.txt'
+            Select-Member $marker
+        }
         $result.toolbar = Assert-Toolbar ([ordered]@{
             'Add files' = $writable; 'Extract' = $true; 'Save changes' = $false; 'Delete selected' = $writable
         })
+        if (-not (Test-Selected $workspace $marker)) { throw "$marker lost selection." }
         Save-Frame "$case-01-toolbar"
         $result.file_menu = Assert-Menu F ([ordered]@{
             'Add files' = $writable; 'Save' = $false; 'Save as' = $false; 'Test archive' = $true
         }) "$case-02-file-menu"
         $result.edit_menu = Assert-Menu E ([ordered]@{
             'Delete' = $writable; 'Rename' = $writable; 'Select all' = $true
-        }) "$case-03-edit-menu"
+        }) "$case-03-edit-menu" $marker
         if ($writable) {
             Wait-WorkspaceText 'ZIP method 1; ArcForge reads'
             Save-Frame 'mixed-04-refusal'
@@ -136,6 +144,28 @@ try {
             Save-Frame 'mixed-05-readable-member'
             $result.unsupported_method_explained = $true
             $result.preview_of_readable_member = $true
+
+            $renamed = 'Staged marker.txt'
+            Send-Chord $app.Id 'F2'
+            $null = Wait-For 'the readable member rename editor' {
+                (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Stored marker.txt'
+            }
+            Send-Chord $app.Id 'Ctrl+A'
+            [ArcForgeDesktop]::TypeText($app.Id, $renamed)
+            $null = Wait-For 'the typed draft' { (Get-ElementValue (Get-Focused $app.Id)) -ceq $renamed }
+            Send-Chord $app.Id 'Enter'
+            $null = Wait-For 'the staged marker' { Find-Row $workspace $renamed }
+            $mixedPath = Join-Path $fixtures 'Mixed methods.zip'
+            if ((Get-FileHash -LiteralPath $mixedPath).Hash.ToLowerInvariant() -cne $originals['Mixed methods.zip']) {
+                throw 'Staging renamed the member in the source ZIP.'
+            }
+            $result.staged_toolbar = Assert-Toolbar ([ordered]@{ 'Save changes' = $true })
+            $result.staged_file_menu = Assert-Menu F ([ordered]@{ 'Save' = $true; 'Save as' = $true }) 'mixed-06-staged'
+            Send-Chord $app.Id 'Ctrl+Z'
+            $null = Wait-For 'the restored stored member' {
+                (Find-Row $workspace 'Stored marker.txt') -and -not (Find-Row $workspace $renamed)
+            }
+            $result.toolbar_after_undo = Assert-Toolbar ([ordered]@{ 'Save changes' = $false })
         }
         Send-Chord $app.Id 'Alt+F4'
         if (-not $app.WaitForExit(8000)) { throw "$case did not close normally." }

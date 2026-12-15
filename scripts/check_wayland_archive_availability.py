@@ -12,13 +12,16 @@ import pyatspi
 from gi.repository import GLib
 
 from check_linux_archive_selection import ORIGIN_PROBE, PARK, pointer_position
-from check_wayland_archive_go import keys, wait, walk
+from check_wayland_archive_go import editor_values, keys, wait, walk
 from check_wayland_pane_replay import App, Desktop
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 from generate_archive_availability_fixture import MARKER, METHOD, MIXED, READABLE, SPLIT_PARTS, UNSUPPORTED, generate
 
 READ_ONLY = "split into 3 volumes"
+SPLIT_FILE = "log-01.txt"
+RENAMED = "Staged marker.txt"
+BUTTON_ROLES = ("push button", "button", "toggle button")
 TOOLBAR = ("Add files", "Extract", "Save changes", "Delete selected")
 MENU_ROLES = ("menu item", "check menu item", "radio menu item", "menu")
 SHORTCUT = re.compile(r"(?:(?:Ctrl|Control|Shift|Alt|Super)\+)+\w+|F2|Del(?:ete)?")
@@ -61,6 +64,8 @@ def replay(application, output, source):
                 continue
             visible_name = node.name or ""
             matches = name in visible_name if contains else name == visible_name
+            if roles == ("table row",) and visible_name.startswith(name + ", "):
+                matches = True
             if roles == MENU_ROLES and visible_name.startswith(name + " "):
                 # Linux adds the shortcut to the spoken name. Match only a
                 # shortcut suffix so Save cannot match Save As.
@@ -86,13 +91,13 @@ def replay(application, output, source):
         assert all(abs(expected - actual) <= 1 for expected, actual in zip(point, arrived)), (point, arrived)
         xdotool("click", "1")
 
+    def selected(label):
+        row = node_matching(label, ("table row",))
+        return row is not None and row.getState().contains(pyatspi.STATE_SELECTED)
+
     def select(label):
-        row = wait_node(f"the {label} row", label, ("table row",))
-        click(row)
-        wait(f"{label} selection", lambda: guarded(lambda: (
-            (selected := node_matching(label, ("table row",))) is not None
-            and selected.getState().contains(pyatspi.STATE_SELECTED)
-        )))
+        click(wait_node(f"the {label} row", label, ("table row",)))
+        wait(f"{label} selection", lambda: guarded(lambda: selected(label)))
 
     def verify_items(expected, roles):
         states = {}
@@ -102,9 +107,11 @@ def replay(application, output, source):
             assert states[label] is wanted, (label, wanted, item.name, item.getRoleName(), item.getState().getStates())
         return states
 
-    def menu(letter, expected, label):
+    def menu(letter, expected, label, selection=None):
         keys(f"alt+{letter}")
         states = verify_items(expected, MENU_ROLES)
+        if selection:
+            wait(f"{selection} still selected in the open menu", lambda: guarded(lambda: selected(selection)))
         capture(label)
         keys("Escape")
         first = next(iter(expected))
@@ -131,8 +138,13 @@ def replay(application, output, source):
                 capture("split-04-read-only-reason")
                 current["read_only_reason_visible"] = True
             select(marker)
+            if not writable:
+                keys("Right")
+                marker = SPLIT_FILE
+                select(marker)
             expected = dict(zip(TOOLBAR, (writable, True, False, writable)))
-            current["toolbar"] = verify_items(expected, ("push button", "toggle button"))
+            current["toolbar"] = verify_items(expected, BUTTON_ROLES)
+            assert selected(marker), marker
             capture(f"{case}-01-toolbar")
             current["file_menu"] = menu("f", {
                 "Add Files…": writable, "Save": False, "Save As…": False,
@@ -140,7 +152,7 @@ def replay(application, output, source):
             }, f"{case}-02-file-menu")
             current["edit_menu"] = menu("e", {
                 "Delete": writable, "Rename…": writable, "Select All": True,
-            }, f"{case}-03-edit-menu")
+            }, f"{case}-03-edit-menu", selection=marker)
             if writable:
                 wait_node("the unsupported ZIP method reason", f"ZIP method {METHOD}; ArcForge reads", contains=True)
                 capture("mixed-04-refusal")
@@ -149,6 +161,24 @@ def replay(application, output, source):
                 capture("mixed-05-readable-member")
                 current["preview_of_readable_member"] = True
                 current["unsupported_method_explained"] = True
+
+                keys("alt+e")
+                click(wait_node("Rename in the Edit menu", "Rename…", MENU_ROLES))
+                root = next(node for node in accessibility if node.name == "arcforge")
+                wait("the readable member's rename editor",
+                     lambda: guarded(lambda: READABLE in editor_values(root, focused_only=True)))
+                keys("ctrl+a")
+                xdotool("type", "--clearmodifiers", RENAMED)
+                wait("the typed draft", lambda: guarded(lambda: RENAMED in editor_values(root, focused_only=True)))
+                keys("Return")
+                wait_node("the staged marker", RENAMED, ("table row",))
+                assert (fixtures / MIXED).read_bytes() == originals[fixtures / MIXED]
+                current["staged_toolbar"] = verify_items({"Save changes": True}, BUTTON_ROLES)
+                current["staged_file_menu"] = menu("f", {"Save": True, "Save As…": True}, "mixed-06-staged")
+                keys("ctrl+z")
+                wait_node("the restored stored member", READABLE, ("table row",))
+                assert node_matching(RENAMED, ("table row",)) is None
+                current["toolbar_after_undo"] = verify_items({"Save changes": False}, BUTTON_ROLES)
             app.close()
             app = None
             assert all((fixtures / name).read_bytes() == originals[fixtures / name] for name in paths)
