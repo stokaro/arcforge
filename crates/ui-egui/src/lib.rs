@@ -8088,12 +8088,15 @@ impl ArchiveWorkspace {
                         self.capture_preparation_first_row
                             .get_or_insert_with(|| name.clone());
                     }
-                    ui.put(
-                        rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0)),
+                    ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0)))
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    )
+                    .add(
                         egui::Label::new(
                             egui::RichText::new(name).font(typography::regular(METRICS.body)),
                         )
-                        .halign(egui::Align::LEFT)
                         .truncate()
                         .selectable(false),
                     );
@@ -8115,7 +8118,18 @@ impl ArchiveWorkspace {
             && let Some(snapshot) = rows.snapshot.upgrade()
         {
             let available = rows.indexed.min(snapshot.entries.len());
-            self.opening_list(ui, &snapshot.entries[..available]);
+            let pane = pane_focus::Pane::Archive.id();
+            let mut contents = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("opening archive contents")
+                    .accessibility_parent(pane),
+            );
+            accessible_bounds::set(
+                &contents,
+                pane,
+                contents.max_rect().intersect(contents.clip_rect()),
+            );
+            self.opening_list(&mut contents, &snapshot.entries[..available]);
             return;
         }
         let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;

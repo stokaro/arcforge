@@ -139,6 +139,7 @@ fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
     fs::write(&small, stored_zip(b"small.txt", b"small")).unwrap();
     let context = egui::Context::default();
     configure_style(&context);
+    context.enable_accesskit();
     let mut workspace = ArchiveWorkspace::default();
     let hold = jobs::open_hold::arm_preparation(&fixture.path);
     workspace.open(fixture.path.clone(), &context);
@@ -155,10 +156,34 @@ fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
     let size = egui::vec2(1100.0, 760.0);
     let opening = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let first = many_entries_name(0);
-    let shows_first_row = painted_text_rect(&opening, &first).is_some();
-    let labels_partial_rows = painted_text_rect(&opening, "Entries indexed so far").is_some();
+    let first_text = painted_text_rect(&opening, &first);
+    let heading = painted_text_rect(&opening, "Entries indexed so far");
+    let left_aligned = first_text
+        .zip(heading)
+        .is_some_and(|((row, _), (heading, _))| {
+            (row.left() - heading.left() - super::super::CELL_HORIZONTAL_INSET).abs() < 2.0
+        });
     let reports_preparation = workspace.status.starts_with("Preparing the list… ");
     let incomplete = workspace.document.is_none();
+    let pane = crate::pane_focus::Pane::Archive.id();
+    let labeled_in_archive = opening
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .is_some_and(|tree| {
+            let mut children = vec![pane.accesskit_id()];
+            while let Some(id) = children.pop() {
+                if let Some((_, node)) = tree.nodes.iter().find(|(node_id, _)| *node_id == id) {
+                    if node.label() == Some(first.as_str()) || node.value() == Some(first.as_str())
+                    {
+                        return true;
+                    }
+                    children.extend_from_slice(node.children());
+                }
+            }
+            false
+        });
+    context.memory_mut(|memory| memory.request_focus(pane));
     native_workspace_frame(
         &context,
         &mut workspace,
@@ -180,6 +205,7 @@ fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
         };
         !visible(&first) && (1..64).any(|index| visible(&many_entries_name(index)))
     });
+    let archive_has_focus = context.memory(|memory| memory.has_focus(pane));
     workspace.cancel_worker();
     workspace.open(small, &context);
     hold.release();
@@ -191,10 +217,22 @@ fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
     assert!((1..u64::from(entries)).contains(&progress.entries));
     assert!(reports_preparation);
     assert!(incomplete);
-    assert!(labels_partial_rows);
+    assert!(heading.is_some());
     assert!(
-        shows_first_row,
+        first_text.is_some(),
         "{first} was missing during list preparation"
+    );
+    assert!(
+        left_aligned,
+        "the partial rows should align with the list heading"
+    );
+    assert!(
+        labeled_in_archive,
+        "the partial rows should belong to the Archive pane"
+    );
+    assert!(
+        archive_has_focus,
+        "the Archive pane should keep its keyboard focus"
     );
     assert!(paged_down, "Page Down did not scroll the partial list");
 }

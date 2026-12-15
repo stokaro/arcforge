@@ -300,8 +300,12 @@ impl ArchiveWorkspace {
         // While no widget has the focus the keyboard is on the list, as after
         // an archive opens or a row is clicked. Readers then name the list and
         // not the window (#728). The keyboard's row replaces it when it draws.
+        let archive_rows = self.document.is_some()
+            || self.opening_rows.as_ref().is_some_and(|(ticket, rows)| {
+                self.current == Some(*ticket) && rows.snapshot.strong_count() != 0
+            });
         if pane == Pane::Archive
-            && self.document.is_some()
+            && archive_rows
             && self.archive_focus_holder(ui.ctx()) == Some(egui::accesskit_root_id())
         {
             ui.ctx()
@@ -313,10 +317,6 @@ impl ArchiveWorkspace {
         // The archive list and the Files tree are Tab stops of their own, as
         // native list, outline and tree views are; their rows are not (#703,
         // #707).
-        let archive_rows = self.document.is_some()
-            || self.opening_rows.as_ref().is_some_and(|(ticket, rows)| {
-                self.current == Some(*ticket) && rows.snapshot.strong_count() != 0
-            });
         let focusable = request
             || ui.memory(|memory| memory.has_focus(pane.id()))
             || (pane == Pane::Archive && archive_rows)
