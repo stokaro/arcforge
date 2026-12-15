@@ -2797,7 +2797,7 @@ func captureAppStoreUpdate() throws {
     func awaitWorkspace(after action: String, edited: Bool) throws {
         _ = try awaitState("\(action) did not return to the archive with the expected edit state") {
             guard foreground(), let front = focusedWindow(), CFEqual(front, window),
-                  currentPicker("Stage Changes") == nil, sandboxOpenPicker() == nil else { return nil as Bool? }
+                  currentPicker("Stage Changes") == nil, currentPicker("Save") == nil, sandboxOpenPicker() == nil else { return nil as Bool? }
             let edit = text(window, "AXEdited") ?? descendants(window)
                 .first(where: { role($0) == "AXButton" && label($0) == "Save" })
                 .flatMap { text($0, "AXEnabled") }
@@ -2875,7 +2875,30 @@ func captureAppStoreUpdate() throws {
                 "Staging synchronization wrote to the archive or disk files")
     report["synchronize_staged_without_writing"] = true
 
-    try press(Key.s, .maskCommand)
+    func reviewSave() throws -> AXUIElement {
+        try press(Key.s, .maskCommand)
+        let review = try awaitState("Save did not show the metadata review", timeout: 35) {
+            currentPicker("Save")
+        }
+        let detail = texts(review).joined(separator: "\n")
+        try require(detail.contains("Save these archive changes?") && detail.contains(archive.path)
+                    && detail.contains("Entry · Itinerary.txt"),
+                    "The metadata review did not identify the expected archive and replacement")
+        try require(Data(contentsOf: archive) == original && diskInputsUnchanged(),
+                    "The archive or its disk inputs changed before Save was confirmed")
+        return review
+    }
+
+    let canceledSave = try reviewSave()
+    try pressButton("Cancel", in: canceledSave)
+    try awaitWorkspace(after: "Canceling the Save review", edited: true)
+    try require(Data(contentsOf: archive) == original && diskInputsUnchanged(),
+                "Canceling the Save review wrote to the archive or its disk inputs")
+    report["synchronize_cancel_save_preserved_staged_edit"] = true
+
+    let confirmedSave = try reviewSave()
+    try shoot("02-synchronize-save-review", window: confirmedSave)
+    try pressButton("Save", in: confirmedSave)
     _ = try awaitState("Save did not publish the synchronized ZIP", timeout: 35) {
         (try? Data(contentsOf: archive)).map { $0 == original ? nil : true } ?? nil
     }
@@ -2896,7 +2919,7 @@ func captureAppStoreUpdate() throws {
         """, archive.path, source.path])
     try require(checked.status == 0 && diskInputsUnchanged(),
                 "The saved ZIP did not contain exactly the disk inputs or it changed them")
-    try shoot("02-synchronized-zip", window: window)
+    try shoot("03-synchronized-zip", window: window)
     report["synchronize_saved_exact_zip"] = true
 }
 
