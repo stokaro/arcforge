@@ -449,11 +449,27 @@ fn new_password_aids(
 }
 
 fn password_entry() -> gtk::PasswordEntry {
-    gtk::PasswordEntry::builder()
+    let entry = gtk::PasswordEntry::builder()
         .show_peek_icon(true)
         .activates_default(true)
         .hexpand(true)
-        .build()
+        .build();
+    if let Some(text) = entry.delegate().and_downcast::<gtk::Text>() {
+        text.set_input_hints(
+            text.input_hints() | gtk::InputHints::PRIVATE | gtk::InputHints::NO_SPELLCHECK,
+        );
+        // GNOME suppresses input methods for the password purpose. Permit
+        // composition only while the user can see what the field holds.
+        text.connect_visibility_notify(|text| {
+            let purpose = if text.is_visible() {
+                gtk::InputPurpose::FreeForm
+            } else {
+                gtk::InputPurpose::Password
+            };
+            text.set_input_purpose(purpose);
+        });
+    }
+    entry
 }
 
 /// A field with its label above it. GNOME's guidelines ask for a visible

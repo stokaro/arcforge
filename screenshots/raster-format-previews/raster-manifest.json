@@ -1,0 +1,269 @@
+{
+  "archive": "Raster previews.zip",
+  "sha256": "81f9e2b7b7159819a8fde7a91bd9c0ec40bb7cad8c6b30dfd9272d36a3ba2abb",
+  "supported": [
+    {
+      "name": "01 Color-study.png",
+      "format": "png",
+      "colors": [
+        [
+          36,
+          85,
+          143
+        ],
+        [
+          232,
+          205,
+          145
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "02 Swatches.bmp",
+      "format": "bmp",
+      "colors": [
+        [
+          252,
+          24,
+          32
+        ],
+        [
+          24,
+          228,
+          50
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "03 Swatches.dds",
+      "format": "dds",
+      "colors": [
+        [
+          252,
+          24,
+          32
+        ],
+        [
+          31,
+          60,
+          252
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "04 Swatches.exr",
+      "format": "exr",
+      "colors": [
+        [
+          252,
+          24,
+          32
+        ],
+        [
+          28,
+          227,
+          238
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "05 Swatches.ff",
+      "format": "ff",
+      "colors": [
+        [
+          252,
+          24,
+          32
+        ],
+        [
+          238,
+          35,
+          223
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "06 Swatches.gif",
+      "format": "gif",
+      "colors": [
+        [
+          24,
+          228,
+          50
+        ],
+        [
+          252,
+          24,
+          32
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "07 Swatches.hdr",
+      "format": "hdr",
+      "colors": [
+        [
+          24,
+          228,
+          50
+        ],
+        [
+          31,
+          60,
+          252
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "08 Swatches.ico",
+      "format": "ico",
+      "colors": [
+        [
+          24,
+          228,
+          50
+        ],
+        [
+          28,
+          227,
+          238
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "09 Swatches.jpg",
+      "format": "jpg",
+      "colors": [
+        [
+          24,
+          228,
+          50
+        ],
+        [
+          238,
+          35,
+          223
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "10 Swatches.pnm",
+      "format": "pnm",
+      "colors": [
+        [
+          31,
+          60,
+          252
+        ],
+        [
+          252,
+          24,
+          32
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "11 Swatches.qoi",
+      "format": "qoi",
+      "colors": [
+        [
+          31,
+          60,
+          252
+        ],
+        [
+          24,
+          228,
+          50
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "12 Swatches.tga",
+      "format": "tga",
+      "colors": [
+        [
+          31,
+          60,
+          252
+        ],
+        [
+          28,
+          227,
+          238
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "13 Swatches.tiff",
+      "format": "tiff",
+      "colors": [
+        [
+          31,
+          60,
+          252
+        ],
+        [
+          238,
+          35,
+          223
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "14 Swatches.webp",
+      "format": "webp",
+      "colors": [
+        [
+          28,
+          227,
+          238
+        ],
+        [
+          252,
+          24,
+          32
+        ]
+      ],
+      "minimum_separation": 22
+    },
+    {
+      "name": "15 Large thumbnail.jpg",
+      "format": "large-jpeg",
+      "colors": [
+        [
+          28,
+          227,
+          238
+        ],
+        [
+          24,
+          228,
+          50
+        ]
+      ],
+      "minimum_separation": 22,
+      "source_size": [
+        8000,
+        6000
+      ]
+    }
+  ],
+  "unsupported": {
+    "name": "16 Unsupported.avif",
+    "hex_marker": "66 74 79 70 61 76 69 66"
+  }
+}

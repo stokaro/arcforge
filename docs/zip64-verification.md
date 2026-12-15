@@ -70,6 +70,40 @@ target, toolchain, CLI hash, verifier runtime, and independent-reader results.
 The generated fixtures use the repository's MIT-licensed verifier and stay on
 the runner. The workflow can also be started by hand.
 
+The same workflow runs the release desktop controller three times on Linux x64
+with synthetic archives of 200,000 and 1,000,000 entries. The always-on
+workspace tests check that Stop removes the pending open, that a new open can
+finish while the canceled one is held, and that late results cannot change the
+new document. The scheduled job checks the exact row counts and adds median
+wall-time limits. It observes the controller before painting and does not
+include native input delivery or window composition.
+
+| Observation | 200,000 entries | 1,000,000 entries |
+| --- | ---: | ---: |
+| First reported progress | 250 ms | 250 ms |
+| Longest gap between status updates or completion | 500 ms | 500 ms |
+| Complete document | 8 s | 20 s |
+| Stop to the next small archive, for each tested stage | 250 ms | Tested on the 200,000-entry fixture |
+
+The controller budgets allow for the difference between the
+[local-disk observations](decisions/open-progress.md#measurements) and hosted
+CI. The scheduled job has a 45-minute job limit and a 12-minute measurement
+step. It retains all three logs, the source and host metadata, runner load
+before and after each sample, and the per-metric budget report. One slow sample
+stays visible in the report. An incomplete replay, an incorrect document, or a
+median above the budget fails the job. Inspect the reported phase and runner
+load when a threshold trips, then repeat the same revision on a comparable host
+before attributing a timing-only failure to a code change.
+
+The [first Linux x64 run](https://github.com/stokaro/arcforge/actions/runs/49433283889)
+at `259a709c46a508f93d617589b43641bf61ee582c` passed both the materialized
+ZIP64 verifier and all ten desktop timing budgets. The median whole-open times
+were 2.292 s and 7.368 s. The median longest gap was 101 ms and 268 ms,
+respectively. The next small archive appeared within a median of 4 ms from
+Stop at all four stages, including while a worker held a stalled read.
+[Retained measurements](verification/archive-open-budgets-linux-x64.json) ·
+[Runner logs and metadata](https://github.com/stokaro/arcforge/actions/runs/49433283889/artifacts/16829963193)
+
 A local replay on macOS 27.2.1 ARM64 with APFS and the
 [release CLI at `75e7fddf`](https://github.com/stokaro/arcforge/actions/runs/48967754364/artifacts/16616255514)
 passed the materialized offset and record-count checks in 107 seconds. The
@@ -102,4 +136,61 @@ then compare the original SHA-256 and directory entries.
 
 ```sh
 arcforge-cli rename original.zip --entry 0 --name renamed.txt --in-place --json
+```
+
+## Packaged macOS ARM64 boundary replay
+
+The complete verifier passed on APFS on macOS 27.2.1 (26B131) using the
+[macOS ARM64 free package](https://github.com/stokaro/arcforge/actions/runs/49383728138/artifacts/16808430096)
+from main at `194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49`. The ZIP matched its
+SHA-256 sidecar, and the package reported the same clean source revision.
+The run combined `--large-entry`, `--large-offset`, and `--entry-count`.
+[Replay record](verification/zip64-packaged-macos-arm64.json)
+
+- The 4 GiB + 17-byte member was verified independently. The explicit
+  per-entry limit one byte below the member's size left the source unchanged
+  and created no destination. Default Save As preserved the full payload.
+- The Stored case read back records at the reserved ZIP64 offset and beyond
+  it after Save As and verified a rewrite across that boundary. The 5 GiB
+  read budget refused an in-place save without changing the source or leaving
+  a staged file.
+- ZIP64 creation and rewrite were checked at the 65,535-record boundary and
+  above it using Python's independent ZIP reader.
+
+This replay covers CLI write boundaries for [#66](https://github.com/stokaro/arcforge/issues/66).
+The 95.55-second elapsed time includes fixture generation and independent
+verification. It does not measure GUI indexing or frame latency.
+
+## Choose a write budget and recover from a refusal
+
+On macOS 27.2.1 ARM64 with APFS scratch space, ArcForge's desktop controller
+at `306bdcd99fefef006a90895fdd222cc794eff106` ran two opt-in tests with
+real sparse 1 GiB + 17-byte inputs. The tests supply paths at the file picker
+boundary and exercise the real review, controller, archive worker, and
+output checks.
+
+- **New Archive.** Standard skips the input in the review. Choosing Large
+  Archives recalculates the review and shows its 16 GiB per-entry limit.
+  The requested archive is written with the full input length.
+- **Add and Save.** Standard explains the refusal and points to ZIP Write
+  Limits. Switching to Large Archives makes the replacement reviewable.
+  Staging preserves the source. If Standard is active again at Save, the
+  save leaves the source bytes and staged edit in place. Switching back
+  to Large Archives saves the replacement and retains the other file.
+- **Preference.** The workspace gate at the same revision also passed the
+  profile dialog test. It starts at No Limits, persists an explicit choice,
+  and keeps that choice on Cancel.
+
+The [native profile captures](../screenshots/zip-write-limits/README.md#no-limits-by-default)
+show the actual dialogs. The [packaged CLI replay above](#packaged-macos-arm64-boundary-replay)
+independently exercises explicit per-entry and physical-read caps and
+checks the outputs. The [limits inventory](reference/limits.md) records
+the scope of each profile, script override, background budget, and decoder
+constraint.
+
+```sh
+cargo test --locked -p arcforge-ui-egui --all-features --lib desktop_ \
+    -- --ignored --skip measure_desktop_open --test-threads=1
+cargo test --locked -p arcforge-ui-egui --all-features --lib \
+    a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile
 ```

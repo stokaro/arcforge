@@ -1,0 +1,60 @@
+{
+  "product_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "cli_sha256": "d90bf8f94ba6d14cd116e63d45ab1c6666ab5c70e5c80ecca381bcf9fd3cb196",
+  "fixture_sha256": "d031384c91b2844435837ac51b3613e0fa0fb8b03386878e75fa2d8f19a93fc2",
+  "fixture_bytes": 13602098,
+  "fixture_entries": 100000,
+  "host": {
+    "os": "macOS",
+    "version": "27.2.1",
+    "build": "26B131",
+    "architecture": "arm64",
+    "filesystem": "APFS",
+    "cpu": "Apple M3 Pro",
+    "cpu_cores": 11,
+    "memory": "36 GB"
+  },
+  "measurement": "CLI process wall time including startup, archive open and CSV serialization. Filesystem caches were not flushed.",
+  "checks": {
+    "list": [
+      {
+        "elapsed_seconds": 0.7537,
+        "peak_rss_bytes": 162414592,
+        "rows": 100000,
+        "csv_bytes": 14091973
+      },
+      {
+        "elapsed_seconds": 0.6766,
+        "peak_rss_bytes": 162398208,
+        "rows": 100000,
+        "csv_bytes": 14091973
+      },
+      {
+        "elapsed_seconds": 0.6527,
+        "peak_rss_bytes": 162398208,
+        "rows": 100000,
+        "csv_bytes": 14091973
+      }
+    ],
+    "filter": [
+      {
+        "elapsed_seconds": 0.4796,
+        "peak_rss_bytes": 177111040,
+        "rows": 1000,
+        "csv_bytes": 143971
+      },
+      {
+        "elapsed_seconds": 0.4685,
+        "peak_rss_bytes": 177127424,
+        "rows": 1000,
+        "csv_bytes": 143971
+      },
+      {
+        "elapsed_seconds": 0.4782,
+        "peak_rss_bytes": 177045504,
+        "rows": 1000,
+        "csv_bytes": 143971
+      }
+    ]
+  }
+}

@@ -819,6 +819,7 @@ pub struct ArchiveWorkspace {
     /// selected, or the row of a larger selection that a screen reader chose.
     keyboard_row: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    pending_text_history: Option<desktop_menu::PendingTextHistory>,
     inline_rename_ime_discard: bool,
     /// The name an edit job is staging from the inline editor; the editor
     /// opens again with it if the archive refuses it.
@@ -1186,6 +1187,8 @@ pub struct ArchiveWorkspace {
     capture_status_hold: Option<(native_capture::Scene, Arc<jobs::open_hold::Hold>)>,
     #[cfg(feature = "native-capture")]
     capture_preparation_hold: Option<Arc<jobs::open_hold::Hold>>,
+    #[cfg(feature = "native-capture")]
+    capture_preparation_first_row: Option<String>,
     /// Scene 115's open of an archive inside another, held during its copy.
     #[cfg(feature = "native-capture")]
     capture_nested_hold: Option<Arc<jobs::open_hold::Hold>>,
@@ -1341,6 +1344,7 @@ pub struct ArchiveWorkspace {
     waiting_open: Option<(Ticket, String)>,
     /// The time left of the phase the running open is in, from its reports.
     open_estimate: Option<(Ticket, arcforge_core::archive::OpenEstimate)>,
+    opening_rows: Option<(Ticket, jobs::OpeningRows)>,
     blocks_selection: bool,
     source_changed: bool,
     status: String,
@@ -1385,6 +1389,7 @@ impl ArchiveWorkspace {
             selection_anchor: None,
             keyboard_row: None,
             inline_rename: None,
+            pending_text_history: None,
             inline_rename_ime_discard: false,
             rename_in_flight: None,
             select_after_rename: None,
@@ -1641,6 +1646,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_preparation_hold: None,
             #[cfg(feature = "native-capture")]
+            capture_preparation_first_row: None,
+            #[cfg(feature = "native-capture")]
             capture_nested_hold: None,
             #[cfg(feature = "native-capture")]
             capture_memory: Default::default(),
@@ -1743,6 +1750,7 @@ impl ArchiveWorkspace {
             current: None,
             waiting_open: None,
             open_estimate: None,
+            opening_rows: None,
             blocks_selection: false,
             source_changed: false,
             status: "Open an archive or drop one file into the workspace.".into(),
@@ -2891,18 +2899,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::AddFolder(mode) => self.request_add(mode, true),
             WorkspaceCommand::Appearance(appearance) => self.set_appearance(appearance, context),
             WorkspaceCommand::Undo | WorkspaceCommand::Redo if context.text_edit_focused() => {
-                context.input_mut(|input| {
-                    input.events.push(egui::Event::Key {
-                        key: egui::Key::Z,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers {
-                            shift: command == WorkspaceCommand::Redo,
-                            ..egui::Modifiers::COMMAND
-                        },
-                    });
-                });
+                self.queue_text_history(context, command == WorkspaceCommand::Redo);
             }
             WorkspaceCommand::Undo if self.toolbar_state().can_undo => {
                 self.edit(EditAction::Undo, context)
@@ -4107,13 +4104,13 @@ impl ArchiveWorkspace {
             if self.marquee.is_some() {
                 self.cancel_marquee();
             } else if self.column_move.take().is_some() {
-            } else if self.inline_rename.is_some() {
-                self.finish_inline_rename(ui.ctx(), false);
             } else if let Some(menu) = self.drawn_menu.take() {
                 menu.restore_keyboard_focus(ui.ctx());
             } else if egui::Popup::is_any_open(ui.ctx()) {
                 egui::Popup::close_all(ui.ctx());
                 desktop_menu::restore_menu_keyboard_focus(ui.ctx());
+            } else if self.inline_rename.is_some() {
+                self.finish_inline_rename(ui.ctx(), false);
             } else if ui.ctx().embed_viewports() && self.close_drawn_form() {
             } else if self.preview_window.is_some() {
                 self.close_preview_window();
@@ -4154,6 +4151,7 @@ impl ArchiveWorkspace {
         if show_menu_bar {
             self.show_desktop_menu_bar(ui);
         }
+        self.apply_pending_text_history(ui.ctx());
         let workspace_width = ui.available_width();
         let files = side_pane::SidePane::Favorites;
         if self.files_search_focus_pending {
@@ -4334,6 +4332,7 @@ impl ArchiveWorkspace {
         let replies = match self.worker.as_mut().map(Worker::poll) {
             Some(Ok(replies)) => replies,
             Some(Err(error)) => {
+                self.opening_rows = None;
                 if self.saving.take().is_some() {
                     self.finish_save_review();
                     self.status = "Save worker stopped. Check the requested filename; your changes are still staged.".into();
@@ -4447,6 +4446,7 @@ impl ArchiveWorkspace {
             self.command_after_rename = None;
         }
         self.current = None;
+        self.opening_rows = None;
         self.blocks_selection = false;
         let mut result = Some(reply.result);
         if self.apply_password_reply(reply.ticket, &mut result) {
@@ -5279,6 +5279,7 @@ impl ArchiveWorkspace {
     }
 
     fn cancel_worker(&mut self) {
+        self.opening_rows = None;
         if self.file_job_active() {
             self.cancel();
             return;
@@ -6410,8 +6411,7 @@ impl ArchiveWorkspace {
                 }
                 if self.preview_is_loading(entry.id)
                     && (self.embedded_quick_look.is_some()
-                        || image::ImageFormat::from_path(&entry.name.display)
-                            .is_ok_and(|format| format.reading_enabled()))
+                        || preview_image::has_image_name(&entry.name.display))
                 {
                     return true;
                 }
@@ -7597,7 +7597,8 @@ impl ArchiveWorkspace {
                 self.show_creation_progress(sample.current, Some((sample.archive, sample.total)));
                 return;
             }
-            jobs::JobProgress::Open(sample) => {
+            jobs::JobProgress::Open(sample, rows) => {
+                self.opening_rows = rows.map(|rows| (reply.ticket, rows));
                 self.show_open_progress(reply.ticket, &sample, std::time::Instant::now());
                 return;
             }
@@ -8023,7 +8024,106 @@ impl ArchiveWorkspace {
         self.can_browse_folders() && (self.folder.is_some() || self.levels.is_nested())
     }
 
+    fn opening_list(&mut self, ui: &mut egui::Ui, entries: &[ArchiveEntry]) {
+        ui.label(
+            egui::RichText::new("Entries indexed so far").font(typography::semibold(METRICS.body)),
+        );
+        ui.label(
+            egui::RichText::new(&self.status)
+                .font(typography::regular(METRICS.small))
+                .color(quiet_color(ui)),
+        );
+        horizontal_hairline(ui);
+
+        let row_height = METRICS.list_row;
+        let page_height = ui.available_height().max(row_height);
+        let keyboard_delta = if self.archive_focus_holder(ui.ctx()).is_some()
+            && !self.native_picker_pending()
+            && !self.drawn_menu_open()
+        {
+            let extent = entries.len() as f32 * row_height;
+            ui.input_mut(|input| {
+                [
+                    (egui::Key::ArrowUp, row_height),
+                    (egui::Key::ArrowDown, -row_height),
+                    (egui::Key::PageUp, page_height),
+                    (egui::Key::PageDown, -page_height),
+                    (egui::Key::Home, extent),
+                    (egui::Key::End, -extent),
+                ]
+                .into_iter()
+                .find_map(|(key, delta)| {
+                    keys::consume(input, egui::Modifiers::NONE, key).then_some(delta)
+                })
+            })
+        } else {
+            None
+        };
+        let background = ui.painter().add(egui::Shape::Noop);
+        let mut origin_y = ui.cursor().top();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let scrolling = self
+            .contents_scroll_area(ui, egui::ScrollArea::vertical(), "opening_archive_rows")
+            .show_rows_contrasted(ui, row_height, entries.len(), |ui, range| {
+                if let Some(delta) = keyboard_delta {
+                    ui.scroll_with_delta_animation(
+                        egui::vec2(0.0, delta),
+                        egui::style::ScrollAnimation::none(),
+                    );
+                }
+                origin_y = ui.max_rect().top() - range.start as f32 * row_height;
+                for entry in &entries[range] {
+                    let (_, rect) = ui.allocate_space(egui::vec2(ui.available_width(), row_height));
+                    let name = bounded_display(&entry.name.display);
+                    #[cfg(feature = "native-capture")]
+                    if self.capture_preparation_hold.is_some() && rect.intersects(ui.clip_rect()) {
+                        self.capture_preparation_first_row
+                            .get_or_insert_with(|| name.clone());
+                    }
+                    ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0)))
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    )
+                    .add(
+                        egui::Label::new(
+                            egui::RichText::new(name).font(typography::regular(METRICS.body)),
+                        )
+                        .truncate()
+                        .selectable(false),
+                    );
+                }
+            });
+        ui.painter().set(
+            background,
+            table_stripes(ui, scrolling.inner_rect, origin_y, row_height),
+        );
+    }
+
     fn empty_workspace(&mut self, ui: &mut egui::Ui) {
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_preparation_first_row = None;
+        }
+        if let Some((ticket, rows)) = &self.opening_rows
+            && self.current == Some(*ticket)
+            && let Some(snapshot) = rows.snapshot.upgrade()
+        {
+            let available = rows.indexed.min(snapshot.entries.len());
+            let pane = pane_focus::Pane::Archive.id();
+            let mut contents = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("opening archive contents")
+                    .accessibility_parent(pane),
+            );
+            accessible_bounds::set(
+                &contents,
+                pane,
+                contents.max_rect().intersect(contents.clip_rect()),
+            );
+            self.opening_list(&mut contents, &snapshot.entries[..available]);
+            return;
+        }
         let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;
         let content_height = if native_startup { 270.0 } else { 235.0 };
         let compact_startup = ui.available_height() < content_height;
@@ -11249,7 +11349,7 @@ impl ArchiveWorkspace {
                                                 ui.ctx(),
                                             );
                                         }
-                                        clicked = Some((index, click_modifiers(ui, response.id)));
+                                        clicked = Some((index, click_modifiers(ui, &response)));
                                     }
                                 }
                             },
@@ -13508,16 +13608,36 @@ fn clicked_by_reader(ui: &egui::Ui, id: egui::Id) -> bool {
         && ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Click))
 }
 
-/// The modifier keys of a click on the element `id`. A click from an
-/// accessibility client has none: keys that are down then are its own, such as
-/// Control-Option of VoiceOver, and do not ask for a multiple selection (#774).
-fn click_modifiers(ui: &egui::Ui, id: egui::Id) -> egui::Modifiers {
+fn primary_pointer_release(input: &egui::InputState) -> Option<(egui::Pos2, egui::Modifiers)> {
+    let mut releases = input.events.iter().filter_map(|event| match event {
+        egui::Event::PointerButton {
+            button,
+            pos,
+            pressed: false,
+            modifiers,
+        } => Some((*button, *pos, *modifiers)),
+        _ => None,
+    });
+    // Widget responses do not attribute an action to one of several releases.
+    match (releases.next(), releases.next()) {
+        (Some((egui::PointerButton::Primary, pos, modifiers)), None) => Some((pos, modifiers)),
+        _ => None,
+    }
+}
+
+/// An accessibility click ignores the reader's own keys, such as VoiceOver's
+/// Control-Option (#774). A pointer click uses the modifiers at button release,
+/// because the user can release a modifier before egui processes that frame.
+fn click_modifiers(ui: &egui::Ui, response: &egui::Response) -> egui::Modifiers {
+    let pointer_click = response.clicked_by(egui::PointerButton::Primary);
     ui.input(|input| {
-        if input.has_accesskit_action_request(id, egui::accesskit::Action::Click) {
-            egui::Modifiers::NONE
-        } else {
-            input.modifiers
+        if input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click) {
+            return egui::Modifiers::NONE;
         }
+        if pointer_click && let Some((_, modifiers)) = primary_pointer_release(input) {
+            return modifiers;
+        }
+        input.modifiers
     })
 }
 

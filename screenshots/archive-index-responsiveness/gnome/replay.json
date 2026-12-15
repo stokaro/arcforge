@@ -1,0 +1,66 @@
+{
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "fixture_sha256": "d031384c91b2844435837ac51b3613e0fa0fb8b03386878e75fa2d8f19a93fc2",
+  "fixture_entries": 100000,
+  "fixture_bytes": 13602098,
+  "session": "gnome",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "status": "passed",
+  "searches": [
+    {
+      "query": "match-099900.txt",
+      "matches": 1,
+      "search_focus_seconds": 0.1912,
+      "query_to_accessible_result_seconds": 0.2114,
+      "click_to_accessible_selection_seconds": 0.2346
+    },
+    {
+      "query": "item-055555.txt",
+      "matches": 1,
+      "search_focus_seconds": 0.2044,
+      "query_to_accessible_result_seconds": 0.3189,
+      "click_to_accessible_selection_seconds": 0.1456
+    },
+    {
+      "query": "match-010000.txt",
+      "matches": 1,
+      "search_focus_seconds": 0.1694,
+      "query_to_accessible_result_seconds": 0.2833,
+      "click_to_accessible_selection_seconds": 0.1332
+    }
+  ],
+  "host": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "architecture": "x86_64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "available_logical_cpus": 4,
+    "runner_image": "20261129.29.1"
+  },
+  "observer_poll_sleep_ms": 25.0,
+  "timing_scope": "Warm-cache probe wall time, including desktop input and AT-SPI observation. Open also includes isolated profile setup. Peak RSS covers all measured GUI actions.",
+  "open_to_accessible_rows_seconds": 1.9204,
+  "gui_process_peak_rss_bytes": 302936064,
+  "wayland": {
+    "buffer_scales": [
+      "1"
+    ],
+    "preferred_scales": [
+      "120"
+    ],
+    "toplevel_configures": [
+      [
+        "0",
+        "0"
+      ],
+      [
+        "1100",
+        "675"
+      ]
+    ]
+  },
+  "archive_unchanged": true
+}

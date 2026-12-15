@@ -1,0 +1,307 @@
+{
+  "macos_version": "26.6.2",
+  "macos_build": "25G83",
+  "architecture": "arm64",
+  "arcforge_build": "26a33795137776149ac0746187a6e46e65616aaa",
+  "arcforge_package_run": 49239427561,
+  "arcforge_image_sha256": "c218452a1b8536c117415c597398113b0e26531d21eca010905c278dc35a717d",
+  "betterzip_version": "6.1",
+  "installation": {
+    "finder_copy_succeeded": true,
+    "bundle_seal_verified": true,
+    "first_launch_verified": true
+  },
+  "switches": {
+    "arcforge_off": {
+      "clicks": 1,
+      "before": "default",
+      "after": "-"
+    },
+    "arcforge_on": {
+      "clicks": 1,
+      "before": "-",
+      "after": "+"
+    },
+    "betterzip_off": {
+      "clicks": 1,
+      "before": "default",
+      "after": "-"
+    },
+    "betterzip_on_again": {
+      "clicks": 1,
+      "before": "-",
+      "after": "+"
+    }
+  },
+  "previews": {
+    "01-betterzip-only": {
+      "sample.zip": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.tar": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.7z": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      }
+    },
+    "02-both-default": {
+      "sample.zip": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.tar": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.7z": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      }
+    },
+    "03-arcforge-on": {
+      "sample.zip": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.tar": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.7z": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      }
+    },
+    "04-betterzip-off": {
+      "sample.zip": {
+        "provider": "ArcForge",
+        "arcforge_render": [
+          "showing request 1: state Complete, 1 rows, 14 ms, focus outline"
+        ]
+      },
+      "sample.tar": {
+        "provider": "ArcForge",
+        "arcforge_render": [
+          "showing request 1: state Complete, 1 rows, 10 ms, focus outline"
+        ]
+      },
+      "sample.7z": {
+        "provider": "ArcForge",
+        "arcforge_render": [
+          "showing request 1: state Complete, 1 rows, 0 ms, focus outline"
+        ]
+      }
+    },
+    "05-betterzip-on": {
+      "sample.zip": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.tar": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.7z": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      }
+    },
+    "06-after-login": {
+      "sample.zip": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.tar": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.7z": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      }
+    },
+    "07-after-uninstall": {
+      "sample.zip": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.tar": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      },
+      "sample.7z": {
+        "provider": "BetterZip",
+        "arcforge_render": []
+      }
+    }
+  },
+  "arcforge_registration_removed": true,
+  "registrations_before": [
+    {
+      "id": "com.apple.CalendarUI.SpotlightEventPreview",
+      "version": "1",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.CoreHapticsTools.QLPreviewExtension",
+      "version": "3",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.HydraQLPreviewExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.Notes.QuickLookExtension",
+      "version": "4.13",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.OFDPreview",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.RAQLPreviewExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.Safari.SafariQuickLookPreview",
+      "version": "26.6.2",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.SceneKitQLPreviewExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.helpviewer.HelpViewer-Quicklook",
+      "version": "26.6",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.mail.MailQuickLookExtension",
+      "version": "16.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.osanalytics.IPSExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.reminders.quicklookextension",
+      "version": "7.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.shortcuts.QuickLookExtension",
+      "version": "7.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.tips.TipsQuicklook",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.macitbetter.betterzip.Quick-Look-Extension",
+      "version": "6.1",
+      "election": "default"
+    }
+  ],
+  "registrations_after_restoring_default": [
+    {
+      "id": "com.apple.CalendarUI.SpotlightEventPreview",
+      "version": "1",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.CoreHapticsTools.QLPreviewExtension",
+      "version": "3",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.HydraQLPreviewExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.Notes.QuickLookExtension",
+      "version": "4.13",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.OFDPreview",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.QuickLookUIFramework.QLPreviewGenerationExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.RAQLPreviewExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.Safari.SafariQuickLookPreview",
+      "version": "26.6.2",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.SceneKitQLPreviewExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.helpviewer.HelpViewer-Quicklook",
+      "version": "26.6",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.mail.MailQuickLookExtension",
+      "version": "16.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.osanalytics.IPSExtension",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.reminders.quicklookextension",
+      "version": "7.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.shortcuts.QuickLookExtension",
+      "version": "7.0",
+      "election": "default"
+    },
+    {
+      "id": "com.apple.tips.TipsQuicklook",
+      "version": "1.0",
+      "election": "default"
+    },
+    {
+      "id": "com.macitbetter.betterzip.Quick-Look-Extension",
+      "version": "6.1",
+      "election": "default"
+    }
+  ]
+}

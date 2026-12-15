@@ -27,10 +27,16 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive path bar](archive-path-bar/README.md) | The selected path below the contents and one-click navigation to its ancestors |
 | [Compact archive Columns](compact-archive-columns/README.md) | Parent icons and names remain visible beside the child column with both side panes open |
 | [Archive list icon size](archive-list-icon-size/README.md) | View menu, measured row pitch, and selection continuity on the four desktops |
+| [Archive selection variants](archive-selection-variants/README.md) | Shift range, Ctrl add and remove, Select All, blank-space deselection, and inactive-window appearance on Windows, GNOME, and Plasma |
+| [Internal archive edits](archive-internal-edits/README.md) | New Folder, pointer moves, Ctrl-drag copies, and independent verification of the saved ZIP |
+| [Undo and Redo in archive text fields](archive-text-history/README.md) | Text history, staged comments, and archive history with an unchanged source ZIP |
+| [Late extraction cancellation](late-extraction-cancellation/README.md) | Native progress and report, byte-verified retained files, and focus back in the archive on Windows and Wayland |
+| [Desktop Help actions](desktop-help/README.md) | Default handlers, redacted diagnostics, Desktop Setup, and settings file reveal on Windows and Wayland |
 | [Archive open scroll position](archive-open-scroll/README.md) | Escape or Cancel retain scroll on Linux X11, Windows x64, and macOS ARM64. A replacement archive returns to the first row |
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Native workspace states](workspace-native-states/README.md) | Matched fresh-start, loaded, staged, saved, changed-on-disk, extraction, recovery, read-only and password states on macOS, Windows, Linux X11, GNOME Wayland, and Plasma Wayland |
+| [Archive command availability](archive-command-availability/README.md) | Split ZIP controls, mixed-method preview refusal, and Save and Undo on Windows, GNOME, and Plasma |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Desktop file actions](desktop-file-actions/README.md) | Packaged macOS Finder Services, verified archive test, native extraction chooser, multi-file compression selection, and Desktop Setup |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
@@ -95,6 +101,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Windows caption menu focus](windows-caption-mnemonic/README.md) | Original before-and-after Win32 Go popup captures and continued typing in Search |
 | [macOS keyboard-only workflow](macos-keyboard-workflow/README.md) | Open, browse, search, rename, the native Extract sheet, Save As and Close from the keyboard alone, with the focused element on the selected row and each control of Settings, the filename review and the alerts reached with Tab, on macOS 15 and 26 |
 | [macOS accessibility tree and VoiceOver](macos-accessibility-tree/README.md) | Names, roles and actions of every interactive element, the element found at the center of each control, and the phrases of VoiceOver for rows, folders, pop-up buttons, previews and announcements, on macOS 15 and 26 |
+| [Native password input methods](native-password-input/README.md) | Japanese composition, password visibility, confirmation and verified encrypted preview |
 | [Windows keyboard-only workflow](windows-keyboard-workflow/README.md) | Open, browse, search, rename, the native Extract archive dialog, Save As and Close from the keyboard alone, with UI Automation focus on the selected row, the Files tree with its pins, and the menu bar, on Windows Server 2025 x64 and Windows 11 ARM64 |
 | [Windows UI Automation audit](windows-accessibility-tree/README.md) | Names, roles and patterns of every focusable control in the workspace, the List view, Rename, Inspector, Settings, the folder picker, Extract and the task dialogs, and the element found at the center of each control, on x64 and ARM64 |
 | [Windows dead keys](windows-dead-keys/README.md) | US-International acute accent composed in Search and Rename, and AltGr on the Polish layout in Search, without triggering shortcuts on x64 and ARM64 |
@@ -135,6 +142,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
 | [Preview integrity wording](preview-integrity/README.md) | The same verified entry in the Inspector on macOS, Windows, and Linux |
 | [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
+| [Raster previews across native desktops](raster-format-previews/README.md) | Every enabled format, a 48-megapixel JPEG, and the AVIF fallback on Windows x64 and ARM64, GNOME, and Plasma |
 | [Large PNG and TIFF previews](large-image-preview/README.md) | 48-megapixel PNG and TIFF pictures shown at a reduced size in the Inspector, on macOS 26 and 15, Windows x64 and ARM64, and Plasma Wayland |
 | [Streaming large previews on macOS](macos-stream-preview/README.md) | Solid 7z predecessor decoding, Stop and retry, unknown-length gzip byte counts, and source replacement |
 | [Streaming large previews on Windows and GNOME](native-stream-preview/README.md) | Stop and retry, changing selection or archive source, and verified solid 7z and unknown-length gzip previews |
@@ -147,6 +155,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Copy archive entries to Finder](macos-finder-archive-drop/README.md) | Selected ZIP entries delivered to Finder on macOS 15 and 26, with Escape, Cancel, and Keep Both evidence |
 | [Drop archive entries onto apps](archive-app-drop/README.md) | Recorded copies opened from an app window, TextEdit's Dock icon, Notepad and Mousepad, with the update, quit and before-closing questions on macOS 15 and 26, Windows x64 and ARM64, and Linux X11 |
 | [Copy archive entries on Wayland](wayland-archive-drop/README.md) | A mixed selection delivered to Nautilus and recovery of a Mousepad edit after quitting |
+| [Drop onto an X11 launcher](x11-archive-launcher/README.md) | Escape over an Xfce launcher and verified recovery copy opened by Mousepad |
 | [Drop targets while dragging](zip-drag-targets/README.md) | A collapsed folder opened under a held drag with its rows outlined, and the staged move, on macOS 26, Windows and Linux |
 | [New Folder](zip-new-folder/README.md) | A staged new folder with its name editor open and the platform default name on macOS 26, Windows and Linux |
 | [Extract into an existing folder](zip-extract-into/README.md) | The proposed Directly in placement and the list of existing items with a choice per row on macOS 26, Windows and Linux |
@@ -177,7 +186,9 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native archive preview on macOS](native-archive-preview/macos/README.md) | Finder's Space-bar Quick Look panel for every declared format on Apple silicon macOS 15.8 and Intel macOS 15.7 CI runners, the shared corpus of 20 archives on macOS 26.7 and Intel macOS 15.7, with each preview's exact state, version, close and keyboard focus; client-area frames of the outline, columns and states on macOS 27.2 |
 | [macOS disk image install](macos-dmg/README.md) | The unsigned development image's Finder window in both appearances, Gatekeeper's verdict, the first launch and an archive opened from /Applications on Apple silicon macOS 15 and 26 and Intel macOS 15 CI runners, with Launch Services and Quick Look registrations through upgrade and uninstall |
 | [Quick Look extension lifecycle](quicklook-lifecycle/README.md) | System Settings' Quick Look sheet at the default election, off and on, on Apple silicon macOS 15 and 26 and Intel macOS 15, with pluginkit, Launch Services and Quick Look host records through install, Replace, repair, upgrade and uninstall beside a competing extension |
+| [Quick Look beside BetterZip](quicklook-betterzip-coexistence/README.md) | Finder ZIP, TAR, and 7z previews as Quick Look switches change, after login, and after uninstall |
 | [Archive opening progress](archive-open-progress/README.md) | The phase, its counter and Stop while ArcForge searches, decodes and lists an archive |
+| [Archive list preparation](archive-index-preparation/README.md) | The first indexed rows, partial count, and Stop while a 40,000-entry ZIP opens on macOS, Windows, and Linux |
 | [Files between ArcForge, file managers and a second window](file-transfer/README.md) | Copy and Paste with Finder, File Explorer and Files, a cut between two windows that removes the source only after the target saved, a TAR that refuses the paste, a Files drop on GNOME Wayland at 1× and 2×, and the quit question for a minimized window on macOS |
 | [ZIP extraction](zip-extraction/README.md) | Earlier Linux workspace and extraction states; known visual differences from BetterZip 6 |
 

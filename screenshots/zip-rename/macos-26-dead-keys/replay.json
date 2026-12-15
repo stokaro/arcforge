@@ -1,0 +1,14 @@
+{
+  "archive_unchanged" : true,
+  "capture_scale" : 1,
+  "driver_commit" : "2a8c8f6e1c5ad347116e4439d3d70737f37f7114",
+  "input_source" : "com.apple.keylayout.US",
+  "platform" : "Version 26.7.3 (Build 25G342)",
+  "product_commit" : "116db7128d58fe67555ffca33523a2ce26d0dca1",
+  "product_run" : "48766904759",
+  "rename_composed" : "café.txt",
+  "rename_value_during_accent" : "caf´.txt",
+  "search_composed" : "café",
+  "search_value_during_accent" : "caf´",
+  "status" : "passed"
+}

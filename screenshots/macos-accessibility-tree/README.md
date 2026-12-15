@@ -228,6 +228,11 @@ posted "Reading and checking preview…", the focus change to "Inspector" and
 result every time. In two requests it said "Inspector group" about 0.2 s after
 the start of the result.
 
+The [High- and Low-verbosity captures](captions-macos-26-arm64/README.md)
+record the actual caption panel on macOS 26. They include the checksum menu,
+three full preview activations at each verbosity setting, and the Window Spots
+rotor.
+
 ### What the phrases do not prove
 
 - The check reads text, not sound. A phrase that the next one cuts off is in the

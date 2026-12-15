@@ -1798,7 +1798,7 @@ impl NativeShell {
         }
         #[cfg(windows)]
         if let Some(bar) = &mut self.desktop_menu {
-            let menu = workspace.desktop_menus();
+            let menu = workspace.desktop_menus_for_input(context);
             if self.desktop_menu_entries != menu
                 && bar.set_items(&windows_menu(&menu, Some(context)))
             {
@@ -2895,8 +2895,8 @@ fn native_state(
         can_rename: state.can_rename,
         can_new_folder: state.can_new_folder,
         can_add: state.can_add,
-        can_undo: state.can_undo,
-        can_redo: state.can_redo,
+        can_undo: state.can_undo || text_edit_focused,
+        can_redo: state.can_redo || text_edit_focused,
         can_save: state.can_save,
         can_save_as: state.can_save_as,
         can_convert_archive: state.can_convert_archive,

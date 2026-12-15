@@ -294,6 +294,11 @@ impl ArchiveWorkspace {
                 .char_limit(255)
                 .return_key(None),
         );
+        // A click that opened the editor from a menu is outside the new
+        // field. Keep the initial focus after egui handles that same click.
+        if selection.is_some() && !response.has_focus() {
+            response.request_focus();
+        }
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_label("New name"));
         // The row behind the editor has the accent color of a focus border.
@@ -314,7 +319,17 @@ impl ArchiveWorkspace {
         }
         if submit {
             self.finish_inline_rename(ui.ctx(), true);
-        } else if response.lost_focus() {
+        } else if response.lost_focus()
+            && !super::desktop_menu::menu_retains_editor(ui.ctx(), id)
+            && !self
+                .context_menu
+                .as_ref()
+                .is_some_and(|menu| menu.retains_editor(id))
+            && !self
+                .drawn_menu
+                .as_ref()
+                .is_some_and(|menu| menu.retains_editor(id))
+        {
             let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
             self.finish_inline_rename(ui.ctx(), CLICK_AWAY_COMMITS && !escape);
         }

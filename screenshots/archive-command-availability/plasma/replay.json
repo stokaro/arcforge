@@ -1,0 +1,72 @@
+{
+  "source": "52e680fd6c90c4e7ef51eed9aee6090730a98034",
+  "session": "plasma",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "binary_sha256": "593ba5ba67c72e56c3386ea8fe79198c8aeac0ed2f5a31ed911954d4fc64f5b2",
+  "fixtures": {
+    "Field.z02": "d2cbbdeb6847e7eeadfa18e927c3d516c7a2819bc750828b1ce17e2dafba4875",
+    "Field.zip": "dfeda0e9b2a227396973630887a2833bee703d61231451a106afc40ef9886e65",
+    "Field.z01": "02f2e57826de83455a77f5a0237209856b965d85ac5967be7dbfae01493c0572",
+    "Mixed methods.zip": "3b548fc2d37fe0951d703f340b1a9aac8dc4fa8326d2c767a1a1e9dbff7ccbd0"
+  },
+  "status": "passed",
+  "cases": {
+    "split": {
+      "read_only_reason_visible": true,
+      "toolbar": {
+        "Add files": false,
+        "Extract": true,
+        "Save changes": false,
+        "Delete selected": false
+      },
+      "file_menu": {
+        "Add Files\u2026": false,
+        "Save": false,
+        "Save As\u2026": false,
+        "Test Archive": true
+      },
+      "edit_menu": {
+        "Delete": false,
+        "Rename\u2026": false,
+        "Select All": true
+      },
+      "source_bytes_unchanged": true
+    },
+    "mixed": {
+      "toolbar": {
+        "Add files": true,
+        "Extract": true,
+        "Save changes": false,
+        "Delete selected": true
+      },
+      "file_menu": {
+        "Add Files\u2026": true,
+        "Save": false,
+        "Save As\u2026": false,
+        "Test Archive": true
+      },
+      "edit_menu": {
+        "Delete": true,
+        "Rename\u2026": true,
+        "Select All": true
+      },
+      "preview_of_readable_member": true,
+      "unsupported_method_explained": true,
+      "rename_focus_reported": true,
+      "staged_toolbar": {
+        "Save changes": true
+      },
+      "staged_file_menu": {
+        "Save": true,
+        "Save As\u2026": true
+      },
+      "toolbar_after_undo": {
+        "Save changes": false
+      },
+      "source_bytes_unchanged": true
+    }
+  }
+}

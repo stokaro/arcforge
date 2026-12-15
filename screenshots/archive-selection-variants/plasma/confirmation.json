@@ -1,0 +1,138 @@
+{
+  "run": 49397728866,
+  "driver_commit": "d0721b253216f4142310e7faf31cab638815d300",
+  "verified_same_outcome": {
+    "source": "26a33795137776149ac0746187a6e46e65616aaa",
+    "binary_sha256": "faf9aaa5cd393fc2badd03b6bd80f981d8b393d05dfa5234bf6cb5baa564818a",
+    "session": "plasma",
+    "outer_pixels": [
+      1600,
+      1000
+    ],
+    "fixture_sha256": "25211ef8ccee1b60a5bc6938ec504432fff4696331b1a395cbcc4466ea786d88",
+    "checks": [
+      {
+        "step": "single",
+        "selected": [
+          "Entry 01.txt"
+        ],
+        "keyboard_focus": true,
+        "capture": "01-single.png"
+      },
+      {
+        "step": "shift-range",
+        "selected": [
+          "Entry 01.txt",
+          "Entry 02.txt",
+          "Entry 03.txt",
+          "Entry 04.txt"
+        ],
+        "keyboard_focus": true,
+        "capture": "02-shift-range.png"
+      },
+      {
+        "step": "ctrl-add",
+        "selected": [
+          "Entry 01.txt",
+          "Entry 02.txt",
+          "Entry 03.txt",
+          "Entry 04.txt",
+          "Entry 06.txt"
+        ],
+        "keyboard_focus": true,
+        "capture": "03-ctrl-add.png"
+      },
+      {
+        "step": "ctrl-remove",
+        "selected": [
+          "Entry 01.txt",
+          "Entry 02.txt",
+          "Entry 03.txt",
+          "Entry 04.txt"
+        ],
+        "keyboard_focus": true,
+        "capture": "04-ctrl-remove.png"
+      },
+      {
+        "step": "inactive-selection",
+        "selected": [
+          "Entry 01.txt",
+          "Entry 02.txt",
+          "Entry 03.txt",
+          "Entry 04.txt"
+        ],
+        "keyboard_focus": false,
+        "capture": "05-inactive-selection.png"
+      },
+      {
+        "step": "select-all",
+        "selected": [
+          "Entry 01.txt",
+          "Entry 02.txt",
+          "Entry 03.txt",
+          "Entry 04.txt",
+          "Entry 05.txt",
+          "Entry 06.txt",
+          "Entry 07.txt",
+          "Entry 08.txt"
+        ],
+        "keyboard_focus": true,
+        "capture": "06-select-all.png"
+      },
+      {
+        "step": "blank-space-deselect",
+        "selected": [],
+        "keyboard_focus": true,
+        "capture": "07-blank-space-deselect.png"
+      }
+    ],
+    "status": "passed",
+    "selection_colors": {
+      "selected": {
+        "active": [
+          24,
+          112,
+          232
+        ],
+        "inactive": [
+          24,
+          112,
+          232
+        ]
+      },
+      "unselected": {
+        "active": [
+          255,
+          255,
+          255
+        ],
+        "inactive": [
+          255,
+          255,
+          255
+        ]
+      }
+    },
+    "overview_after_deselection": true,
+    "wayland": {
+      "buffer_scales": [],
+      "preferred_scales": [
+        "120"
+      ],
+      "toplevel_configures": [
+        [
+          "1100",
+          "640"
+        ],
+        [
+          "1100",
+          "640"
+        ],
+        [
+          "1100",
+          "640"
+        ]
+      ]
+    }
+  }
+}

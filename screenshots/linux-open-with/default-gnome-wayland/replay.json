@@ -1,0 +1,49 @@
+{
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "session": "gnome",
+  "default_handler": "org.stokaro.ArcForge.HandoffProbe.desktop",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "status": "passed",
+  "steps": {
+    "command": "Open in Default App",
+    "receipt": {
+      "name": "Handoff notes.txt",
+      "size": 38,
+      "sha256": "4c91bd7dff1b0429efe15080bace04b2826e0c3b01eb124faf6cadf2c54b0010",
+      "activation_token": false,
+      "opened_tracked_copy": true
+    },
+    "live_private_copy": true,
+    "focus_transferred": true,
+    "copy_retained_after_viewer_close": true,
+    "copy_retained_after_archive_close": true,
+    "released_on_quit": true
+  },
+  "archive_unchanged": true,
+  "wayland": {
+    "buffer_scales": [
+      "1"
+    ],
+    "preferred_scales": [
+      "120"
+    ],
+    "toplevel_configures": [
+      [
+        "1100",
+        "675"
+      ],
+      [
+        "1100",
+        "675"
+      ],
+      [
+        "1100",
+        "675"
+      ]
+    ]
+  }
+}

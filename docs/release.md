@@ -269,15 +269,15 @@ into `dist-unpacker-free/`. Its root folder has the notices, the documents and
   [`assets/brand/unpacker`](../assets/brand/unpacker), made by
   `python3 scripts/generate_app_icons.py --unpacker-only`, and the document types
   ZIP and TAR in gzip as a viewer.
-- It is signed ad hoc with the App Store application's
-  [entitlements](../release/app-store/ArcForge.entitlements).
+- It is signed ad hoc with [Unpacker Free's sandbox entitlements](../release/app-store/ArcForgeUnpackerFree.entitlements).
 - Packaging and `verify-package --variant unpacker-free` fail when the
   application's dependency graph or executable has code of a package or module
   it leaves out ([exclusions](../xtask/src/release/exclusions.rs)). Neither
   starts the application.
 
-CI packages, checks and tests it in the job **Unpacker Free variant macOS
-ARM64**, on main only.
+The **Unpacker Free variant macOS ARM64** job packages and tests it on
+pushes to main and on pull requests labeled `ci-screenshots`. Those pull
+requests also capture the packaged application's workspace and menus.
 
 ### Quick Look extension
 

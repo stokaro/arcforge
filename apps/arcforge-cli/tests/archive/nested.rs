@@ -166,6 +166,12 @@ fn the_spool_limit_and_usage_errors_are_reported_before_reading() {
         &["--open-as", ""],
         &["--max-spool-bytes", "100"],
         &["--inner", "1", "--max-spool-bytes", "0"],
+        &["--max-inner-depth", "1"],
+        &["--max-inner-decoded-bytes", "100"],
+        &["--max-inner-temp-bytes", "100"],
+        &["--inner", "1", "--max-inner-depth", "4294967296"],
+        &["--inner", "1", "--max-inner-decoded-bytes", "0"],
+        &["--inner", "1", "--max-inner-temp-bytes", "x"],
         &["--scan-entries", "--inner", "1"],
         &["--scan-entries", "--open-as", "zip"],
         &["--open-as", "zip", "--open-as", "zip"],
@@ -174,6 +180,88 @@ fn the_spool_limit_and_usage_errors_are_reported_before_reading() {
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(output.stdout.is_empty());
     }
+}
+
+#[test]
+fn a_script_bounds_the_depth_decoding_and_spools_of_the_whole_nested_chain() {
+    let fixture = Fixture::new();
+    let leaf = create_zip(&fixture.0, "leaf.zip", &[("note.txt", b"verified note")]);
+    let leaf_bytes = fs::read(&leaf).unwrap();
+    let middle = create_zip(&fixture.0, "middle.zip", &[("leaf.zip", &leaf_bytes)]);
+    let middle_bytes = fs::read(&middle).unwrap();
+    let outer = create_zip(&fixture.0, "outer.zip", &[("middle.zip", &middle_bytes)]);
+    let original = fs::read(&outer).unwrap();
+    let archive_size_together = (middle_bytes.len() + leaf_bytes.len()).to_string();
+    let archive_size_just_under = (middle_bytes.len() + leaf_bytes.len() - 1).to_string();
+    let chain = ["--inner", "0", "--inner", "0"];
+
+    for (flag, refused, allowed) in [
+        ("--max-inner-depth", "1", "2"),
+        (
+            "--max-inner-decoded-bytes",
+            archive_size_just_under.as_str(),
+            &archive_size_together,
+        ),
+        (
+            "--max-inner-temp-bytes",
+            archive_size_just_under.as_str(),
+            &archive_size_together,
+        ),
+    ] {
+        let destination = fixture.0.join("refused");
+        let output = extract(
+            &outer,
+            &destination,
+            &[chain.as_slice(), &[flag, refused]].concat(),
+        );
+        let failure = archive_failure(output);
+        assert_eq!(
+            failure["data"]["error"]["kind"], "limit_exceeded",
+            "{flag}: {failure}"
+        );
+        assert_eq!(failure["data"]["inner"]["index"], 1, "{flag}: {failure}");
+        assert_eq!(failure["data"]["inner"]["name"], "leaf.zip");
+        assert!(!destination.exists());
+        assert_eq!(fs::read(&outer).unwrap(), original);
+
+        let listing = success(cli(
+            "list",
+            &outer,
+            &[&["--json"][..], &chain, &[flag, allowed]].concat(),
+        ));
+        assert_eq!(entry_id(&listing, "note.txt"), 0);
+    }
+}
+
+#[test]
+fn a_nested_decode_budget_requires_a_provider_that_enforces_it_during_the_copy() {
+    let fixture = Fixture::new();
+    let inner = create_zip(&fixture.0, "inner.zip", &[("note.txt", b"verified note")]);
+    let outer = fixture.0.join("outer.tar.gz");
+    success(
+        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["create", "--json", "--format", "tar.gz", "--output"])
+            .arg(&outer)
+            .arg(&inner)
+            .output()
+            .unwrap(),
+    );
+    let output = cli(
+        "list",
+        &outer,
+        &[
+            "--json",
+            "--inner",
+            "0",
+            "--max-inner-decoded-bytes",
+            "4096",
+        ],
+    );
+    let failure = archive_failure(output);
+    assert_eq!(failure["data"]["error"]["kind"], "unsupported");
+    assert_eq!(failure["data"]["inner"]["name"], "inner.zip");
+    let listing = success(cli("list", &outer, &["--json", "--inner", "0"]));
+    assert_eq!(entry_id(&listing, "note.txt"), 0);
 }
 
 /// A read limit a script sets bounds the whole chain: the outer open, the

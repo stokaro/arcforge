@@ -20,6 +20,8 @@ The [per-file action menu gallery](conflict-menu/README.md) shows the native
 choices on macOS and Windows and the in-window menu on Linux.
 The [extraction options gallery](options-menu/README.md) shows the file policy
 menu before extraction starts.
+The [native policy matrix](native-policy-matrix/README.md) records nine
+scenarios on Windows x64, Windows ARM64, GNOME Wayland, and Plasma Wayland.
 
 ## AppKit extraction options
 

@@ -1,0 +1,83 @@
+{
+  "status": "passed",
+  "source": "7e3e062d681627c6edc876580499569f927efb12",
+  "binary_sha256": "8f292f9372b62f09c6203354691b94672e74de60ff44d6826697bf9c1a959856",
+  "session": "plasma",
+  "fixture_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "actions": {
+    "search": [
+      {
+        "action": "shortcut undo",
+        "value": "",
+        "passed": true
+      },
+      {
+        "action": "shortcut redo",
+        "value": "Copy",
+        "passed": true
+      },
+      {
+        "action": "menu undo",
+        "value": "",
+        "passed": true,
+        "enabled": true
+      },
+      {
+        "action": "menu redo",
+        "value": "Copy",
+        "passed": true,
+        "enabled": true
+      }
+    ],
+    "rename": [
+      {
+        "action": "shortcut undo",
+        "value": "Move me.txt",
+        "passed": true
+      },
+      {
+        "action": "shortcut redo",
+        "value": "Edited name.txt",
+        "passed": true
+      },
+      {
+        "action": "menu undo",
+        "value": "Move me.txt",
+        "passed": true,
+        "enabled": true
+      },
+      {
+        "action": "menu redo",
+        "value": "Edited name.txt",
+        "passed": true,
+        "enabled": true
+      }
+    ],
+    "comment": [
+      {
+        "action": "shortcut undo",
+        "value": "",
+        "passed": true
+      },
+      {
+        "action": "shortcut redo",
+        "value": "Delivery note",
+        "passed": true
+      },
+      {
+        "action": "menu undo",
+        "value": "",
+        "passed": true,
+        "enabled": true
+      },
+      {
+        "action": "menu redo",
+        "value": "Delivery note",
+        "passed": true,
+        "enabled": true
+      }
+    ],
+    "comment_staged_source_unchanged": true,
+    "archive_undo_and_redo": true
+  }
+}

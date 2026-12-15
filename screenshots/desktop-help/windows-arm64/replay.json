@@ -1,0 +1,57 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "a033fca4916b7e1a880a3b8cb47ac6eb2f72f976d82f5efa8b4d14caea5b7667",
+    "driver_commit": "b68ab2c6be1cada11e9ccaf946d1b400891b7c49",
+    "product_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261207.238.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "a0e4c34d22f3cf4c32f869af34dee29075a785768e72da7f2b11ba205abf4585",
+  "actions": {
+    "diagnostics": {
+      "copied": true,
+      "redacted": true
+    },
+    "desktop_setup": {
+      "returned_focus": true,
+      "copied_report_redacted": true,
+      "reported": true
+    },
+    "reveal_settings": {
+      "foreground": true,
+      "selected": "settings.json"
+    },
+    "04-help": {
+      "foreground": true,
+      "target_verified": true
+    },
+    "05-release-notes": {
+      "document": "docs/release-notes.md",
+      "foreground": true,
+      "target_verified": true
+    },
+    "06-license-and-notices": {
+      "document": "THIRD_PARTY_NOTICES.md",
+      "foreground": true,
+      "target_verified": true
+    },
+    "07-report-an-issue": {
+      "foreground": true,
+      "target_verified": true
+    }
+  },
+  "fixture_unchanged": true
+}

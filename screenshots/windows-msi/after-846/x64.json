@@ -1,0 +1,138 @@
+{
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "run": 49383728138,
+  "job": 151990353659,
+  "target": "x86_64-pc-windows-msvc",
+  "full_report_artifact": 16817146105,
+  "release_evidence_artifact": 16817760219,
+  "os": {
+    "caption": "Microsoft Windows Server 2025 Datacenter",
+    "version": "10.0.26100",
+    "build": "26100",
+    "ubr": 33828,
+    "architecture": "X64"
+  },
+  "installer_sha256": "4461d25efe24d9f77cfb384b0443f43c3051ed09ffc9cf9611b204fd8219028f",
+  "checks": [
+    {
+      "name": "package-contents",
+      "status": "passed"
+    },
+    {
+      "name": "competing-default-handler",
+      "status": "passed"
+    },
+    {
+      "name": "portable-copy-registers-nothing",
+      "status": "passed"
+    },
+    {
+      "name": "failed-install-rollback",
+      "status": "passed"
+    },
+    {
+      "name": "per-user-install",
+      "status": "passed"
+    },
+    {
+      "name": "open-with-lists-arcforge",
+      "status": "passed"
+    },
+    {
+      "name": "a-later-default-is-kept",
+      "status": "passed"
+    },
+    {
+      "name": "cli-from-installed-location",
+      "status": "passed"
+    },
+    {
+      "name": "startup-failure-dialog",
+      "status": "passed"
+    },
+    {
+      "name": "first-launch-without-console",
+      "status": "passed"
+    },
+    {
+      "name": "open-archive-through-registration",
+      "status": "passed"
+    },
+    {
+      "name": "open-with-dialog",
+      "status": "passed"
+    },
+    {
+      "name": "per-user-uninstall",
+      "status": "passed"
+    },
+    {
+      "name": "explorer-preview-matches-regsvr32",
+      "status": "passed"
+    },
+    {
+      "name": "explorer-preview-on-and-off",
+      "status": "passed"
+    },
+    {
+      "name": "other-preview-handlers-kept",
+      "status": "passed"
+    },
+    {
+      "name": "explorer-previews-installed",
+      "status": "passed"
+    },
+    {
+      "name": "downgrade-refused",
+      "status": "passed"
+    },
+    {
+      "name": "failed-upgrade-rollback",
+      "status": "passed"
+    },
+    {
+      "name": "upgrade-while-running",
+      "status": "passed"
+    },
+    {
+      "name": "cli-path-opt-in",
+      "status": "passed"
+    },
+    {
+      "name": "path-entry-removed-on-uninstall",
+      "status": "passed"
+    },
+    {
+      "name": "upgrade-keeps-folder-and-path",
+      "status": "passed"
+    },
+    {
+      "name": "per-machine-upgrade-keeps-folder-and-path",
+      "status": "passed"
+    },
+    {
+      "name": "portable-registration-kept",
+      "status": "passed"
+    },
+    {
+      "name": "per-machine-install",
+      "status": "passed"
+    },
+    {
+      "name": "per-user-refused-beside-per-machine",
+      "status": "passed"
+    },
+    {
+      "name": "non-ascii-install-path",
+      "status": "passed"
+    },
+    {
+      "name": "standard-user-no-elevation",
+      "status": "passed"
+    },
+    {
+      "name": "machine-state-restored",
+      "status": "passed"
+    }
+  ]
+}

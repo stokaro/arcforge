@@ -1,0 +1,284 @@
+{
+  "schema_version": 1,
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "version": "0.1.0-dev",
+  "target": "aarch64-apple-darwin",
+  "binary_sha256": "d90bf8f94ba6d14cd116e63d45ab1c6666ab5c70e5c80ecca381bcf9fd3cb196",
+  "lock_sha256": "e765f36783416c010fc89c49af5e667d498956d6a7bed38651222bbff6d13b12",
+  "host": {
+    "os": "Darwin",
+    "version": "27.2.1",
+    "kernel": "27.2.0",
+    "architecture": "arm64",
+    "cpu": "Apple M3 Pro",
+    "logical_cpus": 11
+  },
+  "independent_readers": {
+    "python": "3.15.2",
+    "7zip": "7-Zip (z) 26.06 (arm64)",
+    "zstd": "*** Zstandard CLI (64-bit) v1.6.0, by Yann Collet ***"
+  },
+  "corpus": {
+    "files": 36,
+    "bytes": 10518528,
+    "sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+  },
+  "runs_per_recipe": 3,
+  "cases": {
+    "zip-stored": {
+      "format": "zip",
+      "cli_options": [
+        "--compression",
+        "stored"
+      ],
+      "settings": {
+        "method": "Stored",
+        "level": null,
+        "window_or_dictionary": null,
+        "encoder": "ArcForge ZIP provider"
+      },
+      "compression_workers": 1,
+      "solid": false,
+      "samples": [
+        {
+          "elapsed_ms": 49.761,
+          "peak_rss_bytes": 10633216,
+          "archive_bytes": 10524718,
+          "archive_sha256": "93857fbcbf93d528a574d684e35b746277ff7dc19136aba01fe489f91d878183",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 42.16,
+          "peak_rss_bytes": 10600448,
+          "archive_bytes": 10524718,
+          "archive_sha256": "93857fbcbf93d528a574d684e35b746277ff7dc19136aba01fe489f91d878183",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 37.919,
+          "peak_rss_bytes": 10633216,
+          "archive_bytes": 10524718,
+          "archive_sha256": "93857fbcbf93d528a574d684e35b746277ff7dc19136aba01fe489f91d878183",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        }
+      ],
+      "median_elapsed_ms": 42.16,
+      "median_peak_rss_bytes": 10633216
+    },
+    "zip-deflate": {
+      "format": "zip",
+      "cli_options": [
+        "--compression",
+        "deflate",
+        "--level",
+        "6"
+      ],
+      "settings": {
+        "method": "Deflate",
+        "level": 6,
+        "window_or_dictionary": "32 KiB Deflate window",
+        "encoder": "flate2 1.1.11"
+      },
+      "compression_workers": 1,
+      "solid": false,
+      "samples": [
+        {
+          "elapsed_ms": 176.118,
+          "peak_rss_bytes": 11026432,
+          "archive_bytes": 8448758,
+          "archive_sha256": "88234b78b2b6af7d52f8fbe4ee973f1b1c0a93c1b665e6a01d94ef38a1608377",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 175.305,
+          "peak_rss_bytes": 11059200,
+          "archive_bytes": 8448758,
+          "archive_sha256": "88234b78b2b6af7d52f8fbe4ee973f1b1c0a93c1b665e6a01d94ef38a1608377",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 169.143,
+          "peak_rss_bytes": 11059200,
+          "archive_bytes": 8448758,
+          "archive_sha256": "88234b78b2b6af7d52f8fbe4ee973f1b1c0a93c1b665e6a01d94ef38a1608377",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        }
+      ],
+      "median_elapsed_ms": 175.305,
+      "median_peak_rss_bytes": 11059200
+    },
+    "7z-individual": {
+      "format": "7z",
+      "cli_options": [
+        "--level",
+        "5"
+      ],
+      "settings": {
+        "method": "LZMA2",
+        "level": 5,
+        "window_or_dictionary": [
+          "LZMA2:18",
+          "LZMA2:20"
+        ],
+        "encoder": "sevenz-rust2 0.27.0",
+        "solid_block_limit": null
+      },
+      "compression_workers": 1,
+      "solid": false,
+      "samples": [
+        {
+          "elapsed_ms": 803.19,
+          "peak_rss_bytes": 31244288,
+          "archive_bytes": 8455436,
+          "archive_sha256": "8757fba9362c369018ab743e9cde66170b14fe543b49979c9f2efb41437736d9",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 803.591,
+          "peak_rss_bytes": 31129600,
+          "archive_bytes": 8455436,
+          "archive_sha256": "8757fba9362c369018ab743e9cde66170b14fe543b49979c9f2efb41437736d9",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 790.835,
+          "peak_rss_bytes": 31178752,
+          "archive_bytes": 8455436,
+          "archive_sha256": "8757fba9362c369018ab743e9cde66170b14fe543b49979c9f2efb41437736d9",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        }
+      ],
+      "median_elapsed_ms": 803.19,
+      "median_peak_rss_bytes": 31178752
+    },
+    "7z-solid": {
+      "format": "7z",
+      "cli_options": [
+        "--level",
+        "5",
+        "--solid"
+      ],
+      "settings": {
+        "method": "LZMA2",
+        "level": 5,
+        "window_or_dictionary": [
+          "LZMA2:20"
+        ],
+        "encoder": "sevenz-rust2 0.27.0",
+        "solid_block_limit": 268435456
+      },
+      "compression_workers": 1,
+      "solid": true,
+      "samples": [
+        {
+          "elapsed_ms": 780.33,
+          "peak_rss_bytes": 27770880,
+          "archive_bytes": 4362206,
+          "archive_sha256": "1f1b0d49c581012aae652f682ef0bfc1dc3a9c8982ffbeca5e3a42ecd739a932",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 628.919,
+          "peak_rss_bytes": 27738112,
+          "archive_bytes": 4362206,
+          "archive_sha256": "1f1b0d49c581012aae652f682ef0bfc1dc3a9c8982ffbeca5e3a42ecd739a932",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 607.781,
+          "peak_rss_bytes": 27820032,
+          "archive_bytes": 4362206,
+          "archive_sha256": "1f1b0d49c581012aae652f682ef0bfc1dc3a9c8982ffbeca5e3a42ecd739a932",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        }
+      ],
+      "median_elapsed_ms": 628.919,
+      "median_peak_rss_bytes": 27770880
+    },
+    "tar-gzip": {
+      "format": "tar.gz",
+      "cli_options": [
+        "--level",
+        "6"
+      ],
+      "settings": {
+        "method": "Deflate",
+        "level": 6,
+        "window_or_dictionary": "32 KiB Deflate window",
+        "encoder": "flate2 1.1.11"
+      },
+      "compression_workers": 1,
+      "solid": false,
+      "samples": [
+        {
+          "elapsed_ms": 240.195,
+          "peak_rss_bytes": 14172160,
+          "archive_bytes": 8448878,
+          "archive_sha256": "4b376b812d5853ff8ff1031dd4c93abf2f15037c756566e7c0a6f9a9a0ba03e4",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 245.203,
+          "peak_rss_bytes": 14008320,
+          "archive_bytes": 8448878,
+          "archive_sha256": "4b376b812d5853ff8ff1031dd4c93abf2f15037c756566e7c0a6f9a9a0ba03e4",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 231.789,
+          "peak_rss_bytes": 14106624,
+          "archive_bytes": 8448878,
+          "archive_sha256": "4b376b812d5853ff8ff1031dd4c93abf2f15037c756566e7c0a6f9a9a0ba03e4",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        }
+      ],
+      "median_elapsed_ms": 240.195,
+      "median_peak_rss_bytes": 14106624
+    },
+    "tar-zstandard": {
+      "format": "tar.zst",
+      "cli_options": [
+        "--level",
+        "1"
+      ],
+      "settings": {
+        "method": "Zstandard Fastest",
+        "level": 1,
+        "window_or_dictionary": {
+          "frame_window_bytes": [
+            131072
+          ],
+          "external_dictionary": false
+        },
+        "encoder": "ruzstd 0.9.1"
+      },
+      "compression_workers": 1,
+      "solid": false,
+      "samples": [
+        {
+          "elapsed_ms": 125.387,
+          "peak_rss_bytes": 17481728,
+          "archive_bytes": 8438625,
+          "archive_sha256": "8fb0205fdaeef17c0606edac794faf126039c9d60d4270431dc943215a79ccb5",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 123.152,
+          "peak_rss_bytes": 17481728,
+          "archive_bytes": 8438625,
+          "archive_sha256": "8fb0205fdaeef17c0606edac794faf126039c9d60d4270431dc943215a79ccb5",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        },
+        {
+          "elapsed_ms": 126.927,
+          "peak_rss_bytes": 17514496,
+          "archive_bytes": 8438625,
+          "archive_sha256": "8fb0205fdaeef17c0606edac794faf126039c9d60d4270431dc943215a79ccb5",
+          "decoded_inventory_sha256": "4cda580fe2d7ad717b23ae9e5b9ca66cc4fa7885be13636cd6b881741c655845"
+        }
+      ],
+      "median_elapsed_ms": 125.387,
+      "median_peak_rss_bytes": 17481728
+    }
+  }
+}

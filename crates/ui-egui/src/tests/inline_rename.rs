@@ -394,6 +394,151 @@ fn a_refused_name_comes_back_in_the_editor_with_the_reason() {
     assert!(context.memory(|memory| memory.has_focus(crate::rename::editor_id())));
 }
 
+/// A pointer click that chooses a drawn menu item is outside the newly
+/// rendered editor. The first typed text must still replace the selected stem.
+#[test]
+fn clicking_rename_in_the_edit_menu_gives_the_new_editor_keyboard_focus() {
+    use egui::{Event, Key, Modifiers, PointerButton};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    context.global_style_mut(|style| style.spacing.default_area_size.y = 96.0);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row(0, Modifiers::NONE);
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.show_desktop_menu_bar(ui);
+                workspace.entries(ui);
+                desktop_menu::finish_menu_keyboard_focus(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(&mut workspace, vec![]);
+    render(
+        &mut workspace,
+        vec![
+            Event::ModifiersChanged(Modifiers::ALT),
+            Event::Key {
+                key: Key::E,
+                physical_key: Some(Key::E),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::ALT,
+            },
+            Event::ModifiersChanged(Modifiers::NONE),
+        ],
+    );
+    render(&mut workspace, vec![]);
+    let menu = render(&mut workspace, vec![]);
+    let (label, _) = painted_text_rect(&menu, "Rename…").expect("visible Edit action");
+    let position = label.center();
+    render(&mut workspace, vec![Event::PointerMoved(position)]);
+    for pressed in [true, false] {
+        render(
+            &mut workspace,
+            vec![Event::PointerButton {
+                pos: position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+    }
+
+    assert!(!egui::Popup::is_any_open(&context));
+    let rename = workspace
+        .inline_rename
+        .as_ref()
+        .expect("the opened name editor");
+    assert_eq!(rename.text, "guide.txt");
+    assert!(
+        context.memory(|memory| memory.has_focus(crate::rename::editor_id())),
+        "the first editor frame must retain keyboard focus"
+    );
+    render(&mut workspace, vec![Event::Text("manual".into())]);
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "manual.txt");
+}
+
+#[test]
+fn opening_edit_with_the_pointer_keeps_rename_and_undoes_only_its_text() {
+    use egui::{Event, Modifiers, PointerButton};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    let (mut workspace, _) = editing(&fixture, &context, "notes.txt");
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.apply_pending_text_history(ui.ctx());
+                workspace.show_desktop_menu_bar(ui);
+                workspace.entries(ui);
+                desktop_menu::finish_menu_keyboard_focus(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let click = |workspace: &mut ArchiveWorkspace, position| {
+        render(workspace, vec![Event::PointerMoved(position)]);
+        for pressed in [true, false] {
+            render(
+                workspace,
+                vec![Event::PointerButton {
+                    pos: position,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+    };
+    render(
+        &mut workspace,
+        archive_key(egui::Key::A, Modifiers::COMMAND),
+    );
+    let workspace_frame = render(&mut workspace, vec![Event::Text("manual.txt".into())]);
+    let (edit, _) = painted_text_rect(&workspace_frame, "Edit").expect("the Edit menu heading");
+    click(&mut workspace, edit.center());
+    for _ in 0..3 {
+        render(&mut workspace, vec![]);
+    }
+    render(
+        &mut workspace,
+        archive_key(egui::Key::Escape, Modifiers::NONE),
+    );
+    render(&mut workspace, vec![]);
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "manual.txt");
+    assert!(context.text_edit_focused());
+
+    for (action, expected) in [("Undo", "notes.txt"), ("Redo", "manual.txt")] {
+        click(&mut workspace, edit.center());
+        render(&mut workspace, vec![]);
+        let menu = render(&mut workspace, vec![]);
+        let (button, _) = painted_text_rect(&menu, action).expect("the text history command");
+        click(&mut workspace, button.center());
+        render(&mut workspace, vec![]);
+        assert_eq!(workspace.inline_rename.as_ref().unwrap().text, expected);
+        assert!(context.text_edit_focused());
+        assert!(!workspace.has_staged_edits());
+    }
+}
+
 #[test]
 fn a_command_from_the_toolbar_or_menu_runs_after_the_typed_name_is_staged() {
     let fixture = Fixture::new(b"unused.txt");

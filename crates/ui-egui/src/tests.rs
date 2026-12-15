@@ -6901,6 +6901,67 @@ fn double_click_requests_opening_the_clicked_file_after_the_first_click_previews
 }
 
 #[test]
+fn archive_click_uses_the_modifier_at_pointer_release() {
+    let fixture = Fixture::new(b"first.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"first.txt", b"first"), (b"second.txt", b"second")]),
+    )
+    .unwrap();
+    let document = fixture.document();
+    let rows = document
+        .view_rows(
+            "",
+            None,
+            ViewMode::Outline,
+            &BTreeSet::new(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(document),
+        rows,
+        ..Default::default()
+    };
+    workspace.select_row(0, egui::Modifiers::NONE);
+
+    let context = egui::Context::default();
+    let size = egui::vec2(1300.0, 780.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let pos = painted_text_rect(&output, "second.txt")
+        .expect("second archive row")
+        .0
+        .center();
+    let modifier = egui::Modifiers::CTRL;
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: modifier,
+    };
+    native_workspace_frame_with(
+        &context,
+        &mut workspace,
+        size,
+        1,
+        vec![egui::Event::PointerMoved(pos), button(true)],
+        modifier,
+    );
+    native_workspace_frame_with(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![
+            button(false),
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+        ],
+        modifier,
+    );
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+}
+
+#[test]
 fn right_click_selects_the_clicked_file_and_opens_it_from_its_menu() {
     let fixture = Fixture::new(b"initial.txt");
     fs::write(
@@ -9154,6 +9215,97 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
     assert!(!egui::Popup::is_any_open(&context));
     render(&mut workspace, vec![Event::Text("x".into())]);
     assert_eq!(workspace.query, "guidex");
+}
+
+#[test]
+fn edit_menu_undo_and_redo_act_on_search_before_archive_history() {
+    use egui::{Event, Key, Modifiers, PointerButton};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    context.global_style_mut(|style| style.spacing.default_area_size.y = 96.0);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("staged".into()), &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    let size = egui::vec2(1280.0, 780.0);
+    let mut frame = 0;
+    let mut render = |workspace: &mut ArchiveWorkspace, events| {
+        frame += 1;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                time: Some(f64::from(frame) * 0.1),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.apply_pending_text_history(ui.ctx());
+                workspace.show_desktop_menu_bar(ui);
+                workspace.desktop_toolbar(ui);
+                desktop_menu::finish_menu_keyboard_focus(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(&mut workspace, vec![]);
+    render(&mut workspace, vec![Event::Text("guide".into())]);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.query, "guide");
+
+    for (label, query) in [("Undo", ""), ("Redo", "guide")] {
+        let mut open = vec![Event::ModifiersChanged(Modifiers::ALT)];
+        open.extend(archive_key(Key::E, Modifiers::ALT));
+        open.push(Event::ModifiersChanged(Modifiers::NONE));
+        render(&mut workspace, open);
+        render(&mut workspace, vec![]);
+        let menu = render(&mut workspace, vec![]);
+        let (button, _) = painted_text_rect(&menu, label).expect("the painted Edit command");
+        let position = button.center();
+        render(&mut workspace, vec![Event::PointerMoved(position)]);
+        for pressed in [true, false] {
+            render(
+                &mut workspace,
+                vec![Event::PointerButton {
+                    pos: position,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        render(&mut workspace, vec![]);
+        finish_job(&mut workspace);
+        assert!(context.text_edit_focused(), "{label} returns to Search");
+        assert_eq!(workspace.query, query, "{label} changes the search query");
+        assert!(
+            workspace.has_staged_edits(),
+            "{label} preserves archive history"
+        );
+    }
+
+    workspace.set_native_context_menus(true);
+    for (index, query) in [(0, ""), (1, "guide")] {
+        workspace.open_desktop_menu(
+            desktop_menu::DesktopMenuTarget::Heading(1),
+            egui::Pos2::ZERO,
+            &context,
+        );
+        let menu = workspace.take_context_menu().expect("native Edit menu");
+        assert!(matches!(
+            menu.entry(index),
+            Some(MenuEntry::Item { enabled: true, .. })
+        ));
+        workspace.answer_context_menu(Some(index), &context);
+        render(&mut workspace, vec![]);
+        render(&mut workspace, vec![]);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.query, query, "the native menu uses text history");
+        assert!(workspace.has_staged_edits());
+    }
 }
 
 #[test]
@@ -11676,6 +11828,31 @@ fn entry_name(workspace: &ArchiveWorkspace, id: EntryId) -> String {
 
 #[test]
 fn dragging_a_row_onto_a_folder_row_stages_the_move() {
+    assert_drag_drop_release(false, DragRelease::MoveInside);
+}
+
+#[test]
+fn drag_release_before_pointer_exit_uses_the_release_target() {
+    assert_drag_drop_release(true, DragRelease::MoveInside);
+}
+
+#[test]
+fn drag_release_outside_cannot_drop_after_later_motion_over_a_folder() {
+    assert_drag_drop_release(true, DragRelease::Outside);
+}
+
+#[test]
+fn drag_copy_before_pointer_exit_uses_the_release_modifier() {
+    assert_drag_drop_release(true, DragRelease::CopyInside);
+}
+
+enum DragRelease {
+    MoveInside,
+    CopyInside,
+    Outside,
+}
+
+fn assert_drag_drop_release(pointer_leaves: bool, release: DragRelease) {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     configure_style(&context);
@@ -11724,21 +11901,60 @@ fn dragging_a_row_onto_a_folder_row_stages_the_move() {
         1,
         "the dragged row is selected"
     );
-    send(
-        &mut workspace,
-        vec![egui::Event::PointerButton {
-            pos: target,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
+    let release_inside = !matches!(release, DragRelease::Outside);
+    let copy = matches!(release, DragRelease::CopyInside);
+    let release_pos = if release_inside {
+        target
+    } else {
+        egui::pos2(size.x + 1.0, target.y)
+    };
+    let modifiers = if copy {
+        if cfg!(target_os = "macos") {
+            egui::Modifiers::ALT
+        } else {
+            egui::Modifiers::CTRL
+        }
+    } else {
+        egui::Modifiers::NONE
+    };
+    let mut events = vec![egui::Event::PointerButton {
+        pos: release_pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers,
+    }];
+    if !release_inside {
+        events.push(egui::Event::PointerMoved(target));
+    }
+    if copy {
+        events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    }
+    if pointer_leaves {
+        events.push(egui::Event::PointerGone);
+    }
+    send(&mut workspace, events);
     send(&mut workspace, vec![]);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert!(!egui::DragAndDrop::has_any_payload(&context));
-    assert_eq!(entry_name(&workspace, 0), "Archive/notes.txt");
-    assert!(workspace.toolbar_state().can_undo);
+    let expected = if release_inside && !copy {
+        "Archive/notes.txt"
+    } else {
+        "notes.txt"
+    };
+    assert_eq!(entry_name(&workspace, 0), expected);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .copied
+            .contains_key("Archive/notes.txt"),
+        copy
+    );
+    assert_eq!(workspace.toolbar_state().can_undo, release_inside);
 }
 
 #[test]

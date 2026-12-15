@@ -1,6 +1,6 @@
 # Shared keyboard input and observation for the Windows desktop replays.
 # Dot-source it from a check script that runs on a disposable hosted desktop.
-# Input is SendInput keyboard events only. UI Automation and Win32 queries
+# Input uses SendInput keyboard and pointer events. UI Automation and Win32 queries
 # observe the result; they never press a control.
 
 $ErrorActionPreference = 'Stop'
@@ -283,15 +283,60 @@ public static class ArcForgeDesktop
 
     public static void ClickAt(IntPtr hwnd, int x, int y, bool allowChild)
     {
+        ClickAt(hwnd, x, y, allowChild, 0);
+    }
+
+    public static void ClickAt(IntPtr hwnd, int x, int y, bool allowChild, ushort modifier)
+    {
         MovePointer(x, y);
+        RequirePointerWindow(hwnd, x, y, allowChild);
+        IntPtr layout = Layout(hwnd);
+        if (modifier != 0) { Send(new[] { KeyEvent(modifier, false, layout) }); Thread.Sleep(25); }
+        try
+        {
+            Button(0x0002);
+            try { Thread.Sleep(45); }
+            finally { Button(0x0004); }
+        }
+        finally
+        {
+            if (modifier != 0) { Thread.Sleep(25); Send(new[] { KeyEvent(modifier, true, layout) }); }
+        }
+        Thread.Sleep(90);
+    }
+
+    static void RequirePointerWindow(IntPtr hwnd, int x, int y, bool allowChild)
+    {
         var target = WindowFromPoint(new Point(x, y));
         const uint root = 2; // GA_ROOT excludes other top-level owned windows.
         if (GetForegroundWindow() != hwnd ||
             (target != hwnd && (!allowChild || GetAncestor(target, root) != hwnd)))
             throw new InvalidOperationException("The window is not in the foreground under the pointer.");
-        Button(0x0002);
-        try { Thread.Sleep(45); }
-        finally { Button(0x0004); }
+    }
+
+    public static void DragWithin(IntPtr hwnd, int x, int y, int endX, int endY, bool copy)
+    {
+        MovePointer(x, y);
+        RequirePointerWindow(hwnd, x, y, true);
+        IntPtr layout = Layout(hwnd);
+        const ushort control = 0x11;
+        if (copy) { Send(new[] { KeyEvent(control, false, layout) }); Thread.Sleep(25); }
+        try
+        {
+            Button(0x0002);
+            try
+            {
+                Thread.Sleep(45);
+                for (int step = 1; step <= 4; step++)
+                    MovePointer(x + (endX - x) * step / 4, y + (endY - y) * step / 4);
+                RequirePointerWindow(hwnd, endX, endY, true);
+            }
+            finally { Button(0x0004); }
+        }
+        finally
+        {
+            if (copy) { Thread.Sleep(90); Send(new[] { KeyEvent(control, true, layout) }); }
+        }
         Thread.Sleep(90);
     }
 
@@ -410,6 +455,21 @@ public static class ArcForgeDesktop
         return found;
     }
 
+    public static bool? PopupEnabled(int pid, string label)
+    {
+        bool? enabled = null;
+        ForPopups(pid, (hwnd, menu) => {
+            for (uint position = 0; position < GetMenuItemCount(menu); position++)
+            {
+                if (!String.Equals(PopupLabel(menu, position), label, StringComparison.OrdinalIgnoreCase)) continue;
+                uint flags = GetMenuState(menu, position, 0x400);
+                if (flags != uint.MaxValue) { enabled = (flags & 0x3) == 0; return false; }
+            }
+            return true;
+        });
+        return enabled;
+    }
+
     public static bool PopupContains(int pid, string label)
     {
         bool found = false;
@@ -455,9 +515,11 @@ public static class ArcForgeDesktop
 
     public static int[] Screen() { return new[] { GetSystemMetrics(0), GetSystemMetrics(1) }; }
 
-    public static void MoveIntoView(IntPtr hwnd)
+    public static void MoveIntoView(IntPtr hwnd) { MoveIntoView(hwnd, 24, 24); }
+
+    public static void MoveIntoView(IntPtr hwnd, int x, int y)
     {
-        if (!SetWindowPos(hwnd, IntPtr.Zero, 24, 24, 0, 0, 0x0015))
+        if (!SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x0015))
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 

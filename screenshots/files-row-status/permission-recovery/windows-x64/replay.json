@@ -1,0 +1,36 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "e93f79ea2248cb093466df33a116cab3c28f26001463a3db4a7aef81bcfd99ff",
+    "driver_commit": "6ad06825c964fa9d15a46842a9ef3cd54243fdc4",
+    "product_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "stage": "Restore listing access and refresh",
+  "checks": {
+    "cached_listing_visible": true,
+    "permission_denied_by_os": true,
+    "denied_listing_removed_cached_row": true,
+    "restored_listing_waited_for_manual_refresh": true,
+    "refresh_showed_replacement_without_stale_row": true,
+    "archives_unchanged": true
+  },
+  "permission_notice": "Access is denied. (os error 5)",
+  "client_pixels": [
+    900,
+    660
+  ]
+}

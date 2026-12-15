@@ -1,0 +1,46 @@
+{
+  "archive_verified_by_packaged_cli": true,
+  "candidate_windows_after_return": [
+    [],
+    []
+  ],
+  "candidate_windows_before_hide": [
+    {
+      "bounds": {
+        "Height": 140,
+        "Width": 125,
+        "X": 395,
+        "Y": 369
+      },
+      "layer": 20,
+      "owner": "ArcForge"
+    }
+  ],
+  "candidate_windows_before_return": [
+    {
+      "bounds": {
+        "Height": 140,
+        "Width": 124,
+        "X": 370,
+        "Y": 369
+      },
+      "layer": 20,
+      "owner": "ArcForge"
+    }
+  ],
+  "capture_scale": 1,
+  "confirmation_count_requires_visual_review": true,
+  "driver_commit": "74b33f7317323c4f419d7e20833c96226045893b",
+  "escape_preserved_confirmed_text": true,
+  "hidden_ascii_verified": true,
+  "input_source": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+  "original_input_and_encrypted_archive_unchanged": true,
+  "platform": "Version 26.7.3 (Build 25G342)",
+  "product_commit": "116db7128d58fe67555ffca33523a2ce26d0dca1",
+  "secure_input_source": "com.apple.keylayout.US",
+  "secure_input_source_switch_status": 0,
+  "status": "captured",
+  "toggle_before_and_after_frames_require_visual_review": true,
+  "visible_input_source_before_keys": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+  "visible_input_source_method": "macOS Input menu"
+}

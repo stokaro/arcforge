@@ -321,6 +321,9 @@ Options:
                              on it, read as INTERPRETATION as with --open-as; repeat to
                              go one archive deeper each time
   --max-spool-bytes N        The most the private copy of one --inner entry may hold
+  --max-inner-depth N        The most --inner levels the command may open
+  --max-inner-decoded-bytes N  Cap decoding when copying --inner entries from ZIP or 7z
+  --max-inner-temp-bytes N   The most private spool bytes the traversal may hold at once
                              (default: no limit; the copy stops while its volume keeps
                              256 MiB, or 5% of a volume under 5 GiB, free)
   --sidecar NAME=PATH        Use the file at PATH for the file the archive needs under
@@ -772,21 +775,22 @@ impl Remaining {
 impl ScriptBudget {
     /// The traversal budget of everything the command opens: the selected
     /// file, each detection, and the copy and open of each --inner entry,
-    /// password retries included. It has what is left of the script's read
-    /// and time limits, and none of either when the script set none.
-    fn traversal(&self, limits: &ArchiveLimits, cancel: &CancellationToken) -> TraversalBudget {
-        let unlimited = TraversalLimits::default();
-        TraversalBudget::new(
-            TraversalLimits {
-                max_read_bytes: self.read_bytes.unwrap_or(unlimited.max_read_bytes),
-                max_metadata_bytes: limits.max_metadata_bytes,
-                time_limit: self.time.map_or(unlimited.time_limit, |time| {
-                    time.saturating_sub(self.started.elapsed())
-                }),
-                ..unlimited
-            },
-            cancel,
-        )
+    /// password retries included. The script's read and time limits share
+    /// this budget with its explicit nested limits.
+    fn traversal(
+        &self,
+        limits: &ArchiveLimits,
+        mut traversal: TraversalLimits,
+        cancel: &CancellationToken,
+    ) -> TraversalBudget {
+        if let Some(read_bytes) = self.read_bytes {
+            traversal.max_read_bytes = read_bytes;
+        }
+        if let Some(time) = self.time {
+            traversal.time_limit = time.saturating_sub(self.started.elapsed());
+        }
+        traversal.max_metadata_bytes = limits.max_metadata_bytes;
+        TraversalBudget::new(traversal, cancel)
     }
 
     /// What is left after an open of `snapshot`: the snapshot counts what
@@ -908,6 +912,8 @@ struct ArchiveOptions {
     inner: Vec<InnerLayer>,
     /// The most one private copy of an `--inner` entry may hold.
     max_spool_bytes: Option<u64>,
+    /// Limits shared across all `--inner` levels, independent of each entry's size.
+    traversal_limits: TraversalLimits,
     /// Files chosen for names the archive needs beside it (`--sidecar`),
     /// such as the volumes of a set, by the name as the file system has
     /// it.
@@ -987,6 +993,7 @@ fn archive_options(
     let mut open_as = None;
     let mut inner = Vec::new();
     let mut max_spool_bytes = None;
+    let mut traversal_limits = None;
     let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
     let mut filter = filter::FilterArguments::default();
     let mut preset = preset::PresetArguments::default();
@@ -1185,6 +1192,9 @@ fn archive_options(
                     | "--open-as"
                     | "--inner"
                     | "--max-spool-bytes"
+                    | "--max-inner-depth"
+                    | "--max-inner-decoded-bytes"
+                    | "--max-inner-temp-bytes"
                     | "--sidecar"
             ) {
                 return Err(format!(
@@ -1419,6 +1429,24 @@ fn archive_options(
                         .filter(|maximum| *maximum > 0)
                         .ok_or("--max-spool-bytes must be a positive integer")?;
                     max_spool_bytes = Some(maximum);
+                }
+                "--max-inner-depth" | "--max-inner-decoded-bytes" | "--max-inner-temp-bytes" => {
+                    let maximum = value
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|maximum| *maximum > 0)
+                        .ok_or_else(|| format!("{option} must be a positive integer"))?;
+                    let limits = traversal_limits.get_or_insert_with(TraversalLimits::default);
+                    match option {
+                        "--max-inner-depth" => {
+                            limits.max_depth = u32::try_from(maximum).map_err(|_| {
+                                format!("--max-inner-depth must be at most {}", u32::MAX)
+                            })?;
+                        }
+                        "--max-inner-decoded-bytes" => limits.max_decoded_bytes = maximum,
+                        "--max-inner-temp-bytes" => limits.max_temp_bytes = maximum,
+                        _ => unreachable!("validated inner limit"),
+                    }
                 }
                 _ => unreachable!("validated option"),
             }
@@ -1919,8 +1947,13 @@ fn archive_options(
                 .into(),
         );
     }
-    if max_spool_bytes.is_some() && inner.is_empty() {
-        return Err("--max-spool-bytes is an --inner option".into());
+    if inner.is_empty() {
+        if max_spool_bytes.is_some() {
+            return Err("--max-spool-bytes is an --inner option".into());
+        }
+        if traversal_limits.is_some() {
+            return Err("--max-inner-* limits require --inner".into());
+        }
     }
     if scan_entries && !sidecars.is_empty() {
         return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
@@ -1977,6 +2010,7 @@ fn archive_options(
         open_as,
         inner,
         max_spool_bytes,
+        traversal_limits: traversal_limits.unwrap_or_default(),
         sidecars,
         filter,
         preset: plan,
@@ -3943,7 +3977,10 @@ fn open_with_password(
     // each detection and each --inner layer. A retry draws on what is left.
     // It has no limit unless a script sets --max-read-bytes or
     // --time-limit-seconds; the operation then gets what the chain left.
-    let budget = options.budget.traversal(&options.limits, cancel);
+    let budget =
+        options
+            .budget
+            .traversal(&options.limits, options.traversal_limits.clone(), cancel);
     // Plain names beside the archive, and the files given for names.
     let mut sidecars = SidecarPolicy::siblings_of(&options.path);
     for (name, path) in &options.sidecars {
@@ -4056,6 +4093,17 @@ fn open_inner(
 ) -> Result<ArchiveSnapshot, Output> {
     let terminal = options.password == PasswordSource::Terminal;
     for (index, layer) in options.inner.iter().enumerate() {
+        if options.traversal_limits.max_decoded_bytes != u64::MAX
+            && !matches!(
+                snapshot.capabilities().provider.as_str(),
+                "zip-rs" | "sevenz-rust2"
+            )
+        {
+            let error = ArchiveError::Unsupported(
+                "--max-inner-decoded-bytes requires a ZIP or 7z containing the inner entry".into(),
+            );
+            return Err(inner_failure(&snapshot, index, layer, error, options));
+        }
         let label = layer_label(&snapshot, layer);
         let prompt = format!("Password for {label}: ");
         let mut attempts = 0;

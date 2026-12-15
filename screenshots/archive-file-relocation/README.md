@@ -211,3 +211,44 @@ not expose the selected icon.
 · [GNOME scenario](https://github.com/stokaro/arcforge/blob/486b747cf506d496e47a43986478156441a23b64/scripts/probe_wayland_archive_rename.py)
 · [Plasma job](https://github.com/stokaro/arcforge/actions/runs/47952458194/job/147093791536)
 · [Plasma scenario](https://github.com/stokaro/arcforge/blob/63141dff12cbfa9c33c65de5e7289b74b865e0b8/scripts/probe_wayland_archive_rename.py)
+
+## Move Archive To a pinned or chosen folder
+
+Open the synthetic `Relocation.zip`, then use **File → Move Archive To** and
+choose **Pinned destination**. ArcForge reopened the archive in the same
+window, and the original path was vacant. With the archive marker selected,
+opening **Other Folder…** and pressing Escape kept the selection, on-disk
+location, bytes, and keyboard focus. Opening the native picker again and
+choosing its **Chosen destination** child moved the ZIP there. The final
+location held the only copy, its bytes matched the original, and **Open
+Recent** reopened the same archive after **Close Archive**. Each replay also
+checked that the portable settings kept only the current path.
+
+The [four passing native jobs](https://github.com/stokaro/arcforge/actions/runs/49421206085)
+use the exact [packaged main build](https://github.com/stokaro/arcforge/actions/runs/49383728138)
+from `194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49`. They verify the bundle checksum
+and source revision before running the native menu and picker. The desktop
+frames use Light appearance. GNOME Shell 46.0 and Plasma 6.6.7 Wayland use
+original 1600 × 1000 desktop captures with window controls at 1×. Windows
+Server 2025 x64 and Windows 11 ARM64 use original 902 × 661 composed captures
+with the native caption at 96 DPI.
+
+| Desktop | Pinned destination | Chosen destination | Replay |
+| --- | --- | --- | --- |
+| GNOME Wayland x64 | [Frame](move-to/gnome/01-moved-to-pin.png) | [Frame](move-to/gnome/03-moved-to-chosen-folder.png) | [Result](move-to/gnome/replay.json) |
+| Plasma Wayland x64 | [Frame](move-to/plasma/01-moved-to-pin.png) | [Frame](move-to/plasma/03-moved-to-chosen-folder.png) | [Result](move-to/plasma/replay.json) |
+| Windows Server 2025 x64 | [Frame](move-to/windows-x64/01-moved-to-pin.png) | [Frame](move-to/windows-x64/03-moved-to-chosen-folder.png) | [Result](move-to/windows-x64/replay.json) |
+| Windows 11 ARM64 | [Frame](move-to/windows-arm64/01-moved-to-pin.png) | [Frame](move-to/windows-arm64/03-moved-to-chosen-folder.png) | [Result](move-to/windows-arm64/replay.json) |
+
+Use [the Wayland replay](../../scripts/check_wayland_archive_move.py) with
+[`run_linux_desktop_replay.sh`](../../scripts/run_linux_desktop_replay.sh) or
+[the Windows replay](../../scripts/check_windows_archive_move.ps1) via
+`run_windows_native_desktop.ps1 -Check ArchiveMove` on a disposable runner.
+These are same-volume moves. The replays leave cross-volume and overwrite
+handling to the separate relocation tests.
+
+The CI artifacts contain the native folder picker frames in addition to the workspace results.
+[GNOME](https://github.com/stokaro/arcforge/actions/runs/49421206085/artifacts/16823887229) ·
+[Plasma](https://github.com/stokaro/arcforge/actions/runs/49421206085/artifacts/16824746819) ·
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/49421206085/artifacts/16824107209) ·
+[Windows ARM64](https://github.com/stokaro/arcforge/actions/runs/49421206085/artifacts/16824956676)

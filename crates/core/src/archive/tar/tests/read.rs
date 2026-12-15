@@ -275,7 +275,32 @@ fn sparse_files_expand_their_holes() {
     assert_eq!(snapshot.capabilities().format.id, "tar-gnu");
     assert_eq!(snapshot.entries[0].size, 8192, "the logical size");
     let output = folder.path("old");
-    extract_all(&snapshot, &output).unwrap();
+    let extract_with_limits = |max_entry_bytes, max_total_bytes| {
+        extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &output,
+            &ExtractionLimits {
+                stream: StreamLimits {
+                    max_entry_bytes,
+                    max_total_bytes,
+                    ..StreamLimits::default()
+                },
+                ..ExtractionLimits::default()
+            },
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    for (entry, total) in [(8191, 8192), (8192, 8191)] {
+        assert!(matches!(
+            extract_with_limits(entry, total),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+        assert!(!output.join("sparse.bin").exists());
+    }
+    let report = extract_with_limits(8192, 8192).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
     assert_eq!(
         fs::read(output.join("sparse.bin")).unwrap(),
         expected_sparse()

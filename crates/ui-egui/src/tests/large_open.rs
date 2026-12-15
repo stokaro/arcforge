@@ -131,6 +131,113 @@ fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
 }
 
 #[test]
+fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
+    let fixture = Fixture::new(b"unused.txt");
+    let entries = 12_000;
+    write_many_entries(&fixture.path, entries, 0).unwrap();
+    let small = fixture.directory.join("small.zip");
+    fs::write(&small, stored_zip(b"small.txt", b"small")).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = ArchiveWorkspace::default();
+    let hold = jobs::open_hold::arm_preparation(&fixture.path);
+    workspace.open(fixture.path.clone(), &context);
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let progress = loop {
+        workspace.poll();
+        if let Some(progress) = hold.held() {
+            break progress;
+        }
+        assert!(Instant::now() < deadline && workspace.current.is_some());
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    let size = egui::vec2(1100.0, 760.0);
+    let opening = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let first = many_entries_name(0);
+    let first_text = painted_text_rect(&opening, &first);
+    let heading = painted_text_rect(&opening, "Entries indexed so far");
+    let left_aligned = first_text
+        .zip(heading)
+        .is_some_and(|((row, _), (heading, _))| {
+            (row.left() - heading.left() - super::super::CELL_HORIZONTAL_INSET).abs() < 2.0
+        });
+    let reports_preparation = workspace.status.starts_with("Preparing the list… ");
+    let incomplete = workspace.document.is_none();
+    let pane = crate::pane_focus::Pane::Archive.id();
+    let labeled_in_archive = opening
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .is_some_and(|tree| {
+            let mut children = vec![pane.accesskit_id()];
+            while let Some(id) = children.pop() {
+                if let Some((_, node)) = tree.nodes.iter().find(|(node_id, _)| *node_id == id) {
+                    if node.label() == Some(first.as_str()) || node.value() == Some(first.as_str())
+                    {
+                        return true;
+                    }
+                    children.extend_from_slice(node.children());
+                }
+            }
+            false
+        });
+    context.memory_mut(|memory| memory.request_focus(pane));
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![egui::Event::Key {
+            key: egui::Key::PageDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    // The scroller commits its offset after drawing the current frame.
+    let paged_down = (3..6).any(|frame| {
+        let scrolled = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let visible = |name: &str| {
+            painted_text_rect(&scrolled, name).is_some_and(|(text, clip)| clip.intersects(text))
+        };
+        !visible(&first) && (1..64).any(|index| visible(&many_entries_name(index)))
+    });
+    let archive_has_focus = context.memory(|memory| memory.has_focus(pane));
+    workspace.cancel_worker();
+    workspace.open(small, &context);
+    hold.release();
+    finish_job(&mut workspace);
+
+    let reopened = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    assert!(painted_text_rect(&reopened, "small.txt").is_some());
+    assert!(painted_text_rect(&reopened, &first).is_none());
+    assert!((1..u64::from(entries)).contains(&progress.entries));
+    assert!(reports_preparation);
+    assert!(incomplete);
+    assert!(heading.is_some());
+    assert!(
+        first_text.is_some(),
+        "{first} was missing during list preparation"
+    );
+    assert!(
+        left_aligned,
+        "the partial rows should align with the list heading"
+    );
+    assert!(
+        labeled_in_archive,
+        "the partial rows should belong to the Archive pane"
+    );
+    assert!(
+        archive_has_focus,
+        "the Archive pane should keep its keyboard focus"
+    );
+    assert!(paged_down, "Page Down did not scroll the partial list");
+}
+
+#[test]
 fn stop_ends_an_open_at_once_and_keeps_no_document() {
     let fixture = Fixture::new(b"unused.txt");
     write_many_entries(&fixture.path, 100_001, 0).unwrap();
@@ -188,7 +295,7 @@ fn stop_a_stalled_open(
     workspace: &mut ArchiveWorkspace,
     path: &Path,
     context: &egui::Context,
-) -> std::sync::Arc<jobs::open_hold::Hold> {
+) -> (std::sync::Arc<jobs::open_hold::Hold>, Instant) {
     let hold = jobs::open_hold::arm_first(path);
     workspace.open(path.to_path_buf(), context);
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -197,9 +304,10 @@ fn stop_a_stalled_open(
         std::thread::sleep(Duration::from_millis(2));
     }
     workspace.poll();
+    let stopped = Instant::now();
     workspace.cancel();
     assert!(workspace.current.is_none());
-    hold
+    (hold, stopped)
 }
 
 fn archives(fixture: &Fixture, names: &[&str]) -> Vec<PathBuf> {
@@ -225,7 +333,7 @@ fn an_open_does_not_wait_for_a_canceled_one() {
     let paths = archives(&fixture, &["stalled", "next"]);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
-    let hold = stop_a_stalled_open(&mut workspace, &paths[0], &context);
+    let (hold, _) = stop_a_stalled_open(&mut workspace, &paths[0], &context);
 
     workspace.open(paths[1].clone(), &context);
     finish_job(&mut workspace);
@@ -305,7 +413,7 @@ fn an_open_waits_while_three_canceled_ones_are_still_ending() {
     let mut workspace = ArchiveWorkspace::default();
     let holds: Vec<_> = paths[..3]
         .iter()
-        .map(|path| stop_a_stalled_open(&mut workspace, path, &context))
+        .map(|path| stop_a_stalled_open(&mut workspace, path, &context).0)
         .collect();
 
     // Stop also ends the open that waits.
@@ -349,7 +457,7 @@ fn list_progress_does_not_replace_the_filename_cancellation_status() {
     assert!(cancellation.starts_with("Cancellation requested"));
     workspace.apply_progress(jobs::ProgressReply {
         ticket,
-        progress: jobs::JobProgress::Open(jobs::preparation_sample(1024, 10_000)),
+        progress: jobs::JobProgress::Open(jobs::preparation_sample(1024, 10_000), None),
     });
     assert_eq!(workspace.current, Some(ticket));
     assert_eq!(workspace.status, cancellation);
@@ -541,7 +649,7 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
     let report: jobs::ReportProgress = {
         let seen = Arc::clone(&seen);
         Arc::new(move |progress| {
-            if let jobs::JobProgress::Open(sample) = progress {
+            if let jobs::JobProgress::Open(sample, _) = progress {
                 seen.lock().unwrap().push(sample);
             }
         })
@@ -739,6 +847,7 @@ fn the_names_read_again_with_a_remembered_encoding_are_counted() {
         Some(&store),
         &cancel,
         &sink,
+        None,
     )
     .unwrap();
     assert!(document.filename_preferences.active);
@@ -875,6 +984,13 @@ fn measure_whole_open(path: &Path, count: u32, context: &egui::Context) {
     });
     let total = start.elapsed();
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .map(|document| document.snapshot.entries.len()),
+        Some(count as usize)
+    );
     let first = seen
         .iter()
         .find(|(_, status)| reports_open_progress(status))
@@ -960,8 +1076,7 @@ fn measure_desktop_open() {
     // Stop an open whose first read does not return, and open the small
     // archive while that one is still held.
     let mut workspace = ArchiveWorkspace::default();
-    let hold = stop_a_stalled_open(&mut workspace, &fixture.path, &context);
-    let stopped = Instant::now();
+    let (hold, stopped) = stop_a_stalled_open(&mut workspace, &fixture.path, &context);
     workspace.open(small, &context);
     finish_job_with_timeout(&mut workspace, Duration::from_secs(600));
     assert_eq!(shown_entry(&workspace), Some("small.txt"));

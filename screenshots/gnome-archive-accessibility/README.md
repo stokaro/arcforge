@@ -72,3 +72,21 @@ The replays cover GNOME and KDE Plasma Wayland at 1×. Orca speech,
 VoiceOver, Narrator, and other display scales remain unverified. macOS
 workspace checks passed for this source. Windows and macOS have no new
 capture for this Linux-specific accessibility mapping.
+
+## Keyboard disclosure in active and inactive windows
+
+[The native replay](https://github.com/stokaro/arcforge/actions/runs/49412897102) used the [Linux x64 bundle from main](https://github.com/stokaro/arcforge/actions/runs/49383728138) at [194b69f10](https://github.com/stokaro/arcforge/commit/194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49). It checked the bundle checksum and source revision before running [`check_wayland_inactive_outline.py`](../../scripts/check_wayland_inactive_outline.py) in a disposable desktop profile. The 1600 × 1000 captures are original outer desktop frames at 1× with window controls. GNOME Shell 46.0 ran on Ubuntu 24.04.5. Plasma 6.6.7 ran on Ubuntu 26.04.1. Light and dark refer to ArcForge's client appearance. Plasma retains its own light title bar in these sessions.
+
+| Desktop and appearance | Active, collapsed | Active, expanded | Inactive, expanded |
+| --- | --- | --- | --- |
+| GNOME, light | [Frame](inactive-outline/gnome/light/01-active-collapsed.png) | [Frame](inactive-outline/gnome/light/02-active-expanded.png) | [Frame](inactive-outline/gnome/light/03-inactive-expanded.png) |
+| GNOME, dark | [Frame](inactive-outline/gnome/dark/01-active-collapsed.png) | [Frame](inactive-outline/gnome/dark/02-active-expanded.png) | [Frame](inactive-outline/gnome/dark/03-inactive-expanded.png) |
+| Plasma, light | [Frame](inactive-outline/plasma/light/01-active-collapsed.png) | [Frame](inactive-outline/plasma/light/02-active-expanded.png) | [Frame](inactive-outline/plasma/light/03-inactive-expanded.png) |
+| Plasma, dark | [Frame](inactive-outline/plasma/dark/01-active-collapsed.png) | [Frame](inactive-outline/plasma/dark/02-active-expanded.png) | [Frame](inactive-outline/plasma/dark/03-inactive-expanded.png) |
+
+Select **Documents** in `Disclosure.zip` and press **Right**. Switch to another window and verify that **Documents** is still selected, its disclosure is open, and **Guide.txt** is visible. The selected fill remained blue and distinct from the unselected row while the archive window was inactive. When focus returned, **Left** collapsed the folder and kept its selection. The Wayland event log, AT-SPI checks, and sampled fill colors established the transitions. The fixture ZIP was byte-identical after replay.
+
+[A second run](https://github.com/stokaro/arcforge/actions/runs/49414394744) on the same package confirmed that **Documents** was the only selected row at every step. The table keeps the original frames from the first run.
+
+- GNOME [exact-selection report](inactive-outline/gnome/replay.json), [original frames](https://github.com/stokaro/arcforge/actions/runs/49412897102/artifacts/16820215040), and [second-run artifact](https://github.com/stokaro/arcforge/actions/runs/49414394744/artifacts/16818404293).
+- Plasma [exact-selection report](inactive-outline/plasma/replay.json), [original frames](https://github.com/stokaro/arcforge/actions/runs/49412897102/artifacts/16816979309), and [second-run artifact](https://github.com/stokaro/arcforge/actions/runs/49414394744/artifacts/16819611211).

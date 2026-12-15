@@ -1,0 +1,57 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "e93f79ea2248cb093466df33a116cab3c28f26001463a3db4a7aef81bcfd99ff",
+    "driver_commit": "b68ab2c6be1cada11e9ccaf946d1b400891b7c49",
+    "product_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "a0e4c34d22f3cf4c32f869af34dee29075a785768e72da7f2b11ba205abf4585",
+  "actions": {
+    "diagnostics": {
+      "redacted": true,
+      "copied": true
+    },
+    "desktop_setup": {
+      "reported": true,
+      "copied_report_redacted": true,
+      "returned_focus": true
+    },
+    "reveal_settings": {
+      "selected": "settings.json",
+      "foreground": true
+    },
+    "04-help": {
+      "target_verified": true,
+      "foreground": true
+    },
+    "05-release-notes": {
+      "target_verified": true,
+      "foreground": true,
+      "document": "docs/release-notes.md"
+    },
+    "06-license-and-notices": {
+      "target_verified": true,
+      "foreground": true,
+      "document": "THIRD_PARTY_NOTICES.md"
+    },
+    "07-report-an-issue": {
+      "target_verified": true,
+      "foreground": true
+    }
+  },
+  "fixture_unchanged": true
+}

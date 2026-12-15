@@ -41,3 +41,50 @@ The Windows, GNOME, and Plasma startup captures use diagnostic revision [`20f496
 Pin a temporary folder inside a disposable test directory. Close ArcForge, move the temporary folder aside, and reopen ArcForge with the same profile. Check the folder name and the unavailable status with Files at 220 points. Reduce the width until the status ends with an ellipsis, then reduce it further until the name takes the available space. Restore the temporary folder to its original location.
 
 The paint regression covers both **Checking…** and **Location is unavailable** in a 170-point Files pane with horizontally overflowing content.
+
+## Recover a pinned folder after permission denial
+
+The replay opens `Access replay.zip` and pins another folder with `Before.zip`.
+It removes permission to list only that synthetic folder. A filesystem call
+under the replay user confirms that access is denied. **Refresh Folder** clears
+the cached row and exposes the permission error. The replay replaces the
+folder's entry with `After.zip` while directory listing is still denied.
+
+After restoring access, the replay waits through multiple directory watcher
+polls while the error remains and neither archive is listed. It then invokes
+**Refresh Folder** again. The error clears and only `After.zip` appears. The
+same open archive remains focused, and the bytes of all three ZIPs match
+those from before the replay. On Windows the denial uses a temporary NTFS
+ACL on the fixture directory. On Linux the fixture loses its read mode bit.
+The original permissions are restored after each run.
+
+Both replays verified the checksum and source revision of the [packaged main
+build](https://github.com/stokaro/arcforge/actions/runs/49383728138) at
+`194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49`. The Windows captures show the
+composed native window at 902 × 661 px. GNOME Shell 46.0 on Ubuntu 24.04.5 and
+Plasma 6.6.7 on Ubuntu 26.04.1 use original 1600 × 1000 Wayland desktop frames
+at 1×. All captures use Light appearance. The Linux notice clips its trailing
+OS error code in the pane. The report retains the full accessible text.
+
+| Desktop | Cached list | Denied | Restored list | Report |
+| --- | --- | --- | --- | --- |
+| Windows Server 2025 x64, build 26100 | [Frame](permission-recovery/windows-x64/01-cached-before.png) | [Frame](permission-recovery/windows-x64/02-access-denied.png) | [Frame](permission-recovery/windows-x64/04-refreshed-listing.png) | [Result](permission-recovery/windows-x64/replay.json) |
+| Windows 11 ARM64, build 26200 | [Frame](permission-recovery/windows-arm64/01-cached-before.png) | [Frame](permission-recovery/windows-arm64/02-access-denied.png) | [Frame](permission-recovery/windows-arm64/04-refreshed-listing.png) | [Result](permission-recovery/windows-arm64/replay.json) |
+| GNOME Wayland x64 | [Frame](permission-recovery/gnome/01-cached-before.png) | [Frame](permission-recovery/gnome/02-access-denied.png) | [Frame](permission-recovery/gnome/04-refreshed-listing.png) | [Result](permission-recovery/gnome/replay.json) |
+| Plasma Wayland x64 | [Frame](permission-recovery/plasma/01-cached-before.png) | [Frame](permission-recovery/plasma/02-access-denied.png) | [Frame](permission-recovery/plasma/04-refreshed-listing.png) | [Result](permission-recovery/plasma/replay.json) |
+
+Use [`run_linux_desktop_replay.sh`](../../scripts/run_linux_desktop_replay.sh)
+with [`check_wayland_files_access.py`](../../scripts/check_wayland_files_access.py)
+on a disposable Wayland desktop. On an interactive GitHub-hosted Windows
+runner use [`run_windows_native_desktop.ps1`](../../scripts/run_windows_native_desktop.ps1)
+with `-Check FilesAccess` and the corresponding packaged executable. The
+Windows driver opens the native menu with Shift+F10 and activates the highlighted
+**Refresh folder** with Enter. The Linux driver uses the Files row menu by pointer.
+
+The Windows [x64 menu frame](permission-recovery/windows-x64/03-refresh-command.png)
+and [ARM64 menu frame](permission-recovery/windows-arm64/03-refresh-command.png)
+show the highlighted command. Native artifacts include the complete replays.
+[GNOME](https://github.com/stokaro/arcforge/actions/runs/49416550293/artifacts/16821905522) ·
+[Plasma](https://github.com/stokaro/arcforge/actions/runs/49418186223/artifacts/16821702575) ·
+[Windows x64](https://github.com/stokaro/arcforge/actions/runs/49417687509/artifacts/16820357489) ·
+[Windows ARM64](https://github.com/stokaro/arcforge/actions/runs/49417687509/artifacts/16820352946)

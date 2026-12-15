@@ -315,7 +315,11 @@ impl ArchiveWorkspace {
             Sensitivity::Ordinary
         };
         let watching = Arc::clone(&stop);
-        let repaint = context.clone();
+        // The watcher runs between frames. Wake the window that owns the
+        // transfer even if the root or the receiving window is active.
+        let viewport = context.viewport_id();
+        let context = context.clone();
+        let repaint = move || context.request_repaint_of(viewport);
         let spawned = std::thread::Builder::new()
             .name("arcforge-transfer".into())
             .spawn(move || {
@@ -327,7 +331,7 @@ impl ArchiveWorkspace {
                     sensitivity,
                     &watching,
                     &sender,
-                    &repaint,
+                    repaint,
                 );
             });
         if spawned.is_err() {
@@ -1123,7 +1127,7 @@ fn watch_transfer(
     sensitivity: Sensitivity,
     stop: &AtomicBool,
     sender: &Sender<Event>,
-    repaint: &egui::Context,
+    repaint: impl Fn(),
 ) {
     let created = process_session()
         .map_err(std::io::Error::other)
@@ -1131,7 +1135,7 @@ fn watch_transfer(
         .map(Arc::new);
     let outgoing = created.as_ref().ok().cloned();
     let _ = sender.send(Event::Created(id, created));
-    repaint.request_repaint();
+    repaint();
     let Some(outgoing) = outgoing else {
         return;
     };
@@ -1141,7 +1145,7 @@ fn watch_transfer(
         if !wanted && outgoing.wanted() {
             wanted = true;
             let _ = sender.send(Event::Wanted(id));
-            repaint.request_repaint();
+            repaint();
         }
         if cut
             && !moved
@@ -1149,7 +1153,7 @@ fn watch_transfer(
         {
             moved = true;
             let _ = sender.send(Event::Moved(id, report));
-            repaint.request_repaint();
+            repaint();
         }
         std::thread::sleep(WATCH_PERIOD);
     }

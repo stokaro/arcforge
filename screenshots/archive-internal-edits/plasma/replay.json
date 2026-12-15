@@ -1,0 +1,50 @@
+{
+  "status": "passed",
+  "source": "f910c13522e5971da74168a1e426f289e9c11309",
+  "binary_sha256": "0d6d1288de7b991406bb0e60355bef15e62a5eecaa5ebea771f35c6ae6581f27",
+  "fixture_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "session": "plasma",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "actions": {
+    "new_folder": "Documents/Review/",
+    "pointer_move": "Documents/Move me.txt",
+    "control_pointer_copy": "Media/Copy me.txt"
+  },
+  "save_target_verified": true,
+  "save_picker": "xdg-desktop-portal-kde",
+  "source_bytes_unchanged": true,
+  "source_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "saved_sha256": "07c7acd31a314ffc4aaac7d45a6aa4928a54f469a27136a1ef09c3bb0e62a8b2",
+  "entries": [
+    "Copy me.txt",
+    "Documents/",
+    "Documents/Move me.txt",
+    "Documents/Review/",
+    "Media/",
+    "Media/Copy me.txt"
+  ],
+  "crc_verified": true,
+  "wayland": {
+    "buffer_scales": [],
+    "preferred_scales": [
+      "120"
+    ],
+    "toplevel_configures": [
+      [
+        "1100",
+        "640"
+      ],
+      [
+        "1100",
+        "640"
+      ],
+      [
+        "1100",
+        "640"
+      ]
+    ]
+  }
+}

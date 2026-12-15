@@ -1,0 +1,37 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "e93f79ea2248cb093466df33a116cab3c28f26001463a3db4a7aef81bcfd99ff",
+    "driver_commit": "87e34c3aca11113576109ae9460d3d45d7de2b8e",
+    "product_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "09324033df2ad77d130278db6e4fd6993f49701b1809a57097e6f7d0b9e78edf",
+  "checks": {
+    "pinned_place_reopened_same_window": true,
+    "picker_cancel_preserved_archive_path_and_focus": true,
+    "chosen_folder_reopened_same_window": true,
+    "only_destination_remained_with_original_zip_bytes": true,
+    "open_recent_reopens_destination": true
+  },
+  "stage": "Choose a different destination in the reopened folder picker",
+  "picker_path_verified": true,
+  "dpi": 96,
+  "client_pixels": [
+    900,
+    660
+  ]
+}

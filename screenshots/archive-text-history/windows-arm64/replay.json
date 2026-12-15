@@ -1,0 +1,79 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "35fd5047c61e36aa01cc39035c6e0d434a84661ca7dcf79f96dcf01439233b52",
+    "driver_commit": "7e3e062d681627c6edc876580499569f927efb12",
+    "product_commit": "7e3e062d681627c6edc876580499569f927efb12"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261207.238.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "actions": {
+    "search": [
+      {
+        "value": "",
+        "action": "shortcut undo"
+      },
+      {
+        "value": "Copy",
+        "action": "shortcut redo"
+      },
+      {
+        "value": "",
+        "action": "menu undo"
+      },
+      {
+        "value": "Copy",
+        "action": "menu redo"
+      }
+    ],
+    "rename": [
+      {
+        "value": "Move me.txt",
+        "action": "shortcut undo"
+      },
+      {
+        "value": "Edited name.txt",
+        "action": "shortcut redo"
+      },
+      {
+        "value": "Move me.txt",
+        "action": "menu undo"
+      },
+      {
+        "value": "Edited name.txt",
+        "action": "menu redo"
+      }
+    ],
+    "comment": [
+      {
+        "value": "",
+        "action": "shortcut undo"
+      },
+      {
+        "value": "Delivery note",
+        "action": "shortcut redo"
+      },
+      {
+        "value": "",
+        "action": "menu undo"
+      },
+      {
+        "value": "Delivery note",
+        "action": "menu redo"
+      }
+    ],
+    "comment_staged_source_unchanged": true,
+    "archive_undo_and_redo": true
+  }
+}

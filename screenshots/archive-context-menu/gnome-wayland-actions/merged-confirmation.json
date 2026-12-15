@@ -1,0 +1,135 @@
+{
+  "source": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+  "binary_sha256": "898ad6319e1cd2a177f3d11f5b567e07bb96765d090a3eb4bbccce029bee8165",
+  "session": "gnome",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "wayland": {
+    "buffer_scales": [
+      "1"
+    ],
+    "preferred_scales": [
+      "120"
+    ],
+    "toplevel_configures": [
+      [
+        "0",
+        "0"
+      ],
+      [
+        "1100",
+        "675"
+      ]
+    ]
+  },
+  "archive_unchanged": true,
+  "status": "passed",
+  "run": 49402767755,
+  "artifact": 16815502734,
+  "checks": [
+    {
+      "route": "pointer",
+      "scope": "group",
+      "command": "Delete Selected",
+      "affected": [
+        "Entry 02.txt",
+        "Entry 04.txt"
+      ],
+      "remaining": [
+        "Entry 01.txt",
+        "Entry 03.txt",
+        "Entry 05.txt",
+        "Entry 06.txt",
+        "Entry 07.txt",
+        "Entry 08.txt"
+      ],
+      "undo_restored": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt",
+        "Entry 05.txt",
+        "Entry 06.txt",
+        "Entry 07.txt",
+        "Entry 08.txt"
+      ]
+    },
+    {
+      "route": "pointer",
+      "scope": "background",
+      "command": "Select All",
+      "affected": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt",
+        "Entry 05.txt",
+        "Entry 06.txt",
+        "Entry 07.txt",
+        "Entry 08.txt"
+      ]
+    },
+    {
+      "route": "keyboard",
+      "scope": "group",
+      "command": "Delete Selected",
+      "affected": [
+        "Entry 02.txt",
+        "Entry 04.txt"
+      ],
+      "remaining": [
+        "Entry 01.txt",
+        "Entry 03.txt",
+        "Entry 05.txt",
+        "Entry 06.txt",
+        "Entry 07.txt",
+        "Entry 08.txt"
+      ],
+      "undo_restored": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt",
+        "Entry 05.txt",
+        "Entry 06.txt",
+        "Entry 07.txt",
+        "Entry 08.txt"
+      ]
+    },
+    {
+      "route": "keyboard",
+      "scope": "background",
+      "command": "Select All",
+      "affected": [
+        "Entry 01.txt",
+        "Entry 02.txt",
+        "Entry 03.txt",
+        "Entry 04.txt",
+        "Entry 05.txt",
+        "Entry 06.txt",
+        "Entry 07.txt",
+        "Entry 08.txt"
+      ]
+    },
+    {
+      "route": "pointer",
+      "scope": "submenu",
+      "command": "Archive Menu Verifier",
+      "affected": [
+        "Entry 03.txt"
+      ],
+      "received_sha256": "482941f096a6b7a7087082a55840600504e47df159ef45c7f1a6b06758d61362"
+    },
+    {
+      "route": "keyboard",
+      "scope": "submenu",
+      "command": "Archive Menu Verifier",
+      "affected": [
+        "Entry 07.txt"
+      ],
+      "received_sha256": "704ecde091aa5f99a249ac1a509f73771bcc028889b729e45f40e43bd9878408"
+    }
+  ]
+}

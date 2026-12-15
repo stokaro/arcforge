@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -202,6 +202,37 @@ if ($ChildDesktop) {
             'ArchiveOpenScroll' {
                 $reportFile = 'replay.json'
                 & "$PSScriptRoot/check_windows_archive_open_scroll.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'ArchiveSelection' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_archive_selection.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'FilesAccess' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_files_access.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'ArchiveMove' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_archive_move.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'InternalArchiveEdits' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_internal_archive_edits.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'ArchiveAvailability' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_archive_availability.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'RasterFormats' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_raster_formats.ps1" -Application $application -Output $Output `
+                    -Fixtures $env:ARCFORGE_RASTER_FIXTURES -ExpectedDesktop $ChildDesktop *> $commandLog
             }
             'DocumentWindows' {
                 $reportFile = 'replay.json'
