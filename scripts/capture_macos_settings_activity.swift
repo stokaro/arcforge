@@ -2753,21 +2753,22 @@ func captureAppStoreClipboard() throws {
 
 func captureAppStoreUpdate() throws {
     let files = FileManager.default
-    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
-    let fixture = documents.appendingPathComponent("ArcForge Update Replay \(UUID().uuidString)", isDirectory: true)
+    let fixture = URL(fileURLWithPath: "/Users/Shared/ArcForge Update Replay", isDirectory: true)
     let source = fixture.appendingPathComponent("Current Files", isDirectory: true)
     let archives = fixture.appendingPathComponent("Archives", isDirectory: true)
     let archive = archives.appendingPathComponent("Field Notes.zip")
     let updates = ["Itinerary.txt": Data("Revised itinerary.\n".utf8),
                    "Checklist.txt": Data("New checklist.\n".utf8)]
+    try files.createDirectory(at: fixture, withIntermediateDirectories: false)
     defer { try? files.removeItem(at: fixture) }
     for folder in [source, archives] {
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
     }
+    let inputDate = Date(timeIntervalSince1970: 1_770_000_000)
     for (name, data) in updates {
         let file = source.appendingPathComponent(name)
         try data.write(to: file)
-        try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_770_000_000)], ofItemAtPath: file.path)
+        try files.setAttributes([.modificationDate: inputDate], ofItemAtPath: file.path)
     }
     let made = run("/usr/bin/python3", ["-I", "-c", """
         import sys, zipfile
@@ -2787,7 +2788,9 @@ func captureAppStoreUpdate() throws {
         guard try files.contentsOfDirectory(atPath: source.path).sorted() == updates.keys.sorted(),
               try files.contentsOfDirectory(atPath: archives.path) == [archive.lastPathComponent] else { return false }
         return try updates.allSatisfy { name, bytes in
-            try Data(contentsOf: source.appendingPathComponent(name)) == bytes
+            let path = source.appendingPathComponent(name)
+            let metadata = try files.attributesOfItem(atPath: path.path)
+            return try Data(contentsOf: path) == bytes && metadata[.modificationDate] as? Date == inputDate
         }
     }
 
@@ -2863,9 +2866,10 @@ func captureAppStoreUpdate() throws {
     try shoot("01-synchronize-review", window: approved)
     try pressButton("Stage Changes", in: approved)
     try awaitWorkspace(after: "Staging synchronization", edited: true)
-    _ = try awaitState("The staged ZIP did not reflect the proposed additions and removals") {
-        namedArchiveRow("Checklist.txt", in: window) != nil && namedArchiveRow("Obsolete.txt", in: window) == nil
-            ? true : nil
+    _ = try awaitState("The staged ZIP did not reflect the proposed addition, replacement, and removal") {
+        namedArchiveRow("Checklist.txt, Added from disk, written when you save", in: window) != nil
+            && namedArchiveRow("Itinerary.txt, Replacement from disk, written when you save", in: window) != nil
+            && namedArchiveRow("Obsolete.txt", in: window) == nil ? true : nil
     }
     try require(Data(contentsOf: archive) == original && diskInputsUnchanged(),
                 "Staging synchronization wrote to the archive or disk files")
@@ -2876,6 +2880,10 @@ func captureAppStoreUpdate() throws {
         (try? Data(contentsOf: archive)).map { $0 == original ? nil : true } ?? nil
     }
     try awaitWorkspace(after: "Saving synchronization", edited: false)
+    _ = try awaitState("The saved workspace did not list the synchronized files") {
+        namedArchiveRow("Checklist.txt", in: window) != nil && namedArchiveRow("Itinerary.txt", in: window) != nil
+            && namedArchiveRow("Obsolete.txt", in: window) == nil ? true : nil
+    }
     let checked = run("/usr/bin/python3", ["-I", "-c", """
         import sys, zipfile
         from pathlib import Path
