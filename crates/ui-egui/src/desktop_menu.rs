@@ -290,11 +290,35 @@ fn consume_choosing_key(context: &egui::Context) {
     });
 }
 
-#[derive(Clone, Copy)]
-struct MenuReturnFocus(Option<egui::Id>);
+#[derive(Clone, Copy, Default)]
+struct MenuReturnFocus {
+    id: Option<egui::Id>,
+    cursor: Option<egui::text::CCursorRange>,
+}
+
+impl MenuReturnFocus {
+    fn focused(context: &egui::Context) -> Self {
+        let id = context.memory(|memory| memory.focused());
+        let cursor = id
+            .and_then(|id| egui::TextEdit::load_state(context, id))
+            .and_then(|state| state.cursor.char_range());
+        Self { id, cursor }
+    }
+
+    fn restore_cursor(self, context: &egui::Context, id: egui::Id) {
+        if let Some(cursor) = self.cursor
+            && let Some(mut state) = egui::TextEdit::load_state(context, id)
+        {
+            // egui collapses the selection when a menu owns focus. Its
+            // text history compares the cursor range as well as the text.
+            state.cursor.set_char_range(Some(cursor));
+            egui::TextEdit::store_state(context, id, state);
+        }
+    }
+}
 
 pub(super) struct PendingTextHistory {
-    editor: egui::Id,
+    focus: MenuReturnFocus,
     generation: u64,
     frame: u64,
     redo: bool,
@@ -311,13 +335,16 @@ pub(super) fn restore_menu_keyboard_focus(context: &egui::Context) {
         data.remove::<MenuReturnFocus>(id);
         previous
     });
-    if let Some(MenuReturnFocus(previous)) = previous {
-        if previous.is_some() && context.input(|input| input.pointer.any_click()) {
-            context.data_mut(|data| data.insert_temp(id.with("after-layout"), previous));
+    if let Some(previous) = previous {
+        if let Some(editor) = previous.id {
+            previous.restore_cursor(context, editor);
+            if context.input(|input| input.pointer.any_click()) {
+                context.data_mut(|data| data.insert_temp(id.with("after-layout"), previous));
+            }
         }
         context.memory_mut(|memory| {
-            if let Some(previous) = previous {
-                memory.request_focus(previous);
+            if let Some(id) = previous.id {
+                memory.request_focus(id);
             } else if let Some(current) = memory.focused() {
                 memory.surrender_focus(current);
             }
@@ -327,17 +354,16 @@ pub(super) fn restore_menu_keyboard_focus(context: &egui::Context) {
 
 pub(super) fn finish_menu_keyboard_focus(context: &egui::Context) {
     let id = menu_return_focus_id(context).with("after-layout");
-    let previous = context
-        .data_mut(|data| data.remove_temp::<Option<egui::Id>>(id))
-        .flatten();
-    if let Some(previous) = previous {
+    if let Some(previous) = context.data_mut(|data| data.remove_temp::<MenuReturnFocus>(id))
+        && let Some(editor) = previous.id
+    {
         // A widget rendered after the menu can surrender focus on the same
         // outside click. Restore it after layout if the command left no focus.
-        context.memory_mut(|memory| {
-            if memory.focused().is_none() {
-                memory.request_focus(previous);
-            }
-        });
+        let focus = context.memory(|memory| memory.focused());
+        if focus.is_none() {
+            context.memory_mut(|memory| memory.request_focus(editor));
+            previous.restore_cursor(context, editor);
+        }
     }
 }
 
@@ -345,21 +371,21 @@ pub(super) fn menu_retains_editor(context: &egui::Context, editor: egui::Id) -> 
     let id = menu_return_focus_id(context);
     context.data(|data| {
         data.get_temp::<MenuReturnFocus>(id)
-            .and_then(|focus| focus.0)
+            .and_then(|focus| focus.id)
             == Some(editor)
             || data
-                .get_temp::<Option<egui::Id>>(id.with("after-layout"))
-                .flatten()
+                .get_temp::<MenuReturnFocus>(id.with("after-layout"))
+                .and_then(|focus| focus.id)
                 == Some(editor)
     })
 }
 
 fn remember_menu_focus(context: &egui::Context) {
     let id = menu_return_focus_id(context);
-    let previous = context.memory(|memory| memory.focused());
+    let previous = MenuReturnFocus::focused(context);
     context.data_mut(|data| {
         if data.get_temp::<MenuReturnFocus>(id).is_none() {
-            data.insert_temp(id, MenuReturnFocus(previous));
+            data.insert_temp(id, previous);
         }
     });
 }
@@ -375,7 +401,7 @@ pub(super) fn take_caption_menu_editor(context: &egui::Context) -> Option<egui::
     saved
         .map_or_else(
             || context.memory(|memory| memory.focused()),
-            |focus| focus.0,
+            |focus| focus.id,
         )
         .filter(|id| egui::TextEdit::load_state(context, *id).is_some())
 }
@@ -640,8 +666,10 @@ impl ArchiveWorkspace {
     pub fn desktop_menus_for_input(&self, context: &egui::Context) -> Vec<MenuEntry> {
         let return_focus =
             context.data(|data| data.get_temp::<MenuReturnFocus>(menu_return_focus_id(context)));
-        let edits_text = if let Some(MenuReturnFocus(previous)) = return_focus {
-            previous.is_some_and(|id| egui::TextEdit::load_state(context, id).is_some())
+        let edits_text = if let Some(previous) = return_focus {
+            previous
+                .id
+                .is_some_and(|id| egui::TextEdit::load_state(context, id).is_some())
         } else {
             context.text_edit_focused()
         };
@@ -897,7 +925,7 @@ impl ArchiveWorkspace {
 
         let keyboard_target = if !keyboard_available {
             None
-        } else if consume_plain_key(ui, Key::F10) {
+        } else if self.inline_rename.is_none() && consume_plain_key(ui, Key::F10) {
             if let Some(active) = active {
                 Popup::close_id(context, headings[active].popup_id());
                 restore_menu_keyboard_focus(context);
@@ -907,6 +935,7 @@ impl ArchiveWorkspace {
         } else {
             headings.iter().position(|heading| {
                 heading.response.enabled()
+                    && (self.inline_rename.is_none() || heading.title == "Edit")
                     && (opens_with_access_key(ui, heading.access_key)
                         || active.is_none() && opens_focused_heading(ui, &heading.response))
             })
@@ -914,8 +943,7 @@ impl ArchiveWorkspace {
 
         if let Some(target) = keyboard_target {
             if active.is_none() {
-                let previous = context.memory(|memory| memory.focused());
-                context.data_mut(|data| data.insert_temp(return_focus, MenuReturnFocus(previous)));
+                remember_menu_focus(context);
             }
             headings[target].open(context);
             active = Some(target);
@@ -984,7 +1012,7 @@ impl ArchiveWorkspace {
             } else if context.input(|input| input.pointer.any_click())
                 && context.data(|data| {
                     data.get_temp::<MenuReturnFocus>(return_focus)
-                        .and_then(|focus| focus.0)
+                        .and_then(|focus| focus.id)
                 }) == Some(super::rename::editor_id())
             {
                 // Choosing outside the menu follows the same rename policy
@@ -1441,9 +1469,10 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn queue_text_history(&mut self, context: &egui::Context, redo: bool) {
-        if let Some(editor) = context.memory(|memory| memory.focused()) {
+        let focus = MenuReturnFocus::focused(context);
+        if focus.id.is_some() {
             self.pending_text_history = Some(PendingTextHistory {
-                editor,
+                focus,
                 generation: self.generation,
                 frame: context.cumulative_frame_nr(),
                 redo,
@@ -1463,11 +1492,14 @@ impl ArchiveWorkspace {
         let Some(pending) = self.pending_text_history.take() else {
             return;
         };
+        let Some(editor) = pending.focus.id else {
+            return;
+        };
         // The click in Edit is outside the text field. Let the menu return
         // focus before delivering the history command, and drop it if the
         // editor or its document has gone away in the meantime.
         if pending.generation != self.generation
-            || !context.memory(|memory| memory.has_focus(pending.editor))
+            || !context.memory(|memory| memory.has_focus(editor))
             || self.pane_focus_requested.is_some()
             || context.input(|input| {
                 !input.focused
@@ -1483,6 +1515,7 @@ impl ArchiveWorkspace {
         {
             return;
         }
+        pending.focus.restore_cursor(context, editor);
         context.input_mut(|input| {
             input.events.insert(
                 0,

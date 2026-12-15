@@ -476,7 +476,7 @@ fn opening_edit_with_the_pointer_keeps_rename_and_undoes_only_its_text() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     context.set_os(egui::os::OperatingSystem::Nix);
-    let (mut workspace, _) = editing(&fixture, &context, "manual.txt");
+    let (mut workspace, _) = editing(&fixture, &context, "notes.txt");
     let render = |workspace: &mut ArchiveWorkspace, events| {
         let mut output = context.run_ui(
             egui::RawInput {
@@ -508,7 +508,11 @@ fn opening_edit_with_the_pointer_keeps_rename_and_undoes_only_its_text() {
             );
         }
     };
-    let workspace_frame = render(&mut workspace, vec![]);
+    render(
+        &mut workspace,
+        archive_key(egui::Key::A, Modifiers::COMMAND),
+    );
+    let workspace_frame = render(&mut workspace, vec![Event::Text("manual.txt".into())]);
     let (edit, _) = painted_text_rect(&workspace_frame, "Edit").expect("the Edit menu heading");
     click(&mut workspace, edit.center());
     for _ in 0..3 {
@@ -522,17 +526,17 @@ fn opening_edit_with_the_pointer_keeps_rename_and_undoes_only_its_text() {
     assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "manual.txt");
     assert!(context.text_edit_focused());
 
-    click(&mut workspace, edit.center());
-    render(&mut workspace, vec![]);
-    let menu_frame = render(&mut workspace, vec![]);
-    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "manual.txt");
-    let (undo, _) = painted_text_rect(&menu_frame, "Undo").expect("the text Undo command");
-    click(&mut workspace, undo.center());
-    render(&mut workspace, vec![]);
-
-    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "notes.txt");
-    assert!(context.text_edit_focused());
-    assert!(!workspace.has_staged_edits());
+    for (action, expected) in [("Undo", "notes.txt"), ("Redo", "manual.txt")] {
+        click(&mut workspace, edit.center());
+        render(&mut workspace, vec![]);
+        let menu = render(&mut workspace, vec![]);
+        let (button, _) = painted_text_rect(&menu, action).expect("the text history command");
+        click(&mut workspace, button.center());
+        render(&mut workspace, vec![]);
+        assert_eq!(workspace.inline_rename.as_ref().unwrap().text, expected);
+        assert!(context.text_edit_focused());
+        assert!(!workspace.has_staged_edits());
+    }
 }
 
 #[test]
