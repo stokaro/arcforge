@@ -336,7 +336,7 @@ pub(super) struct PendingMenu {
     /// The drawn menu's highlighted item, moved by the pointer and the
     /// arrow keys.
     pub focus: Option<usize>,
-    /// The column header that opened this menu from the keyboard.
+    /// The control that had keyboard focus when this menu opened.
     return_focus: Option<egui::Id>,
     /// When (egui input time) the button press that opened the menu
     /// happened, until its release.
@@ -364,6 +364,10 @@ impl PendingMenu {
         if let Some(id) = self.return_focus {
             context.memory_mut(|memory| memory.request_focus(id));
         }
+    }
+
+    pub(super) fn retains_editor(&self, editor: egui::Id) -> bool {
+        self.return_focus == Some(editor)
     }
 }
 
@@ -481,7 +485,8 @@ impl ArchiveWorkspace {
                     self.context_menu = Some(pending);
                     return None;
                 }
-                pending.menu.entries = target.entries(self.desktop_menus());
+                pending.menu.entries = target
+                    .entries(self.desktop_menus_with_text_history(pending.return_focus.is_some()));
                 pending.generation = self.generation;
             }
             self.refresh_open_with(&mut pending.menu);
@@ -567,6 +572,10 @@ impl ArchiveWorkspace {
         };
         if pending.generation != self.generation {
             return;
+        }
+        #[cfg(any(windows, test))]
+        if pending.desktop_target.is_some() {
+            pending.restore_keyboard_focus(context);
         }
         if let Some(MenuEntry::Item {
             enabled: true,
@@ -746,14 +755,25 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(any(windows, test))]
-    pub(super) fn open_desktop_menu(&mut self, target: DesktopMenuTarget, anchor: egui::Pos2) {
+    pub(super) fn open_desktop_menu(
+        &mut self,
+        target: DesktopMenuTarget,
+        anchor: egui::Pos2,
+        context: &egui::Context,
+    ) {
+        let editor = super::desktop_menu::take_caption_menu_editor(context);
         if self.native_context_menus {
             self.open_menu(Vec::new(), anchor, true);
             if let Some(pending) = &mut self.context_menu {
                 pending.desktop_target = Some(target);
+                pending.return_focus = editor;
             }
         } else {
-            self.open_menu(target.entries(self.desktop_menus()), anchor, true);
+            let entries = self.desktop_menus_with_text_history(editor.is_some());
+            self.open_menu(target.entries(entries), anchor, true);
+            if let Some(pending) = &mut self.drawn_menu {
+                pending.return_focus = editor;
+            }
         }
     }
 

@@ -9218,6 +9218,97 @@ fn clicking_show_toolbar_after_alt_v_preserves_archive_search_focus() {
 }
 
 #[test]
+fn edit_menu_undo_and_redo_act_on_search_before_archive_history() {
+    use egui::{Event, Key, Modifiers, PointerButton};
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    context.global_style_mut(|style| style.spacing.default_area_size.y = 96.0);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(EditAction::Comment("staged".into()), &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    let size = egui::vec2(1280.0, 780.0);
+    let mut frame = 0;
+    let mut render = |workspace: &mut ArchiveWorkspace, events| {
+        frame += 1;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                time: Some(f64::from(frame) * 0.1),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.apply_pending_text_history(ui.ctx());
+                workspace.show_desktop_menu_bar(ui);
+                workspace.desktop_toolbar(ui);
+                desktop_menu::finish_menu_keyboard_focus(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(&mut workspace, vec![]);
+    render(&mut workspace, vec![Event::Text("guide".into())]);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.query, "guide");
+
+    for (label, query) in [("Undo", ""), ("Redo", "guide")] {
+        let mut open = vec![Event::ModifiersChanged(Modifiers::ALT)];
+        open.extend(archive_key(Key::E, Modifiers::ALT));
+        open.push(Event::ModifiersChanged(Modifiers::NONE));
+        render(&mut workspace, open);
+        render(&mut workspace, vec![]);
+        let menu = render(&mut workspace, vec![]);
+        let (button, _) = painted_text_rect(&menu, label).expect("the painted Edit command");
+        let position = button.center();
+        render(&mut workspace, vec![Event::PointerMoved(position)]);
+        for pressed in [true, false] {
+            render(
+                &mut workspace,
+                vec![Event::PointerButton {
+                    pos: position,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        render(&mut workspace, vec![]);
+        finish_job(&mut workspace);
+        assert!(context.text_edit_focused(), "{label} returns to Search");
+        assert_eq!(workspace.query, query, "{label} changes the search query");
+        assert!(
+            workspace.has_staged_edits(),
+            "{label} preserves archive history"
+        );
+    }
+
+    workspace.set_native_context_menus(true);
+    for (index, query) in [(0, ""), (1, "guide")] {
+        workspace.open_desktop_menu(
+            desktop_menu::DesktopMenuTarget::Heading(1),
+            egui::Pos2::ZERO,
+            &context,
+        );
+        let menu = workspace.take_context_menu().expect("native Edit menu");
+        assert!(matches!(
+            menu.entry(index),
+            Some(MenuEntry::Item { enabled: true, .. })
+        ));
+        workspace.answer_context_menu(Some(index), &context);
+        render(&mut workspace, vec![]);
+        render(&mut workspace, vec![]);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.query, query, "the native menu uses text history");
+        assert!(workspace.has_staged_edits());
+    }
+}
+
+#[test]
 fn closing_archive_search_clears_the_filter_with_its_toolbar_button_hidden() {
     let fixture = Fixture::new(b"Guide.txt");
     let context = egui::Context::default();

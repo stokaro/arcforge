@@ -319,7 +319,17 @@ impl ArchiveWorkspace {
         }
         if submit {
             self.finish_inline_rename(ui.ctx(), true);
-        } else if response.lost_focus() {
+        } else if response.lost_focus()
+            && !super::desktop_menu::menu_retains_editor(ui.ctx(), id)
+            && !self
+                .context_menu
+                .as_ref()
+                .is_some_and(|menu| menu.retains_editor(id))
+            && !self
+                .drawn_menu
+                .as_ref()
+                .is_some_and(|menu| menu.retains_editor(id))
+        {
             let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
             self.finish_inline_rename(ui.ctx(), CLICK_AWAY_COMMITS && !escape);
         }

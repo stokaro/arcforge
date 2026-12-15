@@ -470,6 +470,72 @@ fn clicking_rename_in_the_edit_menu_gives_the_new_editor_keyboard_focus() {
 }
 
 #[test]
+fn opening_edit_with_the_pointer_keeps_rename_and_undoes_only_its_text() {
+    use egui::{Event, Modifiers, PointerButton};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    let (mut workspace, _) = editing(&fixture, &context, "manual.txt");
+    let render = |workspace: &mut ArchiveWorkspace, events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SIZE)),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                workspace.apply_pending_text_history(ui.ctx());
+                workspace.show_desktop_menu_bar(ui);
+                workspace.entries(ui);
+                desktop_menu::finish_menu_keyboard_focus(ui.ctx());
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let click = |workspace: &mut ArchiveWorkspace, position| {
+        render(workspace, vec![Event::PointerMoved(position)]);
+        for pressed in [true, false] {
+            render(
+                workspace,
+                vec![Event::PointerButton {
+                    pos: position,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+    };
+    let workspace_frame = render(&mut workspace, vec![]);
+    let (edit, _) = painted_text_rect(&workspace_frame, "Edit").expect("the Edit menu heading");
+    click(&mut workspace, edit.center());
+    for _ in 0..3 {
+        render(&mut workspace, vec![]);
+    }
+    render(
+        &mut workspace,
+        archive_key(egui::Key::Escape, Modifiers::NONE),
+    );
+    render(&mut workspace, vec![]);
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "manual.txt");
+    assert!(context.text_edit_focused());
+
+    click(&mut workspace, edit.center());
+    render(&mut workspace, vec![]);
+    let menu_frame = render(&mut workspace, vec![]);
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "manual.txt");
+    let (undo, _) = painted_text_rect(&menu_frame, "Undo").expect("the text Undo command");
+    click(&mut workspace, undo.center());
+    render(&mut workspace, vec![]);
+
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "notes.txt");
+    assert!(context.text_edit_focused());
+    assert!(!workspace.has_staged_edits());
+}
+
+#[test]
 fn a_command_from_the_toolbar_or_menu_runs_after_the_typed_name_is_staged() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
