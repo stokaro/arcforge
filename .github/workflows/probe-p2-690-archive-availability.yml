@@ -2,68 +2,13 @@ name: P2 native command availability
 
 on:
   push:
-    branches: [probe/p2-690-read-only]
+    branches: [probe/p2-690-read-only-windows]
 
 permissions:
   actions: read
   contents: read
 
 jobs:
-  archive-availability:
-    runs-on: ${{ matrix.runner }}
-    name: archive command availability on ${{ matrix.desktop }}
-    timeout-minutes: 32
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { desktop: gnome, runner: ubuntu-24.04 }
-          - { desktop: plasma, runner: ubuntu-26.04 }
-    env:
-      DESKTOP: ${{ matrix.desktop }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install native Wayland replay packages
-        run: |
-          timeout 150 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 update
-          packages=(dbus-x11 wayland-utils libegl-mesa0 libgl1-mesa-dri xvfb xauth xdotool imagemagick
-                    libglib2.0-bin desktop-file-utils xdg-utils python3-xlib python3-pil python3-pyatspi
-                    python3-gi gir1.2-gtk-4.0 at-spi2-core tesseract-ocr tesseract-ocr-eng
-                    libgtk-4-1 libadwaita-1-0 xdg-desktop-portal)
-          case "$DESKTOP" in
-            gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gtk) ;;
-            plasma) packages+=(kwin-wayland plasma-workspace plasma-desktop plasma-integration breeze breeze-icon-theme xdg-desktop-portal-kde) ;;
-          esac
-          timeout 480 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends "${packages[@]}"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: archive-availability-${{ matrix.desktop }}
-      - name: Build the rename-focus candidate
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          cargo build --locked -p arcforge
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code
-      - name: Verify visible archive commands and preview refusal
-        run: |
-          bash scripts/run_linux_desktop_replay.sh "$DESKTOP" "$PWD/target/debug/arcforge" \
-            "$RUNNER_TEMP/arcforge-archive-availability" "$GITHUB_SHA" check_wayland_archive_availability.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && !cancelled()
-        with:
-          name: archive-availability-${{ matrix.desktop }}
-          path: |
-            ${{ runner.temp }}/arcforge-archive-availability/*.log
-            ${{ runner.temp }}/arcforge-archive-availability/*.txt
-            ${{ runner.temp }}/arcforge-archive-availability/flow/*.png
-            ${{ runner.temp }}/arcforge-archive-availability/flow/replay.json
-            ${{ runner.temp }}/arcforge-archive-availability/flow/*/wayland-client.log
-          retention-days: 14
-
   windows-archive-availability:
     name: ${{ matrix.runner }} archive command availability
     runs-on: ${{ matrix.runner }}

@@ -90,7 +90,7 @@ try {
         $writable = $scenario.writable
         $settings = (New-Item -ItemType Directory -Path (Join-Path $Output "$case-settings")).FullName
         $temp = (New-Item -ItemType Directory -Path (Join-Path $Output "$case-temp")).FullName
-        @{ appearance = 'light'; window = @{ width = 1050; height = 690 };
+        @{ appearance = 'light'; window = @{ width = 930; height = 710 };
             pane_sizes = @{ favorites = 215; inspector = 300 } } | ConvertTo-Json -Depth 4 |
             Set-Content -LiteralPath (Join-Path $settings 'settings.json')
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
