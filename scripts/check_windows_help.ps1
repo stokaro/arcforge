@@ -36,6 +36,14 @@ function Capture([string]$Name, [IntPtr]$Window) {
 
 function Use-Help([string]$Label) {
     $report.stage = $Label
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $workspace) {
+        [void][ArcForgeDesktop]::SetForegroundWindow($workspace)
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $workspace) {
+            # Windows may refuse direct activation after another process
+            # took focus. Use the same switcher the user would use.
+            Send-Chord 0 'Alt+Tab'
+        }
+    }
     $null = Wait-For 'ArcForge to take foreground focus' {
         [void][ArcForgeDesktop]::SetForegroundWindow($workspace)
         [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace
@@ -142,7 +150,7 @@ try {
     $report.actions.diagnostics = @{ copied = $true; redacted = $true }
 
     Set-Clipboard -Value 'before Desktop Setup report'
-    Use-Help "Desktop setup$([char]0x2026)"
+    Use-Help 'Desktop setup'
     $dialog = Wait-For 'the native Desktop Setup report' {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
         if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and
@@ -178,7 +186,7 @@ try {
     Observe-Web 'View help' '04-help' { param($address) $address.TrimEnd('/') -ceq $helpUrl }
     Observe-Document 'Release notes' '05-release-notes' 'docs/release-notes.md'
     Observe-Document 'License and notices' '06-license-and-notices' 'THIRD_PARTY_NOTICES.md'
-    Observe-Web "Report an issue$([char]0x2026)" '07-report-an-issue' {
+    Observe-Web 'Report an issue' '07-report-an-issue' {
         param($address)
         if ($address -notmatch '^https://github\.com/stokaro/arcforge/issues/new\?body=(.+)$') { return $false }
         $body = [Uri]::UnescapeDataString($Matches[1])
@@ -191,6 +199,18 @@ try {
     $report.status = 'passed'
     $report.Remove('stage')
 } finally {
-    if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+    if ($app -and -not $app.HasExited) {
+        if ($report.status -eq 'failed') {
+            $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+            $report.foreground = @{
+                title = [ArcForgeDesktop]::Title($foreground)
+                class = [ArcForgeDesktop]::ClassOf($foreground)
+            }
+            $report.popups = [ArcForgeDesktop]::Popups($app.Id)
+            try { Capture 'failure' $foreground } catch { Write-Warning $_ }
+        }
+        $app.Kill()
+        $app.WaitForExit()
+    }
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
 }
