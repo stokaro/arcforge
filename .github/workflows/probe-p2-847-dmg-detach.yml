@@ -1,0 +1,72 @@
+name: Diagnose the full macOS disk-image detach
+
+on:
+  push:
+    branches: [probe/p2-847-dmg-detach]
+    paths: [.github/workflows/probe-p2-847-dmg-detach.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  trace-package:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      RUST_BACKTRACE: '1'
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target "$TARGET"
+      - name: Select the original macOS package SDK
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-full
+          save-if: false
+      - name: Package from the original tree and capture detach errors
+        run: |
+          set -euo pipefail
+          git diff --exit-code b847b593a05716c986accb8c143461d0845064fe HEAD -- . ':!.github/workflows/probe-p2-847-dmg-detach.yml'
+          sw_vers
+          df -h "$PWD" "$RUNNER_TEMP"
+          base="$RUNNER_TEMP/dmg-detach-replay"
+          mkdir -p "$base/bin"
+          cat > "$base/bin/hdiutil" <<'SH'
+          #!/bin/bash
+          if [[ $1 != detach || $2 != -quiet ]]; then
+            exec /usr/bin/hdiutil "$@"
+          fi
+          shift 2
+          point="${!#}"
+          printf 'Detach attempt (%s) at %s\n' "$*" "$(date -u +%FT%TZ)" >&2
+          /usr/bin/hdiutil detach "$@"
+          status=$?
+          if (( status != 0 )); then
+            /usr/bin/hdiutil info -plist | /usr/bin/plutil -convert json -o - -- - | jq +              --arg mount "$point" '[.images[] | select(any(."system-entities"[]; ."mount-point" == $mount))
+              | {image: ."image-path", attached: ."system-entities"}]' >&2 || true
+            /usr/sbin/diskutil info "$point" >&2 || true
+            /usr/sbin/lsof -nP +f -- "$point" >&2 || true
+          fi
+          exit "$status"
+          SH
+          chmod +x "$base/bin/hdiutil"
+          export PATH="$base/bin:$PATH"
+          cargo xtask package --target "$TARGET" 2>&1 | tee "$base/package.log"
+          cargo xtask verify-package --target "$TARGET"
+          cargo xtask verify-dmg --target "$TARGET" 2>&1 | tee "$base/verify-dmg.log"
+      - name: Retain the package diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-edition-dmg-detach-diagnostics
+          path: ${{ runner.temp }}/dmg-detach-replay/*.log
+          if-no-files-found: warn
+          retention-days: 7
