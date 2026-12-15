@@ -13,6 +13,7 @@
 //! every application, needs no question. The other editions use
 //! [`Access::default`], which allows everything and does nothing.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read as _};
@@ -28,7 +29,7 @@ pub const ACCESS_FILE: &str = "folder-access.json";
 const FILE_VERSION: u64 = 1;
 /// The folders to keep. The one used longest ago goes first.
 const MAX_FOLDERS: usize = 128;
-const MAX_BOOKMARK_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_BOOKMARK_BYTES: usize = 64 * 1024;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// What an operation does at a path.
@@ -52,7 +53,7 @@ pub trait Sandbox: Send + Sync {
         refused(path, need)
     }
 
-    /// A security-scoped bookmark of the folder at `path`, which this
+    /// A security-scoped bookmark of the file or folder at `path`, which this
     /// process may use now.
     fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>>;
 
@@ -62,7 +63,7 @@ pub trait Sandbox: Send + Sync {
 
 /// Access that a bookmark started.
 pub struct Started {
-    /// Where the folder is now. It may have been moved or renamed.
+    /// Where the item is now. It may have been moved or renamed.
     pub path: PathBuf,
     /// The bookmark still works and has to be made again.
     pub stale: bool,
@@ -70,15 +71,15 @@ pub struct Started {
     pub stop: Box<dyn FnOnce() + Send + Sync>,
 }
 
-/// Access to a folder and all in it. It ends when the last clone is
-/// dropped.
+/// Access to a bookmarked file or folder. It ends when the last clone
+/// is dropped.
 #[derive(Clone)]
 pub struct Grant {
     scope: Arc<Scope>,
 }
 
 impl Grant {
-    /// The folder.
+    /// The file or folder.
     pub fn path(&self) -> &Path {
         &self.scope.path
     }
@@ -92,7 +93,14 @@ impl fmt::Debug for Grant {
 
 struct Scope {
     path: PathBuf,
+    directory: bool,
     stop: Option<Box<dyn FnOnce() + Send + Sync>>,
+}
+
+impl Scope {
+    fn covers(&self, path: &Path) -> bool {
+        self.path == path || (self.directory && path.starts_with(&self.path))
+    }
 }
 
 impl Drop for Scope {
@@ -110,6 +118,8 @@ pub struct Access(Option<Arc<Folders>>);
 struct Folders {
     sandbox: Box<dyn Sandbox>,
     file: Option<PathBuf>,
+    recent_settings: Option<PathBuf>,
+    active_recent: Mutex<BTreeMap<PathBuf, Weak<Scope>>>,
     /// The folder used last is last.
     kept: Mutex<Vec<Kept>>,
 }
@@ -134,6 +144,27 @@ impl Access {
     /// Access in the App Sandbox, with the bookmarks in `file`. A file that
     /// cannot be read counts as empty: the user is asked again.
     pub fn sandboxed(sandbox: impl Sandbox + 'static, file: Option<PathBuf>) -> Self {
+        Self::with_stores(sandbox, file, None)
+    }
+
+    /// Keep folder grants beside the settings and file bookmarks inside
+    /// the recent archive history that owns them.
+    pub fn sandboxed_for_settings(
+        sandbox: impl Sandbox + 'static,
+        settings: Option<&Path>,
+    ) -> Self {
+        Self::with_stores(
+            sandbox,
+            settings.map(|path| path.with_file_name(ACCESS_FILE)),
+            settings.map(Path::to_path_buf),
+        )
+    }
+
+    fn with_stores(
+        sandbox: impl Sandbox + 'static,
+        file: Option<PathBuf>,
+        recent_settings: Option<PathBuf>,
+    ) -> Self {
         let kept = file
             .as_deref()
             .and_then(|file| load(file).ok())
@@ -141,6 +172,8 @@ impl Access {
         Self(Some(Arc::new(Folders {
             sandbox: Box::new(sandbox),
             file,
+            recent_settings,
+            active_recent: Mutex::new(BTreeMap::new()),
             kept: Mutex::new(kept),
         })))
     }
@@ -157,19 +190,60 @@ impl Access {
             .is_none_or(|folders| !folders.sandbox.refuses(path, need))
     }
 
-    /// Start access to the kept folders that hold `paths`, for as long as
-    /// the result lives. A path in no kept folder, or in one whose bookmark
-    /// no longer works, adds nothing.
+    /// Remember the exact archive while the system's grant still works.
+    /// A recent file's bookmark does not represent its enclosing folder.
+    /// The caller stores the data only if it can save the associated recent.
+    pub fn make_recent_archive_bookmark(&self, path: &Path) -> Option<Vec<u8>> {
+        let folders = self.0.as_ref()?;
+        let path = real_path(path);
+        if !fs::metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        folders
+            .sandbox
+            .bookmark(&path)
+            .ok()
+            .filter(|data| !data.is_empty() && data.len() <= MAX_BOOKMARK_BYTES)
+    }
+
+    /// Restore the file bookmark of an opened recent archive. A rejected
+    /// bookmark leaves the original open flow to ask for fresh access.
+    pub fn hold_recent_archive(&self, path: &Path) -> Option<Grant> {
+        let folders = self.0.as_ref()?;
+        let settings = settings::Settings::load(folders.recent_settings.as_deref()?).ok()?;
+        let bookmark = settings.recent_archive_bookmark(path)?;
+        let lookup = real_path(path);
+        let mut active = folders.active_recent();
+        if let Some(scope) = active.get(&lookup).and_then(Weak::upgrade) {
+            return Some(Grant { scope });
+        }
+        let started = folders.sandbox.start(&bookmark).ok()?;
+        let scope = Scope {
+            path: real_path(path),
+            directory: false,
+            stop: Some(started.stop),
+        };
+        if real_path(&started.path) != scope.path || !fs::metadata(&scope.path).ok()?.is_file() {
+            return None;
+        }
+        let scope = Arc::new(scope);
+        active.retain(|_, live| live.strong_count() > 0);
+        active.insert(scope.path.clone(), Arc::downgrade(&scope));
+        Some(Grant { scope })
+    }
+
+    /// Hold access from kept folders and active recent file grants. An
+    /// archive's grant applies only to its path, including during edits.
     pub fn hold<'a>(&self, paths: impl IntoIterator<Item = &'a Path>) -> Vec<Grant> {
         let Some(folders) = &self.0 else {
             return Vec::new();
         };
         let mut held: Vec<Grant> = Vec::new();
-        if folders.kept().is_empty() {
+        if folders.kept().is_empty() && folders.active_recent().is_empty() {
             return held;
         }
         let covered =
-            |held: &[Grant], path: &Path| held.iter().any(|grant| path.starts_with(grant.path()));
+            |held: &[Grant], path: &Path| held.iter().any(|grant| grant.scope.covers(path));
         for path in paths {
             if covered(&held, path) {
                 continue;
@@ -182,7 +256,13 @@ impl Access {
                 .filter(|link| *link != real);
             for path in std::iter::once(real).chain(link) {
                 if !covered(&held, &path) {
-                    held.extend(folders.start(&path));
+                    held.extend(folders.start(&path).or_else(|| {
+                        folders
+                            .active_recent()
+                            .get(&path)
+                            .and_then(Weak::upgrade)
+                            .map(|scope| Grant { scope })
+                    }));
                 }
             }
         }
@@ -228,6 +308,12 @@ impl Access {
 }
 
 impl Folders {
+    fn active_recent(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Weak<Scope>>> {
+        self.active_recent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn kept(&self) -> MutexGuard<'_, Vec<Kept>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -267,6 +353,7 @@ impl Folders {
             };
             let scope = Scope {
                 path: kept[index].path.clone(),
+                directory: true,
                 stop: Some(started.stop),
             };
             // The folder was moved: the bookmark follows it, and whatever

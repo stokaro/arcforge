@@ -13,6 +13,7 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
+use arcforge_core::access::Access;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
 use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
@@ -325,6 +326,7 @@ impl SettingsSaver {
     fn start(
         path: PathBuf,
         context: egui::Context,
+        access: Access,
         credentials: Option<RememberedPasswords>,
         #[cfg(target_os = "macos")] use_system_viewer: Arc<AtomicBool>,
     ) -> Result<Self, String> {
@@ -365,6 +367,11 @@ impl SettingsSaver {
                             }
                             for change in &batch {
                                 change.apply(settings);
+                                if let Change::RecentArchive(super::RecentArchiveChange::Opened(path)) = change
+                                    && let Some(bookmark) = access.make_recent_archive_bookmark(path)
+                                {
+                                    settings.remember_recent_archive_bookmark(path, &bookmark);
+                                }
                             }
                             #[cfg(target_os = "macos")]
                             if batch.iter().any(Change::changes_preview_viewer) {
@@ -1225,6 +1232,7 @@ impl ArchiveWorkspace {
             match SettingsSaver::start(
                 path,
                 context.clone(),
+                self.access.clone(),
                 self.credentials.clone(),
                 #[cfg(target_os = "macos")]
                 Arc::clone(&self.use_system_viewer),

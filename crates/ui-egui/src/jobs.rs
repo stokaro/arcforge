@@ -2131,6 +2131,10 @@ pub(super) fn complete(
     report: &ReportProgress,
     access: &Access,
 ) -> Result<Completed, ArchiveError> {
+    let _recent = match &request.task {
+        Task::Open { path, .. } => access.hold_recent_archive(path),
+        _ => None,
+    };
     let _held = if access.is_sandboxed() {
         access.hold(request.task.paths())
     } else {

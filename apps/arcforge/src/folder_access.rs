@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 
 use arcforge_core::BuildVariant;
-use arcforge_core::access::{ACCESS_FILE, Access, Sandbox, Started};
+use arcforge_core::access::{Access, Sandbox, Started};
 use arcforge_platform_macos::{create_bookmark, start_bookmark};
 use arcforge_ui_egui::ArchiveWorkspace;
 
@@ -27,11 +27,9 @@ impl Sandbox for Bookmarks {
     }
 }
 
-/// Keep the bookmarks beside `settings`. The other editions can use every
-/// folder the user can, so nothing changes for them.
+/// Install the App Sandbox bookmark stores.
 pub(crate) fn install(workspace: &mut ArchiveWorkspace, settings: Option<&Path>) {
     if BuildVariant::CURRENT.is_sandboxed() {
-        let file = settings.map(|settings| settings.with_file_name(ACCESS_FILE));
-        workspace.set_folder_access(Access::sandboxed(Bookmarks, file));
+        workspace.set_folder_access(Access::sandboxed_for_settings(Bookmarks, settings));
     }
 }

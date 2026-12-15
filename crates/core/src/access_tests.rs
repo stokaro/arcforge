@@ -186,6 +186,81 @@ fn a_folder_is_allowed_while_it_is_held_and_not_after() {
 }
 
 #[test]
+fn a_recent_archive_restores_only_that_file_and_releases_it_with_its_last_holder() {
+    use crate::settings::{RecentArchiveChange, Settings};
+
+    let folder = Folder::new();
+    let root = folder.0.canonicalize().unwrap();
+    let archive = root.join("recent.zip");
+    let sibling = root.join("other.zip");
+    fs::write(&archive, b"recent").unwrap();
+    fs::write(&sibling, b"other").unwrap();
+    let preferences = root.join("settings.json");
+    let sandbox = Counting::default();
+    sandbox.choose(archive.to_str().unwrap());
+    let opened = Access::sandboxed_for_settings(sandbox, Some(&preferences));
+    let bookmark = opened.make_recent_archive_bookmark(&archive).unwrap();
+    let mut settings = Settings::default();
+    settings.update_recent_archives(&RecentArchiveChange::Opened(archive.clone()));
+    settings.remember_recent_archive_bookmark(&archive, &bookmark);
+    settings.save(&preferences).unwrap();
+
+    let sandbox = Counting::default();
+    let restarted = Access::sandboxed_for_settings(sandbox.clone(), Some(&preferences));
+    assert!(!restarted.allows(&archive, Use::Read));
+    let open = restarted.hold_recent_archive(&archive).unwrap();
+    let doc = restarted.hold([archive.as_path()]);
+    assert_eq!(doc.len(), 1);
+    assert!(restarted.allows(&archive, Use::Read));
+    assert!(!restarted.allows(&sibling, Use::Read));
+    assert!(
+        restarted
+            .hold([sibling.as_path(), root.as_path()])
+            .is_empty()
+    );
+    assert!(restarted.hold([archive.join("child").as_path()]).is_empty());
+    assert_eq!(sandbox.balance(), (1, 0));
+    drop(open);
+    assert!(restarted.allows(&archive, Use::Read));
+    settings.update_recent_archives(&RecentArchiveChange::Cleared);
+    settings.save(&preferences).unwrap();
+    assert!(restarted.hold_recent_archive(&archive).is_none());
+    drop(doc);
+    assert!(!restarted.allows(&archive, Use::Read));
+    assert!(restarted.hold([archive.as_path()]).is_empty());
+    assert_eq!(sandbox.balance(), (1, 1));
+}
+
+#[test]
+fn a_recent_bookmark_does_not_authorize_an_archive_at_the_old_path_of_a_moved_one() {
+    use crate::settings::{RecentArchiveChange, Settings};
+
+    let folder = Folder::new();
+    let root = folder.0.canonicalize().unwrap();
+    let original = root.join("original.zip");
+    let moved = root.join("moved.zip");
+    fs::write(&original, b"replacement").unwrap();
+    fs::write(&moved, b"original").unwrap();
+    let preferences = root.join("settings.json");
+    let mut settings = Settings::default();
+    settings.update_recent_archives(&RecentArchiveChange::Opened(original.clone()));
+    settings.remember_recent_archive_bookmark(&original, original.to_str().unwrap().as_bytes());
+    settings.save(&preferences).unwrap();
+    let sandbox = Counting::default();
+    sandbox
+        .0
+        .moved
+        .lock()
+        .unwrap()
+        .insert(original.clone(), moved);
+
+    let access = Access::sandboxed_for_settings(sandbox.clone(), Some(&preferences));
+    assert!(access.hold_recent_archive(&original).is_none());
+    assert!(!access.allows(&original, Use::Read));
+    assert_eq!(sandbox.balance(), (1, 1));
+}
+
+#[test]
 fn a_folder_that_was_moved_gives_no_access_to_its_old_path() {
     let sandbox = Counting::default();
     let access = Access::sandboxed(sandbox.clone(), None);

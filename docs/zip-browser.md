@@ -468,6 +468,12 @@ The system hands ArcForge the native path bytes, including spaces, leading hyphe
 
 **File > Open Recent** keeps the last 12 successfully opened archive paths across launches. When two archives have the same filename, the menu shows their paths. Use **Remove from Recents** to forget a single archive or **Clear Recent Archives** to forget the whole list. Archives with encrypted names and archives opened from a managed temporary copy, including through a link, stay out of the list.
 
+The sandboxed macOS editions can keep a security-scoped bookmark for each
+recent archive. It grants access to that file alone, so actions involving
+its folder or sibling volumes can still require the appropriate folder
+grant. If the file bookmark cannot be used, ArcForge asks for access in the
+system file panel. Removing a recent archive also removes its bookmark.
+
 ### When a file does not open
 
 When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and a GNOME message dialog on Linux. The question names the case:
