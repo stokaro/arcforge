@@ -167,6 +167,7 @@ let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.argumen
 let appStoreClipboard = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-clipboard"
 let appStoreUpdate = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-update"
 let appStoreFinderDrop = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-finder-drop"
+let appStoreNested = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-nested"
 let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
 let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-handoff"
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
@@ -178,7 +179,7 @@ let listingFree = CommandLine.arguments.count == 4 && CommandLine.arguments[3] =
 let listingCapture = listingPaid || listingFree
 let packagedReplay = fullEditor || appStorePath || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
     || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
-    || appStoreClipboard || appStoreUpdate || appStoreFinderDrop
+    || appStoreClipboard || appStoreUpdate || appStoreFinderDrop || appStoreNested
 try require(freeEdition || unpacker || packagedReplay || listingCapture || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -3224,6 +3225,210 @@ func captureAppStoreFinderDrop() throws {
     report["finder_drop_saved_exact_zip"] = true
 }
 
+// MARK: Nested archives in the two App Store editions
+
+func captureStoreNested() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let parent = documents.appendingPathComponent("ArcForge Nested \(UUID().uuidString)", isDirectory: true)
+    try files.createDirectory(at: parent, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: parent) }
+    let archive = parent.appendingPathComponent("Fieldwork.zip")
+    let child = "Observations.zip"
+    let entry = "Greenhouse.txt"
+    let sentence = "The lemon tree has six new leaves."
+    let encrypted = "Sealed.zip"
+    let disguised = "No Archive.zip"
+    let tar = "Travel.dat"
+    let route = "Cities.txt"
+    let free = bundle.lastPathComponent == "ArcForge Unpacker Free.app"
+    try require(free || bundle.lastPathComponent == "ArcForge.app", "Expected a packaged Store application")
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    report["variant"] = free ? "unpacker-free" : "app-store"
+    let fixture = run("/usr/bin/python3", ["-B", "-c", """
+        import base64, gzip, io, sys, tarfile, zipfile
+        from scripts.update_conformance_manifest import source_bytes
+        target, child, entry, sentence, encrypted, disguised, tar, route = sys.argv[1:]
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as nested:
+            nested.writestr(entry, sentence)
+        travel = io.BytesIO()
+        with tarfile.open(fileobj=travel, mode="w:gz") as notes:
+            places = b"Kyoto, Osaka, Nara."
+            info = tarfile.TarInfo(route)
+            info.size, info.mtime = len(places), 1773480360
+            notes.addfile(info, io.BytesIO(places))
+        sealed = source_bytes('tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip')
+        with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as outer:
+            outer.writestr(child, data.getvalue())
+            outer.writestr(tar, travel.getvalue())
+            outer.writestr(encrypted, sealed)
+            outer.writestr(disguised, gzip.compress(b'Just a note.', mtime=0))
+        print(base64.b64encode(sealed).decode('ascii'))
+        """, archive.path, child, entry, sentence, encrypted, disguised, tar, route])
+    guard fixture.status == 0, let sealed = Data(base64Encoded: fixture.output), !sealed.isEmpty else {
+        throw Failure("Could not make the nested archive fixtures")
+    }
+    let before = try Data(contentsOf: archive)
+    func checkParent() throws {
+        try require(Data(contentsOf: archive) == before &&
+                    files.contentsOfDirectory(atPath: parent.path) == [archive.lastPathComponent],
+                    "A nested operation changed the archive or created a sibling")
+    }
+
+    try setDark(false)
+    try openPackagedApplication(free ? "com.stokaro.arcforge.unpacker" : "com.stokaro.arcforge",
+                                name: free ? unpackerName : "ArcForge", archive: archive)
+    // On a cold Intel launch the window can be drawn before its accessibility
+    // tree is available. Wait for the titled workspace, then its actual row.
+    let window = try awaitState("The parent ZIP window did not appear", timeout: 60) {
+        elements(arcforge, "AXWindows").first { candidate in
+            text(candidate, "AXSubrole") == "AXStandardWindow" &&
+            text(candidate, "AXTitle")?.contains(archive.lastPathComponent) == true
+        }
+    }
+    func row(_ name: String) -> AXUIElement? {
+        descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            .flatMap { namedArchiveRow(name, in: $0) }
+    }
+    _ = try awaitState("The parent ZIP did not expose its archive rows", timeout: 45) {
+        guard sheets(window).isEmpty, let item = row(child),
+              let frame = bounds(item), !frame.isEmpty else { return nil as Bool? }
+        return true
+    }
+    func selectEntry(_ name: String) throws {
+        let item = try awaitState("Missing row \(name)") { row(name) }
+        try require(AXUIElementSetAttributeValue(item, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+                    "Could not focus \(name)")
+        _ = try awaitState("Could not select \(name)") {
+            row(name).flatMap { text($0, "AXSelected") == "1" ? true : nil }
+        }
+    }
+    func checkChild(_ name: String, listing member: String) throws {
+        _ = try awaitState("The same window did not list \(name)") {
+            guard let listed = recentArchiveListing(name, entry: member), CFEqual(listed, window),
+                  row(member) != nil, row(name) == nil, sheets(window).isEmpty else { return nil as Bool? }
+            return true
+        }
+        try checkParent()
+    }
+    func checkReturn(_ name: String, from member: String) throws {
+        _ = try awaitState("Back did not restore the outer ZIP and selection") {
+            guard let listed = recentArchiveListing(archive.lastPathComponent, entry: child),
+                  CFEqual(listed, window), let selected = row(name), text(selected, "AXSelected") == "1",
+                  row(member) == nil, sheets(window).isEmpty else { return nil as Bool? }
+            return true
+        }
+        try checkParent()
+    }
+    try selectEntry(child)
+    try press(Key.down, .maskCommand)
+    try checkChild(child, listing: entry)
+    try selectEntry(entry)
+    let existing = elements(arcforge, "AXWindows")
+    try press(Key.space)
+    let preview = try awaitState("The nested entry did not open in a separate preview") {
+        elements(arcforge, "AXWindows").first { candidate in
+            !existing.contains { CFEqual($0, candidate) } && text(candidate, "AXTitle")?.contains(entry) == true
+        }
+    }
+    _ = try awaitState("The nested text preview did not expose its payload") {
+        texts(preview).contains { $0.contains(sentence) } ? true : nil
+    }
+    try shoot("01-nested-preview", window: preview)
+    try press(Key.escape)
+    _ = try awaitState("The nested preview did not close") {
+        elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
+    }
+    try shoot("02-nested-zip", window: window)
+    try press(33, .maskCommand) // Command-[
+    try checkReturn(child, from: entry)
+    try press(30, .maskCommand) // Command-]
+    try checkChild(child, listing: entry)
+    try press(Key.up, .maskCommand)
+    try checkReturn(child, from: entry)
+    report["nested_entry_previewed"] = entry
+    report["back_forward_restored_parent"] = true
+    try selectEntry(tar)
+    guard let disguisedTar = row(tar) else { throw Failure("No selected TAR.GZ fixture") }
+    let (menu, _) = try openRowContextMenu(disguisedTar)
+    try highlight("Open as Archive", in: menu)
+    try press(Key.enter)
+    try checkChild(tar, listing: route)
+    // Keep the pointer off the row that will return underneath it on Command-Up.
+    clickRow(at: CGPoint(x: display.maxX - 3, y: display.maxY - 3), kinds: [.mouseMoved], button: .left)
+    try shoot("03-nested-tar-gz", window: window)
+    try press(Key.up, .maskCommand)
+    try checkReturn(tar, from: route)
+    report["tar_gz_opened_by_content"] = route
+    if free {
+        for (name, reason, scene) in [(encrypted, "is encrypted", "04-nested-encrypted"),
+                                      (disguised, "is compressed with gzip and holds no TAR archive", "05-nested-plain-gzip")] {
+            try selectEntry(name)
+            let previous = elements(arcforge, "AXWindows")
+            try press(Key.down, .maskCommand)
+            let message = "“\(name)” in “\(archive.lastPathComponent)” \(reason)."
+            _ = try awaitState("The parent did not report \(message)") {
+                let current = descendants(window)
+                return current.contains { node in
+                    label(node) == message || text(node, "AXValue") == message
+                } ? true : nil
+            }
+            if name == disguised {
+                let question = try awaitState("The gzip refusal did not offer to hand off the file") {
+                    sheets(window).first { panel in
+                        let titles = buttons(panel)
+                        return texts(panel).contains(message) && titles.contains("Open in Default App")
+                            && titles.contains("Cancel")
+                    }
+                }
+                try require(shoot(scene, area: union([window, question])), "The gzip refusal was not captured")
+                try pressButton("Cancel", in: question)
+                _ = try awaitState("Cancel did not dismiss the gzip refusal") {
+                    sheets(window).isEmpty && foreground() ? true : nil
+                }
+            } else {
+                try shoot(scene, window: window)
+            }
+            let after = elements(arcforge, "AXWindows")
+            try require(after.count == previous.count && previous.allSatisfy { old in
+                after.contains { CFEqual($0, old) }
+            }, "A refused child opened another window")
+            try require(after.allSatisfy { candidate in
+                sheets(candidate).isEmpty &&
+                !descendants(candidate).contains { text($0, "AXSubrole") == "AXSecureTextField" }
+            }, "A refused child showed a sheet or password field")
+            guard let listed = recentArchiveListing(archive.lastPathComponent, entry: name),
+                  CFEqual(listed, window), row(child) != nil, let refused = row(name) else {
+                throw Failure("The parent no longer lists \(name) after the refusal")
+            }
+            try require(text(refused, "AXSelected") == "1", "The parent lost its selection after refusing \(name)")
+            record("refused nested entry", keys: "Command-Down", ["status": message])
+            try checkParent()
+        }
+        report["nested_refusals"] = [encrypted, disguised]
+
+        // The outer ZIP stores the encrypted child as an ordinary file.
+        // Extracting it must copy the bytes without opening the inner archive.
+        try selectEntry(encrypted)
+        let destination = output.appendingPathComponent("Selected File", isDirectory: true)
+        try captureSelectedArchiveMember(
+            archive, name: encrypted, data: sealed, destination: destination,
+            captureOptions: { _, _ in try checkParent() },
+            captureCompletion: { owner, completion in
+                try require(CFEqual(owner, window), "The selected extraction changed the outer window")
+                try require(shoot("06-nested-ordinary-copy", area: union([owner, completion])),
+                            "The selected extraction was not captured")
+            })
+        try checkParent()
+        report["nested_ordinary_copy"] = encrypted
+    }
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not end after nested navigation") { running() ? nil : true }
+    try checkParent()
+    report["original_only_and_unchanged"] = true
+}
+
 // MARK: App Store Files
 
 func captureAppStoreFavorites() throws {
@@ -3236,11 +3441,14 @@ func captureAppStoreFavorites() throws {
     let name = "Pinned Fixture.zip"
     let entry = "Folder Grant Notes.txt"
     let file = place.appendingPathComponent(name)
-    let made = run("/usr/bin/python3", ["-I", "-c",
-        "import sys, zipfile; archive = zipfile.ZipFile(sys.argv[1], 'x'); archive.writestr(sys.argv[2], 'A synthetic pinned folder.\\n'); archive.close()",
-        file.path, entry])
-    try require(made.status == 0, "Could not make the pinned folder fixture")
-    let before = try Data(contentsOf: file)
+    func makeArchive(_ url: URL, entry: String) throws -> Data {
+        let made = run("/usr/bin/python3", ["-I", "-c",
+            "import sys, zipfile; archive = zipfile.ZipFile(sys.argv[1], 'x'); archive.writestr(sys.argv[2], sys.argv[2]); archive.close()",
+            url.path, entry])
+        try require(made.status == 0, "Could not make the pinned folder fixture")
+        return try Data(contentsOf: url)
+    }
+    let before = try makeArchive(file, entry: entry)
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
 
@@ -3285,17 +3493,20 @@ func captureAppStoreFavorites() throws {
     let grants = files.homeDirectoryForCurrentUser.appendingPathComponent(
         "Library/Containers/com.stokaro.arcforge/Data/Library/Application Support/ArcForge/folder-access.json")
     let nativePath = place.resolvingSymlinksInPath().path.utf8.map { String(format: "%02x", $0) }.joined()
-    _ = try awaitState("The sandbox did not record the pinned folder with a volume-qualified identity") {
+    func pinnedIdentity() -> String? {
         guard let data = try? Data(contentsOf: grants),
               let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let folders = stored["folders"] as? [[String: Any]] else { return nil as Bool? }
-        return folders.contains { folder in
-            let path = folder["path"] as? [String: String]
-            let identity = folder["identity"] as? String
+              let folders = stored["folders"] as? [[String: Any]] else { return nil }
+        let matches = folders.filter {
+            let path = $0["path"] as? [String: String]
             return path?["encoding"] == "unix-bytes-hex" && path?["value"] == nativePath
-                && identity?.hasPrefix("volume:") == true && identity?.contains(":born:") == true
-        } ? true : nil
+        }
+        guard matches.count == 1, let identity = matches[0]["identity"] as? String,
+              identity.hasPrefix("volume:"), identity.contains(":born:") else { return nil }
+        return identity
     }
+    let firstIdentity = try awaitState("The sandbox did not record the pinned folder with a volume-qualified identity",
+                                       pinnedIdentity)
     report["volume_qualified_folder_bookmark_written"] = true
     try shoot("01-folder-pinned", window: window)
 
@@ -3356,6 +3567,88 @@ func captureAppStoreFavorites() throws {
     report["file_opened_after_restart_without_question"] = true
     report["archive_unchanged"] = true
     try shoot("03-pinned-zip-opened", window: opened)
+
+    // Preserve the original folder and put a different folder at the same path.
+    // The existing bookmark must not silently authorize the new contents.
+    func quitWorkspace() throws {
+        try press(Key.q, .maskCommand)
+        _ = try awaitState("ArcForge did not quit between pinned folder checks") { running() ? nil : true }
+    }
+    try quitWorkspace()
+    let retired = fixture.appendingPathComponent("Original", isDirectory: true)
+    try files.moveItem(at: place, to: retired)
+    try files.createDirectory(at: place, withIntermediateDirectories: false)
+    let replacement = place.appendingPathComponent("New.zip")
+    let kept = retired.appendingPathComponent(name)
+    let replacementEntry = "New Grant.txt"
+    let replacementBefore = try makeArchive(replacement, entry: replacementEntry)
+
+    func unchanged() throws -> Bool {
+        try Data(contentsOf: kept) == before && Data(contentsOf: replacement) == replacementBefore
+            && !files.fileExists(atPath: file.path)
+    }
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let (fresh, _) = try filesWorkspace("after_replacement")
+    func requestAccess(in fresh: AXUIElement) throws -> AXUIElement {
+        let row = try awaitState("The pinned folder did not return after replacement") {
+            sidebarItem(place.lastPathComponent, in: fresh)
+        }
+        try require(sidebarItem(replacement.lastPathComponent, in: fresh) == nil &&
+                    sidebarItem(name, in: fresh) == nil, "Files listed a ZIP before a new grant")
+        try click(row)
+        let answer = try awaitState("Opening the replacement folder did not request access") {
+            currentPicker("Allow") ?? sidebarItem(replacement.lastPathComponent, in: fresh) ?? sidebarItem(name, in: fresh)
+        }
+        try require(buttons(answer).contains("Allow") && texts(answer).contains {
+            $0.contains(place.lastPathComponent) && $0.contains("show the archives in it")
+        }, "The replacement folder did not ask for its own grant")
+        return answer
+    }
+    let question = try requestAccess(in: fresh)
+    try require(shoot("04-pinned-folder-replaced", area: union([fresh, question])),
+                "Could not capture the replacement folder question")
+    try pressButton("Cancel", in: question)
+    _ = try awaitState("Cancel did not return to Files") {
+        currentPicker("Allow") == nil && foreground() ? true : nil
+    }
+    try require(sidebarItem(replacement.lastPathComponent, in: fresh) == nil &&
+                sidebarItem(name, in: fresh) == nil && unchanged(), "Cancel listed a ZIP or changed a fixture")
+    // Also rule out an authorization that would take effect only at relaunch.
+    let canceledProcess = processIdentifier()
+    try quitWorkspace()
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try require(processIdentifier() != canceledProcess, "ArcForge did not relaunch after Cancel")
+    let (retryWindow, _) = try filesWorkspace("after_cancel")
+    let retry = try requestAccess(in: retryWindow)
+    report["pinned_replacement_cancel_kept_closed"] = true
+    try pressButton("Allow", in: retry)
+    _ = try awaitState("Allow did not list the replacement ZIP and persist a new folder identity") {
+        guard currentPicker("Allow") == nil, let identity = pinnedIdentity(), identity != firstIdentity,
+              sidebarItem(replacement.lastPathComponent, in: retryWindow) != nil,
+              sidebarItem(name, in: retryWindow) == nil else { return nil as Bool? }
+        return true
+    }
+    try quitWorkspace()
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let (finalWindow, _) = try filesWorkspace("after_renewal")
+    let renewed = try awaitState("The renewed folder did not return after restart") {
+        sidebarItem(place.lastPathComponent, in: finalWindow)
+    }
+    if sidebarItem(replacement.lastPathComponent, in: finalWindow) == nil { try click(renewed) }
+    let newRow = try awaitState("The renewed folder did not list its ZIP") {
+        currentPicker("Allow") ?? sidebarItem(replacement.lastPathComponent, in: finalWindow)
+    }
+    try require(currentPicker("Allow") == nil && sidebarItem(name, in: finalWindow) == nil && unchanged(),
+                "The renewed folder did not reopen on its own with both archives intact")
+    try click(newRow)
+    let newListing = try awaitState("The new ZIP did not open from the renewed folder") {
+        currentPicker("Allow") ?? recentArchiveListing(replacement.lastPathComponent, entry: replacementEntry)
+    }
+    try require(currentPicker("Allow") == nil && CFEqual(newListing, finalWindow) && unchanged(),
+                "The renewed folder did not open its own ZIP without a new grant")
+    report["pinned_replacement_reauthorized_and_reopened"] = true
+    report["renewed_folder_opened_unique_entry"] = replacementEntry
+    try shoot("05-renewed-folder-after-restart", window: newListing)
 }
 
 // MARK: App Store split ZIP folder access
@@ -3714,7 +4007,7 @@ func captureListingSheet(_ scene: String, _ workspace: AXUIElement, _ panel: AXU
 func captureListingCreation(
     in window: AXUIElement, frame: CGRect,
     capture: (String, AXUIElement, CGRect) throws -> Void
-) throws {
+) throws -> [String: Data] {
     let files = FileManager.default
     let folder = URL(fileURLWithPath: "/Users/Shared/Design Project", isDirectory: true)
     let input = folder.appendingPathComponent("Design Brief", isDirectory: true)
@@ -3837,6 +4130,7 @@ func captureListingCreation(
                 "The archive test or extraction changed a ZIP or left unexpected files")
     report["paid_tested_zip"] = edited.lastPathComponent
     report["paid_test_preserved_archives"] = true
+    return inputs
 }
 
 func captureListing() throws {
@@ -3989,8 +4283,9 @@ func captureListing() throws {
     _ = try awaitState("The ZIP preview did not close") {
         elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
     }
+    var samples: [String: Data]
     if listingPaid {
-        try captureListingCreation(in: window, frame: frame, capture: capture)
+        samples = try captureListingCreation(in: window, frame: frame, capture: capture)
     } else {
         try makeUnpackerNotesArchives([tarGz.lastPathComponent: "x:gz"])
         let tarBefore = try Data(contentsOf: tarGz)
@@ -4012,10 +4307,20 @@ func captureListing() throws {
         try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
         report["source_tar_gz_unchanged"] = true
         report["selected_tar_files"] = ["Route.txt"]
+        samples = [tarGz.lastPathComponent: tarBefore]
         try files.removeItem(at: destination)
     }
     try require(Data(contentsOf: fixture) == original, "The listing capture changed the source ZIP")
     report["source_zip_unchanged"] = true
+
+    // Export only the synthetic inputs. Keep the capture reports and images separate.
+    samples[fixture.lastPathComponent] = original
+    let review = output.appendingPathComponent("review-samples", isDirectory: true)
+    try files.createDirectory(at: review, withIntermediateDirectories: false)
+    for (name, data) in samples {
+        try data.write(to: review.appendingPathComponent(name))
+    }
+    report["review_samples"] = samples.keys.sorted()
 }
 
 // MARK: -
@@ -4053,6 +4358,8 @@ if packagedReplay {
         stage("App Store folder synchronization") { try captureAppStoreUpdate() }
     } else if appStoreFinderDrop {
         stage("App Store genuine Finder file drops") { try captureAppStoreFinderDrop() }
+    } else if appStoreNested {
+        stage("Nested archive navigation and preview") { try captureStoreNested() }
     } else if appStoreFavorites {
         stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
     } else if appStoreHandoff {
