@@ -7,6 +7,7 @@ on:
       - '.github/workflows/probe-p2-690-windows-help.yml'
       - 'scripts/check_windows_help.ps1'
       - 'scripts/prepare_windows_capture_driver.ps1'
+      - 'scripts/receive_windows_help_document.ps1'
       - 'scripts/windows_desktop_input.ps1'
 
 permissions:
@@ -65,17 +66,51 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'This replay needs a disposable Windows login.' }
           # Keep the existing browser association. The initial Edge setup
           # covers its address and delays the real navigation on fresh runners.
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class ArcForgeHelpAssociations {
+              [DllImport("shell32.dll")]
+              public static extern void SHChangeNotify(uint eventId, uint flags, IntPtr first, IntPtr second);
+          }
+          '@
+          $user = [Microsoft.Win32.Registry]::CurrentUser
+          $selection = $user.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.md\UserChoice')
+          if ($selection) {
+            $selection.Dispose()
+            throw 'The disposable login already has a protected Markdown choice.'
+          }
           $name = 'HideFirstRunExperience'
-          $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Policies\Microsoft\Edge')
+          $key = $user.CreateSubKey('Software\Policies\Microsoft\Edge')
           $present = $key.GetValueNames() -contains $name
           $value = $key.GetValue($name)
           $kind = if ($present) { $key.GetValueKind($name) }
+          # Like the Wayland replay, register an actual document handler for
+          # the fixture. The shell opens both files through that association.
+          $progId = 'ArcForge.Help.Replay.' + [Guid]::NewGuid().ToString('N')
+          $progPath = "Software\Classes\$progId"
+          $md = $user.CreateSubKey('Software\Classes\.md')
+          $hadDefault = $md.GetValueNames() -contains ''
+          $default = $md.GetValue('')
+          $defaultKind = if ($hadDefault) { $md.GetValueKind('') }
           try {
             $key.SetValue($name, 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $receiver = (Resolve-Path 'scripts/receive_windows_help_document.ps1').Path
+            $powershell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+            $command = $user.CreateSubKey("$progPath\shell\open\command")
+            try {
+              $command.SetValue('', ('"{0}" -NoProfile -STA -WindowStyle Hidden -File "{1}" -Path "%1"' -f $powershell, $receiver))
+            } finally { $command.Dispose() }
+            $md.SetValue('', $progId)
+            [ArcForgeHelpAssociations]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
             ./scripts/check_windows_help.ps1 -Application $env:ARCFORGE_PROBE_APP -Output "$env:RUNNER_TEMP/arcforge-help"
           } finally {
             if ($present) { $key.SetValue($name, $value, $kind) } else { $key.DeleteValue($name, $false) }
             $key.Dispose()
+            if ($hadDefault) { $md.SetValue('', $default, $defaultKind) } else { $md.DeleteValue('', $false) }
+            $md.Dispose()
+            $user.DeleteSubKeyTree($progPath, $false)
+            [ArcForgeHelpAssociations]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
           }
       - name: Remove the capture renderer
         if: always()
