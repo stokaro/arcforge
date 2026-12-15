@@ -2906,6 +2906,8 @@ func captureListingZipEdits(
 ) throws {
     let sourceBefore = try Data(contentsOf: source)
     let entry = "Overview.txt", renamed = "Exhibition Notes.txt"
+    let stagedRow = "\(renamed), Renamed from \(entry)"
+    let files = FileManager.default
     func row(_ name: String) -> AXUIElement? {
         descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
             .flatMap { namedArchiveRow(name, in: $0) }
@@ -2913,17 +2915,21 @@ func captureListingZipEdits(
     let entryFrame = try awaitState("The newly created ZIP did not show \(entry)") { row(entry).flatMap(bounds) }
     try stageArchiveRowRename(frame: entryFrame, entry: entry, renamed: renamed)
     _ = try awaitState("The ZIP did not show the staged rename") {
-        row(renamed) != nil && row(entry) == nil ? true : nil
+        row(stagedRow) != nil && row(entry) == nil ? true : nil
     }
+    let margin = CGPoint(x: frame.minX - 10, y: frame.midY)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+            mouseCursorPosition: margin, mouseButton: .left)?.post(tap: .cghidEventTap)
+    pause(0.5)
     try capture("04-rename-zip-entry", window, frame)
 
     try press(Key.z, .maskCommand)
     _ = try awaitState("Undo did not restore the original entry name") {
-        row(entry) != nil && row(renamed) == nil ? true : nil
+        row(entry) != nil && row(stagedRow) == nil ? true : nil
     }
     try press(Key.z, [.maskCommand, .maskShift])
     _ = try awaitState("Redo did not restore the staged name") {
-        row(renamed) != nil && row(entry) == nil ? true : nil
+        row(stagedRow) != nil && row(entry) == nil ? true : nil
     }
     let destination = source.deletingLastPathComponent()
     let copyName = "Design Brief Revised.zip"
@@ -2931,8 +2937,9 @@ func captureListingZipEdits(
     try press(Key.s, [.maskCommand, .maskShift])
     let panel = try awaitState("Save As did not show a native Save panel") { currentPicker("Save") }
     try saveListingZip(named: copyName, in: destination, through: panel) {
-        try require(Data(contentsOf: source) == sourceBefore && !FileManager.default.fileExists(atPath: copy.path),
-                    "The original ZIP changed or the copy appeared before Save As")
+        try require(Data(contentsOf: source) == sourceBefore
+                    && files.contentsOfDirectory(atPath: destination.path) == [source.lastPathComponent],
+                    "Save As changed the original ZIP or wrote to the destination before confirmation")
     }
     let saved = try awaitState("Save As did not open the edited copy", timeout: 35) {
         recentArchiveListing(copyName, entry: renamed)
@@ -2949,6 +2956,8 @@ func captureListingZipEdits(
         """, source.path, copy.path, entry, renamed])
     try require(check.status == 0 && Data(contentsOf: source) == sourceBefore,
                 "Save As failed to preserve the original ZIP and all entry bytes")
+    try require(files.contentsOfDirectory(atPath: destination.path).sorted() == [source.lastPathComponent, copyName].sorted(),
+                "Save As left unexpected files in the destination")
     report["paid_zip_undo_redo_and_copy_verified"] = true
 }
 
