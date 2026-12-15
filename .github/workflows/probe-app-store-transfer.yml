@@ -1,0 +1,71 @@
+name: Exercise the Store clipboard between two ArcForge processes
+on:
+  push:
+    branches: [probe/app-store-transfer]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  transfer:
+    name: Clipboard (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, macos-26]
+    env:
+      PACKAGE_COMMIT: e78f77dca3282e49a0adde95133059af562abad7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mas-dev-universal-app-store
+          github-token: ${{ github.token }}
+          run-id: 49634147716
+          path: ${{ runner.temp }}/input
+      - name: Verify the exact App Store application
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/bundle"
+          manifests=("$RUNNER_TEMP/bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" '.source_commit == $sha and .source_dirty == false
+            and .target == "universal-apple-darwin" and .variant == "app-store"' "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/entitlements.plist")" = true
+          printf 'ARCFORGE_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/results"
+          jq -n --arg package "$PACKAGE_COMMIT" --arg observer "$GITHUB_SHA" --arg os "$(sw_vers -productVersion)" \
+            --arg build "$(sw_vers -buildVersion)" --arg architecture "$(uname -m)" \
+            '{package_source_commit:$package, observer_source_commit:$observer, os:$os, build:$build, architecture:$architecture}' \
+            > "$RUNNER_TEMP/results/bundle.json"
+      - name: Exercise clipboard transfer between launched copies of the App Store bundle
+        run: |
+          set -euo pipefail
+          xcrun swiftc scripts/check_macos_file_transfer.swift -o "$RUNNER_TEMP/transfer-test"
+          "$RUNNER_TEMP/transfer-test" "$ARCFORGE_STORE_APP" "$RUNNER_TEMP/transfer"
+          jq -e --arg sha "$PACKAGE_COMMIT" '
+            .package_source_commit == $sha and .variant == "app-store"
+            and .result == "passed" and .failures == [] and .killed == []
+            and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
+            and .steps[2].verified_saved_payloads == true' "$RUNNER_TEMP/transfer/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: transfer-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/results/*.json
+            ${{ runner.temp }}/transfer/*.json
+            ${{ runner.temp }}/transfer/*.txt
+            ${{ runner.temp }}/transfer/*.png
+          if-no-files-found: warn
+          retention-days: 7

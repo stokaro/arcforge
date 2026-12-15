@@ -104,7 +104,9 @@ try expect(CommandLine.arguments.count == 3, "Pass ArcForge.app and a new direct
 
 let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let buildInfo = app.appendingPathComponent("Contents/Resources/BUILD-INFO.json")
-let variant = (try? JSONSerialization.jsonObject(with: Data(contentsOf: buildInfo)) as? [String: Any])?["variant"] as? String
+let package = try JSONSerialization.jsonObject(with: Data(contentsOf: buildInfo)) as? [String: Any]
+let variant = package?["variant"] as? String
+let storeEdition = variant == "app-store"
 try expect(variant != nil, "\(buildInfo.path) names no variant")
 try expect(variant != "unpacker-free", "ArcForge Unpacker Free has no Copy or Paste of rows")
 /// The full and App Store editions move entries; the free one does not.
@@ -211,20 +213,73 @@ let locked = output.appendingPathComponent("Locked.tar")
 try Data("kept\n".utf8).write(to: output.appendingPathComponent("kept.txt"))
 _ = try run("/usr/bin/tar", ["-cf", locked.path, "kept.txt"], in: output)
 
+/// A Store open event grants a specific archive to the new process.
+/// Direct editions keep their portable settings and command-line path.
+enum Instance {
+    case direct(Process)
+    case store(NSRunningApplication)
+
+    init(_ archive: URL) throws {
+        if storeEdition {
+            let identifier = "com.stokaro.arcforge"
+            let previous = Set(NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+                .map(\.processIdentifier))
+            _ = try run("/usr/bin/open", ["-n", "-a", app.path, archive.path])
+            self = .store(try awaitState("Launch Services did not start a new ArcForge") {
+                NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
+                    !previous.contains($0.processIdentifier) &&
+                        $0.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path
+                }
+            })
+        } else {
+            let process = Process()
+            process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
+            process.arguments = [archive.path]
+            process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            self = .direct(process)
+        }
+    }
+
+    var processIdentifier: pid_t {
+        switch self {
+        case .direct(let child): child.processIdentifier
+        case .store(let running): running.processIdentifier
+        }
+    }
+
+    var isRunning: Bool {
+        switch self {
+        case .direct(let child): child.isRunning
+        case .store(let running): !running.isTerminated
+        }
+    }
+
+    func stop() {
+        switch self {
+        case .direct(let child):
+            child.terminate()
+            child.waitUntilExit()
+        case .store(let running):
+            running.forceTerminate()
+            _ = try? awaitState("ArcForge did not stop", timeout: 5, quiet: true) {
+                running.isTerminated ? true : nil
+            }
+        }
+    }
+}
+
 /// One running ArcForge with its archive.
 final class Window {
-    let process = Process()
+    let process: Instance
     let element: AXUIElement
     let archive: URL
 
     init(_ archive: URL) throws {
         self.archive = archive
-        process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
-        process.arguments = [archive.path]
-        process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
+        process = try Instance(archive)
         element = AXUIElementCreateApplication(process.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 5)
         _ = try awaitState("the window of \(archive.lastPathComponent) did not open") { window() }
@@ -304,8 +359,7 @@ final class Window {
         _ = try? awaitState("ArcForge does not quit", timeout: 10, quiet: true) { process.isRunning ? nil : true }
         if process.isRunning {
             killed.append(archive.lastPathComponent)
-            process.terminate()
-            process.waitUntilExit()
+            process.stop()
             leftWhenStopped += sessionContents()
             forgetLeftovers()
         }
@@ -316,7 +370,10 @@ final class Window {
 /// next ArcForge would offer to delete it before anything else. Only this
 /// check's ArcForge processes run on the runner, so with none left the
 /// sessions are theirs.
-let temporaryRoot = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("arcforge-\(getuid())")
+let temporaryFolder = storeEdition
+    ? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers/com.stokaro.arcforge/Data/tmp")
+    : URL(fileURLWithPath: NSTemporaryDirectory())
+let temporaryRoot = temporaryFolder.appendingPathComponent("arcforge-\(getuid())")
 
 /// What the sessions in the temporary root hold, two levels down.
 func sessionContents() -> [String] {
@@ -329,7 +386,8 @@ func sessionContents() -> [String] {
 }
 
 func forgetLeftovers() {
-    guard !windows.contains(where: { $0.process.isRunning }) else { return }
+    // Never delete sessions from a sandbox container.
+    guard !storeEdition, !windows.contains(where: { $0.process.isRunning }) else { return }
     let root = temporaryRoot
     let sessions = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
     for session in sessions where session.lastPathComponent.hasPrefix("session-") {
@@ -406,6 +464,9 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
 try expect(NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "").isEmpty,
            "Another ArcForge is running; this check needs the desktop to itself")
 let staleSessions = sessionContents().filter { !$0.contains("/") }
+if storeEdition {
+    try expect(!staleSessions.contains { $0.hasPrefix("session-") }, "The Store replay needs a clean container")
+}
 forgetLeftovers()
 
 step("Finder copies a file and ArcForge pastes it as Add") {
@@ -459,7 +520,8 @@ step("ArcForge copies a folder and Finder pastes it") {
 
 step(moves ? "A cut moves between ArcForge windows only after the save"
      : "Cut does nothing and a copy goes between ArcForge windows") {
-    let original = digest(move)
+    let original = try Data(contentsOf: move)
+    let targetBefore = try Data(contentsOf: target)
     let source = try Window(move)
     defer { source.quit() }
     try source.activate()
@@ -484,15 +546,22 @@ step(moves ? "A cut moves between ArcForge windows only after the save"
     }
     key(keyV, .maskCommand)
     try finishReview(other, accept: false, "Cancel")
-    try require(!other.staged(), "Cancel staged the paste")
+    try require(!other.staged() && !source.staged(), "Cancel staged a change")
+    try require(digest(move) == original && digest(target) == targetBefore, "Cancel changed an archive")
     key(keyV, .maskCommand)
     try finishReview(other, accept: true, moves ? "Move" : "Copy")
     _ = try awaitState("the paste was not staged") { other.staged() ? true : nil }
     pause(2)
     try require(!source.staged(), "the source staged the removal before the target saved")
-    try require(digest(move) == original, "Move.zip changed")
+    try require(digest(move) == original && digest(target) == targetBefore, "A ZIP changed before Save")
     try save(other, "Target save")
-    try require(try members(target).contains("notes.txt"), "Target.zip lacks notes.txt")
+    let expected = ["notes.txt": "notes\n", "target.txt": "target\n", "Outside.txt": "from Finder\n"]
+    try require(try members(target) == expected.keys.sorted(), "Target.zip has unexpected entries")
+    for (entry, payload) in expected {
+        let bytes = try run("/usr/bin/unzip", ["-p", target.path, entry])
+        try require(bytes == payload, "Target.zip saved different bytes for \(entry)")
+    }
+    let savedTarget = try Data(contentsOf: target)
     guard moves else {
         // A copy removes nothing.
         pause(2)
@@ -509,7 +578,8 @@ step(moves ? "A cut moves between ArcForge windows only after the save"
     try save(source, "Source save")
     let left = try members(move)
     try require(left.isEmpty, "Move.zip still holds \(left)")
-    return ["target": try members(target), "source": left]
+    try require(digest(target) == savedTarget, "Saving the source changed the destination")
+    return ["target": try members(target), "source": left, "verified_saved_payloads": true]
 }
 
 step("An archive that cannot be changed refuses the paste") {
@@ -564,6 +634,7 @@ let report: [String: Any] = [
     "check": "Copy and paste between ArcForge, Finder and a second ArcForge window",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "variant": variant ?? "",
+    "package_source_commit": package?["source_commit"] as? String ?? "",
     "stale_sessions_removed": staleSessions,
     "steps": steps,
     "frames": frames,
@@ -573,5 +644,5 @@ let report: [String: Any] = [
 ]
 let bytes = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
 try bytes.write(to: output.appendingPathComponent("report.json"))
-print(String(decoding: bytes, as: UTF8.self))
+print(failures.isEmpty ? "File transfer verification passed." : "File transfer verification failed. See report.json.")
 exit(failures.isEmpty ? 0 : 1)
