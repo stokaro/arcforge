@@ -189,3 +189,20 @@ the copy. On another launch, choose **Recover…** and select a folder containin
 a file named `Synthetic Editor Notes.txt`. ArcForge recovers the changed bytes
 as `Synthetic Editor Notes (recovered).txt`. The existing file and source ZIP
 retain their bytes, and the abandoned private session is removed.
+
+## Default application permission denied
+
+The [native Formats replay](https://github.com/stokaro/arcforge/actions/runs/49598131343/artifacts/16907139142)
+built and installed the ad hoc-signed App Store package from `6d435dcc8929`
+and ran the observer from the same commit on macOS 15.8.3 (24H241) ARM64.
+The [Finder instructions](macos-15/18-default-application-finder.png) are an
+original 800 × 540 Settings window capture with native chrome. The display is
+1,024 × 768 points at 1× in light appearance. This scenario applies to the
+macOS App Sandbox.
+
+In **Settings > Formats**, select ZIP and choose **Always Open with ArcForge**.
+The system declines the change and Archive Utility remains the default. The
+notice gives the Finder path to change it manually: **File > Get Info**, then
+**Open with > Change All**. The [baseline replay](https://github.com/stokaro/arcforge/actions/runs/49597411581/artifacts/16906544587)
+with package `144093c84e54` reached the same permission refusal and displayed
+only the system's generic file-open error.

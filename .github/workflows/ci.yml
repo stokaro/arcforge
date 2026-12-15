@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery]
+        scene: [editor, recents, extraction, favorites, quicklook, handoff, recovery, association]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1187,6 +1187,14 @@ jobs:
             and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
             and .cancel_preserved_recovery_copy and .recovered_exact_bytes_without_overwriting
             and .source_archive_unchanged and .abandoned_recovery_session_removed and .failures == []' "$output/report.json"
+      - name: Show Finder instructions when the sandbox cannot change the default application
+        if: matrix.scene == 'association'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-association"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-association
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .zip_handler_unchanged and .finder_guidance_visible and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

@@ -109,7 +109,7 @@ write access.
 | Watch the copy and stage its changes | Seen: TextEdit replaced the private session copy, Update staged the change, and Save wrote the edited entry. An independent ZIP reader verified the result. [Replay and captures](../screenshots/mac-app-store-access/README.md#external-editor) | #635 |
 | Show in Finder | Seen with the settings file and the failed-open alert for a source with a ZIP extension. [Finder selects the original file](../screenshots/mac-app-store-access/README.md#open-with-and-finder-reveal) | None |
 | Quick Look preview of archives | Seen: Space in Finder shows the archive rows through the installed App Store extension, without Open in ArcForge. The original ZIP is unchanged. [Replay and capture](../screenshots/mac-app-store-access/README.md#finder-quick-look) | #635 |
-| Always Open with ArcForge | Seen on macOS 26, which asks the user. Refused on macOS 15 | #635: say on macOS 15 that Get Info in Finder sets it |
+| Always Open with ArcForge | Seen on macOS 26, which asks the user. When Launch Services refuses permission in the sandbox, Formats points to Finder’s Get Info and Change All | #635 |
 | Notifications, the Dock and recent documents | Not tried | #635 |
 | Programs after an extraction or a save | [Left out](#what-is-left-out). Test tool: a program of macOS runs, inside the sandbox. A user's own program is not found | #635, for example with scripts in the folder macOS has for them, `~/Library/Application Scripts/com.stokaro.arcforge` |
 | Trash the sources afterward | Seen with a preset | None |
@@ -171,7 +171,7 @@ before it asks, or uses another way.
 | Save in place, Save As | `deny(1) file-read-data` of the archive's folder; `open` of the folder for reading, `access` for writing and `mkdirat` of the stage in it | Opens the folder for searching only and stages in the replacement folder |
 | Open a volume set | `deny(1) file-read-data` of the set's folder | Asks for the folder |
 | Extract beside, Files, a path argument | The same for the folder or the file | Asks for it |
-| Always Open with ArcForge, macOS 15 | No line. ArcForge shows "The default application was not changed: The file couldn’t be opened.", and the error below it is −54, `permErr` | #635 |
+| Always Open with ArcForge, macOS 15 | Launch Services returns `NSOSStatusErrorDomain` −54, `permErr`. The current default remains selected by the system | Formats explains how to change the association in Finder. [Replay and capture](../screenshots/mac-app-store-access/README.md#default-application-permission-denied) · [Apple’s Finder instructions](https://support.apple.com/guide/mac-help/mh35597/mac) |
 | Each start, macOS 15 | `deny(1) hid-control` for `arcforge` and `arcforge-quicklook` | Nothing; no effect seen |
 | Some starts | `deny(1) iokit-open-user-client AppleNVMeEANUC` | Nothing; no effect seen |
 | Each start of the extension, macOS 26 | `arcforge-quicklook deny(1) mach-lookup com.apple.backboard.hid-services.xpc` | Nothing; no effect seen |
