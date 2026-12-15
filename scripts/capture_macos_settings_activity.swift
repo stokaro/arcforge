@@ -2864,13 +2864,17 @@ func captureListing() throws {
         }
     }
 
-    func clickListingRow(_ name: String, expand: Bool = false) throws {
-        let row = try awaitState("The listing does not expose \(name)") {
-            namedArchiveRow(name, in: window).flatMap(bounds)
+    func listingRow(_ name: String) throws -> AXUIElement {
+        try awaitState("The listing does not expose \(name)") { namedArchiveRow(name, in: window) }
+    }
+
+    func selectListingRow(_ name: String) throws {
+        let row = try listingRow(name)
+        try require(AXUIElementSetAttributeValue(row, "AXFocused" as CFString, kCFBooleanTrue) == .success,
+                    "Could not focus \(name)")
+        _ = try awaitState("The listing did not select \(name)") {
+            namedArchiveRow(name, in: window).flatMap { text($0, "AXSelected") == "1" ? true : nil }
         }
-        let point = CGPoint(x: row.minX + 75, y: row.midY)
-        clickRow(at: point, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
-        if expand { try press(Key.right) }
     }
 
     var scenes: [[String: Any]] = []
@@ -2900,15 +2904,17 @@ func captureListing() throws {
         report["listing_scenes"] = scenes
     }
 
-    try clickListingRow("Documents", expand: true)
-    _ = try awaitState("Documents did not expand in the workspace") { namedArchiveRow("Guide.txt", in: window) }
-    try clickListingRow("Image.png")
+    let documents = try listingRow("Documents")
+    try require(AXUIElementSetAttributeValue(documents, "AXDisclosing" as CFString, kCFBooleanTrue) == .success,
+                "Could not expand Documents")
+    _ = try listingRow("Guide.txt")
+    try selectListingRow("Image.png")
     _ = try awaitState("The PNG preview did not settle in the inspector") {
         texts(window).first { $0.contains("PNG image") }
     }
     pause(1)
     try capture("01-browse-zip")
-    try clickListingRow("Guide.txt")
+    try selectListingRow("Guide.txt")
     let existing = elements(arcforge, "AXWindows")
     try press(Key.space)
     let preview = try awaitState("Space did not open the text preview window") {
