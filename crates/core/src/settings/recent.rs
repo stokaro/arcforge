@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::access::MAX_BOOKMARK_BYTES;
+use crate::access::{MAX_BOOKMARK_BYTES, RecentArchiveBookmark};
 
 use super::{MAX_FAVORITE_PATH_BYTES, Settings, decode_native_path, encode_native_path};
 
@@ -101,10 +101,14 @@ impl Settings {
 
     /// Keep a sandbox bookmark with its recent archive. A removed history
     /// item and its bookmark leave the settings in the same write.
-    pub fn remember_recent_archive_bookmark(&mut self, path: &Path, bookmark: &[u8]) {
+    pub fn remember_recent_archive_bookmark(
+        &mut self,
+        path: &Path,
+        bookmark: &RecentArchiveBookmark,
+    ) {
         let paths = self.recent_archives();
-        if bookmark.is_empty()
-            || bookmark.len() > MAX_BOOKMARK_BYTES
+        if bookmark.data.is_empty()
+            || bookmark.data.len() > MAX_BOOKMARK_BYTES
             || !paths.iter().any(|entry| entry == path)
         {
             return;
@@ -123,13 +127,14 @@ impl Settings {
         bookmarks.truncate(MAX_RECENT_ARCHIVES - 1);
         bookmarks.push(json!({
             "path": encode_native_path(path),
-            "bookmark": super::hex_encode(bookmark),
+            "bookmark": super::hex_encode(&bookmark.data),
+            "identity": bookmark.file_identity,
         }));
         self.values
             .insert(RECENT_ARCHIVE_BOOKMARKS.into(), Value::Array(bookmarks));
     }
 
-    pub(crate) fn recent_archive_bookmark(&self, path: &Path) -> Option<Vec<u8>> {
+    pub(crate) fn recent_archive_bookmark(&self, path: &Path) -> Option<RecentArchiveBookmark> {
         if !self.recent_archives().iter().any(|entry| entry == path) {
             return None;
         }
@@ -140,7 +145,14 @@ impl Settings {
             .take(MAX_RECENT_ARCHIVES)
             .filter(|record| bookmark_path(record).is_some_and(|entry| entry == path))
             .find_map(|record| {
-                super::hex_decode(record.get("bookmark")?.as_str()?, MAX_BOOKMARK_BYTES)
+                let identity = record.get("identity")?.as_str()?;
+                if identity.is_empty() || identity.len() > 128 {
+                    return None;
+                }
+                Some(RecentArchiveBookmark {
+                    data: super::hex_decode(record.get("bookmark")?.as_str()?, MAX_BOOKMARK_BYTES)?,
+                    file_identity: identity.to_owned(),
+                })
             })
     }
 }
@@ -179,7 +191,13 @@ mod tests {
         let second = parent.join("second.zip");
         for path in [&first, &second] {
             settings.update_recent_archives(&RecentArchiveChange::Opened(path.clone()));
-            settings.remember_recent_archive_bookmark(path, b"private bookmark");
+            settings.remember_recent_archive_bookmark(
+                path,
+                &RecentArchiveBookmark {
+                    data: b"private bookmark".to_vec(),
+                    file_identity: "original archive".into(),
+                },
+            );
         }
         settings.update_recent_archives(&RecentArchiveChange::Removed(second.clone()));
         assert!(settings.recent_archive_bookmark(&second).is_none());

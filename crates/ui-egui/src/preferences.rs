@@ -13,6 +13,7 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
+use arcforge_core::access::RecentArchiveBookmark;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
 use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
@@ -69,7 +70,7 @@ pub(super) enum Change {
     Favorites(Vec<FavoritePlace>),
     RecentArchive {
         change: super::RecentArchiveChange,
-        bookmark: Option<Vec<u8>>,
+        bookmark: Option<RecentArchiveBookmark>,
     },
     PaneSizes(PaneSizes),
     DesktopToolbar(DesktopToolbar),

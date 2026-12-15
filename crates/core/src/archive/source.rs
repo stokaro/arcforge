@@ -393,6 +393,11 @@ impl HostFile {
         &self.path
     }
 
+    /// Persistent filesystem identity of the open file for a recent archive.
+    pub(crate) fn file_record_identity(&self) -> std::io::Result<String> {
+        super::temporary::file_identity(&self.file)
+    }
+
     /// Linking and removing the stage changes the file's change time.
     /// Call this only on a verified publication after closing its stage.
     pub(in crate::archive) fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {

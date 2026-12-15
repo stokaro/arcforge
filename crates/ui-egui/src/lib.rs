@@ -926,7 +926,10 @@ pub struct ArchiveWorkspace {
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
     recent_archives: Vec<PathBuf>,
-    pending_recent_archive: Option<(PathBuf, Option<Vec<u8>>)>,
+    pending_recent_archive: Option<(
+        PathBuf,
+        Option<arcforge_core::access::RecentArchiveBookmark>,
+    )>,
     favorites_query: String,
     files_search_focus_pending: bool,
     pane_focus_requested: Option<pane_focus::Pane>,

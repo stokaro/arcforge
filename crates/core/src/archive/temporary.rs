@@ -64,6 +64,7 @@ pub use copy::{
     Sensitivity, TemporaryCopy, Unkept, Unremoved, record_editor_save,
 };
 pub use folder::{PrivateFolder, end_process_session, process_session, use_process_root};
+pub(in crate::archive) use save::file_identity;
 pub(in crate::archive) use save::journal_session;
 pub use save::{FoundSave, SaveJournal};
 #[cfg(test)]

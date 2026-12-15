@@ -127,8 +127,25 @@ struct Folders {
 }
 
 struct RecentScope {
-    bookmark: Vec<u8>,
+    bookmark: RecentArchiveBookmark,
     scope: Weak<Scope>,
+}
+
+/// A persistent grant and the identity of the archive the user opened.
+/// The sandbox may resolve the old path even if a different file is there.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RecentArchiveBookmark {
+    pub(crate) data: Vec<u8>,
+    pub(crate) file_identity: String,
+}
+
+impl RecentArchiveBookmark {
+    fn matches_file_at(&self, path: &Path) -> bool {
+        HostFile::open_selected(path)
+            .ok()
+            .and_then(|file| file.file_record_identity().ok())
+            .is_some_and(|identity| identity == self.file_identity)
+    }
 }
 
 struct Kept {
@@ -200,14 +217,18 @@ impl Access {
     /// Remember the exact archive while the system's grant still works.
     /// A recent file's bookmark does not represent its enclosing folder.
     /// The caller stores the data only if it can save the associated recent.
-    pub fn make_recent_archive_bookmark(&self, source: &HostFile) -> Option<Vec<u8>> {
+    pub fn make_recent_archive_bookmark(&self, source: &HostFile) -> Option<RecentArchiveBookmark> {
         let folders = self.0.as_ref()?;
         // The user selected this source, not a file that takes the same
         // name while the archive is being opened.
         source.check_unchanged().ok()?;
+        let file_identity = source.file_record_identity().ok()?;
         let data = folders.sandbox.bookmark(&real_path(source.path())).ok()?;
         source.check_unchanged().ok()?;
-        (!data.is_empty() && data.len() <= MAX_BOOKMARK_BYTES).then_some(data)
+        (!data.is_empty() && data.len() <= MAX_BOOKMARK_BYTES).then_some(RecentArchiveBookmark {
+            data,
+            file_identity,
+        })
     }
 
     /// Restore the file bookmark of an opened recent archive. A rejected
@@ -224,15 +245,15 @@ impl Access {
                 .filter(|record| record.bookmark == bookmark)
                 .find_map(|record| record.scope.upgrade())
         }) {
-            return Some(Grant { scope });
+            return bookmark.matches_file_at(&lookup).then_some(Grant { scope });
         }
-        let started = folders.sandbox.start(&bookmark).ok()?;
+        let started = folders.sandbox.start(&bookmark.data).ok()?;
         let scope = Scope {
             path: real_path(path),
             directory: false,
             stop: Some(started.stop),
         };
-        if real_path(&started.path) != scope.path || !fs::metadata(&scope.path).ok()?.is_file() {
+        if real_path(&started.path) != scope.path || !bookmark.matches_file_at(&scope.path) {
             return None;
         }
         let scope = Arc::new(scope);
@@ -279,7 +300,10 @@ impl Access {
                             .active_recent()
                             .get(&path)
                             .and_then(|records| {
-                                records.iter().find_map(|record| record.scope.upgrade())
+                                records.iter().find_map(|record| {
+                                    let scope = record.scope.upgrade()?;
+                                    record.bookmark.matches_file_at(&path).then_some(scope)
+                                })
                             })
                             .map(|scope| Grant { scope })
                     }));

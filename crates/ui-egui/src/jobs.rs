@@ -168,7 +168,7 @@ pub(super) struct PreparedDocument {
     pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
     pub remember_source: bool,
-    pub recent_archive_bookmark: OnceLock<Vec<u8>>,
+    pub recent_archive_bookmark: OnceLock<arcforge_core::access::RecentArchiveBookmark>,
     pub edits: EditHistory,
     pub renamed_count: usize,
     pub unresolved_names: usize,
