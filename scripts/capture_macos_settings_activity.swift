@@ -3255,10 +3255,28 @@ func captureAppStoreFavorites() throws {
         clickRow(at: CGPoint(x: frame.midX, y: frame.midY), kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
     }
 
-    let window = try awaitState("The new app showed no workspace") { archiveWindow() }
-    let add = try awaitState("The Files sidebar has no Pin Folder to Sidebar button") {
-        descendants(window).first { role($0) == "AXButton" && label($0) == "Pin Folder to Sidebar" }
+    // Identify the Files workspace by the control this replay actually uses.
+    // The title and subrole of an untitled window can vary between macOS releases.
+    func filesWorkspace(_ phase: String) throws -> (AXUIElement, AXUIElement) {
+        try awaitState("The Files sidebar did not expose Pin Folder to Sidebar \(phase)", timeout: 45) {
+            guard foreground() else { return nil }
+            let windows = elements(arcforge, "AXWindows")
+            report["files_workspace_\(phase)"] = [
+                "windows": windows.count, "standard_window": archiveWindow() != nil,
+                "focused_window": focusedWindow() != nil
+            ] as [String: Any]
+            for window in windows where role(window) == "AXWindow" {
+                if let button = descendants(window).first(where: {
+                    role($0) == "AXButton" && label($0) == "Pin Folder to Sidebar"
+                }) {
+                    return (window, button)
+                }
+            }
+            return nil
+        }
     }
+
+    let (window, add) = try filesWorkspace("at_launch")
     try click(add)
     _ = try? awaitState("The pin folder panel", timeout: 3) { currentPicker("Open") ?? currentPicker("Choose") }
     try chooseSandboxPath(place)
@@ -3286,7 +3304,7 @@ func captureAppStoreFavorites() throws {
     _ = try awaitState("ArcForge did not quit after pinning the folder") { running() ? nil : true }
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
     try require(processIdentifier() != first, "ArcForge did not restart")
-    let restarted = try awaitState("ArcForge showed no workspace after restart") { archiveWindow() }
+    let (restarted, _) = try filesWorkspace("after_restart")
     let pinned = try awaitState("The pinned folder did not return after restart") {
         sidebarItem(place.lastPathComponent, in: restarted)
     }

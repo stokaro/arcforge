@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [transfer, watch]
+        test: [watch]
         runner: [macos-15, macos-15-intel, macos-26]
     env:
       PACKAGE_COMMIT: e78f77dca3282e49a0adde95133059af562abad7
