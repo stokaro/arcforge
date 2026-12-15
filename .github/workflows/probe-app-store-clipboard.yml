@@ -1,0 +1,60 @@
+name: Probe Finder clipboard in the App Sandbox
+on:
+  push:
+    branches: [probe/app-store-clipboard]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capture:
+    name: App Store Finder clipboard macOS 15
+    runs-on: macos-15
+    timeout-minutes: 14
+    env:
+      PACKAGE_COMMIT: bb993f79f8ac5a258e06ee6adb9385348fe8364f
+      VARIANT: app-store
+      BUNDLE: ArcForge.app
+      MODE: app-store-clipboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mas-dev-slice-app-store-aarch64-apple-darwin
+          github-token: ${{ github.token }}
+          run-id: 49618467431
+          path: ${{ runner.temp }}/listing-input
+      - name: Verify the exact App Store development bundle
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/listing-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/listing-bundle"
+          manifests=("$RUNNER_TEMP/listing-bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == $variant' "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/$BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/listing-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/listing-entitlements.plist")" = true
+          printf 'ARCFORGE_LISTING_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Verify Finder and App Store clipboard round trip
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/app-store-listing"
+          mkdir -p "$output"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_LISTING_APP" "$output" "$MODE"
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .finder_copied_fixture_url and .paste_cancel_preserved_archive_and_source
+            and .finder_paste_saved_exact_zip_entries and .finder_received_exact_archive_member
+            and .archive_and_finder_source_preserved_after_outbound_copy and .failures == []' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: app-store-clipboard-macos15
+          path: ${{ runner.temp }}/app-store-listing/
+          if-no-files-found: warn
+          retention-days: 7
