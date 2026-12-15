@@ -1605,6 +1605,20 @@ func checkUnpackerFiles() throws {
     }
     report["unpacker_offered_for"] = opens
     try require(after == digests, "An archive changed: \(digests) and then \(after)")
+    let source = report["fixture_metadata"] as? [[String: Any]] ?? []
+    let light = source.filter { $0["appearance"] as? String == "light" }
+    let beforeOpen = light.first { $0["step"] as? String == "before Launch Services open" }
+    let afterSelection = light.first { $0["step"] as? String == "after first selection" }
+    guard beforeOpen?["extended_attributes_status"] as? Int32 == 0,
+          afterSelection?["extended_attributes_status"] as? Int32 == 0,
+          let before = beforeOpen?["extended_attributes"] as? [String],
+          let after = afterSelection?["extended_attributes"] as? [String] else {
+        throw Failure("The first archive open did not record its source attributes")
+    }
+    let quarantine = "com.apple.quarantine"
+    try require(!before.contains(quarantine), "The synthetic ZIP was already quarantined")
+    try require(!after.contains(quarantine), "Opening the ZIP added a quarantine attribute")
+    report["opening_archive_preserved_quarantine"] = true
 }
 
 func observeUnpackerSource(_ step: String) {
@@ -1625,7 +1639,8 @@ func observeUnpackerSource(_ step: String) {
         "modified": [Int64(info.st_mtimespec.tv_sec), Int64(info.st_mtimespec.tv_nsec)],
         "inode": String(info.st_ino), "size": Int(info.st_size),
         "last_used": count == 16 ? Data(bytes).base64EncodedString() : "",
-        "extended_attributes": names.status == 0 ? names.output.components(separatedBy: .newlines).filter { !$0.isEmpty }.sorted() : []
+        "extended_attributes_status": names.status,
+        "extended_attributes": names.output.components(separatedBy: .newlines).filter { !$0.isEmpty }.sorted()
     ]
     var history = report["fixture_metadata"] as? [[String: Any]] ?? []
     history.append(observation)
@@ -1738,6 +1753,19 @@ func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -
     try press(Key.enter)
     try require(Data(contentsOf: file) == before, "Staging the rename changed the original ZIP")
     try press(Key.s, .maskCommand)
+    let authorization = try awaitState("Save did not ask for write access after the read-only bookmark reopened the ZIP") {
+        currentPicker("Allow")
+    }
+    try require(shoot("07-save-file-access", area: union([archiveWindow(), authorization])),
+                "The file-only Save access panel was not captured")
+    try pressButton("Cancel", in: authorization)
+    _ = try awaitState("Cancel did not dismiss Save access") {
+        currentPicker("Allow") == nil ? true : nil
+    }
+    try require(Data(contentsOf: file) == before, "Canceling Save access changed the ZIP")
+    try press(Key.s, .maskCommand)
+    let retry = try awaitState("Save did not ask for write access again") { currentPicker("Allow") }
+    try pressButton("Allow", in: retry)
     let saved = try awaitState("Save did not publish the renamed entry", timeout: 25) {
         (try? Data(contentsOf: file)).flatMap { $0 == before ? nil : $0 }
     }
@@ -1752,6 +1780,7 @@ func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -
             assert archive.read(sys.argv[2]) == b'A synthetic ledger.\\n'
         """, file.path, renamed])
     try require(verified.status == 0, "The saved ZIP did not preserve the synthetic payload")
+    report["save_required_write_access_and_cancel_preserved_archive"] = true
     return saved
 }
 

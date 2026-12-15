@@ -425,6 +425,7 @@ fn macos_file_picker(
         let panel = AccessPanel {
             path: &question.path,
             folder: question.folder,
+            exact_file: question.exact_file,
             message: &question.message,
             button: &question.button,
             correction: &question.correction,

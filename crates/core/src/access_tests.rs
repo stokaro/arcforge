@@ -17,6 +17,7 @@ struct Counts {
     starts: AtomicUsize,
     stops: AtomicUsize,
     bookmarks: AtomicUsize,
+    writable_bookmarks: AtomicUsize,
     running: Mutex<BTreeMap<PathBuf, usize>>,
     chosen: Mutex<Vec<PathBuf>>,
     /// Where a bookmarked folder is now, when it is not where it was.
@@ -48,11 +49,18 @@ impl Sandbox for Counting {
             .any(|folder| path.starts_with(folder))
     }
 
-    fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>> {
-        if self.refuses(path, Use::Change) {
+    fn bookmark(&self, path: &Path, access: BookmarkAccess) -> io::Result<Vec<u8>> {
+        let need = match access {
+            BookmarkAccess::ReadOnly => Use::Read,
+            BookmarkAccess::ReadWrite => Use::Change,
+        };
+        if self.refuses(path, need) {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
         self.0.bookmarks.fetch_add(1, Ordering::SeqCst);
+        if access == BookmarkAccess::ReadWrite {
+            self.0.writable_bookmarks.fetch_add(1, Ordering::SeqCst);
+        }
         self.0.stale.lock().unwrap().retain(|stale| stale != path);
         Ok(path.to_str().unwrap().as_bytes().to_vec())
     }
@@ -198,9 +206,14 @@ fn a_recent_archive_restores_only_that_file_and_releases_it_with_its_last_holder
     let preferences = root.join("settings.json");
     let sandbox = Counting::default();
     sandbox.choose(archive.to_str().unwrap());
-    let opened = Access::sandboxed_for_settings(sandbox, Some(&preferences));
+    let opened = Access::sandboxed_for_settings(sandbox.clone(), Some(&preferences));
     let source = HostFile::open_selected(&archive).unwrap();
     let bookmark = opened.make_recent_archive_bookmark(&source).unwrap();
+    assert_eq!(
+        sandbox.0.writable_bookmarks.load(Ordering::SeqCst),
+        0,
+        "remembering a recent archive must not create a writable bookmark"
+    );
     let mut settings = Settings::default();
     settings.update_recent_archives(&RecentArchiveChange::Opened(archive.clone()));
     settings.remember_recent_archive_bookmark(&archive, &bookmark);

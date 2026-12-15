@@ -6,15 +6,15 @@ use std::io;
 use std::path::Path;
 
 use arcforge_core::BuildVariant;
-use arcforge_core::access::{Access, Sandbox, Started};
+use arcforge_core::access::{Access, BookmarkAccess, Sandbox, Started};
 use arcforge_platform_macos::{create_bookmark, start_bookmark};
 use arcforge_ui_egui::ArchiveWorkspace;
 
 struct Bookmarks;
 
 impl Sandbox for Bookmarks {
-    fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>> {
-        create_bookmark(path)
+    fn bookmark(&self, path: &Path, access: BookmarkAccess) -> io::Result<Vec<u8>> {
+        create_bookmark(path, access == BookmarkAccess::ReadOnly)
     }
 
     fn start(&self, bookmark: &[u8]) -> io::Result<Started> {

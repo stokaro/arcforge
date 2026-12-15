@@ -20,7 +20,7 @@ use crate::file_picker::{FilePickerFuture, FilePickerRequest, Picked};
 #[derive(Default)]
 struct State {
     named: Mutex<Vec<PathBuf>>,
-    running: Mutex<BTreeMap<PathBuf, usize>>,
+    running: Mutex<BTreeMap<(PathBuf, bool), usize>>,
     starts: AtomicUsize,
     stops: AtomicUsize,
 }
@@ -46,29 +46,50 @@ impl State {
 struct FakeSandbox(Arc<State>);
 
 impl Sandbox for FakeSandbox {
-    fn refuses(&self, path: &Path, _: Use) -> bool {
+    fn refuses(&self, path: &Path, need: Use) -> bool {
         let named = self.0.named.lock().unwrap();
         let running = self.0.running.lock().unwrap();
         // The temporary folder of macOS is behind a link.
         let real = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let covers = |allowed: &Path| {
+            path.starts_with(allowed)
+                || real.starts_with(
+                    allowed
+                        .canonicalize()
+                        .unwrap_or_else(|_| allowed.to_owned()),
+                )
+        };
         path.exists_or_has_parent()
-            && !named
-                .iter()
-                .chain(running.keys())
-                .any(|allowed| path.starts_with(allowed) || real.starts_with(allowed))
+            && !named.iter().any(|allowed| covers(allowed))
+            && !running
+                .keys()
+                .any(|(allowed, writable)| (*writable || need == Use::Read) && covers(allowed))
     }
 
-    fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>> {
-        Ok(path.to_str().unwrap().as_bytes().to_vec())
+    fn bookmark(
+        &self,
+        path: &Path,
+        access: arcforge_core::access::BookmarkAccess,
+    ) -> io::Result<Vec<u8>> {
+        let writable = u8::from(access == arcforge_core::access::BookmarkAccess::ReadWrite);
+        let mut bookmark = vec![writable];
+        bookmark.extend_from_slice(path.to_str().unwrap().as_bytes());
+        Ok(bookmark)
     }
 
     fn start(&self, bookmark: &[u8]) -> io::Result<Started> {
-        let path = PathBuf::from(std::str::from_utf8(bookmark).unwrap());
+        let (&writable, name) = bookmark.split_first().unwrap();
+        let path = PathBuf::from(std::str::from_utf8(name).unwrap());
+        let stopped = (path.clone(), writable != 0);
         self.0.starts.fetch_add(1, Ordering::SeqCst);
-        *(self.0.running.lock().unwrap())
-            .entry(path.clone())
+        *self
+            .0
+            .running
+            .lock()
+            .unwrap()
+            .entry(stopped.clone())
             .or_default() += 1;
-        let (state, stopped) = (Arc::clone(&self.0), path.clone());
+        let state = Arc::clone(&self.0);
         Ok(Started {
             path,
             stale: false,
@@ -308,7 +329,11 @@ fn a_save_that_may_not_write_keeps_the_edits_and_the_source() {
     workspace.answer_transition(Decision::Save, &context);
     assert!(workspace.hold_window_close());
     settle(&mut workspace, &context);
-    assert_eq!(asked().len(), 1);
+    let [(asked_for, message)] = &asked()[..] else {
+        panic!("one question before replacing the open archive");
+    };
+    assert_eq!(asked_for, &fixture.path);
+    assert!(message.contains("save changes to"), "{message}");
     assert!(workspace.transition.is_none());
     assert!(workspace.has_staged_edits());
     assert!(workspace.status.starts_with("The changes were not saved."));
@@ -354,6 +379,7 @@ fn save_through_recent_archive(fixture: &Fixture, selected: &Path) {
 
     let mut reopened = ArchiveWorkspace::default();
     reopened.set_folder_access(access.clone());
+    reopened.set_native_file_picker(panel);
     reopened.load_settings(settings.clone(), &context);
     assert_eq!(reopened.recent_archives, [selected.to_owned()]);
     assert!(!access.allows(&fixture.path, Use::Read));
@@ -361,11 +387,25 @@ fn save_through_recent_archive(fixture: &Fixture, selected: &Path) {
     settle(&mut reopened, &context);
     assert!(reopened.document.is_some(), "{:?}", reopened.error);
     assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.path, Use::Save));
     assert!(!access.allows(&fixture.directory, Use::Read));
 
     let before = fs::read(&fixture.path).unwrap();
     reopened.edit(EditAction::Comment("saved after relaunch".into()), &context);
     settle(&mut reopened, &context);
+    answer(Answer::Cancel);
+    reopened.start_save(jobs::SaveDestination::ReplaceSource, &context);
+    settle(&mut reopened, &context);
+    assert!(reopened.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    let [(path, _)] = &asked()[..] else {
+        panic!("one question for the file opened with read-only access");
+    };
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        fixture.path.canonicalize().unwrap()
+    );
+    answer(Answer::Allow);
     reopened.start_save(jobs::SaveDestination::ReplaceSource, &context);
     settle(&mut reopened, &context);
     assert!(!reopened.has_staged_edits(), "{:?}", reopened.error);
@@ -374,6 +414,7 @@ fn save_through_recent_archive(fixture: &Fixture, selected: &Path) {
     assert!(access.allows(&fixture.path, Use::Read));
     reopened.save_opened_recent_archive(&context);
     drop(reopened);
+    state.restart();
 
     assert!(!access.allows(&fixture.path, Use::Read));
     assert_eq!(

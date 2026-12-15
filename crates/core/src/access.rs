@@ -47,6 +47,13 @@ pub enum Use {
     Save,
 }
 
+/// Permissions that a bookmark may restore after relaunch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BookmarkAccess {
+    ReadOnly,
+    ReadWrite,
+}
+
 /// The system's part: what the sandbox refuses, and its bookmarks.
 pub trait Sandbox: Send + Sync {
     /// Whether the sandbox keeps this process from using `path`. Not a
@@ -58,7 +65,7 @@ pub trait Sandbox: Send + Sync {
 
     /// A security-scoped bookmark of the file or folder at `path`, which this
     /// process may use now.
-    fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>>;
+    fn bookmark(&self, path: &Path, access: BookmarkAccess) -> io::Result<Vec<u8>>;
 
     /// Resolve `bookmark` and start access to what it names.
     fn start(&self, bookmark: &[u8]) -> io::Result<Started>;
@@ -224,7 +231,12 @@ impl Access {
         // name while the archive is being opened.
         source.check_unchanged().ok()?;
         let file_identity = source.file_record_identity().ok()?;
-        let data = folders.sandbox.bookmark(&real_path(source.path())).ok()?;
+        // Open Recent only reads. On macOS creating a writable bookmark may
+        // open the source for writing and change its quarantine attribute.
+        let data = folders
+            .sandbox
+            .bookmark(&real_path(source.path()), BookmarkAccess::ReadOnly)
+            .ok()?;
         source.check_unchanged().ok()?;
         (!data.is_empty() && data.len() <= MAX_BOOKMARK_BYTES).then_some(RecentArchiveBookmark {
             data,
@@ -348,7 +360,7 @@ impl Access {
         let path = &real_path(path);
         let bookmark = folders
             .sandbox
-            .bookmark(path)
+            .bookmark(path, BookmarkAccess::ReadWrite)
             .map_err(|error| SettingsError::Io(error.to_string()))?;
         folders.change(|kept| {
             let active = kept
@@ -443,7 +455,7 @@ impl Folders {
         }
         drop(kept);
         if let Some(path) = renewed
-            && let Ok(bookmark) = self.sandbox.bookmark(&path)
+            && let Ok(bookmark) = self.sandbox.bookmark(&path, BookmarkAccess::ReadWrite)
         {
             // The old bookmark still worked, so a failure here only means
             // that the next run tries again.
