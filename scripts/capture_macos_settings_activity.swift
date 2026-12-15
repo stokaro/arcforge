@@ -1607,6 +1607,29 @@ func checkUnpackerFiles() throws {
     try require(after == digests, "An archive changed: \(digests) and then \(after)")
 }
 
+func observeUnpackerSource(_ step: String) {
+    var info = stat()
+    guard lstat(photos.path, &info) == 0 else { return }
+    let attribute = "com.apple.lastuseddate#PS"
+    var bytes = [UInt8](repeating: 0, count: 16)
+    let count = bytes.withUnsafeMutableBytes { data in
+        getxattr(photos.path, attribute, data.baseAddress, data.count, 0, 0)
+    }
+    var now = timespec()
+    clock_gettime(CLOCK_REALTIME, &now)
+    let observation: [String: Any] = [
+        "step": step, "appearance": look,
+        "clock": [Int64(now.tv_sec), Int64(now.tv_nsec)],
+        "changed": [Int64(info.st_ctimespec.tv_sec), Int64(info.st_ctimespec.tv_nsec)],
+        "modified": [Int64(info.st_mtimespec.tv_sec), Int64(info.st_mtimespec.tv_nsec)],
+        "inode": String(info.st_ino), "size": Int(info.st_size),
+        "last_used": count == 16 ? Data(bytes).base64EncodedString() : ""
+    ]
+    var history = report["fixture_metadata"] as? [[String: Any]] ?? []
+    history.append(observation)
+    report["fixture_metadata"] = history
+}
+
 func captureUnpacker() {
     stage("archives of the edition") { try makeUnpackerArchives() }
     for dark in [false, true] {
@@ -1614,10 +1637,15 @@ func captureUnpacker() {
         stage("system appearance") { try setDark(dark) }
         stage("empty window") { try captureUnpackerEmptyWindow() }
         quit()
+        observeUnpackerSource("before Launch Services open")
         stage("start") { try startUnpacker(photos) }
+        observeUnpackerSource("after Launch Services open")
         stage("window") { try captureUnpackerWindow() }
+        observeUnpackerSource("after first selection")
         stage("menus") { try captureUnpackerMenus() }
+        observeUnpackerSource("after native menus")
         stage("context menu") { try captureUnpackerContextMenu() }
+        observeUnpackerSource("after context menu")
         stage("preview") { try captureUnpackerPreview() }
         stage("Settings") { try captureUnpackerSettings() }
         stage("extraction") { try captureUnpackerExtraction() }
