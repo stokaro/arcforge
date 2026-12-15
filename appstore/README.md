@@ -84,13 +84,33 @@ Business Program if eligible. Account status is not established by these files.
 Certificate private keys, API keys, bank/tax data and personal review-contact
 details do not belong in this public directory.
 
+## Review samples
+
+Run the [Retina rehearsal](screenshots.md#retina-capture-rehearsal).
+Download the matching sample artifact after a successful run. Unzip it once
+to get the inputs. The workflow exports only the synthetic files used in that
+product’s rehearsal. Keep the separate listing artifact for internal review.
+
+| Product | Artifact | Contents |
+| --- | --- | --- |
+| ArcForge | `review-samples-app-store` | `Design Assets.zip`, `Overview.txt` and `Palette.txt` for the [paid walkthrough](review-notes.md). |
+| ArcForge Unpacker Free | `review-samples-unpacker-free` | `Trip Photos.zip` and `Field Notes.tar.gz` for `review_notes_draft_en` in [the Free listing](free-listing.json). |
+
+Before submission, check the samples against the exact submitted app and
+record its version and build privately. The development rehearsal alone
+cannot establish that the submitted version works. After replacing the
+placeholders, check the final Notes field again against the [4,000-byte
+limit](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/).
+
 ## Store field checks
 
 Apple documents a 30-character maximum for the name and subtitle,
 4,000 characters for descriptions, 170 for promotional text, and **100 UTF-8
 bytes** for keywords. The credential-free Mac App Store workflow checks these
-limits for each localization in both listings and checks their product identities.
-The primary store category must agree with the bundle's category.
+limits and the product name for each localization, plus the sample references
+and UTF-8 size of both reviewer drafts. The universal development package job
+also compares each app’s display name, bundle name, identifier and category in
+`Info.plist` with its listing.
 
 Run the same draft checks locally with
 `python3 -B -m unittest discover -s scripts -p test_mas_listing.py -v`.

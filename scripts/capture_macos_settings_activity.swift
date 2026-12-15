@@ -4007,7 +4007,7 @@ func captureListingSheet(_ scene: String, _ workspace: AXUIElement, _ panel: AXU
 func captureListingCreation(
     in window: AXUIElement, frame: CGRect,
     capture: (String, AXUIElement, CGRect) throws -> Void
-) throws {
+) throws -> [String: Data] {
     let files = FileManager.default
     let folder = URL(fileURLWithPath: "/Users/Shared/Design Project", isDirectory: true)
     let input = folder.appendingPathComponent("Design Brief", isDirectory: true)
@@ -4130,6 +4130,7 @@ func captureListingCreation(
                 "The archive test or extraction changed a ZIP or left unexpected files")
     report["paid_tested_zip"] = edited.lastPathComponent
     report["paid_test_preserved_archives"] = true
+    return inputs
 }
 
 func captureListing() throws {
@@ -4282,8 +4283,9 @@ func captureListing() throws {
     _ = try awaitState("The ZIP preview did not close") {
         elements(arcforge, "AXWindows").contains { CFEqual($0, preview) } ? nil : true
     }
+    var samples: [String: Data]
     if listingPaid {
-        try captureListingCreation(in: window, frame: frame, capture: capture)
+        samples = try captureListingCreation(in: window, frame: frame, capture: capture)
     } else {
         try makeUnpackerNotesArchives([tarGz.lastPathComponent: "x:gz"])
         let tarBefore = try Data(contentsOf: tarGz)
@@ -4305,10 +4307,20 @@ func captureListing() throws {
         try require(Data(contentsOf: tarGz) == tarBefore, "The listing capture changed the source TAR.GZ")
         report["source_tar_gz_unchanged"] = true
         report["selected_tar_files"] = ["Route.txt"]
+        samples = [tarGz.lastPathComponent: tarBefore]
         try files.removeItem(at: destination)
     }
     try require(Data(contentsOf: fixture) == original, "The listing capture changed the source ZIP")
     report["source_zip_unchanged"] = true
+
+    // Export only the synthetic inputs. Keep the capture reports and images separate.
+    samples[fixture.lastPathComponent] = original
+    let review = output.appendingPathComponent("review-samples", isDirectory: true)
+    try files.createDirectory(at: review, withIntermediateDirectories: false)
+    for (name, data) in samples {
+        try data.write(to: review.appendingPathComponent(name))
+    }
+    report["review_samples"] = samples.keys.sorted()
 }
 
 // MARK: -
