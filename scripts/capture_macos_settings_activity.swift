@@ -1999,6 +1999,9 @@ func captureDeniedSave() throws {
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not quit after Cancel") { running() ? nil : true }
     let second = try recoveryOffer()
+    try checkSource()
+    try require(files.contentsOfDirectory(atPath: destination.path).isEmpty,
+                "The recovery folder changed before Recover was chosen")
     report["reoffered_after_cancel"] = true
     try pressButton("Recover…", in: second)
     _ = try awaitState("Recover did not present a folder picker", sandboxOpenPicker)
