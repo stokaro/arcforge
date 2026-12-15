@@ -1227,9 +1227,12 @@ hosted interactive CI desktop with access to native input and screen capture.
 The file source runs in a separate process. On macOS an AppKit dragging
 session offers a file URL. On Windows WinForms offers the shell file list.
 Both observers require the source to report Copy and the original workspace
-to open the ZIP. After the AppKit fixture exits, the macOS observer requests
-activation until ArcForge owns foreground focus. The report records the result
-of each activation request. Each observer undoes the staged row move, then
+to open the ZIP. After the AppKit fixture exits, the macOS observer checks which
+process is in the foreground. If needed, it clicks the archive window's title
+bar at a point that belongs to ArcForge and has no press action. The report
+records how the workspace became active. Both macOS 26 passes in the
+[focused pointer replay](https://github.com/stokaro/arcforge/actions/runs/49438920598)
+used this click after opening the ZIP. Each observer undoes the staged row move, then
 drops a text file with a Unicode name and verifies the owned Add and Replace
 review. The ZIP stays byte-identical while changes are staged. After explicit
 Save, the shared Python verifier checks the full list of ZIP members and their

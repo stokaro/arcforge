@@ -221,12 +221,29 @@ func surfaces(ownedBy processID: pid_t) -> [Surface] {
 func appHit(at point: CGPoint) -> Bool { hit(at: point, ownedBy: application.processIdentifier) }
 
 func hit(at point: CGPoint, ownedBy processID: pid_t) -> Bool {
-    var element: AXUIElement?
+    element(at: point, ownedBy: processID) != nil
+}
+
+func element(at point: CGPoint, ownedBy processID: pid_t) -> AXUIElement? {
+    var hit: AXUIElement?
     var pid: pid_t = 0
-    return AXUIElementCopyElementAtPosition(
-        AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &element
-    ) == .success && element.map { AXUIElementGetPid($0, &pid) == .success } == true
-        && pid == processID
+    guard AXUIElementCopyElementAtPosition(
+        AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit
+    ) == .success, let hit, AXUIElementGetPid(hit, &pid) == .success, pid == processID else { return nil }
+    return hit
+}
+
+func titleBarBackground(in frame: CGRect) -> CGPoint? {
+    for fraction in [0.34, 0.30, 0.38, 0.27] {
+        let point = CGPoint(x: frame.minX + frame.width * fraction, y: frame.minY + 24)
+        guard let hit = element(at: point, ownedBy: application.processIdentifier),
+              let role = attribute(hit, "AXRole") as? String,
+              ["AXWindow", "AXToolbar", "AXGroup", "AXStaticText", "AXUnknown"].contains(role) else { continue }
+        var actions: CFArray?
+        _ = AXUIElementCopyActionNames(hit, &actions)
+        if !(actions as? [String] ?? []).contains(kAXPressAction as String) { return point }
+    }
+    return nil
 }
 
 func post(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) throws {
@@ -306,20 +323,23 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
     _ = try awaitState("The AppKit drag fixture did not exit after Copy") {
         source.isRunning ? nil : true
     }
-    var nextActivation = Date.distantPast
-    var activationRequests: [Bool] = []
-    defer { report[label + "_activation_requests"] = activationRequests }
-    _ = try awaitState("ArcForge did not regain focus after the file drop") {
-        guard application.isRunning else { throw Failure("ArcForge exited after the file drop") }
-        if foreground() { return true }
-        // Launch Services can briefly have no application record during focus handoff.
-        if Date() >= nextActivation,
-           let running = NSRunningApplication(processIdentifier: application.processIdentifier) {
-            activationRequests.append(running.activate())
-            nextActivation = Date().addingTimeInterval(0.5)
-        }
-        return nil as Bool?
+    try require(application.isRunning, "ArcForge exited after the file drop")
+    if foreground() {
+        report[label + "_focus_after_drop"] = "already-foreground"
+        return
     }
+    // The source is gone and AppKit accepted the Copy. Return input focus
+    // with an actual click on inert window chrome before the next gesture.
+    let titlePoint = try awaitState("The dropped archive window has no visible title-bar background") {
+        titleBarBackground(in: workspace)
+    }
+    try postPointer(.mouseMoved, at: titlePoint, button: .left)
+    try postPointer(.leftMouseDown, at: titlePoint, button: .left)
+    try postPointer(.leftMouseUp, at: titlePoint, button: .left)
+    _ = try awaitState("ArcForge did not take focus after a title-bar click") {
+        foreground() ? true : nil
+    }
+    report[label + "_focus_after_drop"] = "title-bar-click"
 }
 
 func acceptAddReview(in window: AXUIElement) throws {
