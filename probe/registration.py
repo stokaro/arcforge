@@ -10,10 +10,8 @@ def trim(start,end):
     last=s.index("Invoke-Check '"+end+"'", first)
     s=s[:first]+s[last:]
 trim("portable-copy-registers-nothing","per-user-install")
-trim("open-with-lists-arcforge","first-launch-without-console")
 trim("open-with-dialog","per-user-uninstall")
 trim("explorer-preview-matches-regsvr32","machine-state-restored")
-s=s.replace("Invoke-Check 'first-launch-without-console'", "Invoke-Check 'cli-from-installed-location' { Test-ArchiveWorkflow $UserPrograms } -KeepInstalled\nInvoke-Check 'first-launch-without-console'")
 s=s.replace("$OlderVersion = Get-Property $OlderMsi 'ProductVersion'", "")
 s=s.replace('[Parameter(Mandatory)][string]$OlderMsi,','').replace('[Parameter(Mandatory)][string]$FailingMsi,','').replace('$Msi, $OlderMsi, $FailingMsi, $Bundle','$Msi, $Bundle')
 assert "$OlderMsi" not in s and "$FailingMsi" not in s
@@ -25,7 +23,7 @@ end=s.index("Invoke-Check 'per-user-uninstall'",start)
 case=s[start:end]
 assert case.count('Invoke-Check ')==1
 names='open-archive-through-registration'
-s=s[:start]+''.join(case.replace("'"+names+"'",f"'{names}-{i}'").replace("'05",f"'{i}-05") for i in range(1,5))+s[end:]
+s=s[:start]+''.join(case.replace("'"+names+"'",f"'{names}-{i}'").replace("'05",f"'{i}-05") for i in range(1,7))+s[end:]
 needle = '        $cause = $_.Exception.GetBaseException()'
 assert s.count(needle) == 1
 s=s.replace(needle, r'''        for ($entryError = $_.Exception; $entryError; $entryError = $entryError.InnerException) {

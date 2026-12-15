@@ -1,4 +1,4 @@
-name: Record Windows UI Automation observations across four independent registration cases
+name: Record Windows UI Automation observations after the startup dialog and six launches
 on:
   push:
     branches: [probe/windows-msi-853]
@@ -68,7 +68,7 @@ jobs:
           & $check -Msi $env:PACKAGE_MSI -Bundle $env:PACKAGE_BUNDLE -Output $dest -OpenGl $env:ARCFORGE_CAPTURE_GL_LIBRARY_PATH
           $report = Get-Content -Raw -LiteralPath (Join-Path $dest msi-lifecycle.json) | ConvertFrom-Json
           $check = @($report.checks | Where-Object name -like 'open-archive-through-registration-*')
-          if ($check.Count -ne 4) { throw 'Expected four independent Explorer checks' }
+          if ($check.Count -ne 6) { throw 'Expected six independent Explorer checks' }
           foreach ($case in $check) {
             if ($case.status -ne 'passed' -or -not $case.details.same_process -or
               ($case.details.explorer_actions -join ',') -ne 'Compress,Extract,Test') { throw 'Missing Explorer confirmation' }
