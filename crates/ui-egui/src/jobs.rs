@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use arcforge_core::BuildVariant;
 use arcforge_core::access::{Access, Grant};
@@ -354,9 +354,9 @@ impl PreparedDocument {
             check_cancel(cancel)?;
             // Report the entries already indexed for the view. Sample at
             // the same stride as the archive's entry progress.
-            if index == 1024 {
+            if index == PREPARATION_REPORT_STRIDE {
                 progress.report_now(preparation_sample(index, snapshot.entries.len()));
-            } else if index % 1024 == 0 {
+            } else if index % PREPARATION_REPORT_STRIDE == 0 {
                 progress.report(preparation_sample(index, snapshot.entries.len()));
             }
             if edits.removed.contains(&entry.id) {
@@ -1718,6 +1718,11 @@ pub(super) struct ProgressReply {
     pub progress: JobProgress,
 }
 
+pub(super) struct OpeningRows {
+    pub snapshot: Weak<ArchiveSnapshot>,
+    pub indexed: usize,
+}
+
 pub(super) enum JobProgress {
     Conversion(arcforge_core::archive::ConversionProgress),
     Extraction(ExtractionProgress),
@@ -1727,7 +1732,7 @@ pub(super) enum JobProgress {
     /// An extraction holds its decoder open until this review is answered.
     ExtractionReview(Box<super::held_extraction::Request>),
     /// How far opening or reopening an archive has come.
-    Open(OpenProgress),
+    Open(OpenProgress, Option<OpeningRows>),
     /// Bytes read for an explicit preview, including decoder work to reach it.
     Preview(OpenProgress),
     /// How far user-started work over the opened archive has come, such
@@ -1748,12 +1753,14 @@ pub(super) type ReportProgress = Arc<dyn Fn(JobProgress) + Send + Sync>;
 
 /// A sink for an open's progress that reports through the job's channel.
 pub(super) fn open_progress(progress: &ReportProgress) -> OpenProgressSink {
-    open_progress_of(progress, None)
+    open_progress_of(progress, None, None)
 }
 
 pub(super) fn preparation_sample(done: usize, total: usize) -> OpenProgress {
     OpenProgress::entries(OpenPhase::Preparing, done as u64, Some(total as u64))
 }
+
+const PREPARATION_REPORT_STRIDE: usize = 1024;
 
 /// The steps of a view after its entries are indexed: the folders' totals,
 /// the outline, and the properties with the changes. The rows are the last,
@@ -1769,14 +1776,34 @@ fn finalizing_sample(done: u64, total: usize) -> OpenProgress {
 }
 
 /// The same for the open of `path`, which a capture may hold.
-fn open_progress_of(progress: &ReportProgress, path: Option<&std::path::Path>) -> OpenProgressSink {
+fn open_progress_of(
+    progress: &ReportProgress,
+    path: Option<&Path>,
+    opening_snapshot: Option<Arc<OnceLock<Weak<ArchiveSnapshot>>>>,
+) -> OpenProgressSink {
     let progress = Arc::clone(progress);
     #[cfg(any(test, feature = "native-capture"))]
     let hold = path.and_then(open_hold::armed);
     #[cfg(not(any(test, feature = "native-capture")))]
     let _ = path;
     OpenProgressSink::new(move |sample| {
-        progress(JobProgress::Open(sample));
+        // Every report carries the entire available prefix. The latest-report
+        // slot can skip an intermediate count without losing any rows.
+        let rows = opening_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.get())
+            .filter(|_| {
+                sample.phase == OpenPhase::Preparing
+                    && sample.entries != 0
+                    && sample
+                        .total_entries
+                        .is_some_and(|total| total > PREPARATION_REPORT_STRIDE as u64)
+            })
+            .map(|snapshot| OpeningRows {
+                indexed: usize::try_from(sample.entries).unwrap_or(usize::MAX),
+                snapshot: snapshot.clone(),
+            });
+        progress(JobProgress::Open(sample, rows));
         #[cfg(any(test, feature = "native-capture"))]
         if let Some(hold) = &hold {
             hold.after(&sample);
@@ -2415,7 +2442,7 @@ fn open_nested(
     #[cfg(any(test, feature = "native-capture"))]
     let held = open_hold::entry_key(open.parent.source.path(), &open.entry.name);
     #[cfg(any(test, feature = "native-capture"))]
-    let sink = open_progress_of(progress, Some(&held));
+    let sink = open_progress_of(progress, Some(&held), None);
     #[cfg(not(any(test, feature = "native-capture")))]
     let sink = open_progress(progress);
     // The password the parent took is tried first, as the CLI does.
@@ -2458,6 +2485,7 @@ fn open_nested(
         open.preferences,
         cancel,
         &sink,
+        None,
     )?;
     document.agree_memory(open.child_memory);
     let document = Arc::new(document);
@@ -2701,7 +2729,12 @@ pub(super) fn execute(
             if let Some(bytes) = *memory {
                 user_started.decoder_memory = DecoderMemory::Agreed(bytes);
             }
-            let open_progress = open_progress_of(progress, Some(path.as_path()));
+            let opening_snapshot = Arc::new(OnceLock::new());
+            let open_progress = open_progress_of(
+                progress,
+                Some(path.as_path()),
+                Some(opening_snapshot.clone()),
+            );
             let opened = if *how == OpenAs::Scan {
                 arcforge_core::archive::scan_entries_with_progress(
                     path,
@@ -2768,6 +2801,7 @@ pub(super) fn execute(
                 preferences.as_deref(),
                 &request.cancel,
                 &open_progress,
+                Some(&opening_snapshot),
             )?;
             document.agree_memory(*memory);
             let document = Arc::new(document);

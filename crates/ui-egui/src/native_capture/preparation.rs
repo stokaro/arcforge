@@ -12,6 +12,7 @@ pub struct ReadyPreparation {
     pub status: String,
     pub prepared: u64,
     pub total: u64,
+    pub first_visible_row: String,
 }
 
 impl ArchiveWorkspace {
@@ -43,6 +44,9 @@ impl ArchiveWorkspace {
         let Some(sample) = hold.held() else {
             return Ok(None);
         };
+        let Some(first_visible_row) = self.capture_preparation_first_row.clone() else {
+            return Ok(None);
+        };
         if self.status != crate::open_progress_status(&sample) {
             return Ok(None);
         }
@@ -54,6 +58,7 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             prepared: sample.entries,
             total,
+            first_visible_row,
         })))
     }
 

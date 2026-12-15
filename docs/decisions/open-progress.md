@@ -102,7 +102,17 @@ detection without the password cannot say where it starts.
 | Single-file stream | **No open progress**: the provider keeps the default `open_with_progress` (`registry.rs:310-320`) | Only the facts are read, not the whole stream (`stream/provider.rs:150-180`) | – | One entry |
 | Nested (CLI `--inner`; the desktop does not open nested archives yet) | Copying: bytes of the declared size (`source/nested.rs:1045-1053`) | **The stream's progress is dropped** (`&mut \|_\| {}` at `nested.rs:1053`), so decoding the members before the entry in a solid block shows 0 bytes; the RAR producer is joined on drop (`rar/stream.rs:286`). **Since #564** the copy reports the stream's progress: the bytes written, and apart from them the bytes decoded to reach the entry in a solid 7z or RAR or a compressed TAR, counted as they are decoded. A RAR producer is canceled and never joined. The members before an entry of a solid RAR volume set are counted the same way | Detection and a full open of the copy | As the provider |
 | Scan for Entries | Reading: entry offset of the file length and entries found, per entry (`recovery.rs:272-276`) | Inside one streamed entry the data-descriptor search reports nothing (`542-640`). **Since #563** every read reports the furthest offset reached | – | No report and no `finish` (`719-735`). **Since #563** Listing per entry, and a final report of Reading and of Listing |
-| Desktop, after the snapshot | Preparing reports entries indexed against the snapshot count. Folder totals, visible rows, and sort run under Finalizing, with cancellation checked during the work. A remembered filename policy may reinterpret the names before indexing | | | |
+| Desktop, after the snapshot | Preparing reports entries indexed against the snapshot count. In an empty workspace, a large open also shows the indexed names in archive order as a scrollable partial list. Folder totals, the selected view and sort run under Finalizing. A remembered filename policy may reinterpret the names before indexing | | | |
+
+Once names are verified and the remembered policy is applied, the worker can
+show the indexed prefix of a large archive. Each progress report carries the
+current count and a weak reference to the same snapshot. Coalescing reports
+can skip counts while retaining all rows through the newest count. The window
+labels this view **Entries indexed so far**. It supports scrolling during
+preparation by pointer or keyboard. Archive-entry commands become available
+when the completed workspace arrives. Stop removes the partial list and
+invalidates its ticket.
+Revert and nested opens keep the current document on screen during preparation.
 
 Calls that cancellation cannot interrupt, on every platform: file opens and
 stats (`source/nested.rs:180,206`, `sevenz.rs:225`, ZIP's identity check

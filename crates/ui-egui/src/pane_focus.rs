@@ -313,9 +313,13 @@ impl ArchiveWorkspace {
         // The archive list and the Files tree are Tab stops of their own, as
         // native list, outline and tree views are; their rows are not (#703,
         // #707).
+        let archive_rows = self.document.is_some()
+            || self.opening_rows.as_ref().is_some_and(|(ticket, rows)| {
+                self.current == Some(*ticket) && rows.snapshot.strong_count() != 0
+            });
         let focusable = request
             || ui.memory(|memory| memory.has_focus(pane.id()))
-            || (pane == Pane::Archive && self.document.is_some())
+            || (pane == Pane::Archive && archive_rows)
             || (pane == Pane::Files && self.favorites_rows.iter().any(|row| row.is_item()));
         let sense = if focusable {
             Sense::focusable_noninteractive()

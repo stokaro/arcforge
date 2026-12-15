@@ -131,6 +131,75 @@ fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
 }
 
 #[test]
+fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
+    let fixture = Fixture::new(b"unused.txt");
+    let entries = 12_000;
+    write_many_entries(&fixture.path, entries, 0).unwrap();
+    let small = fixture.directory.join("small.zip");
+    fs::write(&small, stored_zip(b"small.txt", b"small")).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    let hold = jobs::open_hold::arm_preparation(&fixture.path);
+    workspace.open(fixture.path.clone(), &context);
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let progress = loop {
+        workspace.poll();
+        if let Some(progress) = hold.held() {
+            break progress;
+        }
+        assert!(Instant::now() < deadline && workspace.current.is_some());
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    let size = egui::vec2(1100.0, 760.0);
+    let opening = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let first = many_entries_name(0);
+    let shows_first_row = painted_text_rect(&opening, &first).is_some();
+    let labels_partial_rows = painted_text_rect(&opening, "Entries indexed so far").is_some();
+    let reports_preparation = workspace.status.starts_with("Preparing the list… ");
+    let incomplete = workspace.document.is_none();
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        2,
+        vec![egui::Event::Key {
+            key: egui::Key::PageDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    // The scroller commits its offset after drawing the current frame.
+    let paged_down = (3..6).any(|frame| {
+        let scrolled = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let visible = |name: &str| {
+            painted_text_rect(&scrolled, name).is_some_and(|(text, clip)| clip.intersects(text))
+        };
+        !visible(&first) && (1..64).any(|index| visible(&many_entries_name(index)))
+    });
+    workspace.cancel_worker();
+    workspace.open(small, &context);
+    hold.release();
+    finish_job(&mut workspace);
+
+    let reopened = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    assert!(painted_text_rect(&reopened, "small.txt").is_some());
+    assert!(painted_text_rect(&reopened, &first).is_none());
+    assert!((1..u64::from(entries)).contains(&progress.entries));
+    assert!(reports_preparation);
+    assert!(incomplete);
+    assert!(labels_partial_rows);
+    assert!(
+        shows_first_row,
+        "{first} was missing during list preparation"
+    );
+    assert!(paged_down, "Page Down did not scroll the partial list");
+}
+
+#[test]
 fn stop_ends_an_open_at_once_and_keeps_no_document() {
     let fixture = Fixture::new(b"unused.txt");
     write_many_entries(&fixture.path, 100_001, 0).unwrap();
@@ -350,7 +419,7 @@ fn list_progress_does_not_replace_the_filename_cancellation_status() {
     assert!(cancellation.starts_with("Cancellation requested"));
     workspace.apply_progress(jobs::ProgressReply {
         ticket,
-        progress: jobs::JobProgress::Open(jobs::preparation_sample(1024, 10_000)),
+        progress: jobs::JobProgress::Open(jobs::preparation_sample(1024, 10_000), None),
     });
     assert_eq!(workspace.current, Some(ticket));
     assert_eq!(workspace.status, cancellation);
@@ -542,7 +611,7 @@ fn opening_a_compressed_tar_shows_the_bytes_it_decodes() {
     let report: jobs::ReportProgress = {
         let seen = Arc::clone(&seen);
         Arc::new(move |progress| {
-            if let jobs::JobProgress::Open(sample) = progress {
+            if let jobs::JobProgress::Open(sample, _) = progress {
                 seen.lock().unwrap().push(sample);
             }
         })
@@ -740,6 +809,7 @@ fn the_names_read_again_with_a_remembered_encoding_are_counted() {
         Some(&store),
         &cancel,
         &sink,
+        None,
     )
     .unwrap();
     assert!(document.filename_preferences.active);

@@ -2029,6 +2029,7 @@ fn scene_metadata(
             value["list_preparation"] = json!({
                 "prepared": preparation.prepared,
                 "total": preparation.total,
+                "first_visible_row": preparation.first_visible_row,
             });
         }
         ReadyScene::Add(add) => {
@@ -2566,6 +2567,7 @@ mod tests {
             status: "Preparing the list… 1024 of 40000 entries (2%)".into(),
             prepared: 1024,
             total: 40_000,
+            first_visible_row: "d0000/f0000000.txt".into(),
         });
         let metadata = scene_metadata(
             Scene::ListPreparation,
@@ -2582,7 +2584,7 @@ mod tests {
         assert_eq!(recorded["opening_archive"], "Large listing.zip");
         assert_eq!(
             recorded["list_preparation"],
-            json!({"prepared":1024, "total":40000})
+            json!({"prepared":1024, "total":40000, "first_visible_row":"d0000/f0000000.txt"})
         );
         assert_eq!(
             recorded["workspace_status"],

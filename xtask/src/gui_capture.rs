@@ -4714,12 +4714,13 @@ fn validate_list_preparation_state(value: &Value) -> Result<()> {
         && value["workspace_error"].is_null()
         && count["total"] == PREPARATION_ENTRIES
         && (1..total).contains(&prepared)
+        && count["first_visible_row"] == many_entries::many_entries_name(0)
         && value["workspace_status"]
             == format!("Preparing the list… {prepared} of {total} entries ({percentage}%)");
     if valid {
         Ok(())
     } else {
-        Err(format!("106-list-preparation lacks a running open and a list count: {value}").into())
+        Err(format!("106-list-preparation lacks a running open, a partial count, or its first visible entry: {value}").into())
     }
 }
 
@@ -9847,7 +9848,10 @@ mod tests {
         status["open_running"] = json!(true);
         status["workspace_error"] = json!(null);
         status["workspace_status"] = json!("Preparing the list… 1024 of 40000 entries (2%)");
-        status["list_preparation"] = json!({"prepared":1024, "total":PREPARATION_ENTRIES});
+        status["list_preparation"] = json!({
+            "prepared":1024, "total":PREPARATION_ENTRIES,
+            "first_visible_row": many_entries::many_entries_name(0),
+        });
         assert!(validate_scene(&status, name, None, [1280, 800]).is_ok());
         for (pointer, value) in [
             ("/archive_open", json!(true)),
@@ -9858,6 +9862,7 @@ mod tests {
             ("/list_preparation/prepared", json!(0)),
             ("/list_preparation/prepared", json!(PREPARATION_ENTRIES)),
             ("/list_preparation/total", json!(null)),
+            ("/list_preparation/first_visible_row", json!("")),
         ] {
             let mut invalid = status.clone();
             *invalid.pointer_mut(pointer).unwrap() = value;

@@ -7,7 +7,7 @@ pub mod native;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::{
@@ -245,6 +245,7 @@ pub(super) fn load_preferences(
     path: Option<&Path>,
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
+    opening_snapshot: Option<&OnceLock<Weak<ArchiveSnapshot>>>,
 ) -> Result<PreparedDocument, ArchiveError> {
     let mut preferences = PreferenceState::default();
     let mut snapshot = snapshot;
@@ -259,12 +260,12 @@ pub(super) fn load_preferences(
         }
     }
     progress.report_now(preparation_sample(0, snapshot.entries.len()));
-    let mut document = PreparedDocument::with_edits_progress(
-        Arc::new(snapshot),
-        EditHistory::default(),
-        cancel,
-        progress,
-    )?;
+    let snapshot = Arc::new(snapshot);
+    if let Some(opening_snapshot) = opening_snapshot {
+        opening_snapshot.get_or_init(|| Arc::downgrade(&snapshot));
+    }
+    let mut document =
+        PreparedDocument::with_edits_progress(snapshot, EditHistory::default(), cancel, progress)?;
     document.filename_preferences = preferences;
     Ok(document)
 }
