@@ -772,6 +772,7 @@ jobs:
         continue-on-error: true
         env:
           SOURCE: ${{ github.sha }}
+          ARCFORGE_PROBE_INACTIVE_AFTER_DROP: "1"
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/archive-pointer"
@@ -784,6 +785,7 @@ jobs:
           python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
           swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
           "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
+          jq -e '.zip_focus_after_drop == "status-bar-click" and .status == "passed"' "$output/replay.json"
       # Last, because it may switch the display to a HiDPI mode.
       - name: Compare list text with the native list
         run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/type-capture"
