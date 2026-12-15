@@ -168,6 +168,7 @@ pub(super) struct PreparedDocument {
     pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
     pub remember_source: bool,
+    pub recent_archive_bookmark: OnceLock<Vec<u8>>,
     pub edits: EditHistory,
     pub renamed_count: usize,
     pub unresolved_names: usize,
@@ -571,6 +572,7 @@ impl PreparedDocument {
             agreed_memory: AtomicU64::new(0),
             grants: OnceLock::new(),
             remember_source,
+            recent_archive_bookmark: OnceLock::new(),
         };
         if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
@@ -2140,12 +2142,28 @@ pub(super) fn complete(
     } else {
         Vec::new()
     };
+    let opened_file = match &request.task {
+        Task::Open {
+            path,
+            how: OpenAs::Document,
+            ..
+        } if access.is_sandboxed() => {
+            arcforge_core::archive::source::HostFile::open_selected(path).ok()
+        }
+        _ => None,
+    };
     let mut result = execute(request, report);
     if access.is_sandboxed()
         && let Ok(completed) = &mut result
     {
         if let Some(document) = completed.document() {
             let _ = document.grants.set(access.hold([document.source.path()]));
+            if document.remember_source
+                && let Some(file) = &opened_file
+                && let Some(bookmark) = access.make_recent_archive_bookmark(file)
+            {
+                let _ = document.recent_archive_bookmark.set(bookmark);
+            }
         }
         if let Completed::OpenFailed(failed) = completed {
             failed.find_refused(access);

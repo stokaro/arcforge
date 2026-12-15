@@ -20,6 +20,8 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use crate::archive::source::{HostFile, ReadSource};
+
 use serde_json::{Value, json};
 
 use crate::settings::{self, SettingsError};
@@ -119,9 +121,14 @@ struct Folders {
     sandbox: Box<dyn Sandbox>,
     file: Option<PathBuf>,
     recent_settings: Option<PathBuf>,
-    active_recent: Mutex<BTreeMap<PathBuf, Weak<Scope>>>,
+    active_recent: Mutex<BTreeMap<PathBuf, Vec<RecentScope>>>,
     /// The folder used last is last.
     kept: Mutex<Vec<Kept>>,
+}
+
+struct RecentScope {
+    bookmark: Vec<u8>,
+    scope: Weak<Scope>,
 }
 
 struct Kept {
@@ -193,17 +200,14 @@ impl Access {
     /// Remember the exact archive while the system's grant still works.
     /// A recent file's bookmark does not represent its enclosing folder.
     /// The caller stores the data only if it can save the associated recent.
-    pub fn make_recent_archive_bookmark(&self, path: &Path) -> Option<Vec<u8>> {
+    pub fn make_recent_archive_bookmark(&self, source: &HostFile) -> Option<Vec<u8>> {
         let folders = self.0.as_ref()?;
-        let path = real_path(path);
-        if !fs::metadata(&path).ok()?.is_file() {
-            return None;
-        }
-        folders
-            .sandbox
-            .bookmark(&path)
-            .ok()
-            .filter(|data| !data.is_empty() && data.len() <= MAX_BOOKMARK_BYTES)
+        // The user selected this source, not a file that takes the same
+        // name while the archive is being opened.
+        source.check_unchanged().ok()?;
+        let data = folders.sandbox.bookmark(&real_path(source.path())).ok()?;
+        source.check_unchanged().ok()?;
+        (!data.is_empty() && data.len() <= MAX_BOOKMARK_BYTES).then_some(data)
     }
 
     /// Restore the file bookmark of an opened recent archive. A rejected
@@ -214,7 +218,12 @@ impl Access {
         let bookmark = settings.recent_archive_bookmark(path)?;
         let lookup = real_path(path);
         let mut active = folders.active_recent();
-        if let Some(scope) = active.get(&lookup).and_then(Weak::upgrade) {
+        if let Some(scope) = active.get(&lookup).and_then(|records| {
+            records
+                .iter()
+                .filter(|record| record.bookmark == bookmark)
+                .find_map(|record| record.scope.upgrade())
+        }) {
             return Some(Grant { scope });
         }
         let started = folders.sandbox.start(&bookmark).ok()?;
@@ -227,8 +236,17 @@ impl Access {
             return None;
         }
         let scope = Arc::new(scope);
-        active.retain(|_, live| live.strong_count() > 0);
-        active.insert(scope.path.clone(), Arc::downgrade(&scope));
+        active.retain(|_, records| {
+            records.retain(|record| record.scope.strong_count() > 0);
+            !records.is_empty()
+        });
+        active
+            .entry(scope.path.clone())
+            .or_default()
+            .push(RecentScope {
+                bookmark,
+                scope: Arc::downgrade(&scope),
+            });
         Some(Grant { scope })
     }
 
@@ -260,7 +278,9 @@ impl Access {
                         folders
                             .active_recent()
                             .get(&path)
-                            .and_then(Weak::upgrade)
+                            .and_then(|records| {
+                                records.iter().find_map(|record| record.scope.upgrade())
+                            })
                             .map(|scope| Grant { scope })
                     }));
                 }
@@ -308,7 +328,7 @@ impl Access {
 }
 
 impl Folders {
-    fn active_recent(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Weak<Scope>>> {
+    fn active_recent(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Vec<RecentScope>>> {
         self.active_recent
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

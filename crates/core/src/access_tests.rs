@@ -199,7 +199,8 @@ fn a_recent_archive_restores_only_that_file_and_releases_it_with_its_last_holder
     let sandbox = Counting::default();
     sandbox.choose(archive.to_str().unwrap());
     let opened = Access::sandboxed_for_settings(sandbox, Some(&preferences));
-    let bookmark = opened.make_recent_archive_bookmark(&archive).unwrap();
+    let source = HostFile::open_selected(&archive).unwrap();
+    let bookmark = opened.make_recent_archive_bookmark(&source).unwrap();
     let mut settings = Settings::default();
     settings.update_recent_archives(&RecentArchiveChange::Opened(archive.clone()));
     settings.remember_recent_archive_bookmark(&archive, &bookmark);
@@ -220,6 +221,14 @@ fn a_recent_archive_restores_only_that_file_and_releases_it_with_its_last_holder
     );
     assert!(restarted.hold([archive.join("child").as_path()]).is_empty());
     assert_eq!(sandbox.balance(), (1, 0));
+    settings.remember_recent_archive_bookmark(&archive, sibling.to_str().unwrap().as_bytes());
+    settings.save(&preferences).unwrap();
+    assert!(restarted.hold_recent_archive(&archive).is_none());
+    assert_eq!(
+        sandbox.balance(),
+        (2, 1),
+        "the different bookmark was checked and stopped"
+    );
     drop(open);
     assert!(restarted.allows(&archive, Use::Read));
     settings.update_recent_archives(&RecentArchiveChange::Cleared);
@@ -228,7 +237,26 @@ fn a_recent_archive_restores_only_that_file_and_releases_it_with_its_last_holder
     drop(doc);
     assert!(!restarted.allows(&archive, Use::Read));
     assert!(restarted.hold([archive.as_path()]).is_empty());
-    assert_eq!(sandbox.balance(), (1, 1));
+    assert_eq!(sandbox.balance(), (2, 2));
+}
+
+#[test]
+fn a_replaced_archive_cannot_get_the_opened_files_recent_bookmark() {
+    let directory = Folder::new();
+    let file = directory.0.join("original.zip");
+    fs::write(&file, b"opened").unwrap();
+    let file = file.canonicalize().unwrap();
+    let source = HostFile::open_selected(&file).unwrap();
+    fs::rename(&file, file.with_extension("old")).unwrap();
+    fs::write(&file, b"replacement").unwrap();
+
+    let sandbox = Counting::default();
+    // Permission to the surrounding folder would let the app create a
+    // bookmark for the replacement if it checked only the selected path.
+    sandbox.choose(file.parent().unwrap().to_str().unwrap());
+    let access = Access::sandboxed_for_settings(sandbox.clone(), None);
+    assert!(access.make_recent_archive_bookmark(&source).is_none());
+    assert_eq!(sandbox.0.bookmarks.load(Ordering::SeqCst), 0);
 }
 
 #[test]

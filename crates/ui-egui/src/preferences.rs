@@ -13,7 +13,6 @@ use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use arcforge_core::access::Access;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
 use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
@@ -46,7 +45,6 @@ pub(super) const SAVE_ON_EXIT: Duration = if cfg!(test) {
 };
 
 /// One choice to save.
-#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Change {
     Appearance(Appearance),
     ShowHiddenFiles(bool),
@@ -69,7 +67,10 @@ pub(super) enum Change {
     AppleDouble(AppleDoubleChoice),
     Window(WindowSize),
     Favorites(Vec<FavoritePlace>),
-    RecentArchive(super::RecentArchiveChange),
+    RecentArchive {
+        change: super::RecentArchiveChange,
+        bookmark: Option<Vec<u8>>,
+    },
     PaneSizes(PaneSizes),
     DesktopToolbar(DesktopToolbar),
     DesktopToolbarVisible(bool),
@@ -226,7 +227,14 @@ impl Change {
             Self::AppleDouble(choice) => settings.set_apple_double(*choice),
             Self::Window(size) => settings.set_window_size(*size),
             Self::Favorites(places) => settings.set_favorite_places(places),
-            Self::RecentArchive(change) => settings.update_recent_archives(change),
+            Self::RecentArchive { change, bookmark } => {
+                settings.update_recent_archives(change);
+                if let (super::RecentArchiveChange::Opened(path), Some(bookmark)) =
+                    (change, bookmark)
+                {
+                    settings.remember_recent_archive_bookmark(path, bookmark);
+                }
+            }
             Self::PaneSizes(sizes) => settings.set_pane_sizes(*sizes),
             Self::DesktopToolbar(layout) => settings.set_desktop_toolbar(*layout),
             Self::DesktopToolbarVisible(visible) => settings.set_desktop_toolbar_visible(*visible),
@@ -271,7 +279,7 @@ impl Change {
             Self::AppleDouble(_) => "choice for macOS metadata in archives",
             Self::Window(_) => "window size",
             Self::Favorites(_) => "Favorites",
-            Self::RecentArchive(_) => "recent archives",
+            Self::RecentArchive { .. } => "recent archives",
             Self::PaneSizes(_) => "pane sizes",
             Self::DesktopToolbar(_) => "toolbar layout",
             Self::DesktopToolbarVisible(_) => "toolbar visibility",
@@ -326,7 +334,6 @@ impl SettingsSaver {
     fn start(
         path: PathBuf,
         context: egui::Context,
-        access: Access,
         credentials: Option<RememberedPasswords>,
         #[cfg(target_os = "macos")] use_system_viewer: Arc<AtomicBool>,
     ) -> Result<Self, String> {
@@ -343,7 +350,7 @@ impl SettingsSaver {
                         std::iter::once(first).chain(pending.try_iter()).collect();
                     let mut names: Vec<&str> = batch
                         .iter()
-                        .filter(|change| **change != Change::Refresh)
+                        .filter(|change| !matches!(change, Change::Refresh))
                         .map(Change::name)
                         .collect();
                     names.dedup();
@@ -367,11 +374,6 @@ impl SettingsSaver {
                             }
                             for change in &batch {
                                 change.apply(settings);
-                                if let Change::RecentArchive(super::RecentArchiveChange::Opened(path)) = change
-                                    && let Some(bookmark) = access.make_recent_archive_bookmark(path)
-                                {
-                                    settings.remember_recent_archive_bookmark(path, &bookmark);
-                                }
                             }
                             #[cfg(target_os = "macos")]
                             if batch.iter().any(Change::changes_preview_viewer) {
@@ -1232,7 +1234,6 @@ impl ArchiveWorkspace {
             match SettingsSaver::start(
                 path,
                 context.clone(),
-                self.access.clone(),
                 self.credentials.clone(),
                 #[cfg(target_os = "macos")]
                 Arc::clone(&self.use_system_viewer),
@@ -1355,9 +1356,12 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn save_opened_recent_archive(&mut self, context: &egui::Context) {
-        if let Some(path) = self.pending_recent_archive.take() {
+        if let Some((path, bookmark)) = self.pending_recent_archive.take() {
             self.save_setting(
-                Change::RecentArchive(super::RecentArchiveChange::Opened(path)),
+                Change::RecentArchive {
+                    change: super::RecentArchiveChange::Opened(path),
+                    bookmark,
+                },
                 context,
             );
         }
@@ -1370,7 +1374,13 @@ impl ArchiveWorkspace {
     ) {
         self.save_opened_recent_archive(context);
         change.apply(&mut self.recent_archives);
-        self.save_setting(Change::RecentArchive(change), context);
+        self.save_setting(
+            Change::RecentArchive {
+                change,
+                bookmark: None,
+            },
+            context,
+        );
     }
 
     fn clear_forgotten_preset_passwords(&mut self, forgotten: &[CredentialId]) {

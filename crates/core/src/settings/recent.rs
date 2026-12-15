@@ -80,7 +80,10 @@ impl Settings {
     pub fn update_recent_archives(&mut self, change: &RecentArchiveChange) {
         let mut paths = self.recent_archives();
         change.apply(&mut paths);
-        if let Some(Value::Array(bookmarks)) = self.values.get_mut(RECENT_ARCHIVE_BOOKMARKS) {
+        if paths.is_empty() {
+            self.values.remove(RECENT_ARCHIVE_BOOKMARKS);
+        } else if let Some(Value::Array(bookmarks)) = self.values.get_mut(RECENT_ARCHIVE_BOOKMARKS)
+        {
             bookmarks
                 .retain(|record| bookmark_path(record).is_some_and(|path| paths.contains(&path)));
             if bookmarks.is_empty() {
@@ -157,6 +160,16 @@ fn eligible(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_recent_archives_removes_even_a_malformed_bookmark_cache() {
+        let mut settings = Settings::default();
+        settings
+            .values
+            .insert(RECENT_ARCHIVE_BOOKMARKS.into(), json!({"bad":"record"}));
+        settings.update_recent_archives(&RecentArchiveChange::Cleared);
+        assert!(!settings.values.contains_key(RECENT_ARCHIVE_BOOKMARKS));
+    }
 
     #[test]
     fn removing_or_evicting_a_recent_archive_forgets_its_bookmark() {
