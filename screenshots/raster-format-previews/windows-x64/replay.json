@@ -1,0 +1,195 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "185de5516b84c9cb897cccacc746c927ada25217046ca49573be3d1be74085a8",
+    "driver_commit": "a5500aa5fd96ba94316b3fd9dc65d2b8ff500664",
+    "product_commit": "a5500aa5fd96ba94316b3fd9dc65d2b8ff500664"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "81f9e2b7b7159819a8fde7a91bd9c0ec40bb7cad8c6b30dfd9272d36a3ba2abb",
+  "cases": {
+    "png": {
+      "samples": [
+        220.0,
+        315.0
+      ],
+      "member": "01 Color-study.png",
+      "horizontal_centers": [
+        62.0,
+        221.3
+      ]
+    },
+    "bmp": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "02 Swatches.bmp",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "dds": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "03 Swatches.dds",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "exr": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "04 Swatches.exr",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "ff": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "05 Swatches.ff",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "gif": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "06 Swatches.gif",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "hdr": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "07 Swatches.hdr",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "ico": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "08 Swatches.ico",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "jpg": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "09 Swatches.jpg",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "pnm": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "10 Swatches.pnm",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "qoi": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "11 Swatches.qoi",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "tga": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "12 Swatches.tga",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "tiff": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "13 Swatches.tiff",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "webp": {
+      "samples": [
+        1189.0,
+        1230.0
+      ],
+      "member": "14 Swatches.webp",
+      "horizontal_centers": [
+        80.0,
+        218.0
+      ]
+    },
+    "large-jpeg": {
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "15 Large thumbnail.jpg",
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ]
+    },
+    "avif": {
+      "fallback": true,
+      "hex_verified": true,
+      "member": "16 Unsupported.avif"
+    }
+  },
+  "failures": {},
+  "source_bytes_unchanged": true
+}

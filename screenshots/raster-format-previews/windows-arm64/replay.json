@@ -1,0 +1,210 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "eee99f888df380a90803a4b97a7b866e9fa5968cfa7e4885742731a16638b955",
+    "driver_commit": "e6d904c23e6626dc07ed786f34ec658d3346cbf1",
+    "product_commit": "e6d904c23e6626dc07ed786f34ec658d3346cbf1"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.9974",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261207.238.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixture_sha256": "81f9e2b7b7159819a8fde7a91bd9c0ec40bb7cad8c6b30dfd9272d36a3ba2abb",
+  "cases": {
+    "png": {
+      "horizontal_centers": [
+        62.0,
+        221.3
+      ],
+      "samples": [
+        220.0,
+        315.0
+      ],
+      "member": "01 Color-study.png",
+      "observed_after_selection_seconds": 0.29
+    },
+    "bmp": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "02 Swatches.bmp",
+      "observed_after_selection_seconds": 0.234
+    },
+    "dds": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "03 Swatches.dds",
+      "observed_after_selection_seconds": 0.25
+    },
+    "exr": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "04 Swatches.exr",
+      "observed_after_selection_seconds": 0.21
+    },
+    "ff": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "05 Swatches.ff",
+      "observed_after_selection_seconds": 0.231
+    },
+    "gif": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "06 Swatches.gif",
+      "observed_after_selection_seconds": 0.218
+    },
+    "hdr": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "07 Swatches.hdr",
+      "observed_after_selection_seconds": 0.208
+    },
+    "ico": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "08 Swatches.ico",
+      "observed_after_selection_seconds": 0.266
+    },
+    "jpg": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "09 Swatches.jpg",
+      "observed_after_selection_seconds": 0.262
+    },
+    "pnm": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "10 Swatches.pnm",
+      "observed_after_selection_seconds": 0.219
+    },
+    "qoi": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "11 Swatches.qoi",
+      "observed_after_selection_seconds": 0.2
+    },
+    "tga": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "12 Swatches.tga",
+      "observed_after_selection_seconds": 0.205
+    },
+    "tiff": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "13 Swatches.tiff",
+      "observed_after_selection_seconds": 0.218
+    },
+    "webp": {
+      "horizontal_centers": [
+        80.0,
+        218.0
+      ],
+      "samples": [
+        1189.0,
+        1230.0
+      ],
+      "member": "14 Swatches.webp",
+      "observed_after_selection_seconds": 0.198
+    },
+    "large-jpeg": {
+      "horizontal_centers": [
+        78.0,
+        218.0
+      ],
+      "samples": [
+        1230.0,
+        1230.0
+      ],
+      "member": "15 Large thumbnail.jpg",
+      "observed_after_selection_seconds": 9.127
+    },
+    "avif": {
+      "hex_verified": true,
+      "member": "16 Unsupported.avif",
+      "fallback": true
+    }
+  },
+  "failures": {},
+  "source_bytes_unchanged": true
+}

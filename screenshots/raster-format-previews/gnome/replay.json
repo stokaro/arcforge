@@ -1,0 +1,206 @@
+{
+  "source": "08cae858d446b6ed419391bc29a2f36683eb50a1",
+  "session": "gnome",
+  "outer_pixels": [
+    1600,
+    1000
+  ],
+  "binary_sha256": "6a021772128f5e80d5aae65e63a435dcfe94c922a57c6bd09f61a6283f286932",
+  "fixture_sha256": "81f9e2b7b7159819a8fde7a91bd9c0ec40bb7cad8c6b30dfd9272d36a3ba2abb",
+  "status": "passed",
+  "cases": {
+    "png": {
+      "member": "01 Color-study.png",
+      "samples": [
+        104,
+        170
+      ],
+      "horizontal_centers": [
+        96.0,
+        209.8
+      ],
+      "observed_after_selection_seconds": 0.274
+    },
+    "bmp": {
+      "member": "02 Swatches.bmp",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.262
+    },
+    "dds": {
+      "member": "03 Swatches.dds",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.266
+    },
+    "exr": {
+      "member": "04 Swatches.exr",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.227
+    },
+    "ff": {
+      "member": "05 Swatches.ff",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.239
+    },
+    "gif": {
+      "member": "06 Swatches.gif",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.268
+    },
+    "hdr": {
+      "member": "07 Swatches.hdr",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.251
+    },
+    "ico": {
+      "member": "08 Swatches.ico",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.263
+    },
+    "jpg": {
+      "member": "09 Swatches.jpg",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.319
+    },
+    "pnm": {
+      "member": "10 Swatches.pnm",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.256
+    },
+    "qoi": {
+      "member": "11 Swatches.qoi",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.284
+    },
+    "tga": {
+      "member": "12 Swatches.tga",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.247
+    },
+    "tiff": {
+      "member": "13 Swatches.tiff",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.258
+    },
+    "webp": {
+      "member": "14 Swatches.webp",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 0.284
+    },
+    "large-jpeg": {
+      "member": "15 Large thumbnail.jpg",
+      "samples": [
+        450,
+        475
+      ],
+      "horizontal_centers": [
+        114.0,
+        200.0
+      ],
+      "observed_after_selection_seconds": 11.358
+    },
+    "avif": {
+      "member": "16 Unsupported.avif",
+      "fallback": true,
+      "hex_verified": true
+    }
+  },
+  "failures": {},
+  "inspector_sample_bounds": [
+    947,
+    236,
+    1261,
+    511
+  ],
+  "source_bytes_unchanged": true
+}

@@ -137,6 +137,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Inspector preview on macOS](macos-inspector-preview/README.md) | Native macOS window with the PNG preview below the file name, plus the Hex regression |
 | [Preview integrity wording](preview-integrity/README.md) | The same verified entry in the Inspector on macOS, Windows, and Linux |
 | [Large JPEG previews](large-jpeg-preview/README.md) | Verified baseline and progressive 48-megapixel JPEGs rendered in the Inspector |
+| [Raster previews across native desktops](raster-format-previews/README.md) | Every enabled format, a 48-megapixel JPEG, and the AVIF fallback on Windows x64 and ARM64, GNOME, and Plasma |
 | [Large PNG and TIFF previews](large-image-preview/README.md) | 48-megapixel PNG and TIFF pictures shown at a reduced size in the Inspector, on macOS 26 and 15, Windows x64 and ARM64, and Plasma Wayland |
 | [Streaming large previews on macOS](macos-stream-preview/README.md) | Solid 7z predecessor decoding, Stop and retry, unknown-length gzip byte counts, and source replacement |
 | [Streaming large previews on Windows and GNOME](native-stream-preview/README.md) | Stop and retry, changing selection or archive source, and verified solid 7z and unknown-length gzip previews |

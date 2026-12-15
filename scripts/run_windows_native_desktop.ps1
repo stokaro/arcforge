@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'ArchiveAvailability', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -222,6 +222,12 @@ if ($ChildDesktop) {
                 $reportFile = 'replay.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_archive_availability.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog
+            }
+            'RasterFormats' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_raster_formats.ps1" -Application $application -Output $Output `
+                    -Fixtures $env:ARCFORGE_RASTER_FIXTURES -ExpectedDesktop $ChildDesktop *> $commandLog
             }
             'DocumentWindows' {
                 $reportFile = 'replay.json'
