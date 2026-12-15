@@ -362,13 +362,13 @@ impl TraversalBudget {
         spool_limit: u64,
         decoder_memory: super::super::DecoderMemory,
     ) -> StreamLimits {
-        let output = spool_limit
-            .min(self.remaining_decoded())
-            .min(self.remaining_temp());
+        let decoded = self.remaining_decoded();
         StreamLimits {
             max_entries: 1,
-            max_entry_bytes: output,
-            max_total_bytes: output,
+            // The caller already bounded this spool and reserved its space.
+            // Decoded bytes may also include a predecessor that is never written.
+            max_entry_bytes: spool_limit.min(decoded),
+            max_total_bytes: decoded,
             max_read_bytes: self.remaining_read(),
             operation_timeout: self.remaining_time(),
             decoder_memory,

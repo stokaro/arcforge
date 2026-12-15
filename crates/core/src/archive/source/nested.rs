@@ -1536,6 +1536,8 @@ fn open_nested_with(
         Some(origin) => Arc::clone(&origin.source),
         None => Arc::new(HostFile::open_selected(parent.path())?),
     };
+    // Determine available temporary space before the reservation. The
+    // stream's output limit includes the space reserved for this copy.
     let limit = request.spool_limit();
     let expected = record.container.size;
     let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;

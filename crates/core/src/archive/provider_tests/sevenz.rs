@@ -416,15 +416,30 @@ fn a_7z_opens_inside_a_zip_and_a_zip_inside_a_solid_7z() {
     let outer = sevenz_of(&[("padding.bin", &padding), ("inner.zip", &zip.bytes)]);
     let file = TempArchive::new(&outer);
     let parent = file.open();
-    let budget = TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new());
+    let decoded = (padding.len() + zip.bytes.len()) as u64;
+    let limits = TraversalLimits {
+        max_decoded_bytes: decoded,
+        max_temp_bytes: zip.bytes.len() as u64,
+        ..TraversalLimits::default()
+    };
+    let denied = TraversalBudget::new(
+        TraversalLimits {
+            max_decoded_bytes: decoded - 1,
+            ..limits.clone()
+        },
+        &CancellationToken::new(),
+    );
+    assert!(matches!(
+        nested(&parent, 1, &denied, None),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert_eq!(denied.usage().temp_bytes, 0);
+    let budget = TraversalBudget::new(limits, &CancellationToken::new());
     let child = nested(&parent, 1, &budget, None).unwrap();
     assert_eq!(child.capabilities().format.id, "zip");
     assert_eq!(child.entries[0].name.display, "a.txt");
-    assert!(
-        budget.usage().decoded_bytes >= (padding.len() + zip.bytes.len()) as u64,
-        "{:?}",
-        budget.usage()
-    );
+    assert_eq!(budget.usage().decoded_bytes, decoded);
+    assert_eq!(budget.usage().peak_temp_bytes, zip.bytes.len() as u64);
 }
 
 /// Opening an entry of a solid 7z as an archive, as `--inner` does,
