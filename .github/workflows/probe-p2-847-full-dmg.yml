@@ -1,0 +1,53 @@
+name: Reproduce the full macOS disk image build
+
+on:
+  push:
+    branches: [probe/p2-847-full-dmg]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-full:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: always
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target "$TARGET"
+      - name: Select the original macOS package SDK
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-full
+      - name: Package from the failed source with create diagnostics enabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code ec1bb1ba74ede3b3a5f4a5ef3a15126df27f84de HEAD -- . ':!.github/workflows/probe-p2-847-full-dmg.yml'
+          sw_vers
+          df -h "$PWD" "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/dmg-diagnostics"
+          mkdir "$bin"
+          cat > "$bin/hdiutil" <<'SH'
+          #!/bin/bash
+          if [[ $1 == create && $2 == -quiet ]]; then
+            shift 2
+            exec /usr/bin/hdiutil create "$@"
+          fi
+          exec /usr/bin/hdiutil "$@"
+          SH
+          chmod +x "$bin/hdiutil"
+          PATH="$bin:$PATH" cargo xtask package --target "$TARGET"
+      - name: Verify the full package and disk image
+        run: |
+          cargo xtask verify-package --target "$TARGET"
+          cargo xtask verify-dmg --target "$TARGET"
