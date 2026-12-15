@@ -155,9 +155,11 @@ def replay(application, output, source):
 
         trigger("Copy Diagnostics")
         diagnostic = wait("the ArcForge diagnostics on the clipboard", clipboard).decode()
-        assert "ArcForge" in diagnostic and source in diagnostic, diagnostic
-        assert "Linux" in diagnostic and "Providers" in diagnostic, diagnostic
         check_private(diagnostic)
+        assert "ArcForge" in diagnostic and source in diagnostic, "Diagnostics lack build identity."
+        assert "System:" in diagnostic and "x86_64" in diagnostic and "Providers:" in diagnostic, (
+            "Diagnostics lack system or provider information."
+        )
         report["actions"]["Copy Diagnostics"] = {"redacted": True, "bytes": len(diagnostic.encode())}
         save("05-diagnostics-copied")
 
