@@ -1954,16 +1954,22 @@ func captureDeniedSave() throws {
         throw Failure("The file to rename is not visible")
     }
     try stageArchiveRowRename(frame: frame, entry: entry, renamed: revised)
-    _ = try awaitState("The rename was not staged") { namedArchiveRow(revised, in: window) }
+    let stagedRow = "\(revised), Renamed from \(entry)"
+    _ = try awaitState("The rename was not staged") { namedArchiveRow(stagedRow, in: window) }
     try checkSource()
     try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: source.path)
     try require(!files.isWritableFile(atPath: source.path) && files.isWritableFile(atPath: archive.path),
                 "The folder must refuse replacement while the file remains writable")
     try press(Key.s, .maskCommand)
     _ = try awaitState("Save did not report a retained archive and staged changes", timeout: 25) {
-        let visible = texts(window).joined(separator: " ")
-        return visible.contains("Your changes are still staged") && visible.contains("it was kept at")
-            && namedArchiveRow(revised, in: window) != nil ? true : nil
+        // The live alert owns the error. The visible status and the outline
+        // still describe the staged change.
+        let visible = descendants(window).flatMap { node in
+            ["AXTitle", "AXDescription", "AXValue"].compactMap { text(node, $0) }
+        }
+        return visible.contains { $0.contains("Your changes are still staged") }
+            && visible.contains { $0.contains("the verified archive was not published") && $0.contains("it was kept at") }
+            && namedArchiveRow(stagedRow, in: window) != nil ? true : nil
     }
     try checkSource()
     try require(shoot("01-denied-save", area: union([window])), "Could not capture the failed Save")
