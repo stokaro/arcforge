@@ -48,6 +48,10 @@ public static class ArcForgeExtractionReplay {
         return SendMessageW(window, 0x0147, IntPtr.Zero, IntPtr.Zero).ToInt32(); // CB_GETCURSEL
     }
 
+    public static int ChoiceCount(IntPtr window) {
+        return SendMessageW(window, 0x0146, IntPtr.Zero, IntPtr.Zero).ToInt32(); // CB_GETCOUNT
+    }
+
     public static int ConflictCount(IntPtr list) {
         return SendMessageW(list, 0x1004, IntPtr.Zero, IntPtr.Zero).ToInt32(); // LVM_GETITEMCOUNT
     }
@@ -103,14 +107,25 @@ function Combo([IntPtr]$Window, [string]$Name, [int]$Index) {
         }
     }
     $position = [ArcForgeExtractionReplay]::DropButton($handle)
+    $originalCount = [ArcForgeExtractionReplay]::ChoiceCount($handle)
     [ArcForgeDesktop]::ClickAt($Window, $position[0], $position[1], $true)
     $null = Wait-For "the expanded $Name list" { [ArcForgeExtractionReplay]::IsOpen($handle) }
     Press 'Home'
     for ($i = 0; $i -lt $Index; $i++) { Press 'Down' }
     Press 'Enter'
-    $null = Wait-For "$Name at choice $Index with focus back in its dialog" {
+    # The conflict list removes its "Choose an action" entry when the
+    # workspace acknowledges the decision. Option combos keep their items.
+    $settledIndex = $Index
+    $settledCount = $originalCount
+    if ($Name -ceq 'For selected item') {
+        $settledIndex--
+        $settledCount--
+    }
+    $null = Wait-For "$Name at acknowledged choice $settledIndex" {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $Window -and
-            [ArcForgeExtractionReplay]::SelectedIndex($handle) -eq $Index -and -not [ArcForgeExtractionReplay]::IsOpen($handle)
+            [ArcForgeExtractionReplay]::SelectedIndex($handle) -eq $settledIndex -and
+            [ArcForgeExtractionReplay]::ChoiceCount($handle) -eq $settledCount -and
+            -not [ArcForgeExtractionReplay]::IsOpen($handle)
     }
 }
 
