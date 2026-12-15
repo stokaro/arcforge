@@ -1089,25 +1089,43 @@ jobs:
           path: dist-app-store/
           if-no-files-found: error
           retention-days: 14
+  # Isolate Finder, Launch Services, and the App Sandbox container for each replay.
+  macos-app-store-native:
+    needs: macos-app-store
+    name: App Store native replay (${{ matrix.scene }})
+    runs-on: macos-15
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [editor, recents, quicklook]
+    env:
+      PACKAGE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-store-bundle-aarch64-apple-darwin
+          path: ${{ runner.temp }}/arcforge-mas-input
       - name: Unpack the verified App Store development package for native tests
-        id: mas-native-package
-        env:
-          PACKAGE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          bundles=(dist-app-store/*.zip)
+          bundles=("$RUNNER_TEMP/arcforge-mas-input"/*.zip)
           test "${#bundles[@]}" -eq 1
-          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/arcforge-mas-editor-package"
-          manifests=("$RUNNER_TEMP/arcforge-mas-editor-package"/*/BUILD-INFO.json)
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/arcforge-mas-package"
+          manifests=("$RUNNER_TEMP/arcforge-mas-package"/*/BUILD-INFO.json)
           test "${#manifests[@]}" -eq 1
-          jq -e --arg sha "$PACKAGE_COMMIT" --arg target "$TARGET" \
-            '.source_commit == $sha and .source_dirty == false and .target == $target and .variant == "app-store"' \
+          jq -e --arg sha "$PACKAGE_COMMIT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
             "${manifests[0]}"
           app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
           printf 'ARCFORGE_MAS_CI_APP=%s\n' "$app" >> "$GITHUB_ENV"
       - name: Save a watched archive member through TextEdit
-        env:
-          PACKAGE_COMMIT: ${{ github.sha }}
+        if: matrix.scene == 'editor'
         run: |
           set -euo pipefail
           export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/arcforge-mas-textedit-replay"
@@ -1116,18 +1134,9 @@ jobs:
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-editor
           jq -e '.copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
             and .editor_update_staged and .archive_unchanged_before_save and .zip_verified_after_save' "$output/report.json"
-      - name: Upload the App Sandbox editor replay
-        if: always() && !cancelled()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-app-store-editor
-          path: ${{ runner.temp }}/arcforge-mas-editor/
-          if-no-files-found: warn
-          retention-days: 14
       - name: Reopen a saved archive and ask again after it moves
-        if: always() && !cancelled() && steps.mas-native-package.outcome == 'success'
+        if: matrix.scene == 'recents'
         env:
-          PACKAGE_COMMIT: ${{ github.sha }}
           ARCFORGE_EXPECT_RECENT_BOOKMARK: "1"
           ARCFORGE_CHECK_RECENT_SAVE: "1"
         run: |
@@ -1136,18 +1145,8 @@ jobs:
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recents
           jq -e '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access
             and .saved_archive_reopened_without_question and .archive_unchanged' "$output/report.json"
-      - name: Upload the App Sandbox recent archives replay
-        if: always() && !cancelled()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-app-store-recents
-          path: ${{ runner.temp }}/arcforge-mas-recents/
-          if-no-files-found: warn
-          retention-days: 14
       - name: Show the ZIP through the App Store Quick Look extension in Finder
-        if: always() && !cancelled() && steps.mas-native-package.outcome == 'success'
-        env:
-          PACKAGE_COMMIT: ${{ github.sha }}
+        if: matrix.scene == 'quicklook'
         run: |
           set -euo pipefail
           extension="$ARCFORGE_MAS_CI_APP/Contents/PlugIns/ArcForgeQuickLook.appex"
@@ -1157,12 +1156,12 @@ jobs:
               and ([keys[] | select(startswith("com.apple.security.temporary-exception"))] | length == 0)'
           python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_MAS_CI_APP" \
             --output "$RUNNER_TEMP/arcforge-mas-quicklook" --commit "$PACKAGE_COMMIT"
-      - name: Upload the App Sandbox Quick Look replay
+      - name: Upload the App Sandbox replay
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: macos-app-store-quicklook
-          path: ${{ runner.temp }}/arcforge-mas-quicklook/
+          name: macos-app-store-${{ matrix.scene }}
+          path: ${{ runner.temp }}/arcforge-mas-${{ matrix.scene }}/
           if-no-files-found: warn
           retention-days: 14
   # ArcForge Unpacker Free (#643), see docs/decisions/build-variants.md. Its
@@ -1213,6 +1212,8 @@ jobs:
           retention-days: 14
       - name: Capture the verified Unpacker Free app
         id: capture-unpacker
+        env:
+          PACKAGE_COMMIT: ${{ github.sha }}
         if: contains(github.event.pull_request.labels.*.name, 'ci-screenshots')
         run: |
           mkdir -p "$RUNNER_TEMP/unpacker-package"
@@ -1221,7 +1222,8 @@ jobs:
           apps=("$RUNNER_TEMP"/unpacker-package/*/"ArcForge Unpacker Free.app")
           test "${#apps[@]}" -eq 1
           test -d "${apps[0]}"
-          swift scripts/capture_macos_settings_activity.swift             "${apps[0]}" "$RUNNER_TEMP/unpacker-free-capture" unpacker
+          swift scripts/capture_macos_settings_activity.swift \
+            "${apps[0]}" "$RUNNER_TEMP/unpacker-free-capture" unpacker
       - name: Upload the Unpacker Free screenshots
         if: always() && (steps.capture-unpacker.outcome == 'success' || steps.capture-unpacker.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

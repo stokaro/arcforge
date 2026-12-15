@@ -250,9 +250,10 @@ differs from the macOS bundle described here in this:
   tests separately with the sandbox and its own Library container.
 
 CI packages and checks it in **App Store variant macOS ARM64** on main and
-pull requests labeled `ci-screenshots`. This is a development package for
-disposable machines. Store distribution signing, packaging, and upload are
-tracked in #636.
+pull requests labeled `ci-screenshots`. The native replay jobs each start
+from that verified package, with a separate Finder session and sandbox
+container for TextEdit, Open Recent, and Quick Look. Store distribution
+signing, packaging, and upload are tracked in #636.
 
 ### Unpacker Free variant
 
