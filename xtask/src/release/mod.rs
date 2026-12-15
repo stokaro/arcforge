@@ -13,6 +13,7 @@ pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
 pub(crate) mod rpm;
+pub(crate) mod store_installer;
 pub(crate) mod universal;
 pub(crate) mod unpack;
 

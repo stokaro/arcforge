@@ -255,6 +255,8 @@ from that verified package, with a separate Finder session and sandbox
 container for TextEdit, Open Recent, and Quick Look. Store distribution
 signing, packaging, and upload are tracked in #636.
 
+#### Universal App Store development candidates
+
 For a universal development package, build both architectures of one
 Store variant from the same clean source revision with the same SDK. Run
 `cargo xtask package-universal --variant app-store` in the same checkout.
@@ -272,6 +274,8 @@ development artifacts for testing the sandbox and layout. The
 **Mac App Store development candidates** workflow builds both thin ZIPs for
 each product and stores the verified universal ZIP as an Actions artifact.
 The workflow runs on relevant pull requests and can also be started manually.
+It also records the [Installer rehearsal](mac-app-store-setup.md#rehearse-the-installer-package-locally)
+for each product, using the same three input ZIPs.
 
 ### Unpacker Free variant
 

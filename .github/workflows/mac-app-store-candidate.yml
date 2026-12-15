@@ -93,6 +93,17 @@ jobs:
         run: |
           cargo xtask package-universal --variant "$VARIANT"
           cargo xtask verify-package --variant "$VARIANT" --target universal-apple-darwin
+      - name: Rehearse versioned Installer packaging
+        run: |
+          cargo xtask package-store-installer-dev --variant "$VARIANT" \
+            --store-version 1.0.0 --store-build 1.0.1 \
+            --report "$RUNNER_TEMP/arcforge-store-installer-dev"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mas-dev-installer-verification-${{ matrix.variant }}
+          path: ${{ runner.temp }}/arcforge-store-installer-dev/INSTALLER-INFO.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mas-dev-universal-${{ matrix.variant }}

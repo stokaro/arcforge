@@ -103,6 +103,37 @@ Native CMS/profile verification and Apple service access need the real signing
 assets. The tests use generated test identities and a synthetic profile at that
 boundary; they are not evidence of a valid Apple account.
 
+## Rehearse the Installer package locally
+
+On macOS, build and verify both slices of the selected variant from a clean
+checkout. Leave both thin ZIPs next to the universal ZIP as described in the
+[development packaging instructions](release.md#universal-app-store-development-candidates).
+
+```sh
+cargo xtask package-store-installer-dev --variant app-store \
+  --store-version 1.4.0 --store-build 23.1 --report /path/to/new-report
+```
+
+Use `unpacker-free` for the separate free product. The command checks the exact
+input commit and both architecture slices. It replaces the version and build in
+a temporary copy of the app, including the paid Quick Look extension, and
+renews their ad hoc signatures. It builds an unsigned Installer package for
+`/Applications` and expands it for verification. The report binds the exact
+input ZIP and executable slices to the installer digest and records the
+bundle ID, macOS minimum, version, and build. The PR workflow uploads this
+report as development evidence.
+
+Use three decimal components for the Store version and up to three for the
+build number. The developer rehearsal uses sample numbers. Before an actual
+upload, choose a build number higher than the last uploaded build for that app.
+The [Apple packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+and [build version reference](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion)
+cover distribution signing and the App Store build numbering requirements.
+
+The rehearsal only runs the local packaging and verification tools. The
+installer is unsigned and has no distribution profile. It is not a candidate
+for App Store Connect or TestFlight.
+
 ## Store edition rules
 
 These hold for every store product and none of them applies to the direct
