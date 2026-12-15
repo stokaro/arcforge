@@ -21,7 +21,10 @@
 // Launch Services starts it, as Finder does, because the App Sandbox does
 // not let it read a path from its command line.
 //
-// Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [free-edition|unpacker]
+// Set ARCFORGE_TEXTEDIT_REPLAY to the compiled TextEdit input driver for
+// "app-store-editor", which stages and saves the edit from another app.
+// Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
+// Modes: free-edition, unpacker, app-store-recents, app-store-editor.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -153,7 +156,8 @@ try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightS
 let freeEdition = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "free-edition"
 let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "unpacker"
 let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
-try require(freeEdition || unpacker || appStoreRecents || CommandLine.arguments.count == 3,
+let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
+try require(freeEdition || unpacker || appStoreRecents || appStoreEditor || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -200,7 +204,7 @@ enum Key {
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
     static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
     static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
-    static let v: CGKeyCode = 9, w: CGKeyCode = 13
+    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1
 }
 
 let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
@@ -1064,32 +1068,39 @@ func captureFreeWindow() throws {
     }
 }
 
-func captureFreeContextMenu(numberedFrom first: Int = 8,
-                            check: ([String], String) throws -> Void = requireAbsent) throws {
-    guard let row = focused(), let frame = bounds(row) else { throw Failure("No row has the keyboard") }
+func openRowContextMenu(_ row: AXUIElement) throws -> (AXUIElement, CGPoint) {
+    guard let frame = bounds(row) else { throw Failure("The archive row is not visible") }
     let point = CGPoint(x: frame.minX + min(120, frame.width / 2), y: frame.midY)
-    func click(_ kinds: [CGEventType], _ button: CGMouseButton) {
-        for kind in kinds {
-            CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: kind, mouseCursorPosition: point, mouseButton: button)?
-                .post(tap: .cghidEventTap)
-            pause(0.1)
-        }
+    clickRow(at: point, kinds: [.mouseMoved, .rightMouseDown, .rightMouseUp], button: .right)
+    return (try awaitState("The row has no context menu") { rowContextMenu(at: point) }, point)
+}
+
+func clickRow(at point: CGPoint, kinds: [CGEventType], button: CGMouseButton) {
+    for kind in kinds {
+        CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: kind, mouseCursorPosition: point, mouseButton: button)?
+            .post(tap: .cghidEventTap)
+        pause(0.1)
     }
-    click([.mouseMoved, .rightMouseDown, .rightMouseUp], .right)
+}
+
+func rowContextMenu(at point: CGPoint) -> AXUIElement? {
     // A context menu is not among the children of the application, so look
     // for it where it opened: below and to the right of the pointer.
-    func opened() -> AXUIElement? {
-        var found: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(arcforge, Float(point.x + 30), Float(point.y + 20), &found) == .success else { return nil }
-        for _ in 0..<6 where found.map(role) != "AXMenu" { found = found.flatMap { attribute($0, "AXParent") }.map { $0 as! AXUIElement } }
-        return found.flatMap { role($0) == "AXMenu" && bounds($0) != nil ? $0 : nil }
-    }
-    let menu = try awaitState("The row has no context menu", opened)
+    var found: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(arcforge, Float(point.x + 30), Float(point.y + 20), &found) == .success else { return nil }
+    for _ in 0..<6 where found.map(role) != "AXMenu" { found = found.flatMap { element($0, "AXParent") } }
+    return found.flatMap { role($0) == "AXMenu" && bounds($0) != nil ? $0 : nil }
+}
+
+func captureFreeContextMenu(numberedFrom first: Int = 8,
+                            check: ([String], String) throws -> Void = requireAbsent) throws {
+    guard let row = focused() else { throw Failure("No row has the keyboard") }
+    let (menu, point) = try openRowContextMenu(row)
     pause(0.5)
     let found = lines(menu)
     record("opened the context menu of a row", keys: "a right click", ["items": found])
     _ = shoot(String(format: "%02d-context-menu", first), area: union([archiveWindow(), menu]))
-    for _ in 0..<4 where opened() != nil { try press(Key.escape); pause(0.5) }
+    for _ in 0..<4 where rowContextMenu(at: point) != nil { try press(Key.escape); pause(0.5) }
     try check(found, "The context menu")
     try require(!found.contains { $0.hasPrefix("Rename") || $0.hasPrefix("Cut") }, "The context menu renames or moves: \(found)")
     let (extract, how) = try openToolbarMenu("Extract") { label($0) == "Extract" && !["AXMenuItem", "AXMenu"].contains(role($0)) }
@@ -1099,7 +1110,7 @@ func captureFreeContextMenu(numberedFrom first: Int = 8,
     for _ in 0..<4 where popUp() != nil { try press(Key.escape) }
     // Control-F5 leaves the keyboard in the toolbar. After the click the
     // pointer goes away, so that no tooltip is in the next pictures.
-    click([.leftMouseDown, .leftMouseUp], .left)
+    clickRow(at: point, kinds: [.leftMouseDown, .leftMouseUp], button: .left)
     CGWarpMouseCursorPosition(CGPoint(x: display.maxX - 2, y: display.maxY - 2))
     CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: display.maxX - 3, y: display.maxY - 3), mouseButton: .left)?
         .post(tap: .cghidEventTap)
@@ -1634,6 +1645,12 @@ func currentPicker(_ title: String) -> AXUIElement? {
     }
 }
 
+func namedArchiveRow(_ entry: String, in window: AXUIElement) -> AXUIElement? {
+    descendants(window).first { row in
+        role(row) == "AXRow" && (cells(row) + [label(row) ?? ""]).contains(entry)
+    }
+}
+
 func recentArchiveListing(_ archive: String, entry: String) -> AXUIElement? {
     elements(arcforge, "AXWindows").first { window in
         // The native picker exposes the selected ZIP's Quick Look preview
@@ -1641,9 +1658,7 @@ func recentArchiveListing(_ archive: String, entry: String) -> AXUIElement? {
         // An open archive must own its own titled workspace and list.
         text(window, "AXSubrole") == "AXStandardWindow" &&
         text(window, "AXTitle")?.contains(archive) == true &&
-        descendants(window).contains { row in
-            role(row) == "AXRow" && (cells(row) + [label(row) ?? ""]).contains(entry)
-        }
+        namedArchiveRow(entry, in: window) != nil
     }
 }
 
@@ -1668,6 +1683,47 @@ func openRecent(_ name: String, recording menuScene: String? = nil) throws {
     record("chose \(name) from File > Open Recent", keys: "AXPress")
 }
 
+func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -> Data {
+    let before = try Data(contentsOf: file)
+    let identity = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+    guard let window = recentArchiveListing(file.lastPathComponent, entry: entry),
+          let row = namedArchiveRow(entry, in: window), let frame = bounds(row) else {
+        throw Failure("The bookmarked archive has no visible entry to rename")
+    }
+    let point = CGPoint(x: frame.minX + min(100, frame.width / 2), y: frame.midY)
+    clickRow(at: point, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+    try press(Key.enter)
+    _ = try awaitState("Return did not open the inline rename field") {
+        focused().flatMap { role($0) == "AXTextField" && text($0, "AXValue") == entry ? $0 : nil }
+    }
+    let clipboard = NSPasteboard.general
+    clipboard.clearContents()
+    clipboard.setString(renamed, forType: .string)
+    try press(Key.a, .maskCommand)
+    try press(Key.v, .maskCommand)
+    _ = try awaitState("The rename field did not show the new name") {
+        focused().flatMap { text($0, "AXValue") == renamed ? $0 : nil }
+    }
+    try press(Key.enter)
+    try require(Data(contentsOf: file) == before, "Staging the rename changed the original ZIP")
+    try press(Key.s, .maskCommand)
+    let saved = try awaitState("Save did not publish the renamed entry", timeout: 25) {
+        (try? Data(contentsOf: file)).flatMap { $0 == before ? nil : $0 }
+    }
+    let publishedIdentity = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+    try require(identity != nil && publishedIdentity != nil && identity != publishedIdentity,
+                "Save did not replace the original file")
+    let verified = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert archive.namelist() == [sys.argv[2]]
+            assert archive.testzip() is None
+            assert archive.read(sys.argv[2]) == b'A synthetic ledger.\\n'
+        """, file.path, renamed])
+    try require(verified.status == 0, "The saved ZIP did not preserve the synthetic payload")
+    return saved
+}
+
 func captureAppStoreRecents() throws {
     let documents = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
     let folder = documents.appendingPathComponent("ArcForge Recent Access \(UUID().uuidString)", isDirectory: true)
@@ -1681,8 +1737,10 @@ func captureAppStoreRecents() throws {
         file.path, entry])
     try require(made.status == 0, "The ZIP fixture could not be created")
     let before = try Data(contentsOf: file)
+    var stableArchive = before
+    var currentEntry = entry
     defer {
-        report["archive_unchanged"] = (try? Data(contentsOf: file)) == before
+        report["archive_unchanged"] = (try? Data(contentsOf: file)) == stableArchive
     }
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
@@ -1745,6 +1803,23 @@ func captureAppStoreRecents() throws {
     try shoot("04-reopened", window: reopened)
     try require(Data(contentsOf: file) == before, "Reopening changed the archive")
     if expectBookmark {
+        if environment["ARCFORGE_CHECK_RECENT_SAVE"] == "1" {
+            currentEntry = "Revised Ledger.txt"
+            stableArchive = try saveBookmarkedArchive(file, entry: entry, renamed: currentEntry)
+            let savedProcess = processIdentifier()
+            try press(Key.q, .maskCommand)
+            _ = try awaitState("ArcForge did not quit after Save") { running() ? nil : true }
+            try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+            try require(processIdentifier() != savedProcess, "ArcForge did not start a new process after Save")
+            try openRecent(name)
+            let restored = try awaitState("The saved archive did not reopen", timeout: 25) {
+                currentPicker("Allow") ?? recentArchiveListing(name, entry: currentEntry)
+            }
+            try require(currentPicker("Allow") == nil, "Open Recent asked again for the archive that ArcForge saved")
+            try require(Data(contentsOf: file) == stableArchive, "Reopening the saved archive changed its bytes")
+            report["saved_archive_reopened_without_question"] = true
+            try shoot("06-reopened-after-save", window: restored)
+        }
         let reopenedProcess = processIdentifier()
         try press(Key.q, .maskCommand)
         _ = try awaitState("ArcForge did not quit after reopening the bookmarked archive") {
@@ -1753,7 +1828,7 @@ func captureAppStoreRecents() throws {
         let moved = folder.appendingPathComponent("Moved Ledger.zip")
         try FileManager.default.moveItem(at: file, to: moved)
         // A new file occupies the old path. This does not grant access to it.
-        try before.write(to: file)
+        try stableArchive.write(to: file)
         try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
         try require(processIdentifier() != reopenedProcess, "ArcForge did not start a third process")
         try openRecent(name)
@@ -1766,12 +1841,108 @@ func captureAppStoreRecents() throws {
         _ = try awaitState("Cancel did not dismiss the replacement archive's Allow panel") {
             currentPicker("Allow") == nil ? true : nil
         }
-        try require(recentArchiveListing(name, entry: entry) == nil,
+        try require(recentArchiveListing(name, entry: currentEntry) == nil,
                     "Cancel opened the replacement archive")
-        try require(Data(contentsOf: moved) == before && Data(contentsOf: file) == before,
+        try require(Data(contentsOf: moved) == stableArchive && Data(contentsOf: file) == stableArchive,
                     "Reauthorization changed one of the archives")
         report["moved_bookmark_asked_for_access"] = true
     }
+}
+
+// MARK: App Store external editor
+
+func captureAppStoreEditor() throws {
+    guard let editorReplay = environment["ARCFORGE_TEXTEDIT_REPLAY"] else {
+        throw Failure("Pass the TextEdit save replay executable")
+    }
+    let name = "Editor Round Trip.zip"
+    let entry = "Synthetic Editor Notes.txt"
+    let baseline = "Original synthetic notes.\n"
+    let suffix = "Edited and saved in TextEdit.\n"
+    let documents = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let folder = documents.appendingPathComponent("ArcForge Editor Replay \(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(name)
+    let made = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], 'x') as archive:
+            archive.writestr(sys.argv[2], sys.argv[3])
+            archive.writestr('Untouched.txt', 'untouched\\n')
+        """, file.path, entry, baseline])
+    try require(made.status == 0, "Could not make the editor fixture")
+    let before = try Data(contentsOf: file)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
+    let window = try awaitState("The archive handed off by Launch Services did not open") {
+        recentArchiveListing(name, entry: entry)
+    }
+    guard let row = namedArchiveRow(entry, in: window) else {
+        throw Failure("The editor entry is missing")
+    }
+    let (menu, _) = try openRowContextMenu(row)
+    guard let open = elements(menu).first(where: { label($0) == "Open in Default App" }) else {
+        throw Failure("The row menu did not offer Open in Default App")
+    }
+    try require(shoot("01-open-in-default-app", area: union([window, menu])), "The Open command was not captured")
+    AXUIElementPerformAction(open, "AXPress" as CFString)
+    record("opened the selected ZIP member", keys: "AXPress")
+    let editorCopy = try awaitState("TextEdit did not open the selected archive member", timeout: 25) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit")
+            .flatMap { elements(AXUIElementCreateApplication($0.processIdentifier), "AXWindows") }
+            .compactMap { text($0, "AXDocument").flatMap { URL(string: $0) } }
+            .first { $0.isFileURL && $0.lastPathComponent == entry }
+            .map { $0.resolvingSymlinksInPath() }
+    }
+    try require(Data(contentsOf: editorCopy) == Data(baseline.utf8), "TextEdit received different bytes")
+    report["copy_in_app_container"] = editorCopy.pathComponents.contains("com.stokaro.arcforge")
+    report["copy_in_private_session"] = editorCopy.pathComponents.contains { $0.hasPrefix("session-") }
+    try require(shoot("02-textedit-copy", area: display), "The opened TextEdit copy was not captured")
+    let saved = run(editorReplay, [editorCopy.path, suffix, String(processIdentifier())])
+    try require(saved.status == 0, "TextEdit Save failed: \(saved.output)")
+    let editor = try JSONSerialization.jsonObject(with: Data(saved.output.utf8)) as? [String: Any]
+    try require(editor?["replacement_observed"] as? Bool == true, "TextEdit did not replace the watched copy")
+    report["editor"] = editor
+    let question = "Do you want to update “\(entry)” in “\(name)”?"
+    let sheet = try awaitState("The watched copy did not offer Update") {
+        let windows = elements(arcforge, "AXWindows")
+        return (windows.flatMap { sheets($0) } + windows).first {
+            texts($0).contains(question) && buttons($0).contains("Update")
+        }
+    }
+    try require(shoot("03-watched-change", area: union([window, sheet])), "The Update sheet was not captured")
+    try require(Data(contentsOf: file) == before, "TextEdit modified the source archive")
+    let update = try awaitState("The Update button did not become clickable") {
+        guard foreground(), let button = descendants(sheet).first(where: { role($0) == "AXButton" && label($0) == "Update" }),
+              let frame = bounds(button) else { return nil as CGPoint? }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        var target: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(arcforge, Float(point.x), Float(point.y), &target) == .success,
+              let target, label(target) == "Update" else { return nil }
+        return point
+    }
+    clickRow(at: update, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+    record("clicked Update", keys: "primary click")
+    _ = try awaitState("The Update sheet did not finish") {
+        foreground() && !elements(arcforge, "AXWindows").flatMap(texts).contains(question) ? true : nil
+    }
+    try require(Data(contentsOf: file) == before, "Staging modified the source archive before Save")
+    report["archive_unchanged_before_save"] = true
+    try press(Key.s, .maskCommand)
+    _ = try awaitState("Save did not publish the staged change") {
+        (try? Data(contentsOf: file)).flatMap { $0 == before ? nil : true }
+    }
+    let checked = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert sorted(archive.namelist()) == sorted([sys.argv[2], 'Untouched.txt'])
+            assert archive.testzip() is None
+            assert archive.read(sys.argv[2]) == sys.argv[3].encode()
+            assert archive.read('Untouched.txt') == b'untouched\\n'
+        """, file.path, entry, baseline + suffix])
+    try require(checked.status == 0, "The saved ZIP did not contain exactly the expected bytes")
+    report["zip_verified_after_save"] = true
+    try shoot("04-verified-zip", window: window)
 }
 
 // MARK: -
@@ -1784,9 +1955,13 @@ func write() {
     try? bytes?.write(to: output.appendingPathComponent("report.json"))
 }
 
-if appStoreRecents {
+if appStoreRecents || appStoreEditor {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-    stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
+    if appStoreRecents {
+        stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
+    } else {
+        stage("App Store TextEdit round trip") { try captureAppStoreEditor() }
+    }
     quit()
     write()
     for failure in failures { fputs(failure + "\n", stderr) }

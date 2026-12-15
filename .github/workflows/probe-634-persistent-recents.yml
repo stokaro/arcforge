@@ -42,9 +42,10 @@ jobs:
           app="$(dirname "${manifests[0]}")/ArcForge.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           printf 'ARCFORGE_APP_STORE_APP=%s\nPACKAGE_COMMIT=%s\n' "$app" "$GITHUB_SHA" >> "$GITHUB_ENV"
-      - name: Reopen a known archive and ask again after it moves
+      - name: Save and reopen a known archive, then ask again after it moves
         env:
           ARCFORGE_EXPECT_RECENT_BOOKMARK: '1'
+          ARCFORGE_CHECK_RECENT_SAVE: '1'
         run: swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$RUNNER_TEMP/persistent-recents" app-store-recents
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
