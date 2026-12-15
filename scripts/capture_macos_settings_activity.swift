@@ -26,7 +26,7 @@
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
-// app-store-association, app-store-split-zip.
+// app-store-association, app-store-split-zip, app-store-keychain.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -165,8 +165,9 @@ let appStoreHandoff = CommandLine.arguments.count == 4 && CommandLine.arguments[
 let appStoreRecovery = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recovery"
 let appStoreAssociation = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-association"
 let appStoreSplitZip = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-split-zip"
+let appStoreKeychain = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-keychain"
 let storeReplay = appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites
-    || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip
+    || appStoreHandoff || appStoreRecovery || appStoreAssociation || appStoreSplitZip || appStoreKeychain
 try require(freeEdition || unpacker || storeReplay || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
@@ -2701,6 +2702,107 @@ func captureAppStoreSplitZip() throws {
     report["original_and_replacement_volumes_unchanged"] = true
 }
 
+// MARK: App Store remembered ZIP password
+
+func captureAppStoreKeychain() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let folder = documents.appendingPathComponent("ArcForge Keychain Replay \(UUID().uuidString)", isDirectory: true)
+    let name = "Encrypted ZIP Fixture.zip"
+    let archive = folder.appendingPathComponent(name)
+    defer { try? files.removeItem(at: folder) }
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    let fixture = run("/usr/bin/python3", ["-B", "-c", """
+        import sys
+        from pathlib import Path
+        from scripts.update_conformance_manifest import source_bytes
+        Path(sys.argv[1]).write_bytes(source_bytes('tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip'))
+        """, archive.path])
+    try require(fixture.status == 0, "Could not decode the synthetic encrypted ZIP")
+    let original = try Data(contentsOf: archive)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+
+    func startFixture() throws -> AXUIElement {
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: archive)
+        return try awaitState("The encrypted ZIP did not show its listing") {
+            recentArchiveListing(name, entry: "copy.txt")
+        }
+    }
+
+    func passwordQuestion() -> AXUIElement? {
+        currentPicker("OK").flatMap { picker in
+            texts(picker).contains("Enter the password for “\(name)”.") ? picker : nil
+        }
+    }
+
+    func integrityResult() -> AXUIElement? {
+        archiveWindow().flatMap { window in
+            sheets(window).first { sheet in
+                texts(sheet).contains("All 7 entries in “\(name)” are intact.") && buttons(sheet).contains("OK")
+            }
+        }
+    }
+
+    let window = try startFixture()
+    try press(Key.t, .maskCommand)
+    let question = try awaitState("Test Archive did not ask for the fixture password", passwordQuestion)
+    let choice = try awaitState("The password question has no opt-in Keychain checkbox") {
+        descendants(question).first { role($0) == "AXCheckBox" && label($0) == "Remember this password in my keychain" }
+    }
+    try require(text(choice, "AXValue") == "0", "Remembering a password was not opt-in")
+    try require(shoot("01-keychain-opt-in", area: union([window, question])), "The password request was not captured")
+    // This is the checked-in conformance fixture's test value. The replay
+    // never queries keychain data or reads the field's accessible value.
+    try type("arcforge-77")
+    let marked = AXUIElementPerformAction(choice, "AXPress" as CFString)
+    try require(marked == .success && text(choice, "AXValue") == "1", "Could not choose to remember the fixture password")
+    try press(Key.enter)
+    let first = try awaitState("The entered password did not verify all 7 entries", timeout: 25, integrityResult)
+    try pressButton("OK", in: first)
+    _ = try awaitState("ArcForge did not report writing the fixture password to Keychain") {
+        texts(window).first { $0.contains("Password remembered in the keychain") }
+    }
+    report["test_password_saved"] = true
+    let originalProcess = processIdentifier()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after saving the password") { running() ? nil : true }
+
+    let restarted = try startFixture()
+    try require(processIdentifier() != originalProcess, "ArcForge reused the original process")
+    try press(Key.t, .maskCommand)
+    let resumed = try awaitState("Test Archive neither verified the ZIP nor asked for a password", timeout: 25) {
+        passwordQuestion() ?? integrityResult()
+    }
+    try require(passwordQuestion() == nil, "The installed app asked for a password it had remembered")
+    try require(shoot("02-keychain-verified-after-relaunch", area: union([restarted, resumed])),
+                "The integrity result after relaunch was not captured")
+    try pressButton("OK", in: resumed)
+    report["saved_password_verified_entries_after_relaunch"] = 7
+
+    let (fileMenu, _) = try openMenu("File")
+    guard let forget = elements(fileMenu).first(where: { label($0) == "Forget Remembered Password" }),
+          text(forget, "AXEnabled") == "1" else { throw Failure("File did not offer to forget the open archive's password") }
+    AXUIElementSetMessagingTimeout(forget, 1)
+    AXUIElementPerformAction(forget, "AXPress" as CFString)
+    _ = try awaitState("ArcForge did not report removing the fixture password from Keychain") {
+        texts(restarted).first { $0.contains("Forgot the password remembered in the keychain for “\(name)”") }
+    }
+    report["test_password_forgotten"] = true
+    let secondProcess = processIdentifier()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after forgetting the password") { running() ? nil : true }
+    let reopened = try startFixture()
+    try require(processIdentifier() != secondProcess, "ArcForge reused the process after forgetting the password")
+    try press(Key.t, .maskCommand)
+    let renewed = try awaitState("Test Archive did not ask again after forgetting the password", passwordQuestion)
+    try require(shoot("03-keychain-password-required-again", area: union([reopened, renewed])),
+                "The renewed password request was not captured")
+    try pressButton("Cancel", in: renewed)
+    try require(Data(contentsOf: archive) == original, "The Keychain test modified the encrypted ZIP")
+    report["password_requested_again_after_forgetting"] = true
+    report["encrypted_zip_unchanged"] = true
+}
+
 // MARK: -
 
 func write() {
@@ -2727,8 +2829,10 @@ if storeReplay {
         stage("App Store edited copy recovery after termination") { try captureAppStoreEditor(recoverAfterRestart: true) }
     } else if appStoreAssociation {
         stage("App Store default application denial") { try captureAppStoreAssociationDenial() }
-    } else {
+    } else if appStoreSplitZip {
         stage("App Store split ZIP folder access") { try captureAppStoreSplitZip() }
+    } else {
+        stage("App Store remembered ZIP password") { try captureAppStoreKeychain() }
     }
     quit()
     write()
