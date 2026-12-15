@@ -424,6 +424,21 @@ public static class ArcForgeDesktop
         return found;
     }
 
+    public static bool? PopupEnabled(int pid, string label)
+    {
+        bool? enabled = null;
+        ForPopups(pid, (hwnd, menu) => {
+            for (uint position = 0; position < GetMenuItemCount(menu); position++)
+            {
+                if (!String.Equals(PopupLabel(menu, position), label, StringComparison.OrdinalIgnoreCase)) continue;
+                uint flags = GetMenuState(menu, position, 0x400);
+                if (flags != uint.MaxValue) { enabled = (flags & 0x3) == 0; return false; }
+            }
+            return true;
+        });
+        return enabled;
+    }
+
     public static bool PopupContains(int pid, string label)
     {
         bool found = false;

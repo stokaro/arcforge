@@ -32,6 +32,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Windows File after canceling Save](windows-file-menu-after-picker/README.md) | Alt+F as soon as the native Save dialog returns focus, with enabled commands and a successful CSV retry |
 | [Go folder commands](archive-folder-go/README.md) | Open Folder, Enclosing Folder, and history on macOS, Windows Server, Linux X11, GNOME Wayland, and Plasma Wayland |
 | [Native workspace states](workspace-native-states/README.md) | Matched fresh-start, loaded, staged, saved, changed-on-disk, extraction, recovery, read-only and password states on macOS, Windows, Linux X11, GNOME Wayland, and Plasma Wayland |
+| [Archive command availability](archive-command-availability/README.md) | Split ZIP controls, mixed-method preview refusal, and Save and Undo on Windows, GNOME, and Plasma |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Desktop file actions](desktop-file-actions/README.md) | Packaged macOS Finder Services, verified archive test, native extraction chooser, multi-file compression selection, and Desktop Setup |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |

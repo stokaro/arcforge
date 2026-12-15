@@ -1,0 +1,83 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "e93f79ea2248cb093466df33a116cab3c28f26001463a3db4a7aef81bcfd99ff",
+    "driver_commit": "e94e53a9db86929340484168d5145b02bc7bfb19",
+    "product_commit": "194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.33828",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261207.335.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "fixtures": {
+    "Field.z01": "02f2e57826de83455a77f5a0237209856b965d85ac5967be7dbfae01493c0572",
+    "Field.z02": "d2cbbdeb6847e7eeadfa18e927c3d516c7a2819bc750828b1ce17e2dafba4875",
+    "Field.zip": "dfeda0e9b2a227396973630887a2833bee703d61231451a106afc40ef9886e65",
+    "Mixed methods.zip": "c38da4aa99a4e1c2ea74b76fbc8adb0dd73522945e6f9e89184d6d4c5c1cf965"
+  },
+  "cases": {
+    "split": {
+      "read_only_reason_visible": true,
+      "toolbar": {
+        "Add files": false,
+        "Extract": true,
+        "Save changes": false,
+        "Delete selected": false
+      },
+      "file_menu": {
+        "Add files": false,
+        "Save": false,
+        "Save as": false,
+        "Test archive": true
+      },
+      "edit_menu": {
+        "Delete": false,
+        "Rename": false,
+        "Select all": true
+      },
+      "source_bytes_unchanged": true
+    },
+    "mixed": {
+      "toolbar": {
+        "Add files": true,
+        "Extract": true,
+        "Save changes": false,
+        "Delete selected": true
+      },
+      "file_menu": {
+        "Add files": true,
+        "Save": false,
+        "Save as": false,
+        "Test archive": true
+      },
+      "edit_menu": {
+        "Delete": true,
+        "Rename": true,
+        "Select all": true
+      },
+      "unsupported_method_explained": true,
+      "preview_of_readable_member": true,
+      "staged_toolbar": {
+        "Save changes": true
+      },
+      "staged_file_menu": {
+        "Save": true,
+        "Save as": true
+      },
+      "toolbar_after_undo": {
+        "Save changes": false
+      },
+      "source_bytes_unchanged": true
+    }
+  }
+}
