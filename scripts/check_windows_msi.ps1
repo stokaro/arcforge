@@ -779,15 +779,24 @@ function Assert-NotInstalled { Assert (@(Get-Installed).Count -eq 0) 'ArcForge i
 
 # --------------------------------------------------------------- registry
 $Hives = @{ user = 'HKCU:'; machine = 'HKLM:' }
+# Registration checks examine both hives before and after each MSI operation.
+# Open the key for this read only. A missing key has no values.
+function Open-RegistrationKey([string]$Key) {
+    if ($Key.StartsWith('HKCU:\')) { return [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Key.Substring(6)) }
+    if ($Key.StartsWith('HKLM:\')) { return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Key.Substring(6)) }
+    throw "Unknown registration root: $Key"
+}
 function Get-Value([string]$Key, [string]$Name) {
-    $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    $item = Open-RegistrationKey $Key
     if ($null -eq $item) { return $null }
-    $item.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
+    try { $item.GetValue($Name, $null, 'DoNotExpandEnvironmentNames') }
+    finally { $item.Dispose() }
 }
 function Get-ValueNames([string]$Key) {
-    $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    $item = Open-RegistrationKey $Key
     if ($null -eq $item) { return @() }
-    @($item.GetValueNames() | Sort-Object)
+    try { @($item.GetValueNames() | Sort-Object) }
+    finally { $item.Dispose() }
 }
 
 # What decides how each extension opens, and what Open with lists. The
