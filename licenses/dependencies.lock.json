@@ -5,7 +5,7 @@
   "package_count": 566,
   "files": {
     ".gitattributes": "cf8f8e22130c33f3c1f7ffce625f8850f3d6956e1d95471732bf8675de0de0ed",
-    "Cargo.lock": "e765f36783416c010fc89c49af5e667d498956d6a7bed38651222bbff6d13b12",
+    "Cargo.lock": "29b80f765aacb77bcf756bb2053a1b7289c58c8fcf69ed5b26e47bd1099d2b14",
     "Cargo.toml": "20b93e9b3e453437bfb38c1619984bb21a48bfec46bb758dedd036e540780065",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "c1f3ed34fa9af7d58c644874227971df3174fdaa8ec2cddc0fdd0ef39f7a80b8",
@@ -116,6 +116,6 @@
     "vendor/sevenz-rust2/LICENSE": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
     "vendor/smithay-clipboard/Cargo.toml": "9f7a1d198a1385bfe35775e3c8d335d93cc31ea8d2ce15f189bebb0c42a99c98",
     "vendor/smithay-clipboard/LICENSE": "21c2bc064d4ad1bba2a66c6b6d111b859a616283687a11f7a32c1350814542c9",
-    "xtask/Cargo.toml": "9f9c642f342a903cd3084de1fd8d01576bc61e624dff0dd573562d52dd089b79"
+    "xtask/Cargo.toml": "afdc59c5cc21dfde8f5314c30042642ad0889a5c4564724612733a469ff90abe"
   }
 }

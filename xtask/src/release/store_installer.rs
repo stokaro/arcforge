@@ -2,6 +2,8 @@
 
 use std::fs;
 use std::path::Path;
+
+use roxmltree::{Document, Node};
 use std::process::Command;
 
 use serde_json::json;
@@ -148,6 +150,12 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
         Command::new("/usr/bin/productbuild")
             .arg("--product")
             .arg(&requirements)
+            .args([
+                "--identifier",
+                application.identifier,
+                "--version",
+                version.release,
+            ])
             .arg("--component")
             .arg(&app)
             .arg("/Applications")
@@ -160,56 +168,12 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
             .arg(&installer)
             .arg(&expanded),
     )?;
-    let component_name = format!("{}.pkg", application.identifier);
-    let components = fs::read_dir(&expanded)?
-        .map(|entry| entry.map(|entry| entry.file_name()))
-        .collect::<std::io::Result<std::collections::BTreeSet<_>>>()?;
-    if components != ["Distribution".into(), component_name.as_str().into()].into() {
-        return Err(
-            "the Store product must contain exactly one component and its Distribution".into(),
-        );
-    }
-    let component = expanded.join(component_name);
-    let distribution = read_small(&expanded.join("Distribution"), 64 * 1024)?;
-    let distribution = std::str::from_utf8(&distribution)?;
-    if !distribution.contains("require-scripts=\"false\"")
-        || !distribution.contains("hostArchitectures=\"arm64,x86_64\"")
-        || !distribution.contains(&format!("<os-version min=\"{minimum}\"/>"))
-    {
-        return Err(
-            "the Store installer architecture, macOS minimum or script policy differs from the app"
-                .into(),
-        );
-    }
-    let info = read_small(&component.join("PackageInfo"), 64 * 1024)?;
-    let info = std::str::from_utf8(&info)?;
-    if ![
-        "install-location=\"/Applications\"".to_owned(),
-        format!("identifier=\"{}\"", application.identifier),
-        format!("CFBundleShortVersionString=\"{}\"", version.release),
-        format!("CFBundleVersion=\"{}\"", version.build),
-    ]
-    .iter()
-    .all(|field| info.contains(field))
-    {
-        return Err(
-            "the Store installer component metadata differs from the chosen application".into(),
-        );
-    }
-    let payload = component.join("Payload");
-    let installed = payload.join(application.bundle);
-    let expected = relative_files(&app, &app)?;
-    let expected = expected
-        .into_iter()
-        .map(|path| format!("{}/{path}", application.bundle))
-        .collect();
-    if relative_files(&payload, &payload)? != expected {
-        return Err(
-            "the Store installer payload must contain only the verified application".into(),
-        );
-    }
-    same_directory(&app, &installed)?;
-    quicklook::verify_signatures(&payload, target, false)?;
+    verify_installer(&expanded, &app, application, &version, minimum)?;
+    quicklook::verify_signatures(
+        &expanded.join(format!("{}.pkg/Payload", application.identifier)),
+        target,
+        false,
+    )?;
     let evidence = json!({
         "schema_version": 1,
         "kind": "mac-app-store-installer-rehearsal",
@@ -224,22 +188,262 @@ pub(crate) fn rehearse(root: &Path, options: &Options) -> Result<()> {
         "slices": slices,
         "installer": { "filename": name, "sha256": hash_file(&installer)? },
     });
-    let report = work.0.join("INSTALLER-INFO.json");
-    fs::write(&report, serde_json::to_vec_pretty(&evidence)?)?;
-    fs::create_dir(output)?;
-    let published = output.join(&name);
-    let result = fs::hard_link(&installer, &published).and_then(|()| {
-        fs::hard_link(&report, output.join("INSTALLER-INFO.json")).inspect_err(|_| {
-            let _ = fs::remove_file(&published);
-        })
-    });
-    if let Err(error) = result {
-        let _ = fs::remove_dir(output);
-        return Err(error.into());
-    }
+    let deliver = work.0.join("result");
+    fs::create_dir(&deliver)?;
+    fs::write(
+        deliver.join("INSTALLER-INFO.json"),
+        serde_json::to_vec_pretty(&evidence)?,
+    )?;
+    fs::rename(&installer, deliver.join(&name))?;
+    publish(&deliver, output)?;
     println!(
         "Verified unsigned Store installer rehearsal: {}",
-        published.display()
+        output.join(&name).display()
     );
     Ok(())
+}
+
+fn verify_installer(
+    expanded: &Path,
+    app: &Path,
+    application: crate::variant::Application,
+    version: &StoreVersion<'_>,
+    minimum: &str,
+) -> Result<()> {
+    let component_name = format!("{}.pkg", application.identifier);
+    check_children(expanded, &["Distribution", &component_name])?;
+    let component = expanded.join(&component_name);
+    check_children(&component, &["Bom", "PackageInfo", "Payload"])?;
+    let distribution = read_small(&expanded.join("Distribution"), 64 * 1024)?;
+    let info = read_small(&component.join("PackageInfo"), 64 * 1024)?;
+    check_metadata(
+        std::str::from_utf8(&distribution)?,
+        std::str::from_utf8(&info)?,
+        application,
+        version,
+        minimum,
+        &component_name,
+    )?;
+    let payload = component.join("Payload");
+    check_children(&payload, &[application.bundle])?;
+    let installed = payload.join(application.bundle);
+    let expected = relative_files(app, app)?;
+    if relative_files(&installed, &installed)? != expected {
+        return Err(
+            "the Store installer payload must contain only the verified application".into(),
+        );
+    }
+    same_directory(app, &installed)?;
+    #[cfg(unix)]
+    for path in expected {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |root: &Path| {
+            fs::metadata(root.join(&path)).map(|metadata| metadata.permissions().mode() & 0o777)
+        };
+        if mode(app)? != mode(&installed)? {
+            return Err(format!("Installer payload permissions changed for {path}").into());
+        }
+    }
+    Ok(())
+}
+
+fn check_children(path: &Path, names: &[&str]) -> Result<()> {
+    let children = fs::read_dir(path)?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<std::io::Result<std::collections::BTreeSet<_>>>()?;
+    if children != names.iter().map(|name| (*name).into()).collect() {
+        return Err("unexpected files or components in the Store installer".into());
+    }
+    Ok(())
+}
+
+fn check_metadata(
+    distribution: &str,
+    component: &str,
+    application: crate::variant::Application,
+    version: &StoreVersion<'_>,
+    minimum: &str,
+    component_name: &str,
+) -> Result<()> {
+    let distribution = Document::parse(distribution)?;
+    let component = Document::parse(component)?;
+    let distribution = distribution.root_element();
+    let product = only_child(distribution, "product");
+    let options = only_child(distribution, "options");
+    let minimum_os = only_child(distribution, "volume-check")
+        .and_then(|node| only_child(node, "allowed-os-versions"))
+        .and_then(|node| only_child(node, "os-version"));
+    let link = format!("#{component_name}");
+    let linked = distribution
+        .children()
+        .filter(|node| node.has_tag_name("pkg-ref"))
+        .filter(|node| {
+            node.attribute("id") == Some(application.identifier)
+                && node.attribute("version") == Some(version.release)
+        })
+        .filter(|node| node.text().map(str::trim) == Some(link.as_str()))
+        .count();
+    let choice = distribution
+        .children()
+        .filter(|node| node.has_tag_name("choice"))
+        .find(|node| node.attribute("id") == Some(application.identifier));
+    let choice_id = choice
+        .filter(|node| {
+            node.attribute("enabled")
+                .is_none_or(|value| value == "true")
+                && node
+                    .attribute("selected")
+                    .is_none_or(|value| value == "true")
+        })
+        .and_then(|node| only_child(node, "pkg-ref"))
+        .and_then(|node| node.attribute("id"));
+    let in_outline = only_child(distribution, "choices-outline")
+        .and_then(|outline| only_child(outline, "line"))
+        .filter(|default| default.attribute("choice") == Some("default"))
+        .and_then(|default| only_child(default, "line"))
+        .is_some_and(|line| line.attribute("choice") == Some(application.identifier));
+    let foreign_reference = distribution.descendants().any(|node| {
+        node.has_tag_name("pkg-ref")
+            && (node.attribute("id") != Some(application.identifier)
+                || node.attribute("onConclusionScript").is_some())
+    });
+    if !distribution.has_tag_name("installer-gui-script")
+        || product.and_then(|node| node.attribute("id")) != Some(application.identifier)
+        || product.and_then(|node| node.attribute("version")) != Some(version.release)
+        || options.and_then(|node| node.attribute("require-scripts")) != Some("false")
+        || options.and_then(|node| node.attribute("hostArchitectures")) != Some("arm64,x86_64")
+        || minimum_os.and_then(|node| node.attribute("min")) != Some(minimum)
+        || distribution
+            .descendants()
+            .any(|node| node.has_tag_name("script"))
+        || linked != 1
+        || choice_id != Some(application.identifier)
+        || !in_outline
+        || foreign_reference
+    {
+        return Err(
+            "the Store Distribution does not describe the verified installer component".into(),
+        );
+    }
+    let component = component.root_element();
+    let bundle = only_child(component, "bundle");
+    let bundle_path = format!("./{}", application.bundle);
+    if !component.has_tag_name("pkg-info")
+        || component.attribute("install-location") != Some("/Applications")
+        || component.attribute("identifier") != Some(application.identifier)
+        || component.attribute("version") != Some(version.release)
+        || bundle.and_then(|node| node.attribute("id")) != Some(application.identifier)
+        || bundle.and_then(|node| node.attribute("path")) != Some(&bundle_path)
+        || bundle.and_then(|node| node.attribute("CFBundleShortVersionString"))
+            != Some(version.release)
+        || bundle.and_then(|node| node.attribute("CFBundleVersion")) != Some(version.build)
+        || component
+            .descendants()
+            .any(|node| node.has_tag_name("scripts"))
+    {
+        return Err("the Store component metadata differs from the verified application".into());
+    }
+    Ok(())
+}
+
+fn only_child<'a, 'input>(node: Node<'a, 'input>, tag: &str) -> Option<Node<'a, 'input>> {
+    let mut children = node.children().filter(|child| child.has_tag_name(tag));
+    let child = children.next()?;
+    children.next().is_none().then_some(child)
+}
+
+/// The package and report become visible together. An existing destination
+/// is refused by the filesystem and is never part of temporary cleanup.
+#[cfg(target_os = "macos")]
+fn publish(staged: &Path, output: &Path) -> Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, staged, CWD, output, RenameFlags::NOREPLACE)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn publish(_: &Path, _: &Path) -> Result<()> {
+    Err("a Store installer can only be published from macOS".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installer_metadata_binds_the_product_and_enabled_choice_to_the_payload() -> Result<()> {
+        let distribution = r##"<installer-gui-script minSpecVersion="2">
+            <product id="com.stokaro.arcforge" version="1.4.0"/>
+            <options hostArchitectures="arm64,x86_64" require-scripts="false"/>
+            <volume-check><allowed-os-versions><os-version min="11.0"/></allowed-os-versions></volume-check>
+            <choices-outline><line choice="default"><line choice="com.stokaro.arcforge"/></line></choices-outline>
+            <choice id="com.stokaro.arcforge"><pkg-ref id="com.stokaro.arcforge"/></choice>
+            <pkg-ref id="com.stokaro.arcforge" version="1.4.0">#com.stokaro.arcforge.pkg</pkg-ref>
+        </installer-gui-script>"##;
+        let component = r#"<pkg-info identifier="com.stokaro.arcforge" version="1.4.0" install-location="/Applications">
+            <bundle id="com.stokaro.arcforge" path="./ArcForge.app" CFBundleShortVersionString="1.4.0" CFBundleVersion="23.1"/>
+        </pkg-info>"#;
+        let check = |distribution: &str, component: &str| {
+            check_metadata(
+                distribution,
+                component,
+                crate::variant::Variant::AppStore.application(),
+                &StoreVersion {
+                    release: "1.4.0",
+                    build: "23.1",
+                },
+                "11.0",
+                "com.stokaro.arcforge.pkg",
+            )
+        };
+        check(distribution, component)?;
+        for (from, to) in [
+            (
+                "<product id=\"com.stokaro.arcforge\"",
+                "<product id=\"another.product\"",
+            ),
+            ("version=\"1.4.0\"/>", "version=\"1.4.1\"/>"),
+            ("#com.stokaro.arcforge.pkg", "#some.other.pkg"),
+            ("<choice id=", "<choice enabled=\"false\" id="),
+            ("arm64,x86_64", "x86_64"),
+        ] {
+            assert!(distribution.contains(from), "fixture must contain {from}");
+            assert!(
+                check(&distribution.replace(from, to), component).is_err(),
+                "{from} -> {to}"
+            );
+        }
+        assert!(check(distribution, &component.replace("23.1", "24")).is_err());
+        assert!(
+            check(
+                distribution,
+                &component.replace(
+                    "</pkg-info>",
+                    "<scripts><postinstall file=\"run\"/></scripts></pkg-info>"
+                )
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn publishing_the_verified_pair_does_not_replace_an_existing_directory() -> Result<()> {
+        let parent = Directory::new()?;
+        let staged = parent.0.join("result");
+        let output = parent.0.join("output");
+        fs::create_dir(&staged)?;
+        fs::create_dir(&output)?;
+        fs::write(staged.join("INSTALLER-INFO.json"), b"evidence")?;
+        fs::write(staged.join("app.pkg"), b"payload")?;
+        assert!(publish(&staged, &output).is_err());
+        assert!(fs::read_dir(&output)?.next().is_none());
+        assert_eq!(fs::read(staged.join("app.pkg"))?, b"payload");
+        fs::remove_dir(&output)?;
+        publish(&staged, &output)?;
+        assert_eq!(fs::read(output.join("app.pkg"))?, b"payload");
+        assert_eq!(fs::read(output.join("INSTALLER-INFO.json"))?, b"evidence");
+        Ok(())
+    }
 }
