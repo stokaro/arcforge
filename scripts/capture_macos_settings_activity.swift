@@ -194,6 +194,7 @@ var part = "start"
 var steps: [[String: Any]] = []
 var audits: [String: Any] = [:]
 var failures: [String] = []
+var listingFailureArea: CGRect?
 var report: [String: Any] = [
     "source_commit": environment["SOURCE"] ?? environment["GITHUB_SHA"] ?? "unknown",
     "os": ProcessInfo.processInfo.operatingSystemVersionString,
@@ -210,10 +211,11 @@ func stage(_ name: String, _ body: () throws -> Void) {
         var entry: [String: Any] = ["appearance": look, "part": name, "error": String(describing: error)]
         if !appStoreKeychain {
             entry["focus"] = describe(focused())
-            if listingCapture, let id = environment["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init) {
-                let frame = CGDisplayBounds(id)
-                let rectangle = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0)) }.joined(separator: ",")
-                _ = shoot("failure-\(failures.count)", arguments: ["-R" + rectangle])
+            if listingCapture {
+                if let frame = listingFailureArea {
+                    let rectangle = [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0)) }.joined(separator: ",")
+                    _ = shoot("failure-\(failures.count)", arguments: ["-R" + rectangle])
+                }
             } else {
                 _ = shoot("failure-\(failures.count)", area: display)
             }
@@ -2463,8 +2465,8 @@ func appStoreExtractionOptions(for destination: URL,
             return
         }
         // A hosted folder panel can finish changing folders after its path field loses focus.
-        let (panel, action) = try awaitState("The destination panel did not finish selecting \(destination.lastPathComponent)") {
-            guard let panel = extractionFolderPicker() ?? sandboxOpenPicker() else { return nil as (AXUIElement, String)? }
+        let action: AXUIElement = try awaitState("The destination panel did not finish selecting \(destination.lastPathComponent)") {
+            guard let panel = extractionFolderPicker() ?? sandboxOpenPicker() else { return nil }
             let controls = descendants(panel)
             let locations = controls.filter { role($0) == "AXPopUpButton" }.flatMap { item in
                 [label(item), text(item, "AXValue")].compactMap { $0 }
@@ -2474,10 +2476,13 @@ func appStoreExtractionOptions(for destination: URL,
                   let action = controls.first(where: { node in
                       role(node) == "AXButton" && text(node, "AXEnabled") == "1"
                           && ["Open", "Choose"].contains(label(node) ?? "")
-                  }).flatMap(label) else { return nil }
-            return (panel, action)
+                  }) else { return nil }
+            return action
         }
-        try pressButton(action, in: panel)
+        AXUIElementSetMessagingTimeout(action, 2)
+        try require(AXUIElementPerformAction(action, "AXPress" as CFString) == .success,
+                    "The native panel did not confirm the requested folder")
+        record("confirmed the selected extraction folder", keys: "AXPress")
     }
     let options = try awaitState("The selected \(destination.lastPathComponent) did not open native extraction options") {
         currentPicker("Continue…")
@@ -3124,6 +3129,7 @@ func captureListing() throws {
         throw Failure("The listing replay requires an active virtual display observed at 2×")
     }
     let display = CGDisplayBounds(id)
+    listingFailureArea = display
     let product = listingPaid ? "ArcForge" : unpackerName
     let bundleID = listingPaid ? "com.stokaro.arcforge" : "com.stokaro.arcforge.unpacker"
     let fixture = fixtures.appendingPathComponent(listingPaid ? "Design Assets.zip" : "Trip Photos.zip")

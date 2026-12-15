@@ -69,7 +69,7 @@ corner colors, window geometry, backing scale, fixture, and product in
 `report.json`.
 
 The rehearsal used development packages from `bb993f79f8ac` and observer
-`8f2d73699` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
+`bf8da2902` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
 expanded Documents folder and an image in the inspector, then opened a separate
 text preview.
 
@@ -89,8 +89,8 @@ extraction options and completion. Before confirming extraction, the output
 folder was empty. Afterward, it contained only `Route.txt` with the original
 bytes. Unpacker Free preserved its ZIP and TAR.GZ. The workspace stayed at
 1440 × 900 points on a 2× display.
-[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49626096831/artifacts/16921815816) ·
-[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49626096831/artifacts/16921207161).
+[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49627108079/artifacts/16919134511) ·
+[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49627108079/artifacts/16921216771).
 
 Before submission, finish the paid password-protected archive scene and repeat
 the capture with the signed candidates.
