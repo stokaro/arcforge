@@ -44,6 +44,8 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/listing-entitlements.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/listing-entitlements.plist")" = true
+          plutil -extract CFBundleDocumentTypes json -o - "$app/Contents/Info.plist" | jq -e \
+            'any(.[]; .CFBundleTypeRole == "Editor" and ((.LSItemContentTypes // []) | index("public.zip-archive") != null))'
           printf 'ARCFORGE_LISTING_APP=%s\n' "$app" >> "$GITHUB_ENV"
       - name: Verify App Store Finder file drops
         run: |

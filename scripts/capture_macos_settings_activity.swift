@@ -2932,8 +2932,12 @@ func captureAppStoreFinderDrop() throws {
     let fixture = URL(fileURLWithPath: "/Users/Shared/ArcForge Finder Drop Replay", isDirectory: true)
     try files.createDirectory(at: fixture, withIntermediateDirectories: false)
     defer { try? files.removeItem(at: fixture) }
-    let archive = fixture.appendingPathComponent("Field Notes.zip")
-    let incoming = fixture.appendingPathComponent("Outside.txt")
+    let archives = fixture.appendingPathComponent("Archive Source", isDirectory: true)
+    let inputs = fixture.appendingPathComponent("File Source", isDirectory: true)
+    try files.createDirectory(at: archives, withIntermediateDirectories: false)
+    try files.createDirectory(at: inputs, withIntermediateDirectories: false)
+    let archive = archives.appendingPathComponent("Field Notes.zip")
+    let incoming = inputs.appendingPathComponent("Outside.txt")
     let incomingText = Data("Notes from the Finder drop.\n".utf8)
     try incomingText.write(to: incoming)
     let made = run("/usr/bin/python3", ["-I", "-c", """
@@ -2945,8 +2949,13 @@ func captureAppStoreFinderDrop() throws {
     let original = try Data(contentsOf: archive)
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
-    let window = try awaitState("The installed app did not show an empty workspace") { archiveWindow() }
-    try require(namedArchiveRow("Kept.txt", in: window) == nil, "The ZIP was already open before the Finder drop")
+    let window = try awaitState("The installed app did not show an empty workspace") {
+        guard let workspace = archiveWindow(),
+              buttons(workspace).contains("Open Archive…"),
+              !descendants(workspace).contains(where: { role($0) == "AXOutline" && label($0) == "Archive contents" })
+        else { return nil as AXUIElement? }
+        return workspace
+    }
 
     func hit(_ point: CGPoint, owner: pid_t) -> Bool {
         var node: AXUIElement?
@@ -2959,10 +2968,11 @@ func captureAppStoreFinderDrop() throws {
     func dragFromFinder(_ file: URL) throws {
         let revealed = run("/usr/bin/open", ["-R", file.path])
         try require(revealed.status == 0, "Finder could not reveal the synthetic drop item")
+        let sourceFolder = file.deletingLastPathComponent().lastPathComponent
         let front = try awaitState("Finder did not focus the synthetic folder") { () -> (NSRunningApplication, AXUIElement)? in
             guard let finder = NSWorkspace.shared.frontmostApplication, finder.bundleIdentifier == "com.apple.finder",
                   let window = element(AXUIElementCreateApplication(finder.processIdentifier), "AXFocusedWindow"),
-                  label(window) == fixture.lastPathComponent else { return nil }
+                  label(window) == sourceFolder else { return nil }
             return (finder, window)
         }
 
@@ -2979,7 +2989,7 @@ func captureAppStoreFinderDrop() throws {
 
         let source: CGPoint = try awaitState("The selected Finder item had no visible drag grip") {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier,
-                  let finderFrame = bounds(finderWindow), abs(finderFrame.minX - origin.x) < 3 else { return nil }
+                  let finderFrame = bounds(finderWindow) else { return nil }
             let names = [file.lastPathComponent, file.deletingPathExtension().lastPathComponent]
             let target = file.resolvingSymlinksInPath()
             for item in descendants(finderWindow, limit: 900) {
@@ -2998,9 +3008,18 @@ func captureAppStoreFinderDrop() throws {
         // workspace on the left. Hit-test both endpoints before emitting input.
         let goal: CGPoint = try awaitState("No visible ArcForge drop target remained beside Finder") {
             guard let archiveFrame = bounds(window), let finderFrame = bounds(finderWindow) else { return nil }
-            let point = CGPoint(x: archiveFrame.minX + archiveFrame.width * 0.41, y: archiveFrame.midY)
-            return archiveFrame.contains(point) && !finderFrame.contains(point) && hit(point, owner: processIdentifier())
-                ? point : nil
+            let outline = descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            let content = outline.flatMap(bounds) ?? archiveFrame.insetBy(dx: archiveFrame.width * 0.25, dy: 80)
+            for column in [0.35, 0.18, 0.60, 0.80] {
+                for row in [0.50, 0.68, 0.36] {
+                    let point = CGPoint(x: content.minX + content.width * column, y: content.minY + content.height * row)
+                    if display.contains(point) && archiveFrame.contains(point) && !finderFrame.contains(point)
+                        && hit(point, owner: processIdentifier()) {
+                        return point
+                    }
+                }
+            }
+            return nil
         }
         let pointer = CGEventSource(stateID: .hidSystemState)
         func post(_ kind: CGEventType, at point: CGPoint) throws {
@@ -3038,12 +3057,14 @@ func captureAppStoreFinderDrop() throws {
 
     func sourcesIntact(_ archiveBytes: Data) throws -> Bool {
         try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: incoming) == incomingText
-            && files.contentsOfDirectory(atPath: fixture.path).sorted() == [archive.lastPathComponent, incoming.lastPathComponent]
+            && files.contentsOfDirectory(atPath: fixture.path).sorted() == [archives.lastPathComponent, inputs.lastPathComponent]
+            && files.contentsOfDirectory(atPath: archives.path) == [archive.lastPathComponent]
+            && files.contentsOfDirectory(atPath: inputs.path) == [incoming.lastPathComponent]
     }
 
     try dragFromFinder(archive)
     _ = try awaitState("The ZIP dropped into the empty workspace was not opened") {
-        recentArchiveListing(archive.lastPathComponent, entry: "Kept.txt")
+        recentArchiveListing(archive.lastPathComponent, entry: "Kept.txt").flatMap { CFEqual($0, window) ? $0 : nil }
     }
     try require(sourcesIntact(original), "Opening the dropped ZIP changed a fixture")
     try shoot("01-opened-by-finder-drop", window: window)
