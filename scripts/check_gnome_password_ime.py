@@ -182,11 +182,36 @@ def replay(application, output, source):
                 time.sleep(0.25)
 
     def begin_location(path):
-        keys("ctrl+l", "ctrl+a")
+        def focused_picker_entry():
+            for root in accessibility:
+                if app_name(root) != "xdg-desktop-portal-gtk" and not gtk_helper(root):
+                    continue
+                for node in shown(root):
+                    if (node.getRoleName() in {"entry", "text"}
+                            and active(node, pyatspi.STATE_FOCUSED) and active(node, pyatspi.STATE_EDITABLE)):
+                        return node
+            return None
+
+        # The portal exposes the Open or Save button before the compositor
+        # delivers keyboard focus. Wait for the editable location field rather
+        # than typing the path into the file list when that handoff is late.
+        initial = focused_picker_entry()
+        entry = None
+        for _ in range(3):
+            keys("ctrl+l")
+            try:
+                entry = wait("keyboard focus in the GTK location field",
+                             lambda: (field if (field := focused_picker_entry()) is not None
+                                      and (initial is None or field != initial or name(field) == "location")
+                                      else None), timeout=2)
+                break
+            except AssertionError:
+                continue
+        assert entry is not None, "Ctrl+L did not focus the native chooser's editable location field"
+        keys("ctrl+a")
         xdotool("type", "--clearmodifiers", "--delay", "12", str(path))
-        wait("expected path in the native chooser", lambda: any(
-            node.getRoleName() in {"entry", "text"} and active(node, pyatspi.STATE_FOCUSED)
-            and text(node) == str(path) for node in native()))
+        wait("expected path in the native chooser", lambda: (field := focused_picker_entry())
+             is not None and text(field) == str(path))
         keys("Return")
 
     def status(needle):
@@ -208,6 +233,7 @@ def replay(application, output, source):
             wait("the US layout before chooser paths", lambda: ime().startswith("xkb:us:"))
         keys("ctrl+n")
         choose("Add Files")
+        report["stage"] = "choose the synthetic input in the portal"
         wait("GTK file picker", lambda: button(native(), {"open", "choose", "add"}, enabled=False))
         begin_location(selected_file)
         if not button(native(), {"review contents"}):
@@ -215,6 +241,7 @@ def replay(application, output, source):
             if button(native(), {"open", "choose", "add"}):
                 choose("Open", "Choose", "Add")
         choose("Review Contents")
+        report["stage"] = "set the RAR format in the native save dialog"
         choose("Choose Destination")
         wait("GTK Save picker", lambda: button(native(), {"save"}, enabled=False))
         begin_location(target)
