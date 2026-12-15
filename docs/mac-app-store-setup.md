@@ -150,6 +150,17 @@ and the macOS version alongside the replay report. These results cover the
 ad hoc development packages. Record final signing and TestFlight results
 separately.
 
+The [Intel development replay](https://github.com/stokaro/arcforge/actions/runs/49643917023)
+ran on macOS 15.8.3 (24H241) `x86_64` with both universal packages from
+`e78f77dca328` and observer `1983ae3b6bb8`. All six jobs passed. The
+[Unpacker Free report](https://github.com/stokaro/arcforge/actions/runs/49643917023/artifacts/16929328154)
+records all four ZIP files and only the selected `Route.txt` from TAR.GZ in
+both appearances. The 11 fixture archives retained their bytes. The
+[Quick Look report](https://github.com/stokaro/arcforge/actions/runs/49643917023/artifacts/16928931434)
+verifies the preview and its closing. Launch Services still listed the test
+bundle at the end of the unregistration wait. Store installation, update,
+and removal remain a separate check.
+
 ## Store edition rules
 
 These hold for every store product and none of them applies to the direct

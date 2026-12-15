@@ -325,7 +325,9 @@ jobs:
             unpacker)
               xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" unpacker
               check '(.archives_before | length) >= 11 and .archives_before == .archives_after
-                and any(.steps[]; .part == "extract the selected TAR entry" and .files == ["Route.txt"])'
+                and ([.steps[] | select(.part == "extraction" and .files != null) | .appearance] | sort) == ["dark", "light"]
+                and ([.steps[] | select(.part == "extract the selected TAR entry" and .files == ["Route.txt"])
+                      | .appearance] | sort) == ["dark", "light"]'
               ;;
             *) exit 2 ;;
           esac
