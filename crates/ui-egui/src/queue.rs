@@ -180,7 +180,16 @@ impl JobQueue {
                 let (progress, solid) = (Arc::clone(&job.progress), Arc::clone(&job.solid));
                 let ticket = request.ticket;
                 #[cfg(feature = "native-capture")]
-                let gate = self.capture_gate.clone();
+                let gate = self.capture_gate.clone().or_else(|| {
+                    let Task::Extract { document, .. } = &request.task else {
+                        return None;
+                    };
+                    let archive = std::env::var_os("ARCFORGE_CAPTURE_LATE_EXTRACTION")?;
+                    // This developer-only checkpoint applies to the named
+                    // fixture and leaves other operations in the queue free.
+                    (document.source.path() == std::path::Path::new(&archive))
+                        .then(|| Arc::new(super::native_capture::CaptureGate::near_completion()))
+                });
                 let started = std::thread::Builder::new()
                     .name(format!("arcforge-job-{id}"))
                     .spawn(move || {

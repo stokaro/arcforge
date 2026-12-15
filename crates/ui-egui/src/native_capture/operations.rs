@@ -20,9 +20,19 @@ pub(crate) struct CaptureGate {
     open: AtomicBool,
     held: AtomicUsize,
     writing: AtomicBool,
+    near_completion: bool,
 }
 
 impl CaptureGate {
+    /// Pause a developer replay in the last entry after at least seven
+    /// eighths of the output has been written by the extraction worker.
+    pub(crate) fn near_completion() -> Self {
+        Self {
+            near_completion: true,
+            ..Self::default()
+        }
+    }
+
     /// Wait until `cancel` stops the job, the gate opens or 60 seconds
     /// pass, so that a capture that fails never keeps a job.
     pub(crate) fn hold(&self, cancel: &CancellationToken) {
@@ -49,8 +59,10 @@ impl CaptureGate {
         cancel: CancellationToken,
     ) -> ReportProgress {
         Arc::new(move |sample| {
-            let writing =
-                matches!(&sample, JobProgress::Extraction(progress) if is_partial_write(progress));
+            let writing = matches!(&sample, JobProgress::Extraction(progress)
+                if is_partial_write(progress) && (!self.near_completion
+                    || (progress.completed_entries == progress.total_entries.saturating_sub(1)
+                        && progress.bytes_written >= progress.total_bytes - progress.total_bytes / 8)));
             report(sample);
             if writing && !self.writing.swap(true, Ordering::AcqRel) {
                 self.hold(&cancel);
