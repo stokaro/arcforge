@@ -1068,6 +1068,15 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         let roots = attribute(session.ax, "AXWindows") as? [AXUIElement] ?? []
         return roots.flatMap(descendants)
     }
+    func containsText(_ session: Session, _ expected: String) -> Bool {
+        windowNodes(session).contains {
+            (attribute($0, "AXValue") as? String)?.contains(expected) == true || label($0).contains(expected)
+        }
+    }
+    func focusedValue(_ session: Session) -> String {
+        guard let value = attribute(session.ax, "AXFocusedUIElement"), CFGetTypeID(value) == AXUIElementGetTypeID() else { return "" }
+        return attribute(value as! AXUIElement, "AXValue") as? String ?? ""
+    }
     func visibleNode(_ session: Session, names: Set<String>, role: String) -> AXUIElement? {
         windowNodes(session).first {
             attribute($0, "AXRole") as? String == role && names.contains(label($0).trimmingCharacters(in: CharacterSet(charactersIn: "…:")))
@@ -1114,7 +1123,7 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         pause(0.5)
         try paste(path.path)
         try session.wait("The native location field did not receive the fixture path") {
-            session.text().contains(path.lastPathComponent)
+            focusedValue(session).contains(path.lastPathComponent)
         }
         press(36)
         pause(0.7)
@@ -1126,6 +1135,8 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
     }
     func compose(_ session: Session, after prefix: String) throws {
         for key: CGKeyCode in [45, 34, 4, 31, 45] { press(key) } // n i h o n
+        press(49)
+        pause(0.3)
         for _ in 0..<6 where session.text() != prefix + secret { press(49); pause(0.3) }
         try session.wait("The native password editor did not show the Japanese candidate") {
             session.text() == prefix + secret
@@ -1152,12 +1163,12 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try choose(creation, ["Choose Destination"])
         try creation.wait("The native Save panel did not open") { button(creation, ["Save"]) != nil }
         try goTo(archive.deletingLastPathComponent(), in: creation)
-        guard let name = visibleNode(creation, names: ["Save As"], role: "AXTextField") else {
-            throw ProbeError(description: "Save As field missing")
+        try creation.wait("The native Save As name field did not take focus") {
+            focusedValue(creation).hasSuffix(".zip")
         }
-        try click(point(name))
         press(0, flags: .maskCommand)
         try paste(archive.lastPathComponent)
+        try creation.wait("Save As did not receive Locked.rar") { focusedValue(creation) == archive.lastPathComponent }
         try choose(creation, ["Save"])
         for _ in 0..<6 where button(creation, ["Options"]) == nil {
             pause(0.75)
@@ -1191,14 +1202,18 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try selectJapanese()
         try focusPassword(creation)
         try compose(creation, after: "")
+        report["candidate_windows_before_return"] = panels()
         try shoot("02-japanese-candidate")
+        var afterReturn: [[[String: Any]]] = []
         for count in 1...2 {
             press(36)
             try require(passwordField(creation) != nil && creation.text() == secret,
                         "Return closed the editor or lost the confirmed word")
             try shoot("03-confirm-return-\(count)")
+            afterReturn.append(panels())
         }
-        report["confirmation_frames_require_visual_review"] = 2
+        report["candidate_windows_after_return"] = afterReturn
+        report["confirmation_count_requires_visual_review"] = true
 
         report["stage"] = "cancel composition and toggle secure presentation"
         for key: CGKeyCode in [45, 34, 4, 31, 45] { press(key) }
@@ -1208,13 +1223,16 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try require(passwordField(creation) != nil && creation.text() == secret,
                     "Escape dismissed the password prompt or changed the earlier word")
         try compose(creation, after: secret)
+        report["candidate_windows_before_hide"] = panels()
+        try shoot("05-candidate-before-hide")
         try setShown(creation, false)
         try shoot("05-hidden-during-composition")
         try setShown(creation, true)
         try focusPassword(creation)
         try require([secret, secret + secret].contains(creation.text()),
                     "Toggling Show Password changed text outside the pending word")
-        report["escape_and_toggle_preserved_confirmed_text"] = true
+        report["escape_preserved_confirmed_text"] = true
+        report["toggle_before_and_after_frames_require_visual_review"] = true
         try shoot("06-show-again")
 
         report["stage"] = "accept matching passwords and write the archive"
@@ -1228,6 +1246,7 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try paste(secret)
         try creation.wait("Matching values did not enable OK") {
             button(creation, ["OK"]).flatMap { attribute($0, "AXEnabled") as? Bool } == true
+                && containsText(creation, "The passwords match.")
         }
         try shoot("07-matching-passwords")
         try choose(creation, ["OK"])
@@ -1240,10 +1259,22 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         }
         try creation.wait("The encrypted RAR was not written and opened", 25) {
             FileManager.default.fileExists(atPath: archive.path) && creation.names() == [fixture.lastPathComponent]
+                && containsText(creation, "Created Locked.rar")
         }
         try shoot("08-created")
         let storedArchive = try Data(contentsOf: archive)
-        report["archive_written"] = !storedArchive.isEmpty
+        let verifier = Process()
+        verifier.executableURL = executable.deletingLastPathComponent().appendingPathComponent("arcforge-cli")
+        verifier.arguments = ["test", "--password-stdin", "--", archive.path]
+        let passwordInput = Pipe()
+        verifier.standardInput = passwordInput
+        verifier.standardOutput = FileHandle.nullDevice
+        try verifier.run()
+        try passwordInput.fileHandleForWriting.write(contentsOf: Data((secret + "\n").utf8))
+        try passwordInput.fileHandleForWriting.close()
+        verifier.waitUntilExit()
+        try require(verifier.terminationStatus == 0, "The packaged CLI could not verify the encrypted archive with the chosen password")
+        report["archive_verified_by_packaged_cli"] = true
         creation.end()
 
         report["stage"] = "reopen without retained credentials and unlock the preview"
@@ -1261,9 +1292,7 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try paste(secret)
         try choose(reopened, ["OK"])
         try reopened.wait("The unlocked preview did not show the original member", 20) {
-            windowNodes(reopened).contains {
-                (attribute($0, "AXValue") as? String)?.contains(marker) == true || label($0).contains(marker)
-            }
+            containsText(reopened, marker)
         }
         try shoot("09-reopened-preview")
         try require(try Data(contentsOf: fixture) == input, "The file supplied to New Archive changed")
