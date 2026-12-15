@@ -225,6 +225,9 @@ def replay(application, output, source):
         next_step = wait("RAR format choice or creation options", lambda: button(native(), {"rar 5", "options"}))
         if name(next_step) == "rar 5":
             action(next_step)
+            choose("Normal")
+            choose("Not Solid")
+        report["stage"] = "enable encryption in the RAR review"
         choose("Options")
         choose("Password")
         choose("Encrypt Files")
@@ -285,7 +288,16 @@ def replay(application, output, source):
         choose("OK")
 
         report["stage"] = "write and verify encrypted RAR"
-        choose("Create Archive")
+        write_button = wait("Create Archive or Choose Destination in the reviewed RAR",
+                            lambda: button(native(), {"create archive", "choose destination"}))
+        use_picker = name(write_button) == "choose destination"
+        action(write_button)
+        if use_picker:
+            wait("the second GTK Save picker", lambda: button(native(), {"save"}, enabled=False))
+            begin_location(target)
+            time.sleep(0.5)
+            if button(native(), {"save"}):
+                choose("Save")
         wait("the created RAR and its UI status", lambda: target.is_file() and status("Created Locked.rar"), timeout=35)
         frame("07-created")
         subprocess.run([application.with_name("arcforge-cli"), "test", "--password-stdin", "--", target],
