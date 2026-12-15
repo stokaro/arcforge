@@ -22,7 +22,7 @@ def replay(application, output, source):
     assert session in {"gnome", "plasma"} and os.environ.get("WAYLAND_DISPLAY")
     output.mkdir()
     archive = output / ARCHIVE_NAME
-    target = output / archive.stem
+    target = output / f"{archive.stem}-extracted"
     manifest = create(archive)
     os.environ["ARCFORGE_CAPTURE_LATE_EXTRACTION"] = str(archive)
     desktop = Desktop(scale=1)
@@ -61,6 +61,15 @@ def replay(application, output, source):
                      if node.name and node.name.casefold() == "choose a folder for extraction"
                      and node.getRoleName() in ("file chooser", "dialog", "frame")), None)
 
+    def activate_native_button(button):
+        actions = button.queryAction()
+        for index in range(actions.nActions):
+            if actions.getName(index).casefold() in ("click", "press", "activate"):
+                assert actions.doAction(index), button.name
+                return
+        assert button.getState().contains(pyatspi.STATE_DEFAULT), button.name
+        keys("Return")
+
     def accept_folder():
         def action():
             for root in accessibility:
@@ -72,14 +81,7 @@ def replay(application, output, source):
                                     return button
             return None
 
-        button = wait("the OS folder chooser's affirmative button", action)
-        actions = button.queryAction()
-        for index in range(actions.nActions):
-            if actions.getName(index).casefold() in ("click", "press", "activate"):
-                assert actions.doAction(index), button.name
-                return
-        assert button.getState().contains(pyatspi.STATE_DEFAULT), button.name
-        keys("Return")
+        activate_native_button(wait("the OS folder chooser's affirmative button", action))
 
     def alert_text(title):
         return next((node for root in accessibility if root.name != "arcforge" for node in elements(root)
@@ -111,9 +113,13 @@ def replay(application, output, source):
 
         report["stage"] = "late progress"
         report["before_cancel"] = wait("three completed members and an unfinished fourth", lambda: late_sample(target))
-        cancel = wait("the live Cancel extraction button", lambda: control(("Cancel", "Cancel extraction"), button_roles))
+        wait("the native progress window showing the write phase", lambda: alert_text("Writing and checking files"))
+        cancel = wait("Cancel extraction in native progress", lambda: next(
+            (node for root in accessibility if root.name != "arcforge" for node in elements(root)
+             if (node.name or "").casefold() == "cancel extraction"
+             and node.getRoleName() in button_roles and node.getState().contains(pyatspi.STATE_SENSITIVE)), None))
         desktop.frame().save(output / "01-late-extraction.png")
-        click(cancel)
+        activate_native_button(cancel)
 
         report["stage"] = "canceled extraction report"
         wait("the cancellation report", lambda: alert_text("Extraction canceled")

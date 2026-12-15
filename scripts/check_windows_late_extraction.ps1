@@ -11,7 +11,7 @@ $Application = [IO.Path]::GetFullPath($Application)
 $Output = [IO.Path]::GetFullPath($Output)
 $null = New-Item -ItemType Directory -Path $Output
 $archive = Join-Path $Output 'Late extraction.zip'
-$destination = Join-Path $Output 'Late extraction'
+$destination = Join-Path $Output 'Late extraction-extracted'
 $verifier = Join-Path $PSScriptRoot 'verify_late_extraction.py'
 $generated = & python -B $verifier generate $archive
 if ($LASTEXITCODE -ne 0) { throw 'Could not generate the late extraction fixture.' }
