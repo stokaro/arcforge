@@ -1,4 +1,4 @@
-name: Verify App Sandbox edited-copy crash recovery
+name: Reproduce App Sandbox default application denial
 on:
   push:
     branches: [probe/post847-mas-editor]
@@ -6,7 +6,7 @@ permissions:
   actions: read
   contents: read
 jobs:
-  recovery:
+  association:
     runs-on: macos-15
     timeout-minutes: 12
     env:
@@ -27,32 +27,28 @@ jobs:
           archives=("$RUNNER_TEMP/mas-input"/*.zip)
           test "${#archives[@]}" -eq 1
           (cd "$(dirname "${archives[0]}")" && shasum -a 256 -c "$(basename "${archives[0]}").sha256")
-          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/mas-with-recovery"
-          manifests=("$RUNNER_TEMP/mas-with-recovery"/*/BUILD-INFO.json)
+          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/mas-with-association"
+          manifests=("$RUNNER_TEMP/mas-with-association"/*/BUILD-INFO.json)
           test "${#manifests[@]}" -eq 1
           jq -e --arg sha "$PACKAGE_COMMIT" \
             '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
             "${manifests[0]}"
           app="$(dirname "${manifests[0]}")/ArcForge.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/mas-recovery-entitlements.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/mas-recovery-entitlements.plist")" = true
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/mas-association-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/mas-association-entitlements.plist")" = true
           printf 'ARCFORGE_APP_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
-      - name: Recover an edited copy after termination
+      - name: Verify the Formats settings denial notice
         run: |
           set -euo pipefail
-          export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/textedit-replay"
-          xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
-          output="$RUNNER_TEMP/mas-recovery"
-          swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$output" app-store-recovery
+          output="$RUNNER_TEMP/mas-association"
+          swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$output" app-store-association
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
-            and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
-            and .cancel_preserved_recovery_copy and .recovered_exact_bytes_without_overwriting
-            and .source_archive_unchanged and .abandoned_recovery_session_removed and .failures == []' "$output/report.json"
+            and .zip_handler_unchanged and .finder_guidance_visible and .failures == []' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: macos-app-store-recovery
-          path: ${{ runner.temp }}/mas-recovery/
+          name: macos-app-store-association
+          path: ${{ runner.temp }}/mas-association/
           if-no-files-found: warn
           retention-days: 7
