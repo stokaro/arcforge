@@ -223,7 +223,7 @@ enum Key {
     static let up: CGKeyCode = 126, down: CGKeyCode = 125, left: CGKeyCode = 123, right: CGKeyCode = 124
     static let comma: CGKeyCode = 43, period: CGKeyCode = 47, zero: CGKeyCode = 29, f2: CGKeyCode = 120
     static let f: CGKeyCode = 3, g: CGKeyCode = 5, o: CGKeyCode = 31, q: CGKeyCode = 12, r: CGKeyCode = 15, t: CGKeyCode = 17
-    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45
+    static let a: CGKeyCode = 0, v: CGKeyCode = 9, w: CGKeyCode = 13, s: CGKeyCode = 1, n: CGKeyCode = 45, z: CGKeyCode = 6
 }
 
 let modifiers: [(CGEventFlags, CGKeyCode)] = [(.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56), (.maskCommand, 55)]
@@ -1823,13 +1823,7 @@ func openRecent(_ name: String, recording menuScene: String? = nil) throws {
     record("chose \(name) from File > Open Recent", keys: "AXPress")
 }
 
-func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -> Data {
-    let before = try Data(contentsOf: file)
-    let identity = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
-    guard let window = recentArchiveListing(file.lastPathComponent, entry: entry),
-          let row = namedArchiveRow(entry, in: window), let frame = bounds(row) else {
-        throw Failure("The bookmarked archive has no visible entry to rename")
-    }
+func stageArchiveRowRename(frame: CGRect, entry: String, renamed: String) throws {
     let point = CGPoint(x: frame.minX + min(100, frame.width / 2), y: frame.midY)
     clickRow(at: point, kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
     try press(Key.enter)
@@ -1838,6 +1832,7 @@ func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -
     }
     let clipboard = NSPasteboard.general
     clipboard.clearContents()
+    defer { clipboard.clearContents() }
     clipboard.setString(renamed, forType: .string)
     try press(Key.a, .maskCommand)
     try press(Key.v, .maskCommand)
@@ -1845,6 +1840,16 @@ func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -
         focused().flatMap { text($0, "AXValue") == renamed ? $0 : nil }
     }
     try press(Key.enter)
+}
+
+func saveBookmarkedArchive(_ file: URL, entry: String, renamed: String) throws -> Data {
+    let before = try Data(contentsOf: file)
+    let identity = try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+    guard let window = recentArchiveListing(file.lastPathComponent, entry: entry),
+          let row = namedArchiveRow(entry, in: window), let frame = bounds(row) else {
+        throw Failure("The bookmarked archive has no visible entry to rename")
+    }
+    try stageArchiveRowRename(frame: frame, entry: entry, renamed: renamed)
     try require(Data(contentsOf: file) == before, "Staging the rename changed the original ZIP")
     try press(Key.s, .maskCommand)
     let authorization = try awaitState("Save did not ask for write access after the read-only bookmark reopened the ZIP") {
@@ -2873,6 +2878,80 @@ func listingCornerColors(_ source: CGImageSource) throws -> [[Int]] {
     }
 }
 
+func saveListingZip(named name: String, in destination: URL, through save: AXUIElement,
+                    beforeSave: () throws -> Void) throws {
+    try chooseSandboxPath(destination) {
+        let field = try awaitState("The Save panel did not focus the archive name") {
+            (focused() ?? element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")).flatMap {
+                role($0) == "AXTextField" ? $0 : nil
+            }
+        }
+        let clipboard = NSPasteboard.general
+        clipboard.clearContents()
+        defer { clipboard.clearContents() }
+        try require(clipboard.setString(name, forType: .string), "Could not set the fixture archive name")
+        try press(Key.a, .maskCommand)
+        try press(Key.v, .maskCommand)
+        _ = try awaitState("The Save panel did not receive the archive name") {
+            text(field, "AXValue") == name ? true : nil
+        }
+        try beforeSave()
+        try pressButton("Save", in: save)
+    }
+}
+
+func captureListingZipEdits(
+    source: URL, window: AXUIElement, frame: CGRect,
+    capture: (String, AXUIElement, CGRect) throws -> Void
+) throws {
+    let sourceBefore = try Data(contentsOf: source)
+    let entry = "Overview.txt", renamed = "Exhibition Notes.txt"
+    func row(_ name: String) -> AXUIElement? {
+        descendants(window).first { role($0) == "AXOutline" && label($0) == "Archive contents" }
+            .flatMap { namedArchiveRow(name, in: $0) }
+    }
+    let entryFrame = try awaitState("The newly created ZIP did not show \(entry)") { row(entry).flatMap(bounds) }
+    try stageArchiveRowRename(frame: entryFrame, entry: entry, renamed: renamed)
+    _ = try awaitState("The ZIP did not show the staged rename") {
+        row(renamed) != nil && row(entry) == nil ? true : nil
+    }
+    try capture("04-rename-zip-entry", window, frame)
+
+    try press(Key.z, .maskCommand)
+    _ = try awaitState("Undo did not restore the original entry name") {
+        row(entry) != nil && row(renamed) == nil ? true : nil
+    }
+    try press(Key.z, [.maskCommand, .maskShift])
+    _ = try awaitState("Redo did not restore the staged name") {
+        row(renamed) != nil && row(entry) == nil ? true : nil
+    }
+    let destination = source.deletingLastPathComponent()
+    let copyName = "Design Brief Revised.zip"
+    let copy = destination.appendingPathComponent(copyName)
+    try press(Key.s, [.maskCommand, .maskShift])
+    let panel = try awaitState("Save As did not show a native Save panel") { currentPicker("Save") }
+    try saveListingZip(named: copyName, in: destination, through: panel) {
+        try require(Data(contentsOf: source) == sourceBefore && !FileManager.default.fileExists(atPath: copy.path),
+                    "The original ZIP changed or the copy appeared before Save As")
+    }
+    let saved = try awaitState("Save As did not open the edited copy", timeout: 35) {
+        recentArchiveListing(copyName, entry: renamed)
+    }
+    try require(CFEqual(saved, window), "Save As did not return to the listing workspace")
+    let check = run("/usr/bin/python3", ["-I", "-c", """
+        import sys, zipfile
+        original, revised, old, new = sys.argv[1:]
+        with zipfile.ZipFile(original) as before, zipfile.ZipFile(revised) as after:
+            names = sorted(new if name == old else name for name in before.namelist())
+            assert sorted(after.namelist()) == names and after.testzip() is None
+            for name in before.namelist():
+                assert before.read(name) == after.read(new if name == old else name)
+        """, source.path, copy.path, entry, renamed])
+    try require(check.status == 0 && Data(contentsOf: source) == sourceBefore,
+                "Save As failed to preserve the original ZIP and all entry bytes")
+    report["paid_zip_undo_redo_and_copy_verified"] = true
+}
+
 func captureListingCreation(
     in window: AXUIElement, frame: CGRect,
     capture: (String, AXUIElement, CGRect) throws -> Void
@@ -2935,23 +3014,8 @@ func captureListingCreation(
                 && text($0, "AXValue")?.contains("(.zip)") == true },
                 "The Save panel did not show the chosen ZIP format")
     let name = "Design Brief.zip"
-    try chooseSandboxPath(destination) {
-        let field = try awaitState("The Save panel did not focus the archive name") {
-            (focused() ?? element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")).flatMap {
-                role($0) == "AXTextField" ? $0 : nil
-            }
-        }
-        let clipboard = NSPasteboard.general
-        clipboard.clearContents()
-        defer { clipboard.clearContents() }
-        try require(clipboard.setString(name, forType: .string), "Could not set the fixture archive name")
-        try press(Key.a, .maskCommand)
-        try press(Key.v, .maskCommand)
-        _ = try awaitState("The Save panel did not receive the archive name") {
-            text(field, "AXValue") == name ? true : nil
-        }
+    try saveListingZip(named: name, in: destination, through: save) {
         try require(files.contentsOfDirectory(atPath: destination.path).isEmpty, "New Archive wrote before Save")
-        try pressButton("Save", in: save)
     }
 
     let archive = destination.appendingPathComponent(name)
@@ -2978,6 +3042,7 @@ func captureListingCreation(
                 "Creation changed the input folder's contents")
     report["created_zip_entries"] = names
     report["creation_inputs_unchanged"] = true
+    try captureListingZipEdits(source: archive, window: window, frame: frame, capture: capture)
 }
 
 func captureListing() throws {
