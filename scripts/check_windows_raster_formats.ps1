@@ -141,6 +141,7 @@ try {
     $null = Save-Frame 'avif-fallback'
     Click-Element $fallback
     Wait-WorkspaceText $manifest.unsupported.hex_marker
+    Wait-WorkspaceText 'Data verified'
     if (-not (Test-Selected $workspace $manifest.unsupported.name)) { throw 'AVIF selection changed.' }
     $null = Save-Frame 'avif-hex'
     $report.cases.avif = @{ member = $manifest.unsupported.name; fallback = $true; hex_verified = $true }

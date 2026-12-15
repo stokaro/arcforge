@@ -12,7 +12,7 @@ import pyatspi
 from gi.repository import GLib
 
 from check_linux_archive_selection import ORIGIN_PROBE, PARK, pointer_position
-from check_wayland_archive_go import wait, walk
+from check_wayland_archive_go import keys, wait, walk
 from check_wayland_pane_replay import App, CLIENT, Desktop, PANES
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
@@ -135,12 +135,16 @@ def replay(application, output, source):
             report["cases"][case] = {"member": name, **observed}
 
         unsupported = manifest["unsupported"]
-        select(unsupported["name"])
+        # The last row may be partly hidden under the table's bottom edge.
+        # End takes the already focused table to its last visible entry.
+        keys("End")
+        wait("the final AVIF row selected", lambda: guarded(lambda: is_selected(unsupported["name"])))
         fallback = wait_node("unsupported image's Hex action", "View in Hex")
         wait_node("unsupported image explanation", "Preview unavailable for this file.")
         desktop.frame().save(output / "avif-fallback.png")
         click(fallback)
         wait_node("original AVIF signature in Hex", unsupported["hex_marker"], contains=True)
+        wait_node("verified archive payload in Hex", "Data verified", contains=True)
         assert is_selected(unsupported["name"])
         desktop.frame().save(output / "avif-hex.png")
         report["cases"]["avif"] = {"member": unsupported["name"], "fallback": True, "hex_verified": True}

@@ -1,8 +1,8 @@
-name: P2 native raster formats
+name: P2 native raster candidate
 
 on:
   push:
-    branches: [probe/p2-690-raster-formats]
+    branches: [probe/p2-690-raster-candidate]
 
 permissions:
   actions: read
@@ -16,11 +16,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Encode the original raster fixture
+      - name: Reuse the exact baseline raster fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          timeout 160 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 update
-          timeout 240 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends imagemagick ffmpeg
-          python3 -B scripts/generate_native_raster_fixture.py "$RUNNER_TEMP/raster-fixtures"
+          baseline=49430010167
+          gh run view "$baseline" --repo "$GITHUB_REPOSITORY" --json headSha,jobs | jq -e \
+            '.headSha == "3e7bd8fee1d42c25e65e4636b29ee2bc6e685aa8" and any(.jobs[]; .name == "fixture" and .conclusion == "success")'
+          gh run download "$baseline" --repo "$GITHUB_REPOSITORY" --name raster-fixture --dir "$RUNNER_TEMP/raster-fixtures"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: raster-fixture
@@ -31,7 +34,7 @@ jobs:
     needs: fixture
     runs-on: ${{ matrix.runner }}
     name: raster formats on ${{ matrix.desktop }}
-    timeout-minutes: 18
+    timeout-minutes: 34
     strategy:
       fail-fast: false
       matrix:
@@ -40,9 +43,6 @@ jobs:
           - { desktop: plasma, runner: ubuntu-26.04 }
     env:
       DESKTOP: ${{ matrix.desktop }}
-      TARGET: x86_64-unknown-linux-gnu
-      PACKAGE_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
-      PACKAGE_RUN: "49383728138"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,27 +63,24 @@ jobs:
             plasma) packages+=(kwin-wayland plasma-workspace plasma-desktop plasma-integration breeze breeze-icon-theme xdg-desktop-portal-kde) ;;
           esac
           timeout 480 sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends "${packages[@]}"
-      - name: Verify the exact merged Linux package
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: p2-raster-${{ matrix.desktop }}
+      - name: Build the native workspace
         env:
-          GH_TOKEN: ${{ github.token }}
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
-          dist="$RUNNER_TEMP/package"
-          bundle="arcforge-0.1.0-dev-$TARGET"
-          mkdir -p "$dist"
-          gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs > "$dist/package-run.json"
-          jq -e --arg source "$PACKAGE_SOURCE" --arg job "Native $TARGET" \
-            '.headSha == $source and any(.jobs[]; .name == $job and .conclusion == "success")' "$dist/package-run.json"
-          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --name "arcforge-$TARGET" --dir "$dist"
-          (cd "$dist" && sha256sum --check "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
-          jq -e --arg source "$PACKAGE_SOURCE" --arg target "$TARGET" \
-            '.source_commit == $source and .target == $target and .source_dirty == false' "$dist/$bundle/BUILD-INFO.json"
-          printf 'ARCFORGE_PROBE_APP=%s\n' "$dist/$bundle/arcforge" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo build --locked -p arcforge
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code
+          install -D -m 644 assets/brand/org.stokaro.arcforge.desktop target/debug/share/applications/org.stokaro.arcforge.desktop
       - name: Verify Inspector pixels and the unsupported-image fallback
         env:
           ARCFORGE_RASTER_FIXTURES: ${{ runner.temp }}/raster-fixtures
         run: |
-          bash scripts/run_linux_desktop_replay.sh "$DESKTOP" "$ARCFORGE_PROBE_APP" \
-            "$RUNNER_TEMP/arcforge-raster-formats" "$PACKAGE_SOURCE" check_wayland_raster_formats.py
+          bash scripts/run_linux_desktop_replay.sh "$DESKTOP" "$PWD/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-raster-formats" "$GITHUB_SHA" check_wayland_raster_formats.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -100,7 +97,7 @@ jobs:
     needs: fixture
     name: ${{ matrix.runner }} raster formats
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 46
     strategy:
       fail-fast: false
       matrix:
@@ -109,8 +106,6 @@ jobs:
           - { runner: windows-11-arm, target: aarch64-pc-windows-msvc }
     env:
       TARGET: ${{ matrix.target }}
-      PRODUCT_SOURCE: 194b69f10fe0f8dc6b2cb1d9c12881199aa0eb49
-      PACKAGE_RUN: "49383728138"
     defaults:
       run:
         shell: pwsh
@@ -122,36 +117,24 @@ jobs:
         with:
           name: raster-fixture
           path: ${{ runner.temp }}/raster-fixtures
-      - name: Verify the packaged ArcForge build
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: p2-raster-${{ matrix.target }}
+      - name: Build the native workspace
         env:
-          GH_TOKEN: ${{ github.token }}
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
-          $ErrorActionPreference = 'Stop'
-          $packageRun = gh run view $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --json headSha,jobs | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $packageRun.headSha -cne $env:PRODUCT_SOURCE -or
-              -not ($packageRun.jobs | Where-Object { $_.name -ceq "Native $env:TARGET" -and $_.conclusion -ceq 'success' })) {
-              throw 'Unexpected or failed Windows source job.'
-          }
-          $dist = Join-Path $env:RUNNER_TEMP 'package'
-          $bundle = "arcforge-0.1.0-dev-$env:TARGET"
-          gh run download $env:PACKAGE_RUN --repo $env:GITHUB_REPOSITORY --name "arcforge-$env:TARGET" --dir $dist
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download the verified package.' }
-          $archive = Join-Path $dist "$bundle.zip"
-          $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
-          if ((Get-FileHash -LiteralPath $archive).Hash -ine $expected) { throw 'Package checksum mismatch.' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $dist
-          $application = Join-Path $dist $bundle
-          $info = Get-Content -LiteralPath (Join-Path $application 'BUILD-INFO.json') -Raw | ConvertFrom-Json
-          if ($info.source_commit -cne $env:PRODUCT_SOURCE -or $info.target -cne $env:TARGET -or $info.source_dirty -ne $false) {
-              throw 'Packaged build identity mismatch.'
-          }
-          $null = New-Item -ItemType Directory -Force -Path "target/$env:TARGET"
-          Move-Item -LiteralPath $application -Destination "target/$env:TARGET/debug"
+          rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
+          cargo build --locked -p arcforge --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected source commit.' }
+          git diff --exit-code
       - name: Prepare the native GUI renderer
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Replay raster formats with native input
         env:
           ARCFORGE_RASTER_FIXTURES: ${{ runner.temp }}/raster-fixtures
+          ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
         run: ./scripts/run_windows_native_desktop.ps1 -Check RasterFormats -Output "$env:RUNNER_TEMP/arcforge-raster-formats"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
