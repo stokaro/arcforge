@@ -1098,7 +1098,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scene: [editor, recents, extraction, quicklook]
+        scene: [editor, recents, extraction, favorites, quicklook]
     env:
       PACKAGE_COMMIT: ${{ github.sha }}
     steps:
@@ -1155,6 +1155,15 @@ jobs:
             and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
             and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
             and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
+      - name: Pin a folder and reopen its ZIP from Files after restart
+        if: matrix.scene == 'favorites'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-favorites"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-favorites
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .volume_qualified_folder_bookmark_written and .folder_listed_after_restart_without_question
+            and .file_opened_after_restart_without_question and .archive_unchanged and .failures == []' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |

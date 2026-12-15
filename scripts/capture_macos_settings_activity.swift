@@ -25,7 +25,7 @@
 // "app-store-editor", which stages and saves the edit from another app.
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
-// app-store-extraction.
+// app-store-extraction, app-store-favorites.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -159,7 +159,8 @@ let unpacker = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "
 let appStoreRecents = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-recents"
 let appStoreEditor = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-editor"
 let appStoreExtraction = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-extraction"
-try require(freeEdition || unpacker || appStoreRecents || appStoreEditor || appStoreExtraction || CommandLine.arguments.count == 3,
+let appStoreFavorites = CommandLine.arguments.count == 4 && CommandLine.arguments[3] == "app-store-favorites"
+try require(freeEdition || unpacker || appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites || CommandLine.arguments.count == 3,
             "Pass ArcForge.app, an output directory, and any capture mode")
 
 let bundle = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
@@ -2023,13 +2024,7 @@ func extractionFolderPicker() -> AXUIElement? {
     }
 }
 
-func appStoreExtractionOptions(for destination: URL) throws -> AXUIElement {
-    try press(Key.r, .maskCommand)
-    // The sandboxed picker can belong to another process. The resulting
-    // owned options sheet verifies that the folder selection took effect.
-    if (try? awaitState("The native destination panel", timeout: 3, extractionFolderPicker)) == nil {
-        record("the destination panel was outside the workspace accessibility tree", keys: "Command-R")
-    }
+func chooseSandboxFolder(_ destination: URL) throws {
     try press(Key.g, [.maskCommand, .maskShift])
     func pathField() -> AXUIElement? {
         let focus = focused() ?? element(AXUIElementCreateSystemWide(), "AXFocusedUIElement")
@@ -2052,6 +2047,16 @@ func appStoreExtractionOptions(for destination: URL) throws -> AXUIElement {
         pathField() == nil ? true : nil
     }
     try press(Key.enter)
+}
+
+func appStoreExtractionOptions(for destination: URL) throws -> AXUIElement {
+    try press(Key.r, .maskCommand)
+    // The sandboxed picker can belong to another process. The resulting
+    // owned options sheet verifies that the folder selection took effect.
+    if (try? awaitState("The native destination panel", timeout: 3, extractionFolderPicker)) == nil {
+        record("the destination panel was outside the workspace accessibility tree", keys: "Command-R")
+    }
+    try chooseSandboxFolder(destination)
     let options = try awaitState("The selected \(destination.lastPathComponent) did not open native extraction options") {
         currentPicker("Continue…")
     }
@@ -2146,6 +2151,92 @@ func captureAppStoreExtraction() throws {
     try pressButton("Done", in: completion)
 }
 
+// MARK: App Store Files
+
+func captureAppStoreFavorites() throws {
+    let files = FileManager.default
+    let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+    let fixture = documents.appendingPathComponent("ArcForge Pinned Folder Replay \(UUID().uuidString)", isDirectory: true)
+    let place = fixture.appendingPathComponent("Pinned Archives", isDirectory: true)
+    defer { try? files.removeItem(at: fixture) }
+    try files.createDirectory(at: place, withIntermediateDirectories: true)
+    let name = "Pinned Fixture.zip"
+    let entry = "Folder Grant Notes.txt"
+    let file = place.appendingPathComponent(name)
+    let made = run("/usr/bin/python3", ["-I", "-c",
+        "import sys, zipfile; archive = zipfile.ZipFile(sys.argv[1], 'x'); archive.writestr(sys.argv[2], 'A synthetic pinned folder.\\n'); archive.close()",
+        file.path, entry])
+    try require(made.status == 0, "Could not make the pinned folder fixture")
+    let before = try Data(contentsOf: file)
+    report["package_source_commit"] = environment["PACKAGE_COMMIT"]
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+
+    func sidebarItem(_ title: String, in window: AXUIElement) -> AXUIElement? {
+        descendants(window).first { item in
+            role(item) == "AXRow" && (label(item) == title || cells(item).contains(title))
+        }
+    }
+
+    func click(_ item: AXUIElement) throws {
+        guard let frame = bounds(item), !frame.isEmpty else { throw Failure("A Files control had no visible bounds") }
+        clickRow(at: CGPoint(x: frame.midX, y: frame.midY), kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+    }
+
+    let window = try awaitState("The new app showed no workspace") { archiveWindow() }
+    let add = try awaitState("The Files sidebar has no Pin Folder to Sidebar button") {
+        descendants(window).first { role($0) == "AXButton" && label($0) == "Pin Folder to Sidebar" }
+    }
+    try click(add)
+    _ = try? awaitState("The pin folder panel", timeout: 3) { currentPicker("Open") ?? currentPicker("Choose") }
+    try chooseSandboxFolder(place)
+    _ = try awaitState("Files did not show the selected folder") { sidebarItem(place.lastPathComponent, in: window) }
+
+    let grants = files.homeDirectoryForCurrentUser.appendingPathComponent(
+        "Library/Containers/com.stokaro.arcforge/Data/Library/Application Support/ArcForge/folder-access.json")
+    let nativePath = place.resolvingSymlinksInPath().path.utf8.map { String(format: "%02x", $0) }.joined()
+    _ = try awaitState("The sandbox did not record the pinned folder with a volume-qualified identity") {
+        guard let data = try? Data(contentsOf: grants),
+              let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let folders = stored["folders"] as? [[String: Any]] else { return nil as Bool? }
+        return folders.contains { folder in
+            let path = folder["path"] as? [String: String]
+            let identity = folder["identity"] as? String
+            return path?["encoding"] == "unix-bytes-hex" && path?["value"] == nativePath
+                && identity?.hasPrefix("volume:") == true && identity?.contains(":born:") == true
+        } ? true : nil
+    }
+    report["volume_qualified_folder_bookmark_written"] = true
+    try shoot("01-folder-pinned", window: window)
+
+    let first = processIdentifier()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after pinning the folder") { running() ? nil : true }
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try require(processIdentifier() != first, "ArcForge did not restart")
+    let restarted = try awaitState("ArcForge showed no workspace after restart") { archiveWindow() }
+    let pinned = try awaitState("The pinned folder did not return after restart") {
+        sidebarItem(place.lastPathComponent, in: restarted)
+    }
+    if sidebarItem(name, in: restarted) == nil {
+        try click(pinned)
+    }
+    let listed = try awaitState("The pinned folder did not list its ZIP after restart") {
+        currentPicker("Allow") ?? sidebarItem(name, in: restarted)
+    }
+    try require(currentPicker("Allow") == nil, "The pinned folder asked for access again after restart")
+    report["folder_listed_after_restart_without_question"] = true
+    try shoot("02-folder-listed-after-restart", window: restarted)
+    try click(listed)
+    let opened = try awaitState("Files did not open its ZIP after restart") {
+        currentPicker("Allow") ?? recentArchiveListing(name, entry: entry)
+    }
+    try require(currentPicker("Allow") == nil, "Opening the ZIP from the folder asked for access again")
+    try require(Data(contentsOf: file) == before, "Opening the ZIP changed its bytes")
+    report["file_opened_after_restart_without_question"] = true
+    report["archive_unchanged"] = true
+    try shoot("03-pinned-zip-opened", window: opened)
+}
+
 // MARK: -
 
 func write() {
@@ -2156,14 +2247,16 @@ func write() {
     try? bytes?.write(to: output.appendingPathComponent("report.json"))
 }
 
-if appStoreRecents || appStoreEditor || appStoreExtraction {
+if appStoreRecents || appStoreEditor || appStoreExtraction || appStoreFavorites {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     if appStoreRecents {
         stage("App Store recent archive after a clean restart") { try captureAppStoreRecents() }
     } else if appStoreEditor {
         stage("App Store TextEdit round trip") { try captureAppStoreEditor() }
-    } else {
+    } else if appStoreExtraction {
         stage("App Store extraction and destination authorization") { try captureAppStoreExtraction() }
+    } else {
+        stage("App Store Files after a clean restart") { try captureAppStoreFavorites() }
     }
     quit()
     write()
