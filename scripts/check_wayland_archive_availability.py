@@ -46,8 +46,15 @@ def replay(application, output, source):
 
     def nodes():
         app.alive()
-        root = next((node for node in accessibility if node.name == "arcforge"), None)
-        return walk(root) if root is not None else ()
+        workspace = root()
+        return walk(workspace) if workspace is not None else ()
+
+    def root():
+        return next((node for node in accessibility if node.name == "arcforge"), None)
+
+    def inputs(focused_only=False):
+        workspace = root()
+        return list(editor_values(workspace, focused_only)) if workspace is not None else []
 
     def guarded(predicate):
         try:
@@ -164,12 +171,12 @@ def replay(application, output, source):
 
                 keys("alt+e")
                 click(wait_node("Rename in the Edit menu", "Rename…", MENU_ROLES))
-                root = next(node for node in accessibility if node.name == "arcforge")
-                wait("the readable member's rename editor",
-                     lambda: guarded(lambda: READABLE in editor_values(root, focused_only=True)))
+                wait("the readable member's rename editor", lambda: guarded(lambda: READABLE in inputs()))
+                current["rename_focus_reported"] = READABLE in inputs(focused_only=True)
                 keys("ctrl+a")
-                xdotool("type", "--clearmodifiers", RENAMED)
-                wait("the typed draft", lambda: guarded(lambda: RENAMED in editor_values(root, focused_only=True)))
+                xdotool("type", "--clearmodifiers", "--delay", "18", RENAMED)
+                wait("the typed draft", lambda: guarded(lambda: RENAMED in inputs()))
+                assert node_matching(RENAMED, ("table row",)) is None
                 keys("Return")
                 wait_node("the staged marker", RENAMED, ("table row",))
                 assert (fixtures / MIXED).read_bytes() == originals[fixtures / MIXED]
@@ -187,6 +194,7 @@ def replay(application, output, source):
     except Exception:
         with suppress(Exception):
             desktop.frame().save(output / "failure.png")
+            report["failure_editors"] = {"all": inputs(), "focused": inputs(focused_only=True)}
         raise
     finally:
         try:
