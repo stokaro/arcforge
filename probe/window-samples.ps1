@@ -41,6 +41,8 @@ $expectedTest = 'Tested {0}{1}{2}: the entry is intact.' -f [char]0x201c, '-Seco
 [ArcForgeWindows]::Correct = $expectedTest
 $predicate = $ast.FindAll({param($item)
     $item -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -and
+    $item.Parent -is [System.Management.Automation.Language.CommandAst] -and
+    $item.Parent.GetCommandName() -eq 'Wait-Window' -and
     $item.Extent.Text.Contains('-ccontains $expectedTest')}, $true)
 if ($predicate.Count -ne 1) { throw 'Missing actual Test action predicate' }
 $match = $predicate[0].ScriptBlock.GetScriptBlock()
