@@ -4951,12 +4951,14 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         self.keyboard_row = None;
-        let path = document.snapshot.path().to_path_buf();
         // The worker has checked the original and resolved source paths.
         if document.remember_source {
+            let (path, bookmark) = document.recent_archive_bookmark.get().cloned().map_or_else(
+                || (document.snapshot.path().to_owned(), None),
+                |(path, bookmark)| (path, Some(bookmark)),
+            );
             RecentArchiveChange::Opened(path.clone()).apply(&mut self.recent_archives);
-            self.pending_recent_archive =
-                Some((path, document.recent_archive_bookmark.get().cloned()));
+            self.pending_recent_archive = Some((path, bookmark));
         }
         self.status = view_status(
             rows.len(),

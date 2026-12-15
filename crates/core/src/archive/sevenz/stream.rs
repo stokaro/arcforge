@@ -186,6 +186,10 @@ impl Session {
 }
 
 impl ArchiveSession for Session {
+    fn matches_host_file(&self, file: &super::super::source::HostFile) -> bool {
+        file.matches_handle(&self.identity)
+    }
+
     fn solid_group(&self, entry: EntryId) -> Option<u64> {
         let (index, record) = self.entry(entry).ok()?;
         let block =

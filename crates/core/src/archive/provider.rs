@@ -1354,6 +1354,12 @@ fn room_before_next(starts: &[u64], start: u64, directory_offset: u64) -> u64 {
 }
 
 impl ArchiveSession for SourceState {
+    fn matches_host_file(&self, file: &super::source::HostFile) -> bool {
+        self.identity
+            .as_ref()
+            .is_some_and(|handle| file.matches_handle(handle))
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> super::ProviderMetadataProperties {
         let (bytes, utf8) = match entry {
             Some(id) => match self.record(id) {

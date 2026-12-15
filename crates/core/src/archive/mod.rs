@@ -473,6 +473,12 @@ impl ArchiveSnapshot {
         check_origin(self.origin.as_ref())
     }
 
+    /// Open a path only if it still names the published file this save kept.
+    pub(crate) fn published_host_file(&self, path: &Path) -> Option<source::HostFile> {
+        let file = source::HostFile::open_selected(path).ok()?;
+        self.session.matches_host_file(&file).then_some(file)
+    }
+
     /// The selected file and each archive down to this one, joined by
     /// `separator`; the file name alone for an archive opened directly.
     pub fn nesting_path(&self, separator: &str) -> String {
