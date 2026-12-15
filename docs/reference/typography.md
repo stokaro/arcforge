@@ -160,11 +160,12 @@ records the 1x and Retina measurements side by side.
 | Light | 18.31 / 18.80 | 1.00 / 0.00 | 1.00 / 1.00 | 136 / 135 |
 | Dark | 18.53 / 18.97 | 1.00 / 0.00 | 1.00 / 1.00 | 136 / 135 |
 
-A second comparison on hosted macOS 26.7.2 ARM64 passed at both 1× and 2×
+The hosted comparison on macOS 26.7.3 ARM64 passed at both 1× and 2×
 in light and dark. It used the real AppKit window at each display's
 backing scale. On the virtual Retina display, the width remained 136 px
 in ArcForge and 135 px in AppKit, and both applications measured a stem
-strength of 1.00. The hosted and local captures use the same tolerances.
+strength of 1.00. The dark stem edge differed by one pixel, and the light
+stem edges matched. The hosted and local captures use the same tolerances.
 [Hosted 1× and 2× measurements and frames](../../screenshots/native-type-metrics/README.md#hosted-macos-26-at-1-and-2)
 
 `cargo xtask type-capture` compares the list text with an AppKit, Win32 or
