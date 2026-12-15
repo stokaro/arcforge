@@ -22,6 +22,10 @@ on:
         description: Capture native Retina listing references for both development packages
         type: boolean
         default: false
+      test_native_intel:
+        description: Replay both universal development packages on native Intel macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -198,5 +202,137 @@ jobs:
         with:
           name: app-store-listing-${{ matrix.variant }}
           path: ${{ runner.temp }}/app-store-listing/
+          if-no-files-found: warn
+          retention-days: 7
+
+  native-intel:
+    if: inputs.test_native_intel == true
+    needs: universal
+    name: Intel macOS 15 (${{ matrix.scene }})
+    runs-on: macos-15-intel
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scene: finder-drop
+            variant: app-store
+          - scene: synchronize
+            variant: app-store
+          - scene: recents
+            variant: app-store
+          - scene: extraction
+            variant: app-store
+          - scene: quicklook
+            variant: app-store
+          - scene: unpacker
+            variant: unpacker-free
+    env:
+      SCENE: ${{ matrix.scene }}
+      VARIANT: ${{ matrix.variant }}
+      PACKAGE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mas-dev-universal-${{ matrix.variant }}
+          path: ${{ runner.temp }}/store-input
+      - name: Verify the universal package and Intel runner
+        run: |
+          set -euo pipefail
+          observer="$(git rev-parse HEAD)"
+          test "$observer" = "$PACKAGE_COMMIT"
+          test "$(uname -m)" = x86_64
+          test "$RUNNER_ARCH" = X64
+          bundles=("$RUNNER_TEMP/store-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/store-bundle"
+          manifests=("$RUNNER_TEMP/store-bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "universal-apple-darwin" and .variant == $variant' "${manifests[0]}"
+          root="$(dirname "${manifests[0]}")"
+          if [[ "$VARIANT" == "app-store" ]]; then
+            app="$root/ArcForge.app"
+            identifier=com.stokaro.arcforge
+          else
+            app="$root/ArcForge Unpacker Free.app"
+            identifier=com.stokaro.arcforge.unpacker
+          fi
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "$identifier"
+          executable="$(plutil -extract CFBundleExecutable raw "$plist")"
+          test "$(xcrun lipo -archs "$app/Contents/MacOS/$executable" | tr -s ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)" = 'arm64 x86_64'
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/store-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/store-entitlements.plist")" = true
+          printf 'ARCFORGE_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
+          output="$RUNNER_TEMP/store-intel"
+          mkdir -p "$output"
+          jq -n --arg package "$PACKAGE_COMMIT" --arg observer "$observer" \
+            --arg variant "$VARIANT" --arg os "$(sw_vers -productVersion)" --arg architecture "$(uname -m)" \
+            '{package_source_commit:$package,observer_source_commit:$observer,variant:$variant,os:$os,architecture:$architecture}' \
+            > "$output/bundle.json"
+      - name: Replay native actions with the ad hoc development app
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/store-intel"
+          driver=scripts/capture_macos_settings_activity.swift
+          check() {
+            jq -e --arg sha "$PACKAGE_COMMIT" \
+              ".package_source_commit == \$sha and .source_commit == \$sha and (.failures == []) and ($1)" "$output/report.json"
+          }
+          case "$SCENE" in
+            finder-drop)
+              plutil -extract CFBundleDocumentTypes json -o - "$ARCFORGE_STORE_APP/Contents/Info.plist" | jq -e \
+                'any(.[]; .CFBundleTypeRole == "Editor" and ((.LSItemContentTypes // []) | index("public.zip-archive") != null))'
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-finder-drop
+              check '.finder_drop_opened_zip and .finder_drop_cancel_preserved_inputs and .finder_drop_saved_exact_zip'
+              ;;
+            synchronize)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-update
+              check '.synchronize_cancel_preserved_inputs and .synchronize_staged_without_writing
+                and .synchronize_cancel_save_preserved_staged_edit and .synchronize_saved_exact_zip'
+              ;;
+            recents)
+              export ARCFORGE_EXPECT_RECENT_BOOKMARK=1 ARCFORGE_CHECK_RECENT_SAVE=1
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-recents
+              check '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access
+                and .saved_archive_reopened_without_question and .archive_unchanged'
+              ;;
+            extraction)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-extraction
+              check '.cancel_preserved_archive_and_destination and .confirmation_preceded_writes
+                and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
+                and .source_and_other_locations_unchanged'
+              ;;
+            quicklook)
+              extension="$ARCFORGE_STORE_APP/Contents/PlugIns/ArcForgeQuickLook.appex"
+              test "$(xcrun lipo -archs "$extension/Contents/MacOS/arcforge-quicklook" | tr -s ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)" = 'arm64 x86_64'
+              codesign --display --entitlements - --xml "$extension" > "$RUNNER_TEMP/store-quicklook-entitlements.plist"
+              plutil -convert json -o - "$RUNNER_TEMP/store-quicklook-entitlements.plist" | \
+                jq -e '.["com.apple.security.app-sandbox"] == true
+                  and ([keys[] | select(startswith("com.apple.security.temporary-exception"))] | length == 0)'
+              python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_STORE_APP" \
+                --output "$output" --commit "$PACKAGE_COMMIT"
+              jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .status == "passed"
+                and .archive_rows_visible and .open_in_arcforge_absent and .source_unchanged' "$output/report.json"
+              ;;
+            unpacker)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" unpacker
+              check '(.archives_before | length) >= 11 and .archives_before == .archives_after
+                and any(.steps[]; .part == "extract the selected TAR entry" and .files == ["Route.txt"])'
+              ;;
+            *) exit 2 ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-intel-store-${{ matrix.scene }}
+          path: ${{ runner.temp }}/store-intel/
           if-no-files-found: warn
           retention-days: 7

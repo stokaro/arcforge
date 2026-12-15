@@ -134,6 +134,22 @@ The rehearsal only runs the local packaging and verification tools. The
 installer is unsigned and has no distribution profile. It is not a candidate
 for App Store Connect or TestFlight.
 
+### Native verification on Intel
+
+In **Mac App Store development candidates**, enable **Replay both universal
+development packages on native Intel macOS** to run native verification after
+packaging. The [Intel macOS 15 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories)
+checks the universal ZIP checksum, source commit, bundle identity, both
+Mach-O slices, and App Sandbox before launching either application.
+
+The paid application runs Finder drops, folder synchronization, Open Recent,
+extraction through the system folder panel, and Finder Quick Look. Unpacker Free
+runs its native ZIP and TAR.GZ browsing and extraction and refusal checks.
+Each job records the package and observer commits, the running architecture,
+and the macOS version alongside the replay report. These results cover the
+ad hoc development packages. Record final signing and TestFlight results
+separately.
+
 ## Store edition rules
 
 These hold for every store product and none of them applies to the direct
