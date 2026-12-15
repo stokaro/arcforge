@@ -1126,16 +1126,19 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         pause(1)
         try shoot("02-voiceover-after-caption-toggle")
 
-        if environment["ARCFORGE_VOICEOVER_LOW_ONLY"] != "1" {
+        let lowOnly = environment["ARCFORGE_VOICEOVER_LOW_ONLY"] == "1"
+        if !lowOnly {
             try captureChecksAndPreviews("normal")
         }
         report["stage"] = "select low speech verbosity in VoiceOver Utility"
         try chooseLowVerbosity()
-        report["stage"] = "open a fresh workspace with low speech verbosity"
-        session.end()
-        session = try openWorkspace("low")
-        try session.wait("The archive rows did not appear at Low verbosity", 20) {
-            session.names() == ["large.txt", "readme.txt"]
+        if !lowOnly {
+            report["stage"] = "open a fresh workspace with low speech verbosity"
+            session.end()
+            session = try openWorkspace("low")
+            try session.wait("The archive rows did not appear at Low verbosity", 20) {
+                session.names() == ["large.txt", "readme.txt"]
+            }
         }
         try captureChecksAndPreviews("low")
 
