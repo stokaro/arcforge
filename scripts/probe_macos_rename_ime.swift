@@ -976,11 +976,32 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
         for attempt in 1...3 {
             try select("readme.txt")
             try select("large.txt")
+            // A row selection leaves VoiceOver interacting with the native
+            // outline. Exit that interaction before routing to the egui button.
+            voiceOverKey(126, shift: true)
+            pause(0.8)
             try moveVoiceOverCursor("Load Full Preview", "AXButton")
             pause(4)
             try shoot("preview-\(attempt)-before")
-            let started = Date()
+            var started = Date()
             voiceOverKey(49)
+            let activationDeadline = Date().addingTimeInterval(1)
+            while find("Load Full Preview", "AXButton") != nil && Date() < activationDeadline {
+                pause(0.1)
+            }
+            if find("Load Full Preview", "AXButton") != nil {
+                // Check the announcement independently if VoiceOver cannot
+                // activate the button. The report keeps this trial distinct.
+                try shoot("preview-\(attempt)-voiceover-activation-failed")
+                guard let load = find("Load Full Preview", "AXButton") else {
+                    throw ProbeError(description: "The preview action disappeared before pointer activation")
+                }
+                report["preview_\(attempt)_activation"] = "pointer after VO-Space did not activate"
+                started = Date()
+                try click(point(load))
+            } else {
+                report["preview_\(attempt)_activation"] = "VO-Space"
+            }
             var sample = 1
             while Date().timeIntervalSince(started) < 5 {
                 let elapsed = Int(1000 * Date().timeIntervalSince(started))
@@ -992,6 +1013,7 @@ func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, envir
                 find("Load Full Preview", "AXButton") == nil && session.rowSelected("large.txt")
             }
             report["preview_\(attempt)_frames"] = sample - 1
+            try save()
         }
 
         report["stage"] = "capture the offered rotor lists"
