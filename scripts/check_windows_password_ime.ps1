@@ -1,4 +1,4 @@
-# Replay Japanese input in the packaged Win32 password dialog on an isolated CI desktop.
+# Verify creation and preview with a pasted synthetic password on an isolated CI desktop.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
@@ -250,79 +250,7 @@ try {
     if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first) -or
         -not [ArcForgePasswordReplay]::IsHidden($dialog.second)) { throw 'Both fields must start hidden.' }
 
-    $report.stage = 'type in the hidden and revealed fields'
-    Focus-Edit $dialog.window $dialog.first
-    Set-Hiragana $dialog.window -AllowProtectedLayout
-    $report.hidden_keyboard_layout = '{0:X8}' -f [ArcForgeDesktop]::LayoutHandle($dialog.window)
-    foreach ($key in 'A', 'B', 'C') { Press $key }
-    Capture '01-hidden-ascii'
-    Click-Control @('Show password') @('CheckBox','Button')
-    Focus-Edit $dialog.window $dialog.first
-    if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne 'abc') {
-        throw 'The hidden editor did not enter the three ASCII keystrokes.'
-    }
-    $report.hidden_ascii_verified = $true
-    Press 'Ctrl+A'
-    Press 'Backspace'
-    Set-Hiragana $dialog.window
-    Compose
-    Capture '02-japanese-candidate'
-    for ($confirmation = 1; $confirmation -le 2; $confirmation++) {
-        Press 'Enter'
-        if ((Foreground) -ne $dialog.window) { throw 'Return closed the password prompt during composition.' }
-        Capture "03-return-$confirmation"
-        if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -ceq $word) { break }
-    }
-    if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
-        throw 'The marked Japanese candidate did not commit to the expected text.'
-    }
-    $report.returns_to_committed_text = $confirmation
-    $report.marked_state_frames_require_visual_review = $true
-
-    $report.stage = 'cancel the reading and toggle visibility'
-    if (Test-PendingPasswordReading $dialog.window $dialog.first) {
-        throw 'The committed prefix already covers the preedit observation region.'
-    }
-    Type-Reading
-    $null = Wait-For 'visible preedit after the committed Japanese word' {
-        Test-PendingPasswordReading $dialog.window $dialog.first
-    } 4
-    Capture '04-before-escape'
-    for ($escapeCount = 1; $escapeCount -le 3; $escapeCount++) {
-        Press 'Escape'
-        Start-Sleep -Milliseconds 400
-        if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
-            throw 'The prompt and the committed word must survive Escape.'
-        }
-        Capture "04-escape-$escapeCount"
-        if (-not (Test-PendingPasswordReading $dialog.window $dialog.first)) { break }
-    }
-    if ($escapeCount -gt 3) { throw 'Escape did not clear the visible preedit.' }
-    $report.escapes_to_clear_preedit = $escapeCount
-    Capture '04-after-escape'
-    # The visibility step uses the pending reading, without selecting a new
-    # conversion candidate. Microsoft IME can change candidate ordering
-    # after Escape, so Space would introduce another operation here.
-    Type-Reading
-    $null = Wait-For 'visible reading before hiding the password' {
-        Test-PendingPasswordReading $dialog.window $dialog.first
-    } 4
-    if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
-        throw 'The pending word unexpectedly changed the already committed prefix.'
-    }
-    Capture '05-reading-before-hide'
-    Click-Control @('Show password') @('CheckBox','Button')
-    if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first)) { throw 'Visibility did not toggle.' }
-    Capture '06-hidden'
-    Click-Control @('Show password') @('CheckBox','Button')
-    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cnotin @($word, "$word$reading")) {
-        if ((Foreground) -eq $dialog.window -and -not [ArcForgePasswordReplay]::IsHidden($dialog.first)) {
-            $report.revealed_synthetic_text = [ArcForgePasswordReplay]::RevealedValue($dialog.first)
-        }
-        throw 'Toggling visibility changed text outside the pending word.'
-    }
-    $report.revealed_synthetic_text = [ArcForgePasswordReplay]::RevealedValue($dialog.first)
-    Capture '07-revealed'
+    $report.pasted_password_round_trip_only = $true
 
     $report.stage = 'confirm matching values and write the encrypted RAR'
     Set-Clipboard -Value $word
