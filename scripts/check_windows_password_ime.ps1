@@ -169,17 +169,12 @@ function Start-ArcForge([string]$SettingsName, [string]$Document = '') {
     [Diagnostics.Process]::Start($start)
 }
 
-function Compose([IntPtr]$Field, [string]$Prefix = '') {
+function Compose {
     foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
+    # The native Edit returns committed text through WM_GETTEXT. Only the
+    # compositor shows the marked candidate before the confirming Return.
     Press 'Space'
     Start-Sleep -Milliseconds 500
-    for ($i = 0; $i -lt 7 -and [ArcForgePasswordReplay]::RevealedValue($Field) -cne "$Prefix$word"; $i++) {
-        Press 'Space'
-        Start-Sleep -Milliseconds 350
-    }
-    $null = Wait-For 'the 日本 candidate in the revealed editor' {
-        [ArcForgePasswordReplay]::RevealedValue($Field) -ceq "$Prefix$word"
-    } 6
 }
 
 try {
@@ -232,25 +227,29 @@ try {
     Press 'Ctrl+A'
     Press 'Backspace'
     Set-Hiragana $dialog.window
-    Compose $dialog.first
+    Compose
     Capture '02-japanese-candidate'
-    Press 'Enter'
-    if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
-        throw 'Return closed the password prompt or changed the word.'
+    for ($confirmation = 1; $confirmation -le 2; $confirmation++) {
+        Press 'Enter'
+        if ((Foreground) -ne $dialog.window) { throw 'Return closed the password prompt during composition.' }
+        Capture "03-return-$confirmation"
+        if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -ceq $word) { break }
     }
-    Capture '03-confirmed'
+    if ([ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
+        throw 'The marked Japanese candidate did not commit to the expected text.'
+    }
+    $report.returns_to_committed_text = $confirmation
     $report.marked_state_frames_require_visual_review = $true
 
     $report.stage = 'cancel the reading and toggle visibility'
     foreach ($key in 'N', 'I', 'H', 'O', 'N', 'N') { Press $key; Start-Sleep -Milliseconds 100 }
     Capture '04-before-escape'
-    for ($i = 0; $i -lt 4 -and [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word; $i++) {
-        Press 'Escape'
-    }
+    Press 'Escape'
     if ((Foreground) -ne $dialog.window -or [ArcForgePasswordReplay]::RevealedValue($dialog.first) -cne $word) {
         throw 'The prompt and the committed word must survive Escape.'
     }
-    Compose $dialog.first $word
+    Capture '04-after-escape'
+    Compose
     Capture '05-candidate-before-hide'
     Click-Control @('Show password') @('CheckBox','Button')
     if (-not [ArcForgePasswordReplay]::IsHidden($dialog.first)) { throw 'Visibility did not toggle.' }
