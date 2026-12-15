@@ -2,6 +2,7 @@
 //
 // Usage on a hosted runner: probe_macos_rename_ime [EXECUTABLE ARCHIVE OUTPUT]
 // Pass --dead-keys before the three paths to replay a US/ABC dead key.
+// Pass --voiceover-captions to capture the system caption panel on the same display.
 // Without arguments it reports the permissions and the input sources.
 //
 // A native window gets the same keys first. It shows how many times Return
@@ -775,10 +776,209 @@ func replayDeadKeys(_ executable: URL, fixture: URL, output: URL, environment: [
         }
         try shoot("05-rename-staged")
 
+        report["stage"] = "compare native NSSearchField composition appearance"
+        let nativeState = output.appendingPathComponent("native-dead-key-state.txt")
+        let native = try Session(URL(fileURLWithPath: CommandLine.arguments[0]), ["--native", nativeState.path], environment,
+                                 size: CGSize(width: 600, height: 340))
+        defer { native.end() }
+        func recordedState() -> [String] {
+            ((try? String(contentsOf: nativeState, encoding: .utf8)) ?? "").components(separatedBy: "|")
+        }
+        press(48)
+        try native.wait("Tab did not enter the native search field") { recordedState() == ["search", "false", ""] }
+        typePrefix()
+        try native.wait("The native search field did not receive caf") { recordedState() == ["search", "false", "caf"] }
+        press(14, flags: .maskAlternate)
+        try native.wait("Option-E did not start native composition") {
+            let state = recordedState()
+            return state.first == "search" && state.dropFirst().first == "true"
+        }
+        try capture(output.appendingPathComponent("06-native-search-accent.png"), frame: native.frame)
+        report["native_search_value_during_accent"] = recordedState().last ?? ""
+        press(14)
+        try native.wait("The native search field did not compose café") { recordedState() == ["search", "false", "café"] }
+        report["native_search_composed"] = "café"
+
         report["stage"] = "verify the unchanged source"
         try require(try Data(contentsOf: fixture) == originalBytes, "The fixture archive changed on disk")
         report["archive_unchanged"] = true
         report["status"] = "passed"
+        report.removeValue(forKey: "stage")
+    } catch {
+        report["error"] = String(describing: error)
+        try? shoot("failure")
+        try save()
+        throw error
+    }
+    try save()
+}
+
+func voiceOverKey(_ key: CGKeyCode, shift: Bool = false, command: Bool = false, function: Bool = false) {
+    let source = CGEventSource(stateID: .hidSystemState)
+    var modifiers: [(CGKeyCode, CGEventFlags)] = [(59, .maskControl), (58, .maskAlternate)]
+    if shift { modifiers.append((56, .maskShift)) }
+    if command { modifiers.append((55, .maskCommand)) }
+    var flags: CGEventFlags = []
+    func post(_ key: CGKeyCode, down: Bool, modifier: Bool) {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)
+        if modifier { event?.type = .flagsChanged }
+        event?.flags = function && !modifier ? flags.union(.maskSecondaryFn) : flags
+        event?.post(tap: .cghidEventTap)
+        pause(0.06)
+    }
+    for (code, flag) in modifiers {
+        flags.insert(flag)
+        post(code, down: true, modifier: true)
+    }
+    post(key, down: true, modifier: false)
+    post(key, down: false, modifier: false)
+    for (code, flag) in modifiers.reversed() {
+        flags.remove(flag)
+        post(code, down: false, modifier: true)
+    }
+}
+
+func replayVoiceOverCaptions(_ executable: URL, fixture: URL, output: URL, environment: [String: String]) throws {
+    try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "The display must be isolated")
+    try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(),
+                "Native desktop permissions unavailable")
+    func voiceOverProcess() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.VoiceOver").first
+    }
+    try require(voiceOverProcess() == nil, "VoiceOver unexpectedly started before the replay")
+
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let originalBytes = try Data(contentsOf: fixture)
+    let size = CGSize(width: 1080, height: 680)
+    let home = output.appendingPathComponent("settings", isDirectory: true)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    let settings: [String: Any] = ["appearance": "light", "favorites_visible": false, "inspector_visible": true,
+                                   "window": ["width": size.width, "height": size.height]]
+    try JSONSerialization.data(withJSONObject: settings).write(to: home.appendingPathComponent("settings.json"))
+    let session = try Session(executable, [fixture.path],
+                              environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }, size: size)
+    defer { session.end() }
+    let display = CGDisplayBounds(CGMainDisplayID())
+    var report: [String: Any] = [
+        "status": "incomplete", "platform": ProcessInfo.processInfo.operatingSystemVersionString,
+        "driver_commit": environment["GITHUB_SHA"] ?? "", "product_commit": environment["REPLAY_SOURCE"] ?? "",
+        "capture_scale": NSScreen.main?.backingScaleFactor ?? 0, "visual_caption_review": "pending",
+        "braille": "not tested",
+    ]
+    func shoot(_ name: String) throws {
+        try capture(output.appendingPathComponent(name + ".png"), frame: display)
+    }
+    func save() throws {
+        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output.appendingPathComponent("captions.json"))
+    }
+    func find(_ name: String, _ role: String) -> AXUIElement? {
+        guard let window = attribute(session.ax, "AXMainWindow"), CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
+        return descendants(window as! AXUIElement).first {
+            attribute($0, "AXRole") as? String == role && label($0) == name
+        }
+    }
+    func select(_ name: String) throws {
+        guard let row = session.rows()[name] else { throw ProbeError(description: "Missing row \(name)") }
+        try click(point(row))
+        try session.wait("Could not select \(name)") { session.rowSelected(name) }
+    }
+    func moveVoiceOverCursor(_ name: String, _ role: String) throws {
+        try session.wait("Could not find \(name)") { find(name, role) != nil }
+        guard let node = find(name, role) else { throw ProbeError(description: "\(name) disappeared") }
+        let location = try point(node)
+        try require(session.frame.contains(location), "\(name) is outside the visible workspace")
+        CGWarpMouseCursorPosition(location)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(0.4)
+        voiceOverKey(96, shift: true, function: true) // VO-Shift-F5 moves its cursor to the pointer.
+        pause(0.7)
+    }
+    func checksumValue() -> String {
+        find("Checksum algorithm", "AXPopUpButton").flatMap { attribute($0, "AXValue") as? String } ?? ""
+    }
+    var startedVoiceOver = false
+    defer {
+        if startedVoiceOver && voiceOverProcess() != nil {
+            press(96, flags: [.maskCommand, .maskSecondaryFn])
+        }
+    }
+    do {
+        report["stage"] = "start VoiceOver and show the caption panel"
+        try session.wait("The expected archive rows did not appear", 20) { session.names() == ["large.txt", "readme.txt"] }
+        try select("readme.txt")
+        let starter = Process()
+        starter.executableURL = URL(fileURLWithPath: "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter")
+        try starter.run()
+        startedVoiceOver = true
+        try session.wait("VoiceOver did not start", 20) { voiceOverProcess() != nil }
+        pause(3)
+        _ = NSRunningApplication(processIdentifier: session.process.processIdentifier)?.activate()
+        try session.wait("ArcForge did not regain the foreground") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == session.process.processIdentifier
+        }
+        try shoot("01-voiceover-before-caption-toggle")
+        voiceOverKey(109, command: true, function: true) // VO-Command-F10 toggles captions.
+        pause(1)
+        try shoot("02-voiceover-after-caption-toggle")
+
+        report["stage"] = "capture both checksum values and the native popup"
+        try moveVoiceOverCursor("Information", "AXRadioButton")
+        voiceOverKey(49)
+        try session.wait("Information did not show the CRC32 control") { checksumValue() == "CRC32" }
+        try moveVoiceOverCursor("Checksum algorithm", "AXPopUpButton")
+        try shoot("03-crc32-button")
+        for attempt in 1...2 where checksumValue() != "SHA-256" {
+            voiceOverKey(49)
+            pause(0.7)
+            try shoot("04-menu-\(attempt)")
+            for index in 0..<attempt {
+                press(125) // Down moves through CRC32 and SHA-256.
+                try shoot("05-menu-\(attempt)-down-\(index + 1)")
+            }
+            press(36)
+            pause(0.5)
+        }
+        try session.wait("Return did not choose SHA-256") { checksumValue() == "SHA-256" }
+        try shoot("06-sha256-button")
+        report["checksum_selected"] = checksumValue()
+
+        report["stage"] = "capture the actual preview announcement three times"
+        try moveVoiceOverCursor("Overview", "AXRadioButton")
+        voiceOverKey(49)
+        for attempt in 1...3 {
+            try select("readme.txt")
+            try select("large.txt")
+            try moveVoiceOverCursor("Load Full Preview", "AXButton")
+            pause(4)
+            try shoot("preview-\(attempt)-before")
+            let started = Date()
+            voiceOverKey(49)
+            var sample = 1
+            while Date().timeIntervalSince(started) < 5 {
+                let elapsed = Int(1000 * Date().timeIntervalSince(started))
+                try shoot(String(format: "preview-%d-frame-%02d-%04d-ms", attempt, sample, elapsed))
+                sample += 1
+                pause(0.3)
+            }
+            try session.wait("Load Full Preview was not activated") {
+                find("Load Full Preview", "AXButton") == nil && session.rowSelected("large.txt")
+            }
+            report["preview_\(attempt)_frames"] = sample - 1
+        }
+
+        report["stage"] = "capture the offered rotor lists"
+        voiceOverKey(32) // VO-U.
+        pause(0.75)
+        for index in 0..<10 {
+            try shoot(String(format: "rotor-%02d", index))
+            press(124)
+        }
+        press(53)
+        try require(try Data(contentsOf: fixture) == originalBytes, "The fixture archive changed on disk")
+        report["archive_unchanged"] = true
+        report["status"] = "captured"
         report.removeValue(forKey: "stage")
     } catch {
         report["error"] = String(describing: error)
@@ -796,6 +996,13 @@ if CommandLine.arguments.count == 1 {
     showNativeWindow(URL(fileURLWithPath: CommandLine.arguments[2]))
 } else if CommandLine.arguments[1] == "--dead-keys", CommandLine.arguments.count == 5 {
     try replayDeadKeys(
+        URL(fileURLWithPath: CommandLine.arguments[2]),
+        fixture: URL(fileURLWithPath: CommandLine.arguments[3]),
+        output: URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true),
+        environment: ProcessInfo.processInfo.environment
+    )
+} else if CommandLine.arguments[1] == "--voiceover-captions", CommandLine.arguments.count == 5 {
+    try replayVoiceOverCaptions(
         URL(fileURLWithPath: CommandLine.arguments[2]),
         fixture: URL(fileURLWithPath: CommandLine.arguments[3]),
         output: URL(fileURLWithPath: CommandLine.arguments[4], isDirectory: true),

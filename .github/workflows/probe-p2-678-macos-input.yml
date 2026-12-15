@@ -2,7 +2,7 @@ name: P2 macOS native input
 
 on:
   push:
-    branches: [probe/p2-678-macos-input]
+    branches: [probe/p2-678-macos-input, probe/p2-678-macos-voiceover]
     paths:
       - .github/workflows/probe-p2-678-macos-input.yml
       - scripts/probe_macos_rename_ime.swift
@@ -17,14 +17,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dead-key:
-    name: ABC or US dead key in Search and Rename
+  macos-input:
+    name: ${{ matrix.scenario }}
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [dead-keys, voiceover-captions]
     env:
       REPLAY_PRODUCT_RUN: '48766904759'
       REPLAY_SOURCE: 116db7128d58fe67555ffca33523a2ce26d0dca1
       REPLAY_TARGET: aarch64-apple-darwin
+      REPLAY_SCENARIO: ${{ matrix.scenario }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,26 +62,31 @@ jobs:
             printf 'Package run %s, built commit %s\n' "$REPLAY_PRODUCT_RUN" "$REPLAY_SOURCE"
             shasum -a 256 "$executable" | awk '{ print "Application SHA-256 " $1 }'
           } > "$base/results/environment.txt"
-      - name: Replay Search and Rename on the native desktop
+      - name: Replay the scenario on the native desktop
         run: |
           set -euo pipefail
           base="$RUNNER_TEMP/arcforge-dead-key"
-          python3 - "$base/Sample.zip" <<'PY'
+          python3 - "$base/Sample.zip" "$REPLAY_SCENARIO" <<'PY'
           import sys
-          from zipfile import ZipFile
+          from zipfile import ZIP_DEFLATED, ZipFile
 
-          with ZipFile(sys.argv[1], "x") as archive:
-              archive.writestr("readme.txt", "ArcForge dead-key replay\n")
-              archive.writestr("café reference.txt", "Search fixture\n")
+          with ZipFile(sys.argv[1], "x", ZIP_DEFLATED) as archive:
+              archive.writestr("readme.txt", "ArcForge native input replay\n")
+              if sys.argv[2] == "dead-keys":
+                  archive.writestr("café reference.txt", "Search fixture\n")
+              else:
+                  line = b"Large file for VoiceOver.\n"
+                  size = 30 * 1024 * 1024
+                  archive.writestr("large.txt", (line * (size // len(line) + 1))[:size])
           PY
           swiftc scripts/probe_macos_rename_ime.swift -o "$base/replay"
-          "$base/replay" --dead-keys "$base/ArcForge.app/Contents/MacOS/arcforge" \
+          "$base/replay" "--$REPLAY_SCENARIO" "$base/ArcForge.app/Contents/MacOS/arcforge" \
             "$base/Sample.zip" "$base/results"
       - name: Retain native frames and the replay report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: macos-dead-key-replay
+          name: macos-${{ matrix.scenario }}-replay
           path: |
             ${{ runner.temp }}/arcforge-dead-key/results/*.png
             ${{ runner.temp }}/arcforge-dead-key/results/*.json
