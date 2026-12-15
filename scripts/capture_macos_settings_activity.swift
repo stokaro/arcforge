@@ -3236,11 +3236,14 @@ func captureAppStoreFavorites() throws {
     let name = "Pinned Fixture.zip"
     let entry = "Folder Grant Notes.txt"
     let file = place.appendingPathComponent(name)
-    let made = run("/usr/bin/python3", ["-I", "-c",
-        "import sys, zipfile; archive = zipfile.ZipFile(sys.argv[1], 'x'); archive.writestr(sys.argv[2], 'A synthetic pinned folder.\\n'); archive.close()",
-        file.path, entry])
-    try require(made.status == 0, "Could not make the pinned folder fixture")
-    let before = try Data(contentsOf: file)
+    func makeArchive(_ url: URL, entry: String) throws -> Data {
+        let made = run("/usr/bin/python3", ["-I", "-c",
+            "import sys, zipfile; archive = zipfile.ZipFile(sys.argv[1], 'x'); archive.writestr(sys.argv[2], sys.argv[2]); archive.close()",
+            url.path, entry])
+        try require(made.status == 0, "Could not make the pinned folder fixture")
+        return try Data(contentsOf: url)
+    }
+    let before = try makeArchive(file, entry: entry)
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
 
@@ -3372,15 +3375,16 @@ func captureAppStoreFavorites() throws {
     try files.createDirectory(at: place, withIntermediateDirectories: false)
     let replacement = place.appendingPathComponent("New.zip")
     let kept = retired.appendingPathComponent(name)
-    try files.copyItem(at: kept, to: replacement)
+    let replacementEntry = "New Grant.txt"
+    let replacementBefore = try makeArchive(replacement, entry: replacementEntry)
 
     func unchanged() throws -> Bool {
-        try Data(contentsOf: kept) == before && Data(contentsOf: replacement) == before
+        try Data(contentsOf: kept) == before && Data(contentsOf: replacement) == replacementBefore
             && !files.fileExists(atPath: file.path)
     }
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
     let (fresh, _) = try filesWorkspace("after_replacement")
-    func requestAccess() throws -> AXUIElement {
+    func requestAccess(in fresh: AXUIElement) throws -> AXUIElement {
         let row = try awaitState("The pinned folder did not return after replacement") {
             sidebarItem(place.lastPathComponent, in: fresh)
         }
@@ -3395,21 +3399,28 @@ func captureAppStoreFavorites() throws {
         }, "The replacement folder did not ask for its own grant")
         return answer
     }
-    let question = try requestAccess()
+    let question = try requestAccess(in: fresh)
     try require(shoot("04-pinned-folder-replaced", area: union([fresh, question])),
                 "Could not capture the replacement folder question")
     try pressButton("Cancel", in: question)
     _ = try awaitState("Cancel did not return to Files") {
         currentPicker("Allow") == nil && foreground() ? true : nil
     }
-    try require(unchanged(), "Cancel changed an archive in one of the pinned folders")
-    let retry = try requestAccess()
+    try require(sidebarItem(replacement.lastPathComponent, in: fresh) == nil &&
+                sidebarItem(name, in: fresh) == nil && unchanged(), "Cancel listed a ZIP or changed a fixture")
+    // Also rule out an authorization that would take effect only at relaunch.
+    let canceledProcess = processIdentifier()
+    try quitWorkspace()
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    try require(processIdentifier() != canceledProcess, "ArcForge did not relaunch after Cancel")
+    let (retryWindow, _) = try filesWorkspace("after_cancel")
+    let retry = try requestAccess(in: retryWindow)
     report["pinned_replacement_cancel_kept_closed"] = true
     try pressButton("Allow", in: retry)
     _ = try awaitState("Allow did not list the replacement ZIP and persist a new folder identity") {
         guard currentPicker("Allow") == nil, let identity = pinnedIdentity(), identity != firstIdentity,
-              sidebarItem(replacement.lastPathComponent, in: fresh) != nil,
-              sidebarItem(name, in: fresh) == nil else { return nil as Bool? }
+              sidebarItem(replacement.lastPathComponent, in: retryWindow) != nil,
+              sidebarItem(name, in: retryWindow) == nil else { return nil as Bool? }
         return true
     }
     try quitWorkspace()
@@ -3419,13 +3430,20 @@ func captureAppStoreFavorites() throws {
         sidebarItem(place.lastPathComponent, in: finalWindow)
     }
     if sidebarItem(replacement.lastPathComponent, in: finalWindow) == nil { try click(renewed) }
-    _ = try awaitState("The renewed folder did not list its ZIP") {
+    let newRow = try awaitState("The renewed folder did not list its ZIP") {
         currentPicker("Allow") ?? sidebarItem(replacement.lastPathComponent, in: finalWindow)
     }
     try require(currentPicker("Allow") == nil && sidebarItem(name, in: finalWindow) == nil && unchanged(),
                 "The renewed folder did not reopen on its own with both archives intact")
+    try click(newRow)
+    let newListing = try awaitState("The new ZIP did not open from the renewed folder") {
+        currentPicker("Allow") ?? recentArchiveListing(replacement.lastPathComponent, entry: replacementEntry)
+    }
+    try require(currentPicker("Allow") == nil && CFEqual(newListing, finalWindow) && unchanged(),
+                "The renewed folder did not open its own ZIP without a new grant")
     report["pinned_replacement_reauthorized_and_reopened"] = true
-    try shoot("05-renewed-folder-after-restart", window: finalWindow)
+    report["renewed_folder_opened_unique_entry"] = replacementEntry
+    try shoot("05-renewed-folder-after-restart", window: newListing)
 }
 
 // MARK: App Store split ZIP folder access

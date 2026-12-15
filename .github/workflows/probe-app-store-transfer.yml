@@ -57,7 +57,7 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .volume_qualified_folder_bookmark_written and .folder_listed_after_restart_without_question
             and .folder_watched_after_restart_without_question and .pinned_replacement_cancel_kept_closed
-            and .pinned_replacement_reauthorized_and_reopened and .file_opened_after_restart_without_question
+            and .pinned_replacement_reauthorized_and_reopened and .renewed_folder_opened_unique_entry == "New Grant.txt" and .file_opened_after_restart_without_question
             and .archive_unchanged and .failures == []' "$output/report.json"
       - name: Exercise clipboard transfer between launched copies of the App Store bundle
         if: matrix.test == 'transfer'
