@@ -1164,13 +1164,13 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         try click(point(input))
         try shoot("02-macos-input-menu")
         func japaneseMenuItem() -> AXUIElement? {
-            let opened = descendants(input) + roots.flatMap(descendants)
-            let choices = opened.filter { attribute($0, "AXRole") as? String == "AXMenuItem" }
+            let choices = descendants(input).filter { attribute($0, "AXRole") as? String == "AXMenuItem" }
             report["input_menu_choices"] = choices.map(titles).filter { !$0.isEmpty }
             return choices.first { item in
                 titles(item).contains { title in
                     let value = title.lowercased()
-                    return value == "hiragana" || (value.hasPrefix("japanese") && value.contains("romaji"))
+                    return value == "japanese" || value == "hiragana"
+                        || (value.hasPrefix("japanese") && value.contains("romaji"))
                 }
             }
         }
