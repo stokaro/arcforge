@@ -1642,6 +1642,12 @@ func currentPicker(_ title: String) -> AXUIElement? {
     }
 }
 
+func namedArchiveRow(_ entry: String, in window: AXUIElement) -> AXUIElement? {
+    descendants(window).first { row in
+        role(row) == "AXRow" && (cells(row) + [label(row) ?? ""]).contains(entry)
+    }
+}
+
 func recentArchiveListing(_ archive: String, entry: String) -> AXUIElement? {
     elements(arcforge, "AXWindows").first { window in
         // The native picker exposes the selected ZIP's Quick Look preview
@@ -1649,9 +1655,7 @@ func recentArchiveListing(_ archive: String, entry: String) -> AXUIElement? {
         // An open archive must own its own titled workspace and list.
         text(window, "AXSubrole") == "AXStandardWindow" &&
         text(window, "AXTitle")?.contains(archive) == true &&
-        descendants(window).contains { row in
-            role(row) == "AXRow" && (cells(row) + [label(row) ?? ""]).contains(entry)
-        }
+        namedArchiveRow(entry, in: window) != nil
     }
 }
 
@@ -1810,7 +1814,7 @@ func captureAppStoreEditor() throws {
     let window = try awaitState("The archive handed off by Launch Services did not open") {
         recentArchiveListing(name, entry: entry)
     }
-    guard let row = descendants(window).first(where: { role($0) == "AXRow" && cells($0).contains(entry) }) else {
+    guard let row = namedArchiveRow(entry, in: window) else {
         throw Failure("The editor entry is missing")
     }
     let (menu, _) = try openRowContextMenu(row)
