@@ -3293,13 +3293,43 @@ func captureAppStoreFavorites() throws {
     if sidebarItem(name, in: restarted) == nil {
         try click(pinned)
     }
-    let listed = try awaitState("The pinned folder did not list its ZIP after restart") {
+    _ = try awaitState("The pinned folder did not list its ZIP after restart") {
         currentPicker("Allow") ?? sidebarItem(name, in: restarted)
     }
     try require(currentPicker("Allow") == nil, "The pinned folder asked for access again after restart")
     report["folder_listed_after_restart_without_question"] = true
     try shoot("02-folder-listed-after-restart", window: restarted)
-    try click(listed)
+    // The test process changes the folder while the app stays idle.
+    // No panel, refresh shortcut or direct file-open event supplies new access.
+    let arriving = place.appendingPathComponent("Incoming Notes.zip")
+    let renamed = place.appendingPathComponent("Revised Notes.zip")
+    func waitForChange(_ operation: String, present: URL?, absent: URL?) throws {
+        let listing = try awaitState("The pinned folder did not observe \(operation)", timeout: 20) {
+            if currentPicker("Allow") != nil { return false }
+            guard sidebarItem(name, in: restarted) != nil else { return nil as Bool? }
+            if let present, sidebarItem(present.lastPathComponent, in: restarted) == nil { return nil }
+            if let absent, sidebarItem(absent.lastPathComponent, in: restarted) != nil { return nil }
+            return true
+        }
+        try require(listing, "The watcher asked for another grant during \(operation)")
+    }
+    try require(sidebarItem(arriving.lastPathComponent, in: restarted) == nil &&
+                sidebarItem(renamed.lastPathComponent, in: restarted) == nil, "The watcher fixture already exists")
+    try files.copyItem(at: file, to: arriving)
+    try waitForChange("an added archive", present: arriving, absent: renamed)
+    try files.moveItem(at: arriving, to: renamed)
+    try waitForChange("a renamed archive", present: renamed, absent: arriving)
+    try require(Data(contentsOf: renamed) == before, "The renamed ZIP changed")
+    try shoot("03-watched-folder-renamed", window: restarted)
+    try files.removeItem(at: renamed)
+    try waitForChange("a removed archive", present: nil, absent: renamed)
+    try require(!files.fileExists(atPath: arriving.path) && !files.fileExists(atPath: renamed.path),
+                "A watcher fixture was left on disk")
+    report["folder_watched_after_restart_without_question"] = true
+    let refreshed = try awaitState("The original ZIP disappeared after refreshing the folder") {
+        sidebarItem(name, in: restarted)
+    }
+    try click(refreshed)
     let opened = try awaitState("Files did not open its ZIP after restart") {
         currentPicker("Allow") ?? recentArchiveListing(name, entry: entry)
     }
