@@ -125,7 +125,10 @@ def replay(application, output, source):
             name = specimen["name"]
             case = specimen["format"]
             select(name)
-            deadline = time.monotonic() + 8
+            started = time.monotonic()
+            # Both debug Wayland runners were still decoding this 48 MP file
+            # after eight seconds. Keep the smaller specimens on the short bound.
+            deadline = started + (30 if case == "large-jpeg" else 8)
             observed = None
             while time.monotonic() < deadline:
                 if guarded(lambda: is_selected(name)):
@@ -139,7 +142,10 @@ def replay(application, output, source):
                 report["failures"][case] = "expected Inspector swatches did not render"
                 desktop.frame().save(output / f"failed-{case}.png")
                 continue
-            report["cases"][case] = {"member": name, **observed}
+            report["cases"][case] = {
+                "member": name, **observed,
+                "observed_after_selection_seconds": round(time.monotonic() - started, 3),
+            }
 
         unsupported = manifest["unsupported"]
         # Search puts the final specimen in a visible row regardless of table height.
