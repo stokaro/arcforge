@@ -4,7 +4,8 @@ See the native candidate and cancellation replays on
 [macOS](macos-26-ime/README.md) and [Linux X11 with Mozc](x11-mozc/README.md).
 The [GNOME](gnome-wayland-dead-keys/README.md) and
 [Plasma](plasma-wayland-dead-keys/README.md) Wayland replays cover accent
-composition in archive search and inline rename.
+composition in archive search and inline rename. A separate [macOS dead-key replay](macos-26-dead-keys/README.md)
+checks the same actions with the U.S. input source.
 
 Choose **Rename…** from the row's context menu. The inline editor selects the
 name stem and keeps the extension visible. Press Return to apply the rename

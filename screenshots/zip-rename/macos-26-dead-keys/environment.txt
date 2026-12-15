@@ -1,0 +1,6 @@
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+VirtualMac2,1
+Package run 48766904759, built commit 116db7128d58fe67555ffca33523a2ce26d0dca1
+Application SHA-256 9ad9b4851cb6043abf9b48699b007b970ca80b33918fa090359961ad95e92a15
