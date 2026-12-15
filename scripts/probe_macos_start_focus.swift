@@ -343,12 +343,14 @@ func keyPress(_ code: CGKeyCode, _ flags: CGEventFlags) {
 /// alert, Settings > Command Availability…, or the review of New Archive.
 func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode, CGEventFlags)]) throws -> [String: Any] {
     let process = Process()
+    let checkReview = ProcessInfo.processInfo.environment["FOCUS_PART"] == "review-keys"
+    let destination = output.appendingPathComponent("Extracted \(UUID().uuidString)", isDirectory: true)
     let native = place.hasPrefix("native")
     if native {
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
         process.arguments = ["--native-alert", place.filter(\.isNumber)] + buttons
     } else {
-        let home = output.appendingPathComponent("settings-alert", isDirectory: true)
+        let home = output.appendingPathComponent("settings-alert-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
         process.arguments = [archive]
@@ -401,6 +403,14 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
         keyPress(15, .maskCommand)
         guard wait(8, { names().contains("New Folder") }) else { return ["place": place, "error": "no folder panel, buttons \(names())"] }
         pause(1)
+        if checkReview {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(destination.path, forType: .string)
+            keyPress(5, [.maskCommand, .maskShift]); pause(1)
+            keyPress(9, .maskCommand); pause(0.6)
+            keyPress(36, []); pause(1.2)
+        }
         keyPress(36, []); pause(1.5)
         guard wait(8, { names().contains("Continue…") }) else { return ["place": place, "error": "no options, buttons \(names())"] }
         keyPress(36, []); pause(1)
@@ -411,7 +421,9 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
     pause(0.8)
     func focus() -> String { element(ax, "AXFocusedUIElement").map { text($0, "AXRole") + " " + title($0) } ?? "none" }
     var steps: [String] = ["open: \(focus())"]
-    let names = sheet().map(all)?.filter { ["AXButton", "AXTextArea"].contains(text($0, "AXRole")) && !title($0).isEmpty }.map { text($0, "AXRole") + " " + title($0) } ?? []
+    let controlNames = sheet().map(all)?.filter { ["AXButton", "AXTextArea"].contains(text($0, "AXRole")) && !title($0).isEmpty }.map { text($0, "AXRole") + " " + title($0) } ?? []
+    let prefix = "\(place.split(separator: " ")[0])-\(keys.count)"
+    if checkReview { shoot("\(prefix)-ready") }
     for (name, code, flags) in keys {
         if name == "to Details" {
             var tabs = 0
@@ -421,6 +433,7 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
         }
         keyPress(code, flags)
         pause(0.5)
+        if checkReview { shoot("\(prefix)-\(name)") }
         var open = sheet() != nil
         if name == "Tab" || name == "Shift-Tab" || !open {
             steps.append("\(name): \(open ? focus() : "CLOSED, " + focus())")
@@ -431,7 +444,70 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
         }
         if !open { break }
     }
-    return ["place": place, "buttons": buttons, "controls": names, "steps": steps]
+    var result: [String: Any] = ["place": place, "buttons": buttons, "controls": controlNames, "steps": steps]
+    if checkReview {
+        result["confirmed"] = wait(4) {
+            guard process.isRunning, sheet() == nil else { return false }
+            switch place {
+            case "Command Availability":
+                return everything().contains { title($0) == "Command Availability…" }
+            case "New Archive, contents":
+                return everything().contains { text($0, "AXRole") == "AXSheet" && all($0).contains { title($0) == "Save" } }
+            default:
+                let files = FileManager.default.enumerator(at: destination, includingPropertiesForKeys: nil)
+                let notes = (files?.allObjects as? [URL])?.first { $0.lastPathComponent == "notes.txt" }
+                return notes.flatMap { try? Data(contentsOf: $0) } == Data("Synthetic entry.\n".utf8)
+            }
+        }
+        if result["confirmed"] as? Bool != true { result["remaining_buttons"] = names() }
+    }
+    return result
+}
+// Unlike the exploratory "alert" matrix below, one unintended keystroke or
+// a missing sheet fails this packaged-app replay. Use a disposable runner.
+if ProcessInfo.processInfo.environment["FOCUS_PART"] == "review-keys" {
+    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
+        throw ProbeError(description: "Run the review key check on a hosted runner")
+    }
+    let fromList = ("to Details", CGKeyCode(48), CGEventFlags())
+    let tab = ("Tab", CGKeyCode(48), CGEventFlags())
+    let back = ("Shift-Tab", CGKeyCode(48), CGEventFlags.maskShift)
+    let enter = ("Return", CGKeyCode(36), CGEventFlags())
+    var results: [[String: Any]] = []
+    var failures = 0
+    for navigation in [false, true] {
+        let defaults = Process()
+        defaults.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        defaults.arguments = ["write", "-g", "AppleKeyboardUIMode", "-int", navigation ? "2" : "0"]
+        try defaults.run()
+        defaults.waitUntilExit()
+        guard defaults.terminationStatus == 0 else { throw ProbeError(description: "Keyboard setting failed") }
+        pause(0.5)
+        for (place, action) in [("Command Availability", "Done"),
+                                ("New Archive, contents", "Choose Destination…"),
+                                ("extraction, metadata", "Extract with Metadata")] {
+            let keys = navigation ? [fromList, tab, back, enter] : [enter]
+            var result = try alertKeys(place, [action], keys)
+            result["keyboard_navigation"] = navigation
+            let steps = result["steps"] as? [String] ?? []
+            let startsInList = steps.first == "open: AXTextArea Details"
+            let traversed = steps.count == 5 && steps[1].hasSuffix("Tabs: AXTextArea Details")
+                && steps[2].hasPrefix("Tab: AXButton ") && steps[3] == "Shift-Tab: AXTextArea Details"
+            let passed = (navigation ? traversed : startsInList && steps.count == 2)
+                && steps.last?.hasPrefix("Return: CLOSED") == true && result["confirmed"] as? Bool == true
+            result["passed"] = passed
+            if !passed { failures += 1 }
+            results.append(result)
+            print("\(place) \(navigation): \(result["error"] ?? steps.joined(separator: " > ")) confirmed \(result["confirmed"] ?? false)")
+        }
+    }
+    let data = try JSONSerialization.data(withJSONObject: [
+        "platform": ProcessInfo.processInfo.operatingSystemVersionString, "alerts": results,
+        "package_source": ProcessInfo.processInfo.environment["PACKAGE_COMMIT"] ?? "",
+        "driver_source": ProcessInfo.processInfo.environment["GITHUB_SHA"] ?? ""
+    ], options: [.prettyPrinted, .sortedKeys])
+    try data.write(to: output.appendingPathComponent("review-keys.json"))
+    exit(failures == 0 ? 0 : 1)
 }
 if ProcessInfo.processInfo.environment["FOCUS_PART"] == "alert" {
     func set(_ mode: [String]) {

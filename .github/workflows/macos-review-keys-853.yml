@@ -1,0 +1,99 @@
+name: Check native alert lists from the keyboard on macOS
+
+on:
+  push:
+    branches: [probe/macos-review-keys-853]
+    paths:
+      - scripts/probe_macos_start_focus.swift
+      - .github/workflows/macos-review-keys-853.yml
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  PACKAGE_RUN_ID: "49661228156"
+  PACKAGE_COMMIT: "3fe946241d6c9dd5ef27dcb9d7143db41ebded01"
+
+concurrency:
+  group: macos-review-keys-853
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Tab and Return in alerts on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the probe
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/replay"
+          swiftc scripts/probe_macos_start_focus.swift -o "$RUNNER_TEMP/start-focus"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-aarch64-apple-darwin
+          path: ${{ runner.temp }}/package-assets
+          github-token: ${{ github.token }}
+          run-id: ${{ env.PACKAGE_RUN_ID || github.run_id }}
+      - name: Unpack and identify the package
+        run: |
+          set -euo pipefail
+          bundle=arcforge-0.1.0-dev-$TARGET
+          out="$RUNNER_TEMP/replay"
+          mkdir -p "$out" "$RUNNER_TEMP/package"
+          (cd "$RUNNER_TEMP/package-assets" && shasum -a 256 -c "$bundle.zip.sha256")
+          ditto -x -k "$RUNNER_TEMP/package-assets/$bundle.zip" "$RUNNER_TEMP/package"
+          build="$RUNNER_TEMP/package/$bundle/BUILD-INFO.json"
+          product="${PACKAGE_COMMIT:-$GITHUB_SHA}"
+          jq -e --arg head "$product" '.source_commit == $head and .source_dirty == false' "$build"
+          cp "$build" "$out/BUILD-INFO.json"
+          {
+            echo "probe_commit=$GITHUB_SHA"
+            echo "package_commit=$product"
+            echo "tree_crates=$(git rev-parse HEAD:crates)"
+            echo "tree_apps=$(git rev-parse HEAD:apps)"
+            echo "blob_cargo_lock=$(git rev-parse HEAD:Cargo.lock)"
+            echo "runner=$ImageOS $ImageVersion"
+            sw_vers
+            uname -m
+            defaults read -g AppleInterfaceStyle 2>/dev/null || echo "AppleInterfaceStyle=Light"
+          } > "$out/versions.txt"
+          cat "$out/versions.txt"
+          echo "ARCFORGE_APP=$RUNNER_TEMP/package/$bundle/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+          echo "LOG_START=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
+      - name: Verify keyboard actions on three native reviews
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/replay"
+          python3 -I - "$out/RenameDemo.zip" <<'PY'
+          import sys
+          import zipfile
+          with zipfile.ZipFile(sys.argv[1], "x") as archive:
+              for name in ("notes.txt", "other.txt", "かな表.txt", "仮名帳.txt", "カナ帳.txt"):
+                  archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), "Synthetic entry.\n")
+          PY
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/window-helper"
+          "$RUNNER_TEMP/window-helper" --fit-desktop > "$out/display.json"
+          FOCUS_PART=review-keys "$RUNNER_TEMP/start-focus" "${ARCFORGE_APP%/Contents/MacOS/arcforge}" "$out/RenameDemo.zip" "$out" 2>&1 | tee "$out/replay.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: macos-review-keys-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/replay/*.json
+            ${{ runner.temp }}/replay/*.png
+            ${{ runner.temp }}/replay/*.txt
+            ${{ runner.temp }}/replay/replay.log
+            ${{ runner.temp }}/replay/preview.log
+          retention-days: 14
