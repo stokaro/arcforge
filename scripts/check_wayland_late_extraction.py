@@ -11,7 +11,7 @@ import pyatspi
 from check_linux_archive_selection import ORIGIN_PROBE, pointer_position
 from check_wayland_archive_go import keys, walk
 from check_wayland_open_preview_save import wait
-from check_wayland_pane_replay import App, Desktop
+from check_wayland_pane_replay import App, Desktop, ocr
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
 from verify_late_extraction import ARCHIVE_NAME, NAMES, create, digest, late_sample, verify
@@ -124,7 +124,14 @@ def replay(application, output, source):
         report["stage"] = "canceled extraction report"
         wait("the cancellation report", lambda: alert_text("Extraction canceled")
              or any(node.name and "Extraction canceled" in node.name for node in workspace_nodes()))
-        desktop.frame().save(output / "02-canceled-report.png")
+
+        def painted_report():
+            image = desktop.frame()
+            words = {word["text"].casefold() for word in ocr(image)}
+            return image if {"done", "canceled", "incomplete"}.issubset(words) else None
+
+        wait("the report's heading, incomplete-file detail, and Done button on screen",
+             painted_report).save(output / "02-canceled-report.png")
         report["retained"] = verify(archive, manifest["archive_sha256"], target)
         assert report["retained"]["partial_bytes"] >= report["before_cancel"]["partial_bytes"]
 
