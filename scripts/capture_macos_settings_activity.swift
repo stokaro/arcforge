@@ -203,8 +203,12 @@ func stage(_ name: String, _ body: () throws -> Void) {
     part = name
     do { try body() } catch {
         failures.append("\(look), \(name): \(error)")
-        steps.append(["appearance": look, "part": name, "error": String(describing: error), "focus": describe(focused())])
-        _ = shoot("failure-\(failures.count)", area: display)
+        var entry: [String: Any] = ["appearance": look, "part": name, "error": String(describing: error)]
+        if !appStoreKeychain {
+            entry["focus"] = describe(focused())
+            _ = shoot("failure-\(failures.count)", area: display)
+        }
+        steps.append(entry)
     }
 }
 
@@ -2785,7 +2789,11 @@ func captureAppStoreKeychain() throws {
     AXUIElementSetMessagingTimeout(forget, 1)
     AXUIElementPerformAction(forget, "AXPress" as CFString)
     record("chose Forget Remembered Password from File", keys: "AXPress")
-    pause(1)
+    let forgotten = "Forgot the password remembered in the keychain for “\(name)”."
+    _ = try awaitState("ArcForge did not confirm forgetting the keychain item") {
+        descendants(restarted).first { label($0) == forgotten }
+    }
+    report["test_password_forgotten"] = true
     let secondProcess = processIdentifier()
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not quit after forgetting the password") { running() ? nil : true }
@@ -2797,7 +2805,6 @@ func captureAppStoreKeychain() throws {
                 "The renewed password request was not captured")
     try pressButton("Cancel", in: renewed)
     try require(Data(contentsOf: archive) == original, "The Keychain test modified the encrypted ZIP")
-    report["test_password_forgotten"] = true
     report["password_requested_again_after_forgetting"] = true
     report["encrypted_zip_unchanged"] = true
 }
