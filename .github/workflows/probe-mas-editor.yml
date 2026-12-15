@@ -1,4 +1,4 @@
-name: Replay TextEdit in the App Sandbox
+name: Verify a pinned folder after App Sandbox relaunch
 on:
   push:
     branches: [probe/post847-mas-editor]
@@ -6,47 +6,50 @@ permissions:
   actions: read
   contents: read
 jobs:
-  watch-copy:
+  pinned-folder:
     runs-on: macos-15
     timeout-minutes: 12
     env:
-      PACKAGE_COMMIT: 77f9269f22690400c28a16b833fd51a476662c5b
+      PACKAGE_COMMIT: 07d2f32ad4dbe937b23711aa97fb815ade0dc2e2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: app-store-bundle-aarch64-apple-darwin
+          name: mas-dev-slice-app-store-aarch64-apple-darwin
           github-token: ${{ github.token }}
-          run-id: 49526921252
+          run-id: 49582575376
           path: ${{ runner.temp }}/mas-input
       - name: Verify the exact App Store development package
         run: |
           set -euo pipefail
           archives=("$RUNNER_TEMP/mas-input"/*.zip)
           test "${#archives[@]}" -eq 1
-          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/mas-with-editor"
-          manifests=("$RUNNER_TEMP/mas-with-editor"/*/BUILD-INFO.json)
+          (cd "$(dirname "${archives[0]}")" && shasum -a 256 -c "$(basename "${archives[0]}").sha256")
+          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/mas-with-favorites"
+          manifests=("$RUNNER_TEMP/mas-with-favorites"/*/BUILD-INFO.json)
           test "${#manifests[@]}" -eq 1
           jq -e --arg sha "$PACKAGE_COMMIT" \
             '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
             "${manifests[0]}"
           app="$(dirname "${manifests[0]}")/ArcForge.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/mas-editor-entitlements.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/mas-editor-entitlements.plist")" = true
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/mas-favorites-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/mas-favorites-entitlements.plist")" = true
           printf 'ARCFORGE_APP_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
-      - name: Save a watched archive member through TextEdit
+      - name: Pin a folder and reopen its ZIP from Files
         run: |
           set -euo pipefail
-          export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/textedit-replay"
-          xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
-          swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$RUNNER_TEMP/mas-editor" app-store-editor
+          output="$RUNNER_TEMP/mas-favorites"
+          swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_APP_STORE_APP" "$output" app-store-favorites
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .volume_qualified_folder_bookmark_written and .folder_listed_after_restart_without_question
+            and .file_opened_after_restart_without_question and .archive_unchanged and .failures == []' "$output/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: macos-app-store-editor
-          path: ${{ runner.temp }}/mas-editor/
+          name: macos-app-store-favorites
+          path: ${{ runner.temp }}/mas-favorites/
           if-no-files-found: warn
           retention-days: 7
