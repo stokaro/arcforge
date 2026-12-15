@@ -52,28 +52,11 @@ jobs:
           set -euo pipefail
           python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_STORE_APP" \
             --output "$RUNNER_TEMP/results" --commit "$PACKAGE_COMMIT"
-          PYTHONPATH=scripts python3 -B - <<'PY'
-          import json, os, time
-          from pathlib import Path
-          import check_macos_open_documents as documents
-          import check_macos_quicklook as ql
-          app = Path.home() / "Applications" / ql.APP_NAME
-          output = Path(os.environ["RUNNER_TEMP"]) / "results"
-          report = json.loads((output / "report.json").read_text())
-          assert report["package_source_commit"] == os.environ["PACKAGE_COMMIT"] and report["status"] == "passed"
-          history = []
-          for delay in (0, 1, 2, 4, 8, 15):
-              time.sleep(delay)
-              bundles = documents.registered_bundles()
-              assert bundles, "Launch Services returned no registration data"
-              providers = [p for p in ql.providers() if p["id"] == ql.BUNDLE_ID]
-              history.append(dict(app_exists=app.exists(), app_listed=str(app) in bundles,
-                                  extension_listed=str(app / ql.APPEX) in bundles, providers=len(providers)))
-              (output / "observations.json").write_text(json.dumps(history, indent=2))
-              if len(history) >= 2 and not any(any(s.values()) for s in history[-2:]):
-                  break
-          assert not any(any(s.values()) for s in history[-2:]), "Registration remained after deletion"
-          PY
+          jq -e --arg sha "$PACKAGE_COMMIT" '
+            .package_source_commit == $sha and .status == "passed" and .offered_before_removal
+            and .preview_verified and (.after_removal | length >= 2)
+            and (.after_removal[-2:] | all(.offered == false and .bundle_exists == false and .providers == 0))
+            ' "$RUNNER_TEMP/results/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

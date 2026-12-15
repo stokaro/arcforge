@@ -14,14 +14,48 @@ import check_macos_open_documents as open_documents
 import check_macos_quicklook as quicklook
 
 
+def offered(probe: Path, fixture: Path, installed: Path) -> bool:
+    """Check the concrete ZIP with NSWorkspace, including its default app."""
+    result = json.loads(quicklook.run(probe, "files", fixture).stdout)
+    record = result.get("files", {}).get(fixture.name, {})
+    handlers = record.get("handlers")
+    if result.get("status") != "observed" or not isinstance(handlers, list) or not handlers:
+        raise RuntimeError("Could not observe the Open With list for the ZIP")
+    return any(Path(path).resolve() == installed.resolve()
+               for path in [*handlers, record.get("default")] if path)
+
+
+def inactive(samples: list) -> bool:
+    return len(samples) >= 2 and all(
+        not sample["bundle_exists"] and not sample["offered"] and sample["providers"] == 0
+        for sample in samples[-2:]
+    )
+
+
+def after_removal(probe: Path, fixture: Path, installed: Path, attempts: int = 20) -> list:
+    """The provider can briefly reappear as its process exits."""
+    observations = []
+    for _ in range(attempts):
+        if observations:
+            time.sleep(1)
+        observations.append({
+            "bundle_exists": os.path.lexists(installed),
+            "offered": offered(probe, fixture, installed),
+            "providers": sum(p["id"] == quicklook.BUNDLE_ID for p in quicklook.providers()),
+        })
+        if inactive(observations):
+            break
+    return observations
+
+
 def inspect(source: Path, output: Path, commit: str) -> dict:
     installed = Path.home() / "Applications" / quicklook.APP_NAME
     if installed.exists():
         raise SystemExit("The hosted runner already has an ArcForge bundle in Applications")
     report = {"package_source_commit": commit, "status": "failed"}
     extension = installed / quicklook.APPEX
-    try:
-        with tempfile.TemporaryDirectory(prefix="arcforge-store-quicklook-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="arcforge-store-quicklook-") as temporary:
+        try:
             scratch = Path(temporary)
             fixtures = scratch / "fixtures"
             fixtures.mkdir()
@@ -30,6 +64,9 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
             original = bytes.fromhex("".join(blocks))
             fixture.write_bytes(original)
             helper = quicklook.build_helper(scratch)
+            probe = scratch / "install-probe"
+            quicklook.run("xcrun", "swiftc", quicklook.ROOT / "scripts/macos_install_probe.swift",
+                          "-o", probe, timeout=300)
             installed.parent.mkdir(exist_ok=True)
             shutil.copytree(source, installed, symlinks=True)
             quicklook.run(quicklook.LSREGISTER, "-f", "-R", "-trusted", installed)
@@ -40,6 +77,7 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
             report["registered_exact_extension"] = (
                 len(providers) == 1 and Path(providers[0].get("Path", "")).resolve() == extension.resolve()
             )
+            report["offered_before_removal"] = offered(probe, fixture, installed)
             preview = quicklook.show_in_finder(fixture, helper, argparse.Namespace(timeout=35, settle=1.0))
             report["preview"] = preview
             panel = preview.get("panel")
@@ -62,19 +100,39 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
                 report["archive_rows_visible"] and accessibility["status"] == "observed"
                 and accessibility["trusted"] and accessibility["visited"] > 1 and button["rect"] is None
             )
-            if all((report["registered_exact_extension"], report["open_in_arcforge_absent"],
+            if all((report["registered_exact_extension"], report["offered_before_removal"],
+                    report["open_in_arcforge_absent"],
                     preview["shown"][-1]["state"] == "Complete", report["panel_closed"],
                     report["closed_logged"], report["source_unchanged"], not report["left_sidecars"])):
-                report["status"] = "passed"
-    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-        report["error"] = str(error)
-        report["failure_capture"] = quicklook.failure_screenshot(output / "failure.png")
-    finally:
-        quicklook.run("osascript", "-e", 'tell application "Finder" to close every window', check=False)
-        if installed.exists():
-            quicklook.run("pluginkit", "-r", extension, check=False)
-            report["unregistered"] = open_documents.unregister(installed)
-            shutil.rmtree(installed)
+                report["preview_verified"] = True
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+            report["error"] = str(error)
+            report["failure_capture"] = quicklook.failure_screenshot(output / "failure.png")
+        finally:
+            quicklook.run("osascript", "-e", 'tell application "Finder" to close every window', check=False)
+            if installed.exists():
+                try:
+                    quicklook.run("pluginkit", "-r", extension, check=False)
+                    quicklook.run(quicklook.LSREGISTER, "-u", installed, check=False)
+                finally:
+                    shutil.rmtree(installed)
+        if report.get("preview_verified"):
+            try:
+                # A Launch Services dump can retain the deleted path even after
+                # Finder stops offering the app. Keep that evidence separate.
+                paths = open_documents.registered_bundles()
+                if not paths:
+                    raise RuntimeError("Launch Services returned no registration data")
+                report["launch_services_after_removal"] = {
+                    "app_listed": str(installed) in paths,
+                    "extension_listed": str(extension) in paths,
+                }
+                samples = after_removal(probe, fixture, installed)
+                report["after_removal"] = samples
+                if inactive(samples):
+                    report["status"] = "passed"
+            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+                report["cleanup_error"] = str(error)
     return report
 
 
