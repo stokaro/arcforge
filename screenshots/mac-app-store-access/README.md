@@ -121,3 +121,26 @@ rows on macOS 15.8.3 (24H241) on Apple silicon. The 770 × 523 pixel capture
 includes the panel's native controls. Accessibility and image recognition
 confirmed the rendered content and the absence of Open in ArcForge. Escape
 closed the panel, and the fixture directory retained just the unchanged ZIP.
+
+## Pinned folder after relaunch
+
+The [native Files replay](https://github.com/stokaro/arcforge/actions/runs/49587054123/artifacts/16903120937)
+used the ad hoc-signed App Store package from `07d2f32ad4db`, the CI merge of
+PR head `d7f6f8306`, and the observer from `5497e8101`. The app ran on macOS
+15.8.3 (24H241) ARM64 in light appearance. These are the original 1,024 × 681
+workspace captures including the native title bar on a 1,024 × 768 point
+display at 1×.
+
+Use **Pin Folder to Sidebar** and the native folder panel to select the
+synthetic `Pinned Archives` directory. The observer checks that the
+App Sandbox container records a bookmark tied to the folder and volume.
+Quit and relaunch via Launch Services with no archive path, expand the pinned
+folder, then open `Pinned Fixture.zip` from Files. The folder lists the ZIP
+and the archive opens without another Allow panel. Its original bytes are
+unchanged.
+
+| Scene | Original capture |
+| --- | --- |
+| Folder pinned through the system picker | [Pin added to Files](macos-15/10-folder-pinned.png) |
+| Relaunched workspace lists the pinned folder's ZIP | [Listed after restart](macos-15/11-folder-listed-after-restart.png) |
+| ZIP opens from Files after relaunch | [Opened from the bookmark](macos-15/12-pinned-zip-opened.png) |
