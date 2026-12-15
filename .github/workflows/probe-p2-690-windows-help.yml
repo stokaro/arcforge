@@ -65,10 +65,8 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'This replay needs a disposable Windows login.' }
           # Keep the existing browser association. The initial Edge setup
           # covers its address and delays the real navigation on fresh runners.
-          $policy = 'HKCU:\Software\Policies\Microsoft\Edge'
           $name = 'HideFirstRunExperience'
-          $null = New-Item -Path $policy -Force
-          $key = Get-Item -LiteralPath $policy
+          $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Policies\Microsoft\Edge')
           $present = $key.GetValueNames() -contains $name
           $value = $key.GetValue($name)
           $kind = if ($present) { $key.GetValueKind($name) }
