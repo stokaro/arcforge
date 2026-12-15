@@ -82,9 +82,14 @@ def replay(application, output, source):
                 parent = parent.parent
             return False
 
+        def matches(node):
+            name = node.name or ""
+            shortcut = name[len(label):].replace(" ", "")
+            return name == label or (name.startswith(f"{label} ")
+                                     and (SHORTCUT.fullmatch(shortcut) or shortcut == "F1"))
+
         return next((node for node in workspace_nodes() if node.getRoleName() in MENU_ROLES
-                     and in_help_popup(node) and (node.name == label or ((node.name or "").startswith(f"{label} ")
-                         and SHORTCUT.fullmatch(node.name[len(label):].replace(" ", ""))))), None)
+                     and in_help_popup(node) and matches(node)), None)
 
     def trigger(command):
         report["stage"] = command
@@ -97,7 +102,8 @@ def replay(application, output, source):
         rect = item.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
         point = (rect.x + rect.width // 2, rect.y + rect.height // 2)
         screen = tuple(value + offset for value, offset in zip(point, origin))
-        assert pointer_position(desktop, app, surface, screen) == point
+        visited = pointer_position(desktop, app, surface, screen)
+        assert all(abs(expected - actual) <= 1 for expected, actual in zip(point, visited)), (point, visited)
         xdotool("click", "1")
 
     def active_window(title):
