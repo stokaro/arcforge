@@ -14,6 +14,38 @@ using System.Runtime.InteropServices;
 using System.Text;
 public static class ArcForgePasswordReplay {
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window, int id);
+    private delegate bool EnumProc(IntPtr window, IntPtr data);
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr capacity, StringBuilder text,
+        uint flags, uint timeout, out IntPtr result);
+
+    // Search only the foreground dialog's own visible HWND buttons. UI
+    // Automation can omit TaskDialog buttons on the isolated desktop.
+    public static int[] ButtonPoint(IntPtr dialog, string[] captions) {
+        int[] point = null;
+        EnumChildWindows(dialog, (child, data) => {
+            if (!IsWindowVisible(child) || !IsWindowEnabled(child)) return true;
+            var kind = new StringBuilder(32);
+            GetClassName(child, kind, kind.Capacity);
+            if (!string.Equals(kind.ToString(), "Button", StringComparison.OrdinalIgnoreCase)) return true;
+            var text = new StringBuilder(256);
+            if (SendMessageTimeout(child, 0x000D, (IntPtr)text.Capacity, text, 2, 200, out IntPtr result) == IntPtr.Zero)
+                return true;
+            string label = text.ToString().Replace("&", "").TrimEnd('…', '.', ':');
+            if (!Array.Exists(captions, caption => string.Equals(caption, label, StringComparison.OrdinalIgnoreCase))
+                || !GetWindowRect(child, out Rect rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+                return true;
+            point = new int[] { (rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2 };
+            return false;
+        }, IntPtr.Zero);
+        return point;
+    }
     [DllImport("user32.dll", EntryPoint="SendMessageW")] private static extern IntPtr Send(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode, ExactSpelling=true)]
     private static extern IntPtr Read(IntPtr window, uint message, IntPtr wparam, StringBuilder text);
@@ -63,14 +95,24 @@ function Control([string[]]$Names, [string[]]$Roles = @('Button')) {
     } | Select-Object -First 1
 }
 
-function Click-Control([string[]]$Names, [string[]]$Roles = @('Button')) {
-    $control = Wait-For "the enabled $($Names -join '/') control" {
-        $candidate = Control $Names $Roles
-        if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
+function Get-ButtonTarget([string[]]$Names, [string[]]$Roles) {
+    $window = Foreground
+    if (-not $window) { return }
+    if ([ArcForgeDesktop]::ClassOf($window) -ceq '#32770' -and
+        (($Roles -contains 'Button') -or ($Roles -contains 'CheckBox'))) {
+        $point = [ArcForgePasswordReplay]::ButtonPoint($window, $Names)
+        if ($null -ne $point) { return @{ window = $window; x = $point[0]; y = $point[1] } }
     }
-    $bounds = $control.Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt((Foreground), [int]($bounds.Left + $bounds.Width / 2),
-        [int]($bounds.Top + $bounds.Height / 2), $true)
+    $candidate = Control $Names $Roles
+    if ($candidate -and $candidate.Current.IsEnabled) {
+        $bounds = $candidate.Current.BoundingRectangle
+        return @{ window = $window; x = [int]($bounds.Left + $bounds.Width / 2); y = [int]($bounds.Top + $bounds.Height / 2) }
+    }
+}
+
+function Click-Control([string[]]$Names, [string[]]$Roles = @('Button')) {
+    $target = Wait-For "the enabled $($Names -join '/') control" { Get-ButtonTarget $Names $Roles }
+    [ArcForgeDesktop]::ClickAt($target.window, $target.x, $target.y, $true)
 }
 
 function Get-PasswordDialog([bool]$Confirm) {
@@ -157,10 +199,10 @@ try {
     Click-Control @('Choose destination')
     $null = Enter-DialogPath $app.Id $archive
     Press 'Enter'
-    for ($i = 0; $i -lt 8 -and -not (Control @('Options')); $i++) {
-        Start-Sleep -Milliseconds 800
-        if ((Foreground) -and (Foreground) -ne $workspace -and -not (Control @('Options'))) { Press 'Enter' }
+    $null = Wait-For 'RAR format choice or archive options' {
+        (Get-ButtonTarget @('RAR 5', 'Options') @('Button'))
     }
+    if (Get-ButtonTarget @('RAR 5') @('Button')) { Click-Control @('RAR 5') }
     Click-Control @('Options')
     Click-Control @('Password')
     Click-Control @('Encrypt files')
