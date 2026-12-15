@@ -1,0 +1,113 @@
+{
+  "metrics_ms": {
+    "200000.progress_ms": {
+      "samples": [
+        80,
+        66,
+        66
+      ],
+      "median": 66,
+      "limit": 250
+    },
+    "200000.longest_gap_ms": {
+      "samples": [
+        101,
+        101,
+        101
+      ],
+      "median": 101,
+      "limit": 500
+    },
+    "200000.preparing_ms": {
+      "samples": [
+        175,
+        198,
+        183
+      ],
+      "median": 183,
+      "limit": null
+    },
+    "200000.total_ms": {
+      "samples": [
+        2258,
+        2292,
+        2441
+      ],
+      "median": 2292,
+      "limit": 8000
+    },
+    "1000000.progress_ms": {
+      "samples": [
+        31,
+        29,
+        29
+      ],
+      "median": 29,
+      "limit": 250
+    },
+    "1000000.longest_gap_ms": {
+      "samples": [
+        272,
+        268,
+        261
+      ],
+      "median": 268,
+      "limit": 500
+    },
+    "1000000.preparing_ms": {
+      "samples": [
+        989,
+        982,
+        999
+      ],
+      "median": 989,
+      "limit": null
+    },
+    "1000000.total_ms": {
+      "samples": [
+        7368,
+        7392,
+        7139
+      ],
+      "median": 7368,
+      "limit": 20000
+    },
+    "stop.reading_ms": {
+      "samples": [
+        4,
+        4,
+        4
+      ],
+      "median": 4,
+      "limit": 250
+    },
+    "stop.checking_ms": {
+      "samples": [
+        4,
+        4,
+        4
+      ],
+      "median": 4,
+      "limit": 250
+    },
+    "stop.preparing the list_ms": {
+      "samples": [
+        4,
+        4,
+        4
+      ],
+      "median": 4,
+      "limit": 250
+    },
+    "stop.a read stalls_ms": {
+      "samples": [
+        4,
+        4,
+        4
+      ],
+      "median": 4,
+      "limit": 250
+    }
+  },
+  "over_budget": []
+}

@@ -95,6 +95,15 @@ median above the budget fails the job. Inspect the reported phase and runner
 load when a threshold trips, then repeat the same revision on a comparable host
 before attributing a timing-only failure to a code change.
 
+The [first Linux x64 run](https://github.com/stokaro/arcforge/actions/runs/49433283889)
+at `259a709c46a508f93d617589b43641bf61ee582c` passed both the materialized
+ZIP64 verifier and all ten desktop timing budgets. The median whole-open times
+were 2.292 s and 7.368 s. The median longest gap was 101 ms and 268 ms,
+respectively. The next small archive appeared within a median of 4 ms from
+Stop at all four stages, including while a worker held a stalled read.
+[Retained measurements](verification/archive-open-budgets-linux-x64.json) ·
+[Runner logs and metadata](https://github.com/stokaro/arcforge/actions/runs/49433283889/artifacts/16829963193)
+
 A local replay on macOS 27.2.1 ARM64 with APFS and the
 [release CLI at `75e7fddf`](https://github.com/stokaro/arcforge/actions/runs/48967754364/artifacts/16616255514)
 passed the materialized offset and record-count checks in 107 seconds. The
