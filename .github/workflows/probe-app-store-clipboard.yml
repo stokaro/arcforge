@@ -7,8 +7,12 @@ permissions:
   contents: read
 jobs:
   capture:
-    name: App Store Finder clipboard macOS 15
-    runs-on: macos-15
+    name: App Store Finder clipboard (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
     timeout-minutes: 14
     env:
       PACKAGE_COMMIT: bb993f79f8ac5a258e06ee6adb9385348fe8364f
@@ -54,7 +58,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: app-store-clipboard-macos15
+          name: app-store-clipboard-${{ matrix.runner }}
           path: ${{ runner.temp }}/app-store-listing/
           if-no-files-found: warn
           retention-days: 7

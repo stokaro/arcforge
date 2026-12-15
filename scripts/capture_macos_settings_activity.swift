@@ -26,7 +26,7 @@
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [MODE]
 // Modes: free-edition, unpacker, app-store-recents, app-store-editor,
 // app-store-extraction, app-store-favorites, app-store-handoff, app-store-recovery,
-// app-store-association, app-store-split-zip, app-store-keychain,
+// app-store-association, app-store-split-zip, app-store-keychain, app-store-clipboard,
 // app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
@@ -2607,7 +2607,8 @@ func captureAppStoreClipboard() throws {
     let made = run("/usr/bin/python3", ["-I", "-c", """
         import sys, zipfile
         with zipfile.ZipFile(sys.argv[1], "x") as archive:
-            archive.writestr(sys.argv[2], sys.argv[3])
+            entry = zipfile.ZipInfo(sys.argv[2], (2026, 1, 15, 10, 30, 0))
+            archive.writestr(entry, sys.argv[3])
         """, archive.path, kept, keptText])
     try require(made.status == 0, "Could not make the clipboard ZIP")
     let original = try Data(contentsOf: archive)
@@ -2625,6 +2626,21 @@ func captureAppStoreClipboard() throws {
     func activateArcForge() throws {
         launched?.activate()
         _ = try awaitState("ArcForge did not return after Finder") { foreground() ? true : nil }
+    }
+    func archiveFocusedWithoutPasteDialog() -> Bool {
+        guard foreground(), let front = focusedWindow(), CFEqual(front, window) else { return false }
+        return currentPicker("Allow") == nil && currentPicker("Stage Changes") == nil
+    }
+    func archiveEdited() -> Bool? {
+        if let edited = text(window, "AXEdited") { return edited == "1" }
+        guard let save = descendants(window).first(where: { role($0) == "AXButton" && label($0) == "Save" }),
+              let enabled = text(save, "AXEnabled") else { return nil }
+        return enabled == "1"
+    }
+    func awaitPasteDialogDismissal(_ action: String, edited: Bool) throws {
+        _ = try awaitState("\(action) did not return focus to the archive with the expected edit state") {
+            archiveFocusedWithoutPasteDialog() && archiveEdited() == edited ? true : nil
+        }
     }
     func unchanged(_ archiveBytes: Data) throws -> Bool {
         try Data(contentsOf: archive) == archiveBytes && Data(contentsOf: finderFile) == outside
@@ -2645,6 +2661,7 @@ func captureAppStoreClipboard() throws {
     }
     report["finder_copied_fixture_url"] = true
     try activateArcForge()
+    try awaitPasteDialogDismissal("Activation", edited: false)
 
     try press(Key.v, .maskCommand)
     let first = try awaitState("Paste did not open an authorization panel or Add review") {
@@ -2654,6 +2671,7 @@ func captureAppStoreClipboard() throws {
     report["paste_asked_for_access"] = asked
     if asked {
         try pressButton("Cancel", in: first)
+        try awaitPasteDialogDismissal("Canceling the authorization", edited: false)
         try require(unchanged(original), "Canceling the paste authorization changed a fixture")
         try press(Key.v, .maskCommand)
         let retry = try awaitState("Repeating the paste did not ask for access") { currentPicker("Allow") }
@@ -2661,6 +2679,7 @@ func captureAppStoreClipboard() throws {
     }
     let canceled = try awaitState("Paste did not show an Add review") { currentPicker("Stage Changes") }
     try pressButton("Cancel", in: canceled)
+    try awaitPasteDialogDismissal("Canceling Add review", edited: false)
     try require(unchanged(original) && namedArchiveRow(finderFile.lastPathComponent, in: window) == nil,
                 "Canceling the paste review staged or wrote a file")
     report["paste_cancel_preserved_archive_and_source"] = true
@@ -2675,6 +2694,7 @@ func captureAppStoreClipboard() throws {
                 "The Add review did not identify the Finder file")
     try shoot("01-finder-paste-review", window: review)
     try pressButton("Stage Changes", in: review)
+    try awaitPasteDialogDismissal("Staging the paste", edited: true)
     try require(unchanged(original), "Staging the paste wrote to a fixture")
     try press(Key.s, .maskCommand)
     let saved = try awaitState("Save did not write the ZIP from the Finder paste", timeout: 35) {
@@ -2691,6 +2711,7 @@ func captureAppStoreClipboard() throws {
             assert archive.read(sys.argv[3]) == sys.argv[4].encode()
         """, archive.path, finderFile.path, kept, keptText])
     try require(check.status == 0 && unchanged(saved), "Save did not preserve both file payloads")
+    try awaitPasteDialogDismissal("Saving the ZIP", edited: false)
     report["finder_paste_saved_exact_zip_entries"] = true
 
     let row = try awaitState("The saved ZIP did not show the file to copy") {
