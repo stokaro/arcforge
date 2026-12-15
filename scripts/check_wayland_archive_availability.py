@@ -172,7 +172,9 @@ def replay(application, output, source):
                 keys("alt+e")
                 click(wait_node("Rename in the Edit menu", "Rename…", MENU_ROLES))
                 wait("the readable member's rename editor", lambda: guarded(lambda: READABLE in inputs()))
-                current["rename_focus_reported"] = READABLE in inputs(focused_only=True)
+                wait("focus in the menu-opened rename editor",
+                     lambda: guarded(lambda: READABLE in inputs(focused_only=True)))
+                current["rename_focus_reported"] = True
                 keys("ctrl+a")
                 xdotool("type", "--clearmodifiers", "--delay", "18", RENAMED)
                 wait("the typed draft", lambda: guarded(lambda: RENAMED in inputs()))
