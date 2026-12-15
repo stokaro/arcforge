@@ -61,32 +61,34 @@ def replay(application, output, source):
         return next((state for title, state in window_state(app.trace).items()
                      if path.name in title and state.get("keyboard_focus")), None)
 
-    def point(row):
+    def point(row, *, icon=False):
         bounds = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
         assert bounds.width > 0 and bounds.height > 4, row.name
         # Empty horizontal space beside a name starts marquee selection.
-        return (bounds.x + min(58, bounds.width // 4), bounds.y + bounds.height // 2)
+        inset = 30 if icon else 58
+        return (bounds.x + min(inset, bounds.width // 4), bounds.y + bounds.height // 2)
 
     def screen(point):
         return tuple(value + offset for value, offset in zip(point, origin))
 
-    def move_to(row):
-        target = point(row)
+    def move_to(row, *, icon=False):
+        target = point(row, icon=icon)
         arrived = pointer_position(desktop, app, surface, screen(target))
         assert all(abs(expected - actual) <= 1 for expected, actual in zip(target, arrived)), (target, arrived)
 
     def drag(member, folder, copy=False):
         start = wait(f"the visible {member} row", lambda: rows(member))[0]
         target = wait(f"the visible {folder} folder", lambda: rows(folder))[0]
-        start_x, start_y = screen(point(start))
+        start_x, start_y = screen(point(start, icon=True))
         target_x, target_y = screen(point(target))
         move_to(start)
         xdotool("click", "1")
         wait(f"the {member} drag source selected", lambda: selected(member))
+        move_to(start, icon=True)
         if copy:
             xdotool("keydown", "Control_L")
         try:
-            xdotool("mousedown", "1")
+            desktop.button(True)
             try:
                 # Cross the drag threshold while the pointer is still on the source row.
                 time.sleep(0.12)
@@ -96,8 +98,9 @@ def replay(application, output, source):
                     desktop.move((round(start_x + (target_x - start_x) * step),
                                   round(start_y + (target_y - start_y) * step)))
                     time.sleep(0.06)
+                frame("copy-target-held" if copy else "move-target-held")
             finally:
-                xdotool("mouseup", "1")
+                desktop.button(False)
         finally:
             if copy:
                 time.sleep(0.12)
