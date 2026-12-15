@@ -122,6 +122,20 @@ includes the panel's native controls. Accessibility and image recognition
 confirmed the rendered content and the absence of Open in ArcForge. Escape
 closed the panel, and the fixture directory retained just the unchanged ZIP.
 
+The [universal replay](https://github.com/stokaro/arcforge/actions/runs/49650902093)
+used the paid ad hoc build from `e78f77dca328` and observer `1362436a0452`.
+On macOS 15.8.3 (24H241) on [Intel](https://github.com/stokaro/arcforge/actions/runs/49650902093/artifacts/16929829869)
+and [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49650902093/artifacts/16932036257),
+and on [macOS 26.7.3 (25G342) on Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49650902093/artifacts/16931064174),
+NSWorkspace offered the installed app for the fixture ZIP. The same Finder
+preview checks passed. After explicitly unregistering and removing the test
+bundle, two consecutive observations found the bundle gone, no handler at
+that path, and no ArcForge preview provider in PlugInKit. The report records
+Launch Services database paths separately because a record can outlive
+its file. No database entry for the app or extension remained in these
+three runs. The App Store install, update, and removal test in
+[#668](https://github.com/stokaro/arcforge/issues/668) remains open.
+
 ## Pinned folder after relaunch
 
 The [native Files replay](https://github.com/stokaro/arcforge/actions/runs/49587054123/artifacts/16903120937)
