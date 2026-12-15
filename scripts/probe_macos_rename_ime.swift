@@ -1154,7 +1154,8 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         let extras = roots.flatMap(descendants).filter { attribute($0, "AXRole") as? String == "AXMenuBarItem" }
         report["system_menu_items"] = extras.map(titles)
         guard let input = extras.first(where: { node in
-            titles(node).contains { title in
+            guard (try? point(node)) != nil else { return false }
+            return titles(node).contains { title in
                 let value = title.lowercased()
                 return value.contains("input menu") || value.contains("text input") || value.contains("textinput")
                     || value.contains("keyboard input") || value == "u.s." || value == "us"
@@ -1177,7 +1178,12 @@ func replayPasswordIME(_ executable: URL, fixture: URL, output: URL, environment
         guard let item = japaneseMenuItem() else { throw ProbeError(description: "The Japanese menu item disappeared") }
         try require(attribute(item, "AXEnabled") as? Bool == true,
                     "macOS disabled the Japanese source while the revealed password is focused")
-        try click(point(item))
+        if let location = try? point(item) {
+            click(location)
+        } else {
+            try require(AXUIElementPerformAction(item, "AXPress" as CFString) == .success,
+                        "The Japanese item could not be activated in the native Input menu")
+        }
         pause(0.7)
         try require(currentSource().flatMap(sourceID) == japaneseID,
                     "The Input menu did not select Japanese Romaji for the revealed field")
