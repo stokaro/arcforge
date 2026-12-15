@@ -3285,17 +3285,20 @@ func captureAppStoreFavorites() throws {
     let grants = files.homeDirectoryForCurrentUser.appendingPathComponent(
         "Library/Containers/com.stokaro.arcforge/Data/Library/Application Support/ArcForge/folder-access.json")
     let nativePath = place.resolvingSymlinksInPath().path.utf8.map { String(format: "%02x", $0) }.joined()
-    _ = try awaitState("The sandbox did not record the pinned folder with a volume-qualified identity") {
+    func pinnedIdentity() -> String? {
         guard let data = try? Data(contentsOf: grants),
               let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let folders = stored["folders"] as? [[String: Any]] else { return nil as Bool? }
-        return folders.contains { folder in
-            let path = folder["path"] as? [String: String]
-            let identity = folder["identity"] as? String
+              let folders = stored["folders"] as? [[String: Any]] else { return nil }
+        let matches = folders.filter {
+            let path = $0["path"] as? [String: String]
             return path?["encoding"] == "unix-bytes-hex" && path?["value"] == nativePath
-                && identity?.hasPrefix("volume:") == true && identity?.contains(":born:") == true
-        } ? true : nil
+        }
+        guard matches.count == 1, let identity = matches[0]["identity"] as? String,
+              identity.hasPrefix("volume:"), identity.contains(":born:") else { return nil }
+        return identity
     }
+    let firstIdentity = try awaitState("The sandbox did not record the pinned folder with a volume-qualified identity",
+                                       pinnedIdentity)
     report["volume_qualified_folder_bookmark_written"] = true
     try shoot("01-folder-pinned", window: window)
 
@@ -3356,6 +3359,73 @@ func captureAppStoreFavorites() throws {
     report["file_opened_after_restart_without_question"] = true
     report["archive_unchanged"] = true
     try shoot("03-pinned-zip-opened", window: opened)
+
+    // Preserve the original folder and put a different folder at the same path.
+    // The existing bookmark must not silently authorize the new contents.
+    func quitWorkspace() throws {
+        try press(Key.q, .maskCommand)
+        _ = try awaitState("ArcForge did not quit between pinned folder checks") { running() ? nil : true }
+    }
+    try quitWorkspace()
+    let retired = fixture.appendingPathComponent("Original", isDirectory: true)
+    try files.moveItem(at: place, to: retired)
+    try files.createDirectory(at: place, withIntermediateDirectories: false)
+    let replacement = place.appendingPathComponent("New.zip")
+    let kept = retired.appendingPathComponent(name)
+    try files.copyItem(at: kept, to: replacement)
+
+    func unchanged() throws -> Bool {
+        try Data(contentsOf: kept) == before && Data(contentsOf: replacement) == before
+            && !files.fileExists(atPath: file.path)
+    }
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let (fresh, _) = try filesWorkspace("after_replacement")
+    func requestAccess() throws -> AXUIElement {
+        let row = try awaitState("The pinned folder did not return after replacement") {
+            sidebarItem(place.lastPathComponent, in: fresh)
+        }
+        try require(sidebarItem(replacement.lastPathComponent, in: fresh) == nil &&
+                    sidebarItem(name, in: fresh) == nil, "Files listed a ZIP before a new grant")
+        try click(row)
+        let answer = try awaitState("Opening the replacement folder did not request access") {
+            currentPicker("Allow") ?? sidebarItem(replacement.lastPathComponent, in: fresh) ?? sidebarItem(name, in: fresh)
+        }
+        try require(buttons(answer).contains("Allow") && texts(answer).contains {
+            $0.contains(place.lastPathComponent) && $0.contains("show the archives in it")
+        }, "The replacement folder did not ask for its own grant")
+        return answer
+    }
+    let question = try requestAccess()
+    try require(shoot("04-pinned-folder-replaced", area: union([fresh, question])),
+                "Could not capture the replacement folder question")
+    try pressButton("Cancel", in: question)
+    _ = try awaitState("Cancel did not return to Files") {
+        currentPicker("Allow") == nil && foreground() ? true : nil
+    }
+    try require(unchanged(), "Cancel changed an archive in one of the pinned folders")
+    let retry = try requestAccess()
+    report["pinned_replacement_cancel_kept_closed"] = true
+    try pressButton("Allow", in: retry)
+    _ = try awaitState("Allow did not list the replacement ZIP and persist a new folder identity") {
+        guard currentPicker("Allow") == nil, let identity = pinnedIdentity(), identity != firstIdentity,
+              sidebarItem(replacement.lastPathComponent, in: fresh) != nil,
+              sidebarItem(name, in: fresh) == nil else { return nil as Bool? }
+        return true
+    }
+    try quitWorkspace()
+    try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    let (finalWindow, _) = try filesWorkspace("after_renewal")
+    let renewed = try awaitState("The renewed folder did not return after restart") {
+        sidebarItem(place.lastPathComponent, in: finalWindow)
+    }
+    if sidebarItem(replacement.lastPathComponent, in: finalWindow) == nil { try click(renewed) }
+    _ = try awaitState("The renewed folder did not list its ZIP") {
+        currentPicker("Allow") ?? sidebarItem(replacement.lastPathComponent, in: finalWindow)
+    }
+    try require(currentPicker("Allow") == nil && sidebarItem(name, in: finalWindow) == nil && unchanged(),
+                "The renewed folder did not reopen on its own with both archives intact")
+    report["pinned_replacement_reauthorized_and_reopened"] = true
+    try shoot("05-renewed-folder-after-restart", window: finalWindow)
 }
 
 // MARK: App Store split ZIP folder access
