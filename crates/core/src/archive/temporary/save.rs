@@ -367,7 +367,7 @@ fn std_identity(metadata: &std::fs::Metadata) -> String {
 }
 
 /// A folder's identity, as [`file_identity`].
-fn dir_identity(dir: &Dir) -> io::Result<String> {
+pub(crate) fn dir_identity(dir: &Dir) -> io::Result<String> {
     #[cfg(unix)]
     {
         Ok(std_identity(&dir.try_clone()?.into_std_file().metadata()?))

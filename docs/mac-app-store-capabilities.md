@@ -66,9 +66,12 @@ The sandbox grants the files and folders that the user names in a system panel,
 by a drop or by opening them from Finder. A grant for a file does not cover its
 folder. Where an operation needs a folder that the user has not named, ArcForge
 shows an open panel as a sheet, at that folder, with one sentence that says what
-for. Allow gives the folder for this and later runs; Cancel ends the command
-before anything is written, and the archive and the staged edits stay as they
-were. ArcForge asks once per folder and never for the folder of a save.
+for. Allow grants access for this run. ArcForge keeps the grant for later
+runs when the filesystem provides a reliable directory identity. If it cannot
+keep the grant, ArcForge asks again when the folder needs authorization after
+relaunch. Cancel ends the command before anything is written, with the archive
+and staged edits intact. Save in place asks for the archive file if it needs
+write access.
 
 | Operation | App Store | Adapted by |
 | --- | --- | --- |
@@ -95,7 +98,7 @@ were. ArcForge asks once per folder and never for the folder of a save.
 | Update from Disk | Not tried. It reads the files the user names in a panel or a drop | None |
 | A volume that is not the startup disk | Seen on ExFAT: save in place without a question, extraction after one question for the volume. macOS leaves an empty `.TemporaryItems` folder at the root of such a volume | #634 |
 | Extracted programs and scripts | Seen: from an archive without a download mark they keep their permissions and start. From a downloaded archive they get its mark, and Gatekeeper stops the app as in the full variant | #634 |
-| A kept folder that was moved, renamed or deleted | Seen with a damaged bookmark: ArcForge asks for the folder again. A new folder at the old path of a moved one could be used without a question; macOS allowed it, and ArcForge does not count on that | #634 |
+| A kept folder that was moved, renamed or deleted | ArcForge checks the saved directory identity before restoring or reusing a folder grant. A replacement at the old path cannot restore or reuse the saved bookmark. When macOS refuses the operation, the folder panel asks for a new selection | #634 |
 | Cancel an extraction | Seen with a job that had its folder from a bookmark only: Stop ends it, the sheet names the incomplete file, the new folder keeps the completed files as in the full variant, and the archive is unchanged | #634 |
 
 ## macOS integration
@@ -122,7 +125,7 @@ folders, so nothing had to change.
 | --- | --- | --- |
 | Settings and presets | `~/Library/Application Support/ArcForge` | The same path in the container. Seen |
 | Temporary copies and their recovery | `arcforge-{uid}` in the user's temporary folder | The same name in the container's `tmp` |
-| Folders the user allowed | None | `folder-access.json` beside the settings: the path and the security-scoped bookmark of each, the 128 used last |
+| Folders the user allowed | None | `folder-access.json` beside the settings: the directory identity, path, and security-scoped bookmark of each, the 128 used last |
 | A save's stage | `.arcforge-save-…` beside the archive | The same when the folder is allowed. Otherwise in the folder macOS makes for replacing that file, on its volume, which macOS clears after some days |
 | `ARCFORGE_PORTABLE_HOME` | Any folder | Only one that ArcForge may write, such as a folder of the container |
 

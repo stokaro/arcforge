@@ -64,6 +64,8 @@ pub use copy::{
     Sensitivity, TemporaryCopy, Unkept, Unremoved, record_editor_save,
 };
 pub use folder::{PrivateFolder, end_process_session, process_session, use_process_root};
+#[cfg(not(target_os = "macos"))]
+pub(crate) use save::dir_identity;
 pub(in crate::archive) use save::file_identity;
 pub(in crate::archive) use save::journal_session;
 pub use save::{FoundSave, SaveJournal};

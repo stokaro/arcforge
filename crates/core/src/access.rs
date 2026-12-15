@@ -22,6 +22,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use crate::archive::ArchiveSnapshot;
 use crate::archive::source::{HostFile, ReadSource};
+#[cfg(not(target_os = "macos"))]
+use crate::archive::temporary::dir_identity;
 
 use serde_json::{Value, json};
 
@@ -160,6 +162,7 @@ struct Kept {
     /// As [`real_path`] gives it.
     path: PathBuf,
     bookmark: Vec<u8>,
+    identity: String,
     active: Weak<Scope>,
 }
 
@@ -358,19 +361,30 @@ impl Access {
             return Ok(());
         };
         let path = &real_path(path);
+        let error = |error: io::Error| SettingsError::Io(error.to_string());
+        let identity = directory_record_identity(path).map_err(error)?;
         let bookmark = folders
             .sandbox
             .bookmark(path, BookmarkAccess::ReadWrite)
-            .map_err(|error| SettingsError::Io(error.to_string()))?;
+            .map_err(error)?;
+        if !matches_directory(path, &identity) {
+            return Err(SettingsError::Io(
+                "the folder changed while ArcForge was keeping access to it".into(),
+            ));
+        }
         folders.change(|kept| {
             let active = kept
                 .iter()
                 .position(|folder| folder.path == *path)
-                .map(|index| kept.remove(index).active)
+                .and_then(|index| {
+                    let old = kept.remove(index);
+                    (old.identity == identity).then_some(old.active)
+                })
                 .unwrap_or_default();
             kept.push(Kept {
                 path: path.to_owned(),
                 bookmark: bookmark.clone(),
+                identity: identity.clone(),
                 active,
             });
             let excess = kept.len().saturating_sub(MAX_FOLDERS);
@@ -423,7 +437,10 @@ impl Folders {
             .filter(|&index| path.starts_with(&kept[index].path))
             .collect();
         for &index in &holding {
-            if let Some(scope) = kept[index].active.upgrade() {
+            let folder = &kept[index];
+            if let Some(scope) = folder.active.upgrade()
+                && matches_directory(&folder.path, &folder.identity)
+            {
                 return Some(Grant { scope });
             }
         }
@@ -438,14 +455,16 @@ impl Folders {
                 directory: true,
                 stop: Some(started.stop),
             };
-            // The folder was moved: the bookmark follows it, and whatever
-            // is at the old path now is not what the user allowed.
-            if real_path(&started.path) != scope.path {
+            // A bookmark can follow a moved folder or resolve an occupied
+            // path. Only the original directory at the chosen path qualifies.
+            if real_path(&started.path) != scope.path
+                || !matches_directory(&scope.path, &kept[index].identity)
+            {
                 continue;
             }
             let mut folder = kept.remove(index);
             if started.stale {
-                renewed = Some(folder.path.clone());
+                renewed = Some((folder.path.clone(), folder.identity.clone()));
             }
             let scope = Arc::new(scope);
             folder.active = Arc::downgrade(&scope);
@@ -454,19 +473,54 @@ impl Folders {
             break;
         }
         drop(kept);
-        if let Some(path) = renewed
+        if let Some((path, identity)) = renewed
+            && matches_directory(&path, &identity)
             && let Ok(bookmark) = self.sandbox.bookmark(&path, BookmarkAccess::ReadWrite)
+            && matches_directory(&path, &identity)
         {
             // The old bookmark still worked, so a failure here only means
             // that the next run tries again.
             let _ = self.change(|kept| {
-                for folder in kept.iter_mut().filter(|folder| folder.path == path) {
+                for folder in kept
+                    .iter_mut()
+                    .filter(|folder| folder.path == path && folder.identity == identity)
+                {
                     folder.bookmark.clone_from(&bookmark);
                 }
             });
         }
         grant
     }
+}
+
+fn directory_record_identity(path: &Path) -> io::Result<String> {
+    let directory = cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority())?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        use std::time::UNIX_EPOCH;
+
+        let file = directory.into_std_file();
+        let uuid = arcforge_platform_fs::volume_uuid(&file)?;
+        let metadata = file.metadata()?;
+        let (sign, born) = match metadata.created()?.duration_since(UNIX_EPOCH) {
+            Ok(born) => ("", born),
+            Err(error) => ("-", error.duration()),
+        };
+        Ok(format!(
+            "volume:{}:ino:{}:born:{sign}{}.{:09}",
+            settings::hex_encode(&uuid),
+            metadata.ino(),
+            born.as_secs(),
+            born.subsec_nanos()
+        ))
+    }
+    #[cfg(not(target_os = "macos"))]
+    dir_identity(&directory)
+}
+
+fn matches_directory(path: &Path, identity: &str) -> bool {
+    directory_record_identity(path).is_ok_and(|actual| actual == identity)
 }
 
 /// `path` without links and as the file system spells it. A panel and a
@@ -540,6 +594,13 @@ fn load(file: &Path) -> Result<Vec<Kept>, SettingsError> {
                     folder.get("bookmark")?.as_str()?,
                     MAX_BOOKMARK_BYTES,
                 )?,
+                // Earlier records have no identity and have to be renewed
+                // through the selection panel.
+                identity: folder
+                    .get("identity")?
+                    .as_str()
+                    .filter(|value| !value.is_empty() && value.len() <= 128)?
+                    .to_owned(),
                 active: Weak::new(),
             })
         })
@@ -553,6 +614,7 @@ fn save(file: &Path, kept: &[Kept]) -> Result<(), SettingsError> {
             json!({
                 "path": settings::encode_native_path(&folder.path),
                 "bookmark": settings::hex_encode(&folder.bookmark),
+                "identity": folder.identity,
             })
         })
         .collect();
