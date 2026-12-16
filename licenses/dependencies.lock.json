@@ -4,9 +4,9 @@
   "scope": "active locked graph; all targets; workspace all-features; build/dev included",
   "package_count": 570,
   "files": {
-    ".gitattributes": "819ee284e692273382d94fa4e84cc2bfd68cbcc5b206386b6f0556660ccf3727",
+    ".gitattributes": "35bf2d14e5f1f73ceb6fe3baef554c522ad9f984f87cec14e6962a53efb0db4f",
     "Cargo.lock": "d6c3041fbee97c618c649f53997586e65d551ea3aff0bc13a6c4eca810c0f650",
-    "Cargo.toml": "9ffb4e38a488c97ab0c06ef7b10f28d32a605c17a63351aef4b2b88d5068741e",
+    "Cargo.toml": "0cca86a2c75799f76154ecdfffd779e9fe1735d29f1c97446dadf53baaad7e8c",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "c1f3ed34fa9af7d58c644874227971df3174fdaa8ec2cddc0fdd0ef39f7a80b8",
     "apps/arcforge/Cargo.toml": "874c55dfba07a18c5dd977a6b2b47fd73dd5311de04146ddcef2c53f1ba9b8b7",
