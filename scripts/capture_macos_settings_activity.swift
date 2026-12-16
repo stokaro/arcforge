@@ -2933,10 +2933,35 @@ func captureAppStoreHandoff() throws {
     report["finder_selected_failed_source"] = true
     try require(shoot("05-finder-selected-source", area: union([finderWindow])), "The selected source was not captured")
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+    guard let pid = launched?.processIdentifier else { throw Failure("No process for Quit") }
+    func state() -> [String: Any] {
+        let copyState: Int32 = copy.withUnsafeFileSystemRepresentation { name in
+            var info = stat()
+            guard let name else { return EINVAL }
+            let status = lstat(name, &info)
+            return status == 0 ? 0 : errno
+        }
+        let processState = kill(pid, 0)
+        let processError = processState == 0 ? 0 : errno
+        return ["lstat_errno": copyState, "process_errno": processError,
+                "same_bytes": (try? Data(contentsOf: copy)) == Data(payload.utf8),
+                "matching_files": fixtureCopies().count,
+                "running": running()]
+    }
+    report["before"] = state()
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not exit after closing the temporary copy") { running() ? nil : true }
     var info = stat()
-    try require(lstat(copy.path, &info) == -1 && errno == ENOENT,
+    let probeResult = lstat(copy.path, &info)
+    let originalError: Int32 = probeResult == 0 ? 0 : errno
+    report["original_stat"] = [probeResult, originalError]
+    var after = [state()]
+    for interval in [0.1, 0.4, 1.5, 3.0] {
+        pause(interval)
+        after.append(state())
+    }
+    report["after"] = after
+    try require(probeResult == -1 && originalError == ENOENT,
                 "The unmodified copy was not confirmed absent after ArcForge quit")
     report["private_copy_absent_after_quit"] = true
     try require(Data(contentsOf: archive) == original && Data(contentsOf: unsupported) == unsupportedBytes,
