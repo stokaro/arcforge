@@ -1,9 +1,9 @@
-//! DOS partitions. This layout uses 512-byte sectors. An EBR's data is
+//! DOS partitions. A containing disk can supply its logical sector size.
+//! The default for an unmarked disk is 512 bytes. An EBR's data is
 //! relative to that record, its forward link to the extended partition.
 use super::super::index::Ranges;
 use super::{ArchiveError, Index, Partition, Span, bad, blocks, le32};
 
-const SECTOR: u64 = 512;
 struct Entry {
     kind: u8,
     first: u64,
@@ -38,7 +38,7 @@ impl Entry {
             number,
             span,
             kind: format!("0x{:02X}", self.kind),
-            sector: SECTOR,
+            sector: ix.logical_sector().unwrap_or(512),
             label: "",
             original: b"",
         }
@@ -47,11 +47,12 @@ impl Entry {
 }
 
 pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), ArchiveError> {
-    if !image.len.is_multiple_of(SECTOR) {
+    let sector = ix.logical_sector().unwrap_or(512);
+    if !image.len.is_multiple_of(sector) {
         return Err(bad("incomplete MBR sector"));
     }
     super::gpt::check_legacy(ix, image)?;
-    ix.fact("Sector size", SECTOR.to_string());
+    ix.fact("Sector size", sector.to_string());
     ix.fact("Disk signature", format!("{:08X}", le32(head, 440)));
     let mut primaries = Ranges::default();
     let mut extended = None;
@@ -59,7 +60,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
         let Some(slot) = Entry::parse(s)? else {
             continue;
         };
-        let span = blocks(image, slot.first, slot.count, SECTOR)?;
+        let span = blocks(image, slot.first, slot.count, sector)?;
         primaries.add(span)?;
         if slot.extended() {
             if extended.replace(span).is_some() {
@@ -77,17 +78,18 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
 
 fn chain(ix: &mut Index<'_>, container: Span) -> Result<(), ArchiveError> {
     let mut used = Ranges::default();
+    let sector = ix.logical_sector().unwrap_or(512);
     let mut link = container;
     let mut number = 5;
     loop {
         ix.check_count(1)?;
         // Both the EBR sector and its data belong to this chain. A cycle,
         // or a link into an earlier file, fails before reading the sector.
-        let record = link.part(0, SECTOR)?;
+        let record = link.part(0, sector)?;
         used.add(record)?;
         ix.retain(128)?;
         let bytes = ix.read(record)?;
-        if bytes[510..] != [0x55, 0xaa] {
+        if bytes[510..512] != [0x55, 0xaa] {
             return Err(bad("missing extended partition signature"));
         }
         if bytes[478..510] != [0; 32] {
@@ -97,7 +99,7 @@ fn chain(ix: &mut Index<'_>, container: Span) -> Result<(), ArchiveError> {
         if data.extended() {
             return Err(bad("extended marker in a data slot"));
         }
-        let span = blocks(link, data.first, data.count, SECTOR)?;
+        let span = blocks(link, data.first, data.count, sector)?;
         used.add(span)?;
         data.publish(ix, number, span)?;
         number += 1;
@@ -110,6 +112,6 @@ fn chain(ix: &mut Index<'_>, container: Span) -> Result<(), ArchiveError> {
         if next.first == 0 {
             return Err(bad("repeated extended partition record"));
         }
-        link = blocks(container, next.first, next.count, SECTOR)?;
+        link = blocks(container, next.first, next.count, sector)?;
     }
 }

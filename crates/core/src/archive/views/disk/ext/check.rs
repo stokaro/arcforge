@@ -2,31 +2,7 @@
 //! starts at all ones. The other records inherit the filesystem seed.
 use super::{ArchiveError, bad, le16, le32};
 
-const TABLE: [u32; 256] = {
-    let mut table = [0; 256];
-    let mut i = 0;
-    while i < 256 {
-        let mut r = i as u32;
-        let mut n = 0;
-        while n < 8 {
-            r = if r & 1 != 0 {
-                (r >> 1) ^ 0x82f6_3b78
-            } else {
-                r >> 1
-            };
-            n += 1;
-        }
-        table[i] = r;
-        i += 1;
-    }
-    table
-};
-
-fn crc(seed: u32, bytes: &[u8]) -> u32 {
-    bytes
-        .iter()
-        .fold(seed, |v, &b| TABLE[usize::from(v as u8 ^ b)] ^ (v >> 8))
-}
+use super::super::crc32c as crc;
 
 pub(super) fn seed(s: &[u8]) -> Result<Option<u32>, ArchiveError> {
     let stored = le32(s, 96) & 0x2000 != 0;

@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::super::derived::entry;
 use super::super::registry::{ArchiveContents, OpenedArchive};
-use super::super::source::{HostFile, ReadMeter, ReadSource};
+use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource};
 use super::super::{
     ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId, FormatDetail, OpenPhase,
     OpenProgress, OpenProgressSink,
@@ -105,6 +105,7 @@ impl Ranges {
 #[derive(Debug)]
 pub(super) enum Piece {
     Source(Span),
+    Disk(Arc<super::disk::Mapping>),
     /// Logical bytes without backing storage, including unwritten file tails.
     Zero(u64),
     Ready(Vec<u8>),
@@ -178,6 +179,17 @@ impl<'a> Index<'a> {
         cancel: &'a CancellationToken,
         progress: &'a OpenProgressSink,
     ) -> Self {
+        let path = source.path().to_owned();
+        Self::from_source(source, path, meter, limits, cancel, progress)
+    }
+    pub fn from_source(
+        source: Arc<dyn ReadSource>,
+        mark_path: std::path::PathBuf,
+        meter: ReadMeter,
+        limits: &'a ArchiveLimits,
+        cancel: &'a CancellationToken,
+        progress: &'a OpenProgressSink,
+    ) -> Self {
         Self {
             meter,
             limits,
@@ -187,7 +199,7 @@ impl<'a> Index<'a> {
             read: 0,
             retained: 0,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
-            mark_path: source.path().to_owned(),
+            mark_path,
             source,
             entries: Vec::new(),
             items: Vec::new(),
@@ -210,6 +222,10 @@ impl<'a> Index<'a> {
         self.hash.update(window.len().to_le_bytes());
         Ok(self)
     }
+    pub(super) fn logical_sector(&self) -> Option<u64> {
+        self.source.logical_sector()
+    }
+
     pub fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         if self.started.elapsed() >= self.limits.operation_timeout {
@@ -279,12 +295,12 @@ impl<'a> Index<'a> {
     pub fn read(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
         self.check()?;
         Span::whole(self.source.len()).part(span.at, span.len)?;
-        if span.len
-            > self
-                .limits
-                .max_metadata_bytes
-                .min(self.limits.max_read_bytes)
-                .saturating_sub(self.read)
+        if span.len > self.limits.max_metadata_bytes.saturating_sub(self.read)
+            || self.source.stored_bytes(span.at, span.len)
+                > self
+                    .limits
+                    .max_read_bytes
+                    .saturating_sub(self.meter.total())
         {
             return Err(ArchiveError::LimitExceeded("object metadata bytes".into()));
         }
@@ -306,7 +322,10 @@ impl<'a> Index<'a> {
             if n == 0 {
                 return Err(bad("short metadata read"));
             }
-            self.meter.add(n as u64);
+            self.meter.add(
+                self.source
+                    .stored_bytes(span.at + position as u64, n as u64),
+            );
             self.read += n as u64;
             position += n;
         }
@@ -339,13 +358,22 @@ impl<'a> Index<'a> {
     ) -> Result<EntryId, ArchiveError> {
         self.check_count(1)?;
         let mut size = 0u64;
-        let mut input = 0;
+        let mut input = 0u64;
         let mut generated = 0u64;
         for piece in &parts {
             let n = match piece {
                 Piece::Source(span) => {
                     Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("entry size overflow"))?;
                     span.len
+                }
+                Piece::Disk(map) => {
+                    input = input
+                        .checked_add(map.stored_bytes(self.source.as_ref(), 0, map.len))
+                        .ok_or_else(|| bad("entry size overflow"))?;
+                    map.len
                 }
                 Piece::Zero(length) => *length,
                 Piece::Ready(bytes) => {
@@ -360,9 +388,6 @@ impl<'a> Index<'a> {
             size = size
                 .checked_add(n)
                 .ok_or_else(|| bad("entry size overflow"))?;
-            if matches!(piece, Piece::Source(_)) {
-                input += n
-            }
         }
         let cost = size_of::<ArchiveEntry>()
             + size_of::<Item>()
@@ -401,7 +426,18 @@ impl<'a> Index<'a> {
         &mut self.entries[id as usize]
     }
 
-    pub fn finish(mut self, marked: File, format: &str) -> Result<OpenedArchive, ArchiveError> {
+    pub fn finish(self, marked: File, format: &str) -> Result<OpenedArchive, ArchiveError> {
+        let origin = Arc::new(ImageOrigin {
+            path: self.mark_path.clone(),
+            file: marked,
+        });
+        self.finish_from(origin, format)
+    }
+    pub fn finish_from(
+        mut self,
+        origin: Arc<ImageOrigin>,
+        format: &str,
+    ) -> Result<OpenedArchive, ArchiveError> {
         let mut first = BTreeMap::new();
         for i in 0..self.entries.len() {
             self.check()?;
@@ -438,8 +474,7 @@ impl<'a> Index<'a> {
             },
             session: Arc::new(Session {
                 source: self.source,
-                mark_path: self.mark_path,
-                marked,
+                origin,
                 format: format.into(),
                 read: self.read,
                 items: self.items,

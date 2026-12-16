@@ -28,6 +28,8 @@ mod partitions;
 
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod filesystems;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod virtual_disks;
 
 impl Folder {
     fn new() -> Self {

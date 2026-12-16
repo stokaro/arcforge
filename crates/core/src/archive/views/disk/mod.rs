@@ -1,6 +1,13 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apple;
+mod image;
+mod qcow;
+mod vdi;
+mod vhd;
+mod vhdx;
+mod vmdk;
+pub(super) use image::Mapping;
 mod exfat;
 mod ext;
 mod fat;
@@ -12,7 +19,7 @@ mod ntfs;
 use super::super::registry::{
     ArchiveProvider, OpenedArchive, ProviderSource, RawView, SignatureProbe,
 };
-use super::super::source::{HostFile, ReadMeter, SourceWindow};
+use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource, SourceWindow};
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
@@ -24,6 +31,15 @@ use std::sync::Arc;
 pub(in crate::archive) const PROVIDER: &str = "disk-images-rs";
 pub(super) const RAW: &str = "raw-disk";
 const RAW_LABEL: &str = "Raw disk image";
+const VDI: &str = "vdi";
+const VHD: &str = "vhd";
+const VHDX: &str = "vhdx";
+const VMDK: &str = "vmdk";
+const QCOW: &str = "qcow";
+const QCOW2: &str = "qcow2";
+pub(super) fn is_virtual(format: &str) -> bool {
+    matches!(format, VDI | VHD | VHDX | VMDK | QCOW | QCOW2)
+}
 const FAT: &str = "fat";
 const EXFAT: &str = "exfat";
 const NTFS: &str = "ntfs";
@@ -54,6 +70,12 @@ pub(in crate::archive) struct DiskProvider {
 
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
     match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
+        VDI => Some("VirtualBox disk image"),
+        VHD => Some("Virtual hard disk"),
+        VHDX => Some("Hyper-V disk image"),
+        VMDK => Some("VMware disk image"),
+        QCOW => Some("QCOW disk image"),
+        QCOW2 => Some("QCOW2 disk image"),
         MBR => Some("MBR partition table"),
         GPT => Some("GUID partition table"),
         APM => Some("Apple partition map"),
@@ -68,8 +90,23 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn signature(prefix: &[u8]) -> Option<&'static str> {
+    if prefix.len() >= 8 && prefix.starts_with(b"QFI\xfb") {
+        return Some(if be32(prefix, 4) == 1 { QCOW } else { QCOW2 });
+    }
     if prefix.len() < 512 {
         return None;
+    }
+    if prefix.starts_with(b"vhdxfile") {
+        return Some(VHDX);
+    }
+    if prefix.starts_with(b"KDMV") {
+        return Some(VMDK);
+    }
+    if prefix.starts_with(b"conectix") {
+        return Some(VHD);
+    }
+    if le32(prefix, 64) == 0xbeda107f {
+        return Some(VDI);
     }
     if prefix.starts_with(b"\xeb\x76\x90EXFAT   ") && prefix[510..512] == [0x55, 0xaa] {
         return Some(EXFAT);
@@ -146,10 +183,20 @@ impl DiskProvider {
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         cancel.check()?;
-        let marked = source.file.try_clone()?;
+        let origin = Arc::new(ImageOrigin {
+            path: source.path.clone(),
+            file: source.file.try_clone()?,
+        });
         let host = Arc::new(HostFile::from_open(source.path, source.file, None, true)?);
-        let whole = Span::whole(window.len());
-        let mut ix = Index::new(host, source.meter, limits, cancel, progress).within(window)?;
+        let ix = Index::new(host, source.meter, limits, cancel, progress).within(window)?;
+        self.open_index(ix, Span::whole(window.len()), origin)
+    }
+    fn open_index(
+        &self,
+        mut ix: Index<'_>,
+        whole: Span,
+        origin: Arc<ImageOrigin>,
+    ) -> Result<OpenedArchive, ArchiveError> {
         let format = if self.raw {
             ix.raw(
                 "Disk image.bin".into(),
@@ -159,12 +206,22 @@ impl DiskProvider {
             )?;
             RAW
         } else {
-            let head = ix.read(whole.part(0, 512)?)?;
-            let Some(format) = signature(&head) else {
+            let head = ix.read(whole.part(0, 512.min(whole.len))?)?;
+            let trailer = if let Some(probe) = self.trailer_signature(whole.len) {
+                (probe.identify)(&ix.read(whole.part(probe.offset, probe.length as u64)?)?)
+            } else {
+                None
+            };
+            let Some(format) = trailer.or_else(|| signature(&head)) else {
                 let found = ext::read(&mut ix, whole)?;
-                return ix.finish(marked, found);
+                return ix.finish_from(origin, found);
             };
             match format {
+                VDI => vdi::read(&mut ix, whole, &head)?,
+                VHD => vhd::read(&mut ix, whole, &head)?,
+                VHDX => vhdx::read(&mut ix, whole)?,
+                VMDK => vmdk::read(&mut ix, whole, &head)?,
+                QCOW | QCOW2 => qcow::read(&mut ix, whole, &head)?,
                 MBR => mbr::read(&mut ix, whole, &head)?,
                 GPT => gpt::read(&mut ix, whole, &head)?,
                 APM => apple::read(&mut ix, whole, &head)?,
@@ -175,7 +232,7 @@ impl DiskProvider {
             }
             format
         };
-        ix.finish(marked, format)
+        ix.finish_from(origin, format)
     }
 }
 
@@ -195,6 +252,12 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT2, "ext2 volume"),
                 variant(EXT3, "ext3 volume"),
                 variant(EXT4, "ext4 volume"),
+                variant(VDI, "VirtualBox disk image"),
+                variant(VHD, "Virtual hard disk"),
+                variant(VHDX, "Hyper-V disk image"),
+                variant(VMDK, "VMware disk image"),
+                variant(QCOW, "QCOW disk image"),
+                variant(QCOW2, "QCOW2 disk image"),
             ],
         }
     }
@@ -203,6 +266,24 @@ impl ArchiveProvider for DiskProvider {
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         signature(prefix).map(String::from)
+    }
+    fn trailer_signature(&self, len: u64) -> Option<SignatureProbe> {
+        if len < 1024 || !len.is_multiple_of(512) {
+            return None;
+        }
+        Some(SignatureProbe {
+            offset: len - 512,
+            length: 64,
+            // A guest's final sector may begin with the cookie. Only
+            // a plausible VHD header should take precedence over it.
+            identify: |b| {
+                (b.starts_with(b"conectix")
+                    && be32(b, 12) == 0x10000
+                    && be32(b, 8) & !3 == 0
+                    && matches!(be32(b, 60), 2..=4))
+                .then_some(VHD)
+            },
+        })
     }
     fn signature_at(&self, prefix: &[u8]) -> Option<SignatureProbe> {
         (prefix.len() == 512 && signature(prefix).is_none()).then_some(SignatureProbe {
@@ -220,6 +301,33 @@ impl ArchiveProvider for DiskProvider {
     }
     fn meters_reads(&self) -> bool {
         true
+    }
+    fn reads_mapped(&self) -> bool {
+        true
+    }
+    fn open_mapped(
+        &self,
+        source: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let origin = Arc::clone(
+            source
+                .image_origin()
+                .ok_or_else(|| bad("missing disk origin"))?,
+        );
+        let whole = Span::whole(source.len());
+        let ix = Index::from_source(
+            source,
+            origin.path.clone(),
+            meter.clone(),
+            limits,
+            cancel,
+            progress,
+        );
+        self.open_index(ix, whole, origin)
     }
     fn reads_windows(&self) -> bool {
         true
@@ -249,6 +357,37 @@ impl ArchiveProvider for DiskProvider {
         source.meter = meter.clone();
         self.open_region(source, window, limits, cancel, progress)
     }
+}
+
+const CRC32C: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut r = i as u32;
+        let mut n = 0;
+        while n < 8 {
+            r = if r & 1 != 0 {
+                (r >> 1) ^ 0x82f6_3b78
+            } else {
+                r >> 1
+            };
+            n += 1;
+        }
+        table[i] = r;
+        i += 1;
+    }
+    table
+};
+
+/// Update the uncomplemented CRC-32C state (ext4 and VHDX).
+fn crc32c(seed: u32, bytes: &[u8]) -> u32 {
+    bytes
+        .iter()
+        .fold(seed, |v, &b| CRC32C[usize::from(v as u8 ^ b)] ^ (v >> 8))
+}
+
+fn be64(b: &[u8], i: usize) -> u64 {
+    u64::from_be_bytes(b[i..i + 8].try_into().expect("eight-byte field"))
 }
 
 fn be16(b: &[u8], i: usize) -> u64 {

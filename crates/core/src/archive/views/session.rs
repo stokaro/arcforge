@@ -1,15 +1,14 @@
 //! Copy raw and reconstructed content through the same stream budget.
 use super::super::derived::Output;
 use super::super::registry::{ArchiveSession, EntryAccess};
-use super::super::source::ReadSource;
 use super::super::source::SourceWindow;
+use super::super::source::{ImageOrigin, ReadSource, SourceIdentity};
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
     EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
     ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::index::{Item, Piece, bad};
-use std::fs::File;
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Instant;
@@ -17,8 +16,7 @@ use std::time::Instant;
 #[derive(Debug)]
 pub(super) struct Session {
     pub source: Arc<dyn ReadSource>,
-    pub mark_path: std::path::PathBuf,
-    pub marked: File,
+    pub origin: Arc<ImageOrigin>,
     pub format: String,
     pub read: u64,
     pub items: Vec<Item>,
@@ -36,6 +34,28 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn map_bytes(&self) -> u64 {
+        match self.items.first().map(|item| item.parts.as_slice()) {
+            Some([Piece::Disk(map)]) => map.retained(),
+            _ => 0,
+        }
+    }
+    fn mapped_entry(
+        &self,
+        id: EntryId,
+        parent: &Arc<dyn ReadSource>,
+        identity: &SourceIdentity,
+    ) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+        if let [Piece::Disk(map)] = self.item(id)?.parts.as_slice() {
+            self.check()?;
+            return Ok(Some(map.source(
+                Arc::clone(parent),
+                identity,
+                Arc::clone(&self.origin),
+            )));
+        }
+        Ok(None)
+    }
     fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
         if super::disk::is_table(&self.format) {
             self.check()?;
@@ -62,6 +82,9 @@ impl ArchiveSession for Session {
         let note = match self.format.as_str() {
             super::disk::RAW => {
                 "The whole image is available as raw bytes. No partition metadata was checked."
+            }
+            format if super::disk::is_virtual(format) => {
+                "ArcForge checked the logical block map. The image provides no checksum for the contents of the guest disk."
             }
             format if super::disk::is_table(format) => {
                 "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
@@ -242,6 +265,16 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
+                    Piece::Disk(map) => {
+                        let mut at = 0;
+                        while at < map.len {
+                            output.check()?;
+                            let (n, cost) = map.read(session.source.as_ref(), at, &mut buffer)?;
+                            self.totals.bytes_read += cost;
+                            output.send(&buffer[..n], 0)?;
+                            at += n as u64;
+                        }
+                    }
                     Piece::Zero(length) => {
                         buffer.fill(0);
                         let mut remaining = *length;
@@ -270,7 +303,7 @@ impl Reader<'_> {
                             if n == 0 {
                                 return Err(bad("short object read"));
                             }
-                            self.totals.bytes_read += n as u64;
+                            self.totals.bytes_read += session.source.stored_bytes(at, n as u64);
                             output.send(&buffer[..n], 0)?;
                             at += n as u64;
                         }
@@ -325,10 +358,7 @@ impl EntryStream for Reader<'_> {
         self.totals
     }
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
-        Ok(DownloadMark::read(
-            &self.session.marked,
-            &self.session.mark_path,
-        )?)
+        self.session.origin.mark()
     }
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;

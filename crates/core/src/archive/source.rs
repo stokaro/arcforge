@@ -21,8 +21,8 @@
 //! Providers still read host files. A source reaches one as a
 //! [`ProviderSource`]: a file and, for a provider that reads windows, the
 //! window inside it. A split ZIP's files reach the ZIP provider as the set
-//! itself, read where they are ([`InPlaceSet`]); any other source is
-//! spooled first.
+//! itself, read where they are ([`InPlaceSet`]). A virtual disk supplies
+//! checked random reads to compatible providers. Others can require a spool.
 
 mod budget;
 mod detect;
@@ -94,6 +94,19 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// an end. An offset past the end is not an error.
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError>;
 
+    /// Sector size when an enclosing volume declares it. Plain byte
+    /// sources leave the choice to the partition reader.
+    fn logical_sector(&self) -> Option<u64> {
+        None
+    }
+
+    /// Backing bytes read for an in-bounds logical range. Sparse
+    /// sources exclude holes. The output and metadata limits still
+    /// apply to all bytes returned to the caller.
+    fn stored_bytes(&self, _offset: u64, length: u64) -> u64 {
+        length
+    }
+
     /// Where the bytes come from, outermost first.
     fn identity(&self) -> &SourceIdentity;
 
@@ -107,6 +120,12 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
         Err(ArchiveError::Unsupported(
             "This archive has no private copy to save.".into(),
         ))
+    }
+
+    /// The enclosing file's download mark, without a host window that
+    /// would give a reader unrelated bytes from the physical container.
+    fn image_origin(&self) -> Option<&Arc<ImageOrigin>> {
+        None
     }
 
     /// The regular file holding these bytes and where in it they are, with
@@ -279,6 +298,8 @@ pub enum SourceLayer {
         #[serde(skip)]
         native: PathBuf,
     },
+    /// A logical sector map over the previous layer.
+    LogicalDisk { length: u64 },
     /// Bytes `offset..offset + length` of the layer before.
     Slice { offset: u64, length: u64 },
     /// One entry of the archive the layers before hold.
@@ -573,7 +594,31 @@ impl SourceSlice {
     }
 }
 
+/// Only provenance is inherited by a mapped disk and its partitions.
+#[derive(Debug)]
+pub struct ImageOrigin {
+    pub(in crate::archive) path: PathBuf,
+    pub(in crate::archive) file: File,
+}
+impl ImageOrigin {
+    pub(in crate::archive) fn mark(&self) -> Result<Option<super::DownloadMark>, ArchiveError> {
+        Ok(super::DownloadMark::read(&self.file, &self.path)?)
+    }
+}
+
 impl ReadSource for SourceSlice {
+    fn logical_sector(&self) -> Option<u64> {
+        self.parent.logical_sector()
+    }
+    fn stored_bytes(&self, offset: u64, length: u64) -> u64 {
+        self.parent
+            .stored_bytes(self.offset.saturating_add(offset), length)
+    }
+
+    fn image_origin(&self) -> Option<&Arc<ImageOrigin>> {
+        self.parent.image_origin()
+    }
+
     fn len(&self) -> u64 {
         self.length
     }
@@ -1056,7 +1101,7 @@ impl Read for SourceCursor {
             .read_at(self.position, &mut buffer[..count])
             .map_err(io::Error::other)?;
         self.budget
-            .charge_read(read as u64)
+            .charge_read(self.source.stored_bytes(self.position, read as u64))
             .map_err(io::Error::other)?;
         self.position = self
             .position

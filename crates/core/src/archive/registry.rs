@@ -138,6 +138,12 @@ pub trait ArchiveProvider: Send + Sync {
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
     fn recognizes(&self, prefix: &[u8]) -> bool;
 
+    /// A container trailer can identify a wrapper before its guest's
+    /// boot sector. The detector first bounds this read to the source.
+    fn trailer_signature(&self, _length: u64) -> Option<SignatureProbe> {
+        None
+    }
+
     /// An additional signature check, for example after a long DOS stub.
     fn signature_at(&self, _prefix: &[u8]) -> Option<SignatureProbe> {
         None
@@ -228,6 +234,24 @@ pub trait ArchiveProvider: Send + Sync {
     ) -> Result<OpenedArchive, ArchiveError> {
         Err(ArchiveError::Unsupported(
             "provider does not read a set of files".into(),
+        ))
+    }
+
+    /// Accept random reads from a logical disk without materializing it.
+    fn reads_mapped(&self) -> bool {
+        false
+    }
+
+    fn open_mapped(
+        &self,
+        _source: std::sync::Arc<dyn super::source::ReadSource>,
+        _meter: &super::source::ReadMeter,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "This provider requires a file.".into(),
         ))
     }
 
@@ -477,6 +501,22 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// Only a retained file handle can establish this identity.
     fn matches_host_file(&self, _file: &super::source::HostFile) -> bool {
         false
+    }
+
+    /// A validated logical disk and its allocated runs. Other file
+    /// entries use a direct window or the ordinary streamed copy.
+    fn mapped_entry(
+        &self,
+        _entry: EntryId,
+        _parent: &std::sync::Arc<dyn super::source::ReadSource>,
+        _identity: &super::source::SourceIdentity,
+    ) -> Result<Option<std::sync::Arc<dyn super::source::ReadSource>>, ArchiveError> {
+        Ok(None)
+    }
+
+    /// Retained disk map bytes that are not entry names or comments.
+    fn map_bytes(&self) -> u64 {
+        0
     }
 
     /// A strictly smaller, stored region to open directly as a child.

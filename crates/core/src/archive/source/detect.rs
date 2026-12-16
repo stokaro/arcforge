@@ -273,18 +273,28 @@ pub(in crate::archive) fn detect_with_progress(
     let mut interpretations = Vec::new();
     let mut prefer_embedded = false;
     for provider in registry.providers() {
-        let extra = if let Some(probe) = provider.adapter.signature_at(&prefix)
-            && (1..=PROBE_BYTES).contains(&probe.length)
-            && probe.offset <= length
-            && probe.length as u64 <= length - probe.offset
+        let mut extra = None;
+        for probe in [
+            provider.adapter.trailer_signature(length),
+            provider.adapter.signature_at(&prefix),
+        ]
+        .into_iter()
+        .flatten()
         {
+            if !(1..=PROBE_BYTES).contains(&probe.length)
+                || probe.offset > length
+                || probe.length as u64 > length - probe.offset
+            {
+                continue;
+            }
             let mut buffer = [0u8; PROBE_BYTES];
             let bytes = &mut buffer[..probe.length];
             read_at(&mut cursor, probe.offset, bytes)?;
-            (probe.identify)(bytes)
-        } else {
-            None
-        };
+            extra = (probe.identify)(bytes);
+            if extra.is_some() {
+                break;
+            }
+        }
         if extra.is_some() || provider.adapter.recognizes(&prefix) {
             prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);
             interpretations.push(whole(
@@ -296,7 +306,7 @@ pub(in crate::archive) fn detect_with_progress(
                 length,
                 Confidence::Signature,
                 if extra.is_some() {
-                    "a signature in the file header"
+                    "a signature in the file header or trailer"
                 } else {
                     "its signature at the start of the file"
                 },

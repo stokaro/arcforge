@@ -94,6 +94,9 @@ const SECTORS: [u64; 2] = [512, 4096];
 /// remains. The signature alone could be ordinary partition data.
 pub(super) fn check_legacy(ix: &mut Index<'_>, image: Span) -> Result<(), ArchiveError> {
     for sector in SECTORS {
+        if ix.logical_sector().is_some_and(|s| s != sector) {
+            continue;
+        }
         let count = image.len / sector;
         if count <= 2 {
             continue;
@@ -125,7 +128,8 @@ fn protective(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<u64, Archi
     }
     let mut found = None;
     for sector in SECTORS {
-        if image.len.is_multiple_of(sector)
+        if ix.logical_sector().is_none_or(|s| s == sector)
+            && image.len.is_multiple_of(sector)
             && image.len / sector > 2
             && le32(first, 12) == (image.len / sector - 1).min(u64::from(u32::MAX))
             && ix.read(image.part(sector, 8)?)? == b"EFI PART"

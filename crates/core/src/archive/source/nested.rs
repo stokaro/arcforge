@@ -1097,6 +1097,28 @@ fn open_interpretation(
                 {
                     open_set(provider, source, request)?
                 }
+                None if whole
+                    && provider.adapter.reads_mapped()
+                    && source.image_origin().is_some() =>
+                {
+                    let granted = budget.provider_limits(request.limits)?;
+                    let meter = ReadMeter::default();
+                    let result = provider.adapter.open_mapped(
+                        Arc::clone(source),
+                        &meter,
+                        &granted,
+                        budget.cancellation(),
+                        &request.progress,
+                    );
+                    charge_attempt(
+                        budget,
+                        &granted,
+                        source.len(),
+                        Some(&meter),
+                        result.as_ref().ok(),
+                    )?;
+                    result?
+                }
                 None if whole && provider.adapter.reads_lent() && source.lent() => {
                     open_lent(provider, source, request)?
                 }
@@ -1146,6 +1168,8 @@ fn open_interpretation(
                             // private file for its contents (such as a TAR).
                             let mark = super::super::DownloadMark::read(&host.file, &host.path)?;
                             mark_warning = keep_download_mark(mark, &writer);
+                        } else if let Some(origin) = source.image_origin() {
+                            mark_warning = keep_download_mark(origin.mark()?, &writer);
                         }
                         spool_window(source, chosen, budget, writer)
                     };
@@ -1179,7 +1203,9 @@ fn open_interpretation(
         }
     };
     budget.check()?;
-    budget.charge_metadata(retained_metadata(&opened.contents))?;
+    budget.charge_metadata(
+        retained_metadata(&opened.contents).saturating_add(opened.session.map_bytes()),
+    )?;
     let format = provider
         .descriptor
         .variants
@@ -1199,7 +1225,7 @@ fn open_interpretation(
         && !source.lent()
         && !matches!(
             source.identity().layers.last(),
-            Some(SourceLayer::Slice { .. })
+            Some(SourceLayer::Slice { .. } | SourceLayer::LogicalDisk { .. })
         )
         && capabilities.provider == "zip-rs"
         && capabilities.supports(crate::archive::ArchiveCapability::SaveCopy))
@@ -1624,9 +1650,17 @@ fn open_nested_with(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
-    let (child_source, warning): (Arc<dyn ReadSource>, _) = if let Some(window) =
-        parent.session.entry_window(entry)?
+    let (child_source, warning): (Arc<dyn ReadSource>, _) = if let Some(mapped) =
+        parent.session.mapped_entry(entry, &backing, &identity)?
     {
+        if record.container.size != Some(mapped.len()) || mapped.image_origin().is_none() {
+            return Err(ArchiveError::InvalidArchive(
+                "invalid logical disk source".into(),
+            ));
+        }
+        mapped.check_unchanged()?;
+        (mapped, None)
+    } else if let Some(window) = parent.session.entry_window(entry)? {
         // Only a checked, direct extent qualifies. The provider reads it
         // through a bounded window, or the usual copy step in
         // open_interpretation supplies a file containing just these bytes.

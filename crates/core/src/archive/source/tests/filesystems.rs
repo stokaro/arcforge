@@ -7,9 +7,10 @@ use std::io::Read as _;
 const FAT12: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/fat12.img.gz");
 const FAT16: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/fat16.img.gz");
 const FAT32: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/fat32.img.gz");
-const JOURNAL: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/journal.img.gz");
+pub(super) const JOURNAL: &[u8] =
+    include_bytes!("../../../../../../tests/fixtures/disk/journal.img.gz");
 
-fn image(packed: &[u8]) -> Vec<u8> {
+pub(super) fn image(packed: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
     flate2::read::GzDecoder::new(packed)
         .take(64 << 20)
