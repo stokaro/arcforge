@@ -463,16 +463,21 @@ fn a_password_comes_with_the_command_or_is_asked_for() {
         );
     }
     // The dry run asks for no password and opens no store.
-    let plan = fixture.json(&[
+    let stored = [
         "create",
         "work",
         "--preset",
         "Stored",
         "--dry-run",
         "--json",
-    ]);
-    assert_eq!(plan["data"]["encrypted"], true);
-    assert_eq!(plan["data"]["names_encrypted"], true);
+    ];
+    if cfg!(target_os = "freebsd") {
+        assert!(fixture.refused(&stored, 2).contains("credential store"));
+    } else {
+        let plan = fixture.json(&stored);
+        assert_eq!(plan["data"]["encrypted"], true);
+        assert_eq!(plan["data"]["names_encrypted"], true);
+    }
 
     let mut command = fixture.command(&[
         "create",

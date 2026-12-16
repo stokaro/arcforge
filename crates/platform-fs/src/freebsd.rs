@@ -11,6 +11,49 @@ pub fn signal_is_ignored(signal: i32) -> bool {
     }
 }
 
+/// FreeBSD 15.1 added an atomic rename that fails if the destination
+/// exists. rustix does not yet expose renameat_with on this target.
+/// Accept a single directory entry on each side so that both resolutions
+/// start and end at the caller's open directories.
+pub fn rename_exclusive(
+    from: &impl std::os::fd::AsFd,
+    source: impl AsRef<std::path::Path>,
+    to: &impl std::os::fd::AsFd,
+    destination: impl AsRef<std::path::Path>,
+) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::io;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    fn leaf(name: &Path) -> io::Result<CString> {
+        if name.file_name() != Some(name.as_os_str()) {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        CString::new(name.as_os_str().as_bytes()).map_err(Into::into)
+    }
+
+    let source = leaf(source.as_ref())?;
+    let destination = leaf(destination.as_ref())?;
+    // SAFETY: the two C strings are NUL-terminated, and the borrowed
+    // directory descriptors and strings outlive the syscall.
+    let result = unsafe {
+        libc::renameat2(
+            from.as_fd().as_raw_fd(),
+            source.as_ptr(),
+            to.as_fd().as_raw_fd(),
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

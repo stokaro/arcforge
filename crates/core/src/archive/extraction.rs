@@ -700,15 +700,7 @@ fn export_entry_to(
         }
         Ok(copied)
     })();
-    // FreeBSD publishes a new hard link, so its private name still
-    // needs the normal identity-checked cleanup even on success.
-    finish_replacement_stage(
-        &stage,
-        &target.parent,
-        &file,
-        !moved || cfg!(target_os = "freebsd"),
-        warnings,
-    );
+    finish_replacement_stage(&stage, &target.parent, &file, !moved, warnings);
     result
 }
 
@@ -836,7 +828,7 @@ fn publish_export(
     }
     #[cfg(target_os = "freebsd")]
     {
-        _directory.hard_link(_leaf, &target.parent, &target.leaf)
+        arcforge_platform_fs::rename_exclusive(_directory, _leaf, &target.parent, &target.leaf)
     }
     #[cfg(not(any(
         windows,
@@ -4380,7 +4372,12 @@ impl<'a> Placer<'a> {
     ) -> Result<(), ArchiveError> {
         match created {
             CreatedDirectory::Direct => marker.directory(&open_search_directory(parent, name)?)?,
-            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+            #[cfg(any(
+                target_os = "macos",
+                target_os = "linux",
+                target_os = "freebsd",
+                windows
+            ))]
             CreatedDirectory::Pinned(directory) => {
                 marker.directory(&directory)?;
                 if let Some(promised) = &mut self.promised_directories {
@@ -4509,16 +4506,31 @@ impl<'a> Placer<'a> {
         // Stage::moves_into declines the move optimization where there is
         // no exclusive rename. Keep the operation unavailable there even
         // if a caller ever bypasses that check.
-        #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))
+        ))]
         let rename = |_: &str| Err(io::Error::from(io::ErrorKind::Unsupported));
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         let held = Handle::from_file(file.try_clone()?.into_std())?;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         let rename = |candidate: &str| {
-            use rustix::fs::{RenameFlags, renameat_with};
             verify_named_file(stage, staged, &held)?;
-            renameat_with(stage, staged, directory, candidate, RenameFlags::NOREPLACE)
+            #[cfg(target_os = "freebsd")]
+            {
+                arcforge_platform_fs::rename_exclusive(stage, staged, directory, candidate)
+            }
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            {
+                rustix::fs::renameat_with(
+                    stage,
+                    staged,
+                    directory,
+                    candidate,
+                    rustix::fs::RenameFlags::NOREPLACE,
+                )
                 .map_err(io::Error::from)
+            }
         };
         #[cfg(windows)]
         let rename = |candidate: &str| {
@@ -4635,7 +4647,12 @@ fn create_file_with_read(directory: &Dir, name: &str, readable: bool) -> io::Res
 
 enum CreatedDirectory {
     Direct,
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "freebsd",
+        windows
+    ))]
     Pinned(Dir),
     #[cfg(target_os = "macos")]
     PublishedAclFailure(Dir, io::Error),
@@ -4649,7 +4666,7 @@ fn create_output_directory(
     _homes: &StageHomes,
     _warnings: &mut Vec<String>,
 ) -> io::Result<CreatedDirectory> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
     if restore || require_pin {
         return create_pinned_directory(
             parent,
@@ -4664,7 +4681,12 @@ fn create_output_directory(
         let directory = arcforge_platform_fs::create_metadata_directory(parent, name)?;
         return Ok(CreatedDirectory::Pinned(Dir::from_std_file(directory)));
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "freebsd",
+        windows
+    )))]
     {
         if require_pin {
             return Err(io::Error::new(
@@ -4678,7 +4700,7 @@ fn create_output_directory(
     Ok(CreatedDirectory::Direct)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 fn create_pinned_directory(
     parent: &Dir,
     (parent_path, name): (&str, &str),
@@ -4687,6 +4709,7 @@ fn create_pinned_directory(
     require_pin: bool,
 ) -> io::Result<CreatedDirectory> {
     use cap_std::fs::MetadataExt;
+    #[cfg(not(target_os = "freebsd"))]
     use rustix::fs::{RenameFlags, renameat_with};
 
     // Acquire the directory handle before anyone can reach it at its final
@@ -4723,6 +4746,9 @@ fn create_pinned_directory(
         let publish = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)
             .map(|()| None::<()>)
             .map_err(io::Error::from);
+        #[cfg(target_os = "freebsd")]
+        let publish = arcforge_platform_fs::rename_exclusive(scratch, OUTPUT, parent, name)
+            .map(|()| None::<()>);
         let _inheritance = match publish {
             Ok(inheritance) => inheritance,
             Err(error) => {
@@ -4847,7 +4873,7 @@ impl PrivateStage {
         }
         let holder = (&home.dir, home.path.as_path(), Holder::Home(home.clone()));
         let stage = Self::create(holder, destination, prefix)?;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         if let Err(error) = stage.inherit_destination_policy(destination) {
             return Err(stage.setup_error(destination, error).into());
         }
@@ -4901,7 +4927,7 @@ impl PrivateStage {
         }
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
     fn inherit_destination_policy(&self, destination: &Dir) -> io::Result<()> {
         use cap_std::fs::MetadataExt;
         use rustix::fs::{Gid, Mode, fchmod, fchown, fstat};
@@ -4909,7 +4935,7 @@ impl PrivateStage {
         let held = self.directory.open(".")?;
         let target = destination.dir_metadata()?;
         let setgid = target.mode() & 0o2000 != 0;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         let group = target.gid();
         #[cfg(target_os = "linux")]
         let group = linux_relocated_stage_group(destination, &target)?;

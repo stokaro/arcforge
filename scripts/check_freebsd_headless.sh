@@ -24,50 +24,9 @@ test "$(rustc -V | cut -d' ' -f2)" = "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 export CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3
 unset DISPLAY WAYLAND_DISPLAY
-cat >"$HOME/stamps.rs" <<'STAMPS'
-use std::{fs, io::Write};
-use std::os::unix::fs::MetadataExt;
-fn main(){
-    let base=std::env::temp_dir();
-    let mut stamp_changes=[0;5];
-    for run in 0..10 {
-        for method in 0..5 {
-            let folder=base.join(format!("stage-{run}-{method}"));
-            fs::create_dir(&folder).unwrap();
-            let from=folder.join("archive.zip");
-            let to=base.join("published");
-            let mut f=fs::File::create_new(&from).unwrap();
-            f.write_all(&[1;4096]).unwrap();
-            f.sync_all().unwrap();
-            drop(f);
-            fs::hard_link(&from,&to).unwrap();
-            fs::remove_file(&from).unwrap();
-            if method == 1 || method == 4 {fs::File::open(&folder).unwrap().sync_all().unwrap();}
-            fs::remove_dir(&folder).unwrap();
-            let f=fs::File::open(&to).unwrap();
-            if method == 2 || method == 4 {f.sync_all().unwrap();}
-            if method == 3 || method == 4 {fs::File::open(&base).unwrap().sync_all().unwrap();}
-            let stamp=||{let m=f.metadata().unwrap(); (m.ctime(),m.ctime_nsec())};
-            let t=stamp();
-            for _ in 0..2 {
-                let trigger=base.join("sync-me");
-                fs::File::create_new(&trigger).unwrap().sync_all().unwrap();
-                fs::remove_file(trigger).unwrap();
-            }
-            if stamp()!=t {stamp_changes[method]+=1;}
-            fs::remove_file(&to).unwrap();
-        }
-    }
-    println!("Delayed link count ctime changes in 10 runs [none, stage dir, file, parent, all] = {stamp_changes:?}");
-}
-STAMPS
-rustc --edition 2024 "$HOME/stamps.rs" -o "$HOME/stamps"
 export TMPDIR="$HOME/test-ufs"
 install -d -m 700 "$TMPDIR"
-"$HOME/stamps"
-export TMPDIR="$HOME/test-tmp"
 df -T "$TMPDIR"
-"$HOME/stamps"
 cargo tree --locked -p arcforge-cli --all-features --edges normal,build,dev --prefix none > "$HOME/cli-tree.txt"
 if grep -E '^(eframe|egui(_[^ ]*)?|winit|rfd|wgpu|glutin|gtk|gtk4[^ ]*|gdk4[^ ]*|libadwaita|smithay-clipboard|objc2-app-kit|arcforge-ui-egui|arcforge-platform-(linux|windows|macos)|arcforge-alert-gtk|arcforge-quicklook-macos|arcforge-preview-windows) ' "$HOME/cli-tree.txt"; then
     echo "Found a desktop dependency" >&2

@@ -2685,6 +2685,17 @@ impl<'a> StagingZip<'a> {
             let _ = self.directory.remove_file(STAGED_FILE);
             self.unlinked(Path::new(STAGED_FILE));
         }
+        // UFS with soft updates may advance ctime again after unlink
+        // when it commits the link count. Flush our own published file
+        // before taking the stamp that every later read must match.
+        #[cfg(target_os = "freebsd")]
+        let deferred_unlink = source
+            .identity
+            .as_ref()
+            .and_then(|held| held.as_file().sync_all().err())
+            .map(|error| {
+                format!("The file was published, but flushing its link count failed: {error}")
+            });
         if let Some(Ok(stamp)) = source
             .identity
             .as_ref()
@@ -2694,10 +2705,10 @@ impl<'a> StagingZip<'a> {
         }
         #[cfg(test)]
         std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
-        retained
-            .into_iter()
-            .chain(self.publication_flush_warning())
-            .collect()
+        let warnings = retained.into_iter().chain(self.publication_flush_warning());
+        #[cfg(target_os = "freebsd")]
+        let warnings = warnings.chain(deferred_unlink);
+        warnings.collect()
     }
 
     /// Retain the checked copy when a concurrent writer takes the public name.
@@ -3177,6 +3188,12 @@ impl Drop for StagingZip<'_> {
         let _ = self.directory.remove_file(STAGED_FILE);
         for name in named {
             let _ = self.directory.remove_file(name);
+        }
+        // Other writers publish a set of names which stay linked until
+        // cleanup. Drain the pending UFS updates for those names too.
+        #[cfg(target_os = "freebsd")]
+        if !self.linked_files().is_empty() {
+            let _ = self.cleanup.target.sync_parent();
         }
         self.cleanup.remove_on_drop = self.verify().is_ok();
     }

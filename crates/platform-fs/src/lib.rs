@@ -104,7 +104,7 @@ pub use macos_processes::{RunningProcess, running_processes, signal_is_ignored};
 #[allow(unsafe_code)]
 mod freebsd;
 #[cfg(target_os = "freebsd")]
-pub use freebsd::signal_is_ignored;
+pub use freebsd::{rename_exclusive, signal_is_ignored};
 
 #[cfg(windows)]
 #[allow(unsafe_code)]

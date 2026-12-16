@@ -29,21 +29,18 @@ jobs:
             xtask
       - name: Record input revision
         run: git rev-parse HEAD
-      - name: Run as an ordinary user on FreeBSD 14.5 amd64
+      - name: Run as an ordinary user on FreeBSD 15.1 amd64
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1
         with:
-          release: '14.5'
+          release: '15.1'
           arch: amd64
           sync: rsync
           copyback: false
           mem: '6144'
           run: |
             set -eu
-            pw useradd arcbuild -m -s /bin/sh
-            install -d /home/arcbuild/test-tmp
-            mount -t tmpfs -o size=2g tmpfs /home/arcbuild/test-tmp
-            chown arcbuild:arcbuild /home/arcbuild/test-tmp
-            chmod 700 /home/arcbuild/test-tmp
+            pw groupadd arcfiles
+            pw useradd arcbuild -G arcfiles -m -s /bin/sh
             install -d -o arcbuild -g arcbuild /home/arcbuild/source
             tar --exclude .git -cf /tmp/source.tar .
             chown arcbuild:arcbuild /tmp/source.tar

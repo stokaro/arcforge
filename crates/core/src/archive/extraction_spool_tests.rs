@@ -586,12 +586,6 @@ fn a_reviewed_extraction_goes_on_from_the_held_stream() {
             staged_big,
             "{kind:?}"
         );
-        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-        assert_ne!(
-            Some(identity(&output.join("Notes/a.txt"))),
-            staged_big,
-            "{kind:?}"
-        );
         #[cfg(windows)]
         {
             fs::write(output.join("Notes/created"), b"created").unwrap();
@@ -1311,11 +1305,10 @@ fn a_selected_folder_after_unselected_data_is_decoded_once() {
 }
 
 /// Make `folder` give the files created in it what a staged file does not
-/// have: on macOS another of the user's groups, on Linux a default ACL and
+/// have: on macOS and FreeBSD another of the user's groups, on Linux a default ACL and
 /// on Windows an access entry its files inherit.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn refuse_moves(folder: &Path) {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
         use std::os::unix::fs::MetadataExt;
         let current = fs::metadata(folder).unwrap().gid();
@@ -1361,11 +1354,10 @@ fn refuse_moves(folder: &Path) {
     }
 }
 
-/// What the file at `path` got from its folder: its group on macOS, its
+/// What the file at `path` got from its folder: its group on macOS or FreeBSD, its
 /// access ACL on Linux, its access entries on Windows.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn inherited(path: &Path) -> Vec<String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
         use std::os::unix::fs::MetadataExt;
         vec![fs::metadata(path).unwrap().gid().to_string()]
@@ -1393,17 +1385,11 @@ fn the_space_check_counts_only_staged_files_that_move() {
     // zz-after.txt, the one file that is not staged.
     const UNSTAGED: u64 = 17;
     for kind in KINDS {
-        // A system without the exclusive move always needs room to copy.
-        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-        let cases = [false, true];
-        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-        let cases = [true];
-        for refused in cases {
+        for refused in [false, true] {
             let folder = Folder::new();
             let path = archive(&folder, kind);
             let output = folder.path("out");
             fs::create_dir_all(output.join("Notes")).unwrap();
-            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             if refused {
                 refuse_moves(&output.join("Notes"));
             }
@@ -1448,7 +1434,6 @@ fn the_space_check_counts_only_staged_files_that_move() {
 /// longer get by a rename what a file created there gets, receives a copy,
 /// which gets it as the file the plain extraction writes.
 #[test]
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn a_folder_changed_after_the_check_receives_a_copy() {
     for kind in KINDS {
         let folder = Folder::new();
@@ -1544,14 +1529,7 @@ fn staged_files_move_into_folders_made_with_their_metadata() {
             (1, ExtractionStatus::Completed),
             "{kind:?}"
         );
-        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         assert_eq!(
-            Some(identity(&output.join("Notes/a.txt"))),
-            staged_big,
-            "{kind:?}"
-        );
-        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-        assert_ne!(
             Some(identity(&output.join("Notes/a.txt"))),
             staged_big,
             "{kind:?}"
