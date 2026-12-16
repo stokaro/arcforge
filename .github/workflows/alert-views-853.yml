@@ -1,0 +1,29 @@
+name: Observe the next native key view inside NSAlert
+on:
+  push:
+    branches: [probe/macos-review-keys-853]
+    paths: [scripts/probe_alert_key_views.swift, .github/workflows/alert-views-853.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Observe NSAlert on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          swiftc scripts/probe_alert_key_views.swift -o "$RUNNER_TEMP/alert"
+          for mode in 2 0; do
+            defaults write -g AppleKeyboardUIMode -int "$mode"
+            "$RUNNER_TEMP/alert"
+          done
+
