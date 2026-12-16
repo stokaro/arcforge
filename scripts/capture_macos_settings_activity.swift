@@ -24,6 +24,8 @@
 // Usage: capture_macos_settings_activity ARCFORGE_APP OUTPUT_DIRECTORY [free-edition|unpacker]
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
+// Set ARCFORGE_CAPTURE_RUNNING_ACTIVITY to the ZIP from check_running_activity.py
+// for a separate run which uses Stop on the selected test.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
 
 import AppKit
@@ -576,6 +578,47 @@ func captureSettings() throws {
     record("left the search", keys: "Escape")
     if formWindow("ArcForgeSettings") == nil { _ = try openSettings() }
     try closeForm("ArcForgeSettings", archive: photos)
+}
+
+func captureRunningTest(_ archive: URL) throws {
+    let source = try Data(contentsOf: archive)
+    try start(archive)
+    defer { quit() }
+    try require(operations() == 0, "The portable log was not empty")
+    try press(Key.t, .maskCommand)
+    pause(0.35)
+    try press(Key.zero, [.maskCommand, .maskAlternate])
+    let window = try awaitState("Option-Command-0 did not show Activity") { formWindow("ArcForgeActivity") }
+
+    func observe(_ name: String, running: Bool) throws {
+        _ = try select(archive.lastPathComponent, in: window, table: "row.1", maximum: 6)
+        func state() -> [String]? {
+            guard let list = node("row.1", in: window), let row = selected(list).first,
+                  let stop = descendants(window).first(where: { role($0) == "AXButton" && label($0) == "Stop" }),
+                  text(stop, "AXEnabled") == (running ? "1" : "0") else { return nil }
+            let values = cells(row)
+            guard values.contains(archive.lastPathComponent),
+                  values.contains(where: { $0.contains("was canceled.") }) == !running else { return nil }
+            return values
+        }
+        let row = try awaitState("Unexpected selection or Stop state in \(name)", timeout: 4) { state() }
+        record(name, keys: "Down", ["selected": row, "stop_enabled": running])
+        try shoot(name, window: window)
+        try require(state() != nil && operations() == (running ? 0 : 1), "Activity changed during \(name)")
+    }
+
+    try observe("01-activity-running", running: true)
+    try pressButton("Stop", in: window)
+    try finish("The stopped test", from: 0, answering: false)
+    try observe("02-activity-canceled", running: false)
+    try closeForm("ArcForgeActivity", archive: archive)
+    quit()
+    let unchanged = try Data(contentsOf: archive) == source
+    try require(application.terminationStatus == 0 && unchanged, "The archive changed or ArcForge did not exit normally")
+    let helper = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("check_running_activity.py")
+    let result = run("/usr/bin/python3", ["-I", helper.path, "verify", archive.path, log.path])
+    try require(result.status == 0, "Unexpected activity log: \(result.output)")
+    report["checked_canceled_test"] = true
 }
 
 func captureActivity() throws {
@@ -1579,6 +1622,14 @@ let settings = futureSettings
     : #"{"appearance":"system","window":{"width":1180,"height":760}}"#
 let originalSettings = Data(settings.utf8)
 try originalSettings.write(to: settingsFile)
+if let path = environment["ARCFORGE_CAPTURE_RUNNING_ACTIVITY"] {
+    stage("running test in Activity") {
+        try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
+        try captureRunningTest(URL(fileURLWithPath: path))
+    }
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
 stage("system appearance") { try setDark(false) }
 stage("archives") { try makeArchives() }
 if futureSettings {
