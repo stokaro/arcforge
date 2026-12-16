@@ -30,6 +30,9 @@ use arcforge_core::archive::{
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use super::folder_key;
 use super::{MovePayload, inside_any, parent_folder};
+#[cfg(target_os = "macos")]
+#[path = "ready_url_trial.rs"]
+pub(crate) mod trial;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use crate::jobs::PreparedDocument;
 use crate::{ArchiveWorkspace, RowKey, native_path};
@@ -59,6 +62,7 @@ pub struct ArchiveDragRequest {
     /// offers apps nothing: it holds a folder, or more than
     /// [`APP_DRAG_LIMIT`] bytes.
     pub open: Option<AppOpener>,
+    pub immediate: Option<std::path::PathBuf>,
     /// Told as the drag ends that Finder took the promise, whatever read
     /// the file URL while the button was held. The Dock, which asks for the
     /// promise too but gets the file URL, does not tell it.
@@ -377,11 +381,22 @@ impl ArchiveWorkspace {
         };
         let work = ArchiveDragWork::new();
         let for_apps = offers_apps(&document, &selections);
+        let immediate = if for_apps {
+            self.trial_take(&selections, &work)
+        } else {
+            None
+        };
+        eprintln!(
+            "TRIAL start count={} apps={} ready={}",
+            selections.len(),
+            for_apps,
+            immediate.is_some()
+        );
         let mut promises = Vec::with_capacity(selections.len());
         let items = finder_drop_items(&document, &selections);
         for (index, (name, selection)) in selections.into_iter().enumerate() {
             let directory = selection.directory;
-            let open = for_apps.then(|| {
+            let open = (for_apps && immediate.is_none()).then(|| {
                 self.app_opener(AppCopyPlan {
                     document: Arc::clone(&document),
                     selections: vec![(name.clone(), selection.clone())],
@@ -407,6 +422,7 @@ impl ArchiveWorkspace {
                 directory,
                 write: self.promise_writer(&document, selection, (&items, index), &work, context),
                 open,
+                immediate: immediate.as_ref().map(|paths| paths[index].clone()),
                 claimed: promise_claim(&work),
             });
         }
@@ -421,6 +437,13 @@ impl ArchiveWorkspace {
             // Finder took a promise: an app did not get the copies it read
             // while the button was held.
             let to_app = accepted && !progress.promised;
+            eprintln!(
+                "TRIAL end accepted={} promised={} app={} batches={}",
+                accepted,
+                progress.promised,
+                to_app,
+                pending.len()
+            );
             progress.ended_in_app = Some(to_app);
             if to_app && !open_errors.is_empty() {
                 progress.results.push(PromiseOutcome {

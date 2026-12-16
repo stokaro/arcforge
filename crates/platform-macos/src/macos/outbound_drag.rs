@@ -28,7 +28,7 @@ use objc2_app_kit::{
     NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource,
     NSEvent, NSEventMask, NSEventType, NSFilePromiseProvider, NSFilePromiseProviderDelegate,
     NSPasteboard, NSPasteboardItem, NSPasteboardItemDataProvider, NSPasteboardType,
-    NSPasteboardTypeFileURL, NSView, NSWindow, NSWorkspace,
+    NSPasteboardTypeFileURL, NSPasteboardWritingOptions, NSView, NSWindow, NSWorkspace,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCocoaErrorDomain, NSDictionary, NSError, NSFileManager,
@@ -61,6 +61,7 @@ pub struct FilePromise {
     pub write: PromiseWriter,
     /// `None` offers apps and the Dock nothing: only Finder takes the item.
     pub open: Option<FileOpener>,
+    pub immediate: Option<PathBuf>,
     pub claimed: PromiseClaim,
 }
 
@@ -118,6 +119,47 @@ impl UrlProvider {
     }
 }
 
+// The single item keeps the provider's promise types first. AppKit gets
+// a URL string at pasteboard write time, never a request to create a copy.
+define_class!(
+    // SAFETY: The provider is initialized with its usual type and delegate.
+    // The extra immutable URL is detached from the archive and the UI.
+    #[unsafe(super(NSFilePromiseProvider))]
+    #[thread_kind = AnyThread]
+    #[ivars = Retained<NSString>]
+    #[name = "ArcForgeReadyPromise"]
+    struct ReadyPromise;
+
+    impl ReadyPromise {
+        #[unsafe(method_id(writableTypesForPasteboard:))]
+        fn types(&self, board: &NSPasteboard) -> Retained<NSArray<NSPasteboardType>> {
+            // SAFETY: Exact NSPasteboardWriting superclass method signature.
+            let types: Retained<NSArray<NSPasteboardType>> = unsafe { msg_send![super(self), writableTypesForPasteboard: board] };
+            types.arrayByAddingObject(file_url_type())
+        }
+
+        #[unsafe(method(writingOptionsForType:pasteboard:))]
+        fn options(&self, kind: &NSPasteboardType, board: &NSPasteboard) -> NSPasteboardWritingOptions {
+            if kind.isEqualToString(file_url_type()) {
+                return NSPasteboardWritingOptions::empty();
+            }
+            // SAFETY: Preserve AppKit's own options for all other types.
+            unsafe { msg_send![super(self), writingOptionsForType: kind, pasteboard: board] }
+        }
+
+        #[unsafe(method_id(pasteboardPropertyListForType:))]
+        fn property(&self, kind: &NSPasteboardType) -> Option<Retained<AnyObject>> {
+            if kind.isEqualToString(file_url_type()) {
+                eprintln!("TRIAL writing immediate public.file-url");
+                Some(Retained::into_super(Retained::into_super(self.ivars().clone())))
+            } else {
+                // SAFETY: Exact NSPasteboardWriting superclass method signature.
+                unsafe { msg_send![super(self), pasteboardPropertyListForType: kind] }
+            }
+        }
+    }
+);
+
 struct PromiseState {
     item: FilePromise,
     queue: Retained<NSOperationQueue>,
@@ -163,6 +205,10 @@ define_class!(
                 let bytes =
                     unsafe { CStr::from_ptr(url.fileSystemRepresentation().as_ptr()) }.to_bytes();
                 let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
+                eprintln!(
+                    "TRIAL promise requested in temp={}",
+                    in_temporary_folder(path)
+                );
                 if in_temporary_folder(path) {
                     // The Dock: its app opens the copy it read by URL, or,
                     // for a drag that offers apps nothing, no file at all.
@@ -322,6 +368,7 @@ define_class!(
 
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
+            eprintln!("TRIAL operation={:?}", operation);
             self.ivars().ended.set(true);
             claim_taken_promises(operation, &self.ivars().claims);
             if let Some(done) = self.ivars().done.take() {
@@ -483,11 +530,26 @@ impl ArchiveDrag {
             let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
             let delegate_object: &ProtocolObject<dyn NSFilePromiseProviderDelegate> =
                 ProtocolObject::from_ref(&*delegate);
-            let provider = NSFilePromiseProvider::initWithFileType_delegate(
-                NSFilePromiseProvider::alloc(),
-                &content_type.identifier(),
-                delegate_object,
-            );
+            let provider = if let Some(path) = delegate.ivars().item.immediate.as_ref() {
+                let Some(url) = path.to_str().and_then(|path| {
+                    NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path), false)
+                        .absoluteString()
+                }) else {
+                    return false;
+                };
+                let promise = ReadyPromise::alloc().set_ivars(url);
+                // SAFETY: Invoke the required designated initializer with the same delegate.
+                let initialized: Retained<ReadyPromise> = unsafe {
+                    msg_send![super(promise), initWithFileType: &*content_type.identifier(), delegate: delegate_object]
+                };
+                Retained::into_super(initialized)
+            } else {
+                NSFilePromiseProvider::initWithFileType_delegate(
+                    NSFilePromiseProvider::alloc(),
+                    &content_type.identifier(),
+                    delegate_object,
+                )
+            };
             // SAFETY: userInfo retains our own delegate until AppKit disposes
             // this provider. The delegate has no owning reference back.
             unsafe { provider.setUserInfo(Some(delegate.as_ref())) };
@@ -531,6 +593,7 @@ impl ArchiveDrag {
         });
         // SAFETY: Initialize NSObject after installing the Rust fields.
         let source: Retained<DragSource> = unsafe { msg_send![super(source), init] };
+        eprintln!("TRIAL dragging items={}", items.len());
         let session = view.beginDraggingSessionWithItems_event_source(
             &NSArray::from_retained_slice(&items),
             &event,
