@@ -2575,20 +2575,24 @@ fn an_undated_table_uses_the_spare_date_space_for_the_partition_names() {
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.show_sidebar = true;
     workspace.show_inspector = true;
-    let size = egui::vec2(1280.0, 800.0);
-    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
-    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    let (heading, _) = painted_text_rect(&output, "Name").unwrap();
-    let (date, _) = painted_text_rect(&output, "Modified").unwrap();
-    for name in ["Partition 1 - North.img", "Partition 2 - Files.img"] {
-        let (text, clip) = painted_text_rect(&output, name)
-            .filter(|(rect, _)| {
-                rect.left() >= heading.left()
-                    && rect.left() < date.left()
-                    && rect.top() > heading.bottom()
-            })
-            .unwrap_or_else(|| panic!("{name} should fit before the empty date column"));
-        assert!(text.right() <= clip.right() && text.right() < date.left());
+    for (frame, width) in [(1, 1280.0), (3, 1170.0)] {
+        let size = egui::vec2(width, 800.0);
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        let (heading, _) = painted_text_rect(&output, "Name").unwrap();
+        let (date, _) = painted_text_rect(&output, "Modified").unwrap();
+        for name in ["Partition 1 - North.img", "Partition 2 - Files.img"] {
+            let (text, clip) = painted_text_rect(&output, name)
+                .filter(|(rect, _)| {
+                    rect.left() >= heading.left()
+                        && rect.left() < date.left()
+                        && rect.top() > heading.bottom()
+                })
+                .unwrap_or_else(|| {
+                    panic!("{name} should fit before the empty date column at {width} points")
+                });
+            assert!(text.right() <= clip.right() && text.right() < date.left());
+        }
     }
 }
 
