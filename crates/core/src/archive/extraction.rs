@@ -5193,7 +5193,11 @@ fn private_stage_volume(_directory: &Dir) -> io::Result<bool> {
             rustix::fs::fstatfs(_directory)?.f_type as u32,
         ))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "freebsd")]
+    {
+        super::network_flush::private_volume(_directory)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
     Ok(false)
 }
 
@@ -5262,6 +5266,7 @@ fn set_stage_mode(
     directory: &Dir,
     mode: rustix::fs::Mode,
 ) -> io::Result<()> {
+    #[cfg(not(target_os = "freebsd"))]
     use rustix::fs::fchmod;
     #[cfg(target_os = "linux")]
     {
@@ -5291,7 +5296,16 @@ fn set_stage_mode(
             Err(error) => Err(error.into()),
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "freebsd")]
+    {
+        Ok(rustix::fs::chmodat(
+            directory,
+            "",
+            mode,
+            rustix::fs::AtFlags::EMPTY_PATH,
+        )?)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     Ok(fchmod(directory, mode)?)
 }
 

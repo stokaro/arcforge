@@ -5,6 +5,7 @@ set -eu
 [ "$(id -u)" -ne 0 ]
 uname -mrs
 freebsd-version -ku
+df -T /tmp "$HOME"
 cd "$HOME"
 export PATH="$HOME/pkg/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin"
 install_tool() {

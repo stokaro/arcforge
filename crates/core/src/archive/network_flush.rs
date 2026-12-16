@@ -59,7 +59,40 @@ fn detect(root: &Dir, path: &Path) -> Volume {
     )
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+#[cfg(target_os = "freebsd")]
+fn detect(root: &Dir, _path: &Path) -> Volume {
+    if private_volume(root).unwrap_or(false) {
+        Volume::Local
+    } else {
+        Volume::Network
+    }
+}
+
+/// FreeBSD sys/mount.h. Limit private folders to local filesystems with
+/// Unix modes. Inherited ACLs need their own checks before enabling them.
+#[cfg(target_os = "freebsd")]
+pub(super) fn private_volume(root: &Dir) -> io::Result<bool> {
+    const MNT_LOCAL: u64 = 0x1000;
+    const MNT_ACLS: u64 = 0x0800_0000;
+    const MNT_NFS4ACLS: u64 = 0x0010;
+    let fs = rustix::fs::fstatfs(root)?;
+    let name = fs
+        .f_fstypename
+        .iter()
+        .map(|&ch| ch as u8)
+        .take_while(|&ch| ch != 0);
+    Ok(
+        fs.f_flags & (MNT_LOCAL | MNT_ACLS | MNT_NFS4ACLS) == MNT_LOCAL
+            && (name.clone().eq(b"ufs".iter().copied()) || name.eq(b"tmpfs".iter().copied())),
+    )
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "freebsd",
+    windows
+)))]
 fn detect(_root: &Dir, _path: &Path) -> Volume {
     Volume::Network
 }
