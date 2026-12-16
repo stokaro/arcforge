@@ -1,0 +1,76 @@
+name: Check Open Recent after the saved bookmark becomes unusable
+on:
+  push:
+    branches: [probe/app-store-invalid-recent-853]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  recents:
+    name: ${{ matrix.variant }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [app-store]
+        runner: [macos-15, macos-15-intel, macos-26]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      PACKAGE_COMMIT: 3fe946241d6c9dd5ef27dcb9d7143db41ebded01
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mas-dev-universal-${{ matrix.variant }}
+          github-token: ${{ github.token }}
+          run-id: 49661228229
+          path: ${{ runner.temp }}/input
+      - name: Verify the exact App Store application
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/bundle"
+          manifests=("$RUNNER_TEMP/bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg variant "$VARIANT" --arg sha "$PACKAGE_COMMIT" '.source_commit == $sha and .source_dirty == false
+            and .target == "universal-apple-darwin" and .variant == $variant' "${manifests[0]}"
+          name=ArcForge
+          app="$(dirname "${manifests[0]}")/$name.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/entitlements.plist")" = true
+          printf 'ARCFORGE_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/results"
+          jq -n --arg package "$PACKAGE_COMMIT" --arg observer "$GITHUB_SHA" --arg os "$(sw_vers -productVersion)" \
+            --arg build "$(sw_vers -buildVersion)" --arg architecture "$(uname -m)" \
+            '{package_source_commit:$package, observer_source_commit:$observer, os:$os, build:$build, architecture:$architecture}' \
+            > "$RUNNER_TEMP/results/bundle.json"
+      - name: Check Cancel, Allow and restart with the same archive
+        env:
+          ARCFORGE_EXPECT_RECENT_BOOKMARK: "1"
+          ARCFORGE_CHECK_RECENT_SAVE: "1"
+          ARCFORGE_CHECK_UNUSABLE_BOOKMARK: "1"
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/recents"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_STORE_APP" "$output" app-store-recents
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .failures == []
+            and .reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access == true
+            and .unusable_bookmark_cancel_preserved_source == true and .renewed_bookmark_reopened_without_question == true
+            and .saved_archive_reopened_without_question == true and .archive_unchanged == true' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: ${{ matrix.variant }}-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/results/*.json
+            ${{ runner.temp }}/recents/*.json
+            ${{ runner.temp }}/recents/failed-*.txt
+            ${{ runner.temp }}/recents/*.png
+          if-no-files-found: warn
+          retention-days: 7
