@@ -1417,16 +1417,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: stream-interop
-      - name: Install the reference compressors
+      - name: Install the reference compressors and installer readers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd brotli ncompress
+          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd brotli ncompress msitools cabextract
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back
         run: python3 scripts/verify_stream_interop.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/stream-interop"
-      # The entries in the conformance manifest are what CPython, 7-Zip and
-      # UnRAR find in each fixture, so they are read again here. UnRAR is
+      # Read the conformance fixtures with the independent tools, including
+      # msiextract and cabextract for the merge module. UnRAR is
       # the Linux build that the native leg downloads.
       - name: Read the conformance fixtures with the independent readers again
         env:

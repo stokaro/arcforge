@@ -38,6 +38,8 @@ FORMATS = {
     "zstd": ("zst", (1,), ["zstd", "-d", "-q", "-c"], ["zstd", "-q", "-c"]),
     "brotli": ("br", (0, 9, 11), ["brotli", "-d", "-c"], ["brotli", "-c"]),
     "lzma-alone": ("lzma", None, None, ["xz", "--format=lzma", "-c"]),
+    "deflate-raw": ("deflate", None, None, None),
+    "lzma2-raw": ("lzma2", None, None, ["xz", "--format=raw", "--lzma2=dict=8MiB", "-c"]),
     # -f: write output even when it is not smaller than the input.
     "compress": ("Z", None, None, ["compress", "-f", "-c"]),
 }
@@ -150,7 +152,9 @@ def main():
     for format_id, (suffix, _, _, encoder) in FORMATS.items():
         for name, data in sources.items():
             if encoder is None:
-                once = zlib.compress(data, 9)
+                bits = -15 if format_id == "deflate-raw" else 15
+                compressor = zlib.compressobj(9, wbits=bits)
+                once = compressor.compress(data) + compressor.flush()
                 cases = {"single": (once, data)}
             else:
                 once = tool(encoder, data)
@@ -161,11 +165,12 @@ def main():
                 path = read / f"{name}.{case}.{suffix}"
                 path.write_bytes(compressed)
                 # Formats without a check value test as unverified (exit 11).
-                unchecked = format_id in ("lzma-alone", "brotli", "compress")
-                tested = arcforge("test", "--json", "--", path, expected=11 if unchecked else 0)
+                choice = ["--open-as", format_id] if format_id in ("deflate-raw", "lzma2-raw") else []
+                unchecked = bool(choice) or format_id in ("lzma-alone", "brotli", "compress")
+                tested = arcforge("test", "--json", *choice, "--", path, expected=11 if unchecked else 0)
                 require(tested["report"]["damaged"] == 0, f"{format_id} {case} {name}: no damage")
                 output = read / f"{name}.{case}.{suffix}.out"
-                arcforge("extract", "--json", "--output", output, "--", path)
+                arcforge("extract", "--json", "--output", output, *choice, "--", path)
                 files = [item for item in output.iterdir()]
                 require(len(files) == 1, f"{format_id} {case} {name}: one extracted file")
                 require(files[0].read_bytes() == expected, f"{format_id} {case} {name}: ArcForge reads it back")

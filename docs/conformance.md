@@ -91,8 +91,12 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | 7z | 7-Zip (`7zz` or `7z`) |
 | CAB | 7-Zip (`7zz` or `7z`), extracting the files and their implicit parent directories |
 | rar | UnRAR 7 (`ARCFORGE_UNRAR`, or `unrar` on `PATH`) |
-| streams | the payload table of the corpus the row comes from |
+| ole-cfb | 7-Zip lists and extracts the directory objects and streams of both sector sizes |
+| msi | 7-Zip exports the raw streams, `msiextract -l` lists the target paths, and `cabextract` extracts the files by key |
+| streams, including explicit raw Deflate and LZMA2 | the payload table of the corpus the row comes from |
 | zip-recovered | the entries of the fixture it is cut from |
+
+Install `msitools` and `cabextract` alongside 7-Zip and UnRAR before running the check.
 
 ```sh
 ARCFORGE_UNRAR=/path/to/unrar python3 -I scripts/update_conformance_manifest.py
