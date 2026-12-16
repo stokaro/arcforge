@@ -20,6 +20,7 @@ zip = { workspace = true, features = ["deflate-flate2"] }
 flate2.workspace = true
 crc32fast.workspace = true
 sha2.workspace = true
+sha3.workspace = true
 same-file.workspace = true
 encoding_rs.workspace = true
 cap-std.workspace = true

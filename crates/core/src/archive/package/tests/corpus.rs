@@ -214,6 +214,53 @@ fn id(snapshot: &ArchiveSnapshot, name: &str) -> EntryId {
 }
 
 #[test]
+fn rpm6_reads_sha3_checks_for_individual_files() {
+    let folder = Folder::new();
+    let rpm = include_bytes!("../../../../../../tests/fixtures/package-variants/sha3-files.rpm");
+    let doc = open_bytes(&folder, "files.rpm", rpm).unwrap();
+    for (name, data, digest) in [
+        (
+            "one",
+            "Morning\n",
+            "1e46a908a1218c7848ab8b276115e1793659729c6fa12d4ee7547b4b85ba6247",
+        ),
+        (
+            "two",
+            "Evening\n",
+            "18b64d6169d002911e4c82bcfccf4808f6f23e96b1a6e1272d5b5f26883c5aea",
+        ),
+    ] {
+        let path = format!("usr/share/archive-checks/{name}");
+        assert_eq!(preview(&doc, &path), data.as_bytes());
+        let details = facts(&doc, Some(&path));
+        assert_eq!(
+            details.get("Recorded check"),
+            Some(&format!("SHA3-256: {digest}"))
+        );
+    }
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+}
+
+#[test]
+fn rpm6_sha3_covers_the_header_and_both_payload_forms() {
+    let folder = Folder::new();
+    for file in ["v6-gzip-signed.rpm", "v6-zstd.rpm"] {
+        let doc = open_bytes(&folder, file, &fixture(file)).unwrap();
+        let info = facts(&doc, None);
+        assert_eq!(info["Header digest"], "SHA-256 and SHA3-256, matches");
+        assert_eq!(
+            info["Payload digest"],
+            "SHA-256, SHA-512 and SHA3-256, matches"
+        );
+        assert_eq!(
+            info["Uncompressed payload digest"],
+            "SHA-256, SHA-512 and SHA3-256, matches"
+        );
+        assert!(!info.contains_key("Other header digest"));
+    }
+}
+
+#[test]
 fn info_describes_a_package_and_never_calls_a_signature_checked() {
     let folder = Folder::new();
     let open = |name| open_bytes(&folder, name, &fixture(name)).unwrap();

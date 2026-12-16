@@ -750,7 +750,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: udeb. The i
 
 ### RPM (`rpm`)
 
-Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Payloads in CPIO, with names in it or in the header alone. A delta RPM or an unknown compressor still lists files from the header and explains why their content is unavailable. Reconstructing deltas is not planned because it requires the exact installed base package, which ArcForge does not consult. Nothing installs, and no script runs.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -760,7 +760,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Paylo
 | read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
 | raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
 | transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
-| test | partial |  | The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it. |
+| test | partial |  | When a package opens, every recorded SHA-1, SHA-256 or SHA3-256 header digest must match. ArcForge checks the stored and decoded payload against the recorded SHA-256, SHA-512 and SHA3-256 digests, or the combined header and payload MD5 in old packages. A mismatch in any check is damage. Each file is compared with the digest in the header. Signatures are not verified. |
 | create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
 | rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
 | repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |

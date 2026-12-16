@@ -281,7 +281,8 @@ fn expand(
     let mut part = Part::encoded(window, [outer, inner].concat());
     part.name = what.to_owned();
     part.digest = data.stored_digest().map(|recorded| PartDigest {
-        recorded,
+        stored: vec![recorded],
+        unpacked: Vec::new(),
         lead: Window {
             start: window.start,
             length: 0,
@@ -322,10 +323,11 @@ fn expand(
         ),
     ));
     if let Some(digest) = &part.digest {
-        contents.checks.push(format!(
-            "{what} was compared with its {} digest when the package was opened.",
-            digest.recorded.algorithm.label()
-        ));
+        for (_, names) in digest.descriptions() {
+            contents.checks.push(format!(
+                "{what} was compared with its {names} digest when the package was opened."
+            ));
+        }
     }
     let index = contents.parts.len();
     let mut items = cpio::items(&listing.members, index, folder, part.covered);

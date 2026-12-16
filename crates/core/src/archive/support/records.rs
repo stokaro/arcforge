@@ -1787,7 +1787,7 @@ pub const RECORDS: &[FormatRecord] = &[
         &["rpm"],
         detect: "By the signature of the RPM lead. Versions 3, 4 and 6 of the format, binary and source packages.",
         metadata: "The header as data: name, version, architecture, summary, license, build host and time, digests and scripts, and each file's owner, permissions and flags; a file that the package only names is counted and not listed. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
-        test: "The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it.",
+        test: "When a package opens, every recorded SHA-1, SHA-256 or SHA3-256 header digest must match. ArcForge checks the stored and decoded payload against the recorded SHA-256, SHA-512 and SHA3-256 digests, or the combined header and payload MD5 in old packages. A mismatch in any check is damage. Each file is compared with the digest in the header. Signatures are not verified.",
         create: PACKAGE_CREATE,
         rewrite: PACKAGE_REWRITE,
         streams: "The payload is one stream: files asked for in archive order are read in one pass.",
@@ -1800,7 +1800,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lzma2", "An XZ payload."),
             package_codec("zstd", "A Zstandard payload."),
         ],
-        boundary: "Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.",
+        boundary: "Payloads in CPIO, with names in it or in the header alone. A delta RPM or an unknown compressor still lists files from the header and explains why their content is unavailable. Reconstructing deltas is not planned because it requires the exact installed base package, which ArcForge does not consult. Nothing installs, and no script runs.",
     ),
     package!(
         PackageFormat::Pkg,

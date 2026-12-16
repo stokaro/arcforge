@@ -304,6 +304,55 @@ fn names_that_leave_the_destination_are_listed_and_never_written() {
 }
 
 #[test]
+fn a_good_rpm_sha256_cannot_hide_a_bad_sha3_header() {
+    let folder = Folder::new();
+    let mut rpm = fixture("v6-zstd.rpm");
+    // This is the SHA3_256HEADER value reported by RPM itself.
+    let recorded = b"5b80a43f6d5731d472ccebca8b8207514f1fb794b67a6910f693b4282e9daff1";
+    let at = rpm
+        .windows(recorded.len())
+        .position(|v| v == recorded)
+        .unwrap();
+    rpm[at] = b'6';
+    assert!(refused(&folder, &rpm).contains("SHA3-256"));
+    rpm[at] = b'_';
+    assert!(refused(&folder, &rpm).contains("malformed"));
+}
+
+#[test]
+fn rpm_payload_checks_are_cumulative_including_bytes_skipped_by_the_list() {
+    use sha2::Digest as _;
+    let folder = Folder::new();
+    let raw = cpio(&[Newc {
+        name: "./a",
+        data: &[b'x'; 131_073],
+        ..Newc::default()
+    }]);
+    let compressed = gzip(&raw);
+    for payload in [&raw, &compressed] {
+        let good = format!("{:x}", sha2::Sha256::digest(payload));
+        for (tag, len, label) in [
+            (5123, 64, "SHA3-256"),
+            (5124, 64, "SHA3-256"),
+            (5121, 128, "SHA-512"),
+            (5122, 128, "SHA-512"),
+            (5097, 64, "SHA-256"),
+        ] {
+            let make = |wrong: &str| {
+                let header = rpm_files(
+                    &[("a", 0o100_644, 131_073)],
+                    vec![(5092, Value::Text(&good)), (tag, Value::Text(wrong))],
+                );
+                rpm(&header, payload)
+            };
+            let (reason, _) = damage(&folder, &make(&"0".repeat(len)));
+            assert!(reason.contains(label), "{tag}: {reason}");
+            assert!(refused(&folder, &make("xx")).contains("malformed"));
+        }
+    }
+}
+
+#[test]
 fn rpm_headers_are_checked() {
     let folder = Folder::new();
     let files = [("a", 0o100_644, 1)];

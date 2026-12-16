@@ -414,13 +414,14 @@ impl Pass<'_> {
         {
             let finished = decoded.finish(&self.file)?;
             let failure = match finished.decoded {
-                Ok(_) | Err(StreamFailure::TrailingData { .. }) => (finished.digest == Some(false))
-                    .then(|| {
+                Ok(_) | Err(StreamFailure::TrailingData { .. }) => {
+                    finished.digests.iter().any(|d| !d.matches).then(|| {
                         ArchiveError::InvalidArchive(format!(
                             "{} does not match its digest",
                             part.name
                         ))
-                    }),
+                    })
+                }
                 Err(failure) => Some(failure.into()),
             };
             match failure {

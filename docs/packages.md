@@ -10,7 +10,7 @@ runs, and a signature is reported and never trusted.
 The readers are ArcForge's own, in `crates/core/src/archive/package`, written
 from the public descriptions listed under [Sources](#sources). They decode
 with the codecs of `stream-rs`, read XML with `quick-xml`, and compute
-digests with the RustCrypto `md-5`, `sha1` and `sha2` crates. No C library
+digests with the RustCrypto `md-5`, `sha1`, `sha2`, and `sha3` crates. No C library
 and no external program is used.
 
 ## What a package shows
@@ -76,14 +76,18 @@ in the activity log:
 | CPIO | `crc` format: the sum of each file; a compressed CPIO: the stream's check | each file as it is read; the stream by Test |
 | XAR | the table of contents' checksum (SHA-1, SHA-256, SHA-512 or MD5); each member's extracted and archived checksum | the table when the archive opens; each member as it is read |
 | DEB | the check of each compressed member; the `md5sums` list of the installed files | members by Test; `md5sums` by Test only, as dpkg does not check it on install |
-| RPM | the header's SHA-256 or SHA-1, and SHA-256, SHA-512 or MD5 of the payload, in the signature header; each file's digest in the header | the header and the payload when the package opens; files as they are read |
+| RPM | Header (SHA-1, SHA-256, SHA3-256), stored and uncompressed payload (SHA-256, SHA-512, SHA3-256), or legacy MD5 of header plus payload. File digests come from the main header. | Header and payload at open. Files as they are read. |
 | PKG | as XAR, for every member and each payload | as XAR |
 
 A header or a table of contents that does not match its digest refuses the
 file, since its offsets and names cannot be trusted. A payload that does
 not match is damage that the open and the test report; the files listed
-before it stay readable. RPM 6's SHA-3 digests are named and not compared
-(#811).
+before it stay readable. RPM 6 can record several digests for the same
+content. Every supported digest must match. The reader checks the payload
+as compressed input enters the decoder and as decoded CPIO bytes leave it.
+Both checks include data skipped while listing files. The uncompressed
+digest includes CPIO padding. A matching SHA-256 cannot excuse a bad
+SHA3-256. These comparisons do not authenticate the publisher.
 
 ## Extraction
 
@@ -107,7 +111,7 @@ location on the system.
 | CPIO | new ASCII (`070701`), new ASCII with sums (`070702`), portable ASCII (`070707`), old binary in both byte orders; raw or in gzip (CPGZ), zlib, bzip2, XZ, LZMA, lzip, Zstandard, Brotli or compress | archives one after another in a file: the first is listed and a warning says that more follows |
 | XAR | version 1, encodings none, gzip (zlib data), bzip2, lzma, xz; files, folders, links, hard links, devices; checksums SHA-1, SHA-256, SHA-512, MD5 | another encoding: the member is listed and refused by name |
 | DEB | format 2.0 with control and data members stored or in gzip, XZ, Zstandard, bzip2 or LZMA; the format before 2.0 (`0.939000`) | a member in another compression: the package opens with that member as it is and a warning |
-| RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name (#811) |
+| RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name. Delta reconstruction is not planned because it needs the exact installed base and the reader works independently of the host's package database. |
 | PKG | flat component and product packages; payloads and scripts in CPIO, stored, gzip or pbzx (`pkgbuild --compression latest`) | Apple Archive payloads (`AA01`, `YAA1`) stay one entry (#810); the old package that is a folder is not a file to open |
 
 ## Malformed input

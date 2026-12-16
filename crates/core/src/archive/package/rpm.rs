@@ -13,7 +13,7 @@ use super::super::stream::StreamFormat;
 use super::super::tar::part;
 use super::super::{ArchiveError, FormatDetail};
 use super::cpio::{self, finish_part, note_end};
-use super::digest::{Algorithm, Check, Hasher, Recorded};
+use super::digest::{Algorithm, Check, Hasher, Recorded, labels};
 use super::input::{Layer, Part, PartDigest, Window};
 use super::model::{Body, Contents, Item, Kind, Owner, PACKAGE_DATA, Section};
 use super::opening::Opening;
@@ -88,9 +88,13 @@ mod tag {
     pub const ENCODING: u32 = 5062;
     pub const PAYLOAD_SHA256: u32 = 5092;
     pub const PAYLOAD_DIGEST_ALGO: u32 = 5093;
+    pub const PAYLOAD_SHA256_ALT: u32 = 5097;
     pub const PAYLOAD_SIZE: u32 = 5112;
     pub const RPM_FORMAT: u32 = 5114;
     pub const PAYLOAD_SHA512: u32 = 5121;
+    pub const PAYLOAD_SHA512_ALT: u32 = 5122;
+    pub const PAYLOAD_SHA3_256: u32 = 5123;
+    pub const PAYLOAD_SHA3_256_ALT: u32 = 5124;
 }
 
 /// The scripts a package can carry: the tag, the tag of the interpreter and
@@ -267,6 +271,34 @@ impl Header {
         Ok(strings)
     }
 
+    /// RPM 4 and 6 use both a string and a single-element string array.
+    /// A tag with no value is malformed, not an absent check.
+    fn digest(
+        &self,
+        tag: u32,
+        algorithm: Algorithm,
+        what: &str,
+    ) -> Result<Option<Recorded>, ArchiveError> {
+        let Some((entry, data)) = self.data(tag, &[6, 8])? else {
+            return Ok(None);
+        };
+        let malformed = || {
+            invalid(format!(
+                "the {} digest of the {what} is malformed",
+                algorithm.label()
+            ))
+        };
+        if entry.count != 1 {
+            return Err(malformed());
+        }
+        let end = data.iter().position(|&b| b == 0).ok_or_else(malformed)?;
+        std::str::from_utf8(&data[..end])
+            .ok()
+            .and_then(|hex| Recorded::from_hex(algorithm, hex))
+            .map(Some)
+            .ok_or_else(malformed)
+    }
+
     /// The first string of a tag, which for a translated one is the text in
     /// the C locale.
     fn text(&self, tag: u32) -> Result<Option<String>, ArchiveError> {
@@ -409,6 +441,7 @@ fn algorithm(number: u64) -> Option<Algorithm> {
         9 => Algorithm::Sha384,
         10 => Algorithm::Sha512,
         11 => Algorithm::Sha224,
+        12 => Algorithm::Sha3_256,
         _ => return None,
     })
 }
@@ -419,14 +452,13 @@ fn check_header(signature: &Header, header: &Header) -> Result<Vec<&'static str>
     let mut matched = Vec::new();
     for (tag, algorithm) in [
         (tag::SIG_SHA256, Algorithm::Sha256),
+        (tag::SIG_SHA3_256, Algorithm::Sha3_256),
         (tag::SIG_SHA1, Algorithm::Sha1),
     ] {
-        let Some(recorded) = signature.text(tag)? else {
+        let Some(recorded) = signature.digest(tag, algorithm, "header")? else {
             continue;
         };
         let label = algorithm.label();
-        let recorded = Recorded::from_hex(algorithm, &recorded)
-            .ok_or_else(|| invalid(format!("the {label} digest of the header is malformed")))?;
         let mut hasher = Hasher::new(algorithm);
         hasher.update(&header.bytes);
         if !hasher.matches(&recorded) {
@@ -584,7 +616,7 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
     contents.checks.push(if !matched.is_empty() {
         format!(
             "The package header matched its {} digest when the package was opened.",
-            matched.join(" and ")
+            labels(&matched)
         )
     } else {
         "The package records no digest of its header alone.".into()
@@ -599,8 +631,8 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
     Ok(contents)
 }
 
-/// The digest over the payload as the file stores it. A package from before
-/// RPM 4.14 has only an MD5 over its header and payload together.
+/// Check all recorded algorithms, including the uncompressed payload.
+/// A package from before RPM 4.14 has only a combined header and payload MD5.
 fn payload_digest(
     signature: &Header,
     header: &Header,
@@ -614,18 +646,35 @@ fn payload_digest(
         None => Some(Algorithm::Sha256),
         Some(number) => algorithm(number),
     };
-    for (tag, algorithm) in [
-        (tag::PAYLOAD_SHA256, sha256),
-        (tag::PAYLOAD_SHA512, Some(Algorithm::Sha512)),
+    let mut stored = Vec::new();
+    let mut unpacked = Vec::new();
+    for (tag, alt, algorithm) in [
+        (tag::PAYLOAD_SHA256, tag::PAYLOAD_SHA256_ALT, sha256),
+        (
+            tag::PAYLOAD_SHA512,
+            tag::PAYLOAD_SHA512_ALT,
+            Some(Algorithm::Sha512),
+        ),
+        (
+            tag::PAYLOAD_SHA3_256,
+            tag::PAYLOAD_SHA3_256_ALT,
+            Some(Algorithm::Sha3_256),
+        ),
     ] {
-        if let (Some(algorithm), Some(recorded)) = (algorithm, header.text(tag)?) {
-            let recorded = Recorded::from_hex(algorithm, &recorded)
-                .ok_or_else(|| invalid("the digest of the payload is malformed"))?;
-            return Ok(Some(PartDigest {
-                recorded,
-                lead: none,
-            }));
+        let Some(algorithm) = algorithm else { continue };
+        if let Some(recorded) = header.digest(tag, algorithm, "payload")? {
+            stored.push(recorded);
         }
+        if let Some(recorded) = header.digest(alt, algorithm, "uncompressed payload")? {
+            unpacked.push(recorded);
+        }
+    }
+    if !stored.is_empty() || !unpacked.is_empty() {
+        return Ok(Some(PartDigest {
+            stored,
+            unpacked,
+            lead: none,
+        }));
     }
     let Some(recorded) = signature.binary(tag::SIG_MD5)? else {
         return Ok(None);
@@ -633,7 +682,8 @@ fn payload_digest(
     let recorded = Recorded::from_bytes(Algorithm::Md5, recorded)
         .ok_or_else(|| invalid("the MD5 digest of the package is malformed"))?;
     Ok(Some(PartDigest {
-        recorded,
+        stored: vec![recorded],
+        unpacked: Vec::new(),
         lead: header.window,
     }))
 }
@@ -708,10 +758,13 @@ fn read_payload(
             .as_ref()
             .is_some_and(|digest| digest.lead.length > 0);
     match &part.digest {
-        Some(digest) => contents.checks.push(format!(
-            "The payload was compared with its {} digest when the package was opened.",
-            digest.recorded.algorithm.label()
-        )),
+        Some(digest) => {
+            for (what, names) in digest.descriptions() {
+                contents.checks.push(format!(
+                    "ArcForge checked the {what} against {names} when the package was opened."
+                ));
+            }
+        }
         None => contents
             .checks
             .push("The package records no digest of its payload.".into()),
@@ -989,15 +1042,9 @@ fn describe(
         Some(if matched.is_empty() {
             "None".to_owned()
         } else {
-            format!("{}, matches", matched.join(" and "))
+            format!("{}, matches", labels(matched))
         }),
     );
-    if signature.has(tag::SIG_SHA3_256) {
-        fact(
-            "Other header digest",
-            Some("SHA3-256, present, not checked".to_owned()),
-        );
-    }
     let signatures: Vec<&str> = [
         (tag::SIG_OPENPGP, "OpenPGP"),
         (tag::SIG_RSA, "RSA, of the header"),
