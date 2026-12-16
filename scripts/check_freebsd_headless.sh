@@ -39,6 +39,23 @@ fi
 cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
+cli="$PWD/target/debug/arcforge-cli"
+"$cli" formats --json > "$HOME/formats.json"
+test -s "$HOME/formats.json"
+smoke() (
+    dir=$(mktemp -d "$TMPDIR/arcforge-zip.XXXXXX")
+    cd "$dir"
+    printf 'A note from the guest.\n' > note.txt
+    "$cli" create --output notes.zip -- note.txt
+    "$cli" list --json notes.zip > list.json
+    grep -q 'note.txt' list.json
+    "$cli" preview notes.zip --entry 0 --json > preview.json
+    "$cli" test notes.zip --json > test.json
+    "$cli" hash notes.zip --entry 0 --expect "$(sha256 -q note.txt)" --json > hash.json
+    "$cli" extract notes.zip --output extracted --json > report.json
+    cmp note.txt extracted/note.txt
+    echo "ZIP create, list, preview, test, SHA-256 and extract passed on $TMPDIR"
+)
 status=0
 # Exercise a real cross-volume move. A ZIP saves the bytes, but a
 # post-action must also preserve the original file's attributes.
