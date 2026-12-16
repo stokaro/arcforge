@@ -804,6 +804,21 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/disk/vhdx-fixed.img.gz#disk" => {
                 include_bytes!("../../../tests/fixtures/disk/vhdx-fixed.img.gz")
             }
+            "tests/fixtures/disk/udro.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/udro.dmg")
+            }
+            "tests/fixtures/disk/udzo.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/udzo.dmg")
+            }
+            "tests/fixtures/disk/udbz.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/udbz.dmg")
+            }
+            "tests/fixtures/disk/ulfo.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/ulfo.dmg")
+            }
+            "tests/fixtures/disk/ulmo.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/ulmo.dmg")
+            }
             "tests/fixtures/disk/mbr-extended.img" => {
                 include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
             }

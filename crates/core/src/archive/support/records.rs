@@ -2863,14 +2863,69 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending.",
     ),
-    pending(
-        "dmg",
-        "DMG (UDIF)",
-        26,
-        &["udif"],
-        &[116],
-        "Reading the outer image is separate from its filesystem and from release DMG creation.",
-    ),
+    FormatRecord {
+        matrix_row: MATRIX_ROWS[26],
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                DISK_PROVIDER,
+                "Inspect the UDIF trailer before considering a stream at offset zero.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                DISK_PROVIDER,
+                "Show one logical disk after checking the data fork and resource ranges.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                DISK_PROVIDER,
+                "Show encoding, stored bytes and logical size.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                DISK_PROVIDER,
+                "Decode one bounded chunk at a time. Return zeros for skipped sectors.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                DISK_PROVIDER,
+                "Export the disk or open its partition table or file system.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "Open As can expose the original image bytes separately.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                DISK_PROVIDER,
+                "Check block maps, the data fork and allocated sectors by CRC-32. No signature check.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        codecs: &[
+            package_codec("stored", "UDRO and literal chunks."),
+            package_codec("deflate", "UDZO with zlib streams."),
+            package_codec("bzip2", "UDBZ chunks."),
+            package_codec("lzfse", "ULFO with LZFSE v2, LZVN or literal blocks."),
+            package_codec("lzma2", "ULMO with XZ streams."),
+        ],
+        ..partition(
+            "dmg",
+            "DMG (UDIF)",
+            &["dmg", "udif"],
+            "Read single-segment UDIF v4 with XML block maps and CRC-32. No encrypted, multi-part or legacy resource forks. The [file system](disk-images.md) has its own support limits.",
+        )
+    },
     volume(
         "fat",
         "FAT volume",

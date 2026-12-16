@@ -2,6 +2,7 @@
 
 For files inside a partition or a volume, see [File systems](#file-systems-108).
 For the disk inside a virtual machine image, see [Virtual disks](#virtual-disks-107).
+For Apple disk images, see [DMG images](#dmg-images-116).
 
 Open a regular image file in ArcForge. The table view shows data partitions
 as files. Select one to see its partition number, type, logical sector size,
@@ -224,3 +225,67 @@ the three layer identities and the unchanged source file.
 
 References include the [QCOW2 format](https://www.qemu.org/docs/master/interop/qcow2.html)
 and the [VHD specification](https://www.microsoft.com/en-us/download/details.aspx?id=23850).
+
+## DMG images (#116)
+
+Open a supported DMG and choose **Logical disk.img**. Browse the partition
+table or file system as a nested archive. You can also export the whole
+logical disk. **Open As → Raw disk image** keeps the encoded sectors and
+trailer. Opening a DMG never mounts it, runs a helper or requires administrator
+privileges.
+
+| macOS format | Accepted chunks |
+| --- | --- |
+| UDRO | Stored bytes |
+| UDZO | zlib |
+| UDBZ | bzip2 |
+| ULFO | LZFSE v2, LZVN and literal blocks |
+| ULMO | XZ |
+
+The portable reader accepts single-segment UDIF version 4 files with one
+data fork, an XML resource list and CRC-32 checksums. Stored runs and
+skipped sectors may appear alongside compressed chunks. Skipped sectors
+read as zeros. The reader checks the block tables when opening the image,
+then checks the data fork and each table's allocated bytes while reading
+the disk. The checksums exclude skipped sectors and cannot establish who
+created the file.
+
+A compressed chunk may use at most 8 MiB each for input and output.
+The resource list may use at most 8 MiB. Other limits, including the
+decoder's memory allowance and the time budget, still apply. Opening the
+logical disk keeps only allocated sectors in a temporary file. The
+[UDZO sample](../tests/fixtures/disk/udzo.dmg) uses 20,480 temporary
+bytes for a disk of 2,523,136 bytes. A nested partition keeps the original
+source check. A failed decode releases the temporary allocation and still
+counts the output it produced.
+
+Segmented images, encrypted images, ADC, legacy resource forks and
+unsupported layouts remain outside this subset. ArcForge never guesses
+a password or opens a neighboring segment. An unsupported inner file
+system such as APFS or HFS+ still allows exporting the logical disk or a
+recognized partition. [File system coverage](#file-systems-108) is tracked
+separately in [#6](https://github.com/stokaro/arcforge/issues/6).
+Building release DMGs is a separate [packaging step](decisions/macos-dmg.md).
+
+### Reproduce the DMG checks
+
+The [generator](../research/disk-fixtures/udif.py) used DiskImages on
+macOS 27.2.1 to convert a partitioned FAT12 disk into five images.
+It fixes variable identifiers, verifies the images with `hdiutil`, and
+compares the output of the inverse conversion with every original sector.
+The packaged CLI checks the logical bytes against the original disk on
+each test target. The CLI test also follows the two inner selections
+and extracts only **Documents/Field notes.txt**.
+
+```sh
+python3 research/disk-fixtures/udif.py dmg-check tests/fixtures/disk/journal.img.gz
+for name in udro udzo udbz ulfo ulmo; do
+  cmp "dmg-check/$name.dmg" "tests/fixtures/disk/$name.dmg" || exit 1
+done
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::udif::
+cargo test --locked -p arcforge-cli --all-features --test archive -- the_dmg_exports_one_file
+```
+
+The [UDIF field guide](https://old-file-viewer.bobpritchett.com/docs/udif-dmg-format/)
+and [block map overview](https://omniviewer.org/s/dmg/inside-a-dmg-the-koly-trailer-and-block-maps.html)
+describe the layout. The five round trips define the subset tested here.

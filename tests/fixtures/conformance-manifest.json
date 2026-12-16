@@ -1697,6 +1697,66 @@
       "expected_by": {"name": "qemu-img", "version": "11.0.3"},
       "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
       "test": "unverified"
+    },
+    {
+      "id": "dmg/udro",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/udro.dmg",
+      "name": "udro.dmg",
+      "creator": {"name": "hdiutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "23677ce8567ca3881217ad887f2400fd7b12c14db46cd2ac5490ce4c523144cf",
+      "expected_by": {"name": "hdiutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/udzo",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/udzo.dmg",
+      "name": "udzo.dmg",
+      "creator": {"name": "hdiutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "f426c4989467f984374d5fd4fc05d0cf077addbcdd9e5b2e1a392ce4e17aa07f",
+      "expected_by": {"name": "hdiutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/udbz",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/udbz.dmg",
+      "name": "udbz.dmg",
+      "creator": {"name": "hdiutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "75de9d0ccb77ea326a3d154a5c39fb2d9ae9869774b3f20988ce52e4fdbfe000",
+      "expected_by": {"name": "hdiutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/ulfo",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/ulfo.dmg",
+      "name": "ulfo.dmg",
+      "creator": {"name": "diskutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "8a12fddd17e354a94b000f477f5eaf3803cc2a209ea5e594752eb22852ed0a60",
+      "expected_by": {"name": "diskutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/ulmo",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/ulmo.dmg",
+      "name": "ulmo.dmg",
+      "creator": {"name": "diskutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "d49f0529816469faed165362a8b637cd094a5ef6bbe4de74f67ec5f328f533d6",
+      "expected_by": {"name": "diskutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
     }
   ],
   "negative": [

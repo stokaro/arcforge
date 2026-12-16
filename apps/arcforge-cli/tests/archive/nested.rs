@@ -443,15 +443,28 @@ fn inno_offers_its_payload_and_an_explicit_program_view() {
 #[test]
 fn the_virtual_disk_exports_one_file_through_both_inner_selections() {
     use std::io::Read as _;
-    let fixture = Fixture::new();
-    let disk = fixture.0.join("Work.qcow2");
     let mut image = Vec::new();
     let packed = include_bytes!("../../../../tests/fixtures/disk/qcow2-v3.img.gz");
     flate2::read::GzDecoder::new(packed.as_slice())
         .take(3 << 20)
         .read_to_end(&mut image)
         .unwrap();
-    fs::write(&disk, &image).unwrap();
+    export_guest_file("Work.qcow2", &image, "qcow2@0");
+}
+
+#[test]
+fn the_dmg_exports_one_file_through_both_inner_selections() {
+    export_guest_file(
+        "Work.dmg",
+        include_bytes!("../../../../tests/fixtures/disk/ulfo.dmg"),
+        "dmg@0",
+    );
+}
+
+fn export_guest_file(filename: &str, image: &[u8], outer: &str) {
+    let fixture = Fixture::new();
+    let disk = fixture.0.join(filename);
+    fs::write(&disk, image).unwrap();
     let first = success(cli("list", &disk, &["--json"]));
     let logical = entry_id(&first, "Logical disk.img").to_string();
     let mbr = success(cli("list", &disk, &["--json", "--inner", &logical]));
@@ -480,7 +493,7 @@ fn the_virtual_disk_exports_one_file_through_both_inner_selections() {
     ));
     let layers = info["data"]["location"]["layers"].as_array().unwrap();
     assert_eq!(layers.len(), 3);
-    for (layer, kind) in layers.iter().zip(["qcow2@0", "mbr@0", "fat@0"]) {
+    for (layer, kind) in layers.iter().zip([outer, "mbr@0", "fat@0"]) {
         assert_eq!(layer["interpretation"]["id"], kind);
     }
     assert_eq!(fs::read(&disk).unwrap(), image);

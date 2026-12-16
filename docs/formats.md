@@ -1406,6 +1406,40 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. S
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Exact ranges in the table or disk view. |
 
+### DMG (UDIF) (`dmg`)
+
+Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read single-segment UDIF v4 with XML block maps and CRC-32. No encrypted, multi-part or legacy resource forks. The [file system](disk-images.md) has its own support limits.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the UDIF trailer before considering a stream at offset zero. |
+| list | partial |  | Show one logical disk after checking the data fork and resource ranges. |
+| metadata | partial |  | Show encoding, stored bytes and logical size. |
+| read_stream | partial |  | Decode one bounded chunk at a time. Return zeros for skipped sectors. |
+| raw_extract | partial |  | Export the disk or open its partition table or file system. |
+| transformed_export | unsupported |  | Open As can expose the original image bytes separately. |
+| test | partial |  | Check block maps, the data fork and allocated sectors by CRC-32. No signature check. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | UDRO and literal chunks. |
+| deflate | partial | unsupported |  | UDZO with zlib streams. |
+| bzip2 | partial | unsupported |  | UDBZ chunks. |
+| lzfse | partial | unsupported |  | ULFO with LZFSE v2, LZVN or literal blocks. |
+| lzma2 | partial | unsupported |  | ULMO with XZ streams. |
+
 ### FAT volume (`fat`)
 
 Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).
@@ -1694,7 +1728,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | ISO-9660 and UDF images (`iso9660`) | ISO-9660/Joliet/Rock Ridge/UDF | iso, joliet, rock ridge, udf | #106 | Extensions and revisions are explicit; ISO writing needs its own decision record. |
 | NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
-| DMG (UDIF) (`dmg`) | DMG/UDIF compressed/encrypted | udif | #116 | Reading the outer image is separate from its filesystem and from release DMG creation. |
 | HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
 | SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |

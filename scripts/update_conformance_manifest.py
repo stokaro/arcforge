@@ -18,6 +18,7 @@ SHA-256.
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
+  dmg       hdiutil and diskutil round trips to the partitioned FAT disk
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -522,6 +523,17 @@ def read_object(fixture, data, scratch):
     return reader, raw + exports
 
 
+def read_dmg(fixture):
+    """The generator compares DiskImages' export with these original sectors."""
+    with gzip.open(ROOT / "tests/fixtures/disk/journal.img.gz", "rb") as source:
+        disk = source.read(8 << 20)
+    assert len(disk) == (2048 + 2880 + 8) * 512
+    tool = "diskutil" if fixture["id"] in ("dmg/ulfo", "dmg/ulmo") else "hdiutil"
+    return {"name": tool, "version": "macOS 27.2.1"}, [
+        entry("Logical disk.img", "file", disk[:-8 * 512])
+    ]
+
+
 def read_virtual_disk():
     """Rebuild the guest independently of the block allocation tables."""
     with gzip.open(ROOT / "tests/fixtures/disk/journal.img.gz", "rb") as source:
@@ -802,6 +814,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "dmg":
+        reader, entries = read_dmg(fixture)
     elif format_id in ("vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"):
         reader, entries = read_virtual_disk()
     elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4"):

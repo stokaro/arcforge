@@ -162,6 +162,8 @@ The ZIP and [disk image](disk-images.md) providers advertise `reads_windows`. Th
 
 A [virtual disk](disk-images.md#virtual-disks-107) retains a checked map of logical runs. A provider with `reads_mapped` can open a `LogicalDisk` layer or a partition slice of that layer through the same source identity. The slice inherits the guest sector size and the source change check. A hole adds output bytes but no physical read. A short physical read is an error. Mapping a disk does not count unallocated bytes as temporary storage. A provider that needs a standalone file still uses the shared spool budget.
 
+A [UDIF image](disk-images.md#dmg-images-116) uses the same logical disk layer. The portable reader indexes a bounded resource list and checks the relationship between the block tables, physical ranges and logical sectors. It discards the first chunk's stream interpretation when the image trailer identifies the container. A nested open decodes only allocated sectors into a private spool and keeps the original source as a parent. The spool charges bytes as it accepts them. A checksum failure also charges decoded output left in the chunk buffer. A failed one-shot LZFSE decode charges the reserved chunk because the decoder cannot report partial output.
+
 `detect` returns every valid `Interpretation` of a source and the one that opens by default. An interpretation has a stable ID (format and start, as in `zip@4096`), the format, provider, offset, length, `Confidence` and evidence in words. The rules:
 
 - A signature at the start of the source decides. Nothing found inside it is offered, so an archive whose data holds another format's magic is still that archive.

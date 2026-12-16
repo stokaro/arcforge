@@ -547,6 +547,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "VMware disk image" => "vmdk",
         "QCOW disk image" => "qcow",
         "QCOW2 disk image" => "qcow2",
+        "DMG (UDIF)" => "dmg",
         "InstallShield" => "installshield",
         "XAR" => "xar",
         "ar" => "ar",
@@ -1080,7 +1081,9 @@ mod tests {
                 "ihex" => "Intel HEX records",
                 "uefi" => "UEFI firmware files",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
-                | "ext4" | "vdi" | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" => "disk images",
+                | "ext4" | "vdi" | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" => {
+                    "disk images"
+                }
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }
