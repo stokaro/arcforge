@@ -243,7 +243,7 @@ impl super::ArchiveProvider for ZipProvider {
         cancel.check()?;
         validate_policy(policy, None)?;
         let ProviderSource { path, file, .. } = selected;
-        let stamp = SourceStamp::of(&file)?;
+        let stamp = SourceStamp::initial(&file)?;
         let identity = Some(Handle::from_file(file)?);
         let window = super::source::SourceWindow::whole(set.len());
         let reader =
@@ -728,6 +728,23 @@ impl SourceStamp {
         }
     }
 
+    /// Settle the starting point once. UFS with soft updates may
+    /// commit an old unlink after its name has disappeared, bumping
+    /// ctime a second time on the remaining link. Never accept a change
+    /// after taking the initial stamp, even if the mtime still matches.
+    pub(in crate::archive) fn initial(file: &File) -> Result<Self, ArchiveError> {
+        #[cfg(target_os = "freebsd")]
+        {
+            const MNT_SOFTDEP: u64 = 0x0020_0000;
+            if rustix::fs::fstatfs(file).is_ok_and(|volume| volume.f_flags & MNT_SOFTDEP != 0) {
+                // If this read-only handle cannot be flushed, the normal
+                // strict source checks still reject any delayed changes.
+                let _ = file.sync_all();
+            }
+        }
+        Self::of(file)
+    }
+
     /// The stamp of the open `file`, with its change time on every system.
     pub(in crate::archive) fn of(file: &File) -> Result<Self, ArchiveError> {
         #[cfg_attr(not(windows), allow(unused_mut))]
@@ -1063,7 +1080,7 @@ fn read_zip_window(
         meter: source_meter,
     } = source;
     let meter = Some(meter.unwrap_or(source_meter));
-    let stamp = SourceStamp::of(&file)?;
+    let stamp = SourceStamp::initial(&file)?;
     let window = window.unwrap_or(super::source::SourceWindow::whole(stamp.len));
     if window.end() > stamp.len {
         return invalid("the archive's window ends past the file");

@@ -2265,8 +2265,6 @@ struct StagingLocation<'a> {
     home: StageHome,
     leaf: PathBuf,
     remove_on_drop: bool,
-    #[cfg(target_os = "freebsd")]
-    settle_links: bool,
 }
 
 impl StagingLocation<'_> {
@@ -2288,8 +2286,6 @@ impl<'a> StagingZip<'a> {
             home: StageHome::create(target, &leaf)?,
             leaf,
             remove_on_drop: false,
-            #[cfg(target_os = "freebsd")]
-            settle_links: true,
         };
         let directory = cleanup
             .home
@@ -2480,22 +2476,6 @@ impl<'a> StagingZip<'a> {
         Ok(())
     }
 
-    /// Flush a batch once, after its staging names have gone. On UFS this
-    /// also covers the deferred link count update from the last unlink.
-    pub(in crate::archive) fn finish_batch(self) -> io::Result<()> {
-        let target = self.cleanup.target;
-        #[cfg(target_os = "freebsd")]
-        let mut stage = self;
-        #[cfg(target_os = "freebsd")]
-        {
-            stage.cleanup.settle_links = false;
-            drop(stage);
-        }
-        #[cfg(not(target_os = "freebsd"))]
-        drop(self);
-        target.sync_parent()
-    }
-
     /// The path of a staged file, for opening it with its siblings.
     pub(in crate::archive) fn named_path(&self, name: &Path) -> PathBuf {
         self.cleanup.path().join(name)
@@ -2680,7 +2660,7 @@ impl<'a> StagingZip<'a> {
     /// stamp it as published. `identity` is the handle the save held the
     /// staged file by, which may have written it; it is closed here.
     pub(super) fn finish_publication(
-        self,
+        &self,
         source: &mut SourceState,
         identity: Handle,
     ) -> Vec<String> {
@@ -2705,30 +2685,19 @@ impl<'a> StagingZip<'a> {
             let _ = self.directory.remove_file(STAGED_FILE);
             self.unlinked(Path::new(STAGED_FILE));
         }
-        // UFS may commit a deferred link count update when the staging
-        // directory goes away. Finish the stage and flush its parent
-        // before keeping the published file's final change time.
-        #[cfg(target_os = "freebsd")]
-        let flush = {
-            drop(self);
-            target.sync_parent().err().map(|error| {
-                format!(
-                    "the new archive is published, but flushing its folder entry failed: {error}"
-                )
-            })
-        };
         if let Some(Ok(stamp)) = source
             .identity
             .as_ref()
-            .map(|identity| SourceStamp::of(identity.as_file()))
+            .map(|identity| SourceStamp::initial(identity.as_file()))
         {
             source.stamp.refresh(stamp);
         }
         #[cfg(test)]
         std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
-        #[cfg(not(target_os = "freebsd"))]
-        let flush = self.publication_flush_warning();
-        retained.into_iter().chain(flush).collect()
+        retained
+            .into_iter()
+            .chain(self.publication_flush_warning())
+            .collect()
     }
 
     /// Retain the checked copy when a concurrent writer takes the public name.
@@ -3210,11 +3179,6 @@ impl Drop for StagingZip<'_> {
             let _ = self.directory.remove_file(name);
         }
         self.cleanup.remove_on_drop = self.verify().is_ok();
-        #[cfg(target_os = "freebsd")]
-        {
-            let linked = !self.linked_files().is_empty();
-            self.cleanup.settle_links &= linked;
-        }
     }
 }
 
@@ -3222,13 +3186,6 @@ impl Drop for StagingLocation<'_> {
     fn drop(&mut self) {
         if self.remove_on_drop {
             let _ = self.home.folder(self.target).0.remove_dir(&self.leaf);
-            // Single-file writers may have flushed the destination before
-            // this directory was removed. UFS soft updates can still advance
-            // the published file's ctime as it retires the staging link.
-            #[cfg(target_os = "freebsd")]
-            if self.settle_links {
-                let _ = self.target.sync_parent();
-            }
         }
     }
 }

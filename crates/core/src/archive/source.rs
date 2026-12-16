@@ -374,7 +374,7 @@ impl HostFile {
             ));
         }
         let length = metadata.len();
-        let stamp = SourceStamp::of(&file)?;
+        let stamp = SourceStamp::initial(&file)?;
         nested::opened_host_file(&path, &file, &stamp);
         let handle = Handle::from_file(file.try_clone()?)?;
         Ok(Self {
@@ -405,11 +405,7 @@ impl HostFile {
     /// Linking and removing the stage changes the file's change time.
     /// Call this only on a verified publication after closing its stage.
     pub(in crate::archive) fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {
-        // UFS with soft updates may commit a second change time when
-        // removing a stage. Settle this output before retaining its stamp.
-        #[cfg(target_os = "freebsd")]
-        self.file.sync_all()?;
-        let current = SourceStamp::of(&self.file)?;
+        let current = SourceStamp::initial(&self.file)?;
         if self.file.metadata()?.len() != self.length
             || current.modified() != self.stamp.get().modified()
         {

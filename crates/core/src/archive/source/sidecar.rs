@@ -691,7 +691,7 @@ impl SidecarResolver {
         }
         let seal = SidecarSeal {
             key,
-            stamp: SourceStamp::of(&file)?,
+            stamp: SourceStamp::initial(&file)?,
             opened: OpenedAt::watched(),
         };
         if request
