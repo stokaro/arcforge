@@ -14,6 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - target: aarch64-apple-darwin
+            runner: macos-26
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
     runs-on: ${{ matrix.runner }}
@@ -34,10 +38,28 @@ jobs:
         with:
           key: ${{ matrix.target }}
           save-if: false
+      - name: Install the Linux desktop prerequisites
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install -y xvfb xauth x11-utils libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi imagemagick mousepad libglib2.0-bin desktop-file-utils shared-mime-info
+      - name: Capture real native GUI scenes on Linux
+        shell: bash
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          ARCFORGE_CAPTURE_MOUSEPAD: "1"
+          ARCFORGE_CAPTURE_ACCESSIBILITY: "1"
+          ARCFORGE_CAPTURE_DISPLAY: "Xvfb X11; Openbox; GTK XDG FileChooser portal; Mesa software OpenGL"
+        run: bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       - name: Build the native window before staging its OpenGL library
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: cargo build --locked --target $env:TARGET -p arcforge --bin arcforge
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare the CI software OpenGL driver
+        if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Capture real native GUI scenes on the isolated Windows desktop
@@ -46,8 +68,14 @@ jobs:
         env:
           ARCFORGE_CAPTURE_NOTEPAD: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/arcforge-native-gui-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT/$env:TARGET"
+      - name: Capture real native GUI scenes on Windows and macOS
+        shell: bash
+        if: runner.os == 'macOS'
+        env:
+          ARCFORGE_CAPTURE_DISPLAY: "GitHub-hosted native desktop session"
+        run: cargo xtask gui-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
       - name: Remove the CI-only driver
-        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - name: Keep the native frames and the readiness records
