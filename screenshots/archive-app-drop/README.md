@@ -32,6 +32,16 @@ The questions are the platform's own alerts: `NSAlert` on macOS, a Win32
 TaskDialog on Windows, and the GTK alert on Linux. ArcForge draws none of
 them.
 
+## Drag count on macOS
+
+The [one-item experiment](macos-one-item/README.md) shows how a prepared
+copy shares its promise item and when the second item is still needed.
+
+| macOS | Finder | App window |
+| --- | --- | --- |
+| 15 | [Two files](macos-one-item/macos-15-finder.png) | [One file](macos-one-item/macos-15-app.png) |
+| 26 | [Two files](macos-one-item/macos-26-finder.png) | [One file](macos-one-item/macos-26-app.png) |
+
 ## What the replays do
 
 The [macOS replay](../../scripts/probe_macos_archive_app_drop.swift) uses

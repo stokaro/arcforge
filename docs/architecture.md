@@ -376,7 +376,69 @@ Before **Close Archive**, Open or New Archive ends a document, the workspace ask
 
 For drag-out to an app, an ordinary editor copy from a writable archive carries the checked identities and stamps of the original backing files. A confirmed edit after **Close Archive** checks those stamps on a worker before reopening, then verifies the archive revision, entry, and backing again around staging. The staged input uses the exact editor version the user approved. Only the normal Save operation can publish it. After an in-place publication, the writer records the pinned version and the stamps of the published archive files. Releasing the active copy preserves that record, so startup leaves the saved version in place and offers a later editor write for recovery. Save As keeps the original copy available for recovery.
 
-Copies for an app come from one plan in the workspace, `AppCopyPlan`, on every platform: it reserves session folder numbers and names the paths, and its write step makes the copies there and checks that they landed where they were named. `AppCopies::hand_off` records them as dragged out and gives them to the workspace, which watches them. On macOS each dragged item is an `NSFilePromiseProvider`. When the workspace offers apps the selection (files with recorded sizes and no link, at most `APP_DRAG_LIMIT`, 128 MiB, together, and each within `preview_within` at that limit, so the files a solid archive or compressed TAR decodes first count too), each item is followed by a second dragging item: an `NSPasteboardItem` whose data provider supplies `public.file-url` and has no image. AppKit never asks an `NSFilePromiseProvider` subclass for a type it adds, because the class answers the pasteboard through private methods, and the public API has no lazily provided type for it, so the URL needs an item of its own. The drag's count badge therefore shows two items for each such file: a source can neither set nor hide that count, which receivers set through `numberOfValidItemsForDrop`. AppKit calls the data provider on the main thread when a receiver reads the URL, and the provider writes the copy then, because the receiver waits for it. This is a recorded exception to keeping archive work off the UI thread: AppKit offers no asynchronous answer for a lazily provided pasteboard type, and a URL handed out before the file exists races the receiver, as the Wayland traces for Thunar show. The limit bounds that wait. Folders and larger selections offer only the promise, which Finder fulfills on the provider's queue with progress and Stop. Some receivers read the URL during the hold: Finder and the Dock read it as the pointer crosses them. The copies stay pending until AppKit ends the drag. A promise counts as taken by Finder only when its name was asked and the drop ends with an operation other than the generic one; the source then tells the workspace just before the drag's end. Such a drop removes the copies. Any other accepted drop hands them off, and a canceled or refused drag removes them. A promise write on the provider's queue does not decide this, because the Dock's write can come before or after the end. Finder asks for the name on the main thread before the drag ends, while its write runs later on the provider's queue. The Dock reads the URL and also asks for the promise, sometimes only after the drag has ended, with a destination directly in the user's temporary folder (`/private/var/folders/…/T`), and then opens both files in the app. The delegate refuses a write directly into any folder of that form with `NSUserCancelledError`, which the Dock does not report, so the app opens only the recorded copy. The form, not ArcForge's own temporary folder, decides, because a sandboxed build has a temporary folder in its container; the Dock drop has been replayed only with the unsandboxed build. A drop into a Finder window that shows such a folder is refused too, without a message. The hosted replay releases over a Dock icon within half a second: held there longer, the Dock shows the app's windows, and a release on the icon then opened nothing. An error from such a read is reported only when the drop went to an app, and a read after the drag ended hands its copies off at once. On Windows the OLE source tells File Explorer from other windows when the button is released; Another window that answered with the copy effect gets copies that are handed off before the paths are returned from `GetData`. Explorer gets the same recovery-folder paths for eligible regular files within `APP_DRAG_LIMIT`, but the source waits for the OLE drop result and Explorer's performed copy feedback. A folder copy releases the source files for cleanup on a worker; an accepted Copy without folder-copy feedback retains the source files and starts the watch, because Explorer can start an app with those paths. For Explorer's virtual file formats, the source describes only checked names and metadata during the held gesture. After release it decodes each requested file on a worker and verifies its recorded integrity checks before returning a read-only stream. The stream owns a separate, exclusively opened private handle until OLE releases it. Its path is never in the advertised file list. The stream serves reads in COM's multithreaded apartment. Explorer's performed-copy receipt can finish a virtual transfer when it omits EndOperation. Only one unmarked regular file is eligible. Explorer's virtual folder merge can replace a nested file after folder-level consent alone, so ArcForge uses ordinary files for folders and multi-item selections. Marked archives and selections the descriptors cannot represent also use ordinary files. The write checks the source again for a download mark. Explorer or an app can request an ordinary file list through CF_HDROP; folders and larger selections use private staging on that path. On Wayland, a receiver's `text/uri-list` request that comes before the drop, as GTK 3 file managers such as Thunar make it, is answered only when the workspace allows an early write (`LinuxArchiveDragRequest::early`, the same test as the macOS offer to apps). The drag's worker thread then writes the copies before it sends their paths, hands them off when the drop finishes, and drops them, which removes unmodified copies, when the compositor cancels. A failure of that early write is reported only if a drop follows.
+Copies for an app come from one plan in the workspace, `AppCopyPlan`, on every platform: it reserves session folder numbers and names the paths, and its write step makes the copies there and checks that they landed where they were named. `AppCopies::hand_off` records them as dragged out and gives them to the workspace, which watches them.
+
+On macOS the source offers Finder an `NSFilePromiseProvider` for every
+item. An app can also take a `public.file-url` for each file when the whole
+selection qualifies. Files need recorded sizes, no links and a total of
+at most `APP_DRAG_LIMIT` (128 MiB). Each file must also pass `preview_within`
+at that limit, including the preceding data in a solid stream or compressed
+TAR.
+
+An active in-window `MovePayload` gives one worker per workspace a chance to
+prepare those URLs. Selection changes alone never start a copy. The worker
+handles at most 32 regular files with both the total recorded input and
+output bounded to 8 MiB each. It skips encrypted entries, encrypted names,
+nested encrypted layers, solid streams and unknown lengths. Each entry must
+pass the 8 MiB preview limit. Planning and writing share a two-second
+deadline, checked during reads, with a 1 MiB allowance for archive structure
+per entry and read phase. An internal move, cancellation, generation change
+or an unready worker at the window boundary withdraws its batch. Losing the
+gesture releases the worker even if it is waiting with finished copies.
+The source window, immutable gesture, document and generation must all
+match to consume a batch.
+
+If the entire batch is ready, the promise advertises the URL immediately
+on the same item. Two files then show a count of two. When an app accepts
+the drop, the worker registers the published copies for recovery and the
+workspace watches them for changes. Closing waits for this handoff or
+withdrawal. The user can cancel the gesture with Escape. Registration
+after acceptance has no Stop action.
+
+If preparation was skipped or is incomplete, the drag starts immediately.
+AppKit needs an extra `NSPasteboardItem` for a lazily supplied URL. That
+second item doubles the badge count. Its data provider has to answer
+synchronously when a receiver reads it, sometimes during hover. Writing
+that copy on the main thread remains an exception to the background I/O
+rule. Returning a path before the file exists would race the receiver.
+Folders and files outside the app limit offer only the promise, which
+Finder fulfills on the provider's queue with progress and Stop.
+
+Finder asks for the promised name on the main thread before the drag
+ends. Its write can run later on the provider's queue. The workspace
+withdraws the app copies when Finder claimed the promise and the final
+operation was a copy. Canceling or refusing a drop also withdraws them.
+Other accepted drops hand the copies off to the app.
+
+On macOS 15 and 26 a ready URL opened one document through the Dock
+with no request to write a promise. With the two-item route the Dock
+can also request a promise directly in the user's temporary folder
+(`/private/var/folders/…/T`), even after the drag ends. Its generic
+operation never counts as a Finder claim. The delegate declines such
+writes with `NSUserCancelledError` to avoid opening two documents.
+It recognizes the system path because a sandboxed app has a separate
+temporary directory. This also silently refuses a drop directly into
+that folder in Finder. The Dock checks used an unsandboxed build and
+a short hover. After a longer hover the Dock can show app windows,
+and releasing over the icon then opened nothing in the replay.
+
+An error from an on-demand URL read is reported only when an app took
+the drop. A successful read after that drop hands off its copy at once.
+
+See the [macOS drag measurements and native captures](../screenshots/archive-app-drop/macos-one-item/README.md)
+for the cost of preparing on selection and the Finder, Dock and app checks.
+
+On Windows the OLE source tells File Explorer from other windows when the button is released; Another window that answered with the copy effect gets copies that are handed off before the paths are returned from `GetData`. Explorer gets the same recovery-folder paths for eligible regular files within `APP_DRAG_LIMIT`, but the source waits for the OLE drop result and Explorer's performed copy feedback. A folder copy releases the source files for cleanup on a worker; an accepted Copy without folder-copy feedback retains the source files and starts the watch, because Explorer can start an app with those paths. For Explorer's virtual file formats, the source describes only checked names and metadata during the held gesture. After release it decodes each requested file on a worker and verifies its recorded integrity checks before returning a read-only stream. The stream owns a separate, exclusively opened private handle until OLE releases it. Its path is never in the advertised file list. The stream serves reads in COM's multithreaded apartment. Explorer's performed-copy receipt can finish a virtual transfer when it omits EndOperation. Only one unmarked regular file is eligible. Explorer's virtual folder merge can replace a nested file after folder-level consent alone, so ArcForge uses ordinary files for folders and multi-item selections. Marked archives and selections the descriptors cannot represent also use ordinary files. The write checks the source again for a download mark. Explorer or an app can request an ordinary file list through CF_HDROP; folders and larger selections use private staging on that path. On Wayland, a receiver's `text/uri-list` request that comes before the drop, as GTK 3 file managers such as Thunar make it, is answered only when the workspace allows an early write (`LinuxArchiveDragRequest::early`, the same test as the macOS offer to apps). The drag's worker thread then writes the copies before it sends their paths, hands them off when the drop finishes, and drops them, which removes unmodified copies, when the compositor cancels. A failure of that early write is reported only if a drop follows.
 
 Finder names each accepted promise before ArcForge writes it. The first
 callback can review a visible conflict for a later item. Keep Both applies
