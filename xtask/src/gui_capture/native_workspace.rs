@@ -23,6 +23,9 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "65-scanned-archive-info"
                 | "70-rar-entry-details"
                 | "71-rar-archive-info"
+                | "132-compound-stream"
+                | "133-installer-file"
+                | "134-installer-media"
                 | "95-split-zip-info"
                 // The title names the archive inside another and its chain.
                 | "116-nested-archive"

@@ -5,6 +5,75 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::open_failure::{FailureAction, Pending};
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() {
+    use crate::native_capture::{ReadyScene, Scene};
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let folder = fixture.directory.join("Storage scene fixtures");
+    fs::create_dir(&folder).unwrap();
+    let saved = fixture.directory.join("saved.zip");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    let mut frame = 0;
+    for (scene, name, bytes, expected) in [
+        (
+            Scene::CompoundStream,
+            "Notebook.cfb",
+            include_bytes!("../../../../tests/fixtures/compound/storage-v3.cfb").as_slice(),
+            Some("first\n"),
+        ),
+        (
+            Scene::InstallerFile,
+            "Field Notes.msi",
+            include_bytes!("../../../../tests/fixtures/compound/embedded.msi").as_slice(),
+            Some("The second file.\n"),
+        ),
+        (
+            Scene::InstallerMedia,
+            "Separate media.msi",
+            include_bytes!("../../../../tests/fixtures/compound/external.msi").as_slice(),
+            None,
+        ),
+    ] {
+        fs::write(folder.join(name), bytes).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            frame += 1;
+            let output = native_workspace_frame(
+                &context,
+                &mut workspace,
+                egui::vec2(1280.0, 800.0),
+                frame,
+                vec![],
+            );
+            finish_job(&mut workspace);
+            if let Some(ready) = workspace
+                .prepare_compound_capture(scene, &context, &saved)
+                .unwrap()
+            {
+                let ReadyScene::Compound(view) = ready else {
+                    panic!("unexpected scene {scene:?}")
+                };
+                assert_eq!(view.archive_name, name);
+                assert_eq!(view.preview.as_deref(), expected);
+                assert!(!view.picker_pending);
+                if expected.is_none() {
+                    assert_eq!(view.missing.as_deref(), Some("notes.cab"));
+                    let (label, clip) = painted_text_rect(&output, "This file needs “notes.cab”.")
+                        .expect("visible cabinet notice");
+                    assert!(clip.contains_rect(label));
+                }
+                break;
+            }
+            assert!(Instant::now() < deadline, "{scene:?}: {}", workspace.status);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
 #[test]
 fn installer_media_is_chosen_only_on_request_and_cancel_keeps_raw_streams() {
     const EXTERNAL: &[u8] = include_bytes!("../../../../tests/fixtures/compound/external.msi");

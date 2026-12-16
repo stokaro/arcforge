@@ -1,4 +1,4 @@
-//! Fixtures and readiness checks for split ZIP and AppleDouble scenes.
+//! Fixtures and readiness checks for split ZIP, AppleDouble and compound files.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -67,6 +67,26 @@ impl Fixtures {
         let finder = directory.join(FINDER_ZIP);
         fs::write(&finder, finder_zip()?)?;
         inputs.insert(FINDER_ZIP.to_owned(), file_sha256(&finder)?);
+        // Do not supply notes.cab. The third scene exercises selection
+        // without granting the program access to external media.
+        for (name, bytes) in [
+            (
+                "Notebook.cfb",
+                include_bytes!("../../../tests/fixtures/compound/storage-v3.cfb").as_slice(),
+            ),
+            (
+                "Field Notes.msi",
+                include_bytes!("../../../tests/fixtures/compound/embedded.msi").as_slice(),
+            ),
+            (
+                "Separate media.msi",
+                include_bytes!("../../../tests/fixtures/compound/external.msi").as_slice(),
+            ),
+        ] {
+            let path = directory.join(name);
+            fs::write(&path, bytes)?;
+            inputs.insert(name.into(), file_sha256(&path)?);
+        }
         fs::create_dir(directory.join(EXTRACTION_FOLDER))?;
         Ok(Self { inputs })
     }
@@ -77,6 +97,7 @@ impl Fixtures {
             "split_zip_source": SPLIT_FIXTURE,
             "appledouble_source": APPLE_DOUBLE_FIXTURE,
             "finder_zip_source": DITTO_FIXTURE,
+            "compound_sources": "tests/fixtures/compound",
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
         })
@@ -195,6 +216,44 @@ fn info_size(text: &str) -> bool {
             }) && bytes.strip_suffix(" bytes)").is_some_and(digits)
         }
         None => text.strip_suffix(" bytes").is_some_and(digits),
+    }
+}
+
+pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
+    let guide = "Files/Field Notes/Docs/Guide.txt";
+    let (archive, format, path, preview, missing) = match scene {
+        "132-compound-stream" => (
+            "Notebook.cfb",
+            "ole-cfb",
+            "First/plain",
+            Some("first\n"),
+            None,
+        ),
+        "133-installer-file" => (
+            "Field Notes.msi",
+            "msi",
+            guide,
+            Some("The second file.\n"),
+            None,
+        ),
+        "134-installer-media" => ("Separate media.msi", "msi", guide, None, Some("notes.cab")),
+        _ => return Err(format!("unknown compound scene {scene}").into()),
+    };
+    if value["archive_open"] == true
+        && value["archive_name"] == archive
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && value["selected_entry_name"] == path
+        && value["selection_count"] == 1
+        && value["native_picker_pending"] == false
+        && value["document_dirty"] == false
+        && value["compound"]
+            == json!({"format":format,"inspector_tab":0,"preview":preview,"missing":missing})
+    {
+        Ok(())
+    } else {
+        Err(format!("{scene} did not show the expected compound entry and media state").into())
     }
 }
 

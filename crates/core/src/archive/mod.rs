@@ -6,10 +6,10 @@ mod apple_double_inspect;
 pub mod backends;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "cab/absent.rs")]
 pub mod cab;
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-mod compound;
 mod capabilities;
 mod checksums;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod compound;
 #[cfg(test)]
 mod conformance;
 mod container;
