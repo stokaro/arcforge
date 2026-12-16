@@ -38,6 +38,27 @@ cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
 status=0
+# Exercise a real cross-volume move. A ZIP saves the bytes, but a
+# post-action must also preserve the original file's attributes.
+export TMPDIR="$HOME/test-ufs"
+here=$(mktemp -d "$HOME/test-ufs/source.XXXXXX")
+there=$(mktemp -d "$HOME/test-tmp/destination.XXXXXX")
+printf 'original\n' >"$here/letter.txt"
+setextattr user arcforge-tag unchanged "$here/letter.txt"
+getextattr -qq user arcforge-tag "$here/letter.txt" >"$here/tag"
+test -s "$here/tag"
+code=0
+target/debug/arcforge-cli create "$here/letter.txt" --output "$here/saved.zip" \
+    --after-move-sources "$there" || code=$?
+if [ "$code" -ne 19 ] || [ ! -f "$here/letter.txt" ] || [ -e "$there/letter.txt" ]; then
+    echo "Expected a kept source and empty destination (exit $code)" >&2
+    status=1
+else
+    getextattr -qq user arcforge-tag "$here/letter.txt" >"$here/after"
+    cmp "$here/tag" "$here/after"
+    test -s "$here/saved.zip"
+    echo "Original user attribute intact after the refused cross-volume move"
+fi
 for disk in test-ufs test-tmp; do
     export TMPDIR="$HOME/$disk"
     df -T "$TMPDIR"

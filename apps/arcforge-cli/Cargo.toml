@@ -32,7 +32,7 @@ flate2.workspace = true
 # Checks the digests `hash` prints on every system, not only where mc needs it.
 sha2.workspace = true
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))'.dev-dependencies]
 rustix = { workspace = true, features = ["pty"] }
 
 [lints]
