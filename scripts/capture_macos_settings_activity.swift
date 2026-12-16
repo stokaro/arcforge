@@ -763,14 +763,23 @@ func captureCliLink(_ archive: URL) throws {
     func choose(_ title: String, picture: Bool = false) throws {
         let (menu, how) = try openMenu("ArcForge")
         try require(lines(menu).contains(install) && lines(menu).contains(remove), "Missing or disabled CLI commands")
-        try highlight(title, in: menu)
-        record("selected \(title)", keys: how + ", Down, Return")
         if picture {
+            try highlight(title, in: menu)
+            record("selected \(title)", keys: how + ", Down, Return")
             let frame = bounds(menu) ?? display
             let area = CGRect(x: 0, y: 0, width: frame.maxX + 30, height: frame.maxY + 25)
             try require(shoot("01-command-menu", area: area), "Could not capture the ArcForge menu")
+            try press(Key.enter)
+        } else {
+            // After a modal alert, a reopened menu can receive Down before
+            // the highlight is observable. Invoke the enabled item by name.
+            guard let item = elements(menu).first(where: {
+                text($0, "AXTitle") == title && text($0, "AXEnabled") == "1"
+            }) else { throw Failure("No enabled command for \(title)") }
+            AXUIElementSetMessagingTimeout(item, 1)
+            AXUIElementPerformAction(item, "AXPress" as CFString)
+            record("selected \(title)", keys: how + ", AXPress")
         }
-        try press(Key.enter)
         let question = try alert("Only for Me", "/usr/local/bin")
         try require(buttons(question).contains("All Users…") && buttons(question).contains("Cancel"),
                     "No system or cancel option")

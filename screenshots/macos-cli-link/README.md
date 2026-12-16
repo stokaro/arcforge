@@ -51,3 +51,41 @@ The initial macOS 26 Intel run stopped before the menu opened. The
 waited on the path bar's system icon. A [comparison with stock AppKit](https://github.com/stokaro/arcforge/actions/runs/49730183849)
 also timed out on a system icon request, both with the runner's default
 home directory and with the test home.
+
+## macOS 26 on Intel
+
+The [next packaged build](https://github.com/stokaro/arcforge/tree/0535c29bf79f2de23c0f173b1eea166e77a7572a)
+uses template symbols for the path bar. The [workspace opened on all four
+systems](https://github.com/stokaro/arcforge/actions/runs/49731540656).
+On the hosted Intel guest running 26.7.3 (25G342), creating an
+[AppKit alert](https://github.com/stokaro/arcforge/actions/runs/49734309265)
+then hit the same service. The [stock dialog test](https://github.com/stokaro/arcforge/actions/runs/49735843003)
+reproduced the timeout without ArcForge.
+
+The Intel replay first checked a stock alert and a workspace icon. When
+the icon service repeatedly crashed, the disposable runner used the
+[hosted image workaround](https://github.com/actions/runner-images/issues/14751#issuecomment-7260775432)
+for that service and repeated the control. The application itself makes no changes
+to system services. These are native captures on the repaired guest, at 1× on a
+1920 × 1080 display. The workspace includes the window frame. The menu
+and alert images show just the relevant screen regions.
+
+The [Intel observer](https://github.com/stokaro/arcforge/tree/d85e803dc7780c24674a61a7c3814f78315ab247)
+used the keyboard for the first command, then invoked enabled menu
+items by title through Accessibility after closing the alerts. The
+[light and dark reports](https://github.com/stokaro/arcforge/actions/runs/49738441084)
+each recorded a successful install, fresh-shell run, repair, removal and
+conflict check with zero failures. The job failed **after** both reports
+when the disposable guest could not reload its original icon service.
+The other [three configurations](https://github.com/stokaro/arcforge/actions/runs/49737456177)
+completed both appearances without the workaround.
+
+| View | Light | Dark |
+| --- | --- | --- |
+| Path bar and workspace | [light](macos-26-intel-light/00-path-bar.png) | [dark](macos-26-intel-dark/00-path-bar.png) |
+| Menu | [light](macos-26-intel-light/01-command-menu.png) | [dark](macos-26-intel-dark/01-command-menu.png) |
+| Location | [light](macos-26-intel-light/02-location.png) | [dark](macos-26-intel-dark/02-location.png) |
+| Installed | [light](macos-26-intel-light/03-installed.png) | [dark](macos-26-intel-dark/03-installed.png) |
+| Repair | [light](macos-26-intel-light/04-repair.png) | [dark](macos-26-intel-dark/04-repair.png) |
+| Removal | [light](macos-26-intel-light/05-remove.png) | [dark](macos-26-intel-dark/05-remove.png) |
+| Conflict | [light](macos-26-intel-light/06-conflict.png) | [dark](macos-26-intel-dark/06-conflict.png) |
