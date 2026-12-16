@@ -35,6 +35,10 @@ use crate::jobs::PreparedDocument;
 use crate::{ArchiveWorkspace, RowKey, native_path};
 
 #[cfg(target_os = "macos")]
+#[path = "drag_file_urls.rs"]
+pub(crate) mod file_urls;
+
+#[cfg(target_os = "macos")]
 type PromiseWriter = Arc<dyn Fn(&Path, bool) -> Result<MacPromiseDelivery, String> + Send + Sync>;
 
 /// How the file promise for the receiver's assigned name ended.
@@ -59,6 +63,9 @@ pub struct ArchiveDragRequest {
     /// offers apps nothing: it holds a folder, or more than
     /// [`APP_DRAG_LIMIT`] bytes.
     pub open: Option<AppOpener>,
+    /// The completed copy on the promise itself. In this case there is
+    /// no second, lazy URL item.
+    pub immediate: Option<std::path::PathBuf>,
     /// Told as the drag ends that Finder took the promise, whatever read
     /// the file URL while the button was held. The Dock, which asks for the
     /// promise too but gets the file URL, does not tell it.
@@ -234,6 +241,9 @@ struct Progress {
     /// ends: the drop may still go elsewhere.
     #[cfg(target_os = "macos")]
     pending: Vec<AppCopies>,
+    /// An app has accepted the URL. Its copy must be registered before quit.
+    #[cfg(target_os = "macos")]
+    registering: bool,
     /// Finder took a promised file, told just before the drag ends. The
     /// write itself does not tell: the Dock's write may come first.
     #[cfg(target_os = "macos")]
@@ -377,11 +387,15 @@ impl ArchiveWorkspace {
         };
         let work = ArchiveDragWork::new();
         let for_apps = offers_apps(&document, &selections);
+        let ready = self
+            .drag_file_urls
+            .take(context, origin, selections.len())
+            .filter(|_| for_apps);
         let mut promises = Vec::with_capacity(selections.len());
         let items = finder_drop_items(&document, &selections);
         for (index, (name, selection)) in selections.into_iter().enumerate() {
             let directory = selection.directory;
-            let open = for_apps.then(|| {
+            let open = (for_apps && ready.is_none()).then(|| {
                 self.app_opener(AppCopyPlan {
                     document: Arc::clone(&document),
                     selections: vec![(name.clone(), selection.clone())],
@@ -407,6 +421,7 @@ impl ArchiveWorkspace {
                 directory,
                 write: self.promise_writer(&document, selection, (&items, index), &work, context),
                 open,
+                immediate: ready.as_ref().map(|urls| urls.paths[index].clone()),
                 claimed: promise_claim(&work),
             });
         }
@@ -422,6 +437,18 @@ impl ArchiveWorkspace {
             // while the button was held.
             let to_app = accepted && !progress.promised;
             progress.ended_in_app = Some(to_app);
+            if let Some(urls) = ready
+                && to_app
+            {
+                if urls.accepted.send(state.clone()).is_ok() {
+                    progress.registering = true;
+                } else {
+                    progress.results.push(PromiseOutcome {
+                        delivery: Err("The workspace could not register the dropped files".into()),
+                        warning: None,
+                    });
+                }
+            }
             if to_app && !open_errors.is_empty() {
                 progress.results.push(PromiseOutcome {
                     delivery: Err(open_errors.join("\n")),
@@ -1117,7 +1144,16 @@ impl ArchiveWorkspace {
             if work.conflict_alert.is_some() {
                 return true;
             }
-            Arc::strong_count(&work.state) > 1 || work.writing()
+            // The final writer may have published a result between the
+            // drain above and its last reference going away.
+            Arc::strong_count(&work.state) > 1
+                || work.state.lock().is_ok_and(|state| {
+                    #[cfg(target_os = "macos")]
+                    if !state.handed_off.is_empty() {
+                        return true;
+                    }
+                    state.writing || !state.results.is_empty()
+                })
         });
     }
 
@@ -1404,7 +1440,13 @@ impl ArchiveDragWork {
     }
 
     fn writing(&self) -> bool {
-        self.state.lock().is_ok_and(|state| state.writing)
+        self.state.lock().is_ok_and(|state| {
+            #[cfg(target_os = "macos")]
+            if state.registering {
+                return true;
+            }
+            state.writing
+        })
     }
 
     fn busy(&self) -> bool {

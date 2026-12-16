@@ -1,16 +1,11 @@
-//! AppKit owns the gesture and calls a writer only when a file promise is
-//! fulfilled. An app or the Dock that takes file URLs instead reads the
-//! URL of a second dragging item, and the opener writes its copy only then.
-//! AppKit gives no public way to add a lazily written type to a file
-//! promise provider: it never asks the provider for one, so that item is a
-//! pasteboard item with a data provider. This adapter does not read
-//! archive data or stage a file itself.
+//! AppKit owns the gesture. Finder receives a file promise and writes to
+//! its chosen destination. An already prepared app URL shares that item.
+//! AppKit never asks a promise provider for a lazy extra type, so an
+//! on-demand URL needs its own pasteboard item with a data provider.
 //!
-//! The Dock takes both items of a drop on an app's icon: it reads the file
-//! URL and asks for the promise in the user's temporary folder, then opens
-//! both files in the app. A promise into that folder is refused, so the app
-//! opens only the copy it read, and a drop that ends with the generic
-//! operation, as the Dock's does, is not one where Finder took the promise.
+//! The Dock may ask for both a URL and a promise in a temporary folder.
+//! Decline that promise so the app opens only one copy. A generic drop,
+//! as used by the Dock, does not transfer the promise to Finder.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
@@ -28,7 +23,7 @@ use objc2_app_kit::{
     NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource,
     NSEvent, NSEventMask, NSEventType, NSFilePromiseProvider, NSFilePromiseProviderDelegate,
     NSPasteboard, NSPasteboardItem, NSPasteboardItemDataProvider, NSPasteboardType,
-    NSPasteboardTypeFileURL, NSView, NSWindow, NSWorkspace,
+    NSPasteboardTypeFileURL, NSPasteboardWritingOptions, NSView, NSWindow, NSWorkspace,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCocoaErrorDomain, NSDictionary, NSError, NSFileManager,
@@ -59,8 +54,10 @@ pub struct FilePromise {
     pub name: String,
     pub directory: bool,
     pub write: PromiseWriter,
-    /// `None` offers apps and the Dock nothing: only Finder takes the item.
+    /// A separate item when an app must request its URL on demand.
     pub open: Option<FileOpener>,
+    /// A complete file URL offered on the promise instead of a separate item.
+    pub immediate: Option<PathBuf>,
     pub claimed: PromiseClaim,
 }
 
@@ -117,6 +114,46 @@ impl UrlProvider {
         .absoluteString()
     }
 }
+
+// The single item keeps the provider's promise types first. AppKit gets
+// a URL string at pasteboard write time, never a request to create a copy.
+define_class!(
+    // SAFETY: The provider is initialized with its usual type and delegate.
+    // The extra immutable URL is detached from the archive and the UI.
+    #[unsafe(super(NSFilePromiseProvider))]
+    #[thread_kind = AnyThread]
+    #[ivars = Retained<NSString>]
+    #[name = "ArcForgeReadyPromise"]
+    struct ReadyPromise;
+
+    impl ReadyPromise {
+        #[unsafe(method_id(writableTypesForPasteboard:))]
+        fn types(&self, board: &NSPasteboard) -> Retained<NSArray<NSPasteboardType>> {
+            // SAFETY: Exact NSPasteboardWriting superclass method signature.
+            let types: Retained<NSArray<NSPasteboardType>> = unsafe { msg_send![super(self), writableTypesForPasteboard: board] };
+            types.arrayByAddingObject(file_url_type())
+        }
+
+        #[unsafe(method(writingOptionsForType:pasteboard:))]
+        fn options(&self, kind: &NSPasteboardType, board: &NSPasteboard) -> NSPasteboardWritingOptions {
+            if kind.isEqualToString(file_url_type()) {
+                return NSPasteboardWritingOptions::empty();
+            }
+            // SAFETY: Preserve AppKit's own options for all other types.
+            unsafe { msg_send![super(self), writingOptionsForType: kind, pasteboard: board] }
+        }
+
+        #[unsafe(method_id(pasteboardPropertyListForType:))]
+        fn property(&self, kind: &NSPasteboardType) -> Option<Retained<AnyObject>> {
+            if kind.isEqualToString(file_url_type()) {
+                Some(Retained::into_super(Retained::into_super(self.ivars().clone())))
+            } else {
+                // SAFETY: Exact NSPasteboardWriting superclass method signature.
+                unsafe { msg_send![super(self), pasteboardPropertyListForType: kind] }
+            }
+        }
+    }
+);
 
 struct PromiseState {
     item: FilePromise,
@@ -483,11 +520,26 @@ impl ArchiveDrag {
             let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
             let delegate_object: &ProtocolObject<dyn NSFilePromiseProviderDelegate> =
                 ProtocolObject::from_ref(&*delegate);
-            let provider = NSFilePromiseProvider::initWithFileType_delegate(
-                NSFilePromiseProvider::alloc(),
-                &content_type.identifier(),
-                delegate_object,
-            );
+            let provider = if let Some(path) = delegate.ivars().item.immediate.as_ref() {
+                let Some(url) = path.to_str().and_then(|path| {
+                    NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path), false)
+                        .absoluteString()
+                }) else {
+                    return false;
+                };
+                let promise = ReadyPromise::alloc().set_ivars(url);
+                // SAFETY: Invoke the required designated initializer with the same delegate.
+                let initialized: Retained<ReadyPromise> = unsafe {
+                    msg_send![super(promise), initWithFileType: &*content_type.identifier(), delegate: delegate_object]
+                };
+                Retained::into_super(initialized)
+            } else {
+                NSFilePromiseProvider::initWithFileType_delegate(
+                    NSFilePromiseProvider::alloc(),
+                    &content_type.identifier(),
+                    delegate_object,
+                )
+            };
             // SAFETY: userInfo retains our own delegate until AppKit disposes
             // this provider. The delegate has no owning reference back.
             unsafe { provider.setUserInfo(Some(delegate.as_ref())) };

@@ -1336,6 +1336,8 @@ pub struct ArchiveWorkspace {
     request: u64,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     native_archive_drag_attached: bool,
+    #[cfg(target_os = "macos")]
+    drag_file_urls: moving::outbound::file_urls::DragFileUrls,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     archive_drags: Vec<ArchiveDragWork>,
     current: Option<Ticket>,
@@ -1745,6 +1747,8 @@ impl ArchiveWorkspace {
             request: 0,
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             native_archive_drag_attached: false,
+            #[cfg(target_os = "macos")]
+            drag_file_urls: Default::default(),
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             archive_drags: Vec::new(),
             current: None,

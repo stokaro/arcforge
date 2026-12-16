@@ -2906,6 +2906,130 @@ fn a_finder_conflict_waits_for_an_open_file_picker_to_deliver_its_choice() {
 }
 
 #[cfg(target_os = "macos")]
+fn wait_for_drag_result(mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < end, "the drag worker did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn ready_drag_path(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> PathBuf {
+    drag_first_row(workspace, context);
+    workspace.prepare_drag_file_urls(context);
+    wait_for_drag_result(|| workspace.drag_file_urls.paths().is_some());
+    let path = workspace.drag_file_urls.paths().unwrap()[0].clone();
+    assert_eq!(fs::read(&path).unwrap(), b"Fixture preview\n");
+    // More frames in the same gesture must not start more writes.
+    workspace.prepare_drag_file_urls(context);
+    assert_eq!(
+        workspace.drag_file_urls.paths().unwrap(),
+        std::slice::from_ref(&path)
+    );
+    assert!(workspace.temporary.copies().is_empty());
+    path
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_uses_one_promise_and_watches_the_exact_file_an_app_drops() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = ready_drag_path(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].immediate.as_ref(), Some(&path));
+    assert!(requests[0].open.is_none());
+    ended(true);
+    wait_for_drag_result(|| {
+        workspace.update_archive_drag();
+        workspace.temporary.copies().len() == 1
+            && workspace.status == "Gave the dropped items to the app"
+    });
+    workspace.close(&context);
+    assert!(path.exists());
+    edit_in_app(&mut workspace, &context, &path);
+    assert_eq!(
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_withdraws_when_finder_claims_the_promise_or_the_drag_is_canceled() {
+    for finder in [false, true] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        let path = ready_drag_path(&mut workspace, &context);
+        let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        assert!(requests[0].open.is_none());
+        if finder {
+            (requests[0].claimed)();
+        }
+        ended(finder);
+        wait_for_drag_result(|| !path.exists());
+        if finder {
+            let target = fixture.directory.join("Finder").join("notes.txt");
+            fs::create_dir(target.parent().unwrap()).unwrap();
+            (requests[0].write)(&target, false).unwrap();
+            assert_eq!(fs::read(target).unwrap(), b"Fixture preview\n");
+        }
+        workspace.update_archive_drag();
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_never_reuses_a_copy_for_another_gesture_or_an_internal_move() {
+    for replacement in [false, true] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        let path = ready_drag_path(&mut workspace, &context);
+        if replacement {
+            drag_first_row(&mut workspace, &context);
+            let (requests, _, _) = workspace.prepare_native_archive_drag(&context).unwrap();
+            assert!(requests[0].immediate.is_none());
+            assert!(requests[0].open.is_some());
+        } else {
+            egui::DragAndDrop::clear_payload(&context);
+            workspace.prepare_drag_file_urls(&context);
+        }
+        wait_for_drag_result(|| !path.exists());
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_does_not_prepare_ordinary_selection_changes_or_decrypt_files() {
+    for encrypted in [false, true] {
+        let fixture = if encrypted {
+            encrypted_fixture()
+        } else {
+            Fixture::new(b"notes.txt")
+        };
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        workspace.set_native_archive_drag_attached(true);
+        workspace.select_row(0, egui::Modifiers::NONE);
+        if encrypted {
+            drag_first_row(&mut workspace, &context);
+        }
+        workspace.prepare_drag_file_urls(&context);
+        assert!(!workspace.drag_file_urls.started());
+    }
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");

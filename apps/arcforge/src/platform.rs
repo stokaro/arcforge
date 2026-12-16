@@ -1497,8 +1497,15 @@ impl NativeShell {
         #[cfg(target_os = "macos")]
         {
             let _ = frame;
+            let outside = self
+                .archive_drag
+                .as_ref()
+                .is_some_and(|drag| drag.has_outside_drag());
+            if !outside {
+                workspace.prepare_drag_file_urls(context);
+            }
             if let Some(drag) = &mut self.archive_drag
-                && drag.has_outside_drag()
+                && outside
                 && let Some((items, ended, work)) = workspace.prepare_native_archive_drag(context)
             {
                 let items = items
@@ -1517,6 +1524,7 @@ impl NativeShell {
                                 })
                             }),
                             open: item.open,
+                            immediate: item.immediate,
                             claimed: item.claimed,
                         }
                     })
