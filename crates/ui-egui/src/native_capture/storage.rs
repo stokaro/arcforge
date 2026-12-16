@@ -135,9 +135,15 @@ impl ArchiveWorkspace {
         let document = self.document.clone().ok_or("no current file view")?;
         // Use the row menu's Open as Archive command for both layers.
         // Do not open a second, pre-extracted copy of the FAT volume.
-        if matches!(scene, Scene::QcowNested | Scene::DmgNested)
-            && let Some(inner) = ["Logical disk.img", "Partition 1.img"].get(self.levels.depth())
-        {
+        let layers: &[&str] = match scene {
+            Scene::QcowNested | Scene::DmgNested => &["Logical disk.img", "Partition 1.img"],
+            _ => &[],
+        };
+        let depth = self.levels.depth();
+        if depth > layers.len() {
+            return Err(format!("unexpected nesting depth {depth} in {archive}"));
+        }
+        if let Some(inner) = layers.get(depth) {
             let id = document
                 .snapshot
                 .entries

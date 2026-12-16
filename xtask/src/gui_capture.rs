@@ -10073,6 +10073,13 @@ mod tests {
             observed["native_picker_pending"] = json!(false);
             observed["compound"] =
                 json!({"format":format,"inspector_tab":0,"preview":preview,"missing":missing});
+            observed["enclosing_entries"] = json!([]);
+            if matches!(
+                format,
+                "fat" | "exfat" | "ntfs" | "ext4" | "squashfs" | "cramfs"
+            ) {
+                observed["selected_size"] = json!(preview.unwrap().len());
+            }
             if let Some(fmt) = match name {
                 "143-qcow-inside" => Some("qcow2"),
                 "144-dmg-inside" => Some("dmg"),
@@ -10100,6 +10107,24 @@ mod tests {
                 observed["preview_image_size"] = json!([16, 16]);
             }
             validate_scene(&observed, name, None, [1280, 800]).unwrap();
+            for bad in [Value::Null, json!([["qcow2", "Logical disk.img"]])] {
+                let mut changed = observed.clone();
+                changed["enclosing_entries"] = bad;
+                assert!(
+                    validate_scene(&changed, name, None, [1280, 800]).is_err(),
+                    "{name} accepted missing or unexpected enclosing entries"
+                );
+            }
+            if observed["selected_size"].is_number() {
+                for bad in [Value::Null, json!(1)] {
+                    let mut changed = observed.clone();
+                    changed["selected_size"] = bad;
+                    assert!(
+                        validate_scene(&changed, name, None, [1280, 800]).is_err(),
+                        "{name} accepted a missing or incorrect byte count"
+                    );
+                }
+            }
             for (key, bad) in [
                 ("/snapshot_id", Value::Null),
                 ("/archive_name", json!("Other.msi")),
