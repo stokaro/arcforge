@@ -28,7 +28,26 @@ func tab(_ shift:Bool) {
     }
     step(0.15)
 }
+final class ReviewBox: NSScrollView {
+    var behavior = "bare"
+    override var acceptsFirstResponder: Bool {
+        if behavior == "explicit" { return true }
+        return super.acceptsFirstResponder
+    }
+    override func becomeFirstResponder() -> Bool {
+        print("scroll becomes",behavior,window?.keyViewSelectionDirection.rawValue ?? 42)
+        if let window,let doc=documentView,
+           (behavior=="always" || (["previous","explicit"].contains(behavior) && window.keyViewSelectionDirection == .selectingPrevious)) {
+            return window.makeFirstResponder(doc)
+        }
+        return super.becomeFirstResponder()
+    }
+}
 final class Review: NSTextView {
+    override func becomeFirstResponder() -> Bool {
+        print("list becomes",window?.keyViewSelectionDirection.rawValue ?? 42)
+        return super.becomeFirstResponder()
+    }
     var native = false
     override func keyDown(with event:NSEvent) {
         print("review received", event.keyCode, event.modifierFlags.rawValue)
@@ -45,13 +64,14 @@ final class Review: NSTextView {
     }
 }
 step()
-for behavior in ["native","leave-scroll","wrapper","link","direct"] {
+for behavior in ["baseline","previous","always","explicit"] {
 for lines in [3,65] {
     let a=NSAlert()
     a.messageText="Check list"
     for title in ["Choose Destination…","Options…","Cancel"] { a.addButton(withTitle:title) }
     let frame=NSRect(x:0,y:0,width:460,height:132)
-    let scroll=NSScrollView(frame:frame)
+    let scroll=ReviewBox(frame:frame)
+    scroll.behavior=behavior
     scroll.hasVerticalScroller=true
     scroll.autohidesScrollers=true
     let txt=Review(frame:frame)
