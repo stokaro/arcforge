@@ -25,8 +25,8 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
 | `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
 | `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
-| `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
-| `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
+| `container-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
+| `package-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `object-views-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: checked object headers and file-backed section views |
 | `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
@@ -740,6 +740,40 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. One archive. Ar
 | brotli | partial | unsupported |  | Brotli around the CPIO, with a .br name. |
 | lzw | partial | unsupported |  | Unix compress around the CPIO. |
 
+### Apple Archive (`aar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Read-only. LZFSE and LZ4 compressed chunks can expand to 64 MiB each. Encrypted archives, patches, data-free manifests and LZFSE v1 blocks are unsupported. Devices are never created. Links follow the extraction policy.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | AA01 and YAA1 headers, or an Apple compression frame followed by Apple Archive headers. A filename alone is insufficient. |
+| list | partial |  | One pass checks the headers and ranges under the operation limits. A malformed or cut archive fails to open. |
+| metadata | partial |  | UTF-8 paths, type, link target, mode, owner and group IDs, data length and modification time. Auxiliary blobs are skipped by length. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads files and compares all recorded POSIX cksum, SHA-1, SHA-256, SHA-384 and SHA-512 values. Files without a digest or a verified covering stream remain unverified. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted Apple Archives are unsupported. |
+| header_encryption | unsupported |  | Encrypted Apple Archives are unsupported. |
+| solid_streams | partial |  | A compressed archive is read in order. Going back starts a new decoder. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | No editable archive comment. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Plain headers and raw chunks. |
+| deflate | partial | unsupported |  | Zlib in pbzz. |
+| lzma2 | partial | unsupported |  | XZ in pbzx, as aa -a lzma writes. |
+| lzfse | partial | unsupported |  | LZFSE v2, LZVN and literal blocks in pbze or pbzx. |
+| lz4 | partial | unsupported |  | Apple LZ4 frames in pbz4. |
+
 ### XAR (`xar`)
 
 Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Format version 1. An encoding of another name is listed and its member refused by name.
@@ -846,7 +880,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Paylo
 
 ### PKG (`pkg`)
 
-Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. CPIO and Apple Archive payloads expand into their files. The older package that is a folder is not a file to open. Nothing installs, and no script runs.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -877,6 +911,8 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat 
 | bzip2 | partial | unsupported |  | The XAR's bzip2 encoding. |
 | lzma | partial | unsupported |  | The XAR's lzma encoding. |
 | lzma2 | partial | unsupported |  | A payload in pbzx chunks, as pkgbuild --compression latest writes. |
+| lzfse | partial | unsupported |  | LZFSE v2 or LZVN in an Apple Archive payload. |
+| lz4 | partial | unsupported |  | Apple LZ4 in an Apple Archive payload. |
 
 ### Microsoft Cabinet (`cab`)
 
@@ -1139,7 +1175,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-65 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+66 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

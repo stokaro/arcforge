@@ -217,7 +217,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: PACKAGE_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header",
+        entry_point: "registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header",
     },
     ProviderRecord {
         id: PACKAGE_PROVIDER,
@@ -295,6 +295,16 @@ pub const PROVIDERS: &[ProviderRecord] = &[
 /// a XAR and compute the digests that packages record; the decoders are the
 /// ones of `stream-rs`.
 const PACKAGE_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "ferrosys-lzfse",
+        version: "0.9.0",
+        features: &[],
+    },
+    Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-encode", "safe-decode", "checked-decode"],
+    },
     Dependency {
         name: "quick-xml",
         version: "0.41.0",
@@ -1129,7 +1139,10 @@ macro_rules! package {
             provider: Some($provider),
             operations: &[
                 offered(O::Detect, S::Partial, $provider, $detect),
-                offered(O::List, S::Partial, $provider, PACKAGE_LIST),
+                offered(O::List, S::Partial, $provider, match $format {
+                    PackageFormat::Aar => "One pass checks the headers and ranges under the operation limits. A malformed or cut archive fails to open.",
+                    _ => PACKAGE_LIST,
+                }),
                 offered(O::Metadata, S::Partial, $provider, $metadata),
                 offered(O::ReadStream, S::Partial, $provider, PACKAGE_READ),
                 offered(O::RawExtract, S::Partial, $provider, PACKAGE_EXTRACT),
@@ -1150,8 +1163,8 @@ macro_rules! package {
                 ),
             ],
             features: &[
-                feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
-                feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::ContentEncryption, S::Unsupported, &[], package_encryption($format)),
+                feature(F::HeaderEncryption, S::Unsupported, &[], package_encryption($format)),
                 feature(F::SolidStreams, if $format.solid() { S::Partial } else { S::Unsupported }, &[], $solid),
                 feature(
                     F::Volumes,
@@ -1172,6 +1185,13 @@ macro_rules! package {
             boundary: $boundary,
         }
     };
+}
+
+const fn package_encryption(format: PackageFormat) -> &'static str {
+    match format {
+        PackageFormat::Aar => "Encrypted Apple Archives are unsupported.",
+        _ => "The format has no encryption.",
+    }
 }
 
 const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
@@ -1822,6 +1842,27 @@ pub const RECORDS: &[FormatRecord] = &[
         boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
     ),
     package!(
+        PackageFormat::Aar,
+        CONTAINER_PROVIDER,
+        &[],
+        &["aar", "yaa"],
+        detect: "AA01 and YAA1 headers, or an Apple compression frame followed by Apple Archive headers. A filename alone is insufficient.",
+        metadata: "UTF-8 paths, type, link target, mode, owner and group IDs, data length and modification time. Auxiliary blobs are skipped by length.",
+        test: "Reads files and compares all recorded POSIX cksum, SHA-1, SHA-256, SHA-384 and SHA-512 values. Files without a digest or a verified covering stream remain unverified.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "A compressed archive is read in order. Going back starts a new decoder.",
+        comments: "No editable archive comment.",
+        codecs: &[
+            package_codec("stored", "Plain headers and raw chunks."),
+            package_codec("deflate", "Zlib in pbzz."),
+            package_codec("lzma2", "XZ in pbzx, as aa -a lzma writes."),
+            package_codec("lzfse", "LZFSE v2, LZVN and literal blocks in pbze or pbzx."),
+            package_codec("lz4", "Apple LZ4 frames in pbz4."),
+        ],
+        boundary: "Read-only. LZFSE and LZ4 compressed chunks can expand to 64 MiB each. Encrypted archives, patches, data-free manifests and LZFSE v1 blocks are unsupported. Devices are never created. Links follow the extraction policy.",
+    ),
+    package!(
         PackageFormat::Xar,
         CONTAINER_PROVIDER,
         &[],
@@ -1904,8 +1945,10 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("bzip2", "The XAR's bzip2 encoding."),
             package_codec("lzma", "The XAR's lzma encoding."),
             package_codec("lzma2", "A payload in pbzx chunks, as pkgbuild --compression latest writes."),
+            package_codec("lzfse", "LZFSE v2 or LZVN in an Apple Archive payload."),
+            package_codec("lz4", "Apple LZ4 in an Apple Archive payload."),
         ],
-        boundary: "Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.",
+        boundary: "Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. CPIO and Apple Archive payloads expand into their files. The older package that is a folder is not a file to open. Nothing installs, and no script runs.",
     ),
     FormatRecord {
         id: "cab",

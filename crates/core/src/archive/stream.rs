@@ -352,6 +352,12 @@ pub enum StreamFailure {
     Unsupported {
         detail: String,
     },
+    /// A worker discovered the particular decoder it needs after reading
+    /// the first bytes of a compressed chunk. Its known-answer check failed.
+    ProviderUnavailable {
+        provider: &'static str,
+        reason: String,
+    },
     /// A limit stopped decoding before the end.
     Limit {
         limit: String,
@@ -417,6 +423,7 @@ impl std::fmt::Display for StreamFailure {
             Self::NeedsDictionary { id: None } => formatter.write_str(
                 "the stream needs a preset dictionary, and dictionaries are not supported",
             ),
+            Self::ProviderUnavailable { reason, .. } => formatter.write_str(reason),
             Self::Unsupported { detail } => formatter.write_str(detail),
             Self::Limit { limit } => formatter.write_str(limit),
             Self::Memory { .. } => write!(formatter, "{}", ArchiveError::from(self.clone())),
@@ -440,6 +447,10 @@ impl From<StreamFailure> for ArchiveError {
             StreamFailure::NeedsDictionary { .. } | StreamFailure::Unsupported { .. } => {
                 Self::Unsupported(failure.to_string())
             }
+            StreamFailure::ProviderUnavailable { provider, reason } => Self::ProviderUnavailable {
+                provider: provider.into(),
+                reason,
+            },
             StreamFailure::Limit { limit } => Self::LimitExceeded(limit),
             StreamFailure::Memory { needed, limit } => Self::MemoryNeeded { needed, limit },
             StreamFailure::Cancelled => Self::Cancelled,

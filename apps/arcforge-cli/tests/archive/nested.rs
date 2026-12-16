@@ -441,6 +441,44 @@ fn inno_offers_its_payload_and_an_explicit_program_view() {
 }
 
 #[test]
+fn apple_archive_extracts_a_selected_file_from_a_package_or_standalone_frame() {
+    let fixture = Fixture::new();
+    for (name, bytes, root) in [
+        (
+            "Travel.aar",
+            include_bytes!("../../../../tests/fixtures/apple-archive/linked.aar").as_slice(),
+            "",
+        ),
+        (
+            "Sample.pkg",
+            include_bytes!("../../../../tests/fixtures/apple-archive/example.pkg").as_slice(),
+            "Example/",
+        ),
+    ] {
+        let file = fixture.0.join(name);
+        fs::write(&file, bytes).unwrap();
+        let listing = success(cli("list", &file, &["--json"]));
+        let path = format!("{root}Documents/Notes.txt");
+        let id = entry_id(&listing, &path);
+        let out = fixture.0.join(format!("{name}.out"));
+        success(cli(
+            "extract",
+            &file,
+            &[
+                "--json",
+                "--entry",
+                &id.to_string(),
+                "--output",
+                out.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(fs::read(out.join(&path)).unwrap(), b"Blue color\n");
+        assert!(!out.join(format!("{root}Documents/Pattern.bin")).exists());
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn pe_resource_views_export_bitmap_and_original_by_id_and_keep_the_zip_alternative() {
     let fixture = Fixture::new();
     let archive = create_zip(&fixture.0, "contents.zip", &[("nested.txt", b"Notes\n")]);

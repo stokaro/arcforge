@@ -11,6 +11,7 @@ pub const PACKAGE_PROVIDER: &str = "package-rs";
 pub enum PackageFormat {
     Ar,
     Cpio,
+    Aar,
     Xar,
     Deb,
     Rpm,
@@ -20,9 +21,10 @@ pub enum PackageFormat {
 }
 
 impl PackageFormat {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Ar,
         Self::Cpio,
+        Self::Aar,
         Self::Xar,
         Self::Deb,
         Self::Rpm,
@@ -35,6 +37,7 @@ impl PackageFormat {
         match self {
             Self::Ar => "ar",
             Self::Cpio => "cpio",
+            Self::Aar => "aar",
             Self::Xar => "xar",
             Self::Deb => "deb",
             Self::Rpm => "rpm",
@@ -48,6 +51,7 @@ impl PackageFormat {
         match self {
             Self::Ar => "AR",
             Self::Cpio => "CPIO",
+            Self::Aar => "Apple Archive",
             Self::Xar => "XAR",
             Self::Deb => "DEB",
             Self::Rpm => "RPM",

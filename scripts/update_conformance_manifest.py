@@ -16,6 +16,7 @@ SHA-256.
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
+  aar              CPython field lengths and file digests from the plain aa fixture
   msi             7-Zip, msiextract and cabextract for the merge module
   streams         the payload table of the corpus the fixture comes from
   packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
@@ -510,6 +511,40 @@ def read_object(fixture, data, scratch):
     return reader, raw + exports
 
 
+def read_aar(data):
+    """Walk only the uncompressed aa fixture, checking SHA-256 against its actual data."""
+    rows, at = [], 0
+    while at < len(data):
+        assert data[at:at + 4] == b"AA01"
+        end = at + int.from_bytes(data[at + 4:at + 6], "little")
+        assert at + 6 < end <= len(data)
+        at += 6
+        fields = {}
+        while at < end:
+            key = data[at:at + 3].decode("ascii")
+            tag = chr(data[at + 3])
+            at += 4
+            if tag == "P":
+                width = int.from_bytes(data[at:at + 2], "little")
+                at += 2
+            else:
+                width = {"1": 1, "2": 2, "A": 2, "F": 4, "G": 20, "H": 32, "I": 48, "J": 64}[tag]
+            assert at + width <= end and key not in fields
+            fields[key] = data[at:at + width]
+            at += width
+        name = fields["PAT"].decode()
+        kind = {b"D": "directory", b"L": "symlink", b"F": "file"}[fields["TYP"]]
+        body = None
+        if kind == "file":
+            size = int.from_bytes(fields["DAT"], "little")
+            body = data[at:at + size]
+            assert len(body) == size and sha256(body) == fields["SH2"].hex()
+            at += size
+        if name:
+            rows.append(entry(name, kind, body))
+    return python_tool(), rows
+
+
 def read_inno(data, scratch):
     """Read the Unicode fixture without running the setup program."""
     reader = program(["innoextract"])
@@ -656,6 +691,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "aar":
+        reader, entries = read_aar(data)
     elif format_id == "inno":
         reader, entries = read_inno(data, scratch)
     elif format_id == "nsis":

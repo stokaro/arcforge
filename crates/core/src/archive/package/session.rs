@@ -737,6 +737,18 @@ impl ArchiveSession for PackageSession {
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
     ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_integrity(entry, _policy, limits, cancel, progress)
+            .map(|(bytes, _)| bytes)
+    }
+
+    fn preview_with_integrity(
+        &self,
+        entry: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<(Vec<u8>, bool), ArchiveError> {
         let data = self.data(entry)?;
         let (size, to_reach) = match &data {
             Data::None { .. } if self.is_file(entry)? => (0, None),
@@ -776,23 +788,24 @@ impl ArchiveSession for PackageSession {
         // behind it takes none.
         let mut bytes = Vec::new();
         let decoded = std::cell::Cell::new(0);
-        pass.copy(
-            &data,
-            false,
-            &mut |passed| {
-                decoded.set(passed);
-                progress.report(copying(0, passed));
-            },
-            &mut |chunk| {
-                bytes.extend_from_slice(chunk);
-                progress.report(copying(bytes.len(), decoded.get()));
-                Ok(())
-            },
-        )
-        .map_err(|failed| failed.error)?;
+        let copied = pass
+            .copy(
+                &data,
+                false,
+                &mut |passed| {
+                    decoded.set(passed);
+                    progress.report(copying(0, passed));
+                },
+                &mut |chunk| {
+                    bytes.extend_from_slice(chunk);
+                    progress.report(copying(bytes.len(), decoded.get()));
+                    Ok(())
+                },
+            )
+            .map_err(|failed| failed.error)?;
         cancel.check()?;
         self.reopen()?;
-        Ok(bytes)
+        Ok((bytes, copied.verified))
     }
 
     /// Some members have a check of their own, and others rely on that of
@@ -888,11 +901,12 @@ impl PackageSession {
         let (window, format, part) = match data {
             Data::Range(range) => {
                 let part = &self.contents.parts[range.part];
+                if let Some(memory) = part.block_memory() {
+                    return Ok(Some(memory));
+                }
                 match part.layers.first() {
                     Some(Layer::Stream(format)) => (part.window, *format, Some(range.part)),
                     Some(Layer::SetupLzma) => return Ok(self.first_memory[range.part]),
-                    // A chunked XZ has the same dictionary throughout, and
-                    // its decoder checks each chunk.
                     _ => return Ok(None),
                 }
             }

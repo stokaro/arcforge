@@ -1297,6 +1297,23 @@
         {"id": 2, "path": "Notes.txt", "kind": "file", "size": 24, "sha256": "9b100885aaff55515992bef07397f652c0fa6e1b8fb96ed0d97b763f09a3a28c"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "aar/plain",
+      "provider": "container-rs",
+      "format": "aar",
+      "source": "tests/fixtures/apple-archive/plain.aar",
+      "name": "plain.aar",
+      "creator": {"name": "Apple aa", "version": "macOS 27.2.1", "generator": "research/apple-fixtures/generate.py"},
+      "input_sha256": "c39449d55afa7e8af2442f3c25237cf3e72736474218aa9356edb3f5e60f4ca1",
+      "expected_by": {"name": "CPython", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "Documents", "kind": "directory"},
+        {"id": 1, "path": "Documents/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 2, "path": "Documents/Notes.txt", "kind": "file", "size": 11, "sha256": "b5328ddadb5ed6440e4345da81e53fce604b0953a3b92b21d0230450dfaa5243"},
+        {"id": 3, "path": "Documents/Shortcut", "kind": "symlink"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -2005,7 +2022,7 @@
       "reason": "Scan for Entries reads the local headers of the one file it is given and never looks for another, so it can be used when a volume is missing."
     },
     {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."},
-    {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
+    {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO, the supported Apple Archive variants and XAR have no password operation."},
     {"provider": "package-rs", "category": "wrong_password", "reason": "The supported DEB, RPM, PKG, NSIS and Inno Setup variants have no password operation."},
     {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
     {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."},

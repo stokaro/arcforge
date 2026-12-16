@@ -1411,6 +1411,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "tar-gnu",
                         "ar",
                         "cpio",
+                        "aar",
                         "xar",
                         "deb",
                         "rpm",

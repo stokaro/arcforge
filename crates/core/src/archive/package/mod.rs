@@ -30,6 +30,7 @@ use super::{
     ProviderDescriptor,
 };
 
+mod apple;
 mod ar;
 mod cpio;
 mod deb;
@@ -83,7 +84,11 @@ impl PackageFormat {
             Self::Inno => &["stored", "deflate", "bzip2", "lzma", "lzma2"],
             // A CPIO can be inside any stream.
             Self::Cpio => return read_codecs(),
-            Self::Xar | Self::Pkg => &["stored", "deflate", "bzip2", "lzma", "lzma2"],
+            Self::Xar => &["stored", "deflate", "bzip2", "lzma", "lzma2"],
+            Self::Aar => &["stored", "deflate", "lzma2", "lzfse", "lz4"],
+            Self::Pkg => &[
+                "stored", "deflate", "bzip2", "lzma", "lzma2", "lzfse", "lz4",
+            ],
             Self::Deb | Self::Rpm => &["stored", "deflate", "bzip2", "lzma", "lzma2", "zstd"],
         };
         named.iter().map(|&codec| codec.to_owned()).collect()
@@ -100,6 +105,8 @@ impl PackageFormat {
             Some(Self::Deb)
         } else if packages && prefix.starts_with(&rpm::LEAD_MAGIC) {
             Some(Self::Rpm)
+        } else if !packages && (apple::raw(prefix) || input::Frame::of(prefix).is_some()) {
+            Some(Self::Aar)
         } else if !packages && cpio::looks_like_header(prefix) {
             Some(Self::Cpio)
         } else {
@@ -171,7 +178,7 @@ fn variant(format: PackageFormat) -> FormatCapabilities {
     }
 }
 
-/// The provider of AR, CPIO and XAR archives, or of the packages.
+/// The provider of AR, CPIO, Apple Archive and XAR files, or of the packages.
 pub(super) struct PackageProvider {
     packages: bool,
 }
@@ -469,6 +476,7 @@ fn open(
     );
     let contents = match format {
         PackageFormat::Ar => ar::open(&opening, &path, sidecars),
+        PackageFormat::Aar => apple::open(&opening),
         PackageFormat::Cpio => cpio::open(&opening),
         PackageFormat::Xar => xar::open(&opening),
         PackageFormat::Deb => deb::open(&opening),
@@ -583,6 +591,9 @@ fn first_memory(
                 .is_some_and(|deadline| Instant::now() >= deadline)
             {
                 return Err(ArchiveError::LimitExceeded(budget.time_limit));
+            }
+            if let Some(memory) = part.block_memory() {
+                return Ok(Some(memory));
             }
             if let Some(Layer::SetupLzma) = part.layers.first() {
                 // A single LZMA dictionary, with no decoded size field.

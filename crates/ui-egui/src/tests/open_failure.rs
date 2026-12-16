@@ -848,6 +848,38 @@ fn inno_opens_as_files_and_can_switch_to_the_enclosing_program() {
 }
 
 #[test]
+fn apple_archive_lists_the_payload_before_any_extraction() {
+    let context = egui::Context::default();
+    for (name, bytes, root) in [
+        (
+            "Travel.aar",
+            include_bytes!("../../../../tests/fixtures/apple-archive/linked.aar").as_slice(),
+            "",
+        ),
+        (
+            "Sample.pkg",
+            include_bytes!("../../../../tests/fixtures/apple-archive/example.pkg").as_slice(),
+            "Example/",
+        ),
+    ] {
+        let fixture = Fixture::new(b"nested.txt");
+        fs::write(&fixture.path, bytes).unwrap();
+        let workspace = opened_workspace(&fixture, &context);
+        let doc = workspace.document.as_ref().unwrap();
+        let format = if root.is_empty() { "aar" } else { "pkg" };
+        assert_eq!(doc.snapshot.capabilities().format.id, format, "{name}");
+        assert!(
+            doc.snapshot
+                .entries
+                .iter()
+                .any(|e| e.name.display == format!("{root}Documents/Notes.txt"))
+        );
+        assert!(!doc.snapshot.capabilities().format.write);
+        assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn pe_resource_views_can_switch_to_the_zip_and_back_with_open_as() {
     let context = egui::Context::default();
     let fixture = Fixture::new(b"nested.txt");

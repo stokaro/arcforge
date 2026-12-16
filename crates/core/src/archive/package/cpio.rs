@@ -374,7 +374,7 @@ fn next(
 }
 
 /// Go forward `count` bytes, or fail with `cut` when they are not there.
-fn pass(
+pub(super) fn pass(
     input: &mut dyn TarInput,
     count: u64,
     cut: impl Fn() -> ArchiveError,
