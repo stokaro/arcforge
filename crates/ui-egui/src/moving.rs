@@ -28,6 +28,7 @@ use super::{ArchiveWorkspace, RowKey};
 
 /// What a row drag carries: the dragged rows of one document generation.
 pub(super) struct MovePayload {
+    owner: Arc<()>,
     generation: u64,
     keys: Vec<RowKey>,
     /// The dragged folders' paths, which cannot receive the drop.
@@ -149,6 +150,10 @@ pub(super) fn edge_delta(
 }
 
 impl MovePayload {
+    fn belongs_to(&self, workspace: &ArchiveWorkspace) -> bool {
+        self.generation == workspace.generation && Arc::ptr_eq(&self.owner, &workspace.drag_owner)
+    }
+
     pub(super) fn len(&self) -> usize {
         self.keys.len()
     }
@@ -304,6 +309,7 @@ impl ArchiveWorkspace {
             .filter(|parent| !inside_any(&folders, parent))
             .collect();
         (!keys.is_empty()).then_some(MovePayload {
+            owner: self.drag_owner.clone(),
             generation: self.generation,
             keys,
             folders,
@@ -333,7 +339,7 @@ impl ArchiveWorkspace {
     /// folder that already holds every dragged item takes only copies.
     pub(super) fn accepts(&self, payload: &MovePayload, folder: &str, copy: bool) -> bool {
         let folder = folder_key(folder);
-        payload.generation == self.generation
+        payload.belongs_to(self)
             && !inside_any(&payload.folders, &folder)
             // The capability, not idleness: a drop while a folder is still
             // listing waits for the list (`finish_pending_drop`).
@@ -424,7 +430,7 @@ impl ArchiveWorkspace {
         copy: bool,
         context: &egui::Context,
     ) {
-        if payload.generation != self.generation {
+        if !payload.belongs_to(self) {
             self.status = "The archive changed during the drag. Nothing was moved.".into();
         } else if copy && self.can_copy() {
             self.copy_items(payload.keys.clone(), destination, context);

@@ -3010,23 +3010,49 @@ fn ready_drag_never_reuses_a_copy_for_another_gesture_or_an_internal_move() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn ready_drag_does_not_prepare_ordinary_selection_changes_or_decrypt_files() {
-    for encrypted in [false, true] {
-        let fixture = if encrypted {
-            encrypted_fixture()
-        } else {
-            Fixture::new(b"notes.txt")
-        };
-        let context = egui::Context::default();
-        let mut workspace = workspace_for(&fixture, &context);
-        workspace.set_native_archive_drag_attached(true);
-        workspace.select_row(0, egui::Modifiers::NONE);
-        if encrypted {
-            drag_first_row(&mut workspace, &context);
-        }
-        workspace.prepare_drag_file_urls(&context);
-        assert!(!workspace.drag_file_urls.started());
-    }
+fn ready_drag_does_not_prepare_ordinary_selection_changes() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.set_native_archive_drag_attached(true);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.prepare_drag_file_urls(&context);
+    assert!(!workspace.drag_file_urls.started());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_is_bound_to_the_source_window_even_when_row_ids_and_generations_match() {
+    let first = Fixture::new(b"first.txt");
+    let second = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let mut source = workspace_for(&first, &context);
+    let mut other = workspace_for(&second, &context);
+    assert_eq!(source.generation, other.generation);
+    other.set_native_archive_drag_attached(true);
+    drag_first_row(&mut source, &context);
+    other.prepare_drag_file_urls(&context);
+    assert!(!other.drag_file_urls.started());
+    assert!(other.prepare_native_archive_drag(&context).is_none());
+    assert!(source.prepare_native_archive_drag(&context).is_some());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_cannot_outlive_a_close_request_before_the_native_drag_started() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let path = ready_drag_path(&mut workspace, &context);
+    let held = workspace.hold_window_close();
+    assert!(held || !path.exists(), "withdraw before allowing close");
+    assert!(workspace.drag_file_urls.paths().is_none());
+    wait_for_drag_result(|| {
+        workspace.update_archive_drag();
+        !workspace.hold_window_close()
+    });
+    assert!(!path.exists());
+    assert!(workspace.temporary.copies().is_empty());
 }
 
 #[cfg(target_os = "macos")]

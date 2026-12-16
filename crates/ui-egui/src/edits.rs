@@ -1098,6 +1098,17 @@ impl ArchiveWorkspace {
 
     /// True if the viewport must remain open for a result or a user decision.
     pub fn hold_window_close(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            if self.drag_file_urls.withdraw() {
+                if let Some(context) = &self.repaint {
+                    context.request_repaint_after(std::time::Duration::from_millis(16));
+                }
+                return true;
+            }
+            // A completed handoff may have arrived after the last frame.
+            self.update_archive_drag();
+        }
         // A decision, or the save it chose, is pending. Repeated close events
         // and Quit wait for it instead of asking again or cancelling the save.
         if self.transition.is_some() || self.native_alert_pending() {
