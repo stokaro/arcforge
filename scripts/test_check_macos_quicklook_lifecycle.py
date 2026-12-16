@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -104,6 +105,84 @@ class HostLogTests(unittest.TestCase):
             "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
         })
         self.assertIsNone(check.lsof_executable("p900\nftxt\ni1\nn/usr/lib/dyld\n", "arcforge-quicklook"))
+
+
+class PreviewStallTests(unittest.TestCase):
+    def setUp(self):
+        # Only the decision and the observations, without touching the desktop.
+        self.probe = object.__new__(check.Lifecycle)
+        self.probe.fixtures = Path("fixtures")
+        self.quiet = {
+            "host": "qlmanage", "served_by": "none", "launched": [check.EXTENSION_ID],
+            "alert": None, "arcforge_log": [], "competitor_log": [],
+            "diagnosis": {"qlmanage_running": True, "window_count": 0, "crash_reports": []},
+        }
+
+    def test_window_observation_precedes_cleanup_and_survives_the_host_log(self):
+        viewer = Mock(pid=17)
+        viewer.poll.return_value = None
+        self.probe.query = Mock(return_value={"status": "observed", "windows": []})
+        self.probe.wait = Mock(return_value=None)
+        self.probe.extension_lines = Mock(return_value=([], []))
+        self.probe.host_lines = Mock(return_value=[f"xpcservice<{check.EXTENSION_ID}([anon<qlmanage>"])
+        self.probe.gatekeeper_alert = Mock(return_value=None)
+        self.probe.installed_inode = Mock(return_value=4)
+        viewer.terminate.side_effect = lambda: self.probe.query.assert_called_once_with("windows", 17)
+        with patch.object(check.subprocess, "Popen", return_value=viewer), \
+                patch.object(check.time, "sleep"), patch.object(check, "crash_reports", return_value=[]):
+            result = self.probe.preview_once(self.probe.fixtures / "Lifecycle.tar", False, 1)
+        self.assertEqual(result["launched"], [check.EXTENSION_ID])
+        self.assertEqual(result["diagnosis"], self.quiet["diagnosis"])
+        viewer.terminate.assert_called_once()
+        viewer.wait.assert_called_once()
+
+    def test_a_failed_log_query_cannot_be_taken_for_silence(self):
+        with patch.object(check.subprocess, "run", return_value=subprocess.CompletedProcess(
+                ["log"], 1, stdout="", stderr="no observation")):
+            with self.assertRaises(check.Failure):
+                self.probe.extension_lines("today")
+            with self.assertRaises(check.Failure):
+                self.probe.host_lines("today", ("qlmanage",))
+
+    def test_runningboard_can_launch_a_service_without_a_preview_request(self):
+        served = {"host": "qlmanage", "served_by": "arcforge", "launched": [check.EXTENSION_ID],
+                  "ran_installed_executable": True}
+        with patch.object(self.probe, "preview_once", side_effect=[self.quiet, served]) as preview:
+            result = self.probe.preview("tar", "arcforge")
+        self.assertEqual(preview.call_count, 2)
+        self.assertTrue(result["matches_expected"])
+        self.assertEqual(result["stalled_attempt"], self.quiet)
+
+    def test_a_second_stall_still_fails_the_scene(self):
+        with patch.object(self.probe, "preview_once", side_effect=[dict(self.quiet), dict(self.quiet)]) as preview:
+            result = self.probe.preview("tar", "arcforge")
+        self.assertEqual(preview.call_count, 2)
+        self.assertFalse(result["matches_expected"])
+        self.assertEqual(result["stalled_attempt"], self.quiet)
+
+    def test_an_extension_start_a_crash_or_missing_evidence_cannot_be_retried(self):
+        for change in (
+                {"arcforge_log": ["building the view"]},
+                {"competitor_log": ["opening"]},
+                {"alert": {"message": "blocked"}},
+                {"launched": [check.COMPETITOR_ID]},
+                {"diagnosis": {}},
+                *({"diagnosis": {**self.quiet["diagnosis"], field: value}}
+                  for field, value in (("qlmanage_running", False), ("crash_reports", ["issue.ips"]),
+                                       ("window_count", 1), ("window_count", None), ("crash_reports", None)))):
+            for launches in (self.quiet["launched"], []):
+                observation = {**self.quiet, "launched": launches, **change}
+                with self.subTest(change=change, launches=launches), \
+                        patch.object(self.probe, "preview_once", return_value=observation) as preview:
+                    result = self.probe.preview("tar", "arcforge")
+                    self.assertEqual(preview.call_count, 1)
+                    self.assertFalse(result["matches_expected"])
+
+    def test_initial_observations_and_disabled_providers_never_restart(self):
+        for expected in (None, "none"):
+            with patch.object(self.probe, "preview_once", return_value=dict(self.quiet)) as preview:
+                self.probe.preview("tar", expected)
+                self.assertEqual(preview.call_count, 1)
 
 
 class ProcessTests(unittest.TestCase):

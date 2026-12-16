@@ -187,6 +187,35 @@ def served_by(arcforge: list, competitor: list) -> str:
     return "none"
 
 
+def host_stalled(result: dict, expected: str | None) -> bool:
+    """RunningBoard can start a service before Quick Look requests a view.
+    Keep the first observation. Never restart after a window, an alert,
+    a crash, another provider or any code logged by either extension."""
+    provider = {"arcforge": EXTENSION_ID, "competitor": COMPETITOR_ID}.get(expected)
+    evidence = result.get("diagnosis", {})
+    return (
+        provider is not None
+        and result["host"] == "qlmanage"
+        and result["served_by"] == "none"
+        and result["launched"] in ([], [provider])
+        and not result["arcforge_log"] and not result["competitor_log"]
+        and result["alert"] is None
+        and evidence.get("qlmanage_running") is True
+        and evidence.get("window_count") == 0
+        and evidence.get("crash_reports") == []
+    )
+
+
+def crash_reports(launched: float) -> list | None:
+    reports = Path.home() / "Library/Logs/DiagnosticReports"
+    try:
+        return sorted(item.name for process in (EXTENSION_PROCESS, COMPETITOR_PROCESS)
+                      for item in reports.glob(f"{process}*")
+                      if item.stat().st_mtime >= launched - 1)
+    except OSError:
+        return None
+
+
 def lsof_executable(text: str, name: str) -> dict | None:
     """The inode and path of `name` among the files `lsof -F in` lists."""
     inode = None
@@ -378,7 +407,7 @@ class Lifecycle:
         result = run(
             "/usr/bin/log", "show", "--style", "compact", "--start", since, "--predicate",
             f'eventMessage CONTAINS "{ARCFORGE_PREFIX}" OR eventMessage CONTAINS "{COMPETITOR_PREFIX}"',
-            check=False, timeout=120,
+            timeout=120,
         )
         arcforge = [line for line in result.stdout.splitlines()
                     if ARCFORGE_PREFIX in line and f" {EXTENSION_PROCESS}[" in line]
@@ -389,7 +418,7 @@ class Lifecycle:
     def host_lines(self, since: str, hosts: tuple) -> list:
         predicate = " OR ".join(f'process == "{host}"' for host in hosts)
         result = run("/usr/bin/log", "show", "--style", "compact", "--start", since,
-                     "--predicate", predicate, check=False, timeout=180)
+                     "--predicate", predicate, timeout=180)
         return [line for line in result.stdout.splitlines() if "xpcservice<" in line]
 
     def executable_of(self, pid: int) -> dict:
@@ -411,16 +440,12 @@ class Lifecycle:
         path = self.fixtures / FIXTURES[kind]
         if expect == "none":
             timeout = 12.0
-        for attempt in (1, 2):
+        result = self.preview_once(path, finder, timeout)
+        if host_stalled(result, expect):
+            first = result
             result = self.preview_once(path, finder, timeout)
-            # On the Intel runners qlmanage sometimes stalls before Quick
-            # Look launches any extension (check_macos_quicklook.py's
-            # host_stall); start it once more then.
-            stalled = result["served_by"] == "none" and not result["launched"] and expect not in (None, "none")
-            if not stalled or attempt == 2:
-                if attempt == 2:
-                    result["started_again_after_stall"] = True
-                break
+            result["started_again_after_stall"] = True
+            result["stalled_attempt"] = first
         result["expected"] = expect
         if expect is not None:
             result["matches_expected"] = result["served_by"] == expect
@@ -443,6 +468,7 @@ tell application "System Events" to key code 49'''
             pressed = osascript(script, timeout=60)
             result["space"] = {"status": pressed.returncode, "stderr": pressed.stderr.strip()}
         else:
+            launched = time.time()
             viewer = subprocess.Popen(["qlmanage", "-p", str(path)],
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -451,6 +477,14 @@ tell application "System Events" to key code 49'''
                          else None)(self.extension_lines(since)),
                 timeout,
             )
+            if viewer is not None and not lines:
+                # After terminate() neither of these observations is possible.
+                windows = self.query("windows", viewer.pid)
+                observed = windows.get("status") == "observed" and isinstance(windows.get("windows"), list)
+                result["diagnosis"] = {
+                    "qlmanage_running": viewer.poll() is None,
+                    "window_count": len(windows["windows"]) if observed else None,
+                }
             # While the preview is up: the file the extension process runs.
             arcforge, _ = lines or self.extension_lines(since)
             pids = sorted({pid for pid in (log_pid(line, EXTENSION_PROCESS) for line in arcforge) if pid})
@@ -463,12 +497,15 @@ tell application "System Events" to key code 49'''
                     viewer.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     viewer.kill()
+                    viewer.wait(timeout=10)
             if finder:
                 osascript('tell application "System Events" to key code 53', timeout=30)
                 time.sleep(1)
                 osascript('tell application "Finder" to close every window', timeout=30)
         time.sleep(1)
         arcforge, competitor = self.extension_lines(since)
+        if "diagnosis" in result:
+            result["diagnosis"]["crash_reports"] = crash_reports(launched)
         hosts = ("Finder", "QuickLookUIService") if finder else ("qlmanage",)
         result["launched"] = launched_extensions(self.host_lines(since, hosts))
         result["arcforge_log"] = [line.split(ARCFORGE_PREFIX, 1)[1].strip() for line in arcforge]
