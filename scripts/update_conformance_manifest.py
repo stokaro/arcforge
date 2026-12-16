@@ -14,6 +14,7 @@ SHA-256.
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
+  ihex, uefi        7-Zip payloads and physical records from the data-only examples
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -444,7 +445,7 @@ def tree_bytes(root):
 def read_7z(data, scratch, suffix, password):
     seven = program(["7zz", "7z"], "ARCFORGE_7ZIP")
     archive = scratch / f"fixture.{suffix}"
-    force = ["-tnsis"] if suffix == "nsis" else []
+    force = ["-t" + suffix] if suffix in ("nsis", "uefif", "ihex") else []
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
     version = re.search(r"7-Zip[^:]*?(\d+\.\d+)", banner).group(1)
@@ -509,6 +510,44 @@ def read_object(fixture, data, scratch):
         raw.append(entry(f"Resources/BITMAP/{number}/1033.bin", "file", image[14:]))
         exports.append(entry(f"Converted/BITMAP/{number}/1033.bmp", "file", image))
     return reader, raw + exports
+
+
+def read_firmware(fixture, data, scratch):
+    """Compare the two small generated samples to an independent extraction.
+    Never flatten the sparse Intel HEX example into a 4 GiB output.
+    """
+    suffix = "ihex" if fixture["format"] == "ihex" else "uefif"
+    if suffix == "ihex":
+        lines = data.splitlines(keepends=True)
+        assert len(lines) == 3 and lines[-1].strip() == b":00000001FF"
+        decoded = b"".join(bytes.fromhex(line.rstrip()[9:-2].decode("ascii")) for line in lines[:-1])
+        assert decoded == b"A line of blue text.\n"
+        rows = [entry(f"Records/{i:06}.hex", "file", line) for i, line in enumerate(lines, 1)]
+        rows.append(entry("Data/0x00000000.bin", "file", decoded))
+        payloads = [decoded]
+    else:
+        assert data[40:44] == b"_FVH" and len(data) == 4096
+        header_size, = struct.unpack_from("<H", data, 48)
+        assert header_size == 72
+        end = 72 + int.from_bytes(data[92:95], "little")
+        assert data[end:] == b"\xff" * (4096 - end)
+        first = data[105:121]
+        second = lzma.decompress(data[148:end], format=lzma.FORMAT_ALONE)
+        payloads = [first[4:], second[4:]]
+        assert payloads == [b"One record.\n", b"Archive section\n" * 20]
+        rows = [entry("Volume header.bin", "file", data[:72]),
+                entry("Files/001/File.ffs", "file", data[72:end])]
+        for i, (raw, child) in enumerate(((data[96:121], first),
+                                          (data[124:end], second)), 1):
+            root = f"Files/001/Sections/{i:03}"
+            rows.append(entry(root + "/Section.bin", "file", raw))
+            rows.append(entry(root + "/Decoded/001/Section.bin", "file", child))
+            rows.append(entry(root + "/Decoded/001/Data.bin", "file", child[4:]))
+    reader, extracted = read_7z(data, scratch, suffix, None)
+    actual = [(scratch / "7z" / row["path"]).read_bytes()
+              for row in extracted if row["kind"] == "file"]
+    assert sorted(actual) == sorted(payloads)
+    return reader, rows
 
 
 def read_aar(data):
@@ -691,6 +730,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id in ("ihex", "uefi"):
+        reader, entries = read_firmware(fixture, data, scratch)
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

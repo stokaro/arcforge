@@ -1419,7 +1419,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "nsis",
                         "inno",
                         "cab",
-                        "ole-cfb", "msi", "pe", "object-files"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([

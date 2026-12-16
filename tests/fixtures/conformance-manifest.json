@@ -1314,6 +1314,67 @@
         {"id": 3, "path": "Documents/Shortcut", "kind": "symlink"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "ihex/notes",
+      "provider": "object-views-rs",
+      "format": "ihex",
+      "source": "tests/fixtures/firmware/notes.ihex",
+      "name": "notes.ihex",
+      "creator": {"name": "LLVM", "version": "23.1.7", "generator": "research/firmware-fixtures/generate.py"},
+      "input_sha256": "cc82dceaf329ad57dd6330ef945d6e6308c0f73cdcaccb608dddef15c614b16b",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "Records/000001.hex", "kind": "file", "size": 45, "sha256": "3f827e3502bcc9d129f1ddad6fb5cab5a3ba17e0d4ab81c44ed8780996b5f656"},
+        {"id": 1, "path": "Records/000002.hex", "kind": "file", "size": 23, "sha256": "6a2ea0f8c85f602cf981c4b7928ed9323b1f3a4d6b7de9a345e618205c811876"},
+        {"id": 2, "path": "Records/000003.hex", "kind": "file", "size": 13, "sha256": "788e5ffc44ae4ee912fe01f495951f96b0accd5705e184dcaea197d8b64856a6"},
+        {"id": 3, "path": "Data/0x00000000.bin", "kind": "file", "size": 21, "sha256": "7999315c8ad1b96c936447949098e869aba7629b363d9524106c22c2bd2dcfc0"}
+      ],
+      "test": "unverified",
+      "transformed": {
+        "kind": "intel_hex_data",
+        "members": [{"member": "Records/000001.hex", "describes": "Data/0x00000000.bin"}, {"member": "Records/000002.hex", "describes": "Data/0x00000000.bin"}]
+      }
+    },
+    {
+      "id": "uefi/nested",
+      "provider": "object-views-rs",
+      "format": "uefi",
+      "source": "tests/fixtures/firmware/nested.fv",
+      "name": "nested.fv",
+      "creator": {"name": "CPython", "version": "3.15.2", "generator": "research/firmware-fixtures/generate.py"},
+      "input_sha256": "c0195ecacf209dbe52b4a7c7baf6e9db3fd81c915cc7aec9e4927f7f0621e229",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "Volume header.bin", "kind": "file", "size": 72, "sha256": "73e33e101bd3fd6d4db99825b2d192feee845de14f2f1358cf369d24a717b94a"},
+        {"id": 1, "path": "Files/001/File.ffs", "kind": "file", "size": 124, "sha256": "0147fde007fe050443482710f2d8dbea11c41560e358888ba536f02a8b875561"},
+        {"id": 2, "path": "Files/001/Sections/001/Section.bin", "kind": "file", "size": 25, "sha256": "b70fdb5a1efa23e3f6cee648c468bbe40366754435e98f77f7bc2463f10f8556"},
+        {
+          "id": 3,
+          "path": "Files/001/Sections/001/Decoded/001/Section.bin",
+          "kind": "file",
+          "size": 16,
+          "sha256": "c416f9b383e17546b4cf727cf91e0f548c4b55ff4c93a4862c867013de37d512"
+        },
+        {"id": 4, "path": "Files/001/Sections/001/Decoded/001/Data.bin", "kind": "file", "size": 12, "sha256": "315038e40f66b36c0b2486f702dfaa9918a7092307ebbba83b40cecef162a7cc"},
+        {"id": 5, "path": "Files/001/Sections/002/Section.bin", "kind": "file", "size": 72, "sha256": "e2fdb3e4effb4cbd6e06d6bb9f32a27d8f56cac2f6948de049ee82c0fd8c7bce"},
+        {
+          "id": 6,
+          "path": "Files/001/Sections/002/Decoded/001/Section.bin",
+          "kind": "file",
+          "size": 324,
+          "sha256": "0ce6e298659ded3c8d63206cd8c36fa0d79a842e03023b79a4294e2da5435287"
+        },
+        {"id": 7, "path": "Files/001/Sections/002/Decoded/001/Data.bin", "kind": "file", "size": 320, "sha256": "e4977091e718ba70e76026defb3f581b37f6dbe3a2ee07a53c66bfdbfaebf080"}
+      ],
+      "test": "unverified",
+      "transformed": {
+        "kind": "lzma_section",
+        "members": [
+          {"member": "Files/001/Sections/002/Section.bin", "describes": "Files/001/Sections/002/Decoded/001/Section.bin"},
+          {"member": "Files/001/Sections/002/Section.bin", "describes": "Files/001/Sections/002/Decoded/001/Data.bin"}
+        ]
+      }
     }
   ],
   "negative": [
@@ -2005,6 +2066,14 @@
       "mutation": [{"drop_first": 100}],
       "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
       "note": "Only the second byte split is present."
+    },
+    {
+      "id": "uefi/nested/unsupported_method",
+      "category": "unsupported_method",
+      "from": "uefi/nested",
+      "mutation": [{"set": {"offset": 89, "hex": "c0"}}, {"set": {"offset": 104, "hex": "01"}}],
+      "expect": {"operation": "list", "contained": true, "listed": 6},
+      "note": "The first section uses the unsupported PI compression format. Its raw entry remains available with a warning and its two child entries are absent. The second section still opens."
     }
   ],
   "not_applicable": [
@@ -2031,8 +2100,7 @@
       "provider": "object-views-rs",
       "category": "path_traversal",
       "reason": "No file paths are read. Each resource label becomes one escaped component. Unit tests cover separators, device names and long labels."
-    },
-    {"provider": "object-views-rs", "category": "unsupported_method", "reason": "Sections are raw ranges without a compression method."}
+    }
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

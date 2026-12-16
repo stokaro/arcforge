@@ -749,6 +749,12 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/object-views/linux.bin" => {
                 include_bytes!("../../../tests/fixtures/object-views/linux.bin")
             }
+            "tests/fixtures/firmware/notes.ihex" => {
+                include_bytes!("../../../tests/fixtures/firmware/notes.ihex")
+            }
+            "tests/fixtures/firmware/nested.fv" => {
+                include_bytes!("../../../tests/fixtures/firmware/nested.fv")
+            }
             "tests/fixtures/apple-archive/plain.aar" => {
                 include_bytes!("../../../tests/fixtures/apple-archive/plain.aar")
             }

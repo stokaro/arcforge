@@ -91,6 +91,9 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | 7z | 7-Zip (`7zz` or `7z`) |
 | CAB | 7-Zip (`7zz` or `7z`), extracting the files and their implicit parent directories |
 | rar | UnRAR 7 (`ARCFORGE_UNRAR`, or `unrar` on `PATH`) |
+| pe, object-files | 7-Zip checks the ELF sections and bitmap exports against LLVM inputs |
+| aar | Python checks the lengths and SHA-256 fields of the plain Apple Archive sample |
+| ihex, uefi | 7-Zip checks the contiguous HEX data and both nested section payloads. Python reads the original lines and sections. |
 | ole-cfb | 7-Zip lists and extracts the directory objects and streams of both sector sizes |
 | msi | 7-Zip exports the raw streams, `msiextract -l` lists the target paths, and `cabextract` extracts the files by key |
 | inno | innoextract 1.9 reads the three files in the solid zlib fixture under the application folder |
@@ -98,7 +101,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | streams, including explicit raw Deflate and LZMA2 | the payload table of the corpus the row comes from |
 | zip-recovered | the entries of the fixture it is cut from |
 
-Install `msitools` and `cabextract` alongside 7-Zip and UnRAR before running the check.
+Install `msitools`, `cabextract` and `innoextract` alongside 7-Zip and UnRAR before running the check.
 
 ```sh
 ARCFORGE_UNRAR=/path/to/unrar python3 -I scripts/update_conformance_manifest.py
@@ -152,6 +155,10 @@ went to, and what happened to each piece of metadata (applied, or not applied
 with the reason on macOS; skipped elsewhere). The PE case (`pe/bitmap`) pairs each raw resource
 with a BMP entry. It checks the BMP header, the source bitmap bytes after
 the header, the transformation label and the original entry ID and offset.
+The [firmware examples](firmware-files.md) connect each converted HEX range
+to the source lines and each LZMA child to the original section and offset
+in the decoded stream. Both original and decoded exports must also match
+the expected bytes.
 The harness requires a transformed fixture for each format offering
 `transformed_export`.
 

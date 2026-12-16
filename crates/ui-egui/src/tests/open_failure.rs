@@ -848,6 +848,39 @@ fn inno_opens_as_files_and_can_switch_to_the_enclosing_program() {
 }
 
 #[test]
+fn firmware_views_open_the_decoded_entry_as_data() {
+    let context = egui::Context::default();
+    for (kind, input, path, _) in [
+        (
+            "ihex",
+            include_bytes!("../../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
+            "Data/0xFFFFFE00.bin",
+            b"offset two\n".to_vec(),
+        ),
+        (
+            "uefi",
+            include_bytes!("../../../../tests/fixtures/firmware/nested.fv").as_slice(),
+            "Files/001/Sections/002/Decoded/001/Data.bin",
+            b"Archive section\n".repeat(20),
+        ),
+    ] {
+        let fixture = Fixture::new(b"nested.txt");
+        fs::write(&fixture.path, input).unwrap();
+        let workspace = opened_workspace(&fixture, &context);
+        let doc = workspace.document.as_ref().unwrap();
+        assert_eq!(doc.snapshot.capabilities().format.id, kind);
+        assert!(!doc.snapshot.capabilities().format.write);
+        assert!(
+            doc.snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name.display == path)
+        );
+        assert_eq!(fs::read(&fixture.path).unwrap(), input);
+    }
+}
+
+#[test]
 fn apple_archive_lists_the_payload_before_any_extraction() {
     let context = egui::Context::default();
     for (name, bytes, root) in [

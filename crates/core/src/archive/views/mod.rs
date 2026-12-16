@@ -1,5 +1,7 @@
 //! File-backed, read-only views. Raw regions never need a second copy of
 //! the source. Generated headers and text stay separate from original data.
+mod firmware;
+mod ihex;
 mod image;
 mod index;
 mod objects;
@@ -20,6 +22,8 @@ use std::sync::Arc;
 pub(super) const PROVIDER: &str = "object-views-rs";
 const PE: &str = "pe";
 const OBJECT: &str = "object-files";
+const IHEX: &str = "ihex";
+const UEFI: &str = "uefi";
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
     "Export data files with filesystem defaults. Do not copy executable permissions or attest to a program signature.",
@@ -58,10 +62,22 @@ impl ObjectProvider {
             ..pe.clone()
         };
         pe.operations.push(ArchiveCapability::TransformedExport);
+        let hex = FormatCapabilities {
+            id: IHEX.into(),
+            label: "Intel HEX records".into(),
+            ..pe.clone()
+        };
+        let uefi = FormatCapabilities {
+            id: UEFI.into(),
+            label: "UEFI firmware files".into(),
+            preview_compression: vec!["stored".into(), "lzma".into()],
+            extraction_compression: vec!["stored".into(), "lzma".into()],
+            ..pe.clone()
+        };
         ProviderDescriptor {
             id: PROVIDER.into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            variants: vec![pe, objects],
+            variants: vec![pe, objects, hex, uefi],
         }
     }
 }
@@ -92,7 +108,11 @@ pub(super) fn pe_header(header: &[u8]) -> bool {
 
 pub(super) fn signature(bytes: &[u8]) -> Option<&'static str> {
     ObjectProvider.recognizes(bytes).then(|| {
-        if pe_offset(bytes).is_some() {
+        if ihex::recognizes(bytes) {
+            "Intel HEX"
+        } else if firmware::recognizes(bytes) {
+            "UEFI firmware"
+        } else if pe_offset(bytes).is_some() {
             "PE program"
         } else {
             "object file"
@@ -105,6 +125,9 @@ impl ArchiveProvider for ObjectProvider {
         Self::describe()
     }
     fn recognizes(&self, prefix: &[u8]) -> bool {
+        if ihex::recognizes(prefix) || firmware::recognizes(prefix) {
+            return true;
+        }
         if let Some(at) = pe_offset(prefix) {
             return usize::try_from(at)
                 .ok()
@@ -127,7 +150,11 @@ impl ArchiveProvider for ObjectProvider {
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         Some(
-            if pe_offset(prefix).is_some() {
+            if ihex::recognizes(prefix) {
+                IHEX
+            } else if firmware::recognizes(prefix) {
+                UEFI
+            } else if pe_offset(prefix).is_some() {
                 PE
             } else {
                 OBJECT
@@ -180,7 +207,13 @@ fn open_source(
     let whole = Span::whole(host.len());
     let mut index = Index::new(host, source.meter, limits, cancel, progress);
     let bytes = index.read(whole.part(0, whole.len.min(64))?)?;
-    let format = if let Some(at) = pe_offset(&bytes) {
+    let format = if ihex::recognizes(&bytes) {
+        ihex::read(&mut index, whole)?;
+        IHEX
+    } else if firmware::recognizes(&bytes) {
+        firmware::read(&mut index, whole, &bytes)?;
+        UEFI
+    } else if let Some(at) = pe_offset(&bytes) {
         image::pe(&mut index, whole, at)?;
         PE
     } else {

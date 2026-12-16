@@ -85,6 +85,9 @@ impl Ranges {
 pub(super) enum Piece {
     Source(Span),
     Ready(Vec<u8>),
+    /// A slice of an already checked, budgeted buffer shared by parent
+    /// sections and their children. Never charge or copy it twice.
+    Shared(Arc<Vec<u8>>, std::ops::Range<usize>),
 }
 #[derive(Debug)]
 pub(super) struct Item {
@@ -182,6 +185,34 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("index size overflow"))?;
         self.limits.decoder_memory.check(self.retained)
     }
+    pub(super) fn remaining_memory(&self) -> u64 {
+        self.limits
+            .decoder_memory
+            .allowance()
+            .saturating_sub(self.retained)
+    }
+    // The decoder sees only its share. A retry applies to the whole job.
+    pub(super) fn decoder_error(&self, error: ArchiveError) -> ArchiveError {
+        if let ArchiveError::MemoryNeeded { needed, .. } = error {
+            let needed = needed.saturating_add(self.retained);
+            ArchiveError::MemoryNeeded {
+                needed,
+                limit: self.limits.decoder_memory.refusal(needed),
+            }
+        } else {
+            error
+        }
+    }
+    pub(super) fn remaining_metadata(&self) -> u64 {
+        self.limits.max_metadata_bytes.saturating_sub(self.read)
+    }
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.limits.deadline(self.started)
+    }
+    pub(super) fn cancellation(&self) -> &CancellationToken {
+        self.cancel
+    }
+
     pub fn check_count(&self, count: u64) -> Result<(), ArchiveError> {
         self.check()?;
         if count
@@ -258,13 +289,21 @@ impl<'a> Index<'a> {
         self.check_count(1)?;
         let mut size = 0u64;
         let mut input = 0;
+        let mut generated = 0u64;
         for piece in &parts {
             let n = match piece {
                 Piece::Source(span) => {
                     Span::whole(self.source.len()).part(span.at, span.len)?;
                     span.len
                 }
-                Piece::Ready(bytes) => bytes.len() as u64,
+                Piece::Ready(bytes) => {
+                    generated = generated.saturating_add(bytes.len() as u64);
+                    bytes.len() as u64
+                }
+                Piece::Shared(bytes, range) => bytes
+                    .get(range.clone())
+                    .ok_or_else(|| bad("invalid shared entry span"))?
+                    .len() as u64,
             };
             size = size
                 .checked_add(n)
@@ -282,7 +321,7 @@ impl<'a> Index<'a> {
                 .iter()
                 .map(|d| size_of::<FormatDetail>() + d.value.len())
                 .sum::<usize>();
-        self.retain((cost as u64).saturating_add(size - input))?;
+        self.retain((cost as u64).saturating_add(generated))?;
         let id = self.entries.len() as EntryId;
         self.total = self
             .total
@@ -343,6 +382,7 @@ impl<'a> Index<'a> {
             session: Arc::new(Session {
                 source: self.source,
                 marked,
+                format: format.into(),
                 read: self.read,
                 items: self.items,
                 info: self.info,

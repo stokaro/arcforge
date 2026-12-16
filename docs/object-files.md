@@ -4,6 +4,9 @@ Open a program in ArcForge to browse the bytes it stores. ArcForge reads the
 file as data. It never loads a library or starts the program. These views are
 read-only and leave the original in place, even after Extract All.
 
+See [firmware files](firmware-files.md) for UEFI volumes, standalone
+firmware files and Intel HEX records.
+
 ## Choosing what to export
 
 A Windows program can have several views of the same bytes. In a PE file,

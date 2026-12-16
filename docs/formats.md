@@ -28,7 +28,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `container-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
-| `object-views-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: checked object headers and file-backed section views |
+| `object-views-rs` | 0.1.0-dev | native Rust | bundled | `lzma-rust2 0.26.0` (std, xz) | all six release targets | registered: object headers, Intel HEX lines and UEFI file or volume headers |
 | `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
@@ -1105,6 +1105,67 @@ Epic #6 row: Inno Setup. Provider: `package-rs`. File-only installers made with 
 | lzma | partial | unsupported |  | LZMA without filters, independent or solid. |
 | lzma2 | partial | unsupported |  | LZMA2 with an 8 MiB dictionary, independent or solid. |
 
+### Intel HEX records (`ihex`)
+
+Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, intel-hex. Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the content even without a filename extension. |
+| list | partial |  | Separate original records from decoded content. Unknown types stay visible as raw entries with a warning. |
+| metadata | partial |  | Entry IDs, record type, source positions and transformations. No signature validation. |
+| read_stream | partial |  | Read or hash individual views without executing their content. |
+| raw_extract | partial |  | Copy original records or sections without changing their bytes. |
+| transformed_export | partial |  | Export decoded data under separate paths without writing gaps. |
+| test | partial |  | Check structure, ranges, and recorded checksums when present. Reading the data does not authenticate it. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Original lines and decoded contiguous address ranges. |
+
+### UEFI firmware files (`uefi`)
+
+Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: ffs2, ffs3, firmware. Revision 2 FFS2 and FFS3 volumes and single small firmware files up to 64 MiB. No device access or execution. See [Firmware files](firmware-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the content even without a filename extension. |
+| list | partial |  | Separate original records from decoded content. Unknown types stay visible as raw entries with a warning. |
+| metadata | partial |  | Entry IDs, record type, source positions and transformations. No signature validation. |
+| read_stream | partial |  | Read or hash individual views without executing their content. |
+| raw_extract | partial |  | Copy original records or sections without changing their bytes. |
+| transformed_export | partial |  | Export decoded data under separate paths without writing gaps. |
+| test | partial |  | Check structure, ranges, and recorded checksums when present. Reading the data does not authenticate it. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Original file and section bytes. |
+| lzma | partial | unsupported |  | EDK II LZMA GUID-defined sections with a known size. |
+
 ### OLE compound storage (`ole-cfb`)
 
 Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).
@@ -1158,7 +1219,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
 | SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
 | exFAT images (`exfat`) | exFAT |  | #108 | Verified separately; no inferred 7-Zip coverage. |
-| UEFI/FFS and Intel HEX (`firmware`) | UEFI/FFS/Intel HEX | uefi, ffs, intel hex | #119 | Inspection only, with checked ranges; nothing is flashed. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |
@@ -1175,7 +1235,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-66 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+67 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

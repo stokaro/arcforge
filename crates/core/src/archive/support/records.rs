@@ -242,9 +242,13 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
-        dependencies: &[],
+        dependencies: &[Dependency {
+            name: "lzma-rust2",
+            version: "0.26.0",
+            features: &["std", "xz"],
+        }],
         targets: SIX_TARGETS,
-        entry_point: "registered: checked object headers and file-backed section views",
+        entry_point: "registered: object headers, Intel HEX lines and UEFI file or volume headers",
     },
     ProviderRecord {
         id: COMPOUND_PROVIDER,
@@ -1204,6 +1208,54 @@ const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
         note,
     }
 }
+
+const FIRMWARE_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Inspect the content even without a filename extension.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Separate original records from decoded content. Unknown types stay visible as raw entries with a warning.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Entry IDs, record type, source positions and transformations. No signature validation.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Read or hash individual views without executing their content.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Copy original records or sections without changing their bytes.",
+    ),
+    offered(
+        O::TransformedExport,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Export decoded data under separate paths without writing gaps.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Check structure, ranges, and recorded checksums when present. Reading the data does not authenticate it.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
 
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
@@ -2582,14 +2634,43 @@ pub const RECORDS: &[FormatRecord] = &[
         &[108],
         "Verified separately; no inferred 7-Zip coverage.",
     ),
-    pending(
-        "firmware",
-        "UEFI/FFS and Intel HEX",
-        31,
-        &["uefi", "ffs", "intel hex"],
-        &[119],
-        "Inspection only, with checked ranges; nothing is flashed.",
-    ),
+    FormatRecord {
+        id: "ihex",
+        label: "Intel HEX records",
+        matrix_row: MATRIX_ROWS[31],
+        further_matrix_rows: &[],
+        aliases: &["intel hex", "intel-hex"],
+        extensions: &["hex", "ihex"],
+        provider: Some(OBJECT_PROVIDER),
+        operations: FIRMWARE_OPERATIONS,
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec(
+            "stored",
+            "Original lines and decoded contiguous address ranges.",
+        )],
+        pending: &[],
+        boundary: "Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).",
+    },
+    FormatRecord {
+        id: "uefi",
+        label: "UEFI firmware files",
+        matrix_row: MATRIX_ROWS[31],
+        further_matrix_rows: &[],
+        aliases: &["ffs2", "ffs3", "firmware"],
+        extensions: &["fv", "ffs"],
+        provider: Some(OBJECT_PROVIDER),
+        operations: FIRMWARE_OPERATIONS,
+        features: OBJECT_FEATURES,
+        codecs: &[
+            package_codec("stored", "Original file and section bytes."),
+            package_codec(
+                "lzma",
+                "EDK II LZMA GUID-defined sections with a known size.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Revision 2 FFS2 and FFS3 volumes and single small firmware files up to 64 MiB. No device access or execution. See [Firmware files](firmware-files.md).",
+    },
     FormatRecord {
         id: "ole-cfb",
         label: "OLE compound storage",

@@ -1108,6 +1108,54 @@ fn bitmap_problems(
     problems
 }
 
+/// The ordinary extract and export checks already compare the original
+/// and decoded files against independent bytes. Check that the selected
+/// decoded entry points back to the right line or enclosing section.
+fn decoded_problems(
+    transformed: &super::manifest::Transformed,
+    snapshot: &ArchiveSnapshot,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let listed = |name: &str| snapshot.entries.iter().find(|e| e.name.display == name);
+    for pair in &transformed.members {
+        let (Some(raw), Some(view)) = (listed(&pair.member), listed(&pair.describes)) else {
+            problems.push(format!("missing view or source for {}", pair.describes));
+            continue;
+        };
+        let details = entry_properties(snapshot, view).format_details;
+        let field = |key| {
+            details
+                .iter()
+                .find(|d| d.label == key)
+                .map(|d| d.value.as_str())
+        };
+        let matches = if transformed.kind == "intel_hex_data" {
+            let record = raw.id + 1;
+            field("Transformation") == Some("Decoded hexadecimal data in address order")
+                && field("Source records")
+                    .is_some_and(|ids| ids.split(", ").any(|id| id.parse::<u64>() == Ok(record)))
+                && field("Address") == Some("0x00000000 through 0x00000014")
+        } else {
+            field("Transformation") == Some("LZMA decoded section")
+                && field("Source offset").and_then(|s| s.parse().ok())
+                    == Some(raw.local_header_offset)
+                && field("Offset after decoding")
+                    == Some(if pair.describes.ends_with("/Data.bin") {
+                        "4"
+                    } else {
+                        "0"
+                    })
+        };
+        if !matches {
+            problems.push(format!(
+                "{} does not trace back to {}",
+                pair.describes, pair.member
+            ));
+        }
+    }
+    problems
+}
+
 /// AppleDouble is checked by what it produced and where that came
 /// from, never by the member's hash: the `._` member must not be written,
 /// the item it describes must keep its own bytes, and the report must name
@@ -1119,6 +1167,9 @@ fn transformed_problems(
     scratch: &Scratch,
 ) -> Vec<String> {
     let mut problems = Vec::new();
+    if matches!(transformed.kind.as_str(), "intel_hex_data" | "lzma_section") {
+        return decoded_problems(transformed, snapshot);
+    }
     if transformed.kind == "resource_bitmap" {
         return bitmap_problems(transformed, snapshot, scratch);
     }

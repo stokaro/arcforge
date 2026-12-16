@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -530,6 +530,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "OLE compound file" => "ole-cfb",
         "PE program" => "pe",
         "object file" => "object-files",
+        "Intel HEX" => "ihex",
+        "UEFI firmware" => "uefi",
         "InstallShield" => "installshield",
         "XAR" => "xar",
         "ar" => "ar",
@@ -1060,6 +1062,8 @@ mod tests {
                 "inno" => "Inno Setup installers",
                 "pe" => "PE resources",
                 "object-files" => "object files",
+                "ihex" => "Intel HEX records",
+                "uefi" => "UEFI firmware files",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

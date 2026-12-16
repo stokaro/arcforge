@@ -18,6 +18,7 @@ use std::time::Instant;
 pub(super) struct Session {
     pub source: Arc<HostFile>,
     pub marked: File,
+    pub format: String,
     pub read: u64,
     pub items: Vec<Item>,
     pub info: Vec<FormatDetail>,
@@ -47,7 +48,18 @@ impl ArchiveSession for Session {
         false
     }
     fn checks(&self) -> Vec<String> {
-        vec!["The file layout and read lengths are checked. Program signatures and payload authenticity are not verified.".into()]
+        let note = match self.format.as_str() {
+            super::IHEX => {
+                "Each line's length and checksum and the decoded address ranges were checked on open."
+            }
+            super::UEFI => {
+                "Opening checks volume and file headers and each file checksum when present. Publisher signatures are not verified."
+            }
+            _ => {
+                "The file layout and read lengths are checked. Program signatures and payload authenticity are not verified."
+            }
+        };
+        vec![note.into()]
     }
     fn verify_metadata(
         &self,
@@ -212,6 +224,11 @@ impl Reader<'_> {
                 match piece {
                     Piece::Ready(data) => {
                         for bytes in data.chunks(buffer.len()) {
+                            output.send(bytes, 0)?;
+                        }
+                    }
+                    Piece::Shared(data, range) => {
+                        for bytes in data[range.clone()].chunks(buffer.len()) {
                             output.send(bytes, 0)?;
                         }
                     }

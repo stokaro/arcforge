@@ -99,7 +99,9 @@ fn doctor_reports_supported_archive_operations() {
             "ole-cfb",
             "msi",
             "pe",
-            "object-files"
+            "object-files",
+            "ihex",
+            "uefi"
         ])
     );
 }
@@ -344,6 +346,8 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "msi",
             "nsis",
             "inno",
+            "ihex",
+            "uefi",
             "ole-cfb"
         ])
     );

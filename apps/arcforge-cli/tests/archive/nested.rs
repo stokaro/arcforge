@@ -441,6 +441,48 @@ fn inno_offers_its_payload_and_an_explicit_program_view() {
 }
 
 #[test]
+fn firmware_exports_keep_the_address_or_section_identity() {
+    let fixture = Fixture::new();
+    for (kind, input, path, payload) in [
+        (
+            "ihex",
+            include_bytes!("../../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
+            "Data/0xFFFFFE00.bin",
+            b"offset two\n".to_vec(),
+        ),
+        (
+            "uefi",
+            include_bytes!("../../../../tests/fixtures/firmware/nested.fv").as_slice(),
+            "Files/001/Sections/002/Decoded/001/Data.bin",
+            b"Archive section\n".repeat(20),
+        ),
+    ] {
+        let file = fixture.0.join(format!("Sample.{kind}"));
+        fs::write(&file, input).unwrap();
+        let listing = success(cli("list", &file, &["--json"]));
+        let id = entry_id(&listing, path);
+        assert_eq!(
+            id,
+            entry_id(&success(cli("list", &file, &["--json"])), path)
+        );
+        let out = fixture.0.join(format!("{kind}.out"));
+        success(cli(
+            "extract",
+            &file,
+            &[
+                "--json",
+                "--entry",
+                &id.to_string(),
+                "--output",
+                out.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(fs::read(out.join(path)).unwrap(), payload);
+        assert_eq!(fs::read(&file).unwrap(), input);
+    }
+}
+
+#[test]
 fn apple_archive_extracts_a_selected_file_from_a_package_or_standalone_frame() {
     let fixture = Fixture::new();
     for (name, bytes, root) in [

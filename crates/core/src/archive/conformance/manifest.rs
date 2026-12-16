@@ -168,7 +168,8 @@ impl ExpectedEntry {
 pub(super) struct Transformed {
     /// `apple_double_metadata`: an AppleDouble member becomes the macOS
     /// metadata of the item it describes. `resource_bitmap` pairs a DIB
-    /// with the separate BMP file that contains it.
+    /// with the separate BMP file that contains it. `intel_hex_data` and
+    /// `lzma_section` associate original records with their decoded views.
     pub kind: String,
     /// Each member and the item it describes, as archive paths.
     pub members: Vec<TransformedMember>,

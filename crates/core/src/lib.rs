@@ -593,7 +593,9 @@ mod tests {
                 "ole-cfb",
                 "msi",
                 "pe",
-                "object-files"
+                "object-files",
+                "ihex",
+                "uefi"
             ]
         );
         assert_eq!(
@@ -685,6 +687,8 @@ mod tests {
                 "msi",
                 "nsis",
                 "inno",
+                "ihex",
+                "uefi",
                 "ole-cfb"
             ]
         );
