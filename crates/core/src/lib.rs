@@ -605,7 +605,13 @@ mod tests {
                 "ntfs",
                 "ext2",
                 "ext3",
-                "ext4"
+                "ext4",
+                "vdi",
+                "vhd",
+                "vhdx",
+                "vmdk",
+                "qcow",
+                "qcow2"
             ]
         );
         assert_eq!(
@@ -701,6 +707,12 @@ mod tests {
                 "gpt",
                 "apm",
                 "raw-disk",
+                "vdi",
+                "vhd",
+                "vhdx",
+                "vmdk",
+                "qcow",
+                "qcow2",
                 "fat",
                 "ntfs",
                 "ext2",

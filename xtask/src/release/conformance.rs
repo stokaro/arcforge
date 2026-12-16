@@ -774,6 +774,36 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/disk/ext4-1024.img.gz#disk" => {
                 include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz")
             }
+            "tests/fixtures/disk/vdi-dynamic.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vdi-dynamic.img.gz")
+            }
+            "tests/fixtures/disk/vdi-fixed.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vdi-fixed.img.gz")
+            }
+            "tests/fixtures/disk/vhd-dynamic.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhd-dynamic.img.gz")
+            }
+            "tests/fixtures/disk/vhd-fixed.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhd-fixed.img.gz")
+            }
+            "tests/fixtures/disk/qcow-v1.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/qcow-v1.img.gz")
+            }
+            "tests/fixtures/disk/qcow2-v2.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/qcow2-v2.img.gz")
+            }
+            "tests/fixtures/disk/qcow2-v3.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/qcow2-v3.img.gz")
+            }
+            "tests/fixtures/disk/vmdk-sparse.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vmdk-sparse.img.gz")
+            }
+            "tests/fixtures/disk/vhdx-dynamic.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhdx-dynamic.img.gz")
+            }
+            "tests/fixtures/disk/vhdx-fixed.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhdx-fixed.img.gz")
+            }
             "tests/fixtures/disk/mbr-extended.img" => {
                 include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
             }

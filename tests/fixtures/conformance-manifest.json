@@ -1577,6 +1577,126 @@
         {"id": 5, "path": "Cards/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "vdi/dynamic",
+      "provider": "disk-images-rs",
+      "format": "vdi",
+      "source": "tests/fixtures/disk/vdi-dynamic.img.gz#disk",
+      "name": "vdi-dynamic.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "4f28ed285cc0b1554e17624e47dba5fa90818052ac4b11c8a1a1692ab16a48e7",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vdi/fixed",
+      "provider": "disk-images-rs",
+      "format": "vdi",
+      "source": "tests/fixtures/disk/vdi-fixed.img.gz#disk",
+      "name": "vdi-fixed.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "afb63ea0acecf38d9a4f5163bb92694fc7289e052c68f29dc4bbb82f137993a0",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhd/dynamic",
+      "provider": "disk-images-rs",
+      "format": "vhd",
+      "source": "tests/fixtures/disk/vhd-dynamic.img.gz#disk",
+      "name": "vhd-dynamic.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "0e06c0f2770faedffc3af47cd190fba48bd487be66b09a11badd7226665a2a7c",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhd/fixed",
+      "provider": "disk-images-rs",
+      "format": "vhd",
+      "source": "tests/fixtures/disk/vhd-fixed.img.gz#disk",
+      "name": "vhd-fixed.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "0978f07f42819b938276d2943d1f0eaa8ddc37684e196d2b9199e6ee12f3f986",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "qcow/v1",
+      "provider": "disk-images-rs",
+      "format": "qcow",
+      "source": "tests/fixtures/disk/qcow-v1.img.gz#disk",
+      "name": "qcow-v1.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "5e6082ba04a46e95d10a349a4e540d19cbb773d7cd44666b201aa48d3d8e5eae",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "qcow2/v2",
+      "provider": "disk-images-rs",
+      "format": "qcow2",
+      "source": "tests/fixtures/disk/qcow2-v2.img.gz#disk",
+      "name": "qcow2-v2.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "beda64c16c3cc8a1c5b25b92d3f46dd7ab320bc3e25ea0e4b24ea30e14c0368e",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "qcow2/v3",
+      "provider": "disk-images-rs",
+      "format": "qcow2",
+      "source": "tests/fixtures/disk/qcow2-v3.img.gz#disk",
+      "name": "qcow2-v3.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "786cef295b564a38d561232c9719e49e430d7ec1b186e48b10bae066e4077d5c",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vmdk/sparse",
+      "provider": "disk-images-rs",
+      "format": "vmdk",
+      "source": "tests/fixtures/disk/vmdk-sparse.img.gz#disk",
+      "name": "vmdk-sparse.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "9e8e29cb0a02d6a2bb4fb04bdf87a0f4af30ef71d3d74a44b4b316e327f6d001",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhdx/dynamic",
+      "provider": "disk-images-rs",
+      "format": "vhdx",
+      "source": "tests/fixtures/disk/vhdx-dynamic.img.gz#disk",
+      "name": "vhdx-dynamic.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "74ca8ed3c8c8d1449a016909814b1d7bf3b8713d1edb87e59754bd183dcdac4a",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhdx/fixed",
+      "provider": "disk-images-rs",
+      "format": "vhdx",
+      "source": "tests/fixtures/disk/vhdx-fixed.img.gz#disk",
+      "name": "vhdx-fixed.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "bd9279450be0fdc8310bd2c61950f43cb95eec6d00ad88f1a624706dd46f3998",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
     }
   ],
   "negative": [

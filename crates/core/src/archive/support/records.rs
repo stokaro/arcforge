@@ -1297,6 +1297,67 @@ const fn partition(
     }
 }
 
+const IMAGE_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Inspect the header and, for VHD, the final sector.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show a single logical disk after validating the block map.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show logical length and allocated data bytes.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the mapped sectors and return zeros for holes.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Export the disk bytes or open them as a partition table or filesystem.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "The entry already represents the guest disk.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check block references. The format does not supply a checksum for the whole guest.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const fn image(
+    id: &'static str,
+    label: &'static str,
+    extensions: &'static [&'static str],
+    boundary: &'static str,
+) -> FormatRecord {
+    FormatRecord {
+        matrix_row: MATRIX_ROWS[25],
+        operations: IMAGE_OPERATIONS,
+        ..partition(id, label, extensions, boundary)
+    }
+}
+
 const VOLUME_OPERATIONS: &[OperationRecord] = &[
     offered(
         O::Detect,
@@ -2758,13 +2819,49 @@ pub const RECORDS: &[FormatRecord] = &[
         &["img"],
         "Choose the original disk explicitly to export its full byte range.",
     ),
+    image(
+        "vdi",
+        "VirtualBox disk image",
+        &["vdi"],
+        "Standalone VDI 1.1 fixed and dynamic base disks without per-block headers. See [Disk images](disk-images.md).",
+    ),
+    image(
+        "vhd",
+        "Virtual hard disk",
+        &["vhd"],
+        "Standalone VHD 1.0 fixed or dynamic. Sector bitmaps determine which bytes belong to the guest.",
+    ),
+    image(
+        "vhdx",
+        "Hyper-V disk image",
+        &["vhdx"],
+        "Clean standalone VHDX version 1, fixed or dynamic, with 512-byte or 4 KiB logical sectors. No log replay.",
+    ),
+    image(
+        "vmdk",
+        "VMware disk image",
+        &["vmdk"],
+        "Single file, monolithicSparse version 1, redundant grain tables and uncompressed data. No external extent or parent.",
+    ),
+    image(
+        "qcow",
+        "QCOW disk image",
+        &["qcow"],
+        "QEMU version 1 disks with uncompressed clusters and no backing file.",
+    ),
+    image(
+        "qcow2",
+        "QCOW2 disk image",
+        &["qcow2"],
+        "Standalone version 2 or 3 with standard uncompressed clusters, 16-bit reference counts and no snapshots.",
+    ),
     pending(
-        "virtual-disks",
-        "Virtual disk images",
+        "xva",
+        "Xen virtual appliance",
         25,
-        &["vdi", "vmdk", "vhd", "vhdx", "qcow", "qcow2", "xva"],
-        &[107],
-        "Sparse, differencing and backing extents go through an authorized resolver.",
+        &["xva"],
+        &[6],
+        "The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending.",
     ),
     pending(
         "dmg",

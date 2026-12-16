@@ -1,6 +1,7 @@
 # Reading disk images
 
 For files inside a partition or a volume, see [File systems](#file-systems-108).
+For the disk inside a virtual machine image, see [Virtual disks](#virtual-disks-107).
 
 Open a regular image file in ArcForge. The table view shows data partitions
 as files. Select one to see its partition number, type, logical sector size,
@@ -164,3 +165,62 @@ The readers use the [FAT specification](https://academy.cba.mit.edu/classes/netw
 [exFAT specification](https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification),
 [NTFS master file table](https://learn.microsoft.com/en-us/windows/win32/devnotes/master-file-table)
 and [ext data structures](https://www.kernel.org/doc/html/latest/filesystems/ext4/index.html).
+
+## Virtual disks (#107)
+
+**Logical disk.img** is the disk the guest sees, including empty sectors.
+Extract this entry for a flat copy or open it to select a partition.
+**Open As → Raw disk image** instead exposes the original container,
+including its own headers and allocation tables. Neither operation mounts
+a disk, boots a guest or runs a converter.
+
+| Format | Usable in ArcForge | Outside that subset |
+| --- | --- | --- |
+| Raw | The original byte range of a recognized disk, partition table or file system. No filename assumption. | Arbitrary files without a disk signature. |
+| VirtualBox VDI | Standalone 1.1 fixed and dynamic base disks. Unallocated and explicitly empty blocks read as zeros. | Differencing, undo and extra per-block headers. |
+| VMware VMDK | Version 1 monolithicSparse with one embedded extent and redundant grain tables. | Separate descriptors, split or flat extents, parents and compressed streams. |
+| VHD | Version 1.0 fixed disks and dynamic base disks with a sector bitmap. | Differencing disks and parent locators. |
+| VHDX | Clean version 1 base disks, fixed or dynamic. The logical sector size (512 or 4,096 bytes) travels with the guest. | Active logs, partially present blocks and parent disks. |
+| QCOW | Version 1 with plain data clusters. | Encrypted, compressed or backed images. |
+| QCOW2 | Versions 2 and 3 with standard uncompressed clusters and 16-bit reference counts. | Snapshots, backing files, external data, extended L2 entries, compression and encryption. |
+| Xen XVA | The ordinary TAR reader can list the individual members. | No guest disk view. A chunk sequence needs independent ordering, gap and digest checks before it can become a logical disk. |
+
+All implemented cases use the portable `disk-images-rs` reader. The
+[remaining formats and variants](https://github.com/stokaro/arcforge/issues/6)
+include the rightmost column. Backing chains have a depth limit of zero.
+The reader rejects a parent or external extent before looking up its name.
+It never uses zeros in place of a missing parent. Supporting companions
+would require explicit selection, tracked identity and bounded cycle checks
+through the [shared source resolver](architecture.md#sources-detection-and-nesting).
+
+The run map stores adjacent data as ranges and empty space as lengths.
+Opening a partition reads its table through that map. It does not create
+a temporary guest image. Extracting a full logical disk still writes and
+counts every byte, including zeros. Header or allocation checks alone
+cannot establish that the guest data is intact. **Test** returns
+`unverified` for these disks. **Hash** computes a digest of the guest bytes.
+
+### Reproduce the virtual disk checks
+
+[virtual.py](../research/disk-fixtures/virtual.py) converts an 8 MiB disk
+with a known first partition and a nonempty last sector into ten variants.
+It stabilizes creation fields and converts each result back with QEMU
+11.0.3. Every byte must match. The conformance cases compare the same
+guest digest after reading and exporting each disk. For 4 KiB VHDX, the
+additional test uses 256 as the start sector. Export through 7-Zip 26.02
+and partition inspection with `sfdisk --sector-size 4096` confirmed that
+layout. QEMU did not open that additional variant.
+
+```sh
+python3 research/disk-fixtures/virtual.py samples-vm tests/fixtures/disk/journal.img.gz
+cargo test --locked --all-features -p arcforge-core --lib -- source::tests::virtual_disks::
+cargo test --locked --all-features -p arcforge-cli --test archive -- the_virtual_disk_exports_one_file
+```
+
+The CLI test opens the QCOW2 version 3 example, takes the entry ID of
+**Logical disk.img** and then **Partition 1.img**, and extracts only
+**Documents/Field notes.txt** from FAT12. It checks the recovered bytes,
+the three layer identities and the unchanged source file.
+
+References include the [QCOW2 format](https://www.qemu.org/docs/master/interop/qcow2.html)
+and the [VHD specification](https://www.microsoft.com/en-us/download/details.aspx?id=23850).

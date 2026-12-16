@@ -1226,6 +1226,186 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose the
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Exact ranges in the table or disk view. |
 
+### VirtualBox disk image (`vdi`)
+
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Standalone VDI 1.1 fixed and dynamic base disks without per-block headers. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the header and, for VHD, the final sector. |
+| list | partial |  | Show a single logical disk after validating the block map. |
+| metadata | partial |  | Show logical length and allocated data bytes. |
+| read_stream | partial |  | Read the mapped sectors and return zeros for holes. |
+| raw_extract | partial |  | Export the disk bytes or open them as a partition table or filesystem. |
+| transformed_export | unsupported |  | The entry already represents the guest disk. |
+| test | partial |  | Check block references. The format does not supply a checksum for the whole guest. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### Virtual hard disk (`vhd`)
+
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Standalone VHD 1.0 fixed or dynamic. Sector bitmaps determine which bytes belong to the guest.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the header and, for VHD, the final sector. |
+| list | partial |  | Show a single logical disk after validating the block map. |
+| metadata | partial |  | Show logical length and allocated data bytes. |
+| read_stream | partial |  | Read the mapped sectors and return zeros for holes. |
+| raw_extract | partial |  | Export the disk bytes or open them as a partition table or filesystem. |
+| transformed_export | unsupported |  | The entry already represents the guest disk. |
+| test | partial |  | Check block references. The format does not supply a checksum for the whole guest. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### Hyper-V disk image (`vhdx`)
+
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Clean standalone VHDX version 1, fixed or dynamic, with 512-byte or 4 KiB logical sectors. No log replay.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the header and, for VHD, the final sector. |
+| list | partial |  | Show a single logical disk after validating the block map. |
+| metadata | partial |  | Show logical length and allocated data bytes. |
+| read_stream | partial |  | Read the mapped sectors and return zeros for holes. |
+| raw_extract | partial |  | Export the disk bytes or open them as a partition table or filesystem. |
+| transformed_export | unsupported |  | The entry already represents the guest disk. |
+| test | partial |  | Check block references. The format does not supply a checksum for the whole guest. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### VMware disk image (`vmdk`)
+
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Single file, monolithicSparse version 1, redundant grain tables and uncompressed data. No external extent or parent.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the header and, for VHD, the final sector. |
+| list | partial |  | Show a single logical disk after validating the block map. |
+| metadata | partial |  | Show logical length and allocated data bytes. |
+| read_stream | partial |  | Read the mapped sectors and return zeros for holes. |
+| raw_extract | partial |  | Export the disk bytes or open them as a partition table or filesystem. |
+| transformed_export | unsupported |  | The entry already represents the guest disk. |
+| test | partial |  | Check block references. The format does not supply a checksum for the whole guest. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### QCOW disk image (`qcow`)
+
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. QEMU version 1 disks with uncompressed clusters and no backing file.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the header and, for VHD, the final sector. |
+| list | partial |  | Show a single logical disk after validating the block map. |
+| metadata | partial |  | Show logical length and allocated data bytes. |
+| read_stream | partial |  | Read the mapped sectors and return zeros for holes. |
+| raw_extract | partial |  | Export the disk bytes or open them as a partition table or filesystem. |
+| transformed_export | unsupported |  | The entry already represents the guest disk. |
+| test | partial |  | Check block references. The format does not supply a checksum for the whole guest. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### QCOW2 disk image (`qcow2`)
+
+Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. Standalone version 2 or 3 with standard uncompressed clusters, 16-bit reference counts and no snapshots.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the header and, for VHD, the final sector. |
+| list | partial |  | Show a single logical disk after validating the block map. |
+| metadata | partial |  | Show logical length and allocated data bytes. |
+| read_stream | partial |  | Read the mapped sectors and return zeros for holes. |
+| raw_extract | partial |  | Export the disk bytes or open them as a partition table or filesystem. |
+| transformed_export | unsupported |  | The entry already represents the guest disk. |
+| test | partial |  | Check block references. The format does not supply a checksum for the whole guest. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
 ### FAT volume (`fat`)
 
 Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).
@@ -1513,7 +1693,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Install4j installer (`install4j`) | Install4j |  | #105 | Overlay tables with ZIP and LZMA composition, not a magic-only scan. |
 | ISO-9660 and UDF images (`iso9660`) | ISO-9660/Joliet/Rock Ridge/UDF | iso, joliet, rock ridge, udf | #106 | Extensions and revisions are explicit; ISO writing needs its own decision record. |
 | NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
-| Virtual disk images (`virtual-disks`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | vdi, vmdk, vhd, vhdx, qcow, qcow2, xva | #107 | Sparse, differencing and backing extents go through an authorized resolver. |
+| Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
 | DMG (UDIF) (`dmg`) | DMG/UDIF compressed/encrypted | udif | #116 | Reading the outer image is separate from its filesystem and from release DMG creation. |
 | HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
 | SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
@@ -1533,7 +1713,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-74 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+80 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

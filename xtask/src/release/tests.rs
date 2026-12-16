@@ -1287,7 +1287,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "archive_provider_count":11,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4"],
+            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","vdi","vhd","vhdx","vmdk","qcow","qcow2"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1814,6 +1814,16 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "ext2/1024",
         "ext3/1024",
         "ext4/1024",
+        "vdi/dynamic",
+        "vdi/fixed",
+        "vhd/dynamic",
+        "vhd/fixed",
+        "qcow/v1",
+        "qcow2/v2",
+        "qcow2/v3",
+        "vmdk/sparse",
+        "vhdx/dynamic",
+        "vhdx/fixed",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");

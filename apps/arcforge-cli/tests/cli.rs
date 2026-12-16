@@ -110,7 +110,13 @@ fn doctor_reports_supported_archive_operations() {
             "ntfs",
             "ext2",
             "ext3",
-            "ext4"
+            "ext4",
+            "vdi",
+            "vhd",
+            "vhdx",
+            "vmdk",
+            "qcow",
+            "qcow2"
         ])
     );
 }
@@ -359,6 +365,12 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "gpt",
             "apm",
             "raw-disk",
+            "vdi",
+            "vhd",
+            "vhdx",
+            "vmdk",
+            "qcow",
+            "qcow2",
             "fat",
             "ntfs",
             "ext2",

@@ -17,6 +17,7 @@ SHA-256.
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
+  vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -521,6 +522,15 @@ def read_object(fixture, data, scratch):
     return reader, raw + exports
 
 
+def read_virtual_disk():
+    """Rebuild the guest independently of the block allocation tables."""
+    with gzip.open(ROOT / "tests/fixtures/disk/journal.img.gz", "rb") as source:
+        disk = source.read(8 << 20)
+    assert len(disk) == (2048 + 2880 + 8) * 512
+    disk = disk.ljust((8 << 20) - 512, b"\0") + bytes(range(256)) * 2
+    return {"name": "qemu-img", "version": "11.0.3"}, [entry("Logical disk.img", "file", disk)]
+
+
 def read_filesystem(fixture):
     """The generators check payloads with independent readers before compression."""
     files = []
@@ -792,6 +802,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id in ("vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"):
+        reader, entries = read_virtual_disk()
     elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4"):
         reader, entries = read_filesystem(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
