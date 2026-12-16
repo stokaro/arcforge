@@ -4171,6 +4171,8 @@ impl ArchiveWorkspace {
         }
         self.apply_pending_text_history(ui.ctx());
         let workspace_width = ui.available_width();
+        let [files_limits, inspector_limits] =
+            side_pane::pane_limits(workspace_width, self.sidebar_width, self.inspector_width);
         let files = side_pane::SidePane::Favorites;
         if self.files_search_focus_pending {
             self.files_search_focus_pending = self.show_sidebar
@@ -4187,7 +4189,7 @@ impl ArchiveWorkspace {
         if !cfg!(target_os = "macos") {
             self.desktop_toolbar(ui);
         } else if !self.native_toolbar_attached {
-            self.toolbar(ui, workspace_width, sidebar);
+            self.toolbar(ui, files_limits.width(self.sidebar_width), sidebar);
         }
         let inspector = side_pane::SidePane::Inspector
             .fraction(ui, self.show_inspector && !self.inline_filename_review());
@@ -4203,9 +4205,9 @@ impl ArchiveWorkspace {
         if self.status_bar_visible() {
             self.status_bar(ui);
         }
-        let sidebar = self.favorites(ui, workspace_width, sidebar);
+        let sidebar = self.favorites(ui, files_limits, sidebar);
         let after_favorites = ui.available_width();
-        let inspector = self.inspector(ui, workspace_width, inspector);
+        let inspector = self.inspector(ui, inspector_limits, inspector);
         let archive = ui.available_width();
         // A held collapse is provisional until the pointer is released.
         if !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
@@ -8287,7 +8289,7 @@ impl ArchiveWorkspace {
         });
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui, workspace_width: f32, sidebar: f32) {
+    fn toolbar(&mut self, ui: &mut egui::Ui, files_width: f32, sidebar: f32) {
         let idle = self.workspace_idle();
         let ready =
             self.document.is_some() && !self.blocks_selection && !self.source_changed && idle;
@@ -8307,8 +8309,7 @@ impl ArchiveWorkspace {
         } else {
             0.0
         };
-        let full_sidebar_span =
-            side_pane::SidePane::Favorites.width(workspace_width, self.sidebar_width) - 12.0;
+        let full_sidebar_span = files_width - 12.0;
         let normal_sidebar =
             egui::lerp((native_inset + 42.0)..=full_sidebar_span, sidebar).max(native_inset + 36.0);
         let normal_controls = if full {
@@ -9317,7 +9318,12 @@ impl ArchiveWorkspace {
             .map_or_else(|| ui.visuals().text_color(), |colors| colors.list_text)
     }
 
-    fn favorites(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
+    fn favorites(
+        &mut self,
+        ui: &mut egui::Ui,
+        limits: side_pane::PaneLimits,
+        fraction: f32,
+    ) -> f32 {
         #[cfg(feature = "native-capture")]
         {
             self.capture_favorites_viewport = None;
@@ -9329,7 +9335,7 @@ impl ArchiveWorkspace {
             .map(|document| document.snapshot.path().to_path_buf());
         let can_open = self.workspace_idle();
         let sidebar = side_pane::SidePane::Favorites;
-        let prioritize_names = sidebar.width(workspace_width, self.sidebar_width) < 100.0;
+        let prioritize_names = limits.width(self.sidebar_width) < 100.0;
         let changed_density = self.favorites_names_only != prioritize_names;
         if changed_density {
             self.favorites_content_width = 0.0;
@@ -9347,7 +9353,7 @@ impl ArchiveWorkspace {
         }
         let (width, visibility) = sidebar.show(
             ui,
-            workspace_width,
+            limits,
             self.sidebar_width,
             fraction,
             egui::Frame::NONE
@@ -11529,7 +11535,12 @@ impl ArchiveWorkspace {
             && !self.native_inspector_in_titlebar
     }
 
-    fn inspector(&mut self, ui: &mut egui::Ui, workspace_width: f32, fraction: f32) -> f32 {
+    fn inspector(
+        &mut self,
+        ui: &mut egui::Ui,
+        limits: side_pane::PaneLimits,
+        fraction: f32,
+    ) -> f32 {
         #[cfg(feature = "native-capture")]
         {
             self.capture_filename_control = None;
@@ -11540,7 +11551,7 @@ impl ArchiveWorkspace {
         let document = self.document.clone();
         let (width, visibility) = side_pane::SidePane::Inspector.show(
             ui,
-            workspace_width,
+            limits,
             self.inspector_width,
             fraction,
             egui::Frame::NONE.fill(inspector_color(ui)),

@@ -257,7 +257,14 @@ macOS Reduce Motion and the Windows client-area animation setting switch
 directly between the two layouts when motion is disabled.
 The archive navigation row reserves space for the view label and Show All.
 At compact widths the breadcrumbs shorten and their hover text gives the
-full names. The side panes share a width limit that gives the archive at
+full names. Finder makes room for long names by letting the user widen the
+source list. Files starts at the same 18% as before and can now grow to half
+the window when space permits. It reserves the inspector's preferred width
+within its existing limits, so dragging one divider leaves the other in place.
+For example, with a 1,174-point window and a 280-point inspector, Files can
+reach 587 points. The limits use the full widths through a slide or reversal.
+
+The side panes share a width limit that gives the archive at
 least 280 UI points when the workspace has room. At smaller effective widths
 the archive gets at least two thirds of the available space. This limit
 clamps displayed widths while keeping each pane's preferred width for the

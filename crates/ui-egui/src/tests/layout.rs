@@ -96,6 +96,79 @@ fn hidden_panes_stay_hidden_after_a_restart() {
 }
 
 #[test]
+fn files_can_use_the_spare_space_beside_the_inspector() {
+    // At this width the old fixed split stopped Files at 335 points.
+    let width = 1174.0;
+    for scale in [1.0, 2.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut workspace = ArchiveWorkspace::new(None);
+        workspace.sidebar_width = 250.0;
+        workspace.inspector_width = 280.0;
+        if cfg!(target_os = "macos") {
+            workspace.set_native_toolbar_attached(true);
+            workspace.set_native_titlebar_inset(70.0);
+        }
+        let render = |workspace: &mut ArchiveWorkspace, width, events| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 800.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let mut output = context.run_ui(input, |ui| workspace.show(ui));
+            output.textures_delta.clear();
+            workspace.native_side_pane_widths()
+        };
+        let drag = |workspace: &mut ArchiveWorkspace, start, end| {
+            let start = egui::pos2(start, 355.0);
+            let end = egui::pos2(end, start.y);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            render(workspace, width, vec![egui::Event::PointerMoved(start)]);
+            render(workspace, width, vec![button(start, true)]);
+            let held = render(workspace, width, vec![egui::Event::PointerMoved(end)]);
+            let released = render(workspace, width, vec![button(end, false)]);
+            assert_eq!(held, released);
+            assert_eq!(render(workspace, width, vec![]), released);
+            released
+        };
+
+        let [left, right] = render(&mut workspace, width, vec![]);
+        assert_eq!([left, right], [250.0, 280.0]);
+        let wide = drag(&mut workspace, left, 480.0);
+        assert_eq!(
+            wide,
+            [480.0, right],
+            "Files should follow the pointer at {scale}x"
+        );
+        let [a, b] = render(&mut workspace, 840.0, vec![]);
+        assert!(840.0 - a - b >= 280.0);
+        assert_eq!(render(&mut workspace, width, vec![]), wide);
+        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
+        assert_eq!(render(&mut workspace, width, vec![]), [0.0, right]);
+        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
+        assert_eq!(render(&mut workspace, width, vec![]), wide);
+        let [left, right] = drag(&mut workspace, width - right, 440.0);
+        assert_eq!(left, wide[0]);
+        assert_eq!(width - left - right, 280.0);
+        assert_eq!(drag(&mut workspace, left, 750.0), [left, right]);
+    }
+}
+
+#[test]
 fn side_pane_dividers_collapse_and_reopen_from_their_platform_thresholds() {
     for (workspace_width, pane, usable, overshoot, command) in [
         (
@@ -779,7 +852,7 @@ fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
         "a file row must fit above the controls: {row:?} {clip:?}"
     );
     let actions = bounds("Files actions");
-    let divider = side_pane::SidePane::Favorites.width(size.x, workspace.sidebar_width);
+    let divider = workspace.native_side_pane_widths()[0];
     assert!(actions.x1 <= f64::from(divider) && actions.y0 >= search.y1);
 
     workspace.set_native_context_menus(true);

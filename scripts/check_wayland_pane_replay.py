@@ -164,7 +164,7 @@ class Dividers:
         def matches(x, color):
             return all(max(abs(a - b) for a, b in zip(pixels[x - offset, r], color)) <= 3 for r in self.rows)
 
-        files = next((x for x in range(self.left + s, self.left + 330 * s)
+        files = next((x for x in range(self.left + s, self.left + CLIENT[0] * s // 2)
                       if matches(x, self.files_color)), None)
         inspector = next((x for x in range(self.right - 460 * s, self.right - s)
                           if matches(x, self.inspector_color)), None)
@@ -346,7 +346,7 @@ def held_divider(app, desktop, dividers, points, report, output):
     # hold the divider 60 points below the measured band.
     y = dividers.y + 60 * s
     plans = (
-        (0, dividers.files0, lambda d: dividers.left + d * s, (190, 60, 200, 60)),
+        (0, dividers.files0, lambda d: dividers.left + d * s, (190, 60, 440, 60)),
         (1, dividers.inspector0, lambda d: dividers.right - d * s, (300, 60, 320, 60)),
     )
     for index, grab, at, (narrow, closed, reopened, closed_again) in plans:
