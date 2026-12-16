@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  PACKAGE_COMMIT: "a1aad687994648dfb4bd79ad19fd59f625bd687c"
+  PACKAGE_COMMIT: "a68279fcf905abd4c7ecbdc5fd2ee90855db0c3b"
 
 concurrency:
   group: macos-review-keys-853
