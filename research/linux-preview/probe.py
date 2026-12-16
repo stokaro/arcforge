@@ -192,6 +192,33 @@ def delayed():
         print("Stopped delayed reader", case, flush=True)
 
 
+def coexistence():
+    # The JAR contains only text. It has a ZIP signature and its own MIME type.
+    jar = WORK / "Example.jar"
+    jar.write_bytes(archive(["Text only.txt"]))
+    if SCENE == "existing":
+        show(DOCUMENTS / TITLE)
+        expect("Existing ZIP viewer")
+        capture("explicit-handler")
+    elif SCENE == "other-first":
+        show(jar)
+        expect("Java archive")
+        capture("jar-first")
+        show(DOCUMENTS / TITLE)
+        expect("Notes.txt")
+    else:
+        show(DOCUMENTS / TITLE)
+        expect("Notes.txt")
+        show(jar)
+        marker = wait("stock or guarded subtype", lambda: next((text for text in
+            ("Java archive", "This viewer lists ZIP archives only.", "Text only.txt")
+            if control(text) is not None), None))
+        if marker == "Text only.txt":
+            raise RuntimeError("The ZIP study listed an unrelated type")
+        print("JAR after ZIP:", marker)
+        capture("jar-after-zip")
+
+
 def observe():
     run("gdbus", "introspect", *BUS)
     run("gdbus", "call", "--session", "--dest", "org.a11y.Bus",
@@ -200,6 +227,8 @@ def observe():
     (OUT / f"{SCENE}.mime").write_text(run("xdg-mime", "query", "default", "application/zip"))
     if SCENE == "delay":
         delayed()
+    elif SCENE in ("existing", "other-first", "zip-first"):
+        coexistence()
     else:
         files = subprocess.Popen(["nautilus", "--select", (DOCUMENTS / TITLE).as_uri()])
         main = wait("Files", lambda: window("[Nn]autilus$"))

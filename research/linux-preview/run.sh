@@ -36,11 +36,17 @@ session stock
 install -m 755 "$helper" "$plugins/linux_archive_preview"
 install -m 644 "$here/arcforge.js" "$plugins/arcforge.js"
 session study
+session other-first
+session zip-first
+install -m 644 "$here/other.js" "$plugins/other.js"
+session existing
+rm "$plugins/other.js"
 # Only this fault-injection session adds a delay ahead of the same reader.
 mv "$plugins/linux_archive_preview" "$plugins/reader"
 install -m 755 "$here/delay.py" "$plugins/linux_archive_preview"
 session delay
 rm "$plugins"/{linux_archive_preview,reader,arcforge.js}
 session removed
-cmp "$out/stock.mime" "$out/study.mime"
-cmp "$out/stock.mime" "$out/removed.mime"
+for mode in study other-first zip-first existing delay removed; do
+    cmp "$out/stock.mime" "$out/$mode.mime"
+done

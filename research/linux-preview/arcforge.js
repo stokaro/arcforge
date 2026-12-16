@@ -8,7 +8,11 @@ import Pango from 'gi://Pango';
 
 import {Renderer} from 'resource://org/gnome/NautilusPreviewer/plugin-api-1.js';
 
-export const contentTypes = ['application/zip'];
+// A direct contentTypes mapping also claims ZIP subtypes (including JAR).
+// Let existing registrations win and answer only for ZIP itself.
+export function supportsContentType(type) {
+    return type === 'application/zip';
+}
 
 const helper = Gio.File.new_for_uri(import.meta.url).get_parent().get_child('linux_archive_preview');
 const maxBytes = 1 << 20;
@@ -243,10 +247,19 @@ async function readReply(process, cancel) {
 
 export const Klass = GObject.registerClass({Implements: [Renderer]},
 class ArcForgeArchive extends Adw.Bin {
-    constructor(file, _info) {
+    constructor(file, info) {
         super();
         this._io = new Gio.Cancellable();
         this._actions = new Gtk.Box({halign: Gtk.Align.END, valign: Gtk.Align.END});
+        // Sushi caches a previous match as a parent MIME type. Inspect the
+        // actual selection again before starting a reader for a ZIP subtype.
+        const type = info.get_content_type() ??
+            info.get_attribute_as_string(Gio.FILE_ATTRIBUTE_STANDARD_FAST_CONTENT_TYPE);
+        if (type !== 'application/zip') {
+            this.child = notice('Preview unavailable', 'This viewer lists ZIP archives only.');
+            this.markReady();
+            return;
+        }
         this.child = notice('Reading archive…', 'Loading the list of entries.', 'folder-symbolic');
         this.markReady();
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 4000, () => {
