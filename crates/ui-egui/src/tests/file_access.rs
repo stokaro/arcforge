@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU8, AtomicUsize};
 use std::time::{Duration, Instant};
 
 use arcforge_core::access::{Access, Sandbox, Started, Use};
@@ -21,6 +21,9 @@ use crate::file_picker::{FilePickerFuture, FilePickerRequest, Picked};
 struct State {
     named: Mutex<Vec<PathBuf>>,
     running: Mutex<BTreeMap<(PathBuf, bool), usize>>,
+    // Changing the generation revokes old bookmarks without changing the file.
+    generation: AtomicU8,
+    rejected: AtomicUsize,
     starts: AtomicUsize,
     stops: AtomicUsize,
 }
@@ -72,12 +75,17 @@ impl Sandbox for FakeSandbox {
         access: arcforge_core::access::BookmarkAccess,
     ) -> io::Result<Vec<u8>> {
         let writable = u8::from(access == arcforge_core::access::BookmarkAccess::ReadWrite);
-        let mut bookmark = vec![writable];
+        let mut bookmark = vec![self.0.generation.load(Ordering::SeqCst), writable];
         bookmark.extend_from_slice(path.to_str().unwrap().as_bytes());
         Ok(bookmark)
     }
 
     fn start(&self, bookmark: &[u8]) -> io::Result<Started> {
+        let (&generation, bookmark) = bookmark.split_first().unwrap();
+        if generation != self.0.generation.load(Ordering::SeqCst) {
+            self.0.rejected.fetch_add(1, Ordering::SeqCst);
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let (&writable, name) = bookmark.split_first().unwrap();
         let path = PathBuf::from(std::str::from_utf8(name).unwrap());
         let stopped = (path.clone(), writable != 0);
@@ -363,18 +371,14 @@ fn saving_through_an_alias_renews_the_original_recent_entry() {
     assert!(fs::symlink_metadata(&alias).unwrap().is_symlink());
 }
 
-fn reopen_through_recent_archive(
-    fixture: &Fixture,
-    selected: &Path,
-    context: &egui::Context,
-) -> (ArchiveWorkspace, Arc<State>, Access) {
+fn save_recent_archive(fixture: &Fixture, selected: &Path, context: &egui::Context) -> Arc<State> {
     let settings = fixture.directory.join("settings.json");
     let (mut original, state) = sandboxed(context);
     original.set_folder_access(Access::sandboxed_for_settings(
         FakeSandbox(Arc::clone(&state)),
         Some(&settings),
     ));
-    original.load_settings(settings.clone(), context);
+    original.load_settings(settings, context);
     state.name(&fixture.path);
     original.open(selected.to_owned(), context);
     settle(&mut original, context);
@@ -382,14 +386,34 @@ fn reopen_through_recent_archive(
     drop(original);
     state.restart();
 
-    // Relaunch with a fresh access manager. Only the on-disk grant survives.
-    let access = Access::sandboxed_for_settings(FakeSandbox(Arc::clone(&state)), Some(&settings));
+    state
+}
+
+/// Relaunch with a fresh access manager. Only the on-disk grant survives.
+fn launch_with_recent_archive(
+    fixture: &Fixture,
+    selected: &Path,
+    context: &egui::Context,
+    state: &Arc<State>,
+) -> (ArchiveWorkspace, Access) {
+    let settings = fixture.directory.join("settings.json");
+    let access = Access::sandboxed_for_settings(FakeSandbox(Arc::clone(state)), Some(&settings));
     let mut reopened = ArchiveWorkspace::default();
     reopened.set_folder_access(access.clone());
     reopened.set_native_file_picker(panel);
     reopened.load_settings(settings, context);
     assert_eq!(reopened.recent_archives, [selected.to_owned()]);
     assert!(!access.allows(&fixture.path, Use::Read));
+    (reopened, access)
+}
+
+fn reopen_through_recent_archive(
+    fixture: &Fixture,
+    selected: &Path,
+    context: &egui::Context,
+) -> (ArchiveWorkspace, Arc<State>, Access) {
+    let state = save_recent_archive(fixture, selected, context);
+    let (mut reopened, access) = launch_with_recent_archive(fixture, selected, context, &state);
     reopened.open(selected.to_owned(), context);
     settle(&mut reopened, context);
     assert!(reopened.document.is_some(), "{:?}", reopened.error);
@@ -398,6 +422,73 @@ fn reopen_through_recent_archive(
     assert!(!access.allows(&fixture.directory, Use::Read));
 
     (reopened, state, access)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_revoked_recent_file_needs_fresh_consent_for_that_file_only() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"Ledger.txt");
+    let file = &fixture.path;
+    let before = fs::read(file).unwrap();
+    let state = save_recent_archive(&fixture, file, &context);
+    state.generation.store(1, Ordering::SeqCst);
+    let permissions = fs::metadata(file).unwrap().permissions();
+    let (mut workspace, access) = launch_with_recent_archive(&fixture, file, &context, &state);
+
+    for consent in [Answer::Cancel, Answer::Allow] {
+        let canceled = matches!(consent, Answer::Cancel);
+        // A bookmark can fail for a file the process can still read.
+        // Match a real denial on the first read, before the picker answers.
+        fs::set_permissions(file, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(file).is_ok() {
+            fs::set_permissions(file, permissions.clone()).unwrap();
+            return; // Root can read the fixture regardless of its mode.
+        }
+        answer(consent);
+        workspace.open(file.clone(), &context);
+        finish_job(&mut workspace);
+        fs::set_permissions(file, permissions.clone()).unwrap();
+        settle(&mut workspace, &context);
+        let [(requested, _)] = &asked()[..] else {
+            panic!("each attempt needs a new grant for the same file");
+        };
+        assert_eq!(
+            requested.canonicalize().unwrap(),
+            file.canonicalize().unwrap()
+        );
+        assert_eq!(
+            workspace.document.is_none(),
+            canceled,
+            "{:?}",
+            workspace.error
+        );
+        assert_eq!(access.allows(file, Use::Read), !canceled);
+        assert!(!access.allows(&fixture.directory, Use::Read));
+        assert_eq!(fs::read(file).unwrap(), before);
+    }
+    assert!(state.rejected.load(Ordering::SeqCst) > 0);
+    workspace.save_opened_recent_archive(&context);
+    drop(workspace);
+    drop(access);
+    state.restart();
+
+    answer(Answer::Cancel);
+    let (mut next, access) = launch_with_recent_archive(&fixture, file, &context, &state);
+    next.open(file.clone(), &context);
+    settle(&mut next, &context);
+    assert_eq!(asked(), []);
+    assert!(next.document.is_some(), "{:?}", next.error);
+    assert!(access.allows(file, Use::Read));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+    drop(next);
+    let (starts, stops) = balanced(&state);
+    assert!(starts > 0);
+    assert_eq!(starts, stops);
+    assert!(!access.allows(file, Use::Read));
+    assert_eq!(fs::read(file).unwrap(), before);
 }
 
 #[test]
