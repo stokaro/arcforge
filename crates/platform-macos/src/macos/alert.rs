@@ -145,6 +145,31 @@ fn review_key(key: &str, flags: NSEventModifierFlags) -> Option<ReviewKey> {
     }
 }
 
+/// Some AppKit key loops put the enclosing scroll view immediately beside
+/// its text. Selecting it sends focus straight back to the same list. Only
+/// in that case, continue from the scroll view in the system's key loop.
+fn leave_review(text: &NSTextView, window: &NSWindow, forward: bool) {
+    // SAFETY: The presented alert owns the text, scroll view and buttons
+    // throughout this main-thread key event. AppKit maintains their links.
+    let neighbor = unsafe {
+        if forward {
+            text.nextValidKeyView()
+        } else {
+            text.previousValidKeyView()
+        }
+    };
+    let scroll = text.enclosingScrollView();
+    let from: &NSView = match (neighbor.as_deref(), scroll.as_deref()) {
+        (Some(view), Some(owner)) if std::ptr::eq(view, owner.as_ref()) => owner,
+        _ => text,
+    };
+    if forward {
+        window.selectKeyViewFollowingView(from);
+    } else {
+        window.selectKeyViewPrecedingView(from);
+    }
+}
+
 define_class!(
     // SAFETY: NSTextView supports subclassing. This view has no custom
     // state or Drop and is initialized with initWithFrame:.
@@ -167,8 +192,8 @@ define_class!(
                     // A nil sender is valid. Respect a default of Cancel.
                     unsafe { cell.performClick(None) };
                 }
-                (Some(ReviewKey::Next), Some(window)) => window.selectKeyViewFollowingView(self),
-                (Some(ReviewKey::Previous), Some(window)) => window.selectKeyViewPrecedingView(self),
+                (Some(ReviewKey::Next), Some(window)) => leave_review(self, &window, true),
+                (Some(ReviewKey::Previous), Some(window)) => leave_review(self, &window, false),
                 _ => {
                     // SAFETY: NSTextView implements keyDown:. Preserve native
                     // text selection, copying, scrolling and key equivalents.
