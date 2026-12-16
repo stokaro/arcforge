@@ -301,7 +301,12 @@ private func verifyPromisedFiles(in target: URL) throws {
                 try post(.leftMouseDragged, location)
                 heldAt = location
             }
-            if captureHeld { try capture(output, "01-arcforge-drag-over-finder") }
+            if captureHeld {
+                // Capture after Finder has had a stationary drag update.
+                try post(.leftMouseDragged, goal)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+                try capture(output, "01-arcforge-drag-over-finder")
+            }
             let before = try deliveredNames(in: target)
             try require(before == existing, "The destination changed before the button was released")
             print("Recorded copies while held over Finder: \(recordedCopies().count)")
@@ -323,7 +328,12 @@ private func verifyPromisedFiles(in target: URL) throws {
                 selected(namedRow(window, "Guide.txt")) && selected(namedRow(window, "Bundle Notes")) ? true : nil
             }
             func verifyDelivery() throws {
-                try verifyPromisedFiles(in: target)
+                do { try verifyPromisedFiles(in: target) }
+            catch {
+                try? capture(output, "missing-drop")
+                print("After the drop: terminated=\(application.isTerminated), foreground=\(application.isActive)")
+                throw error
+            }
                 let unchanged = try Data(contentsOf: archive)
                 try require(unchanged == source, "The original archive changed")
                 do {

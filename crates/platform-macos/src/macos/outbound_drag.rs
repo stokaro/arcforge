@@ -1,11 +1,16 @@
-//! AppKit owns the gesture. Finder receives a file promise and writes to
-//! its chosen destination. An already prepared app URL shares that item.
-//! AppKit never asks a promise provider for a lazy extra type, so an
-//! on-demand URL needs its own pasteboard item with a data provider.
+//! AppKit owns the gesture and calls a writer only when a file promise is
+//! fulfilled. An app or the Dock that takes file URLs instead reads the
+//! URL of a second dragging item, and the opener writes its copy only then.
+//! AppKit gives no public way to add a lazily written type to a file
+//! promise provider: it never asks the provider for one, so that item is a
+//! pasteboard item with a data provider. This adapter does not read
+//! archive data or stage a file itself.
 //!
-//! The Dock may ask for both a URL and a promise in a temporary folder.
-//! Decline that promise so the app opens only one copy. A generic drop,
-//! as used by the Dock, does not transfer the promise to Finder.
+//! The Dock takes both items of a drop on an app's icon: it reads the file
+//! URL and asks for the promise in the user's temporary folder, then opens
+//! both files in the app. A promise into that folder is refused, so the app
+//! opens only the copy it read, and a drop that ends with the generic
+//! operation, as the Dock's does, is not one where Finder took the promise.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
@@ -54,9 +59,8 @@ pub struct FilePromise {
     pub name: String,
     pub directory: bool,
     pub write: PromiseWriter,
-    /// A separate item when an app must request its URL on demand.
+    /// `None` offers apps and the Dock nothing: only Finder takes the item.
     pub open: Option<FileOpener>,
-    /// A complete file URL offered on the promise instead of a separate item.
     pub immediate: Option<PathBuf>,
     pub claimed: PromiseClaim,
 }
@@ -146,6 +150,7 @@ define_class!(
         #[unsafe(method_id(pasteboardPropertyListForType:))]
         fn property(&self, kind: &NSPasteboardType) -> Option<Retained<AnyObject>> {
             if kind.isEqualToString(file_url_type()) {
+                eprintln!("TRIAL writing immediate public.file-url");
                 Some(Retained::into_super(Retained::into_super(self.ivars().clone())))
             } else {
                 // SAFETY: Exact NSPasteboardWriting superclass method signature.
@@ -200,6 +205,10 @@ define_class!(
                 let bytes =
                     unsafe { CStr::from_ptr(url.fileSystemRepresentation().as_ptr()) }.to_bytes();
                 let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
+                eprintln!(
+                    "TRIAL promise requested in temp={}",
+                    in_temporary_folder(path)
+                );
                 if in_temporary_folder(path) {
                     // The Dock: its app opens the copy it read by URL, or,
                     // for a drag that offers apps nothing, no file at all.
@@ -359,6 +368,7 @@ define_class!(
 
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
         fn ended(&self, _: &NSDraggingSession, _: NSPoint, operation: NSDragOperation) {
+            eprintln!("TRIAL operation={:?}", operation);
             self.ivars().ended.set(true);
             claim_taken_promises(operation, &self.ivars().claims);
             if let Some(done) = self.ivars().done.take() {
@@ -479,6 +489,8 @@ impl ArchiveDrag {
             return false;
         };
         let point = view.convertPoint_fromView(window.convertPointFromScreen(mouse), None);
+        let total = promises.len();
+        let ready = promises.iter().filter(|item| item.immediate.is_some()).count();
         let mut items = Vec::with_capacity(promises.len() * 2);
         let mut providers = Vec::with_capacity(promises.len());
         let mut claims = Vec::with_capacity(promises.len());
@@ -583,6 +595,7 @@ impl ArchiveDrag {
         });
         // SAFETY: Initialize NSObject after installing the Rust fields.
         let source: Retained<DragSource> = unsafe { msg_send![super(source), init] };
+        eprintln!("PROBE promised={total} ready={ready} dragging={}", items.len());
         let session = view.beginDraggingSessionWithItems_event_source(
             &NSArray::from_retained_slice(&items),
             &event,

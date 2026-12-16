@@ -1,8 +1,6 @@
 name: Archive drops onto apps
 
 on:
-  schedule:
-    - cron: '48 4 * * 1'
   workflow_dispatch:
     inputs:
       finder_app_icon:
@@ -14,7 +12,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [feat/540-remaining]
+    branches: [probe/gesture-only-842]
 
 permissions:
   contents: read
@@ -34,6 +32,7 @@ jobs:
         shell: bash
     env:
       TARGET: aarch64-apple-darwin
+      CARGO_PROFILE_DEV_DEBUG: "0"
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,73 +109,4 @@ jobs:
           path: ${{ runner.temp }}/arcforge-dock-evidence/
           if-no-files-found: warn
           compression-level: 0
-          retention-days: 14
-
-  notepad-drop:
-    if: (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge') && !inputs.finder_app_icon
-    name: Drop an archive file on Notepad (${{ matrix.target }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50
-    env:
-      TARGET: ${{ matrix.target }}
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-          save-if: false
-      - name: Build and test the drag adapter
-        run: |
-          rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
-          cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib windows::outbound_drag::tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib an_app_on_windows
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib explorer_
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
-          exit $LASTEXITCODE
-      - name: Prepare the CI-only native GUI renderer
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Drop on Notepad, edit there and update the archive
-        timeout-minutes: 6
-        run: |
-          $results = Join-Path $env:RUNNER_TEMP 'arcforge-notepad'
-          New-Item -ItemType Directory -Path $results | Out-Null
-          git rev-parse HEAD | Set-Content (Join-Path $results 'source.txt')
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture |
-              ConvertTo-Json | Set-Content (Join-Path $results 'windows.json')
-          ./probe/check-arcforge-app-drop.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'replay') 2>&1 |
-              Tee-Object -FilePath (Join-Path $results 'replay.log')
-      - name: Remove the CI-only renderer
-        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
-      - name: Upload the replay evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: arcforge-notepad-drop-${{ matrix.target }}
-          path: |
-            ${{ runner.temp }}/arcforge-notepad/source.txt
-            ${{ runner.temp }}/arcforge-notepad/windows.json
-            ${{ runner.temp }}/arcforge-notepad/replay.log
-            ${{ runner.temp }}/arcforge-notepad/replay/app-drop-*.png
-            ${{ runner.temp }}/arcforge-notepad/replay/application.log
-          if-no-files-found: warn
           retention-days: 14
