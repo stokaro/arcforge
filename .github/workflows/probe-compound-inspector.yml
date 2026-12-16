@@ -34,6 +34,9 @@ jobs:
         with:
           key: ${{ matrix.target }}
           save-if: false
+      - name: Build the native window before staging its OpenGL library
+        shell: pwsh
+        run: cargo build --locked --target $env:TARGET -p arcforge --bin arcforge
       - name: Prepare the CI software OpenGL driver
         shell: pwsh
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
