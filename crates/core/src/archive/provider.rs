@@ -965,6 +965,7 @@ impl KeptStamp {
         if *kept == *current {
             return true;
         }
+        eprintln!("stamp mismatch: {kept:?} => {current:?}");
         if launch_services_opened(file, &self.opened.starts(), &kept, current) {
             current.clone_into(&mut kept);
             return true;

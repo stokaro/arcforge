@@ -24,6 +24,19 @@ test "$(rustc -V | cut -d' ' -f2)" = "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 export CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3
 unset DISPLAY WAYLAND_DISPLAY
+export TMPDIR="$HOME/test-tmp"
+install -d -m 700 "$TMPDIR"
+id
+ls -ld /tmp "$TMPDIR"
+# Temporary source-stamp diagnostics for this probe only.
+(
+    cd crates/core/src/archive
+    for src in provider.rs source.rs source/sidecar.rs source/parts.rs registry.rs split_join.rs provider/rewrite.rs temporary.rs; do
+        if [ -f "$src" ]; then
+            sed -i '' 's/return Err(ArchiveError::SourceChanged);/eprintln!("Changed {}:{}",file!(),line!()); return Err(ArchiveError::SourceChanged);/' "$src"
+        fi
+    done
+)
 cargo tree --locked -p arcforge-cli --all-features --edges normal,build,dev --prefix none > "$HOME/cli-tree.txt"
 if grep -E '^(eframe|egui(_[^ ]*)?|winit|rfd|wgpu|glutin|gtk|gtk4[^ ]*|gdk4[^ ]*|libadwaita|smithay-clipboard|objc2-app-kit|arcforge-ui-egui|arcforge-platform-(linux|windows|macos)|arcforge-alert-gtk|arcforge-quicklook-macos|arcforge-preview-windows) ' "$HOME/cli-tree.txt"; then
     echo "Found a desktop dependency" >&2
