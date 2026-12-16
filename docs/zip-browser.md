@@ -111,8 +111,10 @@ has the same choices as a list, with **Move Up** and **Move Down**, for the
 keyboard. **Name** always stays visible and is the first column. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
 On Windows and Linux, Outline and Flat List with the standard columns let
-metadata columns use less space when the pane narrows. Name keeps its usual
-width. If the columns still overflow, scroll sideways to reach them.
+metadata columns use less space when the pane narrows. Name keeps at least
+its usual width. When auto sizing measures every row and none has a date,
+Modified keeps room for its heading and sort arrow. Name gets the extra space.
+If the columns still overflow, scroll sideways to reach them.
 
 **Size** shows the entry's uncompressed bytes, or the sum for an Outline
 folder. **Packed** shows the stored compressed bytes. **Total Size** adds
