@@ -113,7 +113,8 @@ filtered list and holds widths steady while you scroll.
 On Windows and Linux, Outline and Flat List with the standard columns let
 metadata columns use less space when the pane narrows. Name keeps at least
 its usual width. When auto sizing measures every row and none has a date,
-Modified keeps room for its heading and sort arrow. Name gets the extra space.
+the standard metadata columns fit their headings, sort arrows and values.
+Name gets the extra space.
 If the columns still overflow, scroll sideways to reach them.
 
 **Size** shows the entry's uncompressed bytes, or the sum for an Outline
