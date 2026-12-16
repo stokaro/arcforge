@@ -595,13 +595,18 @@ private func verifyPromisedFiles(in target: URL) throws {
                 try resolveFolderGrant("Allow", requirePanel: true, frame: "10-sandbox-allow-folder")
             }
             try confirmReplacement("Cancel", frame: "09-finder-replace-cancel")
-            // The confirmation can disappear before the promise writer
-            // has returned. Wait for the worker result before dragging again.
+            // Canceling before a write leaves the status bar hidden. Wait
+            // for the modal sheet to release the row and for Finder to own
+            // the destination again before starting the next drag.
             _ = try wait("The canceled replacement did not settle") {
-                texts(window).contains("Canceled the drop")
-                    && (try? deliveredNames(in: target)) == ["Guide.txt"]
-                    && recordedCopies().isEmpty
-                    && hit(goal, owner: finder.processIdentifier) ? true : nil
+                guard (attribute(window, "AXSheets") as? [AXUIElement] ?? []).isEmpty,
+                      selected(namedRow(window, "Guide.txt")),
+                      hit(guide, owner: application.processIdentifier),
+                      hit(goal, owner: finder.processIdentifier),
+                      recordedCopies().isEmpty,
+                      (try? deliveredNames(in: target)) == ["Guide.txt"]
+                else { return nil as Bool? }
+                return true
             }
             try require(try Data(contentsOf: existingGuide) == originalGuide, "Cancel replaced the existing file")
 
