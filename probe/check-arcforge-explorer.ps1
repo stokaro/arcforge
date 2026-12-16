@@ -140,6 +140,17 @@ function Find-DropPoint([IntPtr]$Window) {
     }
 }
 
+function Press-SourceRow([int]$X, [int]$Y) {
+    # Give the first hover its own frame before the button press. The
+    # pointer can still be over Explorer from a previous gesture.
+    if (-not [DropDesktop]::SetCursorPos($X, $Y)) { throw 'Could not move to the archive row.' }
+    Start-Sleep -Milliseconds 120
+    if ([DropDesktop]::GetForegroundWindow() -ne $source -or -not [DropDesktop]::Hits($source, $X, $Y)) {
+        throw 'The ArcForge source lost input immediately before the drag.'
+    }
+    [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+}
+
 # Wait until the source row and an Explorer drop point stay exposed. Close
 # the hosted runner's first-run prompts that can cover them.
 function Wait-DropPoint([int]$x, [int]$y, [string]$trial) {
@@ -285,8 +296,7 @@ try {
             $y = [int]($bounds.Top + $bounds.Height / 2)
             $point = Wait-DropPoint $x $y $Scene
             Write-Output "Dragging $Name from $x,$y to $($point.X),$($point.Y)" | Out-Host
-            $null = [DropDesktop]::SetCursorPos($x, $y)
-            [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+            Press-SourceRow $x $y
             try {
                 Start-Sleep -Milliseconds 170
                 for ($step = 1; $step -le 15; $step++) {
@@ -336,7 +346,13 @@ try {
             }
         })
         $dialogs = @([DropDesktop]::Dialogs())
-        $status = @(Read-Texts | Where-Object { $_ -match 'drop|Explorer|stop|cancel' })
+        # The visible text is hidden from UIA to avoid duplicate speech.
+        # AccessKit exposes the announcement as a status bar.
+        $statusBars = [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::StatusBar)
+        $status = @($automation::FromHandle($source).FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants, $statusBars) |
+            ForEach-Object { $_.Current.Name })
         Capture-Desktop (Join-Path $Output 'explorer-after-stop.png')
         foreach ($item in $kept) { Write-Output "Kept $($item.path) $($item.size)" }
         Write-Output "Status after Esc: $($status -join ' | ')"
@@ -396,11 +412,7 @@ try {
         $dropY = $dropPoint.Y
         Write-Output "Trial $trial from $x,$y to $dropX,$dropY"
         Capture-Desktop (Join-Path $Output "explorer-ready-$trial.png")
-        $null = [DropDesktop]::SetCursorPos($x, $y)
-        if ([DropDesktop]::GetForegroundWindow() -ne $source -or -not [DropDesktop]::Hits($source, $x, $y)) {
-            throw 'The ArcForge source lost input immediately before the drag.'
-        }
-        [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        Press-SourceRow $x $y
         try {
             Start-Sleep -Milliseconds 170
             for ($step = 1; $step -le 15; $step++) {

@@ -206,7 +206,7 @@ public sealed class ArcForgeDividers
             int y = 0;
             while (y < MotionSampleHeight && bitmap.GetPixel(x, row + y).ToArgb() == dividerColor) y++;
             if (y < MotionSampleHeight) continue;
-            if (x < bitmap.Width / 2) widths[0] = x;
+            if (x <= bitmap.Width / 2) widths[0] = x;
             if (x > bitmap.Width / 2 && widths[1] == 0) widths[1] = bitmap.Width - x - 1;
         }
         return widths;

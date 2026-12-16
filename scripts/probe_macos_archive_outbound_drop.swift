@@ -915,8 +915,15 @@ private func inventory(_ root: URL) throws -> [Output] {
         defer { listing = again }
         return again.map(\.path) == listing.map(\.path) && again.map(\.size) == listing.map(\.size) ? true : nil
     }
-    let status = texts(window).filter {
-        $0.localizedCaseInsensitiveContains("drop") || $0.contains("output") || $0.contains("Incomplete file:")
+    // The status bar hides a duplicate label when the live region already
+    // announces it. AccessKit exposes both kinds of live region as groups.
+    let messages = nodes(window).flatMap { node -> [String] in
+        let role = attribute(node, "AXSubrole") as? String
+        guard role == "AXApplicationAlert" || role == "AXApplicationStatus" else { return [] }
+        return ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(node, $0) as? String }
+    }
+    let status = (texts(window) + messages).filter {
+        $0 == "Canceled the drop" || $0.contains("output") || $0.contains("Incomplete file:")
     }
     print("Status after Stop: \(status)")
     let finderWindows = windows(AXUIElementCreateApplication(finder.processIdentifier)).compactMap {

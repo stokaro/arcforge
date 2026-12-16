@@ -95,14 +95,78 @@ fn hidden_panes_stay_hidden_after_a_restart() {
     assert!(!again.show_sidebar && again.show_inspector);
 }
 
-#[test]
-fn files_can_use_the_spare_space_beside_the_inspector() {
-    // At this width the old fixed split stopped Files at 335 points.
-    let width = 1174.0;
-    for scale in [1.0, 2.0] {
+struct PaneReplay {
+    context: egui::Context,
+    scale: f32,
+}
+
+impl PaneReplay {
+    fn new(scale: f32) -> Self {
         let context = egui::Context::default();
         configure_style(&context);
         context.all_styles_mut(|style| style.animation_time = 0.0);
+        Self { context, scale }
+    }
+
+    fn frame(
+        &self,
+        workspace: &mut ArchiveWorkspace,
+        width: f32,
+        events: Vec<egui::Event>,
+    ) -> [f32; 2] {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 800.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(self.scale);
+        let mut output = self.context.run_ui(input, |ui| workspace.show(ui));
+        output.textures_delta.clear();
+        workspace.native_side_pane_widths()
+    }
+
+    fn drag(&self, workspace: &mut ArchiveWorkspace, start: f32, steps: &[(f32, [f32; 2])]) {
+        let render =
+            |workspace: &mut ArchiveWorkspace, events| self.frame(workspace, 1174.0, events);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut point = egui::pos2(start, 355.0);
+        render(workspace, vec![egui::Event::PointerMoved(point)]);
+        render(workspace, vec![button(point, true)]);
+        for &(x, expected) in steps {
+            point.x = x;
+            assert_eq!(
+                render(workspace, vec![egui::Event::PointerMoved(point)]),
+                expected
+            );
+            assert_eq!(
+                render(workspace, vec![]),
+                expected,
+                "a held divider drifted"
+            );
+        }
+        let expected = steps.last().unwrap().1;
+        assert_eq!(render(workspace, vec![button(point, false)]), expected);
+        assert_eq!(render(workspace, vec![]), expected);
+    }
+}
+
+#[test]
+fn files_can_use_the_spare_space_beside_the_inspector() {
+    // At this width the old fixed split stopped Files at 335 points.
+    for scale in [1.0, 2.0] {
+        let replay = PaneReplay::new(scale);
         let mut workspace = ArchiveWorkspace::new(None);
         workspace.sidebar_width = 250.0;
         workspace.inspector_width = 280.0;
@@ -110,62 +174,74 @@ fn files_can_use_the_spare_space_beside_the_inspector() {
             workspace.set_native_toolbar_attached(true);
             workspace.set_native_titlebar_inset(70.0);
         }
-        let render = |workspace: &mut ArchiveWorkspace, width, events| {
-            let mut input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(width, 800.0),
-                )),
-                events,
-                ..Default::default()
-            };
-            input
-                .viewports
-                .get_mut(&egui::ViewportId::ROOT)
-                .unwrap()
-                .native_pixels_per_point = Some(scale);
-            let mut output = context.run_ui(input, |ui| workspace.show(ui));
-            output.textures_delta.clear();
-            workspace.native_side_pane_widths()
-        };
-        let drag = |workspace: &mut ArchiveWorkspace, start, end| {
-            let start = egui::pos2(start, 355.0);
-            let end = egui::pos2(end, start.y);
-            let button = |pos, pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
-            render(workspace, width, vec![egui::Event::PointerMoved(start)]);
-            render(workspace, width, vec![button(start, true)]);
-            let held = render(workspace, width, vec![egui::Event::PointerMoved(end)]);
-            let released = render(workspace, width, vec![button(end, false)]);
-            assert_eq!(held, released);
-            assert_eq!(render(workspace, width, vec![]), released);
-            released
-        };
-
-        let [left, right] = render(&mut workspace, width, vec![]);
-        assert_eq!([left, right], [250.0, 280.0]);
-        let wide = drag(&mut workspace, left, 480.0);
-        assert_eq!(
-            wide,
-            [480.0, right],
-            "Files should follow the pointer at {scale}x"
+        let frame = |workspace: &mut ArchiveWorkspace| replay.frame(workspace, 1174.0, vec![]);
+        assert_eq!(frame(&mut workspace), [250.0, 280.0]);
+        let wide = [480.0, 280.0];
+        replay.drag(
+            &mut workspace,
+            250.0,
+            &[(780.0, [587.0, 280.0]), (480.0, wide)],
         );
-        let [a, b] = render(&mut workspace, 840.0, vec![]);
+        let [a, b] = replay.frame(&mut workspace, 840.0, vec![]);
         assert!(840.0 - a - b >= 280.0);
-        assert_eq!(render(&mut workspace, width, vec![]), wide);
-        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
-        assert_eq!(render(&mut workspace, width, vec![]), [0.0, right]);
-        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &context);
-        assert_eq!(render(&mut workspace, width, vec![]), wide);
-        let [left, right] = drag(&mut workspace, width - right, 440.0);
-        assert_eq!(left, wide[0]);
-        assert_eq!(width - left - right, 280.0);
-        assert_eq!(drag(&mut workspace, left, 750.0), [left, right]);
+        assert_eq!(frame(&mut workspace), wide);
+        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &replay.context);
+        assert_eq!(frame(&mut workspace), [0.0, 280.0]);
+        workspace.dispatch_command(WorkspaceCommand::ToggleFavorites, &replay.context);
+        assert_eq!(frame(&mut workspace), wide);
+        replay.drag(&mut workspace, 894.0, &[(440.0, [480.0, 414.0])]);
+        replay.drag(&mut workspace, 480.0, &[(750.0, [480.0, 414.0])]);
     }
+}
+
+#[test]
+fn resizing_the_inspector_does_not_expand_a_temporarily_narrowed_files_pane() {
+    for scale in [1.0, 2.0] {
+        let replay = PaneReplay::new(scale);
+        let mut workspace = ArchiveWorkspace::new(None);
+        workspace.sidebar_width = 550.0;
+        workspace.inspector_width = 420.0;
+        assert_eq!(replay.frame(&mut workspace, 1400.0, vec![]), [550.0, 420.0]);
+        let narrow = [474.0, 420.0];
+        assert_eq!(replay.frame(&mut workspace, 1174.0, vec![]), narrow);
+        let move_right = (824.0, [474.0, 350.0]);
+        replay.drag(
+            &mut workspace,
+            754.0,
+            &[move_right, (754.0, narrow), move_right],
+        );
+        assert_eq!(replay.frame(&mut workspace, 1400.0, vec![]), [550.0, 350.0]);
+
+        // A deliberate Files drag can take the vacated space.
+        assert_eq!(replay.frame(&mut workspace, 1174.0, vec![]), [544.0, 350.0]);
+        replay.drag(&mut workspace, 824.0, &[(874.0, [544.0, 300.0])]);
+        replay.drag(&mut workspace, 544.0, &[(565.0, [565.0, 300.0])]);
+        assert_eq!(replay.frame(&mut workspace, 1400.0, vec![]), [565.0, 300.0]);
+    }
+}
+
+#[test]
+fn a_wide_files_pane_survives_a_restart_with_the_inspector_hidden_from_launch() {
+    let folder = Folder::new();
+    arcforge_core::settings::update(&folder.settings(), |settings| {
+        settings.set_inspector_visible(false);
+    })
+    .unwrap();
+    let replay = PaneReplay::new(2.0);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(folder.settings(), &replay.context);
+    let [left, right] = replay.frame(&mut workspace, 1174.0, vec![]);
+    assert_eq!(right, 0.0);
+    replay.drag(&mut workspace, left, &[(480.0, [480.0, 0.0])]);
+    workspace.save_layout(&replay.context);
+    wait_for_settings(&folder.settings(), |saved| {
+        saved.pane_sizes().is_some_and(|s| s.favorites == 480.0)
+    });
+    let again = PaneReplay::new(2.0);
+    assert_eq!(
+        again.frame(&mut restarted(&folder), 1174.0, vec![]),
+        [480.0, 0.0]
+    );
 }
 
 #[test]

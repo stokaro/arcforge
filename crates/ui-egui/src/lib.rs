@@ -4172,7 +4172,7 @@ impl ArchiveWorkspace {
         self.apply_pending_text_history(ui.ctx());
         let workspace_width = ui.available_width();
         let [files_limits, inspector_limits] =
-            side_pane::pane_limits(workspace_width, self.sidebar_width, self.inspector_width);
+            side_pane::pane_limits(ui, self.sidebar_width, self.inspector_width);
         let files = side_pane::SidePane::Favorites;
         if self.files_search_focus_pending {
             self.files_search_focus_pending = self.show_sidebar
