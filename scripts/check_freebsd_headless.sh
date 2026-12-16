@@ -82,11 +82,11 @@ cli="$PWD/target/debug/arcforge-cli"
     echo hello > deep.txt
     "$cli" create deep.txt --output inner.zip --compression stored
     "$cli" create inner.zip --output outer.zip --compression stored
-    for run in 1 2 3; do
+    for run in 1 2 3 4 5; do
         if ktrace -f "observe-$run" -t cn "$cli" list outer.zip --inner 0 --json; then
             echo "nested OK"
         else
-            kdump -f "observe-$run" | grep -E 'NAMI|CALL.*(close|stat|chmod|utime|dup|read|open|sync|chown|fcntl|write|link|rename|truncate|acl_)' | tail -160
+            kdump -f "observe-$run" | grep -E 'NAMI|CALL.*(close|stat|chmod|utime|dup|read|open|sync|chown|fcntl|link|rename|truncate|acl_|chflags|extattr)' | tail -220
             break
         fi
     done
