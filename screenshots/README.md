@@ -86,7 +86,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Plasma Wayland at 200%](plasma-hidpi-workspace/README.md) | Breeze window chrome, normal and compact startup and PNG inspection, and the trailing table column revealed by the scrollbar |
 | [KDE pane motion](kde-pane-motion/README.md) | Both pane toggles with an archive open on KWin X11 and at empty startup on Plasma Wayland, with live animation preference changes |
 | [KDE document alerts](kde-alerts/README.md) | All 64 alerts on Plasma X11 and Wayland, KWin X11 document alerts, Debian Plasma Wayland extraction and guarded Save, and installed-package archive reports and fallback |
-| [Desktop pane motion](desktop-pane-motion/README.md) | Native toolbar clicks and rendered divider traces for desktop animation preferences |
+| [Desktop pane motion](desktop-pane-motion/README.md) | View commands, shortcuts, toolbar clicks, restart behavior and rendered divider traces |
 | [Pane motion, dividers and rectangle selection at 2×](parity-replay-2x/README.md) | Both pane toggles, held dividers that collapse and reopen, and rectangle selection released outside the window, with motion off and on, on macOS 26 at virtual 2×, Windows 11 ARM64 at 150% and Windows Server 2025 x64, GNOME Shell and Plasma Wayland at 2× |
 | [Scoped archive listings](scoped-listing/README.md) | Current View and Selection in TXT and CSV, cancellation and Unicode readback on Windows, GNOME Wayland, and Plasma Wayland with KDE FileChooser |
 | [Archive listings and CP850](archive-usability/README.md) | Actual macOS listing Save sheet, completed exports and CP850 selection on macOS, Windows and Linux; explicit native-control coverage limits |
