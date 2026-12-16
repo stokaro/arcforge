@@ -1110,7 +1110,7 @@ arcforge-cli extract Download.zip --scan-entries --output recovered
 
 ### Archives inside files
 
-A file is read by the signature at its start, and nothing found further in replaces it. A compressed stream whose first decoded block is a TAR header opens as the TAR, with the stream as the alternative (`--open-as gzip`). A program with exactly one ZIP or RAR archive after it, whose structure checks out, opens that archive (see [interpretations](architecture.md#sources-detection-and-nesting)). A file with an archive inside other content, such as an image with a ZIP appended, or with more than one, does not open by default: the error lists each interpretation with its ID and evidence, and exits with 16.
+ArcForge starts with the file signature. A compressed stream whose first decoded block is a TAR header opens as the TAR, with the stream as an alternative (`--open-as gzip`). A supported [program or object file](object-files.md) opens in its outer view. Use Open As for a checked archive appended to a program. A stub without an outer view or a sectionless ELF opens a single checked payload directly. When a file has no default [interpretation](architecture.md#sources-detection-and-nesting), as with a ZIP appended to an image, the error lists the choices with their IDs and evidence and exits with 16.
 
 For a [headerless compressed stream](streams.md#headerless-input), use
 `--open-as deflate-raw` or `--open-as lzma2-raw` when you know the format.

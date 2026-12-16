@@ -16,6 +16,8 @@ mod container;
 mod conversion;
 mod creation;
 pub mod credentials;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod derived;
 mod destination;
 mod diagnosis;
 mod editing;
@@ -50,6 +52,8 @@ mod portable_cleanup;
 pub mod post_action;
 pub mod preset;
 mod preview_range;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod views;
 pub use preview_range::{
     EntryPreviewPage, EntryPreviewRange, EntryPreviewReader, EntryPreviewWindow,
     PREVIEW_WINDOW_BYTES, PreviewRangeIntegrity,

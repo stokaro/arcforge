@@ -1,0 +1,600 @@
+//! Data-only objects and resource libraries from research/object-fixtures.
+use super::*;
+
+macro_rules! reference {
+    ($file:literal) => {
+        include_bytes!(concat!(
+            "../../../../../tests/fixtures/object-views/",
+            $file
+        ))
+        .as_slice()
+    };
+}
+
+fn read(file: &TempArchive, limits: &ArchiveLimits) -> Result<ArchiveSnapshot, ArchiveError> {
+    open_archive(
+        &file.path,
+        &FilenamePolicy::default(),
+        limits,
+        &CancellationToken::new(),
+    )
+}
+
+fn bytes(doc: &ArchiveSnapshot, path: &str) -> Vec<u8> {
+    let entry = doc
+        .entries
+        .iter()
+        .find(|e| e.name.display == path)
+        .unwrap_or_else(|| {
+            panic!(
+                "missing {path} in {:?}",
+                doc.entries
+                    .iter()
+                    .map(|e| &e.name.display)
+                    .collect::<Vec<_>>()
+            )
+        });
+    preview_entry(
+        doc,
+        entry.id,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .bytes
+}
+
+#[test]
+fn executable_resources_keep_raw_bytes_languages_and_named_ids_separate_from_exports() {
+    for original in [
+        reference!("library32.bin"),
+        reference!("library64.bin"),
+        reference!("program.bin"),
+        reference!("native.bin"),
+    ] {
+        let file = TempArchive::new(original);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "pe");
+        assert!(!doc.capabilities().format.write);
+        assert_eq!(bytes(&doc, "Resources/RCDATA/106/1033.bin"), b"Notes\n");
+        assert_eq!(bytes(&doc, "Resources/RCDATA/106/1036.bin"), b"Carnet\n");
+        assert_eq!(bytes(&doc, "Resources/RCDATA/NOTES/1036.bin"), b"Notes\n");
+        assert_eq!(bytes(&doc, "Resources/197/107/1033.bin"), b"Other\n");
+        assert_eq!(
+            bytes(&doc, "Resources/BITMAP/103/1033.bin"),
+            &reference!("card.bmp")[14..]
+        );
+        assert_eq!(
+            bytes(&doc, "Resources/ICON/1/1033.bin"),
+            &reference!("badge.ico")[22..]
+        );
+        assert_eq!(
+            bytes(&doc, "Resources/MANIFEST/108/1033.bin"),
+            b"<assembly/>\n"
+        );
+        assert_eq!(bytes(&doc, "Resources/MENU/104/1033.bin").len(), 20);
+        assert_eq!(bytes(&doc, "Resources/DIALOG/105/1033.bin").len(), 84);
+        assert_eq!(
+            bytes(&doc, "Converted/GROUP_ICON/101/1033.ico"),
+            reference!("badge.ico")
+        );
+        assert_eq!(
+            bytes(&doc, "Converted/GROUP_CURSOR/102/1033.cur"),
+            reference!("dot.cur")
+        );
+        assert_eq!(
+            bytes(&doc, "Converted/BITMAP/103/1033.bmp"),
+            reference!("card.bmp")
+        );
+        let strings = String::from_utf8(bytes(&doc, "Converted/STRING/63/1033.txt")).unwrap();
+        assert!(
+            strings.contains("1001") && strings.contains("Paper & ink") && strings.contains("1007")
+        );
+        let version = String::from_utf8(bytes(&doc, "Converted/VERSION/109/1033.txt")).unwrap();
+        assert!(version.contains("4.3.2.1"));
+        assert_eq!(bytes(&doc, "Sections/1 .rsrc"), &original[512..]);
+        let out = file.directory.join("out");
+        let done = extract_archive(
+            &doc,
+            &ExtractionSelection::All,
+            &out,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(done.status, ExtractionStatus::Completed);
+        for item in &doc.entries {
+            if !item.is_directory {
+                assert_eq!(
+                    fs::read(out.join(&item.name.display)).unwrap(),
+                    bytes(&doc, &item.name.display)
+                );
+            }
+        }
+        let again = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.metadata_revision, again.metadata_revision);
+        let index = |listing: &ArchiveSnapshot| {
+            listing
+                .entries
+                .iter()
+                .map(|e| (e.id, e.name.display.clone(), e.size, e.local_header_offset))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(index(&doc), index(&again));
+        assert_eq!(fs::read(&file.path).unwrap(), original);
+    }
+}
+
+#[test]
+fn elf_coff_mach_and_te_sections_point_at_the_original_bytes() {
+    for (sample, name, count) in [
+        (reference!("linux.bin"), ".data", 1),
+        (reference!("linux32.bin"), ".data", 1),
+        (reference!("windows.bin"), ".data", 1),
+        (reference!("silicon.bin"), "__data", 1),
+        (reference!("universal.bin"), "__data", 2),
+        (reference!("te.bin"), ".rsrc", 1),
+    ] {
+        let file = TempArchive::new(sample);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "object-files");
+        let names = doc
+            .entries
+            .iter()
+            .filter(|item| item.name.display.ends_with(name))
+            .collect::<Vec<_>>();
+        assert_eq!(names.len(), count);
+        for item in names {
+            let at = item.local_header_offset as usize;
+            let data = bytes(&doc, &item.name.display);
+            assert_eq!(data, &sample[at..at + data.len()]);
+            if name == ".rsrc" {
+                assert_eq!(data, &reference!("library64.bin")[512..]);
+            } else {
+                assert_eq!(data, b"ArcForge archive sample\n");
+            }
+        }
+    }
+}
+
+#[test]
+fn object_views_hold_the_open_file_and_obey_limits() {
+    let file = TempArchive::new(reference!("library64.bin"));
+    for limits in [
+        ArchiveLimits {
+            max_entries: 2,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_metadata_bytes: 512,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_read_bytes: 300,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            operation_timeout: Duration::ZERO,
+            ..Default::default()
+        },
+    ] {
+        assert!(matches!(
+            read(&file, &limits),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+    }
+    let doc = read(&file, &Default::default()).unwrap();
+    let id = doc
+        .entries
+        .iter()
+        .find(|e| e.name.display.ends_with(".ico"))
+        .unwrap()
+        .id;
+    let cancel = CancellationToken::new();
+    let small = ArchiveLimits {
+        max_preview_bytes: 100,
+        ..Default::default()
+    };
+    assert!(preview_entry(&doc, id, &small, &cancel).is_err());
+    let canceled = CancellationToken::new();
+    canceled.cancel();
+    assert!(matches!(
+        preview_entry(&doc, id, &Default::default(), &canceled),
+        Err(ArchiveError::Cancelled)
+    ));
+    fs::write(&file.path, b"changed").unwrap();
+    assert!(matches!(
+        preview_entry(&doc, id, &Default::default(), &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+fn number(b: &mut [u8], at: usize, n: u32) {
+    b[at..at + 4].copy_from_slice(&n.to_le_bytes());
+}
+
+fn rejected(b: &[u8]) {
+    let file = TempArchive::new(b);
+    assert!(
+        matches!(
+            read(&file, &Default::default()),
+            Err(ArchiveError::InvalidArchive(_))
+        ),
+        "expected the object reader to reject the malformed range"
+    )
+}
+
+#[test]
+fn section_directory_and_leaf_ranges_must_fit_without_recursion_or_overlap() {
+    for (field, invalid) in [
+        (384 + 20, 256), // A section covers the PE header.
+        (384 + 16, u32::MAX),
+        (532, 0x80000000), // The type directory points to itself.
+        (532, 0x80000078), // Overlapping subdirectories.
+        (532, 0xfffffff0),
+        (940, 0x80000070), // A fourth level.
+        (940, 0x0013ffff),
+        (1240, 0x1000),                  // Resource data in the directory.
+        (1244, u32::MAX),                // Outside the section.
+        (1352, 0x1000 + 5248 - 512 + 1), // Two distinct resources intersect.
+    ] {
+        let mut b = reference!("library64.bin").to_vec();
+        number(&mut b, field, invalid);
+        rejected(&b);
+    }
+    let mut fat = reference!("universal.bin").to_vec();
+    let first = fat[16..20].to_vec();
+    fat[36..40].copy_from_slice(&first);
+    rejected(&fat);
+    let mut linux = reference!("linux.bin").to_vec();
+    linux[40..48].copy_from_slice(&u64::MAX.to_le_bytes());
+    rejected(&linux);
+    let mut te = reference!("te.bin").to_vec();
+    number(&mut te, 40 + 20, 0);
+    rejected(&te);
+    let mut win = reference!("windows.bin").to_vec();
+    number(&mut win, 20 + 40 + 20, 10);
+    rejected(&win);
+    let mut thin = reference!("silicon.bin").to_vec();
+    number(&mut thin, 36, 0);
+    rejected(&thin);
+}
+
+#[test]
+fn duplicate_names_are_retained_by_entry_id_and_cannot_create_subpaths() {
+    let mut b = reference!("library64.bin").to_vec();
+    number(&mut b, 1112, 1033);
+    b[1466..1476].copy_from_slice(b".\0.\0/\0x\0:\0");
+    let file = TempArchive::new(&b);
+    let doc = read(&file, &Default::default()).unwrap();
+    let mut found = Vec::new();
+    for row in &doc.entries {
+        if row.name.display == "Resources/RCDATA/106/1033.bin" {
+            assert!(row.warnings.iter().any(|w| w.contains("entry by ID")));
+            found.push(
+                preview_entry(&doc, row.id, &Default::default(), &CancellationToken::new())
+                    .unwrap()
+                    .bytes,
+            );
+        }
+    }
+    assert_eq!(found, [b"Notes\n".to_vec(), b"Carnet\n".to_vec()]);
+    assert_eq!(
+        bytes(&doc, "Resources/RCDATA/..%2Fx%3A/1036.bin"),
+        b"Notes\n"
+    );
+}
+
+#[test]
+fn generated_headers_cost_output_and_only_read_the_original_images() {
+    let file = TempArchive::new(reference!("library32.bin"));
+    let doc = read(&file, &Default::default()).unwrap();
+    let ico = doc
+        .entries
+        .iter()
+        .find(|row| row.name.display.ends_with(".ico"))
+        .unwrap();
+    let cancel = CancellationToken::new();
+    let limits = StreamLimits {
+        max_read_bytes: 1128,
+        max_total_bytes: 1150,
+        ..Default::default()
+    };
+    let mut stream = begin_stream(&doc, &limits, &cancel).unwrap();
+    stream.preflight_entries(&mut [ico.id].into_iter()).unwrap();
+    let mut output = Vec::new();
+    let copied = stream.copy_entry(ico.id, &mut output, &mut |_| {}).unwrap();
+    assert!(!copied.crc32_verified);
+    assert_eq!(output, reference!("badge.ico"));
+    let totals = stream.finish().unwrap();
+    assert_eq!((totals.bytes_read, totals.bytes_written), (1128, 1150));
+    for limits in [
+        StreamLimits {
+            max_total_bytes: 1149,
+            ..limits.clone()
+        },
+        StreamLimits {
+            max_read_bytes: 1127,
+            ..limits.clone()
+        },
+    ] {
+        let mut stream = begin_stream(&doc, &limits, &cancel).unwrap();
+        assert!(matches!(
+            stream.preflight_entries(&mut [ico.id].into_iter()),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+        assert_eq!(stream.totals().bytes_read, 0);
+        assert!(stream.finish().is_err());
+    }
+}
+
+#[test]
+fn changed_overlay_length_changes_the_revision_and_a_long_dos_stub_is_probed() {
+    let b = reference!("library64.bin");
+    let mut moved = b[..120].to_vec();
+    moved.extend([0; 512]);
+    moved.extend_from_slice(&b[120..]);
+    number(&mut moved, 60, 632);
+    number(&mut moved, 632 + 24 + 60, 1024);
+    number(&mut moved, 384 + 512 + 20, 1024);
+    let file = TempArchive::new(&moved);
+    let before = read(&file, &Default::default()).unwrap();
+    assert_eq!(
+        bytes(&before, "Converted/BITMAP/103/1033.bmp"),
+        reference!("card.bmp")
+    );
+    OpenOptions::new()
+        .append(true)
+        .open(&file.path)
+        .unwrap()
+        .write_all(b"added")
+        .unwrap();
+    let after = read(&file, &Default::default()).unwrap();
+    assert_eq!(bytes(&after, "Overlay.bin"), b"added");
+    assert_ne!(before.metadata_revision, after.metadata_revision);
+}
+
+#[test]
+fn a_certificate_range_is_preserved_in_the_overlay_and_does_not_authorize_edits() {
+    let mut b = reference!("program.bin").to_vec();
+    let table = 120 + 24 + 112 + 4 * 8;
+    let at = b.len() as u32;
+    number(&mut b, table, at);
+    number(&mut b, table + 4, 16);
+    let record = b"\x10\x00\x00\x00\x00\x02\x02\x00testdata";
+    b.extend(record);
+    let file = TempArchive::new(&b);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(bytes(&doc, "Overlay.bin"), record);
+    assert!(!doc.capabilities().format.write);
+    number(&mut b, table, at + 8);
+    rejected(&b);
+}
+
+fn budget() -> TraversalBudget {
+    TraversalBudget::new(TraversalLimits::default(), &CancellationToken::new())
+}
+
+#[test]
+fn executable_stays_default_and_the_checked_embedded_zip_has_its_own_identity() {
+    let mut b = reference!("program.bin").to_vec();
+    b.extend(b"PK\x03\x04 decoy PK\x05\x06");
+    let registry = registry::builtin_registry();
+    let limits = ArchiveLimits::default();
+    let decoy = TempArchive::new(&b);
+    let choices = registry.detect(&decoy.path, &budget(), &limits).unwrap();
+    assert_eq!(choices.interpretations.len(), 1);
+    let offset = b.len();
+    let zip = zip_fixture(&[EntryFixture::stored(b"greeting.txt", b"Hello\n")], b"").bytes;
+    b.extend(&zip);
+    let file = TempArchive::new(&b);
+    let choices = registry.detect(&file.path, &budget(), &limits).unwrap();
+    assert_eq!(choices.interpretations[choices.default.unwrap()].id, "pe@0");
+    let id = format!("zip@{offset}");
+    assert!(choices.interpretations.iter().any(|i| i.id == id));
+    let defaults = FilenamePolicy::default();
+    let budget = budget();
+    let mut open = OpenRequest::new(&defaults, &limits, &budget);
+    open.open_as = Some(&id);
+    let inner = registry.open_request(&file.path, &open).unwrap();
+    assert_eq!(bytes(&inner, "greeting.txt"), b"Hello\n");
+    assert!(!inner.capabilities().supports(ArchiveCapability::Rename));
+    assert_eq!(read(&file, &limits).unwrap().capabilities().format.id, "pe");
+}
+
+#[test]
+fn two_checked_zip_end_records_leave_both_choices_and_the_executable_default() {
+    let mut b = reference!("program.bin").to_vec();
+    let tail = zip_fixture(&[EntryFixture::stored(b"second", b"2")], b"").bytes;
+    let zip = zip_fixture(&[EntryFixture::stored(b"first", b"1")], &tail).bytes;
+    let first = b.len();
+    b.extend(&zip);
+    let last = b.len() - tail.len();
+    let file = TempArchive::new(&b);
+    let choices = registry::builtin_registry()
+        .detect(&file.path, &budget(), &Default::default())
+        .unwrap();
+    assert_eq!(choices.interpretations[choices.default.unwrap()].id, "pe@0");
+    let offsets = choices
+        .interpretations
+        .iter()
+        .filter(|i| i.format == "zip")
+        .map(|i| i.offset)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(offsets, BTreeSet::from([first as u64, last as u64]));
+
+    for (offset, name, data) in [(first, "first", b"1"), (last, "second", b"2")] {
+        let defaults = FilenamePolicy::default();
+        let limits = ArchiveLimits::default();
+        let budget = budget();
+        let mut open = OpenRequest::new(&defaults, &limits, &budget);
+        let id = format!("zip@{offset}");
+        open.open_as = Some(&id);
+        let inner = registry::builtin_registry()
+            .open_request(&file.path, &open)
+            .unwrap();
+        assert_eq!(bytes(&inner, name), data);
+    }
+}
+
+#[test]
+fn a_program_may_have_a_zip_even_with_a_32_bit_mach_header() {
+    let mut b = reference!("intel32.bin").to_vec();
+    let offset = b.len();
+    let id = format!("zip@{offset}");
+    b.extend(zip_fixture(&[EntryFixture::stored(b"note", b"hello")], b"").bytes);
+    let file = TempArchive::new(&b);
+    let defaults = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let budget = budget();
+    let mut open = OpenRequest::new(&defaults, &limits, &budget);
+    let registry = registry::builtin_registry();
+    assert_eq!(
+        registry
+            .open_request(&file.path, &open)
+            .unwrap()
+            .capabilities()
+            .format
+            .id,
+        "object-files"
+    );
+    open.open_as = Some(&id);
+    let doc = registry.open_request(&file.path, &open).unwrap();
+    assert_eq!(bytes(&doc, "note"), b"hello");
+}
+
+#[test]
+fn magic_alone_cannot_displace_a_checked_payload_in_a_program_stub() {
+    let zip = zip_fixture(&[EntryFixture::stored(b"note", b"hello")], b"").bytes;
+    for (header, offset) in [
+        (b"MZ".as_slice(), 128),
+        (b"MZ".as_slice(), 640),
+        (
+            b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x02\0\x3e\0".as_slice(),
+            0,
+        ),
+        (
+            b"\xcf\xfa\xed\xfe\x0c\0\0\x01\0\0\0\0\x02\0\0\0".as_slice(),
+            0,
+        ),
+    ] {
+        let mut stub = vec![0x5b; 1024];
+        stub[..header.len()].copy_from_slice(header);
+        if offset != 0 {
+            number(&mut stub, 60, offset);
+            stub[offset as usize..offset as usize + 4].copy_from_slice(b"PE\0\0");
+        }
+        let plain = TempArchive::new(&stub);
+        assert!(matches!(
+            read(&plain, &Default::default()),
+            Err(ArchiveError::Unsupported(_))
+        ));
+        stub.extend(&zip);
+        let file = TempArchive::new(&stub);
+        let opened = read(&file, &Default::default()).unwrap();
+        assert_eq!(bytes(&opened, "note"), b"hello");
+        assert!(
+            opened
+                .location
+                .as_ref()
+                .unwrap()
+                .current()
+                .unwrap()
+                .alternatives
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn a_sectionless_elf_keeps_the_checked_zip_default_and_the_explicit_error() {
+    let mut b = reference!("linux.bin").to_vec();
+    b[40..48].fill(0);
+    b[60..64].fill(0);
+    b.extend(zip_fixture(&[EntryFixture::stored(b"note", b"hello")], b"").bytes);
+    let file = TempArchive::new(&b);
+    let limits = ArchiveLimits::default();
+    let policy = FilenamePolicy::default();
+    let budget = budget();
+    let mut open = OpenRequest::new(&policy, &limits, &budget);
+    let registry = registry::builtin_registry();
+    let doc = registry.open_request(&file.path, &open).unwrap();
+    assert_eq!(bytes(&doc, "note"), b"hello");
+    open.open_as = Some("object-files@0");
+    assert!(matches!(
+        registry.open_request(&file.path, &open),
+        Err(ArchiveError::Unsupported(_))
+    ));
+}
+
+#[test]
+fn zero_fill_and_empty_mach_sections_cost_no_listed_entries() {
+    let file = TempArchive::new(reference!("silicon.bin"));
+    let doc = read(
+        &file,
+        &ArchiveLimits {
+            max_entries: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(doc.entries.len(), 1);
+    assert_eq!(
+        bytes(&doc, "Sections/1 __data"),
+        b"ArcForge archive sample\n"
+    );
+}
+
+#[test]
+fn windows_device_names_and_long_resource_names_remain_exportable() {
+    for name in ["AUX.X".to_owned(), "é".repeat(90)] {
+        let mut b = reference!("library64.bin").to_vec();
+        let data = name
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        let at = b.len();
+        b.extend(((data.len() / 2) as u16).to_le_bytes());
+        b.extend(&data);
+        let size = (b.len() - 512) as u32;
+        number(&mut b, 384 + 16, size);
+        number(&mut b, 384 + 8, size);
+        number(&mut b, 120 + 24 + 112 + 20, size);
+        number(&mut b, 512 + 0x100 + 16, 0x80000000 + (at as u32 - 512));
+        let file = TempArchive::new(&b);
+        let doc = read(&file, &Default::default()).unwrap();
+        let item = doc
+            .entries
+            .iter()
+            .find(|e| e.raw_name_hex == hex(&data))
+            .unwrap();
+        let out = file.directory.join("portable");
+        let done = extract_archive(
+            &doc,
+            &ExtractionSelection::All,
+            &out,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(done.status, ExtractionStatus::Completed);
+        assert_eq!(fs::read(out.join(&item.name.display)).unwrap(), b"Notes\n");
+    }
+}
+
+#[test]
+fn coff_resolves_long_section_names_only_inside_its_string_table() {
+    let b = reference!("long.bin");
+    let file = TempArchive::new(b);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(
+        bytes(&doc, "Sections/4 .notes_extra"),
+        b"ArcForge archive sample\n"
+    );
+    let mut bad = b.to_vec();
+    bad[140..148].copy_from_slice(b"/9999999");
+    rejected(&bad);
+    rejected(&b[..b.len() - 1]);
+}

@@ -558,7 +558,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 9);
+        assert_eq!(report.archive_provider_count, 10);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -588,7 +588,9 @@ mod tests {
                 "pkg",
                 "cab",
                 "ole-cfb",
-                "msi"
+                "msi",
+                "pe",
+                "object-files"
             ]
         );
         assert_eq!(
@@ -674,6 +676,8 @@ mod tests {
                 "rpm",
                 "pkg",
                 "cab",
+                "pe",
+                "object-files",
                 "msi",
                 "ole-cfb"
             ]

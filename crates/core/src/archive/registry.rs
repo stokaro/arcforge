@@ -99,6 +99,15 @@ pub struct WrittenArchive {
     pub session: Arc<dyn ArchiveSession>,
 }
 
+/// One positional header check for a signature that falls outside the
+/// initial prefix. The detector bounds the amount read and charges it to
+/// the same traversal as the prefix.
+pub struct SignatureProbe {
+    pub offset: u64,
+    pub length: usize,
+    pub matches: fn(&[u8]) -> bool,
+}
+
 /// Trusted in-process adapter interface. A future external provider can sit
 /// behind an adapter implementing this contract. Rust trait objects stay here.
 pub trait ArchiveProvider: Send + Sync {
@@ -114,6 +123,17 @@ pub trait ArchiveProvider: Send + Sync {
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
     fn recognizes(&self, prefix: &[u8]) -> bool;
 
+    /// An additional signature check, for example after a long DOS stub.
+    fn signature_at(&self, _prefix: &[u8]) -> Option<SignatureProbe> {
+        None
+    }
+
+    /// A recognized program with no section table can still contain a
+    /// checked archive. Keep the explicit outer choice and its diagnostics.
+    fn prefer_embedded_archive(&self, _prefix: &[u8]) -> bool {
+        false
+    }
+
     /// Recognition of a format without a signature from the file's name and
     /// its first bytes. Consulted only when no provider recognizes the
     /// content, so a signature always wins over a suffix.
@@ -122,8 +142,8 @@ pub trait ArchiveProvider: Send + Sync {
     }
 
     /// Whether the archive may follow a program that starts with `prefix`,
-    /// as in a self-extracting archive. Consulted only when no provider
-    /// recognizes the content or the name; such a file is then opened with
+    /// as in a self-extracting archive. Together with a program view,
+    /// the archive remains available as an alternative through
     /// [`Self::open_after_program`].
     fn recognizes_after_program(&self, _prefix: &[u8]) -> bool {
         false
@@ -988,6 +1008,9 @@ impl ProviderRegistry {
             registry
                 .register(super::compound::CompoundProvider)
                 .expect("the compound storage descriptor is valid");
+            registry
+                .register(super::views::ObjectProvider)
+                .expect("the object view descriptor is valid");
         }
         registry
     }

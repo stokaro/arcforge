@@ -13,6 +13,7 @@ SHA-256.
   7z              7-Zip (7zz or 7z)
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   ole-cfb         7-Zip for the storage directory and streams
+  pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   msi             7-Zip, msiextract and cabextract for the merge module
   streams         the payload table of the corpus the fixture comes from
   packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
@@ -474,6 +475,38 @@ def read_7z(data, scratch, suffix, password):
     return {"name": "7-Zip", "version": version}, entries
 
 
+def read_object(fixture, data, scratch):
+    """Only LLVM's two pinned conformance objects use these view names."""
+    if fixture["format"] == "object-files":
+        reader, rows = read_7z(data, scratch, "elf", None)
+        assert [row["path"] for row in rows] == ["NULL", ".strtab", ".text", ".data", ".symtab"]
+        for i, row in enumerate(rows[1:], 1):
+            row["path"] = f'Sections/{i} {row["path"]}'
+        return reader, rows[1:]
+
+    reader, rows = read_7z(data, scratch, "dll", None)
+    # This file has one physical section. Verify the raw section against
+    # the COFF layout, the two DIBs against 7-Zip and both exports against
+    # the image from which llvm-rc built the library.
+    pe, = struct.unpack_from("<I", data, 60)
+    if data[pe:pe + 4] != b"PE\0\0" or struct.unpack_from("<H", data, pe + 6)[0] != 1:
+        raise SystemExit("Expected the single-section resource library")
+    section = pe + 24 + struct.unpack_from("<H", data, pe + 20)[0]
+    assert data[section:section + 8] == b".rsrc\0\0\0"
+    size, offset = struct.unpack_from("<II", data, section + 16)
+    assert offset + size == len(data)
+    raw = [entry("Sections/1 .rsrc", "file", data[offset:])]
+    exports = []
+    original = (ROOT / "tests/fixtures/object-views/card.bmp").read_bytes()
+    for row, number in zip(rows, [103, 104], strict=True):
+        image = (scratch / "7z" / row["path"]).read_bytes()
+        assert image == original and row["path"].endswith(f"BITMAP/{number}.bmp")
+        assert data[offset:].count(image[14:]) == 2
+        raw.append(entry(f"Resources/BITMAP/{number}/1033.bin", "file", image[14:]))
+        exports.append(entry(f"Converted/BITMAP/{number}/1033.bmp", "file", image))
+    return reader, raw + exports
+
+
 def read_storage(data, scratch):
     """The two versions of the storage fixture have the same directory tree."""
     reader, records = read_7z(data, scratch, "cfb", None)
@@ -586,7 +619,9 @@ def expectations(fixture, manifest, scratch):
         return data, parent["expected_by"], [dict(item) for item in parent["entries"]]
     data = mutate(fixture["id"], source_bytes(fixture["source"]), fixture.get("mutation", []))
     format_id = fixture["format"]
-    if format_id == "ole-cfb":
+    if format_id in ("pe", "object-files"):
+        reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "ole-cfb":
         reader, entries = read_storage(data, scratch)
     elif format_id == "msi":
         reader, entries = read_module(data, scratch)

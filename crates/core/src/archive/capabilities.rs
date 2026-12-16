@@ -41,6 +41,9 @@ pub enum ArchiveCapability {
     Info,
     Preview,
     Extract,
+    /// The listing includes generated entries with traceable source records.
+    /// The usual extract command selects these by ID alongside raw entries.
+    TransformedExport,
     /// Create a new archive from selected disk inputs.
     Create,
     Test,
@@ -95,6 +98,7 @@ impl ArchiveCapability {
             Self::Info => "info",
             Self::Preview => "preview",
             Self::Extract => "extract",
+            Self::TransformedExport => "transformed_export",
             Self::Create => "create",
             Self::Test => "test",
             Self::Hash => "hash",

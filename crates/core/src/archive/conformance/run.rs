@@ -1048,7 +1048,67 @@ fn extract(
     }
 }
 
-/// A transformed export is checked by what it produced and where that came
+/// The reference uses 32-bit uncompressed DIBs with a 40-byte header
+/// and no palette. Both the original and the BMP are exported. Their
+/// independent digests are checked separately in the raw extraction.
+fn bitmap_problems(
+    transformed: &super::manifest::Transformed,
+    snapshot: &ArchiveSnapshot,
+    scratch: &Scratch,
+) -> Vec<String> {
+    let destination = scratch.path("transformed");
+    if let Err(error) = extract(
+        snapshot,
+        &destination,
+        AppleDoubleChoice::Keep,
+        None,
+        &CancellationToken::new(),
+    ) {
+        return vec![format!("extract: {error}")];
+    }
+    let mut problems = Vec::new();
+    let listed = |path: &str| snapshot.entries.iter().find(|e| e.name.display == path);
+    for member in &transformed.members {
+        let (Some(raw), Some(bmp)) = (listed(&member.member), listed(&member.describes)) else {
+            problems.push(format!("missing bitmap pair for {}", member.member));
+            continue;
+        };
+        let (Ok(dib), Ok(file)) = (
+            fs::read(destination.join(&member.member)),
+            fs::read(destination.join(&member.describes)),
+        ) else {
+            problems.push(format!("missing bitmap export for {}", member.member));
+            continue;
+        };
+        let mut header = b"BM".to_vec();
+        header.extend(u32::try_from(file.len()).unwrap().to_le_bytes());
+        header.extend([0; 4]);
+        header.extend(54u32.to_le_bytes());
+        if file.strip_prefix(header.as_slice()) != Some(dib.as_slice()) {
+            problems.push(format!(
+                "wrong bitmap header or payload for {}",
+                member.member
+            ));
+        }
+        let details = entry_properties(snapshot, bmp).format_details;
+        let source = format!("Entry {} at byte {}", raw.id, raw.local_header_offset);
+        if !details
+            .iter()
+            .any(|d| d.label == "Original resource" && d.value == source)
+            || !details.iter().any(|d| {
+                d.label == "Transformation" && d.value == "BMP file header plus original bitmap"
+            })
+        {
+            problems.push(format!(
+                "missing bitmap provenance for {}",
+                member.describes
+            ));
+        }
+    }
+    problems
+}
+
+/// AppleDouble is checked by what it produced and where that came
 /// from, never by the member's hash: the `._` member must not be written,
 /// the item it describes must keep its own bytes, and the report must name
 /// the member, by its listing ID and path, and the item it went to.
@@ -1059,6 +1119,9 @@ fn transformed_problems(
     scratch: &Scratch,
 ) -> Vec<String> {
     let mut problems = Vec::new();
+    if transformed.kind == "resource_bitmap" {
+        return bitmap_problems(transformed, snapshot, scratch);
+    }
     if transformed.kind != "apple_double_metadata" {
         return vec![format!("unknown transform {}", transformed.kind)];
     }

@@ -147,9 +147,11 @@ members (`tar-pax/bsdtar-3.5.3-appledouble`) that means: no `._` file is
 written, the item each member describes keeps its own bytes, and the
 extraction report names the member by its listing ID and path, the item it
 went to, and what happened to each piece of metadata (applied, or not applied
-with the reason on macOS; skipped elsewhere). No record offers
-`transformed_export`; the harness fails if one does without a transformed
-fixture of that format.
+with the reason on macOS; skipped elsewhere). The PE case (`pe/bitmap`) pairs each raw resource
+with a BMP entry. It checks the BMP header, the source bitmap bytes after
+the header, the transformation label and the original entry ID and offset.
+The harness requires a transformed fixture for each format offering
+`transformed_export`.
 
 ### Coverage
 

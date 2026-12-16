@@ -9,17 +9,17 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
+use super::derived::entry;
 use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource,
 };
 use super::source::{HostFile, ReadSource, SidecarAccess};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
-    ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
-    CancellationToken, EntryFacts, EntryId, EntryKind, FilenamePolicy, FormatCapabilities,
-    MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
-    MetadataRuleGroup, MetadataScope, ModifiedTime, NameProvenance, NameResolution, NameState,
-    OpenPhase, OpenProgress, OpenProgressSink, ProviderDescriptor,
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryId,
+    FilenamePolicy, FormatCapabilities, MetadataAction, MetadataField, MetadataOperation,
+    MetadataPolicy, MetadataRule, MetadataRuleGroup, MetadataScope, OpenPhase, OpenProgress,
+    OpenProgressSink, ProviderDescriptor,
 };
 use directory::hex;
 use installer::Payload;
@@ -297,57 +297,4 @@ fn open_source(
             projection,
         }),
     })
-}
-fn entry(
-    id: EntryId,
-    path: String,
-    raw: String,
-    size: u64,
-    storage: bool,
-    at: u64,
-) -> ArchiveEntry {
-    let name = NameResolution {
-        display: path,
-        encoding: None,
-        provenance: NameProvenance::SourceName,
-        state: NameState::Resolved,
-        diagnostics: Vec::new(),
-        candidates: Vec::new(),
-        selected_candidate: None,
-    };
-    ArchiveEntry {
-        id,
-        raw_name_hex: raw.clone(),
-        raw_local_name_hex: raw,
-        raw_extra_hex: String::new(),
-        raw_comment_hex: String::new(),
-        raw_local_extra_hex: String::new(),
-        flags: 0,
-        local_flags: 0,
-        compressed_size: size,
-        size,
-        compression_method: 0,
-        crc32: 0,
-        kind: if storage {
-            EntryKind::Directory
-        } else {
-            EntryKind::File
-        },
-        unix_mode: None,
-        posix_permissions: None,
-        is_directory: storage,
-        encrypted: false,
-        local_header_offset: at,
-        modified: None,
-        modified_time: ModifiedTime::default(),
-        warnings: Vec::new(),
-        container: EntryFacts {
-            size: Some(size),
-            packed_size: Some(size),
-            checksums: Vec::new(),
-            codec: Some("stored".into()),
-        },
-        link: None,
-        name,
-    }
 }

@@ -379,6 +379,45 @@ fn the_operation_after_an_inner_open_gets_what_the_chain_left() {
 }
 
 #[test]
+fn pe_resource_views_export_bitmap_and_original_by_id_and_keep_the_zip_alternative() {
+    let fixture = Fixture::new();
+    let archive = create_zip(&fixture.0, "contents.zip", &[("nested.txt", b"Notes\n")]);
+    let setup = fixture.0.join("resources.bin");
+    let mut program = include_bytes!("../../../../tests/fixtures/object-views/bitmap.bin").to_vec();
+    let zip_id = format!("zip@{}", program.len());
+    program.extend(fs::read(&archive).unwrap());
+    fs::write(&setup, &program).unwrap();
+    let listing = success(cli("list", &setup, &["--json"]));
+    let image = include_bytes!("../../../../tests/fixtures/object-views/card.bmp");
+    for (path, expected) in [
+        ("Resources/BITMAP/103/1033.bin", &image[14..]),
+        ("Converted/BITMAP/103/1033.bmp", image.as_slice()),
+    ] {
+        let id = entry_id(&listing, path).to_string();
+        let dir = fixture.0.join(&id);
+        success(cli(
+            "extract",
+            &setup,
+            &[
+                "--json",
+                "--open-as",
+                "pe@0",
+                "--entry",
+                &id,
+                "--output",
+                dir.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(fs::read(dir.join(path)).unwrap(), expected);
+    }
+    let inside = success(cli("list", &setup, &["--json", "--open-as", &zip_id]));
+    assert_eq!(entry_id(&inside, "nested.txt"), 0);
+    let text = String::from_utf8(cli("info", &setup, &[]).stdout).unwrap();
+    assert!(text.contains("Windows program resources (pe@0)"), "{text}");
+    assert_eq!(fs::read(&setup).unwrap(), program);
+}
+
+#[test]
 fn a_program_with_a_zip_opens_read_only_and_other_content_needs_open_as() {
     let fixture = Fixture::new();
     let archive = create_zip(&fixture.0, "payload.zip", &[("readme.txt", b"hello\n")]);

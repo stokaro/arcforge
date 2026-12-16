@@ -795,6 +795,45 @@ fn current_interpretation(workspace: &ArchiveWorkspace) -> String {
     location.current().unwrap().interpretation.id.clone()
 }
 
+#[test]
+fn pe_resource_views_can_switch_to_the_zip_and_back_with_open_as() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"nested.txt");
+    let mut image = include_bytes!("../../../../tests/fixtures/object-views/bitmap.bin").to_vec();
+    let payload = format!("zip@{}", image.len());
+    image.extend(fs::read(&fixture.path).unwrap());
+    fs::write(&fixture.path, &image).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for (before, after, listed) in [
+        ("pe@0", payload.as_str(), "Converted/BITMAP/103/1033.bmp"),
+        (payload.as_str(), "pe@0", "nested.txt"),
+    ] {
+        assert_eq!(current_interpretation(&workspace), before);
+        assert!(workspace.toolbar_state().can_open_as);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert!(snapshot.entries.iter().any(|e| e.name.display == listed));
+        let menu = workspace.open_as_menu();
+        let [
+            crate::MenuEntry::Item {
+                command: crate::MenuCommand::Workspace(command),
+                enabled: true,
+                ..
+            },
+        ] = menu.as_slice()
+        else {
+            panic!("{menu:?}");
+        };
+        assert_eq!(
+            *command,
+            WorkspaceCommand::OpenAsInterpretation(after.into())
+        );
+        workspace.dispatch_command(command.clone(), &context);
+        finish_job(&mut workspace);
+    }
+    assert_eq!(current_interpretation(&workspace), "pe@0");
+    assert_eq!(fs::read(&fixture.path).unwrap(), image);
+}
+
 /// Neither archive after a program opens by default; each has a button.
 /// The one that opened offers the other with File > Open As and in the
 /// Info card's context menu, and a choice made for an earlier document

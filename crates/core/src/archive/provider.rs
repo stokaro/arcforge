@@ -1131,7 +1131,7 @@ fn read_zip_from(
         window,
         set,
     } = origin;
-    let footer = preflight(&mut reader, window.len(), limits)?;
+    let footer = preflight(&mut reader, window, limits)?;
     validate_policy(policy, Some(footer.count))?;
     #[cfg(test)]
     if let Some(hook) = mutation_hook {
@@ -1165,7 +1165,7 @@ fn read_zip_from(
     // Checking the live file once is insufficient: it may change between that
     // check and a dependency allocation. Validate exactly the immutable bytes
     // that the dependency will see, then reject any changed directory layout.
-    if preflight(&mut reader, window.len(), limits)? != footer {
+    if preflight(&mut reader, window, limits)? != footer {
         return Err(ArchiveError::SourceChanged);
     }
     check_source_identity(&reader, &path, identity.as_ref(), &stamp)?;

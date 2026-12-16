@@ -15,6 +15,7 @@ use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
+use crate::archive::views::PROVIDER as OBJECT_PROVIDER;
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -235,6 +236,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: CAB_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
+        id: OBJECT_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[],
+        targets: SIX_TARGETS,
+        entry_point: "registered: checked object headers and file-backed section views",
     },
     ProviderRecord {
         id: COMPOUND_PROVIDER,
@@ -1175,6 +1185,35 @@ const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
     }
 }
 
+const OBJECT_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "Opaque bytes only.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No header password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Independent file ranges.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps.",
+    ),
+];
+
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip",
@@ -2005,30 +2044,121 @@ pub const RECORDS: &[FormatRecord] = &[
         &[87],
         "A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
-    pending(
-        "pe",
-        "PE executables",
-        13,
-        &["exe", "dll", "sys"],
-        &[88],
-        "Raw resources and ICO, BMP or text transforms are separate representations.",
-    ),
-    pending(
-        "object-files",
-        "ELF, Mach-O, COFF and TE objects",
-        14,
-        &["elf", "mach-o", "coff", "te"],
-        &[88],
-        "Bounded read-only object views.",
-    ),
-    pending(
-        "embedded-archives",
-        "Self-extracting and embedded archives",
-        15,
-        &["sfx"],
-        &[53, 88],
-        "Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423).",
-    ),
+    FormatRecord {
+        id: "pe",
+        label: "Windows program resources",
+        matrix_row: MATRIX_ROWS[13],
+        further_matrix_rows: &[MATRIX_ROWS[15]],
+        aliases: &["exe", "dll", "sys", "sfx"],
+        extensions: &[],
+        provider: Some(OBJECT_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "PE32 and PE32+ signatures at the position specified by the DOS header.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Sections, overlay and resources by type, name or ID, and language.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Record identities, physical offsets and resource languages and conversion inputs. No signature validation.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Preview and hash the selected view without starting the program.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules.",
+            ),
+            offered(
+                O::TransformedExport,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Separate ICO, CUR, BMP, numbered strings and fixed version fields with the original resource IDs.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Check structure and lengths and read the payloads. There is no per-section integrity claim.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec("stored", "Raw section and resource bytes.")],
+        pending: &[],
+        boundary: "Standard PE images, with checked embedded ZIP windows under Open As. Signed and unsigned images stay read-only. See [Object files](object-files.md).",
+    },
+    FormatRecord {
+        id: "object-files",
+        label: "ELF, Mach-O, COFF and TE sections",
+        matrix_row: MATRIX_ROWS[14],
+        further_matrix_rows: &[],
+        aliases: &["elf", "mach-o", "coff", "te"],
+        extensions: &[],
+        provider: Some(OBJECT_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "ELF and Mach-O headers, standard COFF objects and UEFI terse images.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "File-backed sections, with separate roots for the slices of a universal binary.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Record identities, physical offsets and section identifiers. No signature validation.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Preview and hash the selected view without starting the program.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Check structure and lengths and read the payloads. There is no per-section integrity claim.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec("stored", "Raw section and resource bytes.")],
+        pending: &[],
+        boundary: "Ordinary section tables only. No linking, disassembly or reconstruction of loadable files. See [Object files](object-files.md).",
+    },
     FormatRecord {
         id: "msi",
         label: "Windows Installer database or merge module",

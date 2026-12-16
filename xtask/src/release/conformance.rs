@@ -578,6 +578,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "package-rs" => "package-rs",
         "cab-rs" => "cab-rs",
         "compound-rs" => "compound-rs",
+        "object-views-rs" => "object-views-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -723,13 +724,15 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         PACKAGE_CORPUS,
     )?);
     references.extend(corpus_references(fixtures, CAB_CORPUS_PATH, CAB_CORPUS)?);
-    for fixture in fixtures
-        .iter()
-        .filter(|row| row["provider"] == "compound-rs")
-    {
+    for fixture in fixtures.iter().filter(|row| {
+        matches!(
+            row["provider"].as_str(),
+            Some("compound-rs" | "object-views-rs")
+        )
+    }) {
         let source = fixture["source"]
             .as_str()
-            .ok_or("missing compound source")?;
+            .ok_or("missing file-backed source")?;
         let bytes: &[u8] = match source {
             "tests/fixtures/compound/storage-v3.cfb" => {
                 include_bytes!("../../../tests/fixtures/compound/storage-v3.cfb")
@@ -740,7 +743,13 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/compound/module.msm" => {
                 include_bytes!("../../../tests/fixtures/compound/module.msm")
             }
-            _ => return Err(format!("unregistered compound fixture {source}").into()),
+            "tests/fixtures/object-views/bitmap.bin" => {
+                include_bytes!("../../../tests/fixtures/object-views/bitmap.bin")
+            }
+            "tests/fixtures/object-views/linux.bin" => {
+                include_bytes!("../../../tests/fixtures/object-views/linux.bin")
+            }
+            _ => return Err(format!("unregistered file-backed fixture {source}").into()),
         };
         references.push(manifest_reference(fixture, source, bytes.to_vec())?);
     }

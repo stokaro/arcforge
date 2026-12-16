@@ -1222,6 +1222,48 @@
         {"id": 4, "path": "data/random.bin", "kind": "file", "size": 12000, "sha256": "68179637c7ba4ce89499daa087674c5d2f792c0e496b744c81110b5804ebd4df"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "pe/bitmap",
+      "provider": "object-views-rs",
+      "format": "pe",
+      "source": "tests/fixtures/object-views/bitmap.bin",
+      "name": "bitmap.bin",
+      "creator": {"name": "LLVM", "version": "23.1.7", "generator": "research/object-fixtures/generate.py"},
+      "input_sha256": "1b1391ff59b2ff80c38c426f307920ffbe20c73e5e19c170c25f87c597ea9295",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "Sections/1 .rsrc", "kind": "file", "size": 2560, "sha256": "163804022e2acf22a3bf2fe37ad089c628d64886732839c57f0b0b9995634a7c"},
+        {"id": 1, "path": "Resources/BITMAP/103/1033.bin", "kind": "file", "size": 1064, "sha256": "259cbb396cb61020d419f993ea558a1ae7cb0af0bfa0dc554dbea5f4006d9757"},
+        {"id": 2, "path": "Resources/BITMAP/104/1033.bin", "kind": "file", "size": 1064, "sha256": "259cbb396cb61020d419f993ea558a1ae7cb0af0bfa0dc554dbea5f4006d9757"},
+        {"id": 3, "path": "Converted/BITMAP/103/1033.bmp", "kind": "file", "size": 1078, "sha256": "42716b8d26edb026e78e81340b030515e8c3ac714c76ae0158a184521d5660a0"},
+        {"id": 4, "path": "Converted/BITMAP/104/1033.bmp", "kind": "file", "size": 1078, "sha256": "42716b8d26edb026e78e81340b030515e8c3ac714c76ae0158a184521d5660a0"}
+      ],
+      "test": "unverified",
+      "transformed": {
+        "kind": "resource_bitmap",
+        "members": [
+          {"member": "Resources/BITMAP/103/1033.bin", "describes": "Converted/BITMAP/103/1033.bmp"},
+          {"member": "Resources/BITMAP/104/1033.bin", "describes": "Converted/BITMAP/104/1033.bmp"}
+        ]
+      }
+    },
+    {
+      "id": "object-files/elf",
+      "provider": "object-views-rs",
+      "format": "object-files",
+      "source": "tests/fixtures/object-views/linux.bin",
+      "name": "linux.bin",
+      "creator": {"name": "LLVM", "version": "23.1.7", "generator": "research/object-fixtures/generate.py"},
+      "input_sha256": "ad0f8359883ebe9224d528a8a82a0b45a5ff7082acc7416659f13369b070b2b2",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "Sections/1 .strtab", "kind": "file", "size": 29, "sha256": "4fd991018965a14aabcb9b555c176a3c9039c5686282241008f49aa92d5b8007"},
+        {"id": 1, "path": "Sections/2 .text", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 2, "path": "Sections/3 .data", "kind": "file", "size": 24, "sha256": "81cbebfbbda7f196dcc5d03bf9d8da6e041d6b459faa45e8fd0fe5b59ae4fe9f"},
+        {"id": 3, "path": "Sections/4 .symtab", "kind": "file", "size": 24, "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -1872,6 +1914,47 @@
       "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
       "note": "The first member of a reference set opens without its required neighbor.",
       "source_sha256": "da3dd6e22a4453d02271ef51c1856a7d4cf4b7076e022544e913b6af863a7fd7"
+    },
+    {
+      "id": "pe/bitmap/truncated",
+      "category": "truncated",
+      "from": "pe/bitmap",
+      "mutation": [{"truncate": 1024}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut the file inside its resource section."
+    },
+    {
+      "id": "pe/bitmap/corrupt_header",
+      "category": "corrupt_header",
+      "from": "pe/bitmap",
+      "mutation": [{"set": {"offset": 532, "hex": "00000080"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The first resource directory points to itself."
+    },
+    {
+      "id": "pe/bitmap/duplicate_name",
+      "category": "duplicate_name",
+      "from": "pe/bitmap",
+      "mutation": [{"set": {"offset": 560, "hex": "67000000"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 5},
+      "note": "Two bitmap IDs yield the same export path."
+    },
+    {
+      "id": "pe/bitmap/oversized_entry",
+      "category": "oversized_entry",
+      "from": "pe/bitmap",
+      "max_entry_bytes": 16,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "The first stored section exceeds the output budget."
+    },
+    {
+      "id": "pe/bitmap/missing_volume",
+      "category": "missing_volume",
+      "from": "pe/bitmap",
+      "name": "sample.dll.002",
+      "mutation": [{"drop_first": 100}],
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "Only the second byte split is present."
     }
   ],
   "not_applicable": [
@@ -1892,7 +1975,14 @@
     {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
     {"provider": "package-rs", "category": "wrong_password", "reason": "DEB, RPM and PKG have no encryption."},
     {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
-    {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."}
+    {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."},
+    {"provider": "object-views-rs", "category": "wrong_password", "reason": "Section readers have no password operation."},
+    {
+      "provider": "object-views-rs",
+      "category": "path_traversal",
+      "reason": "No file paths are read. Each resource label becomes one escaped component. Unit tests cover separators, device names and long labels."
+    },
+    {"provider": "object-views-rs", "category": "unsupported_method", "reason": "Sections are raw ranges without a compression method."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
