@@ -138,11 +138,11 @@ They are fixed in `51262012`:
   - Extraction conflicts: Existing items, Action for selection, Back, Cancel, Note, Replace, Keep both, Skip.
     Extract is disabled until each item has a choice.
   - Extraction progress: Cancel Extraction.
-- The Command Availability alert has one button, Done. AppKit gives Escape only
-  to a button titled Cancel, so Escape does not close this alert. In its text
-  area Return needs two presses, and on macOS 26 Tab stays there while
-  Shift-Tab leaves it (#765). A plain `NSAlert` does the same; see
-  [Alerts with a list](../macos-accessibility-tree/README.md#alerts-with-a-list).
+- In the original Command Availability alert, Escape did not close the
+  sheet because it had only a Done button. Return took two presses from
+  Details and Tab stayed there on macOS 26. The current Settings window
+  no longer has this alert. A [follow-up replay of the current reviews](../macos-accessibility-tree/README.md#alerts-with-a-list)
+  verifies one Return and navigation in both directions on both systems (#765).
 - The list in that alert ends beside its scroll bar: it is 443 points wide on
   macOS 26 and 445 on macOS 15, and the long line of `formats` wraps.
 - On macOS 26 some frames have dark dashes around the first toolbar groups.
