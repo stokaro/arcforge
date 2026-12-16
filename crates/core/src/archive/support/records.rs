@@ -305,6 +305,11 @@ const PACKAGE_DEPENDENCIES: &[Dependency] = &[
         version: "0.10.9",
         features: &[],
     },
+    Dependency {
+        name: "sha3",
+        version: "0.10.8",
+        features: &[],
+    },
 ];
 
 /// The rars build ArcForge pins (docs/reference/rars.md) and the
@@ -1787,7 +1792,7 @@ pub const RECORDS: &[FormatRecord] = &[
         &["rpm"],
         detect: "By the signature of the RPM lead. Versions 3, 4 and 6 of the format, binary and source packages.",
         metadata: "The header as data: name, version, architecture, summary, license, build host and time, digests and scripts, and each file's owner, permissions and flags; a file that the package only names is counted and not listed. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
-        test: "When a package opens, every recorded SHA-1, SHA-256 or SHA3-256 header digest must match. ArcForge checks the stored and decoded payload against the recorded SHA-256, SHA-512 and SHA3-256 digests, or the combined header and payload MD5 in old packages. A mismatch in any check is damage. Each file is compared with the digest in the header. Signatures are not verified.",
+        test: "When a package opens, every recorded SHA-1, SHA-256 or SHA3-256 header digest must match. ArcForge checks the stored and decoded payload against the recorded SHA-256, SHA-512 and SHA3-256 digests, and separately checks any MD5 of the header and payload. The report names any unsupported payload digest algorithm. A mismatch in any check is damage. Each file is compared with the digest in the header. Signatures are not verified.",
         create: PACKAGE_CREATE,
         rewrite: PACKAGE_REWRITE,
         streams: "The payload is one stream: files asked for in archive order are read in one pass.",

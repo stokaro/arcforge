@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::super::stream::StreamFormat;
 use super::super::{ArchiveError, FormatDetail};
 use super::cpio::{self, finish_part, note_end};
-use super::input::{Layer, Part, PartDigest, Window};
+use super::input::{Layer, Part, PartDigest};
 use super::model::{Body, Contents, Item, Kind, PACKAGE_DATA, Section};
 use super::opening::Opening;
 use super::xar::{self, Toc};
@@ -283,10 +283,7 @@ fn expand(
     part.digest = data.stored_digest().map(|recorded| PartDigest {
         stored: vec![recorded],
         unpacked: Vec::new(),
-        lead: Window {
-            start: window.start,
-            length: 0,
-        },
+        combined: None,
     });
     let decoded = !part.is_stored() || part.digest.is_some();
     let mut input = opening.open(&part)?;

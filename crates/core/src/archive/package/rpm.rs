@@ -572,7 +572,7 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
         Payload::Cpio(layers) => {
             let mut part = Part::encoded(window, layers);
             part.name = "the payload".into();
-            part.digest = payload_digest(&signature, &header, window)?;
+            part.digest = payload_digest(&signature, &header)?;
             let compression = part.layers.first().map_or("none", |layer| layer.label());
             contents.fact("Payload", format!("CPIO, compression: {compression}"));
             let (items, covered) = read_payload(opening, &mut contents, part, &listed, &header)?;
@@ -632,16 +632,8 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
 }
 
 /// Check all recorded algorithms, including the uncompressed payload.
-/// A package from before RPM 4.14 has only a combined header and payload MD5.
-fn payload_digest(
-    signature: &Header,
-    header: &Header,
-    payload: Window,
-) -> Result<Option<PartDigest>, ArchiveError> {
-    let none = Window {
-        start: payload.start,
-        length: 0,
-    };
+/// Older packages may have only the combined MD5. RPM 4 can carry both.
+fn payload_digest(signature: &Header, header: &Header) -> Result<Option<PartDigest>, ArchiveError> {
     let sha256 = match header.number(tag::PAYLOAD_DIGEST_ALGO)? {
         None => Some(Algorithm::Sha256),
         Some(number) => algorithm(number),
@@ -669,22 +661,25 @@ fn payload_digest(
             unpacked.push(recorded);
         }
     }
-    if !stored.is_empty() || !unpacked.is_empty() {
-        return Ok(Some(PartDigest {
-            stored,
-            unpacked,
-            lead: none,
-        }));
-    }
-    let Some(recorded) = signature.binary(tag::SIG_MD5)? else {
-        return Ok(None);
+    let combined = if let Some(bytes) = signature.binary(tag::SIG_MD5)? {
+        use md5::Digest as _;
+        let recorded = Recorded::from_bytes(Algorithm::Md5, bytes)
+            .ok_or_else(|| invalid("the MD5 digest of the package is malformed"))?;
+        // Seed only this checksum with the exact bytes already charged to
+        // the opening budget. The other checks start at the payload.
+        let mut hash = md5::Md5::new();
+        hash.update(&header.bytes);
+        Some(Box::new((hash, recorded)))
+    } else {
+        None
     };
-    let recorded = Recorded::from_bytes(Algorithm::Md5, recorded)
-        .ok_or_else(|| invalid("the MD5 digest of the package is malformed"))?;
+    if stored.is_empty() && unpacked.is_empty() && combined.is_none() {
+        return Ok(None);
+    }
     Ok(Some(PartDigest {
-        stored: vec![recorded],
-        unpacked: Vec::new(),
-        lead: header.window,
+        stored,
+        unpacked,
+        combined,
     }))
 }
 
@@ -751,12 +746,23 @@ fn read_payload(
     let any = !listing.members.is_empty();
     let what = "payload";
     finish_part(opening, contents, &mut part, &mut input, what, any)?;
-    // The MD5 of an old package covers its header too.
+    let unknown = header.number(tag::PAYLOAD_DIGEST_ALGO)?.filter(|&n| {
+        algorithm(n).is_none()
+            && (header.has(tag::PAYLOAD_SHA256) || header.has(tag::PAYLOAD_SHA256_ALT))
+    });
+    if let Some(number) = unknown {
+        let message = format!(
+            "ArcForge did not check the payload digest that uses unknown algorithm {number}."
+        );
+        contents.warnings.push(message.clone());
+        contents.checks.push(message);
+    }
+    // Only the combined check includes the header bytes.
     let attested = part.covered
         && part
             .digest
             .as_ref()
-            .is_some_and(|digest| digest.lead.length > 0);
+            .is_some_and(|digest| digest.combined.is_some());
     match &part.digest {
         Some(digest) => {
             for (what, names) in digest.descriptions() {
@@ -765,9 +771,10 @@ fn read_payload(
                 ));
             }
         }
-        None => contents
+        None if unknown.is_none() => contents
             .checks
             .push("The package records no digest of its payload.".into()),
+        None => {}
     }
     let part_index = contents.parts.len();
     contents.parts.push(part);

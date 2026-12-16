@@ -76,7 +76,7 @@ in the activity log:
 | CPIO | `crc` format: the sum of each file; a compressed CPIO: the stream's check | each file as it is read; the stream by Test |
 | XAR | the table of contents' checksum (SHA-1, SHA-256, SHA-512 or MD5); each member's extracted and archived checksum | the table when the archive opens; each member as it is read |
 | DEB | the check of each compressed member; the `md5sums` list of the installed files | members by Test; `md5sums` by Test only, as dpkg does not check it on install |
-| RPM | Header (SHA-1, SHA-256, SHA3-256), stored and uncompressed payload (SHA-256, SHA-512, SHA3-256), or legacy MD5 of header plus payload. File digests come from the main header. | Header and payload at open. Files as they are read. |
+| RPM | Header (SHA-1, SHA-256, SHA3-256), stored and uncompressed payload (SHA-256, SHA-512, SHA3-256), and the combined header and payload MD5 when present. File digests come from the main header. | Header and payload at open. Files as they are read. |
 | PKG | as XAR, for every member and each payload | as XAR |
 
 A header or a table of contents that does not match its digest refuses the
@@ -87,7 +87,12 @@ content. Every supported digest must match. The reader checks the payload
 as compressed input enters the decoder and as decoded CPIO bytes leave it.
 Both checks include data skipped while listing files. The uncompressed
 digest includes CPIO padding. A matching SHA-256 cannot excuse a bad
-SHA3-256. These comparisons do not authenticate the publisher.
+SHA3-256. In RPM 4 the MD5 that includes the header is checked separately
+even when the payload also has its own digest. An unsupported algorithm in
+tag 5093 appears with its number in the warnings and check summary. All
+bytes read to finish a digest count toward the input budget, including any
+tail after the compressed stream. These comparisons do not authenticate the
+publisher.
 
 ## Extraction
 
