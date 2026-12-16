@@ -10,12 +10,17 @@ information on the support page.
 
 # ArcForge support
 
-ArcForge helps you browse, create and extract archives on your Mac.
+**ArcForge** helps you browse, create and extract archives on your Mac.
+**ArcForge Unpacker Free** lets you preview and extract files from
+unencrypted ZIP and TAR.GZ archives. It leaves the original archive intact.
 
 ## Get help
 
-Open **Help > ArcForge Help** in the application for the user guide. For a public
-bug report or feature request, use
+Choose **Help > ArcForge Help** or **Help > ArcForge Unpacker Free Help** in
+the app you installed. The second guide explains how to extract a selection
+and which files the free app can open.
+
+For a public bug report or feature request, use
 [the ArcForge issue tracker](https://github.com/stokaro/arcforge/issues).
 
 Private support: [OWNER-CONFIRMED SUPPORT EMAIL]
@@ -26,8 +31,8 @@ Business address and phone: [OWNER-CONFIRMED BUSINESS CONTACT DETAILS]
 
 ## Report a problem
 
-Include your ArcForge version, macOS version, whether your Mac uses Apple silicon
-or Intel, and whether you installed the Mac App Store or direct edition.
+Include the app name and version, your macOS version, whether your Mac uses
+Apple silicon or Intel, and where you installed the app from.
 Describe what you tried and what happened. **Help > Copy Diagnostics** prepares
 a report you can review and paste into your message.
 
@@ -45,12 +50,18 @@ folder when extracting, or the containing folder when an operation needs related
 archive parts. Opening one archive does not automatically grant access to every
 neighboring file.
 
+### Why can't I create an archive or enter a password?
+
+Unpacker Free only unpacks unencrypted ZIP and TAR.GZ archives. The free
+ArcForge build on GitHub is a different product. Check the name in the app
+menu to see which instructions apply.
+
 ### Does every format support every operation?
 
 No. Reading, creation, editing and encryption support depend on the format and
 variant. The application enables the operations supported by the opened archive.
 See the [format table](https://github.com/stokaro/arcforge/blob/main/docs/formats.md)
-for the development version; the shipped version's behavior may differ. Password
+for the development version. Your installed version may differ. Password
 support for RAR does not imply password support for ZIP or 7z.
 
 ### How do I update the application?

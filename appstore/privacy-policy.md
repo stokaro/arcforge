@@ -1,7 +1,7 @@
 # ArcForge privacy policy — publication draft
 
 **Not yet published or effective.** Complete the bracketed business fields and
-the [privacy audit](audit.md#privacy-and-data-flow) for the submitted build before
+the [privacy audit](audit.md#privacy-and-data-flow) for both builds before
 publishing this text. The proposed address
 `https://stokaro.com/arcforge/privacy` has not been verified as a live policy page.
 
@@ -12,43 +12,54 @@ publishing this text. The proposed address
 Effective date: [PUBLICATION DATE]
 
 ArcForge is provided by V-Media s.r.o. under the Stokaro brand. This policy
-describes the Mac App Store edition of ArcForge and support provided by V-Media.
+covers the two Mac App Store apps, **ArcForge** and **ArcForge Unpacker Free**,
+and support provided by V-Media.
 
 ## Files and archive operations
 
-ArcForge reads, previews, creates and extracts archives on your Mac. Archive
-contents and archive passwords are processed locally for these operations.
-Choose files and destination folders through macOS file panels when the
-application requests access.
+Both apps read, preview and extract archive contents on your Mac. ArcForge
+also creates and edits archives. Unpacker Free opens unencrypted ZIP and
+TAR.GZ files and leaves the source archive unchanged. It does not ask for or
+save archive passwords.
+
+Use the macOS file panels to choose files and destination folders when the
+app requests access.
 
 Previews and opening archive members in another application may create temporary
-local copies. A copy of an encrypted member is decrypted so that it can be
-displayed or opened. Temporary copies are subject to ArcForge's cleanup and
-recovery behavior. Files you explicitly save or extract remain at the location
-you selected. If you choose a folder synchronized by another service, that
-service's synchronization and privacy settings apply to the files in it.
+local copies. In the paid app, ArcForge decrypts an encrypted file locally
+before displaying it or passing it to the application you chose. A temporary
+copy can remain on your Mac for recovery after a crash or an external edit.
+Files you save or extract remain where you put them. If you choose a folder
+synchronized by another service, its synchronization and privacy settings
+apply to the files in it.
 
 ## Settings and remembered passwords
 
-ArcForge stores interface preferences and favorite locations locally. Where
-supported, it can retain permission to a selected location so that you can use
-it again after restarting the application.
+Each app keeps its own settings on your Mac. These may include favorite
+locations and permission to reopen a file or folder after restarting the app.
 
-Remembering archive passwords is optional. When you select the password prompt's
-remember option, ArcForge uses the macOS credential store. You can remove a saved
-password using File > Forget Remembered Password or remove ArcForge's saved
-passwords using File > Forget All Remembered Passwords. Closing an archive ends
-its active password session; it does not delete a password you chose to remember.
+In the paid app, remembering archive passwords is optional. When you select
+the password prompt's remember option, ArcForge uses the macOS credential store.
+Choose **File > Forget Remembered Password** to remove a saved password or
+**File > Forget All Remembered Passwords** to remove all of ArcForge's saved
+passwords. Closing an archive ends the active password session. A password
+you chose to remember remains in the credential store.
 
 ## Help and support
 
-Opening online help or reporting an issue opens a website in your browser.
-Help > Report an Issue opens GitHub with the ArcForge version, operating system
-and CPU architecture included in the issue-form URL. GitHub receives that request
-when the page opens. The report is published only if you submit it.
+Online Help opens the guide for your app on GitHub in your browser. The page
+address identifies the guide and the source revision of the build when known.
+The link about creating archives in Unpacker Free opens a section of that
+guide. If the app cannot find release notes or notices locally, it opens
+those documents on GitHub too.
 
-Help > Copy Diagnostics places application/build, system, renderer, provider and
-selected preference information on your clipboard. It does not send the copied
+**Help > Report an Issue…** opens GitHub with the app version, edition,
+operating system and CPU architecture in the issue form address. GitHub
+receives those details when the page opens. A report becomes public only if
+you submit it.
+
+**Help > Copy Diagnostics** places information about the app, build, system,
+renderer, providers and selected preferences on your clipboard. It does not send the copied
 report. Review it before sharing it.
 
 Information you send for support may include your contact details, the problem
