@@ -1,4 +1,4 @@
-name: Trace the first window on Intel macOS 26
+name: Verify the Intel 26 icon service before opening the app menu
 
 on:
   push:
@@ -21,6 +21,7 @@ jobs:
             target: x86_64-apple-darwin
             cpu: x86_64
     env:
+      EPHEMERAL: ${{ runner.environment }}
       TARGET: ${{ matrix.target }}
       PROCESSOR: ${{ matrix.cpu }}
     steps:
@@ -49,23 +50,41 @@ jobs:
           export ARCFORGE_CAPTURE_CLI_LINK="$RUNNER_TEMP/Field Notes.zip"
           python3 -c 'import os,zipfile; zipfile.ZipFile(os.environ["ARCFORGE_CAPTURE_CLI_LINK"], "x").writestr("Notes.txt", "Example")'
           swiftc scripts/capture_macos_settings_activity.swift -o "$RUNNER_TEMP/observe-cli"
-          (
-            for _ in {1..9}; do
-              sleep 5
-              pid=$(pgrep -x arcforge || true)
-              if [[ "$pid" =~ ^[0-9]+$ ]]; then
-                echo "OBSERVE $pid"; ps -p "$pid" -o pid,etime,%cpu,rss,state
-                if sample "$pid" 1 5 -file "$RUNNER_TEMP/our-app.sample"; then
-                  awk '/^Call graph:/{show=1; next} /^Total number in stack/{exit} show && /Thread_/{main=($0~/main-thread|arcforge-file-icon/);print substr($0,1,80); next} show && main {gsub(/^[ +!:|0-9]+/,"");print substr($0,1,180)}' "$RUNNER_TEMP/our-app.sample" | sed -n '1,115p'
-                fi
-              fi
-            done
-          ) &
-          watch=$!
-          trap 'kill "$watch" 2>/dev/null || true' EXIT
+          # actions/runner-images#14751. Check a stock dialog with no ArcForge code.
+          test "$EPHEMERAL" = github-hosted
+          test "$RUNNER_ARCH" = X64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          cat >"$RUNNER_TEMP/alert.swift" <<'SWIFT'
+          import AppKit
+          let _ = NSApplication.shared
+          let alert = NSAlert()
+          alert.messageText = "Check AppKit"
+          let icon = NSWorkspace.shared.icon(forFile: "/Applications")
+          precondition(icon.tiffRepresentation != nil)
+          print("Stock NSAlert and workspace icon ready")
+          SWIFT
+          swiftc "$RUNNER_TEMP/alert.swift" -o "$RUNNER_TEMP/stock-alert"
+          control() {
+            python3 -c 'import os,subprocess,sys
+          try: subprocess.run([os.environ["RUNNER_TEMP"]+"/stock-alert"],timeout=int(sys.argv[1]),check=True)
+          except subprocess.TimeoutExpired: print("Stock NSAlert timed out",flush=True);sys.exit(1)' "$1"
+          }
+          if ! control 12; then
+            agent=gui/$(id -u)/com.apple.iconservices.iconservicesagent
+            launchctl print "$agent" | grep -E 'state =|last exit|successive crashes|last terminating signal|runs ='
+            # Allow the next automatic relaunch on this disposable VM to log
+            # the virtual Metal error. Restore the environment before the replay.
+            if launchctl getenv MTL_ERROR_MODE; then exit 1; fi
+            trap 'launchctl unsetenv MTL_ERROR_MODE' EXIT
+            launchctl setenv MTL_ERROR_MODE nslog
+            control 55
+            launchctl unsetenv MTL_ERROR_MODE
+            trap - EXIT
+            control 12
+          fi
           for look in light dark; do
             output="$RUNNER_TEMP/results/$look"
-            ARCFORGE_CAPTURE_APPEARANCE="$look" "$RUNNER_TEMP/observe-cli" "$bundle" "$output" || { cat "$output/report.json"; ps -Cax -o pid,state,comm | grep -i arcforge || true; for crash in "$HOME"/Library/Logs/DiagnosticReports/arcforge*.ips; do if test -f "$crash"; then grep -E '"exception"|"termination"|"asi"|faultingThread' "$crash" | cut -c1-350 | head -10 || true; fi; done; exit 1; }
+            ARCFORGE_CAPTURE_APPEARANCE="$look" "$RUNNER_TEMP/observe-cli" "$bundle" "$output" || { cat "$output/report.json"; exit 1; }
             jq -e '.cli_link_checked == true and (.failures | length == 0)' "$output/report.json"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
