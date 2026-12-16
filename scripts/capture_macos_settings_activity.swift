@@ -351,11 +351,12 @@ func audit(_ window: AXUIElement) -> [String: Any] {
 
 // MARK: Starting and stopping
 
-func start(_ archive: URL) throws {
+func start(_ archive: URL, from source: URL = bundle, overriding overrides: [String: String] = [:]) throws {
     application = Process()
-    application.executableURL = bundle.appendingPathComponent("Contents/MacOS/arcforge")
+    application.executableURL = source.appendingPathComponent("Contents/MacOS/arcforge")
     application.arguments = [archive.path]
     application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }
+        .merging(overrides) { _, new in new }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
     try application.run()
     arcforge = AXUIElementCreateApplication(application.processIdentifier)
@@ -578,6 +579,101 @@ func captureSettings() throws {
     record("left the search", keys: "Escape")
     if formWindow("ArcForgeSettings") == nil { _ = try openSettings() }
     try closeForm("ArcForgeSettings", archive: photos)
+}
+
+/// Exercise the bundled CLI in a disposable account directory. Never ask
+/// for administrator privileges or change the runner's own login files.
+func captureCliLink(_ archive: URL) throws {
+    let files = FileManager.default
+    let account = output.appendingPathComponent("Account", isDirectory: true)
+    try files.createDirectory(at: account, withIntermediateDirectories: false)
+    let bin = account.appendingPathComponent(".local/bin", isDirectory: true)
+    let link = bin.appendingPathComponent("arcforge-cli")
+    let original = account.appendingPathComponent("ArcForge.app")
+    let moved = account.appendingPathComponent("Editor's ArcForge.app")
+    try files.copyItem(at: bundle, to: original)
+    let environment = ["HOME": account.path, "PATH": "/usr/bin:/bin"]
+    let install = "Install Command-Line Tool…", remove = "Remove Command-Line Tool…"
+
+    func alert(_ action: String, _ detail: String) throws -> AXUIElement {
+        try awaitState("No alert for \(action) with \(detail)") {
+            elements(arcforge, "AXWindows").first { window in
+                buttons(window).contains(action) && texts(window).joined(separator: " ").contains(detail)
+            }
+        }
+    }
+
+    func choose(_ title: String, picture: Bool = false) throws {
+        let (menu, how) = try openMenu("ArcForge")
+        try require(lines(menu).contains(install) && lines(menu).contains(remove), "Missing or disabled CLI commands")
+        try highlight(title, in: menu)
+        record("selected \(title)", keys: how + ", Down, Return")
+        if picture {
+            let frame = bounds(menu) ?? display
+            let area = CGRect(x: 0, y: 0, width: frame.maxX + 30, height: frame.maxY + 25)
+            try require(shoot("01-command-menu", area: area), "Could not capture the ArcForge menu")
+        }
+        try press(Key.enter)
+        let question = try alert("Only for Me", "/usr/local/bin")
+        try require(buttons(question).contains("All Users…") && buttons(question).contains("Cancel"),
+                    "No system or cancel option")
+        if picture { try shoot("02-location", window: question) }
+        try pressButton("Only for Me", in: question)
+    }
+
+    func reportAndClose(_ expected: String, picture: String? = nil) throws {
+        let result = try alert("OK", expected)
+        if let picture { try shoot(picture, window: result) }
+        try pressButton("OK", in: result)
+    }
+
+    func checkShell(_ app: URL) throws {
+        let target = try files.destinationOfSymbolicLink(atPath: link.path)
+        let cli = app.appendingPathComponent("Contents/MacOS/arcforge-cli").resolvingSymlinksInPath()
+        try require(target == cli.path, "The link does not name this app's CLI")
+        let path = "PATH=\(bin.path):/usr/bin:/bin"
+        let version = run("/usr/bin/env", ["-i", "HOME=\(account.path)", path, "/bin/zsh", "-f", "-c", "arcforge-cli --version"])
+        let direct = run(cli.path, ["--version"])
+        try require(version.status == 0 && direct.status == 0 && !version.output.isEmpty && direct.output == version.output,
+                    "The fresh shell did not run the bundled tool")
+        record("ran arcforge-cli --version from a fresh zsh", keys: "", ["version": version.output])
+    }
+
+    try start(archive, from: original, overriding: environment)
+    defer { quit() }
+    try choose(install, picture: true)
+    try reportAndClose("isn’t on ArcForge’s PATH", picture: "03-installed")
+    try checkShell(original)
+    try choose(install)
+    try reportAndClose("already installed")
+    quit()
+
+    try files.moveItem(at: original, to: moved)
+    try start(archive, from: moved, overriding: environment)
+    try choose(install)
+    let repair = try alert("Repair Link", "missing or unusable")
+    try shoot("04-repair", window: repair)
+    try pressButton("Repair Link", in: repair)
+    try reportAndClose("link was repaired")
+    try checkShell(moved)
+
+    try choose(remove)
+    let confirm = try alert("Remove", "current copy")
+    try shoot("05-remove", window: confirm)
+    try pressButton("Cancel", in: confirm)
+    try checkShell(moved)
+    try choose(remove)
+    try pressButton("Remove", in: alert("Remove", "current copy"))
+    try reportAndClose("link was removed")
+    let remaining = try files.contentsOfDirectory(atPath: bin.path)
+    try require(remaining.isEmpty, "Removal left a link or working directory")
+    let manual = Data("a manually installed file".utf8)
+    try manual.write(to: link, options: .withoutOverwriting)
+    try choose(install)
+    try reportAndClose("couldn’t change", picture: "06-conflict")
+    let after = try Data(contentsOf: link)
+    try require(after == manual, "A manual installation changed")
+    report["cli_link_checked"] = true
 }
 
 func captureRunningTest(_ archive: URL) throws {
@@ -1622,6 +1718,14 @@ let settings = futureSettings
     : #"{"appearance":"system","window":{"width":1180,"height":760}}"#
 let originalSettings = Data(settings.utf8)
 try originalSettings.write(to: settingsFile)
+if let path = environment["ARCFORGE_CAPTURE_CLI_LINK"] {
+    stage("install, repair and remove the CLI from the app menu") {
+        try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
+        try captureCliLink(URL(fileURLWithPath: path))
+    }
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
 if let path = environment["ARCFORGE_CAPTURE_RUNNING_ACTIVITY"] {
     stage("running test in Activity") {
         try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
