@@ -212,3 +212,15 @@ fn the_system_prompt_cancellation_uses_the_canceled_reply() {
         Err(Problem::Canceled)
     );
 }
+
+#[test]
+fn the_install_report_uses_the_short_home_relative_link_for_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = fixture(dir.path());
+    let super::super::Reply::Report(_, message) = super::super::installed(&link, "Done") else {
+        panic!("expected an installation report")
+    };
+    assert!(message.contains("~/.local/bin/arcforge-cli"));
+    assert!(!message.contains(dir.path().to_str().unwrap()));
+    assert!(message.contains("export PATH=\"$HOME/.local/bin:$PATH\""));
+}

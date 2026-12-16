@@ -69,6 +69,7 @@ impl Link {
         })
     }
 
+    #[cfg(test)]
     pub fn path(&self) -> PathBuf {
         self.folder.join(TOOL)
     }

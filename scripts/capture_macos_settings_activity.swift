@@ -723,8 +723,15 @@ func captureCliLink(_ archive: URL) throws {
         try pressButton("Only for Me", in: question)
     }
 
+    func checkUserLink(_ window: AXUIElement) throws {
+        let detail = texts(window).joined(separator: " ")
+        try require(detail.contains("~/.local/bin/arcforge-cli") && !detail.contains(account.path),
+                    "The alert should name the user link without expanding the account path")
+    }
+
     func reportAndClose(_ expected: String, picture: String? = nil) throws {
         let result = try alert("OK", expected)
+        try checkUserLink(result)
         if let picture { try shoot(picture, window: result) }
         try pressButton("OK", in: result)
     }
@@ -754,6 +761,7 @@ func captureCliLink(_ archive: URL) throws {
     try start(archive, from: moved, overriding: environment)
     try choose(install)
     let repair = try alert("Repair Link", "missing or unusable")
+    try checkUserLink(repair)
     try shoot("04-repair", window: repair)
     try pressButton("Repair Link", in: repair)
     try reportAndClose("link was repaired")
@@ -761,6 +769,7 @@ func captureCliLink(_ archive: URL) throws {
 
     try choose(remove)
     let confirm = try alert("Remove", "current copy")
+    try checkUserLink(confirm)
     try shoot("05-remove", window: confirm)
     try pressButton("Cancel", in: confirm)
     try checkShell(moved)

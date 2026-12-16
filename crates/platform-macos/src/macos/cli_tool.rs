@@ -52,6 +52,13 @@ enum Reply {
     Confirm(Link, Change, &'static str),
 }
 
+fn display_path(scope: Scope) -> &'static str {
+    match scope {
+        Scope::User => "~/.local/bin/arcforge-cli",
+        Scope::System => "/usr/local/bin/arcforge-cli",
+    }
+}
+
 fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
     let link = Link::new(scope)?;
     if task == Task::Install {
@@ -63,7 +70,7 @@ fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
         State::Missing => {
             return Ok(Reply::Report(
                 "There’s no link to remove.",
-                format!("Nothing is installed at {}.", link.path().display()),
+                format!("Nothing is installed at {}.", display_path(link.scope)),
             ));
         }
         State::Current(_) if task == Task::Install => {
@@ -90,7 +97,7 @@ fn apply(link: &Link, change: &Change) -> Result<Reply, Problem> {
             "The command-line link was removed.",
             format!(
                 "Removed {}. The tool is still in the app.",
-                link.path().display()
+                display_path(link.scope)
             ),
         ),
         Change::Repair(_) => installed(link, "The command-line link was repaired."),
@@ -99,7 +106,10 @@ fn apply(link: &Link, change: &Change) -> Result<Reply, Problem> {
 }
 
 fn installed(link: &Link, title: &'static str) -> Reply {
-    let mut detail = format!("Linked {} to this copy of ArcForge.", link.path().display());
+    let mut detail = format!(
+        "Linked {} to this copy of ArcForge.",
+        display_path(link.scope)
+    );
     if !link.in_path(&std::env::var_os("PATH").unwrap_or_default()) {
         let folder = match link.scope {
             Scope::User => "$HOME/.local/bin",
@@ -149,7 +159,7 @@ fn present(appearance: Appearance, scope: Scope, result: Result<Reply, Problem>)
             show(
                 appearance,
                 question,
-                &format!("{reason}\n\n{}", link.path().display()),
+                &format!("{reason}\n\n{}", display_path(link.scope)),
                 &[action],
                 removing,
                 move |answer| {
@@ -181,10 +191,7 @@ fn present(appearance: Appearance, scope: Scope, result: Result<Reply, Problem>)
                 }
                 Problem::Canceled => return,
             };
-            let destination = match scope {
-                Scope::User => "~/.local/bin/arcforge-cli",
-                Scope::System => "/usr/local/bin/arcforge-cli",
-            };
+            let destination = display_path(scope);
             (
                 "ArcForge couldn’t change the command-line link.",
                 format!("{destination}\n\n{detail}"),
