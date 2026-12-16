@@ -6,7 +6,7 @@ set -euo pipefail
 application=$1
 output=$2
 mode=${3:-nautilus}
-[[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == thunar || "$mode" == directory || "$mode" == mixed ]]
+[[ "$mode" == editor || "$mode" == restart || "$mode" == closed || "$mode" == nautilus || "$mode" == thunar || "$mode" == directory || "$mode" == mixed || "$mode" == stop ]]
 receiver_name=Nautilus
 if [[ "$mode" == thunar ]]; then receiver_name=Thunar; fi
 mkdir -p "$output"
@@ -65,23 +65,32 @@ target_title='ArcForge Drop Target'
 filename='Guide café.txt'
 standalone='Release notes.txt'
 folder_drag=false
-if [[ "$mode" == directory || "$mode" == mixed ]]; then
+if [[ "$mode" == directory || "$mode" == mixed || "$mode" == stop ]]; then
     filename='Project café'
     folder_drag=true
 fi
+part_bytes=${ARCFORGE_STOP_PART_BYTES:-268435456}
 destination="$output/$target_title"
 archive="$output/$archive_title"
 mkdir "$destination"
 printf 'ArcForge synthetic fixture.\n' > "$output/fixture.txt"
-python3 - "$archive" "$output/fixture.txt" "$filename" "$mode" "$standalone" <<'PY'
+python3 - "$archive" "$output/fixture.txt" "$filename" "$mode" "$standalone" "$part_bytes" <<'PY'
 from pathlib import Path
 import sys
 import zipfile
 
-archive, fixture, name, mode, standalone = sys.argv[1:]
+archive, fixture, name, mode, standalone, part_bytes = sys.argv[1:]
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
     contents = Path(fixture).read_bytes()
-    if mode in {"directory", "mixed"}:
+    if mode == "stop":
+        # Parts of zeros: a small ZIP whose drop takes seconds to write.
+        block = bytes(8 << 20)
+        for part in range(1, 5):
+            with writer.open(f"{name}/Part {part}.bin", "w") as entry:
+                for _ in range(int(part_bytes) // len(block)):
+                    entry.write(block)
+        writer.writestr(standalone, contents)
+    elif mode in {"directory", "mixed"}:
         writer.writestr(f"{name}/Guide.txt", contents)
         writer.writestr(f"{name}/Nested/bytes.bin", bytes(range(256)))
         writer.writestr(f"{name}/Empty/", b"")
@@ -153,9 +162,12 @@ fresh_lines() {
 
 accessibility_node() {
     timeout 6s /usr/bin/python3 - "$@" <<'PY'
+import re
 import sys
 
 import pyatspi
+
+found = False
 
 for application in pyatspi.Registry.getDesktop(0):
     try:
@@ -173,6 +185,10 @@ for application in pyatspi.Registry.getDesktop(0):
                             sys.exit(0)
                     except (NotImplementedError, AttributeError):
                         pass
+                elif sys.argv[2] == "match":
+                    if re.fullmatch(sys.argv[3], node.name or ""):
+                        print(node.name)
+                        found = True
                 elif node.name == sys.argv[3]:
                     if sys.argv[2] == "click" and not node.queryAction().doAction(0):
                         sys.exit(1)
@@ -180,7 +196,7 @@ for application in pyatspi.Registry.getDesktop(0):
             pending.extend(node)
     except (RuntimeError, LookupError):
         continue
-sys.exit(1)
+sys.exit(0 if found else 1)
 PY
 }
 
@@ -253,6 +269,104 @@ except (AssertionError, OSError):
     sys.exit(1)
 PY
 }
+
+# Drop a folder of large parts into Nautilus, press Stop in ArcForge's status
+# row while the parts are still written, and record what each side keeps.
+stop_during_write() {
+    local src_line dst_line reading status finished
+    src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
+    dst_line=$(( $(wc -l < "$receiver_log") + 1 ))
+    xdotool mousemove --sync "$start_x" "$start_y" mousedown 1
+    for step in {1..15}; do
+        xdotool mousemove --sync \
+            "$((start_x + (drop_x - start_x) * step / 15))" \
+            "$((start_y + (drop_y - start_y) * step / 15))"
+        sleep 0.03
+    done
+    wait_for 'ArcForge beginning the native drag' fresh_lines "$output/arcforge-protocol.log" \
+        "$src_line" 'wayland archive drag: offer '
+    wait_for 'the receiver accepting the offered URI format' fresh_lines "$receiver_log" \
+        "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
+    [[ $(private_copies) -eq 0 ]]
+    xdotool mouseup 1
+    reading=
+    for _ in {1..300}; do
+        # Stop once a part is complete and the next one is still written.
+        reading=$(accessibility_node arcforge match 'Extracting dropped items · [1-9][0-9]* of [0-9]+' | head -n 1) || true
+        if [[ -n "$reading" ]]; then break; fi
+        sleep 0.1
+    done
+    if [[ -z "$reading" ]]; then
+        grim "$output/stop-not-reached.png" || true
+        printf 'ArcForge did not show the drop writing its second part\n' >&2
+        return 1
+    fi
+    grim "$output/stop-writing.png"
+    accessibility_node arcforge click 'Stop'
+    printf 'stop: pressed Stop while the status row read "%s"\n' "$reading"
+    wait_for 'the transfer ending after Stop' fresh_lines "$output/arcforge-protocol.log" \
+        "$src_line" 'wayland archive drag: finished '
+    finished=$(tail -n "+$src_line" "$output/arcforge-protocol.log" | grep -m 1 -o 'wayland archive drag: finished .*')
+    printf 'stop: %s\n' "$finished"
+    copies_gone() { [[ $(private_copies) -eq 0 ]]; }
+    wait_for 'the stopped drop removing its private copy' copies_gone
+    progress_gone() { ! accessibility_node arcforge match 'Extracting dropped items · .*' >/dev/null; }
+    wait_for 'the status row ending after Stop' progress_gone
+    sleep 2
+    status=$(accessibility_node arcforge match '.*([Dd]rop|[Ss]top|[Cc]ancel|[Ee]xtract).*' | sort -u | paste -sd '|' -) || true
+    printf 'stop: status after Stop: %s\n' "$status"
+    (cd "$destination" && find . -mindepth 1 -printf 'stop: kept %P %s\n')
+    grim "$output/after-stop.png"
+    cmp "$output/original-archive.zip" "$archive"
+    /usr/bin/python3 - "$destination" "$filename" "$part_bytes" "$reading" "$status" "$finished" \
+        > "$output/stop-result.json" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+destination, root, part_bytes, reading, status, finished = sys.argv[1:]
+kept = []
+for item in sorted(Path(destination).rglob("*")):
+    relative = str(item.relative_to(destination))
+    assert relative == root or relative.startswith(root + "/"), f"Stop left {relative}"
+    size = None if item.is_dir() else item.stat().st_size
+    assert size is None or size <= int(part_bytes), f"Stop left an oversized {relative}"
+    kept.append({"path": relative, "size": size})
+json.dump({
+    "part_bytes": int(part_bytes),
+    "status_row_before_stop": reading,
+    "status_after_stop": [text for text in status.split("|") if text],
+    "transfer": finished,
+    "kept": kept,
+}, sys.stdout, indent=2, ensure_ascii=False)
+PY
+
+    # The workspace stays usable: a second, small drop still arrives.
+    src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
+    xdotool mousemove --sync "$((arc_x + standalone_x))" "$((arc_y + standalone_y))" mousedown 1
+    for step in {1..15}; do
+        xdotool mousemove --sync \
+            "$((arc_x + standalone_x + (drop_x - arc_x - standalone_x) * step / 15))" \
+            "$((arc_y + standalone_y + (drop_y - arc_y - standalone_y) * step / 15))"
+        sleep 0.03
+    done
+    wait_for 'ArcForge beginning the second drag' fresh_lines "$output/arcforge-protocol.log" \
+        "$src_line" 'wayland archive drag: offer '
+    xdotool mouseup 1
+    wait_for 'the small drop after Stop' cmp -s "$output/fixture.txt" "$destination/$standalone"
+    wait_for 'the second transfer finishing' fresh_lines "$output/arcforge-protocol.log" \
+        "$src_line" 'wayland archive drag: finished Ok\(true\)'
+    cmp "$output/original-archive.zip" "$archive"
+    grim "$output/after-second-drop.png"
+    printf 'stop: Stop ended the write, the ZIP is unchanged, and a second drop delivered %s\n' "$standalone"
+}
+
+if [[ "$mode" == stop ]]; then
+    wait_for 'the separately selectable file row' grep -Fqs "wayland archive drag: fixture row $standalone"$'\t' "$output/arcforge-protocol.log"
+    read -r standalone_x standalone_y < <(fixture_point "$standalone")
+    stop_during_write
+    exit 0
+fi
 
 matches=0
 copies_per_drop=1

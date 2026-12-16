@@ -73,6 +73,14 @@ jobs:
           $results = Join-Path $env:RUNNER_TEMP 'arcforge-explorer'
           ./probe/check-arcforge-explorer.ps1 -VirtualFile -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'virtual-file-replay') 2>&1 |
               Tee-Object -FilePath (Join-Path $results 'virtual-file-replay.log')
+      - name: Stop a large folder drop while Explorer waits for it
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'arcforge-explorer'
+          New-Item -ItemType Directory -Force -Path $results | Out-Null
+          ./probe/check-arcforge-explorer.ps1 -StopDuringWrite -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'stop-during-write') 2>&1 |
+              Tee-Object -FilePath (Join-Path $results 'stop-during-write.log')
       - name: Remove the CI-only renderer
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
@@ -91,6 +99,10 @@ jobs:
             ${{ runner.temp }}/arcforge-explorer/virtual-file-replay.log
             ${{ runner.temp }}/arcforge-explorer/virtual-file-replay/explorer-*.png
             ${{ runner.temp }}/arcforge-explorer/virtual-file-replay/application.log
+            ${{ runner.temp }}/arcforge-explorer/stop-during-write.log
+            ${{ runner.temp }}/arcforge-explorer/stop-during-write/explorer-*.png
+            ${{ runner.temp }}/arcforge-explorer/stop-during-write/application.log
+            ${{ runner.temp }}/arcforge-explorer/stop-during-write/stop-result.json
             ${{ runner.temp }}/arcforge-explorer/replay/explorer-*.png
             ${{ runner.temp }}/arcforge-explorer/replay/application.log
           if-no-files-found: warn

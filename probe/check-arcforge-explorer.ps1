@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output, [switch]$UnmarkedFolder, [switch]$VirtualFile)
+param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output, [switch]$UnmarkedFolder, [switch]$VirtualFile,
+    [switch]$StopDuringWrite, [long]$PartBytes = 256MB)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or -not [Environment]::UserInteractive) {
@@ -71,6 +72,18 @@ public static class DropDesktop {
             name.ToString().Trim().Equals(title, StringComparison.OrdinalIgnoreCase);
     }
 
+    public static string[] Dialogs() {
+        var found = new System.Collections.Generic.List<string>();
+        EnumWindows((window, ignored) => {
+            if (!IsWindowVisible(window)) return true;
+            var kind = new StringBuilder(60);
+            GetClassName(window, kind, kind.Capacity);
+            if (kind.ToString() == "#32770" || kind.ToString() == "OperationStatusWindow") found.Add(Describe(window));
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+
     public static string Describe(IntPtr window) {
         var name = new StringBuilder(240);
         var kind = new StringBuilder(60);
@@ -125,20 +138,82 @@ function Find-DropPoint([IntPtr]$Window) {
     }
 }
 
+# Wait until the source row and an Explorer drop point stay exposed. Close
+# the hosted runner's first-run prompts that can cover them.
+function Wait-DropPoint([int]$x, [int]$y, [string]$trial) {
+    $exposed = [Diagnostics.Stopwatch]::new()
+    $dismissed = [Collections.Generic.HashSet[IntPtr]]::new()
+    try {
+        Wait-For 'stable ArcForge and Explorer input points' {
+            $covering = [DropDesktop]::RootAt($x, $y)
+            $foreground = [DropDesktop]::GetForegroundWindow()
+            if ($covering -eq $source -and $foreground -ne $source) {
+                $covering = $foreground
+            }
+            if ([DropDesktop]::IsHostedOverlay($covering, 'Microsoft account')) {
+                $exposed.Reset()
+                if ($dismissed.Add($covering)) {
+                    Write-Output 'Closing the hosted Explorer first-run account prompt.' | Out-Host
+                    $null = [DropDesktop]::PostMessage($covering, 16, [IntPtr]::Zero, [IntPtr]::Zero)
+                }
+                return
+            }
+            if ([DropDesktop]::IsHostedOverlay($covering, 'Start')) {
+                $exposed.Reset()
+                if ($dismissed.Add($covering)) {
+                    Write-Output 'Dismissing the hosted Start menu.' | Out-Host
+                    $null = [DropDesktop]::SetForegroundWindow($covering)
+                    [DropDesktop]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
+                    [DropDesktop]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
+                }
+                return
+            }
+            if ($foreground -ne $source) {
+                $exposed.Reset()
+                $null = [DropDesktop]::SetForegroundWindow($source)
+                return
+            }
+            $point = Find-DropPoint $explorer
+            if ($covering -ne $source -or $null -eq $point) {
+                $exposed.Reset()
+                return
+            }
+            if (-not $exposed.IsRunning) { $exposed.Start() }
+            if ($exposed.ElapsedMilliseconds -gt 1200) { $point }
+        }
+    } catch {
+        Capture-Desktop (Join-Path $Output "explorer-obscured-$trial.png")
+        $hit = [DropDesktop]::Describe([DropDesktop]::RootAt($x, $y))
+        $foreground = [DropDesktop]::Describe([DropDesktop]::GetForegroundWindow())
+        throw "ArcForge or Explorer did not stay exposed for trial $trial. Source point $x,$y hits $hit. Foreground: $foreground."
+    }
+}
+
 $null = [DropDesktop]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $null = New-Item -ItemType Directory -Path $Output
 $private = New-Item -ItemType Directory -Path (Join-Path $Output 'private')
 $profile = New-Item -ItemType Directory -Path (Join-Path $Output 'profile')
 $destination = New-Item -ItemType Directory -Path (Join-Path $Output 'Explorer Drop Target')
 $archive = Join-Path $Output 'Archive drag.zip'
-$rootName = if ($VirtualFile) { 'Guide.txt' } else { 'Bundle Notes' }
-$path = if ($VirtualFile) { $rootName } else { 'Bundle Notes/Sub/Guide.txt' }
-$marked = -not ($VirtualFile -or $UnmarkedFolder)
+$rootName = if ($StopDuringWrite) { 'Large Payload' } elseif ($VirtualFile) { 'Guide.txt' } else { 'Bundle Notes' }
+$path = if ($VirtualFile -or $StopDuringWrite) { 'Guide.txt' } else { 'Bundle Notes/Sub/Guide.txt' }
+$marked = -not ($VirtualFile -or $UnmarkedFolder -or $StopDuringWrite)
 $payload = "ArcForge archive drag fixture`n"
 $zone = "[ZoneTransfer]`r`nZoneId=3`r`n"
 $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    if (-not $VirtualFile) { $null = $zip.CreateEntry('Bundle Notes/Empty/') }
+    if ($StopDuringWrite) {
+        # Parts of zeros: a small ZIP whose drop takes seconds to write.
+        $zeros = [byte[]]::new(8MB)
+        for ($part = 1; $part -le 4; $part++) {
+            $stream = $zip.CreateEntry("Large Payload/Part $part.bin").Open()
+            try {
+                for ($written = 0; $written -lt $PartBytes; $written += $zeros.Length) {
+                    $stream.Write($zeros, 0, $zeros.Length)
+                }
+            } finally { $stream.Dispose() }
+        }
+    } elseif (-not $VirtualFile) { $null = $zip.CreateEntry('Bundle Notes/Empty/') }
     $entry = $zip.CreateEntry($path)
     $stream = $entry.Open()
     try {
@@ -185,6 +260,117 @@ try {
     $file = Join-Path $destination.FullName $path
     $empty = Join-Path $destination.FullName 'Bundle Notes/Empty'
     $existing = "Original destination file`n"
+    if ($StopDuringWrite) {
+        # Drop a folder of large parts, press Esc while ArcForge still writes
+        # them for Explorer, and record what the destination keeps.
+        $texts = [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Text)
+        function Read-Texts {
+            @($automation::FromHandle($source).FindAll([System.Windows.Automation.TreeScope]::Descendants, $texts) |
+                ForEach-Object { $_.Current.Name })
+        }
+        function Drag-Row([string]$Name, [string]$Scene) {
+            $null = [DropDesktop]::SetForegroundWindow($source)
+            $row = Wait-For "the $Name row" {
+                $list = $automation::FromHandle($source).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $contents)
+                if ($null -eq $list) { return }
+                $list.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                    Where-Object { $_.Current.Name -eq $Name -or $_.Current.Name.StartsWith("$Name, ", [StringComparison]::Ordinal) } |
+                    Select-Object -First 1
+            }
+            $bounds = $row.Current.BoundingRectangle
+            $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
+            $y = [int]($bounds.Top + $bounds.Height / 2)
+            $point = Wait-DropPoint $x $y $Scene
+            Write-Output "Dragging $Name from $x,$y to $($point.X),$($point.Y)" | Out-Host
+            $null = [DropDesktop]::SetCursorPos($x, $y)
+            [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+            try {
+                Start-Sleep -Milliseconds 170
+                for ($step = 1; $step -le 15; $step++) {
+                    $null = [DropDesktop]::SetCursorPos([int]($x + ($point.X - $x) * $step / 15), [int]($y + ($point.Y - $y) * $step / 15))
+                    Start-Sleep -Milliseconds 62
+                }
+                Start-Sleep -Milliseconds 700
+                if (-not [DropDesktop]::Hits($explorer, $point.X, $point.Y)) { throw 'Explorer lost the held drop point.' }
+            } finally { [DropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+        }
+
+        Drag-Row $rootName 'stop'
+        $writing = '^Extracting dropped items · (\d+) of (\d+)$'
+        $reading = $null
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($null -eq $reading -and $clock.Elapsed.TotalSeconds -lt 90) {
+            # Stop once a part is complete and the next one is still written.
+            foreach ($text in Read-Texts) {
+                if ($text -match $writing -and [int]$Matches[1] -ge 1) { $reading = $text }
+            }
+            if ($null -eq $reading) { Start-Sleep -Milliseconds 100 }
+        }
+        if ($null -eq $reading) {
+            Capture-Desktop (Join-Path $Output 'explorer-stop-not-reached.png')
+            throw "ArcForge did not show the drop writing its second part. Texts: $((Read-Texts) -join ' | ')"
+        }
+        if (-not (Read-Texts | Where-Object { $_ -eq 'Esc to stop' })) { throw 'The status row did not offer Esc to stop.' }
+        Capture-Desktop (Join-Path $Output 'explorer-stop-writing.png')
+        $null = [DropDesktop]::SetForegroundWindow($source)
+        [DropDesktop]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 180
+        [DropDesktop]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
+        Write-Output "Pressed Esc while the status row read: $reading"
+        try {
+            $null = Wait-For 'the drop to end and its private copy to go after Esc' {
+                -not (Read-Texts | Where-Object { $_ -match $writing -or $_ -eq 'Esc to stop' }) -and -not (Test-StagedDrop)
+            }
+        } catch {
+            Capture-Desktop (Join-Path $Output 'explorer-stop-did-not-end.png')
+            throw
+        }
+        Start-Sleep -Milliseconds 1500
+        $kept = @(Get-ChildItem -LiteralPath $destination.FullName -Recurse -Force | ForEach-Object {
+            [ordered]@{
+                path = [IO.Path]::GetRelativePath($destination.FullName, $_.FullName)
+                size = if ($_.PSIsContainer) { $null } else { $_.Length }
+            }
+        })
+        $dialogs = @([DropDesktop]::Dialogs())
+        $status = @(Read-Texts | Where-Object { $_ -match 'drop|Explorer|stop|cancel' })
+        Capture-Desktop (Join-Path $Output 'explorer-after-stop.png')
+        foreach ($item in $kept) { Write-Output "Kept $($item.path) $($item.size)" }
+        Write-Output "Status after Esc: $($status -join ' | ')"
+        Write-Output "Shell dialogs after Esc: $($dialogs -join ' | ')"
+        foreach ($item in $kept) {
+            if (-not ($item.path -eq $rootName -or $item.path.StartsWith("$rootName\", [StringComparison]::Ordinal))) {
+                throw "Esc left an item outside the dropped folder: $($item.path)"
+            }
+            if ($null -ne $item.size -and $item.size -gt $PartBytes) { throw "Esc left an oversized file: $($item.path)" }
+        }
+        if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) { throw 'Esc changed the source archive.' }
+        if ($process.HasExited) { throw "ArcForge exited with $($process.ExitCode)." }
+        [ordered]@{
+            part_bytes = $PartBytes
+            status_row_before_esc = $reading
+            status_after_esc = $status
+            shell_dialogs_after_esc = $dialogs
+            kept = $kept
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Output 'stop-result.json')
+
+        # The workspace stays usable: a second, small drop still arrives.
+        Drag-Row 'Guide.txt' 'second'
+        $file = Join-Path $destination.FullName 'Guide.txt'
+        try {
+            $null = Wait-For 'the small drop after Esc' {
+                try { [IO.File]::ReadAllText($file) -ceq $payload } catch { $false }
+            }
+        } catch {
+            Capture-Desktop (Join-Path $Output 'explorer-second-drop-failed.png')
+            throw
+        }
+        if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) { throw 'The second drop changed the source archive.' }
+        Capture-Desktop (Join-Path $Output 'explorer-after-second-drop.png')
+        Write-Output 'Esc ended the write, the ZIP is unchanged, and a second drop delivered Guide.txt.'
+        return
+    }
     for ($trial = 1; $trial -le 5; $trial++) {
         $conflict = $trial -ge 4
         if ($conflict) {
@@ -203,52 +389,7 @@ try {
         $bounds = $row.Current.BoundingRectangle
         $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
         $y = [int]($bounds.Top + $bounds.Height / 2)
-        $exposed = [Diagnostics.Stopwatch]::new()
-        $dismissed = [Collections.Generic.HashSet[IntPtr]]::new()
-        try {
-            $dropPoint = Wait-For 'stable ArcForge and Explorer input points' {
-                $covering = [DropDesktop]::RootAt($x, $y)
-                $foreground = [DropDesktop]::GetForegroundWindow()
-                if ($covering -eq $source -and $foreground -ne $source) {
-                    $covering = $foreground
-                }
-                if ([DropDesktop]::IsHostedOverlay($covering, 'Microsoft account')) {
-                    $exposed.Reset()
-                    if ($dismissed.Add($covering)) {
-                        Write-Output 'Closing the hosted Explorer first-run account prompt.' | Out-Host
-                        $null = [DropDesktop]::PostMessage($covering, 16, [IntPtr]::Zero, [IntPtr]::Zero)
-                    }
-                    return
-                }
-                if ([DropDesktop]::IsHostedOverlay($covering, 'Start')) {
-                    $exposed.Reset()
-                    if ($dismissed.Add($covering)) {
-                        Write-Output 'Dismissing the hosted Start menu.' | Out-Host
-                        $null = [DropDesktop]::SetForegroundWindow($covering)
-                        [DropDesktop]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
-                        [DropDesktop]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
-                    }
-                    return
-                }
-                if ($foreground -ne $source) {
-                    $exposed.Reset()
-                    $null = [DropDesktop]::SetForegroundWindow($source)
-                    return
-                }
-                $point = Find-DropPoint $explorer
-                if ($covering -ne $source -or $null -eq $point) {
-                    $exposed.Reset()
-                    return
-                }
-                if (-not $exposed.IsRunning) { $exposed.Start() }
-                if ($exposed.ElapsedMilliseconds -gt 1200) { $point }
-            }
-        } catch {
-            Capture-Desktop (Join-Path $Output "explorer-obscured-$trial.png")
-            $hit = [DropDesktop]::Describe([DropDesktop]::RootAt($x, $y))
-            $foreground = [DropDesktop]::Describe([DropDesktop]::GetForegroundWindow())
-            throw "ArcForge or Explorer did not stay exposed for trial $trial. Source point $x,$y hits $hit. Foreground: $foreground."
-        }
+        $dropPoint = Wait-DropPoint $x $y $trial
         $dropX = $dropPoint.X
         $dropY = $dropPoint.Y
         Write-Output "Trial $trial from $x,$y to $dropX,$dropY"

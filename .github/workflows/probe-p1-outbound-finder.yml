@@ -96,6 +96,33 @@ jobs:
             mkdir "$fresh"
             "$RUNNER_TEMP/replay-arcforge-finder" "$launch" "$output/ArchiveDrop.zip" "$fresh" --sandbox-keep-both 2>&1 | tee "$fresh/replay.log"
           fi
+      - name: Stop a large folder drop while Finder receives it
+        if: ${{ !cancelled() && !inputs.app_store }}
+        env:
+          ARCFORGE_STOP_PART_BYTES: '268435456'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-finder-evidence/stop-during-write"
+          mkdir -p "$output"
+          python3 - "$output/LargeDrop.zip" "$ARCFORGE_STOP_PART_BYTES" <<'PY'
+          import sys
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          # Parts of zeros: a small ZIP whose drop takes seconds to write.
+          block = bytes(8 << 20)
+          with ZipFile(sys.argv[1], 'w', ZIP_DEFLATED) as archive:
+              for part in range(1, 5):
+                  with archive.open(f'Large Payload/Part {part}.bin', 'w') as entry:
+                      for _ in range(int(sys.argv[2]) // len(block)):
+                          entry.write(block)
+              archive.writestr('Guide.txt', 'guide bytes\n')
+          PY
+          xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_outbound_drop.swift -o "$RUNNER_TEMP/replay-arcforge-finder-stop"
+          "$RUNNER_TEMP/replay-arcforge-finder-stop" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
+            "$output/LargeDrop.zip" "$output" --stop-during-write 2>&1 | tee "$output/replay.log"
+      - name: Keep the large drop out of the evidence
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/arcforge-finder-evidence/stop-during-write/Stop Destination" "$RUNNER_TEMP/arcforge-finder-evidence/stop-during-write/LargeDrop.zip"
       - name: Upload the replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

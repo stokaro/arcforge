@@ -163,13 +163,15 @@ private func verifyPromisedFiles(in target: URL) throws {
                     "Hosted accessibility, input, or capture is unavailable")
         let args = CommandLine.arguments
         let keepBothOnly = args.last == "--sandbox-keep-both"
-        try require(args.count == (keepBothOnly ? 5 : 4),
-                    "Pass ArcForge, a ZIP fixture, an output directory and optionally --sandbox-keep-both")
+        let stopDuringWrite = args.last == "--stop-during-write"
+        try require(args.count == (keepBothOnly || stopDuringWrite ? 5 : 4),
+                    "Pass ArcForge, a ZIP fixture, an output directory and optionally --sandbox-keep-both or --stop-during-write")
         let archive = URL(fileURLWithPath: args[2])
         let source = try Data(contentsOf: archive)
         let output = URL(fileURLWithPath: args[3], isDirectory: true)
         let target = output.appendingPathComponent(
-            keepBothOnly ? "Keep Both Destination" : "Drop Destination", isDirectory: true
+            keepBothOnly ? "Keep Both Destination" : stopDuringWrite ? "Stop Destination" : "Drop Destination",
+            isDirectory: true
         )
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
         try require(NSWorkspace.shared.open(target), "Finder could not open the fixture folder")
@@ -273,6 +275,13 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
         }
         let guide = try point("Guide.txt")
+        if stopDuringWrite {
+            try stopWhileWriting(window: window, application: application, finder: finder,
+                                 from: try point("Large Payload"), small: guide, goal: goal,
+                                 heldAt: &heldAt,
+                                 target: target, archive: archive, source: source, output: output)
+            return
+        }
         func drag(cancel: Bool, captureHeld: Bool = false,
                   selection: [String] = ["Guide.txt", "Bundle Notes"], existing: [String] = []) throws {
             let title = CGPoint(x: sourceFrame.minX + 275, y: sourceFrame.minY + 18)
@@ -761,4 +770,173 @@ private func verifyPromisedFiles(in target: URL) throws {
             }
         }
     }
+}
+
+private func nodes(_ root: AXUIElement, limit: Int = 4000) -> [AXUIElement] {
+    var found = [root]
+    var index = 0
+    while index < found.count && found.count < limit {
+        let children = attribute(found[index], "AXChildren") as? [AXUIElement] ?? []
+        found += children.prefix(limit - found.count)
+        index += 1
+    }
+    return found
+}
+
+/// Texts of the static labels in the window, as AccessKit exposes them.
+private func texts(_ window: AXUIElement) -> [String] {
+    nodes(window).compactMap { node in
+        attribute(node, "AXRole") as? String == "AXStaticText" ? attribute(node, "AXValue") as? String : nil
+    }
+}
+
+private func button(_ window: AXUIElement, _ title: String) -> AXUIElement? {
+    nodes(window).first {
+        attribute($0, "AXRole") as? String == "AXButton" && attribute($0, "AXTitle") as? String == title
+    }
+}
+
+/// "Extracting dropped items · N of M" as (N, M).
+private func dropProgress(_ window: AXUIElement) -> (Int, Int)? {
+    for text in texts(window) where text.hasPrefix("Extracting dropped items · ") {
+        let counts = text.dropFirst("Extracting dropped items · ".count)
+            .split(separator: " ").compactMap { Int($0) }
+        if counts.count == 2 { return (counts[0], counts[1]) }
+    }
+    return nil
+}
+
+private struct Output {
+    let path: String
+    let size: UInt64
+    let zeros: Bool
+}
+
+/// Every file and folder under `root`, with the size of each file and
+/// whether it holds only zero bytes, as the fixture's parts do.
+private func inventory(_ root: URL) throws -> [Output] {
+    guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+    else { return [] }
+    var found = [Output]()
+    for case let url as URL in walk where url.lastPathComponent != ".DS_Store" {
+        let relative = String(url.path.dropFirst(root.path.count + 1))
+        if (try url.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true {
+            found.append(Output(path: relative + "/", size: 0, zeros: true))
+            continue
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var size: UInt64 = 0
+        var zeros = true
+        while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty {
+            size += UInt64(chunk.count)
+            if zeros && chunk.contains(where: { $0 != 0 }) { zeros = false }
+        }
+        found.append(Output(path: relative, size: size, zeros: zeros))
+    }
+    return found.sorted { $0.path < $1.path }
+}
+
+/// Drop a folder of large parts into Finder and press Stop in ArcForge's
+/// status row while the promise is still being written. Record what the
+/// destination keeps, then check that a second, small drop still works.
+@MainActor private func stopWhileWriting(
+    window: AXUIElement, application: NSRunningApplication, finder: NSRunningApplication,
+    from: CGPoint, small: CGPoint, goal: CGPoint, heldAt: inout CGPoint?,
+    target: URL, archive: URL, source: Data, output: URL
+) throws {
+    guard let partBytes = ProcessInfo.processInfo.environment["ARCFORGE_STOP_PART_BYTES"].flatMap(UInt64.init)
+    else { throw Failure("Set ARCFORGE_STOP_PART_BYTES to the size of each fixture part") }
+    func drag(_ start: CGPoint) throws {
+        try post(.leftMouseDown, start)
+        try post(.leftMouseUp, start)
+        // Past the double-click interval, so the press starts a drag.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        try post(.mouseMoved, start)
+        try post(.leftMouseDown, start)
+        heldAt = start
+        let first = CGPoint(x: start.x + 12, y: start.y)
+        try post(.leftMouseDragged, first)
+        for step in 1...14 {
+            let fraction = CGFloat(step) / 14
+            try post(.leftMouseDragged, CGPoint(x: first.x + (goal.x - first.x) * fraction,
+                                                y: first.y + (goal.y - first.y) * fraction))
+        }
+        heldAt = goal
+        try post(.leftMouseUp, goal)
+        heldAt = nil
+    }
+    try drag(from)
+    let total: Int
+    do {
+        // Stop once a part is complete and the next one is still written.
+        total = try wait("ArcForge did not show the drop writing its second part", timeout: 60) {
+            guard let (done, total) = dropProgress(window), done >= 1 else { return nil as (Int, Int)? }
+            return (done, total)
+        }.1
+    } catch {
+        try? capture(output, "01-stop-not-reached")
+        throw Failure("\(error). Texts: \(texts(window).filter { $0.contains("drop") })")
+    }
+    try capture(output, "01-arcforge-writing-dropped-items")
+    let stop = try wait("The status row had no Stop button") { button(window, "Stop") }
+    guard let frame = bounds(stop) else { throw Failure("The Stop button had no frame") }
+    let press = CGPoint(x: frame.midX, y: frame.midY)
+    try require(hit(press, owner: application.processIdentifier), "The Stop button was covered")
+    let before = dropProgress(window)
+    try post(.leftMouseDown, press)
+    try post(.leftMouseUp, press)
+    print("Pressed Stop at \(press) while the status row read \(String(describing: before)) of \(total)")
+    do {
+        _ = try wait("The drop did not end after Stop", timeout: 30) {
+            dropProgress(window) == nil && button(window, "Stop") == nil ? true : nil
+        }
+    } catch {
+        try? capture(output, "02-stop-did-not-end")
+        throw error
+    }
+    // Let Finder settle the promise before the destination is read.
+    var listing = try inventory(target)
+    _ = try wait("The destination kept changing after Stop", timeout: 20) {
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        let again = (try? inventory(target)) ?? []
+        defer { listing = again }
+        return again.map(\.path) == listing.map(\.path) && again.map(\.size) == listing.map(\.size) ? true : nil
+    }
+    let status = texts(window).filter { $0.localizedCaseInsensitiveContains("drop") || $0.contains("output") }
+    print("Status after Stop: \(status)")
+    let finderWindows = windows(AXUIElementCreateApplication(finder.processIdentifier)).compactMap {
+        attribute($0, "AXTitle") as? String
+    }
+    print("Finder windows after Stop: \(finderWindows)")
+    try capture(output, "02-arcforge-after-stop")
+    for item in listing {
+        print("Kept \(item.path) \(item.size) bytes\(item.path.hasSuffix("/") ? "" : item.size == partBytes ? " (complete)" : " (partial)")")
+        try require(item.path == "Large Payload/" || item.path.hasPrefix("Large Payload/"),
+                    "Stop left an item outside the dropped folder: \(item.path)")
+        try require(item.zeros && item.size <= partBytes, "Stop left unexpected bytes in \(item.path)")
+    }
+    try require(try Data(contentsOf: archive) == source, "Stop changed the original archive")
+    let report: [String: Any] = [
+        "part_bytes": partBytes, "parts": total,
+        "status_after_stop": status, "finder_windows": finderWindows,
+        "kept": listing.map { ["path": $0.path, "size": $0.size, "complete": $0.size == partBytes] as [String: Any] },
+    ]
+    try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        .write(to: output.appendingPathComponent("stop-result.json"))
+
+    // The workspace stays usable: a second, small drop still arrives.
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
+        _ = application.activate()
+    }
+    try drag(small)
+    let guide = target.appendingPathComponent("Guide.txt")
+    _ = try wait("The small drop after Stop did not arrive") {
+        (try? Data(contentsOf: guide)) == Data("guide bytes\n".utf8) ? true : nil
+    }
+    try require(try Data(contentsOf: archive) == source, "The second drop changed the original archive")
+    _ = finder.activate()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+    try capture(output, "03-finder-after-second-drop")
+    print("Stop ended the write, the ZIP is unchanged, and a second drop delivered Guide.txt.")
 }
