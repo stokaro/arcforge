@@ -1068,6 +1068,35 @@
       }
     },
     {
+      "id": "msi/module",
+      "provider": "compound-rs",
+      "format": "msi",
+      "source": "tests/fixtures/compound/module.msm",
+      "name": "module.msm",
+      "creator": {"name": "msitools", "version": "0.106", "generator": "research/compound-fixtures/generate_installers.py"},
+      "input_sha256": "27e746c5c6055efef96dcc9d79dde12c2587a680f158233f5acff7db386389c4",
+      "expected_by": {"name": "7-Zip, msiextract and cabextract", "version": "26.06, 0.106 and 1.11"},
+      "entries": [
+        {"id": 0, "path": "Raw storage/!File", "kind": "file", "size": 40, "sha256": "dd6d9643e42873497738389d22ec84d6f08b9a5c7405ecc2eed6fcf57b6b9ebb"},
+        {"id": 1, "path": "Raw storage/!_Columns", "kind": "file", "size": 160, "sha256": "7b455ebee79292a3b74b86e3db57c53effd76f8e4f33b35997ce6cc61db68333"},
+        {"id": 2, "path": "Raw storage/!_Tables", "kind": "file", "size": 8, "sha256": "932f4a7096b6f55d6b968a8a6ab6df3fe826f888a7bd8c2bad7afd91e291f007"},
+        {"id": 3, "path": "Raw storage/!Directory", "kind": "file", "size": 18, "sha256": "f46cf79a6b14202ce22cffa195de4c688dc8ed92dd0cd665942bd79f5db68823"},
+        {"id": 4, "path": "Raw storage/!Component", "kind": "file", "size": 24, "sha256": "b4c269645b9d322467335e3e73d1e8b8e64e9b191387a775d2bbb3585c83c8b7"},
+        {"id": 5, "path": "Raw storage/!_StringData", "kind": "file", "size": 339, "sha256": "d9e5233a40a4463efc6b4bec5271f9109b1bfbd56760e5ed35ba7c777922e900"},
+        {"id": 6, "path": "Raw storage/!_StringPool", "kind": "file", "size": 160, "sha256": "a7d6e89bf84390e862d242ebb7e919bfb5c4e122c91f9c44c20e8d456c068b1f"},
+        {"id": 7, "path": "Raw storage/!ModuleSignature", "kind": "file", "size": 6, "sha256": "a3dacdd916abfd1cbc32c0ed2d6a3967da97624ba640b952a903a1f87147f192"},
+        {"id": 8, "path": "Raw storage/MergeModule.CABinet", "kind": "file", "size": 126, "sha256": "cd228016307825273451eb5a4040e7bc12c1dbfb13eda0637be1e687e76dbc15"},
+        {"id": 9, "path": "Raw storage/[5]SummaryInformation", "kind": "file", "size": 348, "sha256": "b5a8c4b3a7f9ba3ea5d1fde8e9dbc97365f8896088cc1cdddaac2a1cea1a8d1b"},
+        {"id": 10, "path": "Raw storage", "kind": "directory"},
+        {"id": 11, "path": "Files", "kind": "directory"},
+        {"id": 12, "path": "Files/Field Notes", "kind": "directory"},
+        {"id": 13, "path": "Files/Field Notes/Read me.txt", "kind": "file", "size": 9, "sha256": "0378767b3aa93349bb79cdd0ba46bd5979bb7adfb8cbcfe2404097479935be50"},
+        {"id": 14, "path": "Files/Field Notes/Docs", "kind": "directory"},
+        {"id": 15, "path": "Files/Field Notes/Docs/Guide.txt", "kind": "file", "size": 17, "sha256": "44963028429107c84160970559aa63ea0c60340727ec8637c49d9294d7aae557"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "ole-cfb/storage-v3",
       "provider": "compound-rs",
       "format": "ole-cfb",
@@ -1699,6 +1728,25 @@
       "note": "The package from byte 1000 on, named as part 2 of a numbered split, without part 1 beside it."
     },
     {
+      "id": "msi/module/missing_volume",
+      "category": "missing_volume",
+      "from": "msi/module",
+      "source": "tests/fixtures/compound/external.msi",
+      "source_sha256": "819490f8aee19ef930cca995342ae142d29e737773f5092dd6464a0e73340a34",
+      "mutation": [],
+      "name": "external.msi",
+      "expect": {"operation": "raw_extract", "error": "missing_sidecar"},
+      "note": "The Media table needs notes.cab next to the installer. Only the MSI is present."
+    },
+    {
+      "id": "msi/module/unsupported_method",
+      "category": "unsupported_method",
+      "from": "msi/module",
+      "mutation": [{"set": {"offset": 1514, "hex": "7215"}}],
+      "expect": {"operation": "raw_extract", "error": "unsupported"},
+      "note": "The embedded cabinet names Quantum level 7 in place of MSZIP. Its bytes remain available under Raw storage."
+    },
+    {
       "id": "ole-cfb/storage-v3/truncated",
       "category": "truncated",
       "from": "ole-cfb/storage-v3",
@@ -1817,8 +1865,6 @@
     {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
     {"provider": "package-rs", "category": "wrong_password", "reason": "DEB, RPM and PKG have no encryption."},
     {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
-    {"provider": "compound-rs", "category": "missing_volume", "reason": "One compound file contains the entire storage."},
-    {"provider": "compound-rs", "category": "unsupported_method", "reason": "The allocation tables map uncompressed sectors. Document codecs are not interpreted."},
     {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."}
   ],
   "writes": [

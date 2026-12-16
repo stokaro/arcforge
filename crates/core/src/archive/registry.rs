@@ -446,6 +446,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Vec::new()
     }
 
+    /// An input may also belong to a different archive or installation.
+    /// Guard it against overwrites but never relocate the set automatically.
+    fn has_shared_inputs(&self) -> bool {
+        false
+    }
+
     /// Retained, format-specific metadata; unknown fields stay absent.
     /// Whether a container-specific header records a nonempty comment
     /// outside the shared archive and entry comment fields.

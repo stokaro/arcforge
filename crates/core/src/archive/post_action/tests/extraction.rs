@@ -610,6 +610,29 @@ fn a_renamed_output_is_looked_at_under_its_new_name() {
     }
 }
 
+#[test]
+fn shared_installer_media_is_protected_but_never_moved_or_trashed() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let installer = folder.write(
+        "in/sample.msi",
+        include_bytes!("../../../../../../tests/fixtures/compound/external.msi"),
+    );
+    let cab = folder.write(
+        "in/notes.cab",
+        include_bytes!("../../../../../../tests/fixtures/compound/notes.cab"),
+    );
+    let snapshot = open(&installer);
+    assert_eq!(snapshot.source_files(), [installer.clone(), cab.clone()]);
+    let destination = folder.at("out/data");
+    for plan in [trash_plan(), move_plan(&folder.at("out"))] {
+        let result = PreparedPostActions::for_extraction(&plan, &snapshot, &destination, &host);
+        let reason = result.map(drop).unwrap_err().to_string();
+        assert!(reason.contains("shared"), "{reason}");
+    }
+    assert!(installer.exists() && cab.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn an_archive_opened_through_a_link_is_not_moved() {

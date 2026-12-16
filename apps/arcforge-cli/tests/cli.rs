@@ -91,7 +91,8 @@ fn doctor_reports_supported_archive_operations() {
             "rpm",
             "pkg",
             "cab",
-            "ole-cfb"
+            "ole-cfb",
+            "msi"
         ])
     );
 }
@@ -314,6 +315,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "rpm",
             "pkg",
             "cab",
+            "msi",
             "ole-cfb"
         ])
     );

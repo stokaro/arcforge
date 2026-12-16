@@ -850,6 +850,38 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
 | quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
 
+### Windows Installer database or merge module (`msi`)
+
+Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. Static MSI and MSM reading only. See [Windows Installer](compound-storage.md#windows-installer).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The compound file signature and Windows Installer database class ID. The file extension does not determine the format. |
+| list | partial |  | Files by target path from the Directory, Component, File and Media tables, alongside raw structured storage. A merge module uses MergeModule.CABinet. |
+| metadata | partial |  | Synthetic JSON views of the Registry, ServiceInstall, Environment, Shortcut and CustomAction tables identify their source. No installation code runs. |
+| read_stream | partial |  | Embedded and neighboring cabinets, explicitly chosen loose files and the original compound streams. Missing sources are identified per file. |
+| raw_extract | partial |  | Static payloads, original streams and labeled table views are separate selections. Target names use long names. Installation properties and transforms are not applied. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Check table links, storage, media, decoded lengths and any cabinet block checksums. No installer signature verification. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encrypted payloads. |
+| header_encryption | unsupported |  | No encrypted tables. |
+| solid_streams | partial |  | Cabinet files can share compressed folders. |
+| volumes | unsupported |  | Individual media cabinets only. Split cabinets are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Original raw streams and target names remain available. No registry, service or permission changes are applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Compound streams, cabinet blocks and loose files. |
+| mszip | partial | unsupported |  | MSZIP blocks in a single media cabinet. |
+| lzx | partial | unsupported |  | LZX folders in a single media cabinet. |
+
 ### OLE compound storage (`ole-cfb`)
 
 Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).
@@ -896,7 +928,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | PE executables (`pe`) | PE EXE/DLL/SYS sections/resource tree/overlay | exe, dll, sys | #88 | Raw resources and ICO, BMP or text transforms are separate representations. |
 | ELF, Mach-O, COFF and TE objects (`object-files`) | ELF/Mach-O universal/COFF/TE | elf, mach-o, coff, te | #88 | Bounded read-only object views. |
 | Self-extracting and embedded archives (`embedded-archives`) | SFX and embedded archive alternate views | sfx | #53, #88 | Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423). |
-| MSI and MSM (`msi`) | MSI/MSM tables and logical payload tree | msm | #90, #86, #89 | Static cross-platform extraction; no Windows Installer or administrative install. |
 | NSIS installer (`nsis`) | NSIS |  | #91 | Version, compressor, solid and custom layouts; setup code never runs. |
 | Inno Setup installer (`inno`) | Inno Setup |  | #92 | Version-aware native and fallback coverage, with no blind fallback assumption. |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr | #105 | Independent layouts, helpers and versions; portable gaps stay recorded. |

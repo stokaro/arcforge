@@ -37,7 +37,8 @@ The required platforms remain macOS, Windows, and GNU/Linux on x86-64 and ARM64.
 ## Package and inspect on the native target
 
 The direct package check runs the shipped CLI against both versions of the
-[compound storage fixtures](compound-storage.md#reproducing-the-reference-files).
+[compound storage fixtures](compound-storage.md#reproducing-the-reference-files)
+and the [merge module](compound-storage.md#installer-fixtures) as data.
 It verifies the complete listing, the unverified integrity result and the
 extracted directory tree against independent file sizes and SHA-256 values.
 

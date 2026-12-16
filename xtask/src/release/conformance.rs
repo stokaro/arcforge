@@ -727,6 +727,9 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/compound/storage-v4.cfb" => {
                 include_bytes!("../../../tests/fixtures/compound/storage-v4.cfb")
             }
+            "tests/fixtures/compound/module.msm" => {
+                include_bytes!("../../../tests/fixtures/compound/module.msm")
+            }
             _ => return Err(format!("unregistered compound fixture {source}").into()),
         };
         references.push(manifest_reference(fixture, source, bytes.to_vec())?);

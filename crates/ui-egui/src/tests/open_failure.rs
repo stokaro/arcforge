@@ -5,6 +5,132 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::open_failure::{FailureAction, Pending};
 
+#[test]
+fn installer_media_is_chosen_only_on_request_and_cancel_keeps_raw_streams() {
+    const EXTERNAL: &[u8] = include_bytes!("../../../../tests/fixtures/compound/external.msi");
+    const LOOSE: &[u8] = include_bytes!("../../../../tests/fixtures/compound/loose.msi");
+    const CAB: &[u8] = include_bytes!("../../../../tests/fixtures/compound/notes.cab");
+    for (bytes, entry, media, content) in [
+        (
+            EXTERNAL,
+            "Files/Field Notes/Docs/Guide.txt",
+            "notes.cab",
+            CAB,
+        ),
+        (
+            LOOSE,
+            "Files/Read me.txt",
+            "Read me.txt",
+            b"Read me.\n".as_slice(),
+        ),
+    ] {
+        let context = egui::Context::default();
+        let fixture = Fixture::new(b"entry.txt");
+        let installer = fixture.directory.join("Files.msi");
+        let other = fixture.directory.join("chosen.data");
+        fs::write(&installer, bytes).unwrap();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_desktop(Arc::new(Shown::default()));
+        workspace.open(installer, &context);
+        finish_job(&mut workspace);
+        workspace.set_view(ViewMode::FlatList, &context);
+        finish_job(&mut workspace);
+        select_entry(&mut workspace, entry);
+        let id = workspace.selected.unwrap();
+        let original = workspace.document.clone().unwrap();
+        assert!(original.entry(id).is_some());
+        assert!(
+            original
+                .snapshot
+                .check_entry(EntryAccess::Preview, id)
+                .is_err()
+        );
+        assert!(
+            original
+                .snapshot
+                .entries
+                .iter()
+                .any(|e| e.name.display == "Raw storage/!File")
+        );
+        workspace.preview_selected(&context);
+        assert!(workspace.native_picker_request.is_none());
+        assert!(workspace.sidecar_choice.is_none());
+        workspace.open_preview_window(&context);
+        assert!(matches!(
+            workspace.native_picker_request.take(),
+            Some(crate::NativePickerPurpose::Sidecar)
+        ));
+        assert!(workspace.preview_window.is_none());
+        assert_eq!(workspace.sidecar_choice.as_ref().unwrap().native, media);
+        workspace.sidecar_chosen(None, &context);
+        assert!(Arc::ptr_eq(&original, workspace.document.as_ref().unwrap()));
+        assert!(workspace.sidecar_files.is_none());
+        assert_eq!(workspace.selected, Some(id));
+        workspace.preview_requested(&context);
+        assert!(matches!(
+            workspace.native_picker_request.take(),
+            Some(crate::NativePickerPurpose::Sidecar)
+        ));
+        fs::write(&other, b"wrong").unwrap();
+        workspace.sidecar_chosen(Some(other.clone()), &context);
+        finish_job(&mut workspace);
+        assert!(Arc::ptr_eq(&original, workspace.document.as_ref().unwrap()));
+        assert!(workspace.sidecar_files.is_none());
+        assert!(workspace.error.is_some());
+        fs::write(&other, content).unwrap();
+        workspace.open_preview_window(&context);
+        assert!(matches!(
+            workspace.native_picker_request.take(),
+            Some(crate::NativePickerPurpose::Sidecar)
+        ));
+        workspace.sidecar_chosen(Some(other.clone()), &context);
+        finish_job(&mut workspace);
+        let document = workspace.document.as_ref().unwrap();
+        assert!(
+            document
+                .snapshot
+                .check_entry(EntryAccess::Preview, id)
+                .is_ok(),
+            "{:?}",
+            workspace.error
+        );
+        assert_eq!(workspace.sidecar_files.as_ref().unwrap().1[0].1, other);
+        assert_eq!(workspace.selected, Some(id));
+    }
+}
+
+#[test]
+fn choosing_a_missing_file_does_not_replace_another_document() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"entry.txt");
+    let path = fixture.directory.join("Test.msi");
+    fs::write(
+        &path,
+        include_bytes!("../../../../tests/fixtures/compound/loose.msi"),
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    workspace.set_view(ViewMode::FlatList, &context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "Files/Read me.txt");
+    workspace.open_preview_window(&context);
+    assert!(matches!(
+        workspace.native_picker_request.take(),
+        Some(crate::NativePickerPurpose::Sidecar)
+    ));
+    let choice = workspace.sidecar_choice.take().unwrap();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let usual = workspace.document.clone().unwrap();
+    workspace.sidecar_choice = Some(choice);
+    workspace.sidecar_chosen(Some(fixture.path.clone()), &context);
+    assert!(Arc::ptr_eq(&usual, workspace.document.as_ref().unwrap()));
+    assert!(workspace.sidecar_files.is_none());
+    assert!(workspace.current.is_none());
+}
+
 /// A desktop that only records what it was asked to show.
 #[derive(Default)]
 pub(super) struct Shown(pub(super) std::sync::Mutex<Vec<PathBuf>>);

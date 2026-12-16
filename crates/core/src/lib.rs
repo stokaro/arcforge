@@ -585,7 +585,8 @@ mod tests {
                 "rpm",
                 "pkg",
                 "cab",
-                "ole-cfb"
+                "ole-cfb",
+                "msi"
             ]
         );
         assert_eq!(
@@ -669,6 +670,7 @@ mod tests {
                 "rpm",
                 "pkg",
                 "cab",
+                "msi",
                 "ole-cfb"
             ]
         );

@@ -85,6 +85,24 @@ impl IndexMemory {
 }
 
 impl Stream {
+    pub(super) fn read_at(
+        &self,
+        source: &HostFile,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, ArchiveError> {
+        if offset >= self.len || buffer.is_empty() {
+            return Ok(0);
+        }
+        let (at, left) = self.extent(offset)?;
+        let n = left.min(buffer.len() as u64) as usize;
+        source.read_at(at, &mut buffer[..n])
+    }
+
+    pub(super) fn index_bytes(&self) -> u64 {
+        size_of_val(&self.runs[..]) as u64
+    }
+
     fn append(
         &mut self,
         offset: u64,

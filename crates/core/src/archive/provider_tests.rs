@@ -38,6 +38,8 @@ mod encrypted_creation;
 mod encrypted_edits;
 mod explicit_write_limits;
 mod filtered_inputs;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod installer;
 mod integrity;
 mod interrupted_saves;
 mod local_name_evidence;

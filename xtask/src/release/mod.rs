@@ -1414,7 +1414,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "rpm",
                         "pkg",
                         "cab",
-                        "ole-cfb"
+                        "ole-cfb", "msi"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([

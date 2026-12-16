@@ -32,6 +32,9 @@ pub(super) fn never_whole(snapshot: &ArchiveSnapshot) -> Option<String> {
             "it is inside another archive, and only the file that holds both could be moved".into(),
         );
     }
+    if snapshot.session.has_shared_inputs() {
+        return Some("it reads shared files that must stay in place".into());
+    }
     if snapshot.capabilities().format.id == RECOVERED_FORMAT {
         return Some(
             "its list was recovered by a scan, which cannot show that it is complete".into(),
