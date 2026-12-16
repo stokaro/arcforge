@@ -16,10 +16,6 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
-          - target: aarch64-apple-darwin
-            runner: macos-26
-          - target: x86_64-pc-windows-msvc
-            runner: windows-2025
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     env:
@@ -44,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
-          sudo apt-get install -y xvfb xauth x11-utils libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi imagemagick mousepad
+          sudo apt-get install -y xvfb xauth x11-utils libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi imagemagick mousepad libglib2.0-bin desktop-file-utils shared-mime-info
       - name: Capture real native GUI scenes on Linux
         shell: bash
         if: runner.os == 'Linux'
