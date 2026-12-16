@@ -14,6 +14,7 @@ use super::{Test, drive, pictures};
 pub(crate) const TESTS: &[Test] = &[
     ("filename_review_menu_choices_survive_validation", filenames),
     ("extraction_menu_choices_survive_validation", extraction),
+    ("conflict_menu_choices_skip_the_placeholder", conflict),
 ];
 
 fn with_sheet(
@@ -132,6 +133,60 @@ fn extraction(mtm: MainThreadMarker) {
                 action: ExtractionFormAction::ConflictChoice { slot: 0, choice: 1 },
             }));
             shell.update_extraction_form(None);
+        },
+    );
+}
+
+fn conflict(mtm: MainThreadMarker) {
+    use arcforge_platform_macos::{
+        ExtractionConflictChoice::{KeepBoth, Skip},
+        ExtractionConflictForm, ExtractionConflictIntent, ExtractionConflictRow,
+        ExtractionConflictRows,
+    };
+    with_sheet(
+        mtm,
+        |shell| {
+            shell.update_extraction_conflicts(Some(ExtractionConflictForm {
+                heading: "Review Conflicts",
+                destination: "Documents",
+                summary: "1 file",
+                notice: "",
+                chosen: "",
+                action: "Continue",
+                can_continue: false,
+                bulk: [false; 3],
+                rows: ExtractionConflictRows {
+                    serial: 17,
+                    revision: 1,
+                    count: 1,
+                    row: Box::new(|index| {
+                        (index == 0).then(|| ExtractionConflictRow {
+                            path: "Notes.txt".into(),
+                            existing: "File",
+                            allowed: vec![KeepBoth, Skip],
+                            choice: None,
+                        })
+                    }),
+                },
+            }));
+        },
+        |shell, root| {
+            let action = validated(root, "Action for selection", &[false, true, true]);
+            assert_eq!(action.indexOfSelectedItem(), 0);
+            action.selectItemAtIndex(1);
+            drive::send(&action);
+            assert!(
+                shell
+                    .drain_commands()
+                    .contains(&Command::ExtractionConflict {
+                        serial: 17,
+                        intent: ExtractionConflictIntent::Choose {
+                            row: 0,
+                            choice: KeepBoth
+                        },
+                    })
+            );
+            shell.update_extraction_conflicts(None);
         },
     );
 }
