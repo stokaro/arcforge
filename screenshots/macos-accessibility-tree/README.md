@@ -264,6 +264,39 @@ The check also covers these points:
 - Tab, Shift-Tab and Command-Option-Right leave the path bar.
 - After Load Full Preview the focus is on the group "Inspector" (#762).
 
+### Choosing a filename encoding
+
+The [earlier replay](https://github.com/stokaro/arcforge/actions/runs/49687297481)
+at `3fe946241` opened a 13-item pop-up menu. On both systems VoiceOver
+reported “UTF-8 dimmed.” Return left **Automatic** selected, even though
+the keyboard had reached **UTF-8**. Toolbar command validation had disabled
+the form's choices. The form now controls which of its options are available.
+
+The [replay after the fix](https://github.com/stokaro/arcforge/actions/runs/49693347222)
+used the packaged Free edition at `9c6a92403`. Both runs used hosted Apple
+silicon Macs with light appearance, 1600 × 1200 at 1×. The images show the
+whole desktop, including the sheet or Inspector.
+
+| System | Review before Apply | Inspector after Apply | VoiceOver before and after the fix |
+| --- | --- | --- | --- |
+| macOS 15.8.3 | [Encoding](macos-15-arm64/encoding/01-review.png) | [Filename encoding](macos-15-arm64/encoding/02-inspector.png) | [Phrases and values](macos-15-arm64/encoding/voiceover.json) |
+| macOS 26.7.3 | [Encoding](macos-26-arm64/encoding/01-review.png) | [Filename encoding](macos-26-arm64/encoding/02-inspector.png) | [Phrases and values](macos-26-arm64/encoding/voiceover.json) |
+
+To repeat, use the [VoiceOver observer](../../scripts/check_macos_voiceover_row.swift)
+with the three entries listed above. In **Overview** for `Guide.txt`, open **Filename and
+archive metadata**, turn on the override and open **Encoding** with VO-Space.
+Press Down to UTF-8 and Return. Check the value in the sheet, press Return
+to apply, then check **Filename encoding** in the Inspector. Both controls
+reported UTF-8, and VoiceOver spoke the new value at both stops. Each JSON
+file preserves the relevant values and phrases from `pop_up_buttons` and
+the total problem count from each run. The observer records the start of
+each phrase and cannot establish whether the user hears it to the end.
+
+The [AppKit tests](../../crates/platform-macos/tests/form_window/popups.rs)
+also open the extraction and conflict forms, update their menus and check
+the individual choices. The placeholder stays disabled. These two forms
+were tested without VoiceOver.
+
 ### Opening a folder with VO-Backslash
 
 [probe_macos_disclosure.swift](../../scripts/probe_macos_disclosure.swift) starts
