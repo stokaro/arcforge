@@ -1,0 +1,122 @@
+name: Linux settings and menu keyboard replays
+
+on:
+  push:
+    branches: [probe/817-linux-settings-menus]
+
+permissions:
+  contents: read
+
+env:
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Linux development libraries
+        run: |
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: linux-settings-817
+      - name: Package the development bundle
+        run: |
+          python3 -B -m unittest discover -s scripts -p test_linux_menu_bar.py -v
+          cargo xtask package --target "$TARGET"
+          {
+            echo "probe_head=$(git rev-parse HEAD)"
+            for path in crates apps vendor Cargo.lock Cargo.toml; do echo "tree_$path=$(git rev-parse "HEAD:$path")"; done
+          } > dist/product-source.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: arcforge-linux-x64
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+            dist/product-source.txt
+          retention-days: 7
+
+  replay:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: x11-keyboard, runner: ubuntu-24.04, session: x11, driver: check_linux_keyboard_workflow.py }
+          - { name: gnome-keyboard, runner: ubuntu-24.04, session: gnome, driver: check_linux_keyboard_workflow.py }
+          - { name: plasma-menus, runner: ubuntu-26.04, session: plasma, driver: check_wayland_archive_context_menus.py }
+          - { name: plasma-keyboard, runner: ubuntu-26.04, session: plasma, driver: check_linux_keyboard_workflow.py }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-linux-x64
+          path: ${{ runner.temp }}/package
+      - name: Install the desktop session and observation tools
+        env:
+          SESSION: ${{ matrix.session }}
+        run: |
+          set -euo pipefail
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
+          packages=(dbus-x11 xvfb xauth xdotool imagemagick python3-pil python3-gi python3-pyatspi python3-xlib at-spi2-core
+                    libgtk-4-1 libadwaita-1-0 libegl-mesa0 libgl1-mesa-dri libglib2.0-bin wayland-utils libxkbcommon-x11-0
+                    x11-xkb-utils x11-utils tesseract-ocr tesseract-ocr-eng fonts-noto-cjk)
+          case "$SESSION" in
+            x11) packages+=(openbox xdg-desktop-portal xdg-desktop-portal-gtk) ;;
+            gnome) packages+=(gnome-shell gnome-session-bin gnome-settings-daemon fonts-cantarell xdg-desktop-portal-gtk) ;;
+            plasma) packages+=(kwin-wayland plasma-desktop plasma-workspace plasma-integration breeze breeze-icon-theme
+                               xdg-desktop-portal-kde) ;;
+          esac
+          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends "${packages[@]}"
+      - name: Replay with keyboard input
+        env:
+          SESSION: ${{ matrix.session }}
+          DRIVER: ${{ matrix.driver }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          bundle="arcforge-0.1.0-dev-$TARGET"
+          directory="$RUNNER_TEMP/package"
+          (cd "$directory" && sha256sum -c "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
+          package="$directory/$bundle"
+          jq -e --arg sha "$GITHUB_SHA" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$package/BUILD-INFO.json"
+          out="$RUNNER_TEMP/replay"
+          bash scripts/run_linux_desktop_replay.sh "$SESSION" "$package/arcforge" "$out" "$GITHUB_SHA" "$DRIVER"
+      - name: Collect the package identity
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/replay"
+          cp "$RUNNER_TEMP/package/product-source.txt" "$RUNNER_TEMP/replay/" || true
+          cp "$RUNNER_TEMP"/package/arcforge-*/BUILD-INFO.json "$RUNNER_TEMP/replay/" || true
+          cp "$RUNNER_TEMP"/package/*.sha256 "$RUNNER_TEMP/replay/package.sha256" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: linux-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/replay/flow/*.png
+            ${{ runner.temp }}/replay/flow/*.json
+            ${{ runner.temp }}/replay/flow/*.log
+            ${{ runner.temp }}/replay/*.log
+            ${{ runner.temp }}/replay/*.txt
+            ${{ runner.temp }}/replay/*.json
+            ${{ runner.temp }}/replay/*.sha256
+          retention-days: 7
