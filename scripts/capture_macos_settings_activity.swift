@@ -218,8 +218,6 @@ var report: [String: Any] = [
 func stage(_ name: String, _ body: () throws -> Void) {
     part = name
     do { try body() } catch {
-        print("on failure: running=\(running()) front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "-")")
-        if !application.isRunning {print("app exit=\(application.terminationStatus)")}
         failures.append("\(look), \(name): \(error)")
         var entry: [String: Any] = ["appearance": look, "part": name, "error": String(describing: error)]
         if !appStoreKeychain {
