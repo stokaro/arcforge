@@ -81,7 +81,18 @@ pub(super) fn move_together(
     folder: &Folder,
     work: &mut Work<'_>,
 ) -> Vec<SourceOutcome> {
-    move_by(sources, folder, work, exclusive::rename)
+    move_by(sources, folder, work, |from, to, stamp| {
+        let result = exclusive::rename(from, to, stamp);
+        // On FreeBSD a byte copy might omit user attributes. Refuse before
+        // making a copy or putting aside any source for removal.
+        if cfg!(target_os = "freebsd") && matches!(result, Err(Refusal::OtherVolume)) {
+            return Err(Refusal::Failed(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "ArcForge cannot preserve FreeBSD file attributes across volumes. Choose a folder on the same volume.",
+            )));
+        }
+        result
+    })
 }
 
 type Rename = fn(&Path, &Path, InputStamp) -> Result<(), Refusal>;

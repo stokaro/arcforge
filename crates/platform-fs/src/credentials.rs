@@ -24,6 +24,7 @@ pub enum NativeKind {
 
 /// The secrets of one service in the operating system's store. Every call
 /// may block on a disk, a bus or the store's unlock prompt.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub struct NativeCredentials {
     #[cfg(target_os = "macos")]
     store: super::macos_keychain::Keychain,
@@ -120,11 +121,25 @@ impl NativeCredentials {
     }
 }
 
+/// No native credential store can be constructed on these targets.
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+pub enum NativeCredentials {}
+
+#[cfg(all(test, not(any(target_os = "macos", windows, target_os = "linux"))))]
+#[test]
+fn no_native_store_is_advertised() {
+    assert!(NativeCredentials::new("org.stokaro.arcforge.test", "Test").is_none());
+}
+
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 impl NativeCredentials {
     /// No supported store on this system.
     pub fn new(_service: &str, _label: &str) -> Option<Self> {
         None
+    }
+
+    pub fn without_prompts(self) -> Self {
+        match self {}
     }
 
     pub fn kind(&self) -> NativeKind {

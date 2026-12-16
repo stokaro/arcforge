@@ -530,7 +530,7 @@ fn an_empty_or_unreadable_password_on_standard_input_is_refused() {
 /// The terminal prompt, in a pseudo-terminal that this test binary makes the
 /// CLI's controlling terminal: echo is off, a wrong password is asked
 /// again, and Ctrl+C at the prompt cancels and restores the terminal.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 mod terminal {
     use std::io::Read;
     use std::os::unix::ffi::OsStrExt;
@@ -612,7 +612,21 @@ mod terminal {
         let mut stdout = std::io::stdout();
         writeln!(stdout, "cli-pid {}", cli.id()).unwrap();
         stdout.flush().unwrap();
-        let status = cli.wait().unwrap();
+        // A second prompt after cancellation would otherwise block the
+        // parent waiting for a status line indefinitely.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let status = loop {
+            if let Some(status) = cli.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = cli.kill();
+                let _ = cli.wait();
+                panic!("CLI did not leave the password prompt");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        writeln!(stdout, "cli-code {}", status.code().unwrap_or(-1)).unwrap();
         let modes = rustix::termios::tcgetattr(&terminal).unwrap().local_modes;
         writeln!(
             stdout,
@@ -776,12 +790,7 @@ mod terminal {
         assert!(!String::from_utf8_lossy(&output.stdout).contains("wrong-typed"));
     }
 
-    /// `password --ask-new-password` asks for the password the ZIP has, then
-    /// twice for the new one, and again when the two differ (#77).
-    #[test]
-    fn a_new_password_is_asked_for_twice() {
-        become_cli();
-        let fixture = Fixture::new();
+    fn encrypted_zip(fixture: &Fixture) -> std::path::PathBuf {
         let path = fixture.0.join("secret.zip");
         let input = fixture.0.join("note.txt");
         fs::write(&input, b"a note").unwrap();
@@ -793,6 +802,91 @@ mod terminal {
             input.as_os_str(),
         ];
         assert!(with_stdin(&args, b"old-typed\n").status.success());
+        path
+    }
+
+    /// Keep a session leader alive so a terminal reset on its exit cannot
+    /// mask a missing restoration by the command under test.
+    #[test]
+    fn zip_prompt_restores_terminal_flags_before_its_session_ends() {
+        use rustix::termios::{LocalModes, tcgetattr};
+        use std::io::BufRead as _;
+
+        watch_cli();
+        let fixture = Fixture::new();
+        let archive = encrypted_zip(&fixture);
+        let saved = fs::read(&archive).unwrap();
+        for signal in [false, true] {
+            let pty = pty();
+            let before = tcgetattr(&pty.slave_guard).unwrap().local_modes;
+            let mut watcher = spawn(
+                "passwords::terminal::zip_prompt_restores_terminal_flags_before_its_session_ends",
+                &pty.slave,
+                &[
+                    "password".as_ref(),
+                    "--ask-password".as_ref(),
+                    "--ask-new-password".as_ref(),
+                    "--in-place".as_ref(),
+                    "--".as_ref(),
+                    archive.as_os_str(),
+                ],
+            );
+            let mut lines = std::io::BufReader::new(watcher.stdout.take().unwrap())
+                .lines()
+                .map(Result::unwrap);
+            let mut field = |key: &str| {
+                lines
+                    .find_map(|line| line.strip_prefix(key).map(str::to_owned))
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "no {key} from watcher, terminal showed {:?}",
+                            pty.transcript()
+                        )
+                    })
+            };
+            let pid = field("cli-pid ").parse().unwrap();
+            pty.wait_for("Password for “secret.zip”: ");
+            assert!(
+                !tcgetattr(&pty.slave_guard)
+                    .unwrap()
+                    .local_modes
+                    .contains(LocalModes::ECHO)
+            );
+            if signal {
+                rustix::process::kill_process(
+                    rustix::process::Pid::from_raw(pid).unwrap(),
+                    rustix::process::Signal::TERM,
+                )
+                .unwrap();
+            } else {
+                (&pty.master).write_all(b"partial\x03").unwrap();
+            }
+            let code = field("cli-code ");
+            assert_eq!(
+                code,
+                if signal { "-1" } else { "15" },
+                "{}",
+                pty.transcript()
+            );
+            let end = field("cli-ended ");
+            let (ended, flags) = end.split_once(' ').unwrap();
+            assert_eq!(ended, if signal { "15" } else { "0" });
+            let after = LocalModes::from_bits_retain(flags.parse().unwrap());
+            let changed =
+                LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG | LocalModes::IEXTEN;
+            assert_eq!(after & changed, before & changed);
+            assert!(watcher.wait().unwrap().success());
+            assert_eq!(fs::read(&archive).unwrap(), saved);
+        }
+    }
+
+    /// `password --ask-new-password` asks for the password the ZIP has, then
+    /// twice for the new one, and again when the two differ (#77).
+    #[test]
+    fn a_new_password_is_asked_for_twice() {
+        become_cli();
+        let fixture = Fixture::new();
+        let path = encrypted_zip(&fixture);
         let mut pty = pty();
         let child = spawn(
             "passwords::terminal::a_new_password_is_asked_for_twice",

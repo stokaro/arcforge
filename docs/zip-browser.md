@@ -783,6 +783,8 @@ arcforge-cli password private.zip --ask-password --remove-password --in-place
 
 With `--password-stdin` and `--new-password-stdin` together, the first line
 of standard input is the current password and the second the new one.
+Canceling the current password prompt with Ctrl+C ends the password command
+with exit code 15. It leaves the archive unchanged and skips the new prompt.
 
 #### Packages: JAR, APK, Office files, EPUB and comics
 

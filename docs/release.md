@@ -34,6 +34,9 @@ See [credential setup](mac-app-store-setup.md) and
 
 The required platforms remain macOS, Windows, and GNU/Linux on x86-64 and ARM64. Changing target coverage requires an explicit contract change and review of the packaging layout, native prerequisites, and evidence. A missing job or artifact is a failure, not a reduced release matrix.
 
+The [FreeBSD guest check](freebsd.md) runs separately. It builds the core
+and CLI from source and publishes no release archive.
+
 ## Package and inspect on the native target
 
 The direct package check runs the shipped CLI against both versions of the

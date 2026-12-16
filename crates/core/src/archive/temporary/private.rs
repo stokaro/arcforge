@@ -128,6 +128,14 @@ pub(super) fn open_root(path: &Path) -> Result<Dir, SessionError> {
         if (opened.0, opened.1) != (metadata.dev(), metadata.ino()) || opened.2 != user {
             return Err(not_private("it was replaced while it was opened"));
         }
+        #[cfg(target_os = "freebsd")]
+        if !super::super::network_flush::private_volume(&directory)
+            .map_err(|error| SessionError::io(path, &error))?
+        {
+            return Err(not_private(
+                "use a local UFS or tmpfs folder without extended ACLs",
+            ));
+        }
         if opened.3 & 0o7777 != 0o700 {
             make_private(&directory).map_err(|error| SessionError::io(path, &error))?;
         }
@@ -201,7 +209,11 @@ fn make_private(directory: &Dir) -> io::Result<()> {
         }
         Err(error) => return Err(error),
     };
-    #[cfg(not(target_os = "linux"))]
+    // FreeBSD's O_PATH handles support a mode change on the descriptor
+    // itself through fchmodat with AT_EMPTY_PATH.
+    #[cfg(target_os = "freebsd")]
+    let changed = rustix::fs::chmodat(directory, "", mode, rustix::fs::AtFlags::EMPTY_PATH);
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     let changed = rustix::fs::fchmod(directory, mode);
     Ok(changed?)
 }

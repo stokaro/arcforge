@@ -283,7 +283,18 @@ impl StagingZip<'_> {
             arcforge_platform_fs::publish_open_file(&file, &target.parent, leaf.as_os_str())
                 .map_err(RenameError::Io)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        #[cfg(target_os = "freebsd")]
+        {
+            let _ = staged;
+            arcforge_platform_fs::rename_exclusive(&self.directory, name, &target.parent, leaf)
+                .map_err(RenameError::Io)
+        }
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "freebsd",
+            windows
+        )))]
         {
             let _ = (target, name, leaf, staged);
             Err(RenameError::Io(io::Error::new(
