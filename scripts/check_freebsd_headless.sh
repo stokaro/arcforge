@@ -76,4 +76,19 @@ fi
 cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
+cli="$PWD/target/debug/arcforge-cli"
+(
+    cd "$TMPDIR"
+    echo hello > deep.txt
+    "$cli" create deep.txt --output inner.zip --compression stored
+    "$cli" create inner.zip --output outer.zip --compression stored
+    for run in 1 2 3; do
+        if ktrace -f "observe-$run" -t cn "$cli" list outer.zip --inner 0 --json; then
+            echo "nested OK"
+        else
+            kdump -f "observe-$run" | grep -E 'NAMI|CALL.*(close|stat|chmod|utime|dup|read|open|sync|chown|fcntl|write|link|rename|truncate|acl_)' | tail -160
+            break
+        fi
+    done
+)
 cargo test --locked --all-features --no-fail-fast -p arcforge-core -p arcforge-cli --lib --bins -- encrypted_creation interrupt::tests::cooperative_listing provider_tests::interrupted_saves extraction_tests::placement::
