@@ -34,6 +34,8 @@ mod ar;
 mod cpio;
 mod deb;
 mod digest;
+mod external;
+mod inno;
 mod input;
 mod installer;
 mod model;
@@ -61,13 +63,13 @@ impl PackageFormat {
     /// name in an `ar` or XAR archive are files of their own, such as the
     /// objects of a library, and none is dropped.
     pub(super) fn later_replaces(self) -> bool {
-        !matches!(self, Self::Ar | Self::Xar | Self::Nsis)
+        !matches!(self, Self::Ar | Self::Xar | Self::Nsis | Self::Inno)
     }
 
     const fn extension(self) -> &'static str {
         match self {
             Self::Ar => "a",
-            Self::Nsis => "",
+            Self::Nsis | Self::Inno => "",
             _ => self.id(),
         }
     }
@@ -78,6 +80,7 @@ impl PackageFormat {
             // Members of an `ar` archive are stored as they are.
             Self::Ar => &["stored"],
             Self::Nsis => &["stored", "deflate", "lzma"],
+            Self::Inno => &["stored", "deflate", "bzip2", "lzma", "lzma2"],
             // A CPIO can be inside any stream.
             Self::Cpio => return read_codecs(),
             Self::Xar | Self::Pkg => &["stored", "deflate", "bzip2", "lzma", "lzma2"],
@@ -160,7 +163,7 @@ fn variant(format: PackageFormat) -> FormatCapabilities {
         write_compression: Vec::new(),
         write_encryption: Vec::new(),
         encrypted_content: false,
-        multi_disk: false,
+        multi_disk: format == PackageFormat::Inno,
         encrypted_headers: false,
         solid_streams: format.solid(),
         metadata_policies: vec![EXTRACT_POLICY, EXTRACT_WITH_METADATA_POLICY],
@@ -221,7 +224,7 @@ impl ArchiveProvider for PackageProvider {
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
     ) -> Result<super::registry::ProgramSearch, ArchiveError> {
-        installer::locate(file, limits, cancel, progress)
+        Ok(installer::locate(file, limits, cancel, progress)?.search)
     }
 
     fn recognizes_contents(
@@ -357,8 +360,9 @@ impl ArchiveProvider for PackageProvider {
             },
             ArchivePlacement::AfterProgram { start: expected } if self.packages => {
                 let found = installer::locate(&source.file, limits, cancel, progress)?;
-                source.meter.add(found.bytes_read);
-                let super::registry::ProgramArchive::Contents { format, start } = found.archive
+                source.meter.add(found.search.bytes_read);
+                let super::registry::ProgramArchive::Contents { format, start } =
+                    found.search.archive
                 else {
                     return if expected.is_some() {
                         Err(ArchiveError::SourceChanged)
@@ -371,7 +375,11 @@ impl ArchiveProvider for PackageProvider {
                 }
                 let format = PackageFormat::from_id(format)
                     .ok_or_else(|| ArchiveError::Unsupported("Unknown installer format".into()))?;
-                Layout::Installer { format, start }
+                Layout::Installer {
+                    format,
+                    start,
+                    loader: found.loader,
+                }
             }
             ArchivePlacement::AfterProgram { .. } => return Ok(None),
         };
@@ -393,8 +401,14 @@ impl<R: Read> Read for Cancelable<'_, R> {
 const HEAD_BYTES: u64 = 512;
 
 enum Layout {
-    Whole { packages: bool },
-    Installer { format: PackageFormat, start: u64 },
+    Whole {
+        packages: bool,
+    },
+    Installer {
+        format: PackageFormat,
+        start: u64,
+        loader: Option<u64>,
+    },
 }
 
 fn open(
@@ -427,8 +441,12 @@ fn open(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     // A compressed CPIO starts as its stream does.
-    let (format, start) = match layout {
-        Layout::Installer { format, start } => (format, start),
+    let (format, start, loader) = match layout {
+        Layout::Installer {
+            format,
+            start,
+            loader,
+        } => (format, start, loader),
         Layout::Whole { packages } => {
             let format = match PackageFormat::of(&head, packages) {
                 Some(format) => format,
@@ -437,7 +455,7 @@ fn open(
                 }
                 None => PackageFormat::Cpio,
             };
-            (format, 0)
+            (format, 0, None)
         }
     };
     let shared = Arc::new(file.try_clone()?);
@@ -457,6 +475,13 @@ fn open(
         PackageFormat::Rpm => rpm::open(&opening),
         PackageFormat::Pkg => pkg::open(&opening),
         PackageFormat::Nsis => nsis::open(&opening, start),
+        PackageFormat::Inno => inno::open(
+            &opening,
+            &path,
+            sidecars,
+            start,
+            loader.ok_or(ArchiveError::SourceChanged)?,
+        ),
     }?;
     cancel.check()?;
     progress.finish(OpenProgress {
@@ -486,6 +511,9 @@ fn open(
         revision.update(modified.as_nanos().to_le_bytes());
     }
     revision.update(&opening.head);
+    if let Some(index) = &contents.index_digest {
+        revision.update(index);
+    }
     if let Some(files) = &contents.external {
         files.check()?;
         files.include_in(&mut revision);
@@ -546,7 +574,16 @@ fn first_memory(
     contents
         .parts
         .iter()
-        .map(|part| {
+        .enumerate()
+        .map(|(index, part)| {
+            opening.cancel.check()?;
+            let budget = opening.budget();
+            if budget
+                .deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+            {
+                return Err(ArchiveError::LimitExceeded(budget.time_limit));
+            }
             if let Some(Layer::SetupLzma) = part.layers.first() {
                 // A single LZMA dictionary, with no decoded size field.
                 // Match setup_lzma's synthetic unknown size in the preflight.
@@ -554,7 +591,11 @@ fn first_memory(
                     .ok_or_else(|| {
                         ArchiveError::InvalidArchive("Short installer LZMA header".into())
                     })?;
-                let header = opening.read(header)?;
+                let header = if let Some(files) = &contents.external {
+                    inno::read_volume(opening, files.file(index)?, header)?
+                } else {
+                    opening.read(header)?
+                };
                 return Ok(Some(super::stream::lzma_memory(
                     u64::from(installer::u32_at(&header, 1)),
                     super::stream::lzma_lc_lp(header[0]),
@@ -563,16 +604,29 @@ fn first_memory(
             let Some(Layer::Stream(format)) = part.layers.first() else {
                 return Ok(None);
             };
-            let mut reader = WindowReader::new(&opening.file, part.window, Some(&opening.meter));
+            // These codecs declare no decoder memory in read_facts. Probing
+            // every chunk would spend input bytes without changing the estimate.
+            if matches!(
+                format,
+                super::stream::StreamFormat::Zlib
+                    | super::stream::StreamFormat::Bzip2
+                    | super::stream::StreamFormat::DeflateRaw
+            ) {
+                return Ok(None);
+            }
+            let mut reader = match &contents.external {
+                Some(files) => WindowReader::sidecar(files.file(index)?, part.window),
+                None => WindowReader::new(&opening.file, part.window, Some(&opening.meter)),
+            };
             let facts = read_facts(
                 *format,
                 &mut reader,
                 &DecodeBudget {
                     max_output: 0,
                     output_limit: "stream header output bytes",
-                    max_input: opening.limits.max_read_bytes,
+                    max_input: budget.max_read,
                     input_limit: "stream header input bytes",
-                    deadline: Instant::now().checked_add(opening.limits.operation_timeout),
+                    deadline: budget.deadline,
                     time_limit: "stream header time",
                     cancel: opening.cancel,
                     memory: opening.limits.decoder_memory,
@@ -583,7 +637,11 @@ fn first_memory(
             match facts {
                 Ok(facts) => Ok(facts.decoder_memory),
                 // A part that does not decode has said so already.
-                Err(super::stream::StreamFailure::Cancelled) => Err(ArchiveError::Cancelled),
+                Err(
+                    error @ (super::stream::StreamFailure::Cancelled
+                    | super::stream::StreamFailure::SourceChanged
+                    | super::stream::StreamFailure::Limit { .. }),
+                ) => Err(error.into()),
                 Err(_) => Ok(None),
             }
         })

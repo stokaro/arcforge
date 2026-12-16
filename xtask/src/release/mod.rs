@@ -1416,6 +1416,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "rpm",
                         "pkg",
                         "nsis",
+                        "inno",
                         "cab",
                         "ole-cfb", "msi", "pe", "object-files"
                     ])

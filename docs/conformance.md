@@ -93,6 +93,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | rar | UnRAR 7 (`ARCFORGE_UNRAR`, or `unrar` on `PATH`) |
 | ole-cfb | 7-Zip lists and extracts the directory objects and streams of both sector sizes |
 | msi | 7-Zip exports the raw streams, `msiextract -l` lists the target paths, and `cabextract` extracts the files by key |
+| inno | innoextract 1.9 reads the three files in the solid zlib fixture under the application folder |
 | nsis | 7-Zip extracts the three files, and Python checks the envelope CRC32 and decodes the header with LZMA |
 | streams, including explicit raw Deflate and LZMA2 | the payload table of the corpus the row comes from |
 | zip-recovered | the entries of the fixture it is cut from |

@@ -1427,13 +1427,13 @@ jobs:
       - name: Install the reference compressors and installer readers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd brotli ncompress msitools cabextract
+          sudo apt-get install -y -qq --no-install-recommends gzip bzip2 xz-utils lzip zstd brotli ncompress msitools cabextract innoextract
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back
         run: python3 scripts/verify_stream_interop.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/stream-interop"
       # Read the conformance fixtures with the independent tools, including
-      # msiextract and cabextract for the merge module. UnRAR is
+      # innoextract for Inno and msiextract and cabextract for MSM. UnRAR is
       # the Linux build that the native leg downloads.
       - name: Read the conformance fixtures with the independent readers again
         env:

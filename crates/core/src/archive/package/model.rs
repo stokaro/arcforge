@@ -289,8 +289,11 @@ pub(super) enum Section {
 /// Everything a format's reader found.
 #[derive(Debug, Default)]
 pub(super) struct Contents {
-    /// Thin AR members read from chosen files, never from the index.
-    pub external: Option<Box<super::ar::thin::Files>>,
+    /// Fingerprint of decoded tables when entry headers alone cannot
+    /// identify the mapping from a displayed name to its stored data.
+    pub index_digest: Option<[u8; 32]>,
+    /// Thin AR members or installer chunks read from companion files.
+    pub external: Option<Box<super::external::Files>>,
     pub parts: Vec<Part>,
     pub sections: Vec<Section>,
     /// What Info shows for the document.
@@ -519,12 +522,14 @@ fn entry(
         (EntryKind::File, None) => item.size,
         _ => 0,
     };
-    // A part's members share its compression; only stored ones take a known
-    // number of bytes.
+    // A shared compressed part has no length per file. Independent
+    // chunks may record their own packed size, including codec properties.
     let (packed, codec) = match &item.body {
         Body::Range { part, .. } => {
             let part = &contents.parts[*part];
-            let packed = part.is_stored().then_some(item.size);
+            let packed = item
+                .packed
+                .or_else(|| part.is_stored().then_some(item.size));
             (packed, Some(part.codec()))
         }
         Body::Alone { window, encoding } => (Some(window.length), encoding.codec()),

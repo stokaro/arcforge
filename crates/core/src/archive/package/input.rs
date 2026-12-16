@@ -115,6 +115,8 @@ pub(super) struct Part {
     pub covered: bool,
     /// Reaching a later item decodes earlier items in this block.
     pub solid: bool,
+    /// The last file ends exactly at the end of one encoded stream.
+    pub exact_end: bool,
     /// Where the members end in the decoded bytes.
     pub end: u64,
 }
@@ -127,6 +129,7 @@ impl Part {
             layers: Vec::new(),
             digest: None,
             covered: false,
+            exact_end: false,
             solid: false,
             end: window.length,
         }
@@ -165,6 +168,10 @@ pub(super) struct WindowReader {
 }
 
 impl WindowReader {
+    /// Resolver reads already contribute to the source meter.
+    pub(super) fn sidecar(file: &Arc<PartFile>, window: Window) -> Self {
+        Self::from_input(InputFile::Sidecar(Arc::clone(file)), window, None)
+    }
     pub(super) fn new(file: &Arc<File>, window: Window, meter: Option<&ReadMeter>) -> Self {
         Self::from_input(InputFile::Index(Arc::clone(file)), window, meter)
     }
@@ -413,6 +420,23 @@ pub(super) struct DigestResult {
 }
 
 impl DecodedInput {
+    /// Stop at the first surplus byte. Only wait for the decoder's final
+    /// status after EOF, when this cannot expand a discarded suffix.
+    pub(super) fn check_end(&mut self, expected: u64) -> Result<(), ArchiveError> {
+        if self.pipe.read(&mut [0])? != 0 {
+            return Err(ArchiveError::InvalidArchive(
+                "More data than the file table describes".into(),
+            ));
+        }
+        let decoded = self.pipe.finish()??;
+        if decoded.bytes != expected || decoded.input_bytes != self.window.length {
+            return Err(ArchiveError::InvalidArchive(
+                "Incorrect compressed chunk length".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Read to the end of the content and of the window, and compare the
     /// digest.
     pub(super) fn finish(&mut self, file: &Arc<File>) -> Result<Finished, ArchiveError> {
@@ -487,11 +511,19 @@ pub(super) enum PartInput {
 }
 
 impl PartInput {
-    /// Thin members are stored in the chosen file. Positional reads share
-    /// its counted handle and the resolver revalidates it after eviction.
-    pub(super) fn sidecar(file: &Arc<PartFile>, window: Window, budget: ReadBudget) -> Self {
-        let reader = WindowReader::from_input(InputFile::Sidecar(Arc::clone(file)), window, None);
-        Self::Stored(StoredInput { reader, budget })
+    pub(super) fn sidecar(
+        file: &Arc<PartFile>,
+        part: &Part,
+        budget: &ReadBudget,
+        sequential: bool,
+    ) -> Result<Self, ArchiveError> {
+        open_window(
+            WindowReader::sidecar(file, part.window),
+            part,
+            budget,
+            None,
+            sequential,
+        )
     }
 
     pub(super) fn input(&mut self) -> &mut dyn TarInput {
@@ -550,6 +582,22 @@ pub(super) fn open_part(
     meter: Option<&ReadMeter>,
     sequential: bool,
 ) -> Result<PartInput, ArchiveError> {
+    open_window(
+        WindowReader::new(file, part.window, meter),
+        part,
+        budget,
+        meter,
+        sequential,
+    )
+}
+
+fn open_window(
+    mut reader: WindowReader,
+    part: &Part,
+    budget: &ReadBudget,
+    meter: Option<&ReadMeter>,
+    sequential: bool,
+) -> Result<PartInput, ArchiveError> {
     for layer in &part.layers {
         require_stream(match layer {
             Layer::Stream(format) => *format,
@@ -557,7 +605,6 @@ pub(super) fn open_part(
             Layer::SetupLzma => StreamFormat::LzmaAlone,
         })?;
     }
-    let mut reader = WindowReader::new(file, part.window, meter);
     if part.is_stored() && !sequential {
         return Ok(PartInput::Stored(StoredInput {
             reader,
@@ -636,7 +683,7 @@ fn spawn_layer(
 
 /// Insert the absent eight-byte size field only in the decoder input.
 /// The counters, window and progress refer to the real installer bytes.
-fn setup_lzma(
+pub(super) fn setup_lzma(
     input: &mut dyn Read,
     sink: &mut dyn Write,
     budget: &DecodeBudget<'_>,

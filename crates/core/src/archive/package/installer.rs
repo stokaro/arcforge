@@ -1,6 +1,7 @@
 //! Installer archives are data at a PE boundary. A string in program
 //! resources, a file name or an occurrence inside another payload is not
 //! evidence of an installer.
+mod resources;
 use std::fs::File;
 use std::time::Instant;
 
@@ -18,20 +19,30 @@ pub(super) fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().expect("fixed record field"))
 }
 
+#[derive(Default)]
+pub(super) struct Located {
+    pub search: ProgramSearch,
+    pub loader: Option<u64>,
+}
+
 pub(super) fn locate(
     file: &File,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
-) -> Result<ProgramSearch, ArchiveError> {
+) -> Result<Located, ArchiveError> {
     let length = file.metadata()?.len();
-    let mut result = ProgramSearch::default();
+    let mut result = Located::default();
     let deadline = limits.deadline(Instant::now());
     let mut read = |offset: u64, bytes: &mut [u8]| -> Result<bool, ArchiveError> {
         if bytes.len() as u64 > length.saturating_sub(offset) {
             return Ok(false);
         }
-        if bytes.len() as u64 > limits.max_read_bytes.saturating_sub(result.bytes_read) {
+        if bytes.len() as u64
+            > limits
+                .max_read_bytes
+                .saturating_sub(result.search.bytes_read)
+        {
             return Err(ArchiveError::LimitExceeded("installer header bytes".into()));
         }
         let mut done = 0;
@@ -47,11 +58,11 @@ pub(super) fn locate(
                 return Err(ArchiveError::SourceChanged);
             }
             done += n;
-            result.bytes_read += n as u64;
-            if result.bytes_read >= 1024 * 1024 {
+            result.search.bytes_read += n as u64;
+            if result.search.bytes_read >= 1024 * 1024 {
                 progress.report(OpenProgress::bytes(
                     OpenPhase::Detecting,
-                    result.bytes_read,
+                    result.search.bytes_read,
                     None,
                 ));
             }
@@ -76,22 +87,38 @@ pub(super) fn locate(
     if table + 40 * count > end || end > length {
         return Ok(result);
     }
+    let directory = resources::directory(&mut read, offset, &image)?;
+    let mut resources = None;
     for index in 0..count {
-        let mut range = [0; 8];
-        if !read(table + 40 * index + 16, &mut range)? {
+        let mut section = [0; 12];
+        if !read(table + 40 * index + 12, &mut section)? {
             return Ok(result);
         }
-        let size = u64::from(u32_at(&range, 0));
+        let size = u64::from(u32_at(&section, 4));
         if size != 0 {
-            end = end.max(u64::from(u32_at(&range, 4)) + size);
+            end = end.max(u64::from(u32_at(&section, 8)) + size);
+            if let Some(found) = directory.and_then(|d| resources::Resources::at(&section, d)) {
+                if resources.is_some() {
+                    return Ok(result);
+                }
+                resources = Some(found);
+            }
         }
     }
     let mut marker = [0; 20];
     if end.is_multiple_of(512) && read(end, &mut marker)? && marker[4..] == *nsis::MAGIC {
-        result.archive = ProgramArchive::Contents {
+        result.search.archive = ProgramArchive::Contents {
             format: PackageFormat::Nsis.id(),
             start: end,
         };
+    } else if let Some(resources) = resources
+        && let Some(loader) = resources.offset_table(&mut read)?
+    {
+        result.search.archive = ProgramArchive::Contents {
+            format: PackageFormat::Inno.id(),
+            start: end,
+        };
+        result.loader = Some(loader);
     }
     Ok(result)
 }

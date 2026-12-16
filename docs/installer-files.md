@@ -83,3 +83,96 @@ cargo test --locked --all-features -p arcforge-core --lib -- provider_tests::nsi
 
 The [conformance suite](conformance.md) also compares SHA-256 digests of
 the files and header from the solid LZMA sample in the packaged CLI.
+
+## Inno Setup
+
+A [file-only example](../tests/fixtures/inno/solid-zip.bin) shows three
+text files. **Info** reports the application and version, independent or
+solid storage, each file's location record, size, UTC modification time and
+SHA-1. The listing omits the `{app}\` prefix. It makes no claim about the
+destination a running installer would choose.
+
+ArcForge follows the PE resource directory to RCDATA 11111, validates
+the loader offsets and checks the CRC32 of both table headers and each
+packet. The metadata revision includes both decoded tables. A filename
+alone or a string embedded somewhere in a program cannot select this reader.
+**Open As** keeps the original PE bytes separate from the reconstructed list.
+An ordinary PE without a supported loader may still open as a program.
+
+- Read a stored, zlib, bzip2, LZMA or LZMA2 chunk. The LZMA2 subset uses
+  an 8 MiB dictionary. Every file read checks its recorded SHA-1. Finishing
+  the final file of a compressed chunk also requires an exact end and a
+  successful decoder result. A file earlier in the same chunk can still
+  be previewed if the final stream checksum fails.
+- An external volume must be the single `-1.bin` companion of the setup file.
+  ArcForge uses the [shared file resolver](architecture.md), rechecks the
+  source before publishing, and refuses links, wrong volume headers and
+  changed files. For the [external sample](../tests/fixtures/inno/external.bin)
+  keep `external-1.bin` beside `external.bin`.
+- Read and metadata limits, cancellation and the operation deadline apply
+  during listing. Decoder memory applies to the LZMA dictionary and the
+  retained header. The payload is read on demand. A late file in a solid
+  stream can require decoding a large prefix. Selecting an earlier file
+  restarts the stream if necessary.
+- The supported index is Unicode 6.0.0 as written by compiler 6.0.5. Other
+  versions and layouts are unverified. Conditional files, compiled scripts,
+  dynamic paths, additional setup sections, instruction filters, multiple
+  external volumes, uninstaller records and trailing PE certificate tables
+  are outside this subset. A password prompt and an encrypted payload
+  are distinct unsupported cases. ArcForge never requests or tests a
+  password for these installers.
+
+### Inno Setup evidence
+
+The [input](../research/installer-fixtures/input.iss.in) and
+[builder](../research/installer-fixtures/make-inno.ps1) use three original
+text files. The trial used the [6.0.5 release](https://github.com/jrsoftware/issrc/releases/tag/is-6_0_5)
+on Windows Server 2022 and the
+[record definitions for that revision](https://github.com/jrsoftware/issrc/blob/e459051a298530b97c28d6f2c8e39c63ae9544b1/Projects/Struct.pas).
+The compiler distribution's SHA-256 was
+`ae6823b523df87e9441789e51845434e4e0e70aac0b88afe80f94f20f4b98acb`. ArcForge reads the records with its own code.
+No external reader, installer engine or compiler is shipped.
+
+The comparison used the original outputs of ISCC. A match means all
+three relative names and all three payloads agreed with the inputs.
+The [inno 0.7.6](https://docs.rs/inno/0.7.6/inno/) experiment enabled
+`extract` and iterated `streaming_files`. The external comparison used
+innoextract 1.9 on Linux ARM64.
+
+| Layout | ArcForge | inno 0.7.6 | innoextract 1.9 |
+| --- | --- | --- | --- |
+| Stored, zlib, LZMA and LZMA2, independent | Match | Match | Match |
+| Solid zlib, LZMA and LZMA2 | Match | Match | Match |
+| Independent bzip2 | Match | Unsupported codec | Match |
+| External zlib volume | Match | Chunk marker error | Match |
+| Prompt, unencrypted data | Unsupported prompt | Match | Match |
+| No setup loader | PE view only | Unrecognized | Unrecognized |
+
+The prompt example has no encrypted bytes. These trials establish no
+encrypted-file support. The candidate could not enforce ArcForge's
+header allocation and decoder budgets through this API. A helper fallback
+would also need to preserve entry IDs, limit reads and mediate each
+sidecar. The bundled reader has no automatic fallback.
+
+To reproduce the fixtures, put the builder and input in a new directory
+beside a `compiler` subdirectory containing the verified ISCC distribution.
+Run `make-inno.ps1` there and transfer `examples` as data. The
+[generator](../research/installer-fixtures/inno.py) uses LLVM 23.1.7
+(`llvm-rc` and `lld-link`) to create a PE with one resource and no entry
+point. It keeps the file records and payloads, removes the runtime, artwork,
+language data and helper libraries, and writes new table checksums.
+`plain-table.bin` uses uncompressed tables for regression tests.
+Two Windows builds reproduced all eleven checked-in files. No output
+program needs to run.
+
+```sh
+python3 research/installer-fixtures/inno.py examples out
+diff -rq tests/fixtures/inno out
+cargo test --locked --all-features -p arcforge-core --lib -- provider_tests::inno::
+```
+
+The packaged CLI runs the solid zlib fixture against the [conformance
+manifest](conformance.md). To repeat the independent check, copy that
+sample to an empty directory as `Notes.exe`, then use
+`innoextract --silent -d files Notes.exe` and compare the files under
+`files/app` with the original inputs.

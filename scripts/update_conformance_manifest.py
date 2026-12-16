@@ -15,6 +15,7 @@ SHA-256.
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   nsis             7-Zip payload files and Python lzma header bytes
+  inno             innoextract (reference reader only)
   msi             7-Zip, msiextract and cabextract for the merge module
   streams         the payload table of the corpus the fixture comes from
   packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
@@ -509,6 +510,22 @@ def read_object(fixture, data, scratch):
     return reader, raw + exports
 
 
+def read_inno(data, scratch):
+    """Read the Unicode fixture without running the setup program."""
+    reader = program(["innoextract"])
+    version = subprocess.check_output([reader, "--version"], text=True).splitlines()[0]
+    setup = scratch / "Notes.exe"
+    setup.write_bytes(data)
+    out = scratch / "payloads"
+    subprocess.run([reader, "--silent", "-d", out, setup], check=True)
+    files = tree_bytes(out)
+    paths = ["Guides/First.txt", "Guides/Second.txt", "Notes.txt"]
+    if files.keys() != {"app/" + path for path in paths}:
+        raise SystemExit("Unexpected Inno Setup payload")
+    rows = [entry(path, "file", files["app/" + path]) for path in paths]
+    return {"name": "innoextract", "version": version.removeprefix("innoextract ")}, rows
+
+
 def read_nsis(data, scratch):
     """The solid-lzma file-only installer. Keep header bytes as a fourth entry."""
     reader, rows = read_7z(data, scratch, "nsis", None)
@@ -639,6 +656,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "inno":
+        reader, entries = read_inno(data, scratch)
     elif format_id == "nsis":
         reader, entries = read_nsis(data, scratch)
     elif format_id == "ole-cfb":

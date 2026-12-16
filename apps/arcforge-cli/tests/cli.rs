@@ -93,6 +93,7 @@ fn doctor_reports_supported_archive_operations() {
             "rpm",
             "pkg",
             "nsis",
+            "inno",
             "cab",
             "ole-cfb",
             "msi",
@@ -340,6 +341,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "object-files",
             "msi",
             "nsis",
+            "inno",
             "ole-cfb"
         ])
     );

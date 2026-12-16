@@ -16,10 +16,11 @@ pub enum PackageFormat {
     Rpm,
     Pkg,
     Nsis,
+    Inno,
 }
 
 impl PackageFormat {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Ar,
         Self::Cpio,
         Self::Xar,
@@ -27,6 +28,7 @@ impl PackageFormat {
         Self::Rpm,
         Self::Pkg,
         Self::Nsis,
+        Self::Inno,
     ];
 
     pub const fn id(self) -> &'static str {
@@ -38,6 +40,7 @@ impl PackageFormat {
             Self::Rpm => "rpm",
             Self::Pkg => "pkg",
             Self::Nsis => "nsis",
+            Self::Inno => "inno",
         }
     }
 
@@ -50,13 +53,17 @@ impl PackageFormat {
             Self::Rpm => "RPM",
             Self::Pkg => "PKG",
             Self::Nsis => "NSIS installer",
+            Self::Inno => "Inno Setup installer",
         }
     }
 
     /// Whether the format is a package: files to install, with data about
     /// them, in a container format of its own.
     pub const fn is_package(self) -> bool {
-        matches!(self, Self::Deb | Self::Rpm | Self::Pkg | Self::Nsis)
+        matches!(
+            self,
+            Self::Deb | Self::Rpm | Self::Pkg | Self::Nsis | Self::Inno
+        )
     }
 
     /// Whether a part that is decoded from its start holds several entries.

@@ -587,6 +587,7 @@ mod tests {
                 "rpm",
                 "pkg",
                 "nsis",
+                "inno",
                 "cab",
                 "ole-cfb",
                 "msi",
@@ -681,6 +682,7 @@ mod tests {
                 "object-files",
                 "msi",
                 "nsis",
+                "inno",
                 "ole-cfb"
             ]
         );

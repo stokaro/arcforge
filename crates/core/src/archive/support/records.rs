@@ -1214,39 +1214,31 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
-const SETUP_FEATURES: &[FeatureRecord] = &[
-    feature(
-        F::ContentEncryption,
-        S::Unsupported,
-        &[],
-        "Encrypted files are not offered.",
-    ),
-    feature(
-        F::HeaderEncryption,
-        S::Unsupported,
-        &[],
-        "No encrypted headers.",
-    ),
-    feature(
-        F::SolidStreams,
-        S::Partial,
-        &[],
-        "Frames can share one compressed stream. A later file requires decoding its prefix.",
-    ),
-    feature(
-        F::Volumes,
-        S::Unsupported,
-        &[],
-        "Only a self-contained setup file.",
-    ),
-    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
-    feature(
-        F::MetadataPreservation,
-        S::Partial,
-        &[],
-        "Static relative paths and file content only. No installer actions or permission changes.",
-    ),
-];
+const fn setup_features(volumes: FeatureRecord, metadata: &'static str) -> [FeatureRecord; 6] {
+    [
+        feature(
+            F::ContentEncryption,
+            S::Unsupported,
+            &[],
+            "Encrypted files are not offered.",
+        ),
+        feature(
+            F::HeaderEncryption,
+            S::Unsupported,
+            &[],
+            "No encrypted headers.",
+        ),
+        feature(
+            F::SolidStreams,
+            S::Partial,
+            &[],
+            "Frames can share one compressed stream. A later file requires decoding its prefix.",
+        ),
+        volumes,
+        feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+        feature(F::MetadataPreservation, S::Partial, &[], metadata),
+    ]
+}
 
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
@@ -2357,7 +2349,15 @@ pub const RECORDS: &[FormatRecord] = &[
             not_offered(O::Rewrite, S::Unsupported, &[], PACKAGE_REWRITE),
             not_offered(O::Repair, S::Unsupported, &[], REPAIR),
         ],
-        features: SETUP_FEATURES,
+        features: &setup_features(
+            feature(
+                F::Volumes,
+                S::Unsupported,
+                &[],
+                "Only a self-contained setup file.",
+            ),
+            "Static relative paths and file content only. No installer actions or permission changes.",
+        ),
         codecs: &[
             package_codec("stored", "Uncompressed blocks."),
             package_codec("deflate", "NSIS zlib, per block and solid."),
@@ -2366,14 +2366,83 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).",
     },
-    pending(
-        "inno",
-        "Inno Setup installer",
-        18,
-        &[],
-        &[92],
-        "Version-aware native and fallback coverage, with no blind fallback assumption.",
-    ),
+    FormatRecord {
+        id: "inno",
+        label: "Inno Setup installer",
+        matrix_row: MATRIX_ROWS[18],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(PACKAGE_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "The PE resource points to the setup index. Open As keeps the enclosing program available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Static files in the Unicode 6.0.0 layout. File paths are relative to the application folder.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Application name, version, file location, size, UTC modification time and SHA-1.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Decode the selected file. Files in a solid chunk require decoding from its beginning.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Copy file data by entry ID without running the setup program. Duplicate names stay distinct.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "No setup script export.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Check table CRC32 values on open and compare file bytes against their recorded SHA-1 digests.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], PACKAGE_CREATE),
+            not_offered(O::Rewrite, S::Unsupported, &[], PACKAGE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &setup_features(
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "Embedded data or one external -1.bin through the volume resolver.",
+            ),
+            "Relative file names, content and UTC modification times. No setup actions.",
+        ),
+        codecs: &[
+            package_codec("stored", "Uncompressed chunks."),
+            package_codec("deflate", "Zlib streams in independent and solid chunks."),
+            package_codec("bzip2", "Bzip2 chunks."),
+            package_codec("lzma", "LZMA without filters, independent or solid."),
+            package_codec(
+                "lzma2",
+                "LZMA2 with an 8 MiB dictionary, independent or solid.",
+            ),
+        ],
+        pending: &[],
+        boundary: "File-only installers made with Inno Setup 6.0.5. Other layouts, scripts, password prompts, encryption and spanning multiple volumes are outside this subset. See [Installer files](installer-files.md#inno-setup).",
+    },
     pending(
         "installshield",
         "InstallShield",

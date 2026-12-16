@@ -361,6 +361,14 @@ impl Pass<'_> {
             }
             Err(error) => return Err(error.into()),
         };
+        // A trailer error belongs to the final file. Report it once,
+        // like a file digest mismatch, so Test can retain earlier results.
+        if part.exact_end
+            && range.end == part.end
+            && let PartInput::Decoded(decoded) = current
+        {
+            decoded.check_end(part.end).map_err(Failed::entry)?;
+        }
         // A caller can publish a replacement as soon as copy_entry returns.
         // Recheck this part before success, even on the first pass.
         if let Some(files) = &self.session.contents.external {
@@ -400,7 +408,9 @@ impl Pass<'_> {
         }
         let description = &self.session.contents.parts[part];
         let input = match &self.session.contents.external {
-            Some(files) => PartInput::sidecar(files.file(part)?, description.window, self.left()),
+            Some(files) => {
+                PartInput::sidecar(files.file(part)?, description, &self.left(), sequential)?
+            }
             None => open_part(&self.file, description, &self.left(), None, sequential)?,
         };
         self.current = Some((part, input));
@@ -788,7 +798,7 @@ impl ArchiveSession for PackageSession {
     /// Some members have a check of their own, and others rely on that of
     /// the payload around them, which a preview does not reach.
     fn preview_checks_data(&self) -> bool {
-        false
+        matches!(self.format, PackageFormat::Inno)
     }
 
     fn begin_stream<'a>(
@@ -911,7 +921,10 @@ impl PackageSession {
             memory: pass.budget.memory,
             recorded_size: None,
         };
-        let mut reader = WindowReader::new(&pass.file, window, None);
+        let mut reader = match (&self.contents.external, part) {
+            (Some(files), Some(index)) => WindowReader::sidecar(files.file(index)?, window),
+            _ => WindowReader::new(&pass.file, window, None),
+        };
         let mut read = 0;
         let declared =
             declared_memory(format, &mut reader, &budget, &mut read, XzWindows::Declared);

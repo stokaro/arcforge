@@ -728,7 +728,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         matches!(
             row["provider"].as_str(),
             Some("compound-rs" | "object-views-rs")
-        ) || matches!(row["format"].as_str(), Some("nsis"))
+        ) || matches!(row["format"].as_str(), Some("nsis" | "inno"))
     }) {
         let source = fixture["source"]
             .as_str()
@@ -748,6 +748,9 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             }
             "tests/fixtures/object-views/linux.bin" => {
                 include_bytes!("../../../tests/fixtures/object-views/linux.bin")
+            }
+            "tests/fixtures/inno/solid-zip.bin" => {
+                include_bytes!("../../../tests/fixtures/inno/solid-zip.bin")
             }
             "tests/fixtures/nsis/solid-lzma.bin" => {
                 include_bytes!("../../../tests/fixtures/nsis/solid-lzma.bin")
