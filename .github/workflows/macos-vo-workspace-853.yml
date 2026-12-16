@@ -9,7 +9,7 @@ jobs:
   controls:
     name: ${{ matrix.variant }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 80
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -17,32 +17,58 @@ jobs:
         runner: [macos-15, macos-26]
     env:
       VARIANT: ${{ matrix.variant }}
-      PACKAGE_COMMIT: 3fe946241d6c9dd5ef27dcb9d7143db41ebded01
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      PACKAGE_COMMIT: 9c6a92403cc1d4739a1ec384840461cc4b498b66
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: arcforge-aarch64-apple-darwin
-          github-token: ${{ github.token }}
-          run-id: 49661228156
-          path: ${{ runner.temp }}/input
-      - name: Verify the archived macOS application and signed contents
+      - name: Select the application source and SDK
         run: |
           set -euo pipefail
-          bundles=("$RUNNER_TEMP/input"/*.zip)
-          test "${#bundles[@]}" -eq 1
-          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
-          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/bundle"
-          manifests=("$RUNNER_TEMP/bundle"/*/BUILD-INFO.json)
-          test "${#manifests[@]}" -eq 1
-          jq -e --arg variant "$VARIANT" --arg sha "$PACKAGE_COMMIT" '.source_commit == $sha and .source_dirty == false
-            and .target == "aarch64-apple-darwin" and .variant == $variant' "${manifests[0]}"
-          name=ArcForge
-          app="$(dirname "${manifests[0]}")/$name.app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          printf 'ARCFORGE_APP=%s\n' "$app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+          git switch --detach "$PACKAGE_COMMIT"
+          test "$(git rev-parse HEAD)" = "$PACKAGE_COMMIT"
+          test -z "$(git status --porcelain)"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: macos-voiceover-popups
+      - name: Package the same edition as the original replay
+        run: cargo xtask package --target "$TARGET" --variant free
+      - name: Unpack and identify the package
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=("$GITHUB_WORKSPACE/dist-free"/arcforge-*-"$TARGET"*.zip)
+          test "${#archives[@]}" -eq 1 || { echo "Expected exactly one free package"; exit 1; }
+          bundle=$(basename "${archives[0]}" .zip)
+          out="$RUNNER_TEMP/replay"
+          mkdir -p "$out" "$RUNNER_TEMP/package"
+          (cd "$GITHUB_WORKSPACE/dist-free" && shasum -a 256 -c "$bundle.zip.sha256")
+          ditto -x -k "$GITHUB_WORKSPACE/dist-free/$bundle.zip" "$RUNNER_TEMP/package"
+          build="$RUNNER_TEMP/package/$bundle/ArcForge.app/Contents/Resources/BUILD-INFO.json"
+          product="${PACKAGE_COMMIT:-$GITHUB_SHA}"
+          jq -e --arg head "$product" '.source_commit == $head and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "free"' "$build"
+          cp "$build" "$out/BUILD-INFO.json"
+          {
+            echo "probe_commit=$GITHUB_SHA"
+            echo "package_commit=$product"
+            echo "tree_crates=$(git rev-parse HEAD:crates)"
+            echo "tree_apps=$(git rev-parse HEAD:apps)"
+            echo "blob_cargo_lock=$(git rev-parse HEAD:Cargo.lock)"
+            echo "runner=$ImageOS $ImageVersion"
+            sw_vers
+            uname -m
+            defaults read -g AppleInterfaceStyle 2>/dev/null || echo "AppleInterfaceStyle=Light"
+          } > "$out/versions.txt"
+          cat "$out/versions.txt"
+          echo "ARCFORGE_APP=$RUNNER_TEMP/package/$bundle/ArcForge.app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/package/$bundle/ArcForge.app"
+          echo "LOG_START=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
       - name: Prepare the disposable hosted desktop
         timeout-minutes: 8
         run: |
@@ -77,5 +103,8 @@ jobs:
             ${{ runner.temp }}/replay/*.json
             ${{ runner.temp }}/replay/package.txt
             ${{ runner.temp }}/replay/replay.log
+            ${{ runner.temp }}/replay/versions.txt
+            ${{ runner.temp }}/replay/voiceover-filename-review.png
+            ${{ runner.temp }}/replay/voiceover-encoding.png
           if-no-files-found: warn
           retention-days: 7
