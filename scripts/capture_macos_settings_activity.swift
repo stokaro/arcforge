@@ -361,10 +361,14 @@ func start(_ archive: URL, from source: URL = bundle, overriding overrides: [Str
     try application.run()
     arcforge = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(arcforge, 2)
+    // A directly launched process can show an inactive Untitled window
+    // before its first draw. Activate the window before waiting for the
+    // archive title, and still require the exact document to appear.
+    _ = try awaitState("ArcForge did not create its window", timeout: 60) { archiveWindow() }
+    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not show \(archive.lastPathComponent)", timeout: 60) {
         archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent)
     }
-    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not become active") { foreground() ? true : nil }
     pause(1)
 }
