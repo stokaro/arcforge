@@ -3333,6 +3333,25 @@ impl ShellTarget {
     }
 }
 
+define_class!(
+    // SAFETY: NSView supports subclassing and the main thread owns the view.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    struct WorkspaceControls;
+
+    impl WorkspaceControls {
+        // SAFETY: This override matches the signature and method family of
+        // NSView's hitTest:. Empty areas belong to the renderer underneath.
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            // SAFETY: AppKit provided the point in our superview's coordinates.
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            let own: &NSView = self;
+            hit.filter(|view| !std::ptr::eq(&**view, own))
+        }
+    }
+);
+
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
 /// retained AppKit objects; construction never dereferences a raw handle.
 pub struct NativeShell {
@@ -3347,6 +3366,7 @@ pub struct NativeShell {
     inspector_split_item: Retained<AnyObject>,
     split_view: Retained<NSView>,
     render_view: Retained<NSView>,
+    workspace_controls: Retained<WorkspaceControls>,
     inspector_tabs: Retained<NSControl>,
     inspector_preview: Retained<NSButton>,
     pdf_quick_look: Retained<NSButton>,
@@ -3677,14 +3697,22 @@ impl NativeShell {
             &startup_buttons[0],
             &startup_buttons[1],
         ];
-        let mut below: &NSView = &render_view;
+        // SAFETY: This view has no additional state. NSView initializes it
+        // with the same frame and resizing behavior as the underlay.
+        let workspace_controls: Retained<WorkspaceControls> = unsafe {
+            msg_send![super(WorkspaceControls::alloc(mtm).set_ivars(())), initWithFrame: render_view.frame()]
+        };
+        workspace_controls.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        frame_view.addSubview_positioned_relativeTo(
+            &workspace_controls,
+            NSWindowOrderingMode::Above,
+            Some(&render_view),
+        );
         for view in controls {
-            frame_view.addSubview_positioned_relativeTo(
-                view,
-                NSWindowOrderingMode::Above,
-                Some(below),
-            );
-            below = view;
+            workspace_controls.addSubview(view);
         }
         link_key_views(&window, &render_view, &controls);
         let toolbar = NSToolbar::initWithIdentifier(
@@ -3806,6 +3834,7 @@ impl NativeShell {
             inspector_split_item,
             split_view,
             render_view,
+            workspace_controls,
             inspector_tabs,
             inspector_preview,
             pdf_quick_look,
@@ -5466,6 +5495,7 @@ impl Drop for NativeShell {
         for button in &self.startup_buttons {
             button.removeFromSuperview();
         }
+        self.workspace_controls.removeFromSuperview();
         self.split_view.removeFromSuperview();
         // SAFETY: split_controller is an NSViewController retained by
         // NativeShell and is not installed as the window's content controller.

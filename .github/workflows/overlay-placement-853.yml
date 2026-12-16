@@ -3,13 +3,12 @@ on:
   push:
     branches: [probe/mac-overlay-placement-853]
 permissions:
-  actions: read
   contents: read
 jobs:
   controls:
     name: ${{ matrix.variant }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 22
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -17,21 +16,30 @@ jobs:
         runner: [macos-15, macos-26]
     env:
       VARIANT: ${{ matrix.variant }}
-      PACKAGE_COMMIT: 3fe946241d6c9dd5ef27dcb9d7143db41ebded01
+      PACKAGE_COMMIT: ${{ github.sha }}
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - name: Select the application source and SDK
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PACKAGE_COMMIT"
+          test -z "$(git status --porcelain)"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          name: arcforge-aarch64-apple-darwin
-          github-token: ${{ github.token }}
-          run-id: 49661228156
-          path: ${{ runner.temp }}/input
+          key: macos-placement-853
+      - name: Package the same edition with the experimental container
+        run: cargo xtask package --target "$TARGET" --variant free
       - name: Verify the archived macOS application and signed contents
         run: |
           set -euo pipefail
-          bundles=("$RUNNER_TEMP/input"/*.zip)
+          bundles=("$GITHUB_WORKSPACE/dist-free"/arcforge-*-"$TARGET"-free.zip)
           test "${#bundles[@]}" -eq 1
           (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
           ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/bundle"
