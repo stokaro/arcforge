@@ -31,13 +31,12 @@ func tab(_ shift:Bool) {
 final class ReviewBox: NSScrollView {
     var behavior = "bare"
     override var acceptsFirstResponder: Bool {
-        if behavior == "explicit" { return true }
         return super.acceptsFirstResponder
     }
     override func becomeFirstResponder() -> Bool {
         print("scroll becomes",behavior,window?.keyViewSelectionDirection.rawValue ?? 42)
         if let window,let doc=documentView,
-           (behavior=="always" || (["previous","explicit"].contains(behavior) && window.keyViewSelectionDirection == .selectingPrevious)) {
+           behavior == "cyclic", window.keyViewSelectionDirection == .selectingPrevious, doc.previousValidKeyView === self, doc.acceptsFirstResponder {
             return window.makeFirstResponder(doc)
         }
         return super.becomeFirstResponder()
@@ -64,7 +63,7 @@ final class Review: NSTextView {
     }
 }
 step()
-for behavior in ["baseline","previous","always","explicit"] {
+for behavior in ["baseline","cyclic"] {
 for lines in [3,65] {
     let a=NSAlert()
     a.messageText="Check list"
