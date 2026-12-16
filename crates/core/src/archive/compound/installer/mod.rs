@@ -207,7 +207,7 @@ impl Context<'_> {
         for file in files {
             self.check()?;
             result.folders(self, &mut folders, &file.path)?;
-            let source = format!("File.{} (Directory, Component, File and Media)", file.key);
+            let source = format!("File.{}", file.key);
             let payload = match sources.resolve(self, &file) {
                 Ok(payload) => payload,
                 Err(e) if recoverable(&e) => {
@@ -254,7 +254,7 @@ impl Context<'_> {
             result.items.push(Item {
                 path: format!("Tables/{name}.json"),
                 size: bytes.len() as u64,
-                source: format!("Synthetic JSON view of the {name} table"),
+                source: format!("Synthetic JSON · {name}"),
                 payload: Payload::Table(bytes),
             });
         }

@@ -77,6 +77,25 @@ fn installer_files_follow_the_directory_component_file_and_media_tables() {
 }
 
 #[test]
+fn installer_source_names_the_exact_file_or_table_in_the_inspector() {
+    let source = TempArchive::new(EMBEDDED);
+    let doc = source.open();
+    for (path, expected) in [
+        (GUIDE, "File.Guide"),
+        (NOTES, "File.ReadMe"),
+        ("Tables/CustomAction.json", "Synthetic JSON · CustomAction"),
+    ] {
+        let facts = doc.session.metadata_properties(Some(id(&doc, path)));
+        let source = facts
+            .format_details
+            .iter()
+            .find(|f| f.label == "Installer source")
+            .unwrap();
+        assert_eq!(source.value, expected);
+    }
+}
+
+#[test]
 fn table_views_are_identified_and_raw_cabinet_streams_remain_byte_exact() {
     let source = TempArchive::new(EMBEDDED);
     let doc = source.open();
