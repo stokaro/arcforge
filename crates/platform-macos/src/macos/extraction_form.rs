@@ -80,9 +80,6 @@ impl ExtractionSheet {
         let row = |y, height| beside(INSET, LABEL_WIDTH, y, height);
         label(&content, mtm, "Scope", row(322.0, POPUP_HEIGHT));
         let scope = extraction_popup(&content, target, SCOPE, 322.0, "Scope");
-        if let Some(menu) = scope.menu() {
-            menu.setAutoenablesItems(false);
-        }
         label(&content, mtm, "Where", row(289.0, 26.0));
         let parent = label(
             &content,

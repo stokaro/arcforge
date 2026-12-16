@@ -209,6 +209,20 @@ pub(crate) fn window(form: &FormWindow) -> Retained<NSWindow> {
     view.window().expect("the view is in the window")
 }
 
+pub(crate) fn sheet(mtm: objc2::MainThreadMarker, window: &NSWindow) -> Retained<NSWindow> {
+    // With a hidden owner, AppKit may not publish attachedSheet on the
+    // parent. The child still identifies its own sheet parent.
+    objc2_app_kit::NSApplication::sharedApplication(mtm)
+        .windows()
+        .into_iter()
+        .find(|child| {
+            child
+                .sheetParent()
+                .is_some_and(|parent| std::ptr::eq(&*parent, window))
+        })
+        .expect("the owner's sheet")
+}
+
 pub(crate) fn find(root: &NSView, name: &str) -> Option<Retained<NSView>> {
     root.subviews().iter().find_map(|view| {
         let named = view

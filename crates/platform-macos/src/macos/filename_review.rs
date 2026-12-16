@@ -401,6 +401,10 @@ pub(super) fn popup(
 ) -> Retained<NSPopUpButton> {
     let control =
         NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(target.mtm()), frame, false);
+    // These are form choices. ShellTarget validates toolbar commands by
+    // tag, which would disable every untagged choice when the menu opens.
+    // The form sets availability, including individual disabled items.
+    control.setAutoenablesItems(false);
     // SAFETY: Each selector is implemented on the retained shell target and
     // accepts the single NSPopUpButton sender from AppKit.
     unsafe {
