@@ -268,7 +268,8 @@ archive's extension keeps the double-click too, and Open Archive moves
 below Open in Default App.
 
 The entry's content decides how it opens. For a [disk partition](disk-images.md),
-ArcForge can inspect the selected range directly. It makes a private copy
+ArcForge can inspect the selected range directly, including a supported
+[file system](disk-images.md#file-systems-108) inside that partition. It makes a private copy
 in its session folder for other entries or readers that need a separate file.
 The copy runs on the worker with the open's progress in the status bar
 and **Stop**; the parent stays on screen and holds still until the child

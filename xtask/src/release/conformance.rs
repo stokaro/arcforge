@@ -750,6 +750,30 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/object-views/linux.bin" => {
                 include_bytes!("../../../tests/fixtures/object-views/linux.bin")
             }
+            "tests/fixtures/disk/fat12.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/fat12.img.gz")
+            }
+            "tests/fixtures/disk/fat16.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/fat16.img.gz")
+            }
+            "tests/fixtures/disk/fat32.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/fat32.img.gz")
+            }
+            "tests/fixtures/disk/exfat.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/exfat.img.gz")
+            }
+            "tests/fixtures/disk/ntfs.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ntfs.img.gz")
+            }
+            "tests/fixtures/disk/ext2-1024.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ext2-1024.img.gz")
+            }
+            "tests/fixtures/disk/ext3-1024.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ext3-1024.img.gz")
+            }
+            "tests/fixtures/disk/ext4-1024.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz")
+            }
             "tests/fixtures/disk/mbr-extended.img" => {
                 include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
             }
@@ -776,7 +800,20 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             }
             _ => return Err(format!("unregistered file-backed fixture {source}").into()),
         };
-        references.push(manifest_reference(fixture, source, bytes.to_vec())?);
+        let input = if source.ends_with(".img.gz#disk") {
+            use std::io::Read;
+            let mut disk = Vec::new();
+            flate2::read::GzDecoder::new(bytes)
+                .take((64 << 20) + 1)
+                .read_to_end(&mut disk)?;
+            if disk.len() > 64 << 20 {
+                return Err(format!("{source} exceeds the disk fixture limit").into());
+            }
+            disk
+        } else {
+            bytes.to_vec()
+        };
+        references.push(manifest_reference(fixture, source, input)?);
     }
     // Each packaged read uses the same bytes and creator as the manifest.
     for reference in &mut references {
@@ -844,7 +881,19 @@ impl Planned {
     }
 }
 
-pub(crate) fn plan() -> Result<Vec<Planned>> {
+/// Every input to the plan is compiled into xtask. Keep only the cases
+/// and their digests after computing them once, so validating multiple
+/// targets does not repeatedly inflate entire file system images.
+fn plan() -> Result<&'static [Planned]> {
+    static PLAN: std::sync::OnceLock<std::result::Result<Vec<Planned>, String>> =
+        std::sync::OnceLock::new();
+    match PLAN.get_or_init(|| build_plan().map_err(|error| error.to_string())) {
+        Ok(cases) => Ok(cases),
+        Err(message) => Err(message.clone().into()),
+    }
+}
+
+fn build_plan() -> Result<Vec<Planned>> {
     let mut cases = Vec::new();
     for reference in references()? {
         let input = reference.input_sha256();
@@ -1598,7 +1647,7 @@ pub(crate) fn validate(section: &Value, target: &str) -> Result<()> {
         )
         .into());
     }
-    for (case, plan) in cases.iter().zip(&planned) {
+    for (case, plan) in cases.iter().zip(planned) {
         let hash = case["stdout_sha256"].as_str().unwrap_or("");
         if case["id"] != plan.id
             || case["case_sha256"] != plan.case_sha256()

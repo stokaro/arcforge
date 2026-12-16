@@ -104,7 +104,13 @@ fn doctor_reports_supported_archive_operations() {
             "mbr",
             "gpt",
             "apm",
-            "raw-disk"
+            "raw-disk",
+            "fat",
+            "exfat",
+            "ntfs",
+            "ext2",
+            "ext3",
+            "ext4"
         ])
     );
 }
@@ -353,6 +359,12 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "gpt",
             "apm",
             "raw-disk",
+            "fat",
+            "ntfs",
+            "ext2",
+            "ext3",
+            "ext4",
+            "exfat",
             "ihex",
             "uefi",
             "ole-cfb"

@@ -16,6 +16,7 @@ SHA-256.
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
+  fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -41,6 +42,7 @@ import argparse
 import base64
 import bz2
 import difflib
+import gzip
 import hashlib
 import io
 import json
@@ -76,6 +78,12 @@ def hex_bytes(text):
 def source_bytes(source):
     path, _, member = source.partition("#")
     file = ROOT / path
+    if member == "disk" and path.endswith(".img.gz"):
+        with gzip.open(file, "rb") as stream:
+            data = stream.read((64 << 20) + 1)
+        if len(data) > 64 << 20:
+            raise ValueError(f"{file} exceeds the disk fixture limit")
+        return data
     if path.endswith(".hex"):
         text = file.read_text()
         if not member:
@@ -513,6 +521,41 @@ def read_object(fixture, data, scratch):
     return reader, raw + exports
 
 
+def read_filesystem(fixture):
+    """The generators check payloads with independent readers before compression."""
+    files = []
+    def add(path, data=None):
+        files.append(entry(path, "directory" if data is None else "file", data))
+
+    note = b"Blue notes.\n"
+    palette = bytes(range(256))
+    family = fixture["format"]
+    if family == "fat":
+        add("Documents")
+        add("Empty")
+        add("BLANK.BIN", b"")
+        add("Documents/Field notes.txt", note)
+        add("Documents/Palette.bin", palette * 5)
+        return {"name": "7-Zip", "version": "26.02"}, files
+    if family == "exfat":
+        add("Notes.txt", note)
+        add("Blocks.bin", b"A" * 4096 + b"B" * 528)
+        add("Cards")
+        add("Cards/Card.txt", b"A blue card.\n")
+    elif family == "ntfs":
+        add("Field notes.txt", note)
+        add("Palette.bin", palette * 49)
+    else:
+        assert family in ("ext2", "ext3", "ext4")
+        add("lost+found")
+        add("Cards")
+        add("Palette.bin", palette * 97)
+        add("Sparse", b"header" + bytes(18426) + b"tail")
+        add("Unused")
+        add("Cards/Field notes.txt", note)
+    return {"name": "icat", "version": "4.14.0"}, files
+
+
 def read_partitions(fixture, data):
     """Use the generator's fixed geometry, independently of any table fields."""
     family = fixture["format"]
@@ -749,6 +792,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4"):
+        reader, entries = read_filesystem(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
     elif format_id in ("ihex", "uefi"):

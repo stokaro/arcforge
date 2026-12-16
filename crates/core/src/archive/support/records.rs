@@ -1297,6 +1297,74 @@ const fn partition(
     }
 }
 
+const VOLUME_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read boot data or a superblock inside the selected window.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "List ordinary files and directories on a supported volume.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Report the entry location, logical length, file attributes and modification time where available.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Follow allocated ranges and produce zeros for logical holes within the output limit.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common extraction plan. Keep device nodes and privileged modes off the host.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file contents.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Validate referenced metadata and allocation. File contents have no independent checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
+    "stored",
+    "File data from a volume, including logical zeros where supported.",
+)];
+
+const fn volume(
+    id: &'static str,
+    label: &'static str,
+    row: usize,
+    extensions: &'static [&'static str],
+    boundary: &'static str,
+) -> FormatRecord {
+    FormatRecord {
+        matrix_row: MATRIX_ROWS[row],
+        operations: VOLUME_OPERATIONS,
+        codecs: VOLUME_RANGES,
+        ..partition(id, label, extensions, boundary)
+    }
+}
+
 const FIRMWARE_OPERATIONS: &[OperationRecord] = &[
     offered(
         O::Detect,
@@ -2706,13 +2774,40 @@ pub const RECORDS: &[FormatRecord] = &[
         &[116],
         "Reading the outer image is separate from its filesystem and from release DMG creation.",
     ),
-    pending(
-        "pc-filesystems",
-        "FAT, NTFS and ext filesystem images",
+    volume(
+        "fat",
+        "FAT volume",
         27,
-        &["fat", "ntfs", "ext2", "ext3", "ext4"],
-        &[108],
-        "Per feature and read-only; no inference from a name.",
+        &["fat"],
+        "FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).",
+    ),
+    volume(
+        "ntfs",
+        "NTFS volume",
+        27,
+        &["ntfs"],
+        "NTFS 3.1 with index roots and blocks, resident data and ordinary or sparse runs. No alternate streams, compression or reparse points.",
+    ),
+    volume(
+        "ext2",
+        "ext2 volume",
+        27,
+        &["ext2"],
+        "Clean volumes with directory file types and ordinary or sparse indirect maps.",
+    ),
+    volume(
+        "ext3",
+        "ext3 volume",
+        27,
+        &["ext3"],
+        "Clean volumes with an internal journal. ArcForge never replays the journal.",
+    ),
+    volume(
+        "ext4",
+        "ext4 volume",
+        27,
+        &["ext4"],
+        "Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.",
     ),
     pending(
         "apple-filesystems",
@@ -2730,13 +2825,12 @@ pub const RECORDS: &[FormatRecord] = &[
         &[118],
         "Bounded inode, fragment and compressor subsets.",
     ),
-    pending(
+    volume(
         "exfat",
-        "exFAT images",
+        "exFAT volume",
         30,
-        &[],
-        &[108],
-        "Verified separately; no inferred 7-Zip coverage.",
+        &["exfat"],
+        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.",
     ),
     FormatRecord {
         id: "ihex",

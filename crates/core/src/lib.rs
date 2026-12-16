@@ -599,7 +599,13 @@ mod tests {
                 "mbr",
                 "gpt",
                 "apm",
-                "raw-disk"
+                "raw-disk",
+                "fat",
+                "exfat",
+                "ntfs",
+                "ext2",
+                "ext3",
+                "ext4"
             ]
         );
         assert_eq!(
@@ -695,6 +701,12 @@ mod tests {
                 "gpt",
                 "apm",
                 "raw-disk",
+                "fat",
+                "ntfs",
+                "ext2",
+                "ext3",
+                "ext4",
+                "exfat",
                 "ihex",
                 "uefi",
                 "ole-cfb"

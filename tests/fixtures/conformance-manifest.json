@@ -1434,6 +1434,149 @@
       "entries": [{"id": 0, "path": "Disk image.bin", "kind": "file", "size": 98304, "sha256": "9ca1d996c181c70af02bdd6d75b276dc55f3f0ea52de4f922eecad506b769f45"}],
       "test": "unverified",
       "entry_point": "explicit"
+    },
+    {
+      "id": "fat/fat12",
+      "provider": "disk-images-rs",
+      "format": "fat",
+      "source": "tests/fixtures/disk/fat12.img.gz#disk",
+      "name": "fat12.img",
+      "creator": {"name": "mkfs.fat and mtools", "version": "4.2 and 4.0.49", "generator": "research/disk-fixtures/fat.py"},
+      "input_sha256": "7b690cc4399a18b732d4cb9fedcd3580aebf760847be7fa5bff939c7e9851200",
+      "expected_by": {"name": "7-Zip", "version": "26.02"},
+      "entries": [
+        {"id": 0, "path": "Documents", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "BLANK.BIN", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Documents/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Documents/Palette.bin", "kind": "file", "size": 1280, "sha256": "d414b085826eb06778483ba35564dc849e643359f69ed9747878ba6e54985bed"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "fat/fat16",
+      "provider": "disk-images-rs",
+      "format": "fat",
+      "source": "tests/fixtures/disk/fat16.img.gz#disk",
+      "name": "fat16.img",
+      "creator": {"name": "mkfs.fat and mtools", "version": "4.2 and 4.0.49", "generator": "research/disk-fixtures/fat.py"},
+      "input_sha256": "d22b63091398e2b6c99b785e7b871747520bd2bf323829b1de802f5191100cfa",
+      "expected_by": {"name": "7-Zip", "version": "26.02"},
+      "entries": [
+        {"id": 0, "path": "Documents", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "BLANK.BIN", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Documents/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Documents/Palette.bin", "kind": "file", "size": 1280, "sha256": "d414b085826eb06778483ba35564dc849e643359f69ed9747878ba6e54985bed"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "fat/fat32",
+      "provider": "disk-images-rs",
+      "format": "fat",
+      "source": "tests/fixtures/disk/fat32.img.gz#disk",
+      "name": "fat32.img",
+      "creator": {"name": "mkfs.fat and mtools", "version": "4.2 and 4.0.49", "generator": "research/disk-fixtures/fat.py"},
+      "input_sha256": "1584c6ef94cabad7afa1583826aaec005f4018f6d91513806dd3f036536aba43",
+      "expected_by": {"name": "7-Zip", "version": "26.02"},
+      "entries": [
+        {"id": 0, "path": "Documents", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "BLANK.BIN", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Documents/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Documents/Palette.bin", "kind": "file", "size": 1280, "sha256": "d414b085826eb06778483ba35564dc849e643359f69ed9747878ba6e54985bed"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "exfat/volume",
+      "provider": "disk-images-rs",
+      "format": "exfat",
+      "source": "tests/fixtures/disk/exfat.img.gz#disk",
+      "name": "exfat.img",
+      "creator": {"name": "mkfs.exfat and original file records", "version": "1.4.3", "generator": "research/disk-fixtures/exfat.py"},
+      "input_sha256": "7919d31dd5f42a47a9bef0f3fd4291e494f5a5166d653d09cb06b8acc9bcba2e",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "Notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 1, "path": "Blocks.bin", "kind": "file", "size": 4624, "sha256": "55653017a2bfda87ae26bf1335b0693ff3f07bb31277d6a692f9fefb41767c96"},
+        {"id": 2, "path": "Cards", "kind": "directory"},
+        {"id": 3, "path": "Cards/Card.txt", "kind": "file", "size": 13, "sha256": "03d089c64b1348cef4e98d5ffb72dde0a1ad8462b97f8256c39146514038bb85"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ntfs/volume",
+      "provider": "disk-images-rs",
+      "format": "ntfs",
+      "source": "tests/fixtures/disk/ntfs.img.gz#disk",
+      "name": "ntfs.img",
+      "creator": {"name": "mkntfs and ntfscp", "version": "2026.7.7", "generator": "research/disk-fixtures/ntfs.py"},
+      "input_sha256": "2f5a9b66e25ef0634280627ee7f0e464b20f01345eee9829b577cfd05b155d77",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 1, "path": "Palette.bin", "kind": "file", "size": 12544, "sha256": "6992e1401d776263df73ac88cad06e66a5f4874af7cfd6b45061d905accfa32f"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ext2/1024",
+      "provider": "disk-images-rs",
+      "format": "ext2",
+      "source": "tests/fixtures/disk/ext2-1024.img.gz#disk",
+      "name": "ext2-1024.img",
+      "creator": {"name": "mke2fs", "version": "1.47.4", "generator": "research/disk-fixtures/ext.py"},
+      "input_sha256": "e3b60a0252c087bdbc930e0719e0ab269cebd24781f120ebd09a01df81135701",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "lost+found", "kind": "directory"},
+        {"id": 1, "path": "Cards", "kind": "directory"},
+        {"id": 2, "path": "Palette.bin", "kind": "file", "size": 24832, "sha256": "3fa934dbd083eb2804470a43d08871f30e882fc17f0ec654ff43f7a5b6b66981"},
+        {"id": 3, "path": "Sparse", "kind": "file", "size": 18436, "sha256": "19011ecc990acd52a67e88dd3ec96b880e42b01cd512821c67c1f732df8fdf54"},
+        {"id": 4, "path": "Unused", "kind": "directory"},
+        {"id": 5, "path": "Cards/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ext3/1024",
+      "provider": "disk-images-rs",
+      "format": "ext3",
+      "source": "tests/fixtures/disk/ext3-1024.img.gz#disk",
+      "name": "ext3-1024.img",
+      "creator": {"name": "mke2fs", "version": "1.47.4", "generator": "research/disk-fixtures/ext.py"},
+      "input_sha256": "0a7b0fa6d992b9fd493de1fa74f2f32072f38aedd7b4dca33e3e287cc0c8b1da",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "lost+found", "kind": "directory"},
+        {"id": 1, "path": "Cards", "kind": "directory"},
+        {"id": 2, "path": "Palette.bin", "kind": "file", "size": 24832, "sha256": "3fa934dbd083eb2804470a43d08871f30e882fc17f0ec654ff43f7a5b6b66981"},
+        {"id": 3, "path": "Sparse", "kind": "file", "size": 18436, "sha256": "19011ecc990acd52a67e88dd3ec96b880e42b01cd512821c67c1f732df8fdf54"},
+        {"id": 4, "path": "Unused", "kind": "directory"},
+        {"id": 5, "path": "Cards/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ext4/1024",
+      "provider": "disk-images-rs",
+      "format": "ext4",
+      "source": "tests/fixtures/disk/ext4-1024.img.gz#disk",
+      "name": "ext4-1024.img",
+      "creator": {"name": "mke2fs", "version": "1.47.4", "generator": "research/disk-fixtures/ext.py"},
+      "input_sha256": "3e31de5b97c6e12017e1d219964ff1c5c92dad2e6020224a6d5ffd4e655739b2",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "lost+found", "kind": "directory"},
+        {"id": 1, "path": "Cards", "kind": "directory"},
+        {"id": 2, "path": "Palette.bin", "kind": "file", "size": 24832, "sha256": "3fa934dbd083eb2804470a43d08871f30e882fc17f0ec654ff43f7a5b6b66981"},
+        {"id": 3, "path": "Sparse", "kind": "file", "size": 18436, "sha256": "19011ecc990acd52a67e88dd3ec96b880e42b01cd512821c67c1f732df8fdf54"},
+        {"id": 4, "path": "Unused", "kind": "directory"},
+        {"id": 5, "path": "Cards/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

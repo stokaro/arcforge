@@ -1226,6 +1226,186 @@ Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose the
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Exact ranges in the table or disk view. |
 
+### FAT volume (`fat`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List ordinary files and directories on a supported volume. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### NTFS volume (`ntfs`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. NTFS 3.1 with index roots and blocks, resident data and ordinary or sparse runs. No alternate streams, compression or reparse points.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List ordinary files and directories on a supported volume. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### ext2 volume (`ext2`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Clean volumes with directory file types and ordinary or sparse indirect maps.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List ordinary files and directories on a supported volume. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### ext3 volume (`ext3`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Clean volumes with an internal journal. ArcForge never replays the journal.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List ordinary files and directories on a supported volume. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### ext4 volume (`ext4`)
+
+Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List ordinary files and directories on a supported volume. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### exFAT volume (`exfat`)
+
+Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read boot data or a superblock inside the selected window. |
+| list | partial |  | List ordinary files and directories on a supported volume. |
+| metadata | partial |  | Report the entry location, logical length, file attributes and modification time where available. |
+| read_stream | partial |  | Follow allocated ranges and produce zeros for logical holes within the output limit. |
+| raw_extract | partial |  | Use the common extraction plan. Keep device nodes and privileged modes off the host. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Validate referenced metadata and allocation. File contents have no independent checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
 ### Intel HEX records (`ihex`)
 
 Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, intel-hex. Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).
@@ -1335,10 +1515,8 @@ Each row is planned for every operation; the linked issues own the work and the 
 | NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
 | Virtual disk images (`virtual-disks`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | vdi, vmdk, vhd, vhdx, qcow, qcow2, xva | #107 | Sparse, differencing and backing extents go through an authorized resolver. |
 | DMG (UDIF) (`dmg`) | DMG/UDIF compressed/encrypted | udif | #116 | Reading the outer image is separate from its filesystem and from release DMG creation. |
-| FAT, NTFS and ext filesystem images (`pc-filesystems`) | FAT/NTFS/ext2/ext3/ext4 | fat, ntfs, ext2, ext3, ext4 | #108 | Per feature and read-only; no inference from a name. |
 | HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
 | SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
-| exFAT images (`exfat`) | exFAT |  | #108 | Verified separately; no inferred 7-Zip coverage. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |
@@ -1355,7 +1533,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-70 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+74 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

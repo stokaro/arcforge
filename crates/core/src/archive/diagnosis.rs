@@ -536,6 +536,11 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "GUID partition table" => "gpt",
         "Apple partition map" => "apm",
         "FAT volume" => "fat",
+        "exFAT volume" => "exfat",
+        "NTFS volume" => "ntfs",
+        "ext2 volume" => "ext2",
+        "ext3 volume" => "ext3",
+        "ext4 volume" => "ext4",
         "InstallShield" => "installshield",
         "XAR" => "xar",
         "ar" => "ar",
@@ -1068,7 +1073,8 @@ mod tests {
                 "object-files" => "object files",
                 "ihex" => "Intel HEX records",
                 "uefi" => "UEFI firmware files",
-                "mbr" | "gpt" | "apm" | "raw-disk" | "fat" => "disk images",
+                "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
+                | "ext4" => "disk images",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }
