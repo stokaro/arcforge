@@ -382,6 +382,9 @@ fn the_default_preset_is_used_unless_the_menu_says_otherwise() {
 #[test]
 fn the_free_edition_leaves_the_default_preset_alone() {
     let mut stage = Stage::new(|settings, folder| {
+        let mut filters = settings.saved::<FilterRules>();
+        filters.add("Without logs", no_logs()).unwrap();
+        settings.set_saved(&filters);
         let id = add(settings, "Tidy", tidy(folder));
         settings.set_default_preset(&id).unwrap();
     });
@@ -402,14 +405,28 @@ fn the_free_edition_leaves_the_default_preset_alone() {
     stage.workspace.dispatch_command(LISTED, &stage.context);
     assert!(stage.workspace.new_archive.is_none(), "{LISTED:?}");
 
-    // Reset Settings keeps what the edition does not show.
+    // A real change must reach disk without rewriting any of the full
+    // edition's presets, defaults, post actions, or saved filters.
+    let original = Settings::load(&file).unwrap();
+    let mut changed = original.clone();
+    changed.set_show_hidden_files(true);
+    assert_ne!(original, changed);
+    stage.workspace.save_setting(
+        crate::preferences::Change::ShowHiddenFiles(true),
+        &stage.context,
+    );
+    // Dropping the saver waits for queued writes.
+    stage.workspace.settings_saver = None;
+    assert_eq!(Settings::load(&file).unwrap(), changed);
+
+    // Reset Settings removes only the shared choice we changed.
     stage.workspace.save_setting(
         crate::preferences::Change::ResetOwned(stage.workspace.edition()),
         &stage.context,
     );
-    // Dropping the saver waits for what it has not written.
     stage.workspace.settings_saver = None;
     let kept = Settings::load(&file).unwrap();
+    assert_eq!(kept, original);
     let default = kept.default_preset(PresetKind::Create).unwrap();
     assert_eq!(default.name, "Tidy");
 }
