@@ -615,7 +615,7 @@ func capturePaneCommands(_ archive: URL) throws {
         let view = try openMenu("View")
         try highlight(title, in: view.menu)
         if let image {
-            try require(shoot(image, area: union([archiveWindow(), view.menu])), "No View menu image")
+            try require(shoot(image, area: display), "No View menu image")
         }
         try press(Key.enter)
         record("View > \(title)", keys: view.how + ", Down, Return")
@@ -624,7 +624,7 @@ func capturePaneCommands(_ archive: URL) throws {
         let names = [pane, "Show \(pane)", "Hide \(pane)", "Toggle \(pane)"].map { $0.lowercased() }
         let button = try awaitState("No \(pane) control in the toolbar") {
             toolbarItem { node in
-                ["AXButton", "AXCheckBox", "AXToggleButton"].contains(role(node))
+                ["AXButton", "AXCheckBox", "AXToggleButton", "AXRadioButton"].contains(role(node))
                     && ["AXTitle", "AXDescription", "AXLabel", "AXHelp", "AXIdentifier"].contains {
                         names.contains((text(node, $0) ?? "").lowercased())
                     }
@@ -649,6 +649,7 @@ func capturePaneCommands(_ archive: URL) throws {
     let before = try row("launch", selection: false)
     try click(CGPoint(x: before.minX + 64, y: before.midY))
     let open = try row("select Notes.txt")
+    report["pane_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
     try view("Hide Sidebar", image: "01-hide-sidebar")
     let left = try row("close Sidebar from View")
     try require(left.minX < open.minX - 60 && abs(left.maxX - open.maxX) <= 1, "The sidebar did not release its width")
@@ -667,6 +668,10 @@ func capturePaneCommands(_ archive: URL) throws {
     try restored(row("close Inspector with Command-I"), right)
     try view("Show Inspector", image: "02-show-inspector")
     try restored(row("reopen Inspector from View"), open)
+    try toolbar("Inspector")
+    try restored(row("close Inspector in the toolbar"), right)
+    try toolbar("Inspector")
+    try restored(row("reopen Inspector in the toolbar"), open)
     try press(11, .maskCommand)
     try restored(row("close Sidebar before quit"), left)
     try press(34, .maskCommand)
@@ -675,10 +680,12 @@ func capturePaneCommands(_ archive: URL) throws {
     quit()
     try start(archive)
     try restored(row("restore hidden panes on restart", selection: false), wide)
+    try require(shoot("03-restart", area: display), "No restart image")
     try toolbar("Sidebar")
     try restored(row("restore Sidebar after restart", selection: false), right)
     try press(34, .maskCommand)
     try restored(row("restore Inspector after restart", selection: false), open)
+    try require(shoot("04-restored", area: display), "No restored window image")
     quit()
     report["pane_commands_checked"] = true
 }
