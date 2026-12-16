@@ -142,6 +142,7 @@ impl Interpretation {
             Confidence::Signature if self.provider == super::super::views::PROVIDER => {
                 label.to_owned()
             }
+            Confidence::Contents if self.offset != 0 => label.to_owned(),
             Confidence::Signature
             | Confidence::Name
             | Confidence::Payload
@@ -584,9 +585,36 @@ fn programs(
             }
         };
         budget.charge_read(found.bytes_read)?;
-        let (format, label) = provider.format_of("", &[]);
+        let (format, label, confidence) = match found.archive {
+            ProgramArchive::Contents { format, .. } => {
+                let variant = provider
+                    .descriptor
+                    .variants
+                    .iter()
+                    .find(|v| v.id == format)
+                    .ok_or_else(|| ArchiveError::Unsupported("Unknown program contents".into()))?;
+                (
+                    variant.id.clone(),
+                    variant.label.clone(),
+                    Confidence::Contents,
+                )
+            }
+            _ => {
+                let (format, label) = provider.format_of("", &[]);
+                (format, label, Confidence::Structure)
+            }
+        };
         let (id, offset, evidence, start) = match found.archive {
             ProgramArchive::None => continue,
+            ProgramArchive::Contents { start, .. } => (
+                format!("{format}@{start}"),
+                start,
+                format!(
+                    "{label} header at byte {} after {kind}.",
+                    group_digits(start)
+                ),
+                Some(start),
+            ),
             ProgramArchive::At(start) => (
                 format!("{format}@{start}"),
                 start,
@@ -613,7 +641,7 @@ fn programs(
             provider: provider.descriptor.id.clone(),
             offset,
             length: length.saturating_sub(offset),
-            confidence: Confidence::Structure,
+            confidence,
             evidence,
             route: Route::AfterProgram { start },
         });

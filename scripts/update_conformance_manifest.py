@@ -14,6 +14,7 @@ SHA-256.
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
+  nsis             7-Zip payload files and Python lzma header bytes
   msi             7-Zip, msiextract and cabextract for the merge module
   streams         the payload table of the corpus the fixture comes from
   packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
@@ -441,6 +442,7 @@ def tree_bytes(root):
 def read_7z(data, scratch, suffix, password):
     seven = program(["7zz", "7z"], "ARCFORGE_7ZIP")
     archive = scratch / f"fixture.{suffix}"
+    force = ["-tnsis"] if suffix == "nsis" else []
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
     version = re.search(r"7-Zip[^:]*?(\d+\.\d+)", banner).group(1)
@@ -448,7 +450,7 @@ def read_7z(data, scratch, suffix, password):
     # input, so the password stays out of the arguments.
     answer = f"{password}\n" if password else ""
     listing = subprocess.run(
-        [seven, "l", "-slt", "-ba", str(archive)],
+        [seven, "l", *force, "-slt", "-ba", str(archive)],
         input=answer,
         capture_output=True,
         text=True,
@@ -456,7 +458,7 @@ def read_7z(data, scratch, suffix, password):
     ).stdout
     out = scratch / "7z"
     subprocess.run(
-        [seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)],
+        [seven, "x", *force, "-y", "-bd", "-bso0", f"-o{out}", str(archive)],
         input=answer,
         text=True,
         check=True,
@@ -505,6 +507,22 @@ def read_object(fixture, data, scratch):
         raw.append(entry(f"Resources/BITMAP/{number}/1033.bin", "file", image[14:]))
         exports.append(entry(f"Converted/BITMAP/{number}/1033.bmp", "file", image))
     return reader, raw + exports
+
+
+def read_nsis(data, scratch):
+    """The solid-lzma file-only installer. Keep header bytes as a fourth entry."""
+    reader, rows = read_7z(data, scratch, "nsis", None)
+    if [r["path"] for r in rows] != ["Guides/First.txt", "Guides/Second.txt", "Read me.txt"]:
+        raise SystemExit("Unexpected NSIS payload")
+    start = data.index(b"\xef\xbe\xad\xdeNullsoftInst") - 4
+    size, length = struct.unpack_from("<II", data, start + 20)
+    if start + length != len(data) or zlib.crc32(data[512:-4]) != int.from_bytes(data[-4:], "little"):
+        raise SystemExit("Wrong NSIS length or CRC32")
+    block = data[start + 28:-4]
+    decoded = lzma.decompress(block[:5] + b"\xff" * 8 + block[5:], lzma.FORMAT_ALONE)
+    if int.from_bytes(decoded[:4], "little") != size or len(decoded) < size + 4:
+        raise SystemExit("Inconsistent solid header size")
+    return reader, [entry("Installer data/Header.bin", "file", decoded[4:4 + size])] + rows
 
 
 def read_storage(data, scratch):
@@ -621,6 +639,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "nsis":
+        reader, entries = read_nsis(data, scratch)
     elif format_id == "ole-cfb":
         reader, entries = read_storage(data, scratch)
     elif format_id == "msi":

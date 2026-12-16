@@ -1264,6 +1264,23 @@
         {"id": 3, "path": "Sections/4 .symtab", "kind": "file", "size": 24, "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "nsis/solid-lzma",
+      "provider": "package-rs",
+      "format": "nsis",
+      "source": "tests/fixtures/nsis/solid-lzma.bin",
+      "name": "Notes.exe",
+      "creator": {"name": "makensis", "version": "3.10", "generator": "research/installer-fixtures/nsis.py"},
+      "input_sha256": "4155e7ee10f1660fb1d85d007c3614722cd00a80907756f50f2ec23ece61f631",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "Installer data/Header.bin", "kind": "file", "size": 4048, "sha256": "3d93777246108d3664551caade107c6f0949c92c5b432a61c4e9886a6ecfc131"},
+        {"id": 1, "path": "Guides/First.txt", "kind": "file", "size": 1260, "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"},
+        {"id": 2, "path": "Guides/Second.txt", "kind": "file", "size": 2160, "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"},
+        {"id": 3, "path": "Read me.txt", "kind": "file", "size": 31, "sha256": "7096cc6f37f3a92b4771f7771f3d79dace6e3475522ea4204c9f42855806ecac"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -1973,7 +1990,7 @@
     },
     {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."},
     {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
-    {"provider": "package-rs", "category": "wrong_password", "reason": "DEB, RPM and PKG have no encryption."},
+    {"provider": "package-rs", "category": "wrong_password", "reason": "The supported DEB, RPM, PKG and file-only NSIS variants have no password operation."},
     {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
     {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."},
     {"provider": "object-views-rs", "category": "wrong_password", "reason": "Section readers have no password operation."},

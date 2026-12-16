@@ -19,6 +19,8 @@ a signature or trust. Exporting a resource does not transfer a signature.
   the transformation and the original entry by ID and offset. Group icons
   and cursors also identify their image entries. These views can repeat
   data already counted under Sections and Resources.
+- A recognized [Windows installer](installer-files.md) opens as its files.
+  Choose the program to see its sections, resources and overlay.
 - To open a checked archive appended to a program, use **File > Open As…**.
   Return to the outer view with the same command. In the CLI, `info` gives
   the interpretation IDs. A filename extension alone cannot select a view.

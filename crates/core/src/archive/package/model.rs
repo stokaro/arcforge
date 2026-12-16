@@ -399,7 +399,7 @@ pub(super) fn build(
                     .last()
                     .and_then(|layer| match layer {
                         Layer::Stream(format) => Some(*format),
-                        Layer::Pbzx => None,
+                        Layer::Pbzx | Layer::SetupLzma => None,
                     });
                 let first = built.entries.len() as EntryId;
                 let TarPartEntries {

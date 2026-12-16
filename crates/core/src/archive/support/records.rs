@@ -1214,6 +1214,40 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const SETUP_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "Encrypted files are not offered.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No encrypted headers.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "Frames can share one compressed stream. A later file requires decoding its prefix.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "Only a self-contained setup file.",
+    ),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Static relative paths and file content only. No installer actions or permission changes.",
+    ),
+];
+
 pub const RECORDS: &[FormatRecord] = &[
     FormatRecord {
         id: "zip",
@@ -2268,14 +2302,70 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Static MSI and MSM reading only. See [Windows Installer](compound-storage.md#windows-installer).",
     },
-    pending(
-        "nsis",
-        "NSIS installer",
-        17,
-        &[],
-        &[91],
-        "Version, compressor, solid and custom layouts; setup code never runs.",
-    ),
+    FormatRecord {
+        id: "nsis",
+        label: "NSIS installer",
+        matrix_row: MATRIX_ROWS[17],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(PACKAGE_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "The Nullsoft first header at the end of a PE image. Open As keeps the enclosing program available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Static file records in NSIS 3 Unicode installers. The header appears separately under Installer data.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Reconstructed paths under $INSTDIR with the instruction offset in Header.bin and the referenced data block.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Read individual file contents or the decoded header. Solid blocks decode from the beginning.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Copy the file data by entry ID without running the setup program. Duplicate destinations stay distinct.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "No original script recovery.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Check the installer CRC32 on open, complete data frames and file offsets. There is no separate per-file checksum.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], PACKAGE_CREATE),
+            not_offered(O::Rewrite, S::Unsupported, &[], PACKAGE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: SETUP_FEATURES,
+        codecs: &[
+            package_codec("stored", "Uncompressed blocks."),
+            package_codec("deflate", "NSIS zlib, per block and solid."),
+            package_codec("lzma", "NSIS LZMA without filters, per block and solid."),
+        ],
+        pending: &[],
+        boundary: "NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).",
+    },
     pending(
         "inno",
         "Inno Setup installer",

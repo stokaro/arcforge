@@ -48,6 +48,8 @@ mod move_entries;
 mod new_folders;
 mod no_hard_links;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod nsis;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod object_views;
 mod open_stages;
 mod portable_cleanup;

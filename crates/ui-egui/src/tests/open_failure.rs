@@ -796,6 +796,32 @@ fn current_interpretation(workspace: &ArchiveWorkspace) -> String {
 }
 
 #[test]
+fn nsis_opens_as_files_and_can_switch_to_the_enclosing_program() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"nested.txt");
+    let bytes = include_bytes!("../../../../tests/fixtures/nsis/solid-lzma.bin");
+    fs::write(&fixture.path, bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(current_interpretation(&workspace), "nsis@5632");
+    let doc = workspace.document.as_ref().unwrap();
+    assert!(
+        doc.snapshot
+            .entries
+            .iter()
+            .any(|e| e.name.display == "Guides/Second.txt")
+    );
+    assert!(!doc.snapshot.capabilities().format.write);
+    assert!(workspace.toolbar_state().can_open_as);
+    workspace.dispatch_command(
+        WorkspaceCommand::OpenAsInterpretation("pe@0".into()),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), "pe@0");
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes.as_slice());
+}
+
+#[test]
 fn pe_resource_views_can_switch_to_the_zip_and_back_with_open_as() {
     let context = egui::Context::default();
     let fixture = Fixture::new(b"nested.txt");

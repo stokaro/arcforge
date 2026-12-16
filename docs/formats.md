@@ -1003,6 +1003,38 @@ Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. S
 | mszip | partial | unsupported |  | MSZIP blocks in a single media cabinet. |
 | lzx | partial | unsupported |  | LZX folders in a single media cabinet. |
 
+### NSIS installer (`nsis`)
+
+Epic #6 row: NSIS. Provider: `package-rs`. NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The Nullsoft first header at the end of a PE image. Open As keeps the enclosing program available. |
+| list | partial |  | Static file records in NSIS 3 Unicode installers. The header appears separately under Installer data. |
+| metadata | partial |  | Reconstructed paths under $INSTDIR with the instruction offset in Header.bin and the referenced data block. |
+| read_stream | partial |  | Read individual file contents or the decoded header. Solid blocks decode from the beginning. |
+| raw_extract | partial |  | Copy the file data by entry ID without running the setup program. Duplicate destinations stay distinct. |
+| transformed_export | unsupported |  | No original script recovery. |
+| test | partial |  | Check the installer CRC32 on open, complete data frames and file offsets. There is no separate per-file checksum. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted files are not offered. |
+| header_encryption | unsupported |  | No encrypted headers. |
+| solid_streams | partial |  | Frames can share one compressed stream. A later file requires decoding its prefix. |
+| volumes | unsupported |  | Only a self-contained setup file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Static relative paths and file content only. No installer actions or permission changes. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Uncompressed blocks. |
+| deflate | partial | unsupported |  | NSIS zlib, per block and solid. |
+| lzma | partial | unsupported |  | NSIS LZMA without filters, per block and solid. |
+
 ### OLE compound storage (`ole-cfb`)
 
 Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).
@@ -1044,7 +1076,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS | hxs | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Split WIM (`split-volumes`) | Numbered raw byte splits/native ZIP/7z/RAR/SFX volumes |  | #87 | A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check. |
-| NSIS installer (`nsis`) | NSIS |  | #91 | Version, compressor, solid and custom layouts; setup code never runs. |
 | Inno Setup installer (`inno`) | Inno Setup |  | #92 | Version-aware native and fallback coverage, with no blind fallback assumption. |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr | #105 | Independent layouts, helpers and versions; portable gaps stay recorded. |
 | Wise, Setup Factory, CreateInstall, Gentee and VISE (`legacy-installers`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | wise, setup factory, createinstall, gentee, vise | #105 | Per-family research and implementation follow-ups; a Windows worker is not portable parity. |

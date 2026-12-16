@@ -66,7 +66,7 @@ impl ObjectProvider {
     }
 }
 
-fn pe_offset(bytes: &[u8]) -> Option<u64> {
+pub(super) fn pe_offset(bytes: &[u8]) -> Option<u64> {
     if !bytes.starts_with(b"MZ") || bytes.len() < 64 {
         return None;
     }
@@ -79,7 +79,7 @@ fn pe_offset(bytes: &[u8]) -> Option<u64> {
 // layout before offering an outer view, even after a long DOS stub.
 const PE_PROBE: usize = 26;
 
-fn pe_header(header: &[u8]) -> bool {
+pub(super) fn pe_header(header: &[u8]) -> bool {
     header.len() >= PE_PROBE
         && header.starts_with(b"PE\0\0")
         && le16(header, 6) != 0

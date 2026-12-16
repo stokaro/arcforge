@@ -878,7 +878,10 @@ pub(in crate::archive) fn open_detected(
     // damaged before its first member, the file opens as the stream it is.
     // The same holds for an archive whose first members look like a
     // package's: it then opens as the archive it is.
-    let contents = chosen.confidence == Confidence::Contents;
+    // A package identified at the program boundary has its own signature.
+    // Once recognized, surface a damaged or unsupported installer. The
+    // user can still choose the program itself with Open As.
+    let contents = chosen.confidence == Confidence::Contents && !chosen.starts_after_program();
     let outer = (request.open_as.is_none()
         && (contents || chosen.confidence == Confidence::Payload))
         .then(|| {

@@ -13,6 +13,8 @@ with the codecs of `stream-rs`, read XML with `quick-xml`, and compute
 digests with the RustCrypto `md-5`, `sha1`, `sha2`, and `sha3` crates. No C library
 and no external program is used.
 
+For files embedded in Windows setup programs, see [Installer files](installer-files.md).
+
 ## What a package shows
 
 A DEB, an RPM or a PKG opens as the files it would install, at the root of

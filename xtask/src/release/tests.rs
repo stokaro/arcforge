@@ -1287,7 +1287,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "archive_provider_count":10,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","xar",
-            "deb","rpm","pkg","cab","ole-cfb","msi","pe","object-files"],
+            "deb","rpm","pkg","nsis","cab","ole-cfb","msi","pe","object-files"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1792,6 +1792,7 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "msi/module",
         "pe/bitmap",
         "object-files/elf",
+        "nsis/solid-lzma",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");

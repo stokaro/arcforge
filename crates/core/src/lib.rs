@@ -586,6 +586,7 @@ mod tests {
                 "deb",
                 "rpm",
                 "pkg",
+                "nsis",
                 "cab",
                 "ole-cfb",
                 "msi",
@@ -679,6 +680,7 @@ mod tests {
                 "pe",
                 "object-files",
                 "msi",
+                "nsis",
                 "ole-cfb"
             ]
         );

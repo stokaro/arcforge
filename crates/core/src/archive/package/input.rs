@@ -40,6 +40,8 @@ impl Window {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Layer {
     Stream(StreamFormat),
+    /// A five-byte LZMA header and a stream with an end marker.
+    SetupLzma,
     /// Apple's chunked XZ, around the payload of newer macOS packages.
     Pbzx,
 }
@@ -49,6 +51,7 @@ impl Layer {
         match self {
             Self::Stream(format) => format.label(),
             Self::Pbzx => "pbzx (XZ in chunks)",
+            Self::SetupLzma => "LZMA with no size field",
         }
     }
 
@@ -56,6 +59,7 @@ impl Layer {
         match self {
             Self::Stream(format) => format.codec(),
             Self::Pbzx => "lzma2",
+            Self::SetupLzma => "lzma",
         }
     }
 }
@@ -109,6 +113,8 @@ pub(super) struct Part {
     /// Every decoded byte is covered by a check that a read to the end
     /// verifies: the layers' own, or the part's digest.
     pub covered: bool,
+    /// Reaching a later item decodes earlier items in this block.
+    pub solid: bool,
     /// Where the members end in the decoded bytes.
     pub end: u64,
 }
@@ -121,6 +127,7 @@ impl Part {
             layers: Vec::new(),
             digest: None,
             covered: false,
+            solid: false,
             end: window.length,
         }
     }
@@ -547,6 +554,7 @@ pub(super) fn open_part(
         require_stream(match layer {
             Layer::Stream(format) => *format,
             Layer::Pbzx => StreamFormat::Xz,
+            Layer::SetupLzma => StreamFormat::LzmaAlone,
         })?;
     }
     let mut reader = WindowReader::new(file, part.window, meter);
@@ -620,9 +628,48 @@ fn spawn_layer(
         match layer {
             Some(Layer::Stream(format)) => decode(format, input, sink, limits, &mut |_| {}),
             Some(Layer::Pbzx) => pbzx(input, sink, limits),
+            Some(Layer::SetupLzma) => setup_lzma(input, sink, limits),
             None => copy(input, sink, limits),
         }
     })
+}
+
+/// Insert the absent eight-byte size field only in the decoder input.
+/// The counters, window and progress refer to the real installer bytes.
+fn setup_lzma(
+    input: &mut dyn Read,
+    sink: &mut dyn Write,
+    budget: &DecodeBudget<'_>,
+) -> Result<Decoded, StreamFailure> {
+    let mut header = [0xff; 13];
+    if budget.max_input < 5 {
+        return Err(StreamFailure::Limit {
+            limit: budget.input_limit.into(),
+        });
+    }
+    if let Err(e) = input.read_exact(&mut header[..5]) {
+        return Err(if e.kind() == io::ErrorKind::UnexpectedEof {
+            StreamFailure::Truncated
+        } else {
+            read_failure(e)
+        });
+    }
+    let mut joined = header.as_slice().chain(input);
+    let mut result = decode(
+        StreamFormat::LzmaAlone,
+        &mut joined,
+        sink,
+        &DecodeBudget {
+            max_input: budget.max_input.saturating_add(8),
+            ..*budget
+        },
+        &mut |_| {},
+    )?;
+    result.input_bytes = result
+        .input_bytes
+        .checked_sub(8)
+        .ok_or(StreamFailure::Truncated)?;
+    Ok(result)
 }
 
 /// The decoder of stored content: the bytes themselves.

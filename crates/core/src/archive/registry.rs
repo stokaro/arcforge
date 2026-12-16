@@ -393,7 +393,6 @@ pub trait ArchiveProvider: Send + Sync {
     }
 }
 
-/// What a provider's search after a program found.
 /// What recovery data can do for an open archive: repair it from its
 /// recovery record, or rebuild its volume set from recovery volumes.
 /// Formats without recovery data have neither.
@@ -406,6 +405,7 @@ pub struct RecoveryData {
     pub volume_set: bool,
 }
 
+/// What a provider's search after a program found.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProgramSearch {
     /// Bytes the search read.
@@ -432,6 +432,9 @@ pub enum ProgramArchive {
     None,
     /// One starts at this offset.
     At(u64),
+    /// A known installer layout in the program's overlay. As with packages
+    /// inside XAR, prefer its contents and keep the enclosing file available.
+    Contents { format: &'static str, start: u64 },
     /// One follows whose headers are encrypted: where it starts shows only
     /// once it is opened with its password.
     Encrypted,

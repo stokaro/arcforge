@@ -379,6 +379,37 @@ fn the_operation_after_an_inner_open_gets_what_the_chain_left() {
 }
 
 #[test]
+fn nsis_offers_its_payload_and_an_explicit_program_view() {
+    let fixture = Fixture::new();
+    let setup = fixture.0.join("Notes.exe");
+    let bytes = include_bytes!("../../../../tests/fixtures/nsis/solid-lzma.bin");
+    fs::write(&setup, bytes).unwrap();
+    let listing = success(cli("list", &setup, &["--json"]));
+    let path = "Guides/Second.txt";
+    let id = entry_id(&listing, path);
+    let out = fixture.0.join("payload");
+    success(cli(
+        "extract",
+        &setup,
+        &[
+            "--json",
+            "--entry",
+            &id.to_string(),
+            "--output",
+            out.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(
+        fs::read(out.join(path)).unwrap(),
+        b"Data from the second file.\n".repeat(80)
+    );
+    assert!(!out.join("Guides/First.txt").exists());
+    let pe = success(cli("list", &setup, &["--json", "--open-as", "pe@0"]));
+    entry_id(&pe, "Sections/1 .rsrc");
+    assert_eq!(fs::read(setup).unwrap(), bytes.as_slice());
+}
+
+#[test]
 fn pe_resource_views_export_bitmap_and_original_by_id_and_keep_the_zip_alternative() {
     let fixture = Fixture::new();
     let archive = create_zip(&fixture.0, "contents.zip", &[("nested.txt", b"Notes\n")]);
