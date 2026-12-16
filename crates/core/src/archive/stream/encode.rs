@@ -54,7 +54,7 @@ impl StreamFormat {
             Self::Xz | Self::Lzip => Some(0..=6),
             Self::Zstd => Some(1..=1),
             Self::Brotli => Some(0..=11),
-            Self::LzmaAlone | Self::Compress => None,
+            Self::LzmaAlone | Self::Compress | Self::DeflateRaw | Self::Lzma2Raw => None,
         }
     }
 
@@ -66,7 +66,7 @@ impl StreamFormat {
             Self::Bzip2 => Some(9),
             Self::Zstd => Some(1),
             Self::Brotli => Some(9),
-            Self::LzmaAlone | Self::Compress => None,
+            Self::LzmaAlone | Self::Compress | Self::DeflateRaw | Self::Lzma2Raw => None,
         }
     }
 }
@@ -336,7 +336,9 @@ impl<W: Write> Encoder<W> {
             | StreamFormat::Zstd
             | StreamFormat::Brotli
             | StreamFormat::Lzip
-            | StreamFormat::Compress => {
+            | StreamFormat::Compress
+            | StreamFormat::DeflateRaw
+            | StreamFormat::Lzma2Raw => {
                 Self::Other(codecs::Encoder::new(format, level, inner, kept)?)
             }
         })
@@ -889,8 +891,8 @@ fn open_created(
     let path = source.path.clone();
     let limits = ArchiveLimits::user_started();
     let policy = FilenamePolicy::default();
-    let opened = StreamProvider.open(source, &policy, &limits, cancel, None)?;
-    let descriptor = StreamProvider.descriptor();
+    let opened = StreamProvider::default().open(source, &policy, &limits, cancel, None)?;
+    let descriptor = StreamProvider::default().descriptor();
     let format = descriptor
         .variants
         .iter()

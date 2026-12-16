@@ -12,6 +12,8 @@ SHA-256.
   tar-*           CPython tarfile (with lzma for .tar.xz)
   7z              7-Zip (7zz or 7z)
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
+  ole-cfb         7-Zip for the storage directory and streams
+  msi             7-Zip, msiextract and cabextract for the merge module
   streams         the payload table of the corpus the fixture comes from
   packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
                   script, held to the digests of the files that the format's own
@@ -53,7 +55,8 @@ from xml.etree import ElementTree
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "tests" / "fixtures" / "conformance-manifest.json"
 PACKAGES = {"ar", "cpio", "xar", "deb", "rpm", "pkg"}
-STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "compress"}
+STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "compress",
+           "deflate-raw", "lzma2-raw"}
 
 
 def sha256(data):
@@ -462,11 +465,60 @@ def read_7z(data, scratch, suffix, password):
     for block in listing.strip().split("\n\n"):
         fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
         path = fields["Path"].replace(os.sep, "/")
-        if fields.get("Attributes", "").startswith("D") or fields.get("Folder") == "+":
+        # A compound storage has a blank size and no Folder flag in 7-Zip.
+        if (fields.get("Attributes", "").startswith("D") or fields.get("Folder") == "+"
+                or (suffix == "cfb" and (out / path).is_dir())):
             entries.append(entry(path, "directory"))
         else:
             entries.append(entry(path, "file", files[path]))
     return {"name": "7-Zip", "version": version}, entries
+
+
+def read_storage(data, scratch):
+    """The two versions of the storage fixture have the same directory tree."""
+    reader, records = read_7z(data, scratch, "cfb", None)
+    # 7-Zip visits siblings in sorted order. The public entry IDs visit each
+    # storage before its children, then its left and right siblings.
+    order = [
+        "First", "First/Empty", "First/plain", "First/雪.txt", "First/sectors.bin",
+        "empty", "mini", "Second", "Second/plain", "normal", "[5]opaque",
+    ]
+    paths = {record["path"]: record for record in records}
+    if len(records) != len(order) or paths.keys() != set(order):
+        raise SystemExit("7-Zip found a different set of storage objects")
+    return reader, [paths[path] for path in order]
+
+
+def read_module(data, scratch):
+    """Read the inert merge module's raw streams and two target paths independently."""
+    seven, records = read_7z(data, scratch, "msm", None)
+    for record in records:
+        record["path"] = "Raw storage/" + record["path"]
+    records.extend([entry("Raw storage", "directory"), entry("Files", "directory")])
+
+    msi = program(["msiextract"])
+    cab = program(["cabextract"])
+    names = subprocess.check_output([msi, "-l", scratch / "fixture.msm"], text=True).splitlines()
+    out = scratch / "payloads"
+    subprocess.run([cab, "-q", "-d", out, scratch / "7z/MergeModule.CABinet"], check=True)
+    files = tree_bytes(out)
+    # The independent fixture writer uses these two File keys. msiextract
+    # lists the long names, and cabextract names each file by its key.
+    keys = {"Read me.txt": "ReadMe", "Guide.txt": "Guide"}
+    if len(names) != len(keys) or files.keys() != set(keys.values()):
+        raise SystemExit("Unexpected merge module file count or cabinet keys")
+    folders = set()
+    for name in names:
+        path = pathlib.PurePosixPath("Files", name)
+        for folder in reversed(path.parents):
+            if folder.as_posix() not in (".", "Files") and folder not in folders:
+                folders.add(folder)
+                records.append(entry(folder.as_posix(), "directory"))
+        records.append(entry(path.as_posix(), "file", files.pop(keys[path.name])))
+    version = subprocess.check_output([msi, "--version"], text=True).strip()
+    cab_version = subprocess.check_output([cab, "-v"], text=True).splitlines()[0].split()[-1]
+    return {"name": "7-Zip, msiextract and cabextract",
+            "version": f"{seven['version']}, {version} and {cab_version}"}, records
 
 
 def read_rar(data, scratch, password):
@@ -534,7 +586,11 @@ def expectations(fixture, manifest, scratch):
         return data, parent["expected_by"], [dict(item) for item in parent["entries"]]
     data = mutate(fixture["id"], source_bytes(fixture["source"]), fixture.get("mutation", []))
     format_id = fixture["format"]
-    if format_id == "7z" or fixture["expected_by"]["name"] == "7-Zip":
+    if format_id == "ole-cfb":
+        reader, entries = read_storage(data, scratch)
+    elif format_id == "msi":
+        reader, entries = read_module(data, scratch)
+    elif format_id == "7z" or fixture["expected_by"]["name"] == "7-Zip":
         suffix = "7z" if format_id == "7z" else "zip"
         reader, entries = read_7z(data, scratch, suffix, fixture.get("password"))
     elif format_id in ("zip", "zip64"):

@@ -541,15 +541,16 @@ pub(super) fn finish_part(
         }
         Err(failure) => return Err(failure.into()),
     };
-    if let (Some(matches), Some(digest)) = (finished.digest, &part.digest) {
-        let label = digest.recorded.algorithm.label();
-        if matches {
-            contents.fact("Payload digest", format!("{label}, matches"));
-            covered = true;
-        } else {
-            contents.fact("Payload digest", format!("{label}, does not match"));
-            contents.damaged(format!("the {what} does not match its {label} digest"));
-            covered = false;
+    if !finished.digests.is_empty() {
+        covered = finished.digests.iter().all(|d| d.matches);
+        for d in finished.digests {
+            let label = d.labels;
+            if d.matches {
+                contents.fact(d.field, format!("{label}, matches"));
+            } else {
+                contents.fact(d.field, format!("{label}, does not match"));
+                contents.damaged(format!("the {what} does not match its {label} digest"));
+            }
         }
     }
     part.covered = covered;

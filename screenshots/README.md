@@ -182,6 +182,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Editor copy verification timeout](editor-release-timeout/README.md) | The native quit warning when checking a temporary editor copy runs out of time, on macOS 26, Windows and Linux |
 | [RAR volume sets](volume-sets/README.md) | Info for a six-volume RAR set opened from its last volume, and the missing-volume alert with Choose File…, on macOS 26, Windows and Linux x64 and ARM64 |
 | [RAR recovery data](rar-recovery/README.md) | The New Archive steps for a recovery record and recovery volumes, the check before rebuilding a missing volume, and the Repair Archive result, on macOS 26, Windows and Linux |
+| [Compound streams and installer files](compound-files/README.md) | Raw CFB stream, a file in an embedded MSI cabinet, and a missing external cabinet on three desktops |
 | [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26, Windows, and Linux |
 | [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
 | [macOS metadata in archives](macos-archive-metadata/README.md) | Extraction review and report, the metadata choice, and Finder metadata in the Inspector on macOS, Windows, and Linux |

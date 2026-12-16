@@ -74,7 +74,7 @@ pub const PUBLICATION_ACCESS: u32 = FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE;
 pub const READ_WITHOUT_WRITE_SHARING: u32 = FILE_SHARE_READ | FILE_SHARE_DELETE;
 
 /// Identity of a live filesystem object, including the full ID on ReFS.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FileIdentity {
     volume: u64,
     file: [u8; 16],

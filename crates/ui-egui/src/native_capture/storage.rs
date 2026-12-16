@@ -1,4 +1,4 @@
-//! Split ZIP, AppleDouble extraction and macOS metadata inspector
+//! Compound files, split ZIP, AppleDouble extraction and macOS metadata inspector
 //! capture states.
 
 use std::path::Path;
@@ -19,6 +19,20 @@ const EXTRACTION_FOLDER: &str = "Extracted Notes";
 /// The ZIP Finder's Compress would write, with one more AppleDouble file
 /// that describes nothing (scenes 101 to 104).
 const FINDER_ZIP: &str = "Notes from Finder.zip";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadyCompound {
+    pub snapshot_id: String,
+    pub archive_name: String,
+    pub format: String,
+    pub selected_entry: String,
+    pub selection_count: usize,
+    pub inspector_tab: u8,
+    pub preview: Option<String>,
+    pub missing: Option<String>,
+    pub picker_pending: bool,
+    pub dirty: bool,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadySplitZip {
@@ -74,6 +88,98 @@ pub struct ReadyMetadataView {
 }
 
 impl ArchiveWorkspace {
+    /// Select a real entry and observe the automatic File tab. An absent
+    /// cabinet must leave the archive open without asking for a file.
+    pub(crate) fn prepare_compound_capture(
+        &mut self,
+        scene: Scene,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.recovery_alert().is_some() {
+            return Ok(None);
+        }
+        let guide = "Files/Field Notes/Docs/Guide.txt";
+        let (archive, path) = match scene {
+            Scene::CompoundStream => ("Notebook.cfb", "First/plain"),
+            Scene::InstallerFile => ("Field Notes.msi", guide),
+            Scene::InstallerMedia => ("Separate media.msi", guide),
+            _ => return Err(format!("{} is not a compound scene", scene.name())),
+        };
+        let fixture = saved_copy.with_file_name(STORAGE_FOLDER).join(archive);
+        let Some(document) = self
+            .document
+            .clone()
+            .filter(|doc| doc.snapshot.path() == fixture)
+        else {
+            return self.open_storage_fixture(&fixture, context);
+        };
+        self.capture_open_failure_requested = false;
+        if self.view_mode != ViewMode::Outline || !self.query.is_empty() || self.folder.is_some() {
+            return Err(format!("{} requires the unfiltered Outline", scene.name()));
+        }
+        if !self.show_inspector {
+            self.show_inspector = true;
+            return Ok(None);
+        }
+        if self.inspector_tab != 0 {
+            self.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), context);
+            return Ok(None);
+        }
+        let entry = document
+            .snapshot
+            .entries
+            .iter()
+            .find(|e| e.name.display == path)
+            .ok_or_else(|| format!("{archive} lacks {path}"))?;
+        if self.selected != Some(entry.id) || self.selection_count() != 1 {
+            self.reveal_entry(entry.id, context);
+            return Ok(None);
+        }
+        if !self.capture_panes_settled() || self.capture_row_center(path).is_none() {
+            return Ok(None);
+        }
+        let missing = match document
+            .snapshot
+            .check_entry(crate::EntryAccess::Preview, entry.id)
+        {
+            Ok(()) => None,
+            Err(error) => {
+                let Some((_, reference, _)) = crate::open_failure::selectable_source(&error) else {
+                    return Err(format!("Could not preview {path}: {error}"));
+                };
+                Some(reference.to_owned())
+            }
+        };
+        let preview = match &self.preview {
+            Some(loaded) if loaded.preview.entry_id == entry.id && missing.is_none() => {
+                let bytes = loaded.preview.bytes.as_slice();
+                if bytes.len() > 128 {
+                    return Err("unexpected compound preview length".into());
+                }
+                Some(
+                    std::str::from_utf8(bytes)
+                        .map_err(|e| e.to_string())?
+                        .to_owned(),
+                )
+            }
+            None if missing.is_some() => None,
+            _ => return Ok(None),
+        };
+        Ok(Some(ReadyScene::Compound(ReadyCompound {
+            snapshot_id: document.snapshot.id.clone(),
+            archive_name: crate::archive_label(&fixture),
+            format: document.snapshot.capabilities().format.id.clone(),
+            selected_entry: entry.name.display.clone(),
+            selection_count: self.selection_count(),
+            inspector_tab: self.inspector_tab,
+            preview,
+            missing,
+            picker_pending: self.native_picker_pending(),
+            dirty: self.has_unsaved_changes(),
+        })))
+    }
+
     pub(super) fn prepare_split_zip_capture(
         &mut self,
         context: &egui::Context,

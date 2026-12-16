@@ -150,6 +150,11 @@ impl PackageSession {
                         attested: item.attested || item.check == Some(Check::Sum(0)),
                     });
                 }
+                if let Some(files) = &self.contents.external
+                    && let Body::Range { part, .. } = &item.body
+                {
+                    files.file(*part)?;
+                }
                 match &item.body {
                     Body::None => Ok(Data::None {
                         attested: item.attested,
@@ -178,6 +183,9 @@ impl PackageSession {
     }
 
     fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
+        if let Some(files) = &self.contents.external {
+            files.check()?;
+        }
         if Stamp::of(file)? == self.stamp
             && Handle::from_file(file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
                 == self.identity
@@ -356,6 +364,11 @@ impl Pass<'_> {
             }
             Err(error) => return Err(error.into()),
         };
+        // A caller can publish a replacement as soon as copy_entry returns.
+        // Recheck this part before success, even on the first pass.
+        if let Some(files) = &self.session.contents.external {
+            files.file(range.part)?.check_unchanged()?;
+        }
         let checked = !checking.is_empty();
         for (checking, label) in checking {
             passes(checking, label)?;
@@ -388,13 +401,11 @@ impl Pass<'_> {
                 self.settle()?;
             }
         }
-        let input = open_part(
-            &self.file,
-            &self.session.contents.parts[part],
-            &self.left(),
-            None,
-            sequential,
-        )?;
+        let description = &self.session.contents.parts[part];
+        let input = match &self.session.contents.external {
+            Some(files) => PartInput::sidecar(files.file(part)?, description.window, self.left()),
+            None => open_part(&self.file, description, &self.left(), None, sequential)?,
+        };
         self.current = Some((part, input));
         Ok(())
     }
@@ -414,13 +425,14 @@ impl Pass<'_> {
         {
             let finished = decoded.finish(&self.file)?;
             let failure = match finished.decoded {
-                Ok(_) | Err(StreamFailure::TrailingData { .. }) => (finished.digest == Some(false))
-                    .then(|| {
+                Ok(_) | Err(StreamFailure::TrailingData { .. }) => {
+                    finished.digests.iter().any(|d| !d.matches).then(|| {
                         ArchiveError::InvalidArchive(format!(
                             "{} does not match its digest",
                             part.name
                         ))
-                    }),
+                    })
+                }
                 Err(failure) => Some(failure.into()),
             };
             match failure {
@@ -546,6 +558,39 @@ fn copy_bytes(
 }
 
 impl ArchiveSession for PackageSession {
+    fn volume_files(&self) -> Vec<PathBuf> {
+        let Some(parts) = self
+            .contents
+            .external
+            .as_ref()
+            .and_then(|files| files.parts.as_ref())
+        else {
+            return Vec::new();
+        };
+        let mut files = parts
+            .files()
+            .iter()
+            .map(|file| file.path().to_owned())
+            .collect::<Vec<_>>();
+        if !files.is_empty() {
+            files.insert(0, self.path.clone());
+        }
+        files
+    }
+    fn shared_inputs(&self) -> Option<&crate::archive::source::Parts> {
+        self.contents.external.as_ref()?.parts.as_deref()
+    }
+    fn source_length(&self) -> Option<u64> {
+        let files = self.contents.external.as_ref()?;
+        let initial = self.stamp.length;
+        let Some(parts) = &files.parts else {
+            return Some(initial);
+        };
+        parts
+            .files()
+            .iter()
+            .try_fold(initial, |sum, f| sum.checked_add(f.len()))
+    }
     fn reinterpret(
         &self,
         policy: &FilenamePolicy,
@@ -645,6 +690,9 @@ impl ArchiveSession for PackageSession {
     }
 
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        if self.contents.external.is_some() {
+            return self.data(id).map(drop);
+        }
         match self.data(id) {
             Err(error @ (ArchiveError::EntryNotFound(_) | ArchiveError::Unsupported(_))) => {
                 Err(error)
@@ -725,6 +773,9 @@ impl ArchiveSession for PackageSession {
         )
         .map_err(|failed| failed.error)?;
         cancel.check()?;
+        if let Some(files) = &self.contents.external {
+            files.check()?;
+        }
         Ok(bytes)
     }
 

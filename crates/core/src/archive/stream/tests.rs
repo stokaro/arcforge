@@ -85,6 +85,8 @@ fn format_of(name: &str) -> StreamFormat {
         "brotli" => StreamFormat::Brotli,
         "lzip" => StreamFormat::Lzip,
         "compress" => StreamFormat::Compress,
+        "deflate-raw" => StreamFormat::DeflateRaw,
+        "lzma2-raw" => StreamFormat::Lzma2Raw,
         other => panic!("unknown family {other}"),
     }
 }
@@ -252,6 +254,10 @@ fn signatures_choose_formats_and_suffixes_choose_only_unsigned_ones() {
         let format = format_of(fixture.name);
         let by_signature = StreamFormat::from_signature(&fixture.bytes);
         match format {
+            StreamFormat::DeflateRaw | StreamFormat::Lzma2Raw => {
+                assert_eq!(by_signature, None, "{}", fixture.name);
+                assert_eq!(StreamFormat::from_name(fixture.name, &fixture.bytes), None);
+            }
             StreamFormat::Brotli | StreamFormat::Zlib | StreamFormat::LzmaAlone => {
                 assert_eq!(by_signature, None, "{}", fixture.name);
                 let name = format!("file.{}", format.extension());
@@ -434,6 +440,121 @@ fn every_decoder_stops_a_highly_compressed_input_at_the_output_budget() {
             StreamFailure::limit("test output"),
             "{}",
             fixture.name
+        );
+    }
+}
+
+#[test]
+fn raw_readers_retry_interrupted_input_including_the_final_probe() {
+    struct Interrupted<'a> {
+        bytes: &'a [u8],
+        interrupt: bool,
+    }
+
+    impl std::io::Read for Interrupted<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.interrupt = !self.interrupt;
+            if self.interrupt {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            let len = buf.len().min(7);
+            self.bytes.read(&mut buf[..len])
+        }
+    }
+
+    let corpus = corpus();
+    for name in ["deflate-raw/text.deflate", "lzma2-raw/text.lzma2"] {
+        let bytes = &corpus.get(name).bytes;
+        let mut reader = Interrupted {
+            bytes,
+            interrupt: false,
+        };
+        let mut result = Vec::new();
+        let decoded = decode(
+            format_of(name),
+            &mut reader,
+            &mut result,
+            &DecodeBudget {
+                max_input: bytes.len() as u64,
+                input_limit: "input",
+                max_output: 10_440,
+                output_limit: "output",
+                deadline: None,
+                time_limit: "time",
+                cancel: &CancellationToken::new(),
+                memory: DecoderMemory::Allowed(16 * 1024 * 1024),
+                recorded_size: None,
+            },
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        assert_eq!(decoded.input_bytes, bytes.len() as u64);
+        assert_eq!(hex(&Sha256::digest(result)), corpus.payloads["text"].1);
+    }
+}
+
+#[test]
+fn raw_streams_end_exactly_once_and_honor_every_decode_budget() {
+    let corpus = corpus();
+    for name in ["deflate-raw/text.deflate", "lzma2-raw/text.lzma2"] {
+        let bytes = &corpus.get(name).bytes;
+        let format = format_of(name);
+        assert!(StreamFormat::from_signature(bytes).is_none());
+        assert!(StreamFormat::from_name(name, bytes).is_none());
+        assert!(StreamFormat::of_suffix(format.extension()).is_none());
+        assert!(!format.writes());
+        let exact = Limits {
+            max_input: bytes.len() as u64,
+            max_output: 10_440,
+            ..Limits::default()
+        };
+        let (decoded, _) = run(format, bytes, &exact).unwrap();
+        assert!(!decoded.checked);
+        assert_eq!(decoded.members, 1);
+        for keep in [0, bytes.len() / 2, bytes.len() - 1] {
+            assert_eq!(
+                decode_all(format, &bytes[..keep]).unwrap_err(),
+                StreamFailure::Truncated,
+                "{name} at {keep}"
+            );
+        }
+        assert_eq!(
+            decode_all(format, &[bytes.as_slice(), &[0]].concat()).unwrap_err(),
+            StreamFailure::TrailingData {
+                offset: Some(bytes.len() as u64)
+            }
+        );
+        let mut limits = Limits {
+            max_input: exact.max_input - 1,
+            ..Limits::default()
+        };
+        assert_eq!(
+            run(format, bytes, &limits).unwrap_err(),
+            StreamFailure::limit("test input")
+        );
+        limits.max_input = exact.max_input;
+        limits.max_output = 10_439;
+        assert_eq!(
+            run(format, bytes, &limits).unwrap_err(),
+            StreamFailure::limit("test output")
+        );
+        limits.max_output = exact.max_output;
+        limits.memory = DecoderMemory::Allowed(1024);
+        assert!(matches!(
+            run(format, bytes, &limits),
+            Err(StreamFailure::Memory { .. })
+        ));
+        limits.memory = DecoderMemory::Available;
+        limits.deadline = Some(Instant::now());
+        assert_eq!(
+            run(format, bytes, &limits).unwrap_err(),
+            StreamFailure::limit("test time")
+        );
+        limits.deadline = None;
+        limits.cancel.cancel();
+        assert_eq!(
+            run(format, bytes, &limits).unwrap_err(),
+            StreamFailure::Cancelled
         );
     }
 }

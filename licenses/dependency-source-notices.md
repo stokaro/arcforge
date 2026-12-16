@@ -4852,6 +4852,26 @@ SHA-256: `378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397`.
 
 [Full notice](#notice-378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397).
 
+## keccak@0.1.6
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/RustCrypto/sponges/tree/master/keccak>.
+
+Manifest authors (not a substituted copyright notice): RustCrypto Developers.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5`.
+
+[Full notice](#notice-a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `bdebaf9156a298f8fdab56dd26cb5144673de522d80f4c0d88e0039145f147f9`.
+
+[Full notice](#notice-bdebaf9156a298f8fdab56dd26cb5144673de522d80f4c0d88e0039145f147f9).
+
 ## khronos_api@3.1.0
 
 Declared license: `Apache-2.0`.
@@ -7591,6 +7611,26 @@ SHA-256: `a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5`.
 SHA-256: `831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25`.
 
 [Full notice](#notice-831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25).
+
+## sha3@0.10.8
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/RustCrypto/hashes>.
+
+Manifest authors (not a substituted copyright notice): RustCrypto Developers.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5`.
+
+[Full notice](#notice-a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `f18f6229547ab07f0b7b3e1f83acad8bb436f5f4c95a8a98b44f876caa00f04e`.
+
+[Full notice](#notice-f18f6229547ab07f0b7b3e1f83acad8bb436f5f4c95a8a98b44f876caa00f04e).
 
 ## shlex@2.0.1
 
@@ -28442,6 +28482,36 @@ DEALINGS IN THE SOFTWARE.
   </copyright>
 ````
 
+## Notice bdebaf9156a298f8fdab56dd26cb5144673de522d80f4c0d88e0039145f147f9
+
+````text
+Copyright (c) 2018-2022 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
 ## Notice c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae
 
 ````text
@@ -32057,6 +32127,39 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+````
+
+## Notice f18f6229547ab07f0b7b3e1f83acad8bb436f5f4c95a8a98b44f876caa00f04e
+
+````text
+Copyright (c) 2006-2009 Graydon Hoare
+Copyright (c) 2009-2013 Mozilla Foundation
+Copyright (c) 2014 Sébastien Martini
+Copyright (c) 2016-2023 Artyom Pavlov, Marek Kotewicz
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ````
 
 ## Notice f1a2b233e8a9a71c40f4aa885be08a0842ac85bb8588703c1dd7e6e6502e3124

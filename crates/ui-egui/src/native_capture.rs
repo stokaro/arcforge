@@ -36,7 +36,9 @@ pub use preparation::ReadyPreparation;
 pub(crate) use rar::LONG_TAR_FIXTURE;
 pub use rar::ReadyOpenStatus;
 pub use recovery::ReadyRecovery;
-pub use storage::{MetadataLayout, ReadyAppleDoubleReport, ReadyMetadataView, ReadySplitZip};
+pub use storage::{
+    MetadataLayout, ReadyAppleDoubleReport, ReadyCompound, ReadyMetadataView, ReadySplitZip,
+};
 pub use temporary::{CopyEdit, EditorCaptureCopy, ReadyTemporaryAlert};
 
 use super::lifecycle::{Decision, Transition};
@@ -318,6 +320,9 @@ pub enum Scene {
     /// result alert says what was repaired and offers Open Repaired
     /// Archive and the file manager's Show action. The observer chooses OK.
     RepairResult,
+    CompoundStream,
+    InstallerFile,
+    InstallerMedia,
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
@@ -455,6 +460,9 @@ impl Scene {
         Self::NewRarRecoveryVolumes,
         Self::RebuildVolumesCheck,
         Self::RepairResult,
+        Self::CompoundStream,
+        Self::InstallerFile,
+        Self::InstallerMedia,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
@@ -541,6 +549,9 @@ impl Scene {
             Self::Empty => "03-empty-window",
             Self::OpenAsAlert => "82-open-as-alert",
             Self::MissingVolumeAlert => "86-missing-volume-alert",
+            Self::CompoundStream => "132-compound-stream",
+            Self::InstallerFile => "133-installer-file",
+            Self::InstallerMedia => "134-installer-media",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
@@ -761,6 +772,7 @@ pub enum ReadyScene {
     FreshStart(ReadyFreshStart),
     Empty,
     OpenFailure(ReadyOpenFailure),
+    Compound(ReadyCompound),
     SplitZip(ReadySplitZip),
     AppleDoubleReview(ReadyInputAlert),
     AppleDoubleReport(ReadyAppleDoubleReport),
@@ -2142,6 +2154,9 @@ impl ArchiveWorkspace {
                         .join(folder)
                         .join(storage::SPLIT_FIRST),
                 );
+            }
+            Scene::CompoundStream | Scene::InstallerFile | Scene::InstallerMedia => {
+                return self.prepare_compound_capture(scene, context, saved_copy);
             }
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {

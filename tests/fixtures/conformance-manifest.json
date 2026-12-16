@@ -589,6 +589,32 @@
       "test": "verified"
     },
     {
+      "id": "deflate-raw/text.deflate",
+      "provider": "stream-rs",
+      "format": "deflate-raw",
+      "entry_point": "explicit",
+      "source": "tests/fixtures/stream-corpus.txt#deflate-raw/text.deflate",
+      "name": "text.deflate",
+      "creator": {"name": "zlib", "version": "1.2.12", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "df83b5020d6d47974c52c38343c1005cd8ebc83fe0a419ea665fb568f4b5f77e",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
+      "id": "lzma2-raw/text.lzma2",
+      "provider": "stream-rs",
+      "format": "lzma2-raw",
+      "entry_point": "explicit",
+      "source": "tests/fixtures/stream-corpus.txt#lzma2-raw/text.lzma2",
+      "name": "text.lzma2",
+      "creator": {"name": "XZ Utils", "version": "5.8.5", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "b1e0d5ac60ba84f6f1c24214b02d39b63cce0621e1bf84433332620fea8625f2",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
       "id": "brotli/text.br",
       "provider": "stream-rs",
       "format": "brotli",
@@ -1066,6 +1092,83 @@
           {"member": "Package Data/Scripts/._preinstall", "describes": "Package Data/Scripts/preinstall"}
         ]
       }
+    },
+    {
+      "id": "msi/module",
+      "provider": "compound-rs",
+      "format": "msi",
+      "source": "tests/fixtures/compound/module.msm",
+      "name": "module.msm",
+      "creator": {"name": "msitools", "version": "0.106", "generator": "research/compound-fixtures/generate_installers.py"},
+      "input_sha256": "27e746c5c6055efef96dcc9d79dde12c2587a680f158233f5acff7db386389c4",
+      "expected_by": {"name": "7-Zip, msiextract and cabextract", "version": "26.06, 0.106 and 1.11"},
+      "entries": [
+        {"id": 0, "path": "Raw storage/!File", "kind": "file", "size": 40, "sha256": "dd6d9643e42873497738389d22ec84d6f08b9a5c7405ecc2eed6fcf57b6b9ebb"},
+        {"id": 1, "path": "Raw storage/!_Columns", "kind": "file", "size": 160, "sha256": "7b455ebee79292a3b74b86e3db57c53effd76f8e4f33b35997ce6cc61db68333"},
+        {"id": 2, "path": "Raw storage/!_Tables", "kind": "file", "size": 8, "sha256": "932f4a7096b6f55d6b968a8a6ab6df3fe826f888a7bd8c2bad7afd91e291f007"},
+        {"id": 3, "path": "Raw storage/!Directory", "kind": "file", "size": 18, "sha256": "f46cf79a6b14202ce22cffa195de4c688dc8ed92dd0cd665942bd79f5db68823"},
+        {"id": 4, "path": "Raw storage/!Component", "kind": "file", "size": 24, "sha256": "b4c269645b9d322467335e3e73d1e8b8e64e9b191387a775d2bbb3585c83c8b7"},
+        {"id": 5, "path": "Raw storage/!_StringData", "kind": "file", "size": 339, "sha256": "d9e5233a40a4463efc6b4bec5271f9109b1bfbd56760e5ed35ba7c777922e900"},
+        {"id": 6, "path": "Raw storage/!_StringPool", "kind": "file", "size": 160, "sha256": "a7d6e89bf84390e862d242ebb7e919bfb5c4e122c91f9c44c20e8d456c068b1f"},
+        {"id": 7, "path": "Raw storage/!ModuleSignature", "kind": "file", "size": 6, "sha256": "a3dacdd916abfd1cbc32c0ed2d6a3967da97624ba640b952a903a1f87147f192"},
+        {"id": 8, "path": "Raw storage/MergeModule.CABinet", "kind": "file", "size": 126, "sha256": "cd228016307825273451eb5a4040e7bc12c1dbfb13eda0637be1e687e76dbc15"},
+        {"id": 9, "path": "Raw storage/[5]SummaryInformation", "kind": "file", "size": 348, "sha256": "b5a8c4b3a7f9ba3ea5d1fde8e9dbc97365f8896088cc1cdddaac2a1cea1a8d1b"},
+        {"id": 10, "path": "Raw storage", "kind": "directory"},
+        {"id": 11, "path": "Files", "kind": "directory"},
+        {"id": 12, "path": "Files/Field Notes", "kind": "directory"},
+        {"id": 13, "path": "Files/Field Notes/Read me.txt", "kind": "file", "size": 9, "sha256": "0378767b3aa93349bb79cdd0ba46bd5979bb7adfb8cbcfe2404097479935be50"},
+        {"id": 14, "path": "Files/Field Notes/Docs", "kind": "directory"},
+        {"id": 15, "path": "Files/Field Notes/Docs/Guide.txt", "kind": "file", "size": 17, "sha256": "44963028429107c84160970559aa63ea0c60340727ec8637c49d9294d7aae557"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ole-cfb/storage-v3",
+      "provider": "compound-rs",
+      "format": "ole-cfb",
+      "source": "tests/fixtures/compound/storage-v3.cfb",
+      "name": "storage-v3.cfb",
+      "creator": {"name": "cfb", "version": "0.14.0", "generator": "research/compound-fixtures/src/main.rs"},
+      "input_sha256": "374f437fb40a5be1ecff41a02770c80785c94dce4190a930fdb3ebf2124253bb",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "First", "kind": "directory"},
+        {"id": 1, "path": "First/Empty", "kind": "directory"},
+        {"id": 2, "path": "First/plain", "kind": "file", "size": 6, "sha256": "b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41"},
+        {"id": 3, "path": "First/雪.txt", "kind": "file", "size": 139, "sha256": "89d8bbcf36850500adada903d6e46b8ba2af25ad3ecc2e2160a1325094f4ef52"},
+        {"id": 4, "path": "First/sectors.bin", "kind": "file", "size": 8417, "sha256": "910b78cfbba8e01efbd1f7a514394c564f9d2378e2d1aace0c0ffb2c96885880"},
+        {"id": 5, "path": "empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 6, "path": "mini", "kind": "file", "size": 4095, "sha256": "8f3d0672314ee808ec3428e2c730c0753d86b8a1176f40cceb9317763263ad4f"},
+        {"id": 7, "path": "Second", "kind": "directory"},
+        {"id": 8, "path": "Second/plain", "kind": "file", "size": 7, "sha256": "480c2336b410f1ad5f8bf1b28944490255804b65350c527787e74ebdd511e3a4"},
+        {"id": 9, "path": "normal", "kind": "file", "size": 4096, "sha256": "7b962f03e77f96fa63cc31c4a1b7f1f6e0e977abb65a19e51d93fe5b74907213"},
+        {"id": 10, "path": "[5]opaque", "kind": "file", "size": 8, "sha256": "45447b7afbd5e544f7d0f1df0fccd26014d9850130abd3f020b89ff96b82079f"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ole-cfb/storage-v4",
+      "provider": "compound-rs",
+      "format": "ole-cfb",
+      "source": "tests/fixtures/compound/storage-v4.cfb",
+      "name": "storage-v4.cfb",
+      "creator": {"name": "cfb", "version": "0.14.0", "generator": "research/compound-fixtures/src/main.rs"},
+      "input_sha256": "e0ad37b9e69e55677cc94fde2562454b089294eee0dc3b5a65c4a8b63ddae9b6",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "First", "kind": "directory"},
+        {"id": 1, "path": "First/Empty", "kind": "directory"},
+        {"id": 2, "path": "First/plain", "kind": "file", "size": 6, "sha256": "b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41"},
+        {"id": 3, "path": "First/雪.txt", "kind": "file", "size": 139, "sha256": "89d8bbcf36850500adada903d6e46b8ba2af25ad3ecc2e2160a1325094f4ef52"},
+        {"id": 4, "path": "First/sectors.bin", "kind": "file", "size": 8417, "sha256": "910b78cfbba8e01efbd1f7a514394c564f9d2378e2d1aace0c0ffb2c96885880"},
+        {"id": 5, "path": "empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 6, "path": "mini", "kind": "file", "size": 4095, "sha256": "8f3d0672314ee808ec3428e2c730c0753d86b8a1176f40cceb9317763263ad4f"},
+        {"id": 7, "path": "Second", "kind": "directory"},
+        {"id": 8, "path": "Second/plain", "kind": "file", "size": 7, "sha256": "480c2336b410f1ad5f8bf1b28944490255804b65350c527787e74ebdd511e3a4"},
+        {"id": 9, "path": "normal", "kind": "file", "size": 4096, "sha256": "7b962f03e77f96fa63cc31c4a1b7f1f6e0e977abb65a19e51d93fe5b74907213"},
+        {"id": 10, "path": "[5]opaque", "kind": "file", "size": 8, "sha256": "45447b7afbd5e544f7d0f1df0fccd26014d9850130abd3f020b89ff96b82079f"}
+      ],
+      "test": "unverified"
     },
     {
       "id": "cab/stored",
@@ -1556,8 +1659,9 @@
       "from": "ar/gnu-long.a",
       "source": "tests/fixtures/package-corpus.txt#thin.a",
       "source_sha256": "daa0cc8711d97a2d656e27c34db7d1ae4ed326b93567ef726785d4900019b45f",
+      "mutation": [{"replace": {"from": "/0  ", "to": "/0:8", "count": 1}}],
       "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
-      "note": "A thin archive of GNU ar 2.44, which has the names of files and not their data."
+      "note": "A GNU thin member referring to a member of another library at offset 8."
     },
     {
       "id": "ar/gnu-long.a/duplicate_name",
@@ -1651,6 +1755,65 @@
       "note": "The package from byte 1000 on, named as part 2 of a numbered split, without part 1 beside it."
     },
     {
+      "id": "msi/module/missing_volume",
+      "category": "missing_volume",
+      "from": "msi/module",
+      "source": "tests/fixtures/compound/external.msi",
+      "source_sha256": "819490f8aee19ef930cca995342ae142d29e737773f5092dd6464a0e73340a34",
+      "mutation": [],
+      "name": "external.msi",
+      "expect": {"operation": "raw_extract", "error": "missing_sidecar"},
+      "note": "The Media table needs notes.cab next to the installer. Only the MSI is present."
+    },
+    {
+      "id": "msi/module/unsupported_method",
+      "category": "unsupported_method",
+      "from": "msi/module",
+      "mutation": [{"set": {"offset": 1514, "hex": "7215"}}],
+      "expect": {"operation": "raw_extract", "error": "unsupported"},
+      "note": "The embedded cabinet names Quantum level 7 in place of MSZIP. Its bytes remain available under Raw storage."
+    },
+    {
+      "id": "ole-cfb/storage-v3/truncated",
+      "category": "truncated",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"truncate": 28}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Only the first 28 bytes of the header remain."
+    },
+    {
+      "id": "ole-cfb/storage-v3/corrupt_header",
+      "category": "corrupt_header",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"set": {"offset": 516, "hex": "01000000"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The first directory sector points to itself in the FAT."
+    },
+    {
+      "id": "ole-cfb/storage-v3/path_traversal",
+      "category": "path_traversal",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"set": {"offset": 1152, "hex": "2e002e002f00"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "A storage name with an embedded slash is refused before it can create a path."
+    },
+    {
+      "id": "ole-cfb/storage-v3/oversized_entry",
+      "category": "oversized_entry",
+      "from": "ole-cfb/storage-v3",
+      "max_entry_bytes": 4,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "A four-byte extraction budget cannot hold the first stream."
+    },
+    {
+      "id": "ole-cfb/storage-v3/duplicate_name",
+      "category": "duplicate_name",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"set": {"offset": 3200, "hex": "6d0069006e0069000000"}}, {"set": {"offset": 3264, "hex": "0a00"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 11},
+      "note": "Two streams named mini have distinct directory IDs and the same output path."
+    },
+    {
       "id": "cab/stored/truncated",
       "category": "truncated",
       "from": "cab/stored",
@@ -1728,6 +1891,7 @@
     {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."},
     {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
     {"provider": "package-rs", "category": "wrong_password", "reason": "DEB, RPM and PKG have no encryption."},
+    {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
     {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."}
   ],
   "writes": [

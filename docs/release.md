@@ -34,7 +34,16 @@ See [credential setup](mac-app-store-setup.md) and
 
 The required platforms remain macOS, Windows, and GNU/Linux on x86-64 and ARM64. Changing target coverage requires an explicit contract change and review of the packaging layout, native prerequisites, and evidence. A missing job or artifact is a failure, not a reduced release matrix.
 
+The [FreeBSD guest check](freebsd.md) runs separately. It builds the core
+and CLI from source and publishes no release archive.
+
 ## Package and inspect on the native target
+
+The direct package check runs the shipped CLI against both versions of the
+[compound storage fixtures](compound-storage.md#reproducing-the-reference-files)
+and the [merge module](compound-storage.md#installer-fixtures) as data.
+It verifies the complete listing, the unverified integrity result and the
+extracted directory tree against independent file sizes and SHA-256 values.
 
 ```sh
 cargo xtask package --target x86_64-unknown-linux-gnu
@@ -592,7 +601,8 @@ commands above and their write evidence.
     GNU, USTAR and PAX layouts and an XZ-compressed TAR, from GNU tar
     1.35, bsdtar 3.5.3 and XZ Utils;
   - one file per stream format from the
-    [stream corpus](../tests/fixtures/stream-corpus.txt);
+    [stream corpus](../tests/fixtures/stream-corpus.txt), including explicit
+    `--open-as` reads of raw Deflate and raw LZMA2;
   - two RAR archives: field notes from RAR 6.24 and a solid RAR 7.23
     archive;
   - the AR, CPIO, CPGZ, DEB, RPM, XAR, and PKG cases from the

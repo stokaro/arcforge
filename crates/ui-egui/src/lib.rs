@@ -1292,9 +1292,8 @@ pub struct ArchiveWorkspace {
     /// The ticket of a pending Reopen revalidation. Only its own reply may
     /// clear the source conflict.
     revalidating: Option<Ticket>,
-    /// The ticket of a pending Revert reload and the source revision it
-    /// replaces. The document stays until that reply succeeds.
-    reverting: Option<(Ticket, String)>,
+    /// A pending reload keeps the current document until its own reply succeeds.
+    reloading: Option<(Ticket, lifecycle::Reload)>,
     /// The generation at which the unsaved-changes alert could not be shown.
     /// Repeating the transition at that generation discards the edits.
     alert_unavailable: Option<u64>,
@@ -1713,7 +1712,7 @@ impl ArchiveWorkspace {
             trash_request: None,
             edit_pending: false,
             revalidating: None,
-            reverting: None,
+            reloading: None,
             alert_unavailable: None,
             transition: None,
             preview: None,
@@ -2638,7 +2637,7 @@ impl ArchiveWorkspace {
             && !self.blocks_selection
             && !self.edit_pending
             && self.transition.is_none()
-            && self.reverting.is_none()
+            && self.reloading.is_none()
             && !self.native_picker_pending()
     }
 
@@ -4383,7 +4382,7 @@ impl ArchiveWorkspace {
                 self.select_after_rename = None;
                 self.command_after_rename = None;
                 self.revalidating = None;
-                self.reverting = None;
+                self.reloading = None;
                 self.filename_review.preparing = false;
                 self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
@@ -4451,11 +4450,11 @@ impl ArchiveWorkspace {
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
         let applying_filenames = std::mem::take(&mut self.filename_review.applying);
         let revalidating = self.revalidating.take() == Some(reply.ticket);
-        let reverting = self
-            .reverting
+        let reloading = self
+            .reloading
             .take()
             .filter(|(ticket, _)| *ticket == reply.ticket)
-            .map(|(_, revision)| revision);
+            .map(|(_, reload)| reload);
         self.edit_pending = false;
         let renamed = self.rename_in_flight.take();
         if renamed.is_none() {
@@ -4572,8 +4571,13 @@ impl ArchiveWorkspace {
                 rows,
                 query,
                 mode,
-            }) => match reverting {
-                Some(revision) => self.finish_revert(document, rows, &revision),
+            }) => match reloading {
+                Some(lifecycle::Reload::Revert(revision)) => {
+                    self.finish_revert(document, rows, &revision)
+                }
+                Some(lifecycle::Reload::Source(picked)) => {
+                    self.install_with_source(document, rows, picked)
+                }
                 None => {
                     self.install_document(document, rows, query, mode);
                     if let Some(status) = self.relocated_status.take() {
@@ -4643,9 +4647,14 @@ impl ArchiveWorkspace {
                 self.restore_filter();
                 self.finish_revalidation(false);
             }
-            Err(error) if reverting.is_some() => {
+            Err(error) if reloading.is_some() => {
                 self.restore_filter();
-                self.status = "The archive was not reverted. Your changes are still staged.".into();
+                self.status = if matches!(reloading, Some(lifecycle::Reload::Source(_))) {
+                    "The chosen file could not be used. The archive is still open."
+                } else {
+                    "The archive was not reverted. Your changes are still staged."
+                }
+                .into();
                 self.error = Some(native_path::archive_error(&error));
             }
             Ok(Completed::Saved {
@@ -5329,7 +5338,7 @@ impl ArchiveWorkspace {
         self.select_after_rename = None;
         self.command_after_rename = None;
         self.revalidating = None;
-        self.reverting = None;
+        self.reloading = None;
         self.blocks_selection = false;
         self.filename_review.preparing = false;
         self.filename_review.check_placement = false;
@@ -5413,7 +5422,7 @@ impl ArchiveWorkspace {
     ) {
         if self.edit_pending
             || self.transition.is_some()
-            || self.reverting.is_some()
+            || self.reloading.is_some()
             || self.reject_during_file_job()
         {
             return;
@@ -5596,6 +5605,12 @@ impl ArchiveWorkspace {
     /// once, however large the archive, bound only by the preview size
     /// limit.
     fn preview_requested(&mut self, context: &egui::Context) {
+        if self
+            .selected
+            .is_some_and(|entry| self.choose_entry_source(entry))
+        {
+            return;
+        }
         self.load_preview(PreviewOrigin::Inspector, context);
     }
 
@@ -5827,6 +5842,9 @@ impl ArchiveWorkspace {
         let Some(entry) = self.selected else {
             return;
         };
+        if self.choose_entry_source(entry) {
+            return;
+        }
         let selection = (self.generation, entry);
         if self.preview_window == Some(selection) {
             #[cfg(target_os = "macos")]
@@ -6760,6 +6778,9 @@ impl ArchiveWorkspace {
             return;
         }
         if let Err(error) = document.snapshot.check_entry(EntryAccess::Extract, entry) {
+            if self.choose_entry_source(entry) {
+                return;
+            }
             self.error = Some(native_path::archive_error(&error));
             return;
         }
@@ -6986,7 +7007,7 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_none_or(PendingTransition::saving)
             // Revert keeps the old document visible until its reload returns.
-            && self.reverting.is_none()
+            && self.reloading.is_none()
             && !self.native_picker_pending()
             && !self.listing.preparing
             && !self.filename_review.open
@@ -12549,6 +12570,11 @@ impl ArchiveWorkspace {
     /// Password, which asks with the platform's prompt and then loads the
     /// preview with the password the session keeps.
     fn preview_unavailable(&mut self, ui: &mut egui::Ui, error: &ArchiveError, entry: EntryId) {
+        if let Some((_, name, _)) = open_failure::selectable_source(error) {
+            ui.label(format!("This file needs “{name}”."));
+            ui.weak("Choose Preview to locate it. The rest of the archive stays open.");
+            return;
+        }
         // Without a native prompt there is nothing to offer here.
         if !matches!(error, ArchiveError::PasswordRequired { entry_id: Some(_) })
             || self.native_passwords.is_none()

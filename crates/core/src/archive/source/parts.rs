@@ -280,6 +280,11 @@ impl PartFile {
         self.key
     }
 
+    /// Modification time recorded when this part was selected.
+    pub fn modified(&self) -> Option<std::time::SystemTime> {
+        self.stamp.get().modified()
+    }
+
     pub fn len(&self) -> u64 {
         self.length
     }

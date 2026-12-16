@@ -1,0 +1,69 @@
+name: Check the FreeBSD core and CLI in a headless guest
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/freebsd-headless.yml
+      - scripts/check_freebsd_headless.sh
+      - crates/platform-fs/src/freebsd.rs
+      - docs/freebsd.md
+  push:
+    branches: ["probe/freebsd-headless-*"]
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .cargo
+            apps
+            appstore
+            assets
+            crates
+            docs
+            integrations
+            licenses
+            release
+            research/compound-fixtures
+            scripts
+            tests
+            vendor
+            xtask
+      - name: Record input revision
+        run: git rev-parse HEAD
+      - name: Run as an ordinary user on FreeBSD 15.1 amd64
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1
+        with:
+          release: '15.1'
+          arch: amd64
+          sync: rsync
+          copyback: false
+          mem: '6144'
+          run: |
+            set -eu
+            pw groupadd arcfiles
+            pw useradd arcbuild -G arcfiles -m -s /bin/sh
+            # Keep the VM's soft-updates root for compilation. Tests that
+            # depend on stable link counts use two separate local volumes.
+            install -d /home/arcbuild/test-ufs /home/arcbuild/test-tmp
+            truncate -s 3g /tmp/arc-test-ufs.img
+            unit=$(mdconfig -a -t vnode -f /tmp/arc-test-ufs.img)
+            case "$unit" in md[0-9]*) ;; *) exit 1 ;; esac
+            # UFS2 defaults to soft updates, which can publish a delayed
+            # change time on 15.1. Use only the new, disposable data disk.
+            newfs -u "/dev/$unit"
+            mount "/dev/$unit" /home/arcbuild/test-ufs
+            mount -t tmpfs -o size=2g tmpfs /home/arcbuild/test-tmp
+            chown arcbuild:arcbuild /home/arcbuild/test-ufs /home/arcbuild/test-tmp
+            chmod 700 /home/arcbuild/test-ufs /home/arcbuild/test-tmp
+            install -d -o arcbuild -g arcbuild /home/arcbuild/source
+            tar --exclude .git -cf /tmp/source.tar .
+            chown arcbuild:arcbuild /tmp/source.tar
+            su -l arcbuild -c 'cd /home/arcbuild/source && tar -xf /tmp/source.tar'
+            su -l arcbuild -c 'sh source/scripts/check_freebsd_headless.sh'

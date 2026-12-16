@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::super::stream::StreamFormat;
 use super::super::{ArchiveError, FormatDetail};
 use super::cpio::{self, finish_part, note_end};
-use super::input::{Layer, Part, PartDigest, Window};
+use super::input::{Layer, Part, PartDigest};
 use super::model::{Body, Contents, Item, Kind, PACKAGE_DATA, Section};
 use super::opening::Opening;
 use super::xar::{self, Toc};
@@ -281,11 +281,9 @@ fn expand(
     let mut part = Part::encoded(window, [outer, inner].concat());
     part.name = what.to_owned();
     part.digest = data.stored_digest().map(|recorded| PartDigest {
-        recorded,
-        lead: Window {
-            start: window.start,
-            length: 0,
-        },
+        stored: vec![recorded],
+        unpacked: Vec::new(),
+        combined: None,
     });
     let decoded = !part.is_stored() || part.digest.is_some();
     let mut input = opening.open(&part)?;
@@ -322,10 +320,11 @@ fn expand(
         ),
     ));
     if let Some(digest) = &part.digest {
-        contents.checks.push(format!(
-            "{what} was compared with its {} digest when the package was opened.",
-            digest.recorded.algorithm.label()
-        ));
+        for (_, names) in digest.descriptions() {
+            contents.checks.push(format!(
+                "{what} was compared with its {names} digest when the package was opened."
+            ));
+        }
     }
     let index = contents.parts.len();
     let mut items = cpio::items(&listing.members, index, folder, part.covered);

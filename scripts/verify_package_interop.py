@@ -166,6 +166,15 @@ def extract_with_tool(tools, name, format_id, path, target):
     """Extract as the format's tool does, in ArcForge's layout. Returns the
     tool's name, or None when no tool here reads the file."""
     if format_id == "ar":
+        if name == "thin.a":
+            if not tools.gnu_ar:
+                raise Skip("GNU ar p reads the external members")
+            target.mkdir()
+            for leaf in ("short.txt", "odd.txt"):
+                data = run(["ar", "p", path.name, leaf], cwd=path.parent).stdout
+                (target / leaf).write_bytes(data)
+                (target / leaf).chmod(0o644)
+            return "GNU ar p"
         if not tools.has("ar"):
             return None
         target.mkdir()
@@ -338,8 +347,6 @@ def main():
     }
     failures = 0
     for name, format_id, data in corpus(args.corpus):
-        if format_id == "refused":
-            continue
         work = directory / name
         work.mkdir()
         path = work / name
@@ -350,8 +357,19 @@ def main():
             # AppleDouble members as the tools here treat them: Apple's tools
             # apply them, the others write them as files.
             apple_double = "apply" if sys.platform == "darwin" else "keep"
+            chosen = []
+            if name == "thin.a":
+                for leaf, content in (("short.txt", b"short\n"), ("odd.txt", b"odd length\n\n\n")):
+                    sibling = work / leaf
+                    sibling.write_bytes(content)
+                    sibling.chmod(0o644)
+                    chosen.extend(["--sidecar", f"{leaf}={sibling}"])
+                # Having the reference files beside the index is not consent.
+                run([cli, "extract", "--json", "--output", work / "denied", "--", path],
+                    allowed=(18,))
+                require(not any((work / "denied").rglob("*")), "unapproved thin members written")
             result = run([cli, "extract", "--json", "--preserve-metadata", "--apple-double",
-                          apple_double, "--output", ours, "--", path], allowed=(0, 4))
+                          apple_double, "--output", ours, *chosen, "--", path], allowed=(0, 4))
             if result.returncode == 4:
                 error = json.loads(result.stderr)["data"]["error"]
                 require(error["kind"] == "path_collision",

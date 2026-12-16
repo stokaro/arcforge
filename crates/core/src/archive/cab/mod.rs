@@ -362,11 +362,9 @@ fn read_cabinet(
     ))
 }
 
-/// A fingerprint of what the open read, to tell a changed set apart.
-fn revision(set: &CabinetSet, entries: &[super::ArchiveEntry]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut revision = Sha256::new();
-    revision.update(b"cab");
+/// Include the checksums even when another container selects the files.
+pub(super) fn hash_volumes(set: &CabinetSet, revision: &mut sha2::Sha256) {
+    use sha2::Digest;
     for cabinet in &set.cabinets {
         revision.update(cabinet.file.len().to_le_bytes());
         revision.update(cabinet.header.length.to_le_bytes());
@@ -380,6 +378,14 @@ fn revision(set: &CabinetSet, entries: &[super::ArchiveEntry]) -> String {
             }
         }
     }
+}
+
+/// A fingerprint of what the open read, to tell a changed set apart.
+fn revision(set: &CabinetSet, entries: &[super::ArchiveEntry]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut revision = Sha256::new();
+    revision.update(b"cab");
+    hash_volumes(set, &mut revision);
     for entry in entries {
         revision.update(entry.local_header_offset.to_le_bytes());
         revision.update(entry.size.to_le_bytes());

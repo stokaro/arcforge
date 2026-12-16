@@ -594,6 +594,8 @@ The following boundaries apply to the current ZIP reader and future providers:
 - Convert a length or offset to `usize` only after selecting a bounded buffer/slice and checking conversion. An archive-supplied length is not permission to allocate that amount of memory. Bound individual buffers, total memory, output expansion, metadata counts, and work independently.
 - Stream or page data as the provider allows. Report seek/preview capabilities truthfully: compressed or solid archives may require sequential decoding or a bounded temporary spool. Do not assume constant-time random access or import a hex editor's piece-table model into compressed archive storage.
 - Keep metadata and read handles associated with the source snapshot above. Handle an external truncate/replace as a source consistency event rather than continuing with offsets derived from different bytes.
+- [Compound storage](compound-storage.md) maps regular sectors and mini sectors to logical stream extents using checked 64-bit offsets. Listing charges directory, allocation and path bytes. The allocation tables and retained run index share the memory limit. Reads recheck the held file and its name before exporting data.
+- The [Windows Installer view](compound-storage.md#windows-installer) keeps a read-only projection of an MSI database or MSM module alongside its raw streams. Cabinet metadata and database tables share the opening limits. A sidecar used by an entry stays protected against overwrites and excludes automatic relocation. A rejected candidate is released. The desktop replaces a partial listing only after the chosen file supplies the requested entry.
 - A split ZIP's disks map to one address space by checked sums of their lengths (`DiskMap`); a set past 2^64 bytes is refused, an offset is checked against its disk's length before it is mapped, and a rewritten directory record takes a ZIP64 offset only when its address needs one.
 - A source window (`SourceWindow`, `SourceSlice`) is validated before any read: its end is a checked sum, a narrower window must lie inside its parent, and a read is clamped to the window. A windowed ZIP keeps logical offsets from the window's start and turns them into file offsets with a checked addition. A spool is bounded by its own limit and by the traversal's temporary disk, both off by default, and by the free-space reserve of its volume; a declared size over any of them is refused before anything is written.
 
@@ -713,7 +715,7 @@ has its phrases.
 
 ### Platform boundaries
 
-OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. FreeBSD core/CLI portability is secondary; browser/WASM support is future work.
+OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. [FreeBSD core and CLI portability](freebsd.md) is secondary. Browser and WebAssembly support are future work.
 
 The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.
 

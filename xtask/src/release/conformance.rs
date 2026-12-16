@@ -95,6 +95,8 @@ pub(crate) struct Reference {
     pub check: Check,
     /// Streams do not record their size; the listing shows none.
     pub sizes_listed: bool,
+    /// A format the reference data cannot identify on its own.
+    explicit: bool,
 }
 
 impl Reference {
@@ -377,13 +379,14 @@ fn tar_references() -> Result<Vec<Reference>> {
                     Check::Verified
                 },
                 sizes_listed: true,
+                explicit: false,
             })
         })
         .collect()
 }
 
 /// One reference-tool stream per stream format: the row and its format.
-const STREAM_READS: [(&str, &str, Check); 9] = [
+const STREAM_READS: [(&str, &str, Check); 11] = [
     ("gzip/no-name.gz", "gzip", Check::Verified),
     ("zlib/text.zz", "zlib", Check::Verified),
     ("bzip2/text.bz2", "bzip2", Check::Verified),
@@ -393,6 +396,8 @@ const STREAM_READS: [(&str, &str, Check); 9] = [
     ("zstd/checksum.zst", "zstd", Check::Verified),
     ("brotli/text.br", "brotli", Check::Unverified),
     ("compress/text.Z", "compress", Check::Unverified),
+    ("deflate-raw/text.deflate", "deflate-raw", Check::Unverified),
+    ("lzma2-raw/text.lzma2", "lzma2-raw", Check::Unverified),
 ];
 
 fn stream_references() -> Result<Vec<Reference>> {
@@ -447,6 +452,7 @@ fn stream_references() -> Result<Vec<Reference>> {
                 unextracted: BTreeMap::new(),
                 check,
                 sizes_listed: false,
+                explicit: false,
                 name,
             })
         })
@@ -514,6 +520,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
+            explicit: false,
         },
         Reference {
             name: "rar7-solid.rar".into(),
@@ -528,6 +535,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
+            explicit: false,
         },
     ])
 }
@@ -544,82 +552,88 @@ fn corpus_references(fixtures: &[Value], source_path: &str, data: &str) -> Resul
             Some((fixture, source, source.strip_prefix(&source_prefix)?))
         })
         .map(|(fixture, source, row)| {
-            let field = |key: &str| {
-                fixture[key]
-                    .as_str()
-                    .ok_or_else(|| format!("{source}: fixture has no {key}"))
-            };
-            let format = field("format")?;
-            let label = field("id")?
-                .strip_prefix(&format!("{format}/"))
-                .ok_or_else(|| format!("{source}: fixture id does not match {format}"))?;
             let hex = corpus
                 .rows
                 .iter()
                 .find(|fields| fields.first() == Some(&row))
                 .and_then(|fields| fields.last().copied())
                 .ok_or_else(|| format!("{source}: no such fixture row"))?;
-            let provider = match field("provider")? {
-                "container-rs" => "container-rs",
-                "package-rs" => "package-rs",
-                "cab-rs" => "cab-rs",
-                provider => return Err(format!("{source}: unexpected provider {provider}").into()),
-            };
-            let check = match field("test")? {
-                "verified" => Check::Verified,
-                "unverified" => Check::Unverified,
-                outcome => return Err(format!("{source}: unexpected test result {outcome}").into()),
-            };
-            let mut tree = Tree::new();
-            let mut unextracted = BTreeMap::new();
-            let entries = fixture["entries"]
-                .as_array()
-                .ok_or_else(|| format!("{source}: fixture has no entries"))?;
-            for entry in entries {
-                let path = entry["path"]
-                    .as_str()
-                    .ok_or_else(|| format!("{source}: entry has no path"))?;
-                let member = match entry["kind"].as_str() {
-                    Some("file") => Member::File {
-                        size: entry["size"]
-                            .as_u64()
-                            .ok_or_else(|| format!("{source}: {path} has no size"))?,
-                        sha256: entry["sha256"]
-                            .as_str()
-                            .ok_or_else(|| format!("{source}: {path} has no digest"))?
-                            .to_owned(),
-                    },
-                    Some("directory") => Member::Directory,
-                    Some("symlink") => {
-                        unextracted.insert(path.to_owned(), "symlink");
-                        continue;
-                    }
-                    Some("special") => {
-                        unextracted.insert(path.to_owned(), "special");
-                        continue;
-                    }
-                    _ => return Err(format!("{source}: unexpected kind for {path}").into()),
-                };
-                if tree.insert(path.to_owned(), member).is_some() {
-                    return Err(format!("{source}: {path} is listed twice").into());
-                }
-            }
-            Ok(Reference {
-                name: field("name")?.to_owned(),
-                label: label.to_owned(),
-                source: source.to_owned(),
-                bytes: decode_hex(hex)?,
-                sidecars: Vec::new(),
-                provider,
-                format: format.to_owned(),
-                creator: String::new(),
-                tree,
-                unextracted,
-                check,
-                sizes_listed: true,
-            })
+            manifest_reference(fixture, source, decode_hex(hex)?)
         })
         .collect()
+}
+
+fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<Reference> {
+    let field = |key: &str| {
+        fixture[key]
+            .as_str()
+            .ok_or_else(|| format!("{source}: fixture has no {key}"))
+    };
+    let format = field("format")?;
+    let label = field("id")?
+        .strip_prefix(&format!("{format}/"))
+        .ok_or_else(|| format!("{source}: fixture id does not match {format}"))?;
+    let provider = match field("provider")? {
+        "container-rs" => "container-rs",
+        "package-rs" => "package-rs",
+        "cab-rs" => "cab-rs",
+        "compound-rs" => "compound-rs",
+        provider => return Err(format!("{source}: unexpected provider {provider}").into()),
+    };
+    let check = match field("test")? {
+        "verified" => Check::Verified,
+        "unverified" => Check::Unverified,
+        outcome => return Err(format!("{source}: unexpected test result {outcome}").into()),
+    };
+    let mut tree = Tree::new();
+    let mut unextracted = BTreeMap::new();
+    let entries = fixture["entries"]
+        .as_array()
+        .ok_or_else(|| format!("{source}: fixture has no entries"))?;
+    for entry in entries {
+        let path = entry["path"]
+            .as_str()
+            .ok_or_else(|| format!("{source}: entry has no path"))?;
+        let member = match entry["kind"].as_str() {
+            Some("file") => Member::File {
+                size: entry["size"]
+                    .as_u64()
+                    .ok_or_else(|| format!("{source}: {path} has no size"))?,
+                sha256: entry["sha256"]
+                    .as_str()
+                    .ok_or_else(|| format!("{source}: {path} has no digest"))?
+                    .to_owned(),
+            },
+            Some("directory") => Member::Directory,
+            Some("symlink") => {
+                unextracted.insert(path.to_owned(), "symlink");
+                continue;
+            }
+            Some("special") => {
+                unextracted.insert(path.to_owned(), "special");
+                continue;
+            }
+            _ => return Err(format!("{source}: unexpected kind for {path}").into()),
+        };
+        if tree.insert(path.to_owned(), member).is_some() {
+            return Err(format!("{source}: {path} is listed twice").into());
+        }
+    }
+    Ok(Reference {
+        name: field("name")?.to_owned(),
+        label: label.to_owned(),
+        source: source.to_owned(),
+        bytes,
+        sidecars: Vec::new(),
+        provider,
+        format: format.to_owned(),
+        creator: String::new(),
+        tree,
+        unextracted,
+        check,
+        sizes_listed: true,
+        explicit: false,
+    })
 }
 
 /// The core's manifest fixtures contain one file each. The native package
@@ -689,6 +703,7 @@ fn cabinet_set_references() -> Result<Vec<Reference>> {
             unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
+            explicit: false,
         })
     })
     .collect()
@@ -708,6 +723,27 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         PACKAGE_CORPUS,
     )?);
     references.extend(corpus_references(fixtures, CAB_CORPUS_PATH, CAB_CORPUS)?);
+    for fixture in fixtures
+        .iter()
+        .filter(|row| row["provider"] == "compound-rs")
+    {
+        let source = fixture["source"]
+            .as_str()
+            .ok_or("missing compound source")?;
+        let bytes: &[u8] = match source {
+            "tests/fixtures/compound/storage-v3.cfb" => {
+                include_bytes!("../../../tests/fixtures/compound/storage-v3.cfb")
+            }
+            "tests/fixtures/compound/storage-v4.cfb" => {
+                include_bytes!("../../../tests/fixtures/compound/storage-v4.cfb")
+            }
+            "tests/fixtures/compound/module.msm" => {
+                include_bytes!("../../../tests/fixtures/compound/module.msm")
+            }
+            _ => return Err(format!("unregistered compound fixture {source}").into()),
+        };
+        references.push(manifest_reference(fixture, source, bytes.to_vec())?);
+    }
     // Each packaged read uses the same bytes and creator as the manifest.
     for reference in &mut references {
         let id = format!("{}/{}", reference.format, reference.label);
@@ -729,6 +765,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             return Err(format!("{MANIFEST_PATH}: {id} names no creator").into());
         };
         reference.creator = format!("{name} {version}");
+        reference.explicit = entry["entry_point"] == "explicit";
     }
     references.extend(cabinet_set_references()?);
     Ok(references)
@@ -922,6 +959,9 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                     "--json",
                 ],
             };
+            if reference.explicit {
+                arguments.extend(["--open-as", reference.format.as_str()]);
+            }
             if operation == "raw_extract" && !reference.unextracted.is_empty() {
                 if file_ids.is_empty() {
                     return Err(

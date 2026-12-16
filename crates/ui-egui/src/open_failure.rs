@@ -620,7 +620,8 @@ pub(super) fn open_by_content(
 /// open the archive again once it is chosen.
 #[derive(Clone, Debug)]
 pub(super) struct SidecarChoice {
-    /// The archive that did not open.
+    /// A failed open, or an entry in the document still on screen.
+    pub entry: Option<super::EntryId>,
     pub path: PathBuf,
     /// What the part is to the archive, such as "volume 2".
     pub kind: String,
@@ -631,6 +632,34 @@ pub(super) struct SidecarChoice {
     pub native: std::ffi::OsString,
     pub generation: u64,
     pub open_as: Option<String>,
+}
+
+/// An explicit choice for one unavailable entry in a document that still
+/// has readable content. No approval is persisted outside this workspace.
+pub(super) struct PickedSource {
+    pub entry: super::EntryId,
+    pub archive: PathBuf,
+    pub files: Vec<(std::ffi::OsString, PathBuf)>,
+    pub context: egui::Context,
+}
+
+pub(super) fn selectable_source(error: &ArchiveError) -> Option<(&str, &str, &std::ffi::OsStr)> {
+    match error {
+        ArchiveError::MissingSidecar {
+            kind,
+            reference,
+            native,
+            ..
+        }
+        | ArchiveError::SidecarDenied {
+            kind,
+            reference,
+            native,
+            selectable: true,
+            ..
+        } if !native.is_empty() => Some((kind, reference, native.as_os_str())),
+        _ => None,
+    }
 }
 
 impl SidecarChoice {
@@ -986,6 +1015,7 @@ impl ArchiveWorkspace {
                     return;
                 }
                 self.sidecar_choice = Some(SidecarChoice {
+                    entry: None,
                     path: failed.path.clone(),
                     kind: kind.to_owned(),
                     reference: reference.to_owned(),
@@ -1049,6 +1079,83 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// A partial list keeps its readable entries. Only a deliberate Preview
+    /// or Open, never a selection change, may ask for a missing input.
+    pub(super) fn choose_entry_source(&mut self, entry: super::EntryId) -> bool {
+        let Some(document) = &self.document else {
+            return false;
+        };
+        let Err(error) = document
+            .snapshot
+            .check_entry(super::EntryAccess::Preview, entry)
+        else {
+            return false;
+        };
+        let Some((kind, reference, native)) = selectable_source(&error) else {
+            return false;
+        };
+        if !self.can_choose_entry_source() {
+            return false;
+        }
+        self.sidecar_choice = Some(SidecarChoice {
+            path: document.snapshot.path().to_owned(),
+            kind: kind.to_owned(),
+            reference: reference.to_owned(),
+            native: native.to_owned(),
+            generation: self.generation,
+            open_as: None,
+            entry: Some(entry),
+        });
+        self.native_picker_request = Some(super::NativePickerPurpose::Sidecar);
+        true
+    }
+
+    fn can_choose_entry_source(&self) -> bool {
+        self.workspace_idle()
+            && !self.source_changed
+            && !self.blocks_selection
+            && !self.has_unsaved_changes()
+            && !self.levels.is_nested()
+            && self
+                .document
+                .as_ref()
+                .is_some_and(|doc| !doc.snapshot.is_lent())
+    }
+
+    /// A failed choice must leave the complete original view usable,
+    /// including the raw streams and any previously confirmed media.
+    pub(super) fn install_with_source(
+        &mut self,
+        document: Arc<super::jobs::PreparedDocument>,
+        rows: Vec<super::jobs::ViewRow>,
+        picked: PickedSource,
+    ) {
+        let entry = picked.entry;
+        let old = self.document.as_ref().and_then(|d| d.entry(entry));
+        let current = document.entry(entry);
+        let matching = old.zip(current).is_some_and(|(a, b)| {
+            a.name.display == b.name.display && a.size == b.size && !b.is_directory
+        });
+        if !matching || document.snapshot.path() != picked.archive {
+            self.status = "The file list changed. Reopen the archive to continue.".into();
+            self.restore_filter();
+            return;
+        }
+        if let Err(error) = document
+            .snapshot
+            .check_entry(super::EntryAccess::Preview, entry)
+        {
+            self.status = "The chosen file could not be used. Choose another file.".into();
+            self.error = Some(super::native_path::archive_error(&error));
+            self.restore_filter();
+            return;
+        }
+        self.sidecar_files = Some((picked.archive, picked.files));
+        self.reset_document_view();
+        self.install_document(document, rows, String::new(), self.view_mode);
+        self.reveal_entry(entry, &picked.context);
+    }
+
     /// The open panel of Choose File… closed. A chosen file is used for the
     /// part's name, with any chosen before for the same archive, and the
     /// archive opens again on the worker.
@@ -1057,6 +1164,40 @@ impl ArchiveWorkspace {
             return;
         };
         let name = archive_label(&choice.path);
+        if let Some(entry) = choice.entry {
+            if choice.generation != self.generation
+                || !self.can_choose_entry_source()
+                || !self
+                    .document
+                    .as_ref()
+                    .is_some_and(|d| d.snapshot.path() == choice.path)
+            {
+                self.status = "The chosen file no longer belongs to the current request.".into();
+                return;
+            }
+            let Some(file) = chosen else {
+                self.status = format!("No file was chosen. “{name}” remains open.");
+                return;
+            };
+            let mut files = self
+                .sidecar_files
+                .as_ref()
+                .filter(|(p, _)| *p == choice.path)
+                .map(|(_, files)| files.clone())
+                .unwrap_or_default();
+            files.retain(|(native, _)| *native != choice.native);
+            files.push((choice.native, file));
+            self.reload_document(
+                Some(PickedSource {
+                    entry,
+                    archive: choice.path,
+                    files,
+                    context: context.clone(),
+                }),
+                context,
+            );
+            return;
+        }
         let Some(file) = chosen else {
             self.status = format!("“{name}” was not opened: no file was chosen.");
             return;

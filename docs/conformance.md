@@ -28,7 +28,10 @@ found in it: ID, path, kind, size and SHA-256. A fixture can be derived from
 another by declared mutations, as `zip-recovered` is cut from a CPython ZIP
 before its central directory. `test` is the outcome the format's own checks
 allow: `verified`, or `unverified` where the format records no data check
-(raw TAR, `.lzma`, Brotli, `.Z`, a scanned ZIP). `unwritten` lists members an
+(raw TAR, raw Deflate, raw LZMA2, `.lzma`, Brotli, `.Z`, a scanned ZIP).
+The `explicit` entry point passes the fixture's format through Open As.
+These cases exercise listing and reading without claiming automatic detection.
+`unwritten` lists members an
 extraction never writes under their own name, with the documented rule.
 
 `negative` cases change a fixture's bytes, or read another reference file
@@ -88,8 +91,12 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | 7z | 7-Zip (`7zz` or `7z`) |
 | CAB | 7-Zip (`7zz` or `7z`), extracting the files and their implicit parent directories |
 | rar | UnRAR 7 (`ARCFORGE_UNRAR`, or `unrar` on `PATH`) |
-| streams | the payload table of the corpus the row comes from |
+| ole-cfb | 7-Zip lists and extracts the directory objects and streams of both sector sizes |
+| msi | 7-Zip exports the raw streams, `msiextract -l` lists the target paths, and `cabextract` extracts the files by key |
+| streams, including explicit raw Deflate and LZMA2 | the payload table of the corpus the row comes from |
 | zip-recovered | the entries of the fixture it is cut from |
+
+Install `msitools` and `cabextract` alongside 7-Zip and UnRAR before running the check.
 
 ```sh
 ARCFORGE_UNRAR=/path/to/unrar python3 -I scripts/update_conformance_manifest.py

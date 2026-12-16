@@ -304,6 +304,217 @@ fn names_that_leave_the_destination_are_listed_and_never_written() {
 }
 
 #[test]
+fn a_good_rpm_sha256_cannot_hide_a_bad_sha3_header() {
+    let folder = Folder::new();
+    let mut rpm = fixture("v6-zstd.rpm");
+    // This is the SHA3_256HEADER value reported by RPM itself.
+    let recorded = b"5b80a43f6d5731d472ccebca8b8207514f1fb794b67a6910f693b4282e9daff1";
+    let at = rpm
+        .windows(recorded.len())
+        .position(|v| v == recorded)
+        .unwrap();
+    rpm[at] = b'6';
+    assert!(refused(&folder, &rpm).contains("SHA3-256"));
+    rpm[at] = b'_';
+    assert!(refused(&folder, &rpm).contains("malformed"));
+}
+
+#[test]
+fn rpm_combined_digest_is_checked_alongside_the_payload_sha256() {
+    let folder = Folder::new();
+    for codec in ["stored", "gzip", "bzip2", "lzma", "xz", "zstd"] {
+        let mut bytes = fixture(&format!("v4-{codec}.rpm"));
+        // The six RPM 4 fixtures all store 16 bytes at offset 336 for
+        // signature tag 1004. The SHA-256 values remain intact.
+        bytes[336] ^= 1;
+        let (reason, _) = damage(&folder, &bytes);
+        assert!(reason.contains("MD5"), "{codec}: {reason}");
+    }
+}
+
+#[test]
+fn rpm_unsupported_payload_digest_is_never_reported_as_absent() {
+    let folder = Folder::new();
+    let raw = cpio(&[Newc {
+        name: "./a",
+        data: b"a",
+        ..Newc::default()
+    }]);
+    for tag in [5092, 5097] {
+        let header = rpm_files(
+            &[("a", 0o100_644, 1)],
+            vec![(tag, Value::Text("1234")), (5093, Value::Long(&[777]))],
+        );
+        let doc = open_bytes(&folder, "unknown.rpm", &rpm(&header, &raw)).unwrap();
+        assert!(
+            doc.warnings
+                .iter()
+                .any(|w| w.contains("777") && w.contains("payload"))
+        );
+        let checks = doc.session.checks().join(" ");
+        assert!(
+            checks.contains("777") && !checks.contains("no digest of its payload"),
+            "{checks}"
+        );
+    }
+}
+
+fn rpm_with_a_large_digest_tail() -> Vec<u8> {
+    use sha3::Digest as _;
+    let raw = cpio(&[Newc {
+        name: "./a",
+        data: b"a",
+        ..Newc::default()
+    }]);
+    let mut payload = gzip(&raw);
+    payload.resize(512 * 1024, 0xab);
+    let digest = format!("{:x}", sha3::Sha3_256::digest(&payload));
+    rpm(
+        &rpm_files(&[("a", 0o100_644, 1)], vec![(5123, Value::Text(&digest))]),
+        &payload,
+    )
+}
+
+#[test]
+fn rpm_digest_tail_is_charged_to_the_opening_meter() {
+    let folder = Folder::new();
+    let bytes = rpm_with_a_large_digest_tail();
+    let doc = open_bytes(&folder, "trailing.rpm", &bytes).unwrap();
+    assert!(doc.session.unlisted_part().is_some());
+    let charged = doc.session.bytes_read_opening().unwrap();
+    assert!(
+        charged >= bytes.len() as u64,
+        "charged {charged} for {} bytes",
+        bytes.len()
+    );
+}
+
+#[test]
+fn rpm_digest_tail_cannot_run_past_the_input_budget() {
+    let folder = Folder::new();
+    let path = folder.write("trailing.rpm", &rpm_with_a_large_digest_tail());
+    let limits = ArchiveLimits {
+        max_read_bytes: 192 * 1024,
+        ..Default::default()
+    };
+    let result = super::super::super::open_archive(
+        &path,
+        &Default::default(),
+        &limits,
+        &CancellationToken::new(),
+    );
+    assert!(
+        matches!(result, Err(ArchiveError::LimitExceeded(_))),
+        "unexpected error: {:?}",
+        result.err()
+    );
+}
+
+#[test]
+fn rpm_payload_checks_are_cumulative_including_bytes_skipped_by_the_list() {
+    use sha2::Digest as _;
+    let folder = Folder::new();
+    let raw = cpio(&[Newc {
+        name: "./a",
+        data: &[b'x'; 131_073],
+        ..Newc::default()
+    }]);
+    let compressed = gzip(&raw);
+    for payload in [&raw, &compressed] {
+        let good = format!("{:x}", sha2::Sha256::digest(payload));
+        for (tag, len, label) in [
+            (5123, 64, "SHA3-256"),
+            (5124, 64, "SHA3-256"),
+            (5121, 128, "SHA-512"),
+            (5122, 128, "SHA-512"),
+            (5097, 64, "SHA-256"),
+        ] {
+            let make = |wrong: &str| {
+                let header = rpm_files(
+                    &[("a", 0o100_644, 131_073)],
+                    vec![(5092, Value::Text(&good)), (tag, Value::Text(wrong))],
+                );
+                rpm(&header, payload)
+            };
+            let (reason, _) = damage(&folder, &make(&"0".repeat(len)));
+            assert!(reason.contains(label), "{tag}: {reason}");
+            assert!(refused(&folder, &make("xx")).contains("malformed"));
+        }
+    }
+}
+
+#[test]
+fn aix_member_offsets_cannot_loop_overlap_or_escape_the_file() {
+    let folder = Folder::new();
+    let original =
+        include_bytes!("../../../../../../tests/fixtures/package-variants/aix-files.bin");
+    for (offset, value) in [
+        (128 + 20, 128),
+        (252 + 20, 128),
+        (252 + 40, 0),
+        (128, 8),
+        (128, u64::MAX),
+        (68, 127),
+        (88, 128),
+        (8, 252),
+        (538, 9999),
+        (538 + 20, 128),
+        (108, 128),
+        (538 + 114 + 20, 252),
+    ] {
+        let mut bytes = original.to_vec();
+        bytes[offset..offset + 20].copy_from_slice(format!("{value:<20}").as_bytes());
+        assert!(
+            matches!(
+                open_bytes(&folder, "bad.a", &bytes),
+                Err(ArchiveError::InvalidArchive(_))
+            ),
+            "offset {offset}, value {value}"
+        );
+    }
+    let mut broken = original.to_vec();
+    broken[244] = b'!';
+    assert!(matches!(
+        open_bytes(&folder, "broken.a", &broken),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    for end in [8, 127, 128, 240, 246, 251, 400, 538, 650, 651, 772] {
+        assert!(
+            matches!(
+                open_bytes(&folder, "cut.a", &original[..end]),
+                Err(ArchiveError::InvalidArchive(_))
+            ),
+            "cut after {end}"
+        );
+    }
+}
+
+#[test]
+fn aix_member_index_cannot_request_storage_for_unlisted_names() {
+    let folder = Folder::new();
+    let mut bytes =
+        include_bytes!("../../../../../../tests/fixtures/package-variants/aix-files.bin").to_vec();
+    let size = 1024 * 1024;
+    bytes[538..558].copy_from_slice(format!("{size:<20}").as_bytes());
+    bytes.resize(538 + 114 + size, 0);
+    let path = folder.write("bad-index.a", &bytes);
+    let limits = ArchiveLimits {
+        max_metadata_bytes: 65536,
+        ..ArchiveLimits::default()
+    };
+    let result = super::super::super::open_archive(
+        &path,
+        &Default::default(),
+        &limits,
+        &CancellationToken::new(),
+    );
+    assert!(
+        matches!(result, Err(ArchiveError::InvalidArchive(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn rpm_headers_are_checked() {
     let folder = Folder::new();
     let files = [("a", 0o100_644, 1)];

@@ -1529,6 +1529,16 @@ architectures. Open gap: a small signed bootstrapper with a task dialog
 (for me or for everyone, PATH) would be a better first run than Windows
 Installer's own progress window; it waits for signing in #61.
 
+### Compound streams and installer paths
+
+Keep the installer's logical files, synthetic table views and original
+streams distinguishable in one outline. The inspector shows the selected
+file's row key. Describing the same four tables on every row obscured that
+key at narrow widths. A missing cabinet replaces the old preview with a
+message naming the cabinet and the action to locate it. Selecting a row
+leaves navigation available. [Three desktop captures](../../screenshots/compound-files/README.md)
+record both the preview and the missing-media state.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.

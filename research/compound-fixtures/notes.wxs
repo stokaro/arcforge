@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="6CDCA7E0-CA2A-4F91-AFC0-FA232ED5069D" Name="Field Notes" Language="1033" Version="1.0.0" Manufacturer="ArcForge" UpgradeCode="406A7694-A898-410A-9CDA-55467BA0BF13">
+    <Package Id="00E85165-2971-4B60-9D41-656E52DDE857" InstallerVersion="200" Compressed="yes"/>
+    <Media Id="1" Cabinet="notes.cab" EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="NOTES" Name="Field Notes">
+        <Component Id="Main" Guid="940B4BC6-EC67-45EB-A273-C00A163D0F18">
+          <File Id="ReadMe" Name="Read me.txt" Source="first.txt" KeyPath="yes"/>
+          <RegistryValue Root="HKCU" Key="Software\FieldNotes" Name="Example" Type="string" Value="Fixture data"/>
+        </Component>
+        <Directory Id="DOCS" Name="Docs">
+          <Component Id="Help" Guid="630FE02E-EA4B-490A-874F-549D4A8B6AC2">
+            <File Id="Guide" Name="Guide.txt" Source="second.txt" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="All" Title="Field Notes" Level="1">
+      <ComponentRef Id="Main"/>
+      <ComponentRef Id="Help"/>
+    </Feature>
+  </Product>
+</Wix>

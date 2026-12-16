@@ -91,15 +91,20 @@ public static class ArchiveMenuDesktop
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
+    public static string Title(IntPtr hwnd)
+    {
+        var title = new StringBuilder(240);
+        GetWindowText(hwnd, title, title.Capacity);
+        return title.ToString();
+    }
+
     public static IntPtr Find(int processId, string title)
     {
         IntPtr found = IntPtr.Zero;
         EnumWindows((hwnd, state) => {
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid != processId || !IsWindowVisible(hwnd)) return true;
-            var text = new StringBuilder(240);
-            GetWindowText(hwnd, text, text.Capacity);
-            if (text.ToString().IndexOf(title, StringComparison.Ordinal) < 0) return true;
+            if (Title(hwnd).IndexOf(title, StringComparison.Ordinal) < 0) return true;
             found = hwnd;
             return false;
         }, IntPtr.Zero);
@@ -336,6 +341,23 @@ function Wait-For([string]$Description, [scriptblock]$Probe) {
         Start-Sleep -Milliseconds 100
     }
     throw "Timed out waiting for $Description."
+}
+
+# Hashing the ZIP while Save is replacing it can both break the observer
+# and deny ArcForge the sharing mode it needs. Keep the handle and name
+# fixed across the dirty -> clean title transition.
+function Save-ArchiveDrop([IntPtr]$Window, [string]$Path, [string]$OriginalHash) {
+    $title = [IO.Path]::GetFileName($Path) + ' - ArcForge'
+    $null = Wait-For 'the staged archive title' {
+        [ArchiveMenuDesktop]::Title($Window) -ceq "*$title"
+    }
+    [ArchiveMenuDesktop]::Key($Window, 0x53, 0x11)
+    $null = Wait-For 'the saved archive title' {
+        [ArchiveMenuDesktop]::Title($Window) -ceq $title
+    }
+    if ((Get-FileHash -LiteralPath $Path).Hash -ceq $OriginalHash) {
+        throw 'Save finished without replacing the archive.'
+    }
 }
 
 function Drop-ExternalFile([string]$Path, [string]$Name, [IntPtr]$Target, [int]$TargetProcess) {
@@ -625,10 +647,8 @@ try {
     $report.steps.open_and_stage_kept_original_zip = $true
 
     $report.stage = 'validate-saved-drop'
-    [ArchiveMenuDesktop]::Key($workspace, 0x53, 0x11)
-    $null = Wait-For 'the explicitly saved ZIP' {
-        (Get-FileHash -LiteralPath $Archive).Hash -cne $initialHash
-    }
+    Save-ArchiveDrop $workspace $Archive $initialHash
+    $report.steps.saved_title_and_changed_digest = $true
     & python "$PSScriptRoot/generate_archive_pointer_fixture.py" $Archive --verify-added $incoming
     if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $incoming).Hash -cne $originalIncoming) {
         throw 'The independently examined ZIP or dropped input did not match.'

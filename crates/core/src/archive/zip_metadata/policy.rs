@@ -13,8 +13,11 @@ use super::super::metadata_policy::{
     },
 };
 
-pub(in crate::archive) const EXPLICIT_DIRECTORY_PERMISSIONS: bool =
-    cfg!(any(target_os = "macos", target_os = "linux"));
+pub(in crate::archive) const EXPLICIT_DIRECTORY_PERMISSIONS: bool = cfg!(any(
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "freebsd"
+));
 pub(in crate::archive) const EXPLICIT_DIRECTORY_TIME: bool =
     EXPLICIT_DIRECTORY_PERMISSIONS || cfg!(windows);
 

@@ -138,19 +138,12 @@ fn a_package_that_cannot_be_read_opens_as_its_archive_with_a_warning() {
 }
 
 #[test]
-fn the_kinds_of_ar_archive_that_are_not_read_are_named() {
+fn the_small_aix_archive_that_is_not_read_is_named() {
     let folder = Folder::new();
-    for (bytes, name) in [
-        (fixture("thin.a"), "a thin ar archive"),
-        (b"<bigaf>\nanything".to_vec(), "an AIX ar archive"),
-        (b"<aiaff>\nanything".to_vec(), "an old AIX ar archive"),
-    ] {
-        let path = folder.write("odd.a", &bytes);
-        assert!(
-            matches!(open(&path, None), Err(ArchiveError::Unsupported(reason)) if reason.contains(name)),
-            "{name}"
-        );
-    }
+    let path = folder.write("odd.a", b"<aiaff>\nanything");
+    assert!(
+        matches!(open(&path,None),Err(ArchiveError::Unsupported(reason)) if reason.contains("an old AIX ar archive"))
+    );
 }
 
 /// Two bytes are no signature: the rest of an old binary header must make

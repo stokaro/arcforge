@@ -785,6 +785,8 @@ arcforge-cli password private.zip --ask-password --remove-password --in-place
 
 With `--password-stdin` and `--new-password-stdin` together, the first line
 of standard input is the current password and the second the new one.
+Canceling the current password prompt with Ctrl+C ends the password command
+with exit code 15. It leaves the archive unchanged and skips the new prompt.
 
 #### Packages: JAR, APK, Office files, EPUB and comics
 
@@ -1109,6 +1111,10 @@ arcforge-cli extract Download.zip --scan-entries --output recovered
 ### Archives inside files
 
 A file is read by the signature at its start, and nothing found further in replaces it. A compressed stream whose first decoded block is a TAR header opens as the TAR, with the stream as the alternative (`--open-as gzip`). A program with exactly one ZIP or RAR archive after it, whose structure checks out, opens that archive (see [interpretations](architecture.md#sources-detection-and-nesting)). A file with an archive inside other content, such as an image with a ZIP appended, or with more than one, does not open by default: the error lists each interpretation with its ID and evidence, and exits with 16.
+
+For a [headerless compressed stream](streams.md#headerless-input), use
+`--open-as deflate-raw` or `--open-as lzma2-raw` when you know the format.
+ArcForge cannot detect either one. Both report unchecked data.
 
 `--open-as INTERPRETATION` chooses one, by the ID the error or `info` gives (`zip@4096`), or by a format, label or provider that names exactly one. When none of those match, a format family names the interpretations whose ID starts with it, before the first `-` or `@`: `--open-as tar` chooses `tar-pax@0`, and `zip`, `rar`, `gzip` or `split` work the same way. Case does not matter. A choice that names none, or more than one, such as `zip` for two ZIP archives at different offsets, exits with 16 and lists them again.
 

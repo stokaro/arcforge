@@ -325,6 +325,36 @@ fn magic_bytes_without_a_checked_structure_are_never_an_interpretation() {
 }
 
 #[test]
+fn raw_readers_are_scoped_to_an_exact_choice_and_do_not_change_detection() {
+    let folder = Folder::new();
+    let path = folder.write("data.deflate", &[3, 0]);
+    assert!(
+        detect_file(&path, &budget())
+            .unwrap()
+            .interpretations
+            .is_empty()
+    );
+    for id in ["deflate", "stream-rs", "deflate-raw@1", "lzma2", "gzip"] {
+        assert!(open(&path, &budget(), Some(id)).is_err(), "{id}");
+    }
+    for id in ["deflate-raw", "DEFLATE-RAW@0"] {
+        let snapshot = open(&path, &budget(), Some(id)).unwrap();
+        let found = &snapshot.location.as_ref().unwrap().layers[0].interpretation;
+        assert_eq!(found.confidence, Confidence::Explicit);
+        assert_eq!(found.format, "deflate-raw");
+        assert_eq!(found.id, "deflate-raw@0");
+    }
+    assert!(open(&path, &budget(), None).is_err());
+    // This name and first byte would otherwise suggest Brotli.
+    let other = folder.write("other.br", &[3, 0]);
+    let raw = open(&other, &budget(), Some("deflate-raw")).unwrap();
+    assert_eq!(raw.capabilities().format.id, "deflate-raw");
+    assert_eq!(raw.entries[0].name.display, "other.br.out");
+    let automatic = open(&other, &budget(), None).unwrap();
+    assert_eq!(automatic.capabilities().format.id, "brotli");
+}
+
+#[test]
 fn detection_is_deterministic_and_reports_choices_for_other_content() {
     let folder = Folder::new();
     // An image with a ZIP appended: offered, but not opened by default.

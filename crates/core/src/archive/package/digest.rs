@@ -1,11 +1,10 @@
 //! The checks package formats record: the CPIO sum and message digests.
-//!
-//! A digest a format uses that ArcForge does not compute, such as SHA3-256,
-//! is named in Info and reported as not checked.
+//! Each format chooses which recorded checks apply to its byte ranges.
 
 use md5::Md5;
 use sha1::{Digest as _, Sha1};
 use sha2::{Digest as _, Sha224, Sha256, Sha384, Sha512};
+use sha3::Sha3_256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Algorithm {
@@ -15,6 +14,7 @@ pub(super) enum Algorithm {
     Sha256,
     Sha384,
     Sha512,
+    Sha3_256,
 }
 
 impl Algorithm {
@@ -26,6 +26,7 @@ impl Algorithm {
             Self::Sha256 => "SHA-256",
             Self::Sha384 => "SHA-384",
             Self::Sha512 => "SHA-512",
+            Self::Sha3_256 => "SHA3-256",
         }
     }
 
@@ -34,7 +35,7 @@ impl Algorithm {
             Self::Md5 => 16,
             Self::Sha1 => 20,
             Self::Sha224 => 28,
-            Self::Sha256 => 32,
+            Self::Sha256 | Self::Sha3_256 => 32,
             Self::Sha384 => 48,
             Self::Sha512 => 64,
         }
@@ -51,6 +52,14 @@ impl Algorithm {
             "sha512" => Self::Sha512,
             _ => return None,
         })
+    }
+}
+
+pub(super) fn labels(names: &[&str]) -> String {
+    match names.split_last() {
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
     }
 }
 
@@ -102,6 +111,7 @@ pub(super) enum Hasher {
     Sha256(Sha256),
     Sha384(Sha384),
     Sha512(Sha512),
+    Sha3_256(Box<Sha3_256>),
 }
 
 impl Hasher {
@@ -113,6 +123,7 @@ impl Hasher {
             Algorithm::Sha256 => Self::Sha256(Sha256::new()),
             Algorithm::Sha384 => Self::Sha384(Sha384::new()),
             Algorithm::Sha512 => Self::Sha512(Sha512::new()),
+            Algorithm::Sha3_256 => Self::Sha3_256(Box::default()),
         }
     }
 
@@ -124,6 +135,7 @@ impl Hasher {
             Self::Sha256(hasher) => hasher.update(bytes),
             Self::Sha384(hasher) => hasher.update(bytes),
             Self::Sha512(hasher) => hasher.update(bytes),
+            Self::Sha3_256(hasher) => hasher.update(bytes),
         }
     }
 
@@ -135,6 +147,7 @@ impl Hasher {
             Self::Sha256(hasher) => hasher.finalize()[..] == recorded.value[..],
             Self::Sha384(hasher) => hasher.finalize()[..] == recorded.value[..],
             Self::Sha512(hasher) => hasher.finalize()[..] == recorded.value[..],
+            Self::Sha3_256(hasher) => hasher.finalize()[..] == recorded.value[..],
         }
     }
 }

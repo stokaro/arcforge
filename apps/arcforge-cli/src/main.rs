@@ -316,7 +316,8 @@ Options:
                              from info or an error, a format such as gzip, or a format
                              family such as tar for tar-pax@0. For a file named as a
                              split's part, split reads the parts joined, and any other
-                             choice the file alone
+                             choice the file alone. For a known headerless stream use
+                             deflate-raw or lzma2-raw (8 MiB dictionary), both unchecked
   --inner ID[=INTERPRETATION]  Open entry ID as an archive, read-only, and run the command
                              on it, read as INTERPRETATION as with --open-as; repeat to
                              go one archive deeper each time
@@ -4053,8 +4054,16 @@ fn open_with_password(
             let password::Typed::Password(typed) =
                 password::ask(&prompt).map_err(|error| usage_error(&error))?
             else {
-                // Cancelled: the operation reports each encrypted entry as
-                // needing the password.
+                // A password change cannot proceed without the old password.
+                // Stop here instead of prompting for a new one after Ctrl+C.
+                if operation == ArchiveOperation::Password {
+                    return Err(archive_error(
+                        ArchiveError::PasswordRequired { entry_id: None },
+                        options.json,
+                    ));
+                }
+                // Other operations report each encrypted entry as needing
+                // the password.
                 return open_inner(snapshot, operation, options, policy, &budget, given);
             };
             match snapshot.unlock(&typed, None, cancel) {

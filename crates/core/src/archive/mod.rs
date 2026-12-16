@@ -8,6 +8,8 @@ pub mod backends;
 pub mod cab;
 mod capabilities;
 mod checksums;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod compound;
 #[cfg(test)]
 mod conformance;
 mod container;

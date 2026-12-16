@@ -8,6 +8,8 @@
 //! path. The entry's size is recorded only where the format records it for
 //! the whole payload and the decoder checks it (an XZ index, lzip trailers,
 //! an LZMA header). Otherwise it is unknown, never zero.
+//! Raw Deflate and raw LZMA2 require an explicit choice and decode exactly
+//! one payload. Neither format supplies a check value.
 //!
 //! Decoding is bounded by the caller's output, input and time limits. A
 //! dictionary or window takes what the data needs: the declared size, or
@@ -65,12 +67,14 @@ pub enum StreamFormat {
     Brotli,
     Lzip,
     Compress,
+    DeflateRaw,
+    Lzma2Raw,
 }
 
 impl StreamFormat {
     /// The formats this build decodes.
     #[cfg(not(arcforge_variant = "unpacker-free"))]
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Gzip,
         Self::Zlib,
         Self::Bzip2,
@@ -80,6 +84,8 @@ impl StreamFormat {
         Self::Brotli,
         Self::Lzip,
         Self::Compress,
+        Self::DeflateRaw,
+        Self::Lzma2Raw,
     ];
     #[cfg(arcforge_variant = "unpacker-free")]
     pub const ALL: [Self; 1] = [Self::Gzip];
@@ -95,6 +101,8 @@ impl StreamFormat {
             Self::Brotli => "brotli",
             Self::Lzip => "lzip",
             Self::Compress => "compress",
+            Self::DeflateRaw => "deflate-raw",
+            Self::Lzma2Raw => "lzma2-raw",
         }
     }
 
@@ -109,6 +117,8 @@ impl StreamFormat {
             Self::Brotli => "Brotli stream",
             Self::Lzip => "LZIP stream",
             Self::Compress => "Unix compress (.Z) stream",
+            Self::DeflateRaw => "Raw Deflate stream",
+            Self::Lzma2Raw => "Raw LZMA2 stream",
         }
     }
 
@@ -124,6 +134,8 @@ impl StreamFormat {
             Self::Brotli => "Brotli",
             Self::Lzip => "lzip",
             Self::Compress => "compress",
+            Self::DeflateRaw => "Raw Deflate",
+            Self::Lzma2Raw => "Raw LZMA2",
         }
     }
 
@@ -139,6 +151,8 @@ impl StreamFormat {
             Self::Brotli => "br",
             Self::Lzip => "lz",
             Self::Compress => "Z",
+            Self::DeflateRaw => "deflate",
+            Self::Lzma2Raw => "lzma2",
         }
     }
 
@@ -155,6 +169,8 @@ impl StreamFormat {
             Self::Brotli => &["br"],
             Self::Lzip => &["lz"],
             Self::Compress => &["z"],
+            Self::DeflateRaw => &["deflate"],
+            Self::Lzma2Raw => &["lzma2"],
         }
     }
 
@@ -166,14 +182,19 @@ impl StreamFormat {
             Self::Xz => &["txz"],
             Self::Zstd => &["tzst"],
             Self::Compress => &["taz"],
-            Self::Zlib | Self::LzmaAlone | Self::Brotli | Self::Lzip => &[],
+            Self::Zlib
+            | Self::LzmaAlone
+            | Self::Brotli
+            | Self::Lzip
+            | Self::DeflateRaw
+            | Self::Lzma2Raw => &[],
         }
     }
 
     /// The format whose files end in `suffix`, also as a short TAR suffix.
     pub(crate) fn of_suffix(suffix: &str) -> Option<Self> {
         let suffix = suffix.to_ascii_lowercase();
-        Self::ALL.into_iter().find(|format| {
+        Self::automatic().find(|format| {
             let mut own = format.suffixes().iter().chain(format.tar_suffixes());
             own.any(|own| *own == suffix)
         })
@@ -182,9 +203,9 @@ impl StreamFormat {
     /// The codec in the format's support record.
     pub const fn codec(self) -> &'static str {
         match self {
-            Self::Gzip | Self::Zlib => "deflate",
+            Self::Gzip | Self::Zlib | Self::DeflateRaw => "deflate",
             Self::Bzip2 => "bzip2",
-            Self::Xz => "lzma2",
+            Self::Xz | Self::Lzma2Raw => "lzma2",
             Self::LzmaAlone | Self::Lzip => "lzma",
             Self::Zstd => "zstd",
             Self::Brotli => "brotli",
@@ -194,7 +215,19 @@ impl StreamFormat {
 
     /// Whether this build writes the format.
     pub const fn writes(self) -> bool {
-        !matches!(self, Self::LzmaAlone | Self::Compress)
+        !self.explicit_only() && !matches!(self, Self::LzmaAlone | Self::Compress)
+    }
+
+    /// The suffix can name a decoded payload, but cannot select a raw decoder.
+    pub(crate) const fn explicit_only(self) -> bool {
+        matches!(self, Self::DeflateRaw | Self::Lzma2Raw)
+    }
+
+    /// Stream formats with an automatic recognition path in this build.
+    pub fn automatic() -> impl Iterator<Item = Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|format| !format.explicit_only())
     }
 
     /// The format whose signature starts `prefix`. Brotli, zlib and LZMA have

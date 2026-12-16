@@ -1151,7 +1151,10 @@ impl ArchiveWorkspace {
             self.cancel();
         }
         // The user already confirmed Revert, which discards the staged edits.
-        if self.reverting.is_some() {
+        if matches!(
+            &self.reloading,
+            Some((_, super::lifecycle::Reload::Revert(_)))
+        ) {
             return false;
         }
         if self.has_unsaved_changes() {

@@ -350,7 +350,16 @@ fn a_destination_whose_group_a_stage_cannot_take_is_decoded_as_before() {
         fs::create_dir(&shared.0).unwrap();
         let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
         let output = shared.path("out");
-        let (report, passes) = decodes(|| extract(&open(&path), &output, &options));
+        let (report, passes) = {
+            // Keep the stage on the destination volume with the user's group.
+            // If TMPDIR is on another volume, /var/tmp can otherwise supply
+            // a wheel-owned stage that needs no group change.
+            let home = shared.path("stage-home");
+            let _homes = Homes::at(&home);
+            std::os::unix::fs::chown(&home, None, Some(rustix::process::getegid().as_raw()))
+                .unwrap();
+            decodes(|| extract(&open(&path), &output, &options))
+        };
         let report = report.unwrap();
         assert_eq!(
             (passes, report.status),
@@ -1304,18 +1313,35 @@ fn a_selected_folder_after_unselected_data_is_decoded_once() {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+fn user_groups() -> std::collections::BTreeSet<u32> {
+    let list = std::process::Command::new("id").arg("-G").output().unwrap();
+    assert!(list.status.success());
+    String::from_utf8_lossy(&list.stdout)
+        .split_whitespace()
+        .map(|g| g.parse().unwrap())
+        .collect()
+}
+
+fn can_change_inherited_access() -> bool {
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    if user_groups().len() < 2 {
+        eprintln!("The group inheritance check needs two different groups");
+        return false;
+    }
+    true
+}
+
 /// Make `folder` give the files created in it what a staged file does not
-/// have: on macOS another of the user's groups, on Linux a default ACL and
+/// have: on macOS and FreeBSD another of the user's groups, on Linux a default ACL and
 /// on Windows an access entry its files inherit.
 fn refuse_moves(folder: &Path) {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
         use std::os::unix::fs::MetadataExt;
         let current = fs::metadata(folder).unwrap().gid();
-        let groups = std::process::Command::new("id").arg("-G").output().unwrap();
-        let other: u32 = String::from_utf8_lossy(&groups.stdout)
-            .split_whitespace()
-            .filter_map(|group| group.parse().ok())
+        let other = user_groups()
+            .into_iter()
             .find(|&group| group != current)
             .expect("the user has a second group");
         std::os::unix::fs::chown(folder, None, Some(other)).unwrap();
@@ -1354,10 +1380,10 @@ fn refuse_moves(folder: &Path) {
     }
 }
 
-/// What the file at `path` got from its folder: its group on macOS, its
+/// What the file at `path` got from its folder: its group on macOS or FreeBSD, its
 /// access ACL on Linux, its access entries on Windows.
 fn inherited(path: &Path) -> Vec<String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
         use std::os::unix::fs::MetadataExt;
         vec![fs::metadata(path).unwrap().gid().to_string()]
@@ -1386,6 +1412,9 @@ fn the_space_check_counts_only_staged_files_that_move() {
     const UNSTAGED: u64 = 17;
     for kind in KINDS {
         for refused in [false, true] {
+            if refused && !can_change_inherited_access() {
+                continue;
+            }
             let folder = Folder::new();
             let path = archive(&folder, kind);
             let output = folder.path("out");
@@ -1435,6 +1464,9 @@ fn the_space_check_counts_only_staged_files_that_move() {
 /// which gets it as the file the plain extraction writes.
 #[test]
 fn a_folder_changed_after_the_check_receives_a_copy() {
+    if !can_change_inherited_access() {
+        return;
+    }
     for kind in KINDS {
         let folder = Folder::new();
         let path = archive(&folder, kind);

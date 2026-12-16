@@ -310,7 +310,13 @@ fn open_as_offers_only_the_unpackers_formats() {
     assert_eq!(offered, ["tar-ustar"]);
     assert_eq!(detection.default, Some(0));
     let policy = FilenamePolicy::default();
-    for (choice, opens) in [("tar", true), ("gzip", false), ("zip", false)] {
+    for (choice, opens) in [
+        ("tar", true),
+        ("gzip", false),
+        ("zip", false),
+        ("deflate-raw", false),
+        ("lzma2-raw@0", false),
+    ] {
         let mut request = OpenRequest::new(&policy, &limits, &budget);
         request.open_as = Some(choice);
         let opened = builtin_registry().open_request(&path, &request);

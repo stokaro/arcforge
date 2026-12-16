@@ -104,12 +104,25 @@ fn found(snapshot: &ArchiveSnapshot) -> Vec<Expected> {
     entries
 }
 
+fn open_fixture(folder: &Folder, fixture: &Fixture) -> Result<ArchiveSnapshot, ArchiveError> {
+    if fixture.name == "thin.a" {
+        let path = folder.write(fixture.name, &fixture.bytes);
+        let short = folder.write("short.txt", b"short\n");
+        let odd = folder.write("odd.txt", b"odd length\n\n\n");
+        return Ok(super::thin::choose(
+            &path,
+            &[("short.txt", &short), ("odd.txt", &odd)],
+        ));
+    }
+    open_bytes(folder, fixture.name, &fixture.bytes)
+}
+
 #[test]
 fn every_fixture_lists_and_reads_as_its_own_tool_does() {
     let expected = expected();
     let folder = Folder::new();
     for fixture in fixtures() {
-        let snapshot = open_bytes(&folder, fixture.name, &fixture.bytes)
+        let snapshot = open_fixture(&folder, &fixture)
             .unwrap_or_else(|error| panic!("{}: {error}", fixture.name));
         assert_eq!(
             snapshot.capabilities().format.id,
@@ -137,7 +150,7 @@ fn every_fixture_lists_and_reads_as_its_own_tool_does() {
 fn a_test_reports_what_each_format_lets_it_check() {
     let folder = Folder::new();
     for fixture in fixtures() {
-        let snapshot = open_bytes(&folder, fixture.name, &fixture.bytes).unwrap();
+        let snapshot = open_fixture(&folder, &fixture).unwrap();
         let report = test(&snapshot);
         assert!(!report.checks.is_empty(), "{}", fixture.name);
         assert_eq!(report.damaged, 0, "{}", fixture.name);
@@ -214,6 +227,156 @@ fn id(snapshot: &ArchiveSnapshot, name: &str) -> EntryId {
 }
 
 #[test]
+fn aix_big_archives_preserve_the_member_chain_and_skip_the_indexes() {
+    use sha2::Digest as _;
+    let folder = Folder::new();
+    let open = |archive: &[u8]| open_bytes(&folder, "big.a", archive).unwrap();
+    let data = open(include_bytes!(
+        "../../../../../../tests/fixtures/package-variants/aix-files.bin"
+    ));
+    assert_eq!(data.capabilities().format.id, "ar");
+    assert_eq!(facts(&data, None)["Layout"], "AIX big archive");
+    assert_eq!(
+        data.entries
+            .iter()
+            .map(|e| e.name.display.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "Long file name with spaces.txt", "empty"]
+    );
+    assert_eq!(preview(&data, "one"), b"plain\n");
+    assert_eq!(
+        preview(&data, "Long file name with spaces.txt"),
+        b"File in the archive.\n"
+    );
+    assert!(preview(&data, "empty").is_empty());
+    let objects = open(include_bytes!(
+        "../../../../../../tests/fixtures/package-variants/aix-symbols.bin"
+    ));
+    assert_eq!(objects.entries.len(), 2);
+    for (name, expected) in [
+        (
+            "first.o",
+            "96fc4166e5fb00195c307a59ef1d7d5b00f590503505a0722e6fb18bd012204a",
+        ),
+        (
+            "second.o",
+            "312d2df48900082c6ace93831795c196fe86ebad758f949cc93131db54df8bff",
+        ),
+    ] {
+        assert_eq!(
+            format!("{:x}", sha2::Sha256::digest(preview(&objects, name))),
+            expected
+        );
+    }
+    let empty = open(include_bytes!(
+        "../../../../../../tests/fixtures/package-variants/aix-empty.bin"
+    ));
+    assert!(empty.entries.is_empty());
+}
+
+#[test]
+fn aix_uses_chain_order_even_when_members_move() {
+    // Relocate "one" after the second member without changing their links' order.
+    let folder = Folder::new();
+    let mut bytes =
+        include_bytes!("../../../../../../tests/fixtures/package-variants/aix-files.bin").to_vec();
+    bytes[128..418].rotate_left(124);
+    for (field, position) in [
+        (68, 294),
+        (294 + 20, 128),
+        (128 + 40, 294),
+        (418 + 40, 128),
+        (538 + 114 + 20, 294),
+        (538 + 114 + 40, 128),
+    ] {
+        bytes[field..field + 20].copy_from_slice(format!("{position:<20}").as_bytes());
+    }
+    let snapshot = open_bytes(&folder, "reordered.a", &bytes).unwrap();
+    assert_eq!(snapshot.entries[0].name.display, "one");
+    assert_eq!(preview(&snapshot, "one"), b"plain\n");
+    assert_eq!(
+        preview(&snapshot, "Long file name with spaces.txt"),
+        b"File in the archive.\n"
+    );
+}
+
+#[test]
+fn aix_symbol_payload_is_not_read_as_metadata() {
+    let folder = Folder::new();
+    let mut bytes =
+        include_bytes!("../../../../../../tests/fixtures/package-variants/aix-symbols.bin")
+            .to_vec();
+    // Enlarge the last index. It is an opaque region, not a member.
+    let size = 1024 * 1024;
+    bytes[1192..1212].copy_from_slice(format!("{size:<20}").as_bytes());
+    bytes.resize(1192 + 114 + size, 0);
+    let path = folder.write("symbols.a", &bytes);
+    let limits = ArchiveLimits {
+        max_metadata_bytes: 65536,
+        ..ArchiveLimits::default()
+    };
+    let snapshot = super::super::super::open_archive(
+        &path,
+        &Default::default(),
+        &limits,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        facts(&snapshot, None)["64-bit symbol table"],
+        "1048576 bytes, not listed"
+    );
+    assert_eq!(snapshot.entries.len(), 2);
+}
+
+#[test]
+fn rpm6_reads_sha3_checks_for_individual_files() {
+    let folder = Folder::new();
+    let rpm = include_bytes!("../../../../../../tests/fixtures/package-variants/sha3-files.rpm");
+    let doc = open_bytes(&folder, "files.rpm", rpm).unwrap();
+    for (name, data, digest) in [
+        (
+            "one",
+            "Morning\n",
+            "1e46a908a1218c7848ab8b276115e1793659729c6fa12d4ee7547b4b85ba6247",
+        ),
+        (
+            "two",
+            "Evening\n",
+            "18b64d6169d002911e4c82bcfccf4808f6f23e96b1a6e1272d5b5f26883c5aea",
+        ),
+    ] {
+        let path = format!("usr/share/archive-checks/{name}");
+        assert_eq!(preview(&doc, &path), data.as_bytes());
+        let details = facts(&doc, Some(&path));
+        assert_eq!(
+            details.get("Recorded check"),
+            Some(&format!("SHA3-256: {digest}"))
+        );
+    }
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+}
+
+#[test]
+fn rpm6_sha3_covers_the_header_and_both_payload_forms() {
+    let folder = Folder::new();
+    for file in ["v6-gzip-signed.rpm", "v6-zstd.rpm"] {
+        let doc = open_bytes(&folder, file, &fixture(file)).unwrap();
+        let info = facts(&doc, None);
+        assert_eq!(info["Header digest"], "SHA-256 and SHA3-256, matches");
+        assert_eq!(
+            info["Payload digest"],
+            "SHA-256, SHA-512 and SHA3-256, matches"
+        );
+        assert_eq!(
+            info["Uncompressed payload digest"],
+            "SHA-256, SHA-512 and SHA3-256, matches"
+        );
+        assert!(!info.contains_key("Other header digest"));
+    }
+}
+
+#[test]
 fn info_describes_a_package_and_never_calls_a_signature_checked() {
     let folder = Folder::new();
     let open = |name| open_bytes(&folder, name, &fixture(name)).unwrap();
@@ -241,6 +404,7 @@ fn info_describes_a_package_and_never_calls_a_signature_checked() {
                 ("Package format", "RPM 4"),
                 ("Header digest", "SHA-256 and SHA-1, matches"),
                 ("Payload digest", "SHA-256, matches"),
+                ("Header and payload digest", "MD5, matches"),
                 ("CPIO layout", "SVR4 (newc)"),
                 ("Signature", "None in the file"),
             ],
@@ -259,7 +423,7 @@ fn info_describes_a_package_and_never_calls_a_signature_checked() {
                 ("Name", "rootfiles"),
                 ("Package format", "RPM 3"),
                 ("Header digest", "None"),
-                ("Payload digest", "MD5, matches"),
+                ("Header and payload digest", "MD5, matches"),
                 ("Signature", "Present, not checked (PGP)"),
             ],
         ),

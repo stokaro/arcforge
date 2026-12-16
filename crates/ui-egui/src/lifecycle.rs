@@ -18,6 +18,13 @@ use rfd::{MessageButtons, MessageDialogResult, MessageLevel};
 use super::jobs::{PreparedDocument, SaveDestination, Task, ViewRow};
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
+/// A replacement for the current document that must succeed before the
+/// workspace can stop using its old snapshot.
+pub(super) enum Reload {
+    Revert(String),
+    Source(super::open_failure::PickedSource),
+}
+
 /// A button of a [`NativeAlert`] with the letter a platform may underline as
 /// its access key.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -618,7 +625,7 @@ impl ArchiveWorkspace {
                 self.close_document();
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            Transition::Revert => self.revert_document(context),
+            Transition::Revert => self.reload_document(None, context),
             Transition::Move(target) => self.start_move(target, context),
         }
     }
@@ -749,7 +756,11 @@ impl ArchiveWorkspace {
 
     /// Reload the document's file. The current document, its staged edits and
     /// undo history stay until the reload succeeds.
-    fn revert_document(&mut self, context: &egui::Context) {
+    pub(super) fn reload_document(
+        &mut self,
+        source: Option<super::open_failure::PickedSource>,
+        context: &egui::Context,
+    ) {
         // Inside an archive inside another, the file it is in opens again.
         let Some(document) = self.file_document() else {
             return;
@@ -762,23 +773,34 @@ impl ArchiveWorkspace {
                 path: document.snapshot.path().to_path_buf(),
                 policy: FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
-                how: super::jobs::OpenAs::Revert,
+                how: super::jobs::OpenAs::Reload,
                 mode: self.preferred_view,
                 // Revert opens the same file, so it needs no prompt.
                 password: document.snapshot.password_for_reopen(),
                 // Only an archive that can be saved has changes to revert,
                 // and such an archive opens by default, from one file.
                 open_as: None,
-                sidecars: Vec::new(),
+                sidecars: source
+                    .as_ref()
+                    .map(|choice| choice.files.clone())
+                    .unwrap_or_default(),
                 // The same file, with the memory agreed for it.
                 memory: document.agreed_memory(),
             },
             true,
-            "Reverting to the version on disk…",
+            if source.is_some() {
+                "Reading the chosen file…"
+            } else {
+                "Reverting to the version on disk…"
+            },
             context,
         );
         if let Some(ticket) = self.current {
-            self.reverting = Some((ticket, document.source.metadata_revision.clone()));
+            let reload = match source {
+                Some(picked) => Reload::Source(picked),
+                None => Reload::Revert(document.source.metadata_revision.clone()),
+            };
+            self.reloading = Some((ticket, reload));
         }
     }
 

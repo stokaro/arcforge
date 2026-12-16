@@ -1535,8 +1535,8 @@ pub(super) struct Request {
 pub(super) enum OpenAs {
     /// A file the user opened: a failure says why, from its content.
     Document,
-    /// Revert to Saved: a failure keeps the document and its edits.
-    Revert,
+    /// Revert to Saved or choose a missing input. Failure keeps the document and edits.
+    Reload,
     /// Scan for Entries: read the entries from their local headers.
     Scan,
 }

@@ -23,11 +23,12 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | --- | --- | --- | --- | --- | --- | --- |
 | `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (aes-crypto, deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
-| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
+| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
 | `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
-| `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
-| `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
+| `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
+| `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
+| `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 
@@ -575,6 +576,66 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | --- | --- | --- | --- | --- |
 | lzw | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
+### Raw Deflate stream (`deflate-raw`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. Explicit format choice in the CLI and core only. Reads one unchecked payload. Never guesses a format or opens the payload as TAR automatically.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | unsupported |  | Choose --open-as deflate-raw. No signature or suffix selects this format. |
+| list | partial |  | One entry. Drop the matching suffix from the input name or append .out when the suffix differs. |
+| metadata | partial |  | A 32 KiB history window. The size is unknown until decoded. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Requires a complete Deflate stream with no trailing bytes. No checksum is stored, so a successful read is unverified. |
+| create | unsupported |  | Read only. Use gzip or XZ to write a stream with a header and a check value. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| deflate | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
+
+### Raw LZMA2 stream (`lzma2-raw`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. Explicit format choice in the CLI and core only. Reads one unchecked payload. Never guesses a format or opens the payload as TAR automatically.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | unsupported |  | Choose --open-as lzma2-raw. No signature or suffix selects this format. |
+| list | partial |  | One entry. Drop the matching suffix from the input name or append .out when the suffix differs. |
+| metadata | partial |  | Uses an 8 MiB dictionary. The size is unknown until decoded. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Requires a complete LZMA2 stream with no trailing bytes. No checksum is stored, so a successful read is unverified. |
+| create | unsupported |  | Read only. Use gzip or XZ to write a stream with a header and a check value. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzma2 | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
+
 ### RAR (`rar`)
 
 Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Also: rar5, cbr. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).
@@ -613,11 +674,11 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 
 ### AR (`ar`)
 
-Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU and BSD archives, with any number of members of one name. Object files in a library are files; their symbols are not read.
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU, BSD and AIX big archives with duplicate names. GNU thin members require individually chosen sibling files of the recorded size. Directory paths, links and references to other archives are unsupported. AIX big archives with free lists need compaction first. Support for the older AIX small format (<aiaff>) is not planned because its link layout differs and there is no independently verified small-format fixture. Object files are read as files, without interpreting symbols.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | By the signature !<arch>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin and AIX archives are named and refused (#811). |
+| detect | partial |  | By the signatures !<arch>, !<thin> and <bigaf>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. A thin archive lists its members before any files are chosen. |
 | list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
 | metadata | partial |  | Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed. |
 | read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
@@ -632,7 +693,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU and
 | --- | --- | --- | --- |
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
-| solid_streams | unsupported |  | Members are stored one after another, each on its own. |
+| solid_streams | unsupported |  | Independent stored members, in link order for AIX big archives. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | AR has no comments. |
 | metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
@@ -749,7 +810,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: udeb. The i
 
 ### RPM (`rpm`)
 
-Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Payloads in CPIO, with names in it or in the header alone. A delta RPM or an unknown compressor still lists files from the header and explains why their content is unavailable. Reconstructing deltas is not planned because it requires the exact installed base package, which ArcForge does not consult. Nothing installs, and no script runs.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -759,7 +820,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Paylo
 | read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
 | raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
 | transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
-| test | partial |  | The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it. |
+| test | partial |  | When a package opens, every recorded SHA-1, SHA-256 or SHA3-256 header digest must match. ArcForge checks the stored and decoded payload against the recorded SHA-256, SHA-512 and SHA3-256 digests, and separately checks any MD5 of the header and payload. The report names any unsupported payload digest algorithm. A mismatch in any check is damage. Each file is compared with the digest in the header. Signatures are not verified. |
 | create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
 | rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
 | repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
@@ -849,6 +910,68 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
 | quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
 
+### Windows Installer database or merge module (`msi`)
+
+Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. Static MSI and MSM reading only. See [Windows Installer](compound-storage.md#windows-installer).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The compound file signature and Windows Installer database class ID. The file extension does not determine the format. |
+| list | partial |  | Files by target path from the Directory, Component, File and Media tables, alongside raw structured storage. A merge module uses MergeModule.CABinet. |
+| metadata | partial |  | Synthetic JSON views of the Registry, ServiceInstall, Environment, Shortcut and CustomAction tables identify their source. No installation code runs. |
+| read_stream | partial |  | Embedded and neighboring cabinets, explicitly chosen loose files and the original compound streams. Missing sources are identified per file. |
+| raw_extract | partial |  | Static payloads, original streams and labeled table views are separate selections. Target names use long names. Installation properties and transforms are not applied. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Check table links, storage, media, decoded lengths and any cabinet block checksums. No installer signature verification. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encrypted payloads. |
+| header_encryption | unsupported |  | No encrypted tables. |
+| solid_streams | partial |  | Cabinet files can share compressed folders. |
+| volumes | unsupported |  | Individual media cabinets only. Split cabinets are not joined. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Original raw streams and target names remain available. No registry, service or permission changes are applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Compound streams, cabinet blocks and loose files. |
+| mszip | partial | unsupported |  | MSZIP blocks in a single media cabinet. |
+| lzx | partial | unsupported |  | LZX folders in a single media cabinet. |
+
+### OLE compound storage (`ole-cfb`)
+
+Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The compound file signature and a valid version 3 or 4 sector layout. A file extension is not required. |
+| list | partial |  | Storages and streams by directory ID, including empty and unknown streams. Allocation chains are checked without reading all payloads. |
+| metadata | partial |  | The original UTF-16LE name bytes, directory ID, class ID, state and recorded FILETIME values. Control characters are shown by number. |
+| read_stream | partial |  | Mini-stream and regular sectors in allocation order. Preview and hashing read the selected bytes. |
+| raw_extract | partial |  | The original stream payloads, with the shared path and collision checks. There is no conversion to a document. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Readability, allocation and stream lengths only. The container has no payload checksums. Signatures are not validated. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A document's encrypted data remains opaque. |
+| header_encryption | unsupported |  | There is no header password. |
+| solid_streams | unsupported |  | Streams have independent extents. |
+| volumes | unsupported |  | A single compound file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps stream contents and hierarchy. The class, state and timestamps remain properties of the document. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Regular and mini-sector streams. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -856,8 +979,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
 | Writing 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #120 | A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled. |
-| Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
-| Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
 | WIM, split WIM and ESD (`wim`) | WIM/split WIM/ESD/solid variants | swm, esd | #87 | Per-image, per-codec and preservation evidence. |
 | LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS | hxs | #113 | Research needs production follow-ups; the family stays pending until then. |
@@ -865,7 +986,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | PE executables (`pe`) | PE EXE/DLL/SYS sections/resource tree/overlay | exe, dll, sys | #88 | Raw resources and ICO, BMP or text transforms are separate representations. |
 | ELF, Mach-O, COFF and TE objects (`object-files`) | ELF/Mach-O universal/COFF/TE | elf, mach-o, coff, te | #88 | Bounded read-only object views. |
 | Self-extracting and embedded archives (`embedded-archives`) | SFX and embedded archive alternate views | sfx | #53, #88 | Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423). |
-| MSI and MSM (`msi`) | MSI/MSM tables and logical payload tree | msm | #90, #86, #89 | Static cross-platform extraction; no Windows Installer or administrative install. |
 | NSIS installer (`nsis`) | NSIS |  | #91 | Version, compressor, solid and custom layouts; setup code never runs. |
 | Inno Setup installer (`inno`) | Inno Setup |  | #92 | Version-aware native and fallback coverage, with no blind fallback assumption. |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr | #105 | Independent layouts, helpers and versions; portable gaps stay recorded. |
@@ -881,7 +1001,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
 | exFAT images (`exfat`) | exFAT |  | #108 | Verified separately; no inferred 7-Zip coverage. |
 | UEFI/FFS and Intel HEX (`firmware`) | UEFI/FFS/Intel HEX | uefi, ffs, intel hex | #119 | Inspection only, with checked ranges; nothing is flashed. |
-| OLE compound storage (`ole-cfb`) | OLE/CFB compound storage | cfb, ole | #89 | Raw streams reused by MSI, not semantic document claims. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |

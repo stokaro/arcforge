@@ -28,6 +28,9 @@ async-io.workspace = true
 futures-lite.workspace = true
 zbus.workspace = true
 
+[target.'cfg(target_os = "freebsd")'.dependencies]
+libc = "=0.2.191"
+
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

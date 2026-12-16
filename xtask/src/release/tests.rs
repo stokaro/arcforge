@@ -1284,10 +1284,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let doctor = json!({"schema_version":1,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":8,
+        "archive_provider_count":9,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
-            "brotli","lzip","compress","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","xar",
-            "deb","rpm","pkg","cab"],
+            "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","xar",
+            "deb","rpm","pkg","cab","ole-cfb","msi"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1332,6 +1332,11 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "operations":["list","info","preview","reinterpret_names","create","extract","test","hash"],
             "write":true,
             "variants":[{"write_compression":["stored"]}],
+            "encrypted_content":false,
+        }, {
+            "name":"compound-rs",
+            "operations":["list","info","preview","extract","test","hash"],
+            "write":false,
             "encrypted_content":false,
         }],
     }});
@@ -1775,6 +1780,11 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "cab/stored-set",
         "cab/mszip-set",
         "cab/lzx-set",
+        "deflate-raw/text.deflate",
+        "lzma2-raw/text.lzma2",
+        "ole-cfb/storage-v3",
+        "ole-cfb/storage-v4",
+        "msi/module",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");

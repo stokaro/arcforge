@@ -152,6 +152,19 @@ public static class ArcForgeCaptureDesktop
 }
 '@
 
+function Complete-CaptureDirectory([string]$RunDirectory, [string]$Output, [bool]$Succeeded) {
+    try {
+        New-Item -ItemType Directory -Force -Path $Output | Out-Null
+        Get-ChildItem -LiteralPath $RunDirectory -File | Move-Item -Destination $Output
+        # A terminated app may leave its staging directory. Never prompt
+        # for recursive removal or hide the original error in finally.
+        [IO.Directory]::Delete($RunDirectory, $false)
+    } catch {
+        if ($Succeeded) { throw }
+        Write-Warning "Capture also failed to collect or clean up diagnostics. $($_.Exception.GetBaseException().Message)"
+    }
+}
+
 function Write-ArchivePointerDesktopBlock([Exception]$Exception) {
     $failure = $Exception.GetBaseException()
     if ($Check -eq 'ArchivePointer' -and $failure -is [ComponentModel.Win32Exception] -and
@@ -302,6 +315,7 @@ if ($arguments | Where-Object { $_ -match '["\r\n]' -or $_.EndsWith('\') }) {
 }
 $command = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
 New-Item -ItemType Directory -Path $RunDirectory | Out-Null
+$captureSucceeded = $false
 try {
     $previous = [ArcForgeCaptureDesktop]::InputName()
     Set-Content -LiteralPath $diagnostic -Value "Starting on input desktop $previous."
@@ -315,13 +329,12 @@ try {
         if (Test-Path -LiteralPath $captureLog) { Get-Content -LiteralPath $captureLog -Tail 35 }
         throw "The isolated native capture exited with code $result."
     }
+    $captureSucceeded = $true
 } catch {
     Add-Content -LiteralPath $diagnostic -Value $_.Exception.Message
     Write-ArchivePointerDesktopBlock $_.Exception
     throw
 } finally {
     # The check creates its output. Collect diagnostics even if startup failed.
-    New-Item -ItemType Directory -Force -Path $Output | Out-Null
-    Get-ChildItem -LiteralPath $RunDirectory -File | Move-Item -Destination $Output
-    Remove-Item -LiteralPath $RunDirectory
+    Complete-CaptureDirectory $RunDirectory $Output $captureSucceeded
 }

@@ -328,7 +328,7 @@ impl Stage {
             return Ok(false);
         }
         let group = fstat(file)?.st_gid;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         {
             Ok(group == target.gid())
         }
@@ -340,7 +340,7 @@ impl Stage {
                         == super::linux_default_acl(self.dir())?,
             )
         }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         {
             let _ = (group, target);
             Ok(false)

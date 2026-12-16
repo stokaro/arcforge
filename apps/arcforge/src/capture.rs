@@ -2121,6 +2121,21 @@ fn scene_metadata(
             value["workspace_status"] = json!(info.status);
             value["workspace_error"] = json!(info.error);
         }
+        ReadyScene::Compound(view) => {
+            value["snapshot_id"] = json!(view.snapshot_id);
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(view.archive_name);
+            value["selected_entry_name"] = json!(view.selected_entry);
+            value["selection_count"] = json!(view.selection_count);
+            value["native_picker_pending"] = json!(view.picker_pending);
+            value["document_dirty"] = json!(view.dirty);
+            value["compound"] = json!({
+                "format":view.format,
+                "inspector_tab":view.inspector_tab,
+                "preview":view.preview,
+                "missing":view.missing,
+            });
+        }
         ReadyScene::SplitZip(info) => {
             value["snapshot_id"] = json!(info.snapshot_id);
             value["split_zip"] = json!({
@@ -2649,6 +2664,40 @@ mod tests {
         assert_eq!(nested["path"][2], "Field Notes 1.0.zip");
         assert!(nested["copied"].is_null());
         assert_eq!(nested["can_go_back"], true);
+    }
+
+    #[test]
+    fn compound_scene_records_which_cabinet_is_missing_without_a_picker() {
+        let ready = ReadyScene::Compound(arcforge_ui_egui::native_capture::ReadyCompound {
+            snapshot_id: "installer".into(),
+            archive_name: "Separate media.msi".into(),
+            selected_entry: "Files/Field Notes/Docs/Guide.txt".into(),
+            selection_count: 1,
+            inspector_tab: 0,
+            format: "msi".into(),
+            missing: Some("notes.cab".into()),
+            preview: None,
+            picker_pending: false,
+            dirty: false,
+        });
+        let value = scene_metadata(
+            Scene::InstallerMedia,
+            &ready,
+            &egui::Context::default(),
+            None,
+        );
+        assert_eq!(value["scene"], "134-installer-media");
+        assert_eq!(value["snapshot_id"], "installer");
+        assert_eq!(value["archive_name"], "Separate media.msi");
+        assert_eq!(
+            value["selected_entry_name"],
+            "Files/Field Notes/Docs/Guide.txt"
+        );
+        assert_eq!(value["native_picker_pending"], false);
+        assert_eq!(
+            value["compound"],
+            json!({"format":"msi","inspector_tab":0,"missing":"notes.cab","preview":null})
+        );
     }
 
     #[test]

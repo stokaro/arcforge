@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::backends::require_stream;
-use super::super::source::{ReadMeter, read_file_at};
+use super::super::source::{PartFile, ReadMeter, read_file_at};
 use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
 use super::super::tar::input::{PipeInput, ReadBudget, TarInput};
 use super::super::{ArchiveError, CancellationToken};
@@ -60,12 +60,40 @@ impl Layer {
     }
 }
 
-/// A digest over a part's bytes as the file stores them, after `lead`:
-/// what RPM's package MD5 covers starts before the payload.
+/// All supported digests of the stored bytes and the decoded content.
+/// A combined RPM checksum starts with the already parsed header bytes.
 #[derive(Clone, Debug)]
 pub(super) struct PartDigest {
-    pub recorded: Recorded,
-    pub lead: Window,
+    pub stored: Vec<Recorded>,
+    pub unpacked: Vec<Recorded>,
+    pub combined: Option<Box<(md5::Md5, Recorded)>>,
+}
+
+impl PartDigest {
+    pub(super) fn descriptions(&self) -> impl Iterator<Item = (&'static str, String)> {
+        [
+            ("payload", &self.stored),
+            ("uncompressed payload", &self.unpacked),
+        ]
+        .into_iter()
+        .filter(|(_, group)| !group.is_empty())
+        .map(|(what, group)| {
+            (
+                what,
+                super::digest::labels(
+                    &group
+                        .iter()
+                        .map(|d| d.algorithm.label())
+                        .collect::<Vec<_>>(),
+                ),
+            )
+        })
+        .chain(
+            self.combined
+                .iter()
+                .map(|_| ("header and payload", "MD5".to_owned())),
+        )
+    }
 }
 
 /// A run of the file that holds members, decoded through its layers.
@@ -114,9 +142,14 @@ impl Part {
     }
 }
 
+enum InputFile {
+    Index(Arc<File>),
+    Sidecar(Arc<PartFile>),
+}
+
 /// A window of the file read from its start, counting what it reads.
 pub(super) struct WindowReader {
-    file: Arc<File>,
+    file: InputFile,
     window: Window,
     at: u64,
     read: Arc<AtomicU64>,
@@ -126,8 +159,12 @@ pub(super) struct WindowReader {
 
 impl WindowReader {
     pub(super) fn new(file: &Arc<File>, window: Window, meter: Option<&ReadMeter>) -> Self {
+        Self::from_input(InputFile::Index(Arc::clone(file)), window, meter)
+    }
+
+    fn from_input(file: InputFile, window: Window, meter: Option<&ReadMeter>) -> Self {
         Self {
-            file: Arc::clone(file),
+            file,
             window,
             at: 0,
             read: Arc::new(AtomicU64::new(0)),
@@ -142,12 +179,13 @@ impl WindowReader {
         if wanted == 0 {
             return Ok(0);
         }
-        let count = read_file_at(
-            &self.file,
-            self.window.end(),
-            self.window.start + self.at,
-            &mut buffer[..wanted],
-        )?;
+        let offset = self.window.start + self.at;
+        let count = match &self.file {
+            InputFile::Index(file) => {
+                read_file_at(file, self.window.end(), offset, &mut buffer[..wanted])
+            }
+            InputFile::Sidecar(part) => part.read_at(offset, &mut buffer[..wanted]),
+        }?;
         if count == 0 {
             // The file is shorter than when it was opened.
             return Err(ArchiveError::SourceChanged);
@@ -182,18 +220,98 @@ impl Seek for WindowReader {
     }
 }
 
-/// The digest of a window's bytes, taken as a decoder reads them.
+/// One group of checks for one byte range. The decoder owns the writer
+/// and the reader compares the checks once the decoder has finished.
 #[derive(Clone)]
-struct Tap(Arc<Mutex<(Hasher, u64)>>);
+struct Tap(Arc<Mutex<Progress>>);
+
+struct Progress {
+    checks: Vec<(Hasher, Recorded)>,
+    combined: Option<(md5::Md5, Recorded)>,
+    at: u64,
+}
 
 impl Tap {
-    fn take(&self, at: u64, bytes: &[u8]) {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        // A decoder reads forward, so the bytes come in order.
-        if state.1 == at {
-            state.0.update(bytes);
-            state.1 += bytes.len() as u64;
+    fn new(records: &[Recorded], combined: Option<&(md5::Md5, Recorded)>) -> Option<Self> {
+        if records.is_empty() && combined.is_none() {
+            return None;
         }
+        let checks = records
+            .iter()
+            .map(|r| (Hasher::new(r.algorithm), r.clone()))
+            .collect();
+        Some(Self(Arc::new(Mutex::new(Progress {
+            checks,
+            combined: combined.cloned(),
+            at: 0,
+        }))))
+    }
+    fn state(&self) -> std::sync::MutexGuard<'_, Progress> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    fn append(&self, bytes: &[u8]) {
+        for (h, _) in &mut self.state().checks {
+            h.update(bytes);
+        }
+    }
+    fn take(&self, at: u64, bytes: &[u8]) {
+        let mut state = self.state();
+        // Window reads are positional. Count a range only once.
+        if at == state.at {
+            for (h, _) in &mut state.checks {
+                h.update(bytes);
+            }
+            if let Some((md5, _)) = &mut state.combined {
+                md5::Digest::update(md5, bytes);
+            }
+            state.at += bytes.len() as u64;
+        }
+    }
+
+    fn results(&self, field: &'static str, out: &mut Vec<DigestResult>) {
+        let state = self.state();
+        if let Some((md5, recorded)) = &state.combined {
+            out.push(DigestResult {
+                field: "Header and payload digest",
+                labels: "MD5".to_owned(),
+                matches: Hasher::Md5(md5.clone()).matches(recorded),
+            });
+        }
+        if state.checks.is_empty() {
+            return;
+        }
+        let mut names = Vec::new();
+        let mut failed = Vec::new();
+        for (h, r) in &state.checks {
+            names.push(r.algorithm.label());
+            if !h.clone().matches(r) {
+                failed.push(r.algorithm.label());
+            }
+        }
+        let matches = failed.is_empty();
+        let labels = super::digest::labels(if matches { &names } else { &failed });
+        out.push(DigestResult {
+            field,
+            labels,
+            matches,
+        });
+    }
+}
+
+/// Check the bytes the final decoder actually emits, including the bytes
+/// of files the directory scan skips and any padding after the trailer.
+struct Measuring<'a> {
+    out: &'a mut dyn Write,
+    tap: Tap,
+}
+impl Write for Measuring<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = self.out.write(bytes)?;
+        self.tap.append(&bytes[..count]);
+        Ok(count)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
     }
 }
 
@@ -262,15 +380,29 @@ pub(super) struct DecodedInput {
     pipe: PipeInput,
     window: Window,
     read: Arc<AtomicU64>,
-    tap: Option<(Tap, Recorded)>,
+    stored: Option<Box<StoredCheck>>,
+    unpacked: Option<Tap>,
+}
+
+/// The decoder may finish before the end of the recorded payload. Its
+/// remaining bytes use the same read counter, limits and opening meter.
+struct StoredCheck {
+    tap: Tap,
+    budget: ReadBudget,
+    meter: Option<ReadMeter>,
 }
 
 /// What the end of a [`DecodedInput`] showed.
 pub(super) struct Finished {
     /// The outermost decoder's result, or the first failure.
     pub decoded: Result<Decoded, StreamFailure>,
-    /// Whether the part's digest matched, when it has one.
-    pub digest: Option<bool>,
+    /// One comparison per representation that records a digest.
+    pub digests: Vec<DigestResult>,
+}
+pub(super) struct DigestResult {
+    pub field: &'static str,
+    pub labels: String,
+    pub matches: bool,
 }
 
 impl DecodedInput {
@@ -278,41 +410,31 @@ impl DecodedInput {
     /// digest.
     pub(super) fn finish(&mut self, file: &Arc<File>) -> Result<Finished, ArchiveError> {
         let decoded = self.pipe.finish()?;
-        let digest = match &self.tap {
-            None => None,
-            Some((tap, recorded)) => {
-                // What the decoder left: data after the stream.
+        let mut digests = Vec::new();
+        // A terminal failure must never turn into a second read of the input.
+        if !matches!(decoded, Ok(_) | Err(StreamFailure::TrailingData { .. })) {
+            return Ok(Finished { decoded, digests });
+        }
+        if let Some(check) = &self.stored {
+            let at = check.tap.state().at;
+            if at < self.window.length {
+                let mut reader = WindowReader::new(file, self.window, check.meter.as_ref());
+                reader.at = at;
+                reader.read = Arc::clone(&self.read);
+                reader.tap = Some(check.tap.clone());
+                let mut tail = StoredInput {
+                    reader,
+                    budget: check.budget.clone(),
+                };
                 let mut buffer = vec![0; 64 * 1024];
-                loop {
-                    self.pipe.check()?;
-                    let at = tap.0.lock().unwrap_or_else(PoisonError::into_inner).1;
-                    let left = self.window.length.saturating_sub(at);
-                    if left == 0 {
-                        break;
-                    }
-                    let step = left.min(buffer.len() as u64) as usize;
-                    let count = read_file_at(
-                        file,
-                        self.window.end(),
-                        self.window.start + at,
-                        &mut buffer[..step],
-                    )?;
-                    if count == 0 {
-                        return Err(ArchiveError::SourceChanged);
-                    }
-                    self.read.fetch_add(count as u64, Ordering::Relaxed);
-                    tap.take(at, &buffer[..count]);
-                }
-                let hasher = tap
-                    .0
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0
-                    .clone();
-                Some(hasher.matches(recorded))
+                while tail.read(&mut buffer)? != 0 {}
             }
-        };
-        Ok(Finished { decoded, digest })
+            check.tap.results("Payload digest", &mut digests);
+        }
+        if let Some(tap) = &self.unpacked {
+            tap.results("Uncompressed payload digest", &mut digests);
+        }
+        Ok(Finished { decoded, digests })
     }
 }
 
@@ -358,6 +480,13 @@ pub(super) enum PartInput {
 }
 
 impl PartInput {
+    /// Thin members are stored in the chosen file. Positional reads share
+    /// its counted handle and the resolver revalidates it after eviction.
+    pub(super) fn sidecar(file: &Arc<PartFile>, window: Window, budget: ReadBudget) -> Self {
+        let reader = WindowReader::from_input(InputFile::Sidecar(Arc::clone(file)), window, None);
+        Self::Stored(StoredInput { reader, budget })
+    }
+
     pub(super) fn input(&mut self) -> &mut dyn TarInput {
         match self {
             Self::Stored(input) => input,
@@ -427,58 +556,73 @@ pub(super) fn open_part(
             budget: budget.clone(),
         }));
     }
-    let tap = match &part.digest {
-        None => None,
-        Some(digest) => {
-            let mut hasher = Hasher::new(digest.recorded.algorithm);
-            let mut lead = WindowReader::new(file, digest.lead, meter);
-            let mut buffer = vec![0; 64 * 1024];
-            loop {
-                check_budget(budget)?;
-                let count = lead.fetch(&mut buffer)?;
-                if count == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..count]);
-            }
-            Some((
-                Tap(Arc::new(Mutex::new((hasher, 0)))),
-                digest.recorded.clone(),
-            ))
-        }
-    };
-    reader.tap = tap.as_ref().map(|(tap, _)| tap.clone());
+    let stored = part
+        .digest
+        .as_ref()
+        .and_then(|d| Tap::new(&d.stored, d.combined.as_deref()))
+        .map(|tap| {
+            Box::new(StoredCheck {
+                tap,
+                budget: budget.clone(),
+                meter: meter.cloned(),
+            })
+        });
+    let unpacked = part
+        .digest
+        .as_ref()
+        .and_then(|d| Tap::new(&d.unpacked, None));
+    reader.tap = stored.as_ref().map(|check| check.tap.clone());
     let read = Arc::clone(&reader.read);
     let mut layers = part.layers.iter().copied();
-    let mut pipe = match layers.next() {
-        None => PipeInput::spawn_decoder(reader, budget, None, copy)?,
-        Some(layer) => spawn_layer(reader, layer, budget)?,
+    let last = |remaining: usize| {
+        if remaining == 0 {
+            unpacked.clone()
+        } else {
+            None
+        }
     };
-    for layer in layers {
+    let mut pipe = spawn_layer(reader, layers.next(), budget, last(layers.len()))?;
+    while let Some(layer) = layers.next() {
         // Only the outermost decoder reads the file: the budget is its.
         let inner = ReadBudget {
             max_read: u64::MAX,
             ..budget.clone()
         };
-        pipe = spawn_layer(PipeReader(pipe), layer, &inner)?;
+        pipe = spawn_layer(PipeReader(pipe), Some(layer), &inner, last(layers.len()))?;
     }
     Ok(PartInput::Decoded(DecodedInput {
         pipe,
         window: part.window,
         read,
-        tap,
+        stored,
+        unpacked,
     }))
 }
 
 fn spawn_layer(
     reader: impl Read + Send + 'static,
-    layer: Layer,
+    layer: Option<Layer>,
     budget: &ReadBudget,
+    tap: Option<Tap>,
 ) -> Result<PipeInput, ArchiveError> {
-    match layer {
-        Layer::Stream(format) => PipeInput::spawn_reader(reader, format, budget, None),
-        Layer::Pbzx => PipeInput::spawn_decoder(reader, budget, None, pbzx),
+    if let (Some(Layer::Stream(format)), None) = (layer, &tap) {
+        return PipeInput::spawn_reader(reader, format, budget, None);
     }
+    PipeInput::spawn_decoder(reader, budget, None, move |input, out, limits| {
+        let mut measured;
+        let sink: &mut dyn Write = match tap {
+            Some(tap) => {
+                measured = Measuring { out, tap };
+                &mut measured
+            }
+            None => out,
+        };
+        match layer {
+            Some(Layer::Stream(format)) => decode(format, input, sink, limits, &mut |_| {}),
+            Some(Layer::Pbzx) => pbzx(input, sink, limits),
+            None => copy(input, sink, limits),
+        }
+    })
 }
 
 /// The decoder of stored content: the bytes themselves.

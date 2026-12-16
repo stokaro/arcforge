@@ -68,6 +68,18 @@ def version(command):
     return result.stdout.decode(errors="replace").strip().splitlines()[0]
 
 
+def raw_streams(add):
+    # Raw streams can only be opened by choosing the format. No wrapper
+    # supplies a checksum, dictionary size, or original file name.
+    for payload in ("text", "empty", "zeros"):
+        data = PAYLOADS[payload]
+        compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+        add(f"deflate-raw/{payload}.deflate", payload,
+            compressor.compress(data) + compressor.flush())
+        add(f"lzma2-raw/{payload}.lzma2", payload,
+            run(["xz", "--format=raw", "--lzma2=dict=8MiB", "-c"], data))
+
+
 def main():
     fixtures = []
 
@@ -95,6 +107,8 @@ def main():
     add("zlib/dictionary.zz", "text",
         compressor.compress(PAYLOADS["text"]) + compressor.flush(),
         f"needs_dictionary:{zlib.adler32(b'preset dictionary')}")
+
+    raw_streams(add)
 
     # bzip2
     add("bzip2/text.bz2", "text", run(["bzip2", "-9", "-c"], PAYLOADS["text"]))

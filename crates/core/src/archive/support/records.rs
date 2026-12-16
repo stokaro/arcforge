@@ -9,6 +9,7 @@ use super::{
     SupportOperation as O, SupportStatus as S,
 };
 use crate::archive::cab::CAB_PROVIDER;
+use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -197,7 +198,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: STREAM_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims",
+        entry_point: "registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2",
     },
     ProviderRecord {
         id: TAR_PROVIDER,
@@ -234,6 +235,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: CAB_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
+        id: COMPOUND_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[],
+        targets: SIX_TARGETS,
+        entry_point: "registered: the eight-byte compound file signature and a checked sector layout",
     },
     ProviderRecord {
         id: RAR_PROVIDER,
@@ -293,6 +303,11 @@ const PACKAGE_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "sha2",
         version: "0.10.9",
+        features: &[],
+    },
+    Dependency {
+        name: "sha3",
+        version: "0.10.8",
         features: &[],
     },
 ];
@@ -747,12 +762,20 @@ macro_rules! stream {
             extensions: $extensions,
             provider: Some(STREAM_PROVIDER),
             operations: &[
-                offered(O::Detect, S::Partial, STREAM_PROVIDER, $detect),
+                if $format.explicit_only() {
+                    not_offered(O::Detect, S::Unsupported, &[], $detect)
+                } else {
+                    offered(O::Detect, S::Partial, STREAM_PROVIDER, $detect)
+                },
                 offered(
                     O::List,
                     S::Partial,
                     STREAM_PROVIDER,
-                    "One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used.",
+                    if $format.explicit_only() {
+                        "One entry. Drop the matching suffix from the input name or append .out when the suffix differs."
+                    } else {
+                        "One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used."
+                    },
                 ),
                 offered(O::Metadata, S::Partial, STREAM_PROVIDER, $metadata),
                 offered(
@@ -810,7 +833,11 @@ macro_rules! stream {
                 note: STREAM_BUDGETS,
             }],
             pending: &[],
-            boundary: "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).",
+            boundary: if $format.explicit_only() {
+                "Explicit format choice in the CLI and core only. Reads one unchecked payload. Never guesses a format or opens the payload as TAR automatically."
+            } else {
+                "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379)."
+            },
         }
     };
 }
@@ -1557,21 +1584,23 @@ pub const RECORDS: &[FormatRecord] = &[
         READ_ONLY_COMPRESS,
         NO_COMMENTS,
     ),
-    pending(
-        "deflate-raw",
-        "Raw Deflate stream",
-        6,
+    stream!(
+        StreamFormat::DeflateRaw,
         &[],
-        &[378],
-        "A raw stream has no header or check; it is never chosen from an extension alone.",
+        "Choose --open-as deflate-raw. No signature or suffix selects this format.",
+        "A 32 KiB history window. The size is unknown until decoded.",
+        "Requires a complete Deflate stream with no trailing bytes. No checksum is stored, so a successful read is unverified.",
+        READ_ONLY_RAW,
+        NO_COMMENTS,
     ),
-    pending(
-        "lzma2-raw",
-        "Raw LZMA2 stream",
-        6,
+    stream!(
+        StreamFormat::Lzma2Raw,
         &[],
-        &[378],
-        "Needs an explicit framing contract rather than extension guessing.",
+        "Choose --open-as lzma2-raw. No signature or suffix selects this format.",
+        "Uses an 8 MiB dictionary. The size is unknown until decoded.",
+        "Requires a complete LZMA2 stream with no trailing bytes. No checksum is stored, so a successful read is unverified.",
+        READ_ONLY_RAW,
+        NO_COMMENTS,
     ),
     FormatRecord {
         id: "rar",
@@ -1693,15 +1722,15 @@ pub const RECORDS: &[FormatRecord] = &[
         CONTAINER_PROVIDER,
         &[],
         &["a"],
-        detect: "By the signature !<arch>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin and AIX archives are named and refused (#811).",
+        detect: "By the signatures !<arch>, !<thin> and <bigaf>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. A thin archive lists its members before any files are chosen.",
         metadata: "Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed.",
         test: "Reads every member and checks the headers. AR records no check of the data, so every member is reported unverified.",
         create: ARCHIVE_CREATE,
         rewrite: ARCHIVE_REWRITE,
-        streams: "Members are stored one after another, each on its own.",
+        streams: "Independent stored members, in link order for AIX big archives.",
         comments: "AR has no comments.",
         codecs: &[package_codec("stored", "Members are stored as they are.")],
-        boundary: "Common, GNU and BSD archives, with any number of members of one name. Object files in a library are files; their symbols are not read.",
+        boundary: "Common, GNU, BSD and AIX big archives with duplicate names. GNU thin members require individually chosen sibling files of the recorded size. Directory paths, links and references to other archives are unsupported. AIX big archives with free lists need compaction first. Support for the older AIX small format (<aiaff>) is not planned because its link layout differs and there is no independently verified small-format fixture. Object files are read as files, without interpreting symbols.",
     ),
     package!(
         PackageFormat::Cpio,
@@ -1777,7 +1806,7 @@ pub const RECORDS: &[FormatRecord] = &[
         &["rpm"],
         detect: "By the signature of the RPM lead. Versions 3, 4 and 6 of the format, binary and source packages.",
         metadata: "The header as data: name, version, architecture, summary, license, build host and time, digests and scripts, and each file's owner, permissions and flags; a file that the package only names is counted and not listed. A signature is reported as present or absent and is never checked, so neither opening nor testing says who made the package.",
-        test: "The header must match its SHA-256 or SHA-1 and the payload is compared with its SHA-256, SHA-512 or MD5 when the package opens; each file is compared with the digest the header lists. SHA-3 digests are named and not compared (#811). Only the signature header has nothing that covers it.",
+        test: "When a package opens, every recorded SHA-1, SHA-256 or SHA3-256 header digest must match. ArcForge checks the stored and decoded payload against the recorded SHA-256, SHA-512 and SHA3-256 digests, and separately checks any MD5 of the header and payload. The report names any unsupported payload digest algorithm. A mismatch in any check is damage. Each file is compared with the digest in the header. Signatures are not verified.",
         create: PACKAGE_CREATE,
         rewrite: PACKAGE_REWRITE,
         streams: "The payload is one stream: files asked for in archive order are read in one pass.",
@@ -1790,7 +1819,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lzma2", "An XZ payload."),
             package_codec("zstd", "A Zstandard payload."),
         ],
-        boundary: "Payloads in CPIO, with names in it or in the header alone. A delta RPM (#811) and a compression ArcForge does not read list the files of the header, and their data is refused by name. Nothing installs, and no script runs.",
+        boundary: "Payloads in CPIO, with names in it or in the header alone. A delta RPM or an unknown compressor still lists files from the header and explains why their content is unavailable. Reconstructing deltas is not planned because it requires the exact installed base package, which ArcForge does not consult. Nothing installs, and no script runs.",
     ),
     package!(
         PackageFormat::Pkg,
@@ -2000,14 +2029,115 @@ pub const RECORDS: &[FormatRecord] = &[
         &[53, 88],
         "Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423).",
     ),
-    pending(
-        "msi",
-        "MSI and MSM",
-        16,
-        &["msm"],
-        &[90, 86, 89],
-        "Static cross-platform extraction; no Windows Installer or administrative install.",
-    ),
+    FormatRecord {
+        id: "msi",
+        label: "Windows Installer database or merge module",
+        matrix_row: MATRIX_ROWS[16],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["msi", "msm"],
+        provider: Some(COMPOUND_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "The compound file signature and Windows Installer database class ID. The file extension does not determine the format.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Files by target path from the Directory, Component, File and Media tables, alongside raw structured storage. A merge module uses MergeModule.CABinet.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Synthetic JSON views of the Registry, ServiceInstall, Environment, Shortcut and CustomAction tables identify their source. No installation code runs.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Embedded and neighboring cabinets, explicitly chosen loose files and the original compound streams. Missing sources are identified per file.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Static payloads, original streams and labeled table views are separate selections. Target names use long names. Installation properties and transforms are not applied.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Check table links, storage, media, decoded lengths and any cabinet block checksums. No installer signature verification.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encrypted payloads.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "No encrypted tables.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Partial,
+                &[],
+                "Cabinet files can share compressed folders.",
+            ),
+            feature(
+                F::Volumes,
+                S::Unsupported,
+                &[],
+                "Individual media cabinets only. Split cabinets are not joined.",
+            ),
+            feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Original raw streams and target names remain available. No registry, service or permission changes are applied.",
+            ),
+        ],
+        codecs: &[
+            cab_codec(
+                "stored",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "Compound streams, cabinet blocks and loose files.",
+            ),
+            cab_codec(
+                "mszip",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "MSZIP blocks in a single media cabinet.",
+            ),
+            cab_codec(
+                "lzx",
+                S::Partial,
+                S::Unsupported,
+                &[],
+                "LZX folders in a single media cabinet.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Static MSI and MSM reading only. See [Windows Installer](compound-storage.md#windows-installer).",
+    },
     pending(
         "nsis",
         "NSIS installer",
@@ -2128,14 +2258,95 @@ pub const RECORDS: &[FormatRecord] = &[
         &[119],
         "Inspection only, with checked ranges; nothing is flashed.",
     ),
-    pending(
-        "ole-cfb",
-        "OLE compound storage",
-        32,
-        &["cfb", "ole"],
-        &[89],
-        "Raw streams reused by MSI, not semantic document claims.",
-    ),
+    FormatRecord {
+        id: "ole-cfb",
+        label: "OLE compound storage",
+        matrix_row: MATRIX_ROWS[32],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["cfb", "ole"],
+        provider: Some(COMPOUND_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "The compound file signature and a valid version 3 or 4 sector layout. A file extension is not required.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Storages and streams by directory ID, including empty and unknown streams. Allocation chains are checked without reading all payloads.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "The original UTF-16LE name bytes, directory ID, class ID, state and recorded FILETIME values. Control characters are shown by number.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Mini-stream and regular sectors in allocation order. Preview and hashing read the selected bytes.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "The original stream payloads, with the shared path and collision checks. There is no conversion to a document.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Readability, allocation and stream lengths only. The container has no payload checksums. Signatures are not validated.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "A document's encrypted data remains opaque.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "There is no header password.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Streams have independent extents.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "A single compound file."),
+            feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Extraction keeps stream contents and hierarchy. The class, state and timestamps remain properties of the document.",
+            ),
+        ],
+        codecs: &[CodecRecord {
+            id: "stored",
+            decode: S::Partial,
+            encode: S::Unsupported,
+            evidence: None,
+            pending: &[],
+            note: "Regular and mini-sector streams.",
+        }],
+        pending: &[],
+        boundary: "Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).",
+    },
     pending(
         "mime",
         "MIME messages and mailboxes",
@@ -2348,6 +2559,12 @@ const READ_ONLY_LZMA: OperationRecord = not_offered(
     S::Unsupported,
     &[],
     "Read only: .lzma has no check value, and XZ, which ArcForge writes, replaces it.",
+);
+const READ_ONLY_RAW: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only. Use gzip or XZ to write a stream with a header and a check value.",
 );
 const READ_ONLY_COMPRESS: OperationRecord = not_offered(
     O::Create,

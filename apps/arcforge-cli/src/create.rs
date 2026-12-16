@@ -1117,9 +1117,7 @@ fn tar_format(text: &str) -> Option<Result<Option<StreamFormat>, String>> {
         format
     } else {
         let suffix = text.strip_prefix("tar.")?;
-        StreamFormat::ALL
-            .into_iter()
-            .find(|format| format.extension() == suffix)?
+        StreamFormat::automatic().find(|format| format.extension() == suffix)?
     };
     Some(if stream.writes() {
         Ok(Some(stream))
@@ -1244,6 +1242,14 @@ pub(super) fn parse_size(text: Option<&str>, flag: &str) -> Result<u64, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_decoders_are_not_tar_formats() {
+        for name in ["tar.deflate", "tar.lzma2"] {
+            assert!(tar_format(name).is_none(), "{name}");
+        }
+        assert!(tar_format("tar.lzma").unwrap().is_err());
+    }
 
     fn limits(args: &[&str]) -> StreamLimits {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();

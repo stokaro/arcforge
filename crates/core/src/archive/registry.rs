@@ -104,6 +104,13 @@ pub struct WrittenArchive {
 pub trait ArchiveProvider: Send + Sync {
     fn descriptor(&self) -> ProviderDescriptor;
 
+    /// A one-open adapter for an explicitly selected format that cannot be
+    /// recognized. Only exact registered format IDs qualify. Ordinary
+    /// formats must still appear among the interpretations of the source.
+    fn explicit_reader(&self, _format: &str) -> Option<Box<dyn ArchiveProvider>> {
+        None
+    }
+
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
     fn recognizes(&self, prefix: &[u8]) -> bool;
 
@@ -444,6 +451,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// RAR set is. Empty for one file, and for a set the source joins.
     fn volume_files(&self) -> Vec<std::path::PathBuf> {
         Vec::new()
+    }
+
+    /// Pinned inputs that may belong to another archive or installation.
+    /// Use the identities from the open even if their names move later.
+    fn shared_inputs(&self) -> Option<&super::source::Parts> {
+        None
+    }
+
+    /// The archive and its shared inputs must never move automatically.
+    fn has_shared_inputs(&self) -> bool {
+        self.shared_inputs()
+            .is_some_and(|parts| !parts.files().is_empty())
     }
 
     /// Retained, format-specific metadata; unknown fields stay absent.
@@ -941,7 +960,7 @@ impl ProviderRegistry {
             .register(super::provider::ZipProvider)
             .expect("valid built-in ZIP descriptor");
         registry
-            .register(super::stream::StreamProvider)
+            .register(super::stream::StreamProvider::default())
             .expect("valid built-in stream descriptor");
         #[cfg(not(arcforge_variant = "unpacker-free"))]
         {
@@ -966,6 +985,9 @@ impl ProviderRegistry {
             registry
                 .register(super::cab::CabProvider)
                 .expect("the built-in cabinet descriptor is valid");
+            registry
+                .register(super::compound::CompoundProvider)
+                .expect("the compound storage descriptor is valid");
         }
         registry
     }

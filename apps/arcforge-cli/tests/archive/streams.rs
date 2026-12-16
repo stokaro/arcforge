@@ -41,6 +41,47 @@ fn create(sources: &[&Path], args: &[&str]) -> Output {
 }
 
 #[test]
+fn raw_streams_require_an_explicit_choice_and_report_unchecked_bytes() {
+    let fixture = Fixture::new();
+    let (size, sha) = payload("text");
+    for (format, name) in [("deflate-raw", "text.deflate"), ("lzma2-raw", "text.lzma2")] {
+        let path = fixture.0.join(name);
+        fs::write(&path, corpus(&format!("{format}/{name}"))).unwrap();
+        assert!(!cli("list", &path, &[]).status.success());
+        let info = success(cli("info", &path, &["--open-as", format, "--json"]));
+        assert_eq!(info["data"]["capabilities"]["id"], format);
+        let details = &info["data"]["properties"]["format_details"];
+        assert_eq!(details[0]["label"], "Check");
+        assert_eq!(details[0]["value"], "None");
+        if format == "lzma2-raw" {
+            assert_eq!(details[1]["label"], "Dictionary");
+            assert_eq!(details[1]["value"], "8 MiB");
+        }
+        let tested = cli("test", &path, &["--open-as", format, "--json"]);
+        assert_eq!(tested.status.code(), Some(11));
+        let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+        assert_eq!(tested["data"]["report"]["outcome"], "unverified");
+        let preview = success(cli(
+            "preview",
+            &path,
+            &["--open-as", format, "--entry", "0", "--json"],
+        ));
+        assert_eq!(preview["data"]["preview"]["crc32_verified"], false);
+        let hashed = cli("hash", &path, &["--open-as", &format!("{format}@0")]);
+        assert_eq!(hashed.status.code(), Some(11));
+        assert!(String::from_utf8_lossy(&hashed.stderr).contains("unconfirmed"));
+        assert_eq!(
+            String::from_utf8(hashed.stdout).unwrap(),
+            format!("{sha}  text\n")
+        );
+        let output = fixture.0.join(format);
+        let report = success(extract(&path, &output, &["--open-as", format]));
+        assert_eq!(report["data"]["report"]["crc32_verified"], false);
+        assert_eq!(fs::metadata(output.join("text")).unwrap().len(), size);
+    }
+}
+
+#[test]
 fn a_reference_gzip_lists_tests_hashes_and_extracts_as_one_file() {
     let fixture = Fixture::new();
     // The header stores "text.txt"; the entry follows the file's own name.

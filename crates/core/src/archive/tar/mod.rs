@@ -150,7 +150,7 @@ pub(super) fn write_codecs() -> Vec<String> {
 /// compressed streams this build reads.
 pub(super) fn read_codecs() -> Vec<String> {
     let mut codecs = vec!["stored".to_owned()];
-    for format in StreamFormat::ALL {
+    for format in StreamFormat::automatic() {
         let codec = format.codec().to_owned();
         if !codecs.contains(&codec) {
             codecs.push(codec);

@@ -72,7 +72,33 @@ fn rename_if_free(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refus
     }
 }
 
-#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+#[cfg(target_os = "freebsd")]
+fn rename_if_free(from: &Path, to: &Path, _: InputStamp) -> Result<(), Refusal> {
+    fn split(path: &Path) -> io::Result<(fs::File, &std::ffi::OsStr)> {
+        let leaf = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        Ok((fs::File::open(parent)?, leaf))
+    }
+
+    let (source, old) = split(from).map_err(Refusal::Failed)?;
+    let (destination, new) = split(to).map_err(Refusal::Failed)?;
+    match arcforge_platform_fs::rename_exclusive(&source, old, &destination, new) {
+        Ok(()) => Ok(()),
+        Err(error) => Err(match error.kind() {
+            io::ErrorKind::AlreadyExists => Refusal::Taken,
+            io::ErrorKind::CrossesDevices => Refusal::OtherVolume,
+            _ => Refusal::Failed(error),
+        }),
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))
+))]
 fn rename_if_free(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refusal> {
     rename_over_placeholder(from, to, stamp)
 }
@@ -81,7 +107,7 @@ fn rename_if_free(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refus
 /// empty item of our own, which fails when something has it, and rename over
 /// that one. A folder replaces only an empty folder, so nothing that another
 /// program puts into ours is lost.
-#[cfg(unix)]
+#[cfg(all(unix, any(test, not(target_os = "freebsd"))))]
 pub(super) fn rename_over_placeholder(
     from: &Path,
     to: &Path,

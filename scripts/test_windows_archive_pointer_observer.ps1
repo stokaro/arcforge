@@ -1,0 +1,95 @@
+# Run the production save observer with a real sharing violation while a
+# synthetic workspace is replacing its archive. No native desktop required.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+public static class ArchiveMenuDesktop {
+    public static string Archive;
+    public static bool KeepOriginal;
+    public static int Samples;
+    public static int Saves;
+    public static FileStream Held;
+    public static void Key(IntPtr window, int key, int modifier) {
+        if (window != new IntPtr(42) || key != 0x53 || modifier != 0x11 || Samples < 2)
+            throw new Exception("Save must follow confirmation of the correct staged title.");
+        ++Saves;
+        Held = File.Open(Archive, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+    public static string Title(IntPtr window) {
+        if (window != new IntPtr(42)) throw new Exception("Wrong workspace");
+        ++Samples;
+        if (Samples == 1) return "*Other.zip - ArcForge";
+        if (Samples == 2 || Samples == 3) return "*Notes.zip - ArcForge";
+        if (Samples == 4) return "Other.zip - ArcForge";
+        if (Held == null) throw new Exception("Did not request Save.");
+        Held.Dispose();
+        Held = null;
+        if (!KeepOriginal) File.WriteAllText(Archive, "saved");
+        return "Notes.zip - ArcForge";
+    }
+}
+'@
+function Import-Observer([string]$ScriptName, [string[]]$Names) {
+    $source = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $PSScriptRoot $ScriptName)
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw $errors[0] }
+    $functions = $ast.FindAll({param($item)
+        $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $item.Name -in $Names
+    }, $true)
+    if ($functions.Count -ne $Names.Count) { throw "Missing observer function in $ScriptName" }
+    foreach ($f in $functions) { . ([scriptblock]::Create($f.Extent.Text)) }
+}
+. Import-Observer 'check_windows_archive_pointer.ps1' @('Wait-For', 'Save-ArchiveDrop')
+. Import-Observer 'run_windows_native_desktop.ps1' @('Complete-CaptureDirectory')
+$root = Join-Path ([IO.Path]::GetTempPath()) "archive-observer-$([guid]::NewGuid().ToString('N'))"
+$null = New-Item -ItemType Directory -Path $root
+try {
+    $file = Join-Path $root 'Notes.zip'
+    [ArchiveMenuDesktop]::Archive = $file
+    foreach ($unchanged in @($false, $true)) {
+        [ArchiveMenuDesktop]::Samples = 0
+        [ArchiveMenuDesktop]::Saves = 0
+        [ArchiveMenuDesktop]::KeepOriginal = $unchanged
+        [IO.File]::WriteAllText($file, 'initial')
+        $original = (Get-FileHash -LiteralPath $file).Hash
+        $refused = $false
+        try {
+            Save-ArchiveDrop ([IntPtr]42) $file $original
+        } catch {
+            if ($_.Exception.Message -cne 'Save finished without replacing the archive.') { throw }
+            $refused = $true
+        }
+        if ($refused -ne $unchanged -or [ArchiveMenuDesktop]::Saves -ne 1 -or
+            [ArchiveMenuDesktop]::Samples -ne 5) { throw 'Save or its final digest was not observed.' }
+    }
+    $run = Join-Path $root 'run'
+    $output = Join-Path $root 'output'
+    $stage = Join-Path $run 'stage'
+    $null = New-Item -ItemType Directory -Path $stage -Force
+    [IO.File]::WriteAllText((Join-Path $run 'capture-desktop.log'), 'primary failure')
+    Complete-CaptureDirectory $run $output $false
+    if (-not (Test-Path -LiteralPath $stage) -or
+        [IO.File]::ReadAllText((Join-Path $output 'capture-desktop.log')) -cne 'primary failure') {
+        throw 'Evidence from the failed run was lost.'
+    }
+    $refused = $false
+    try {
+        Complete-CaptureDirectory $run $output $true
+    } catch {
+        if ($_.Exception.GetBaseException() -isnot [IO.IOException]) { throw }
+        $refused = $true
+    }
+    if (-not $refused) { throw 'A leftover directory must fail a successful capture.' }
+    [IO.Directory]::Delete($stage)
+    Complete-CaptureDirectory $run $output $true
+    if (Test-Path -LiteralPath $run) { throw 'The empty run directory remains.' }
+    'Verified the staged and saved titles, final digest, and diagnostic cleanup.'
+} finally {
+    if ([ArchiveMenuDesktop]::Held) { [ArchiveMenuDesktop]::Held.Dispose() }
+    Remove-Item -LiteralPath $root -Recurse -Force
+}

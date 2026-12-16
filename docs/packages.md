@@ -10,7 +10,7 @@ runs, and a signature is reported and never trusted.
 The readers are ArcForge's own, in `crates/core/src/archive/package`, written
 from the public descriptions listed under [Sources](#sources). They decode
 with the codecs of `stream-rs`, read XML with `quick-xml`, and compute
-digests with the RustCrypto `md-5`, `sha1` and `sha2` crates. No C library
+digests with the RustCrypto `md-5`, `sha1`, `sha2`, and `sha3` crates. No C library
 and no external program is used.
 
 ## What a package shows
@@ -76,14 +76,23 @@ in the activity log:
 | CPIO | `crc` format: the sum of each file; a compressed CPIO: the stream's check | each file as it is read; the stream by Test |
 | XAR | the table of contents' checksum (SHA-1, SHA-256, SHA-512 or MD5); each member's extracted and archived checksum | the table when the archive opens; each member as it is read |
 | DEB | the check of each compressed member; the `md5sums` list of the installed files | members by Test; `md5sums` by Test only, as dpkg does not check it on install |
-| RPM | the header's SHA-256 or SHA-1, and SHA-256, SHA-512 or MD5 of the payload, in the signature header; each file's digest in the header | the header and the payload when the package opens; files as they are read |
+| RPM | Header (SHA-1, SHA-256, SHA3-256), stored and uncompressed payload (SHA-256, SHA-512, SHA3-256), and the combined header and payload MD5 when present. File digests come from the main header. | Header and payload at open. Files as they are read. |
 | PKG | as XAR, for every member and each payload | as XAR |
 
 A header or a table of contents that does not match its digest refuses the
 file, since its offsets and names cannot be trusted. A payload that does
 not match is damage that the open and the test report; the files listed
-before it stay readable. RPM 6's SHA-3 digests are named and not compared
-(#811).
+before it stay readable. RPM 6 can record several digests for the same
+content. Every supported digest must match. The reader checks the payload
+as compressed input enters the decoder and as decoded CPIO bytes leave it.
+Both checks include data skipped while listing files. The uncompressed
+digest includes CPIO padding. A matching SHA-256 cannot excuse a bad
+SHA3-256. In RPM 4 the MD5 that includes the header is checked separately
+even when the payload also has its own digest. An unsupported algorithm in
+tag 5093 appears with its number in the warnings and check summary. All
+bytes read to finish a digest count toward the input budget, including any
+tail after the compressed stream. These comparisons do not authenticate the
+publisher.
 
 ## Extraction
 
@@ -103,12 +112,46 @@ location on the system.
 
 | Family | Read | Not read |
 | --- | --- | --- |
-| AR | common (System V), GNU long names (`//` table), BSD long names (`#1/n`), duplicate names; the GNU symbol table is named in Info and not listed, and BSD's `__.SYMDEF` is a member, as Apple's `ar x` extracts it | thin archives (`!<thin>`) and AIX archives (`<bigaf>`, `<aiaff>`), which are named and refused (#811) |
+| AR | AIX big (`<bigaf>`, linked members), common (System V), GNU long names (`//` table), GNU thin (`!<thin>`, chosen sibling files), BSD long names (`#1/n`), duplicate names; the GNU symbol table is named in Info and not listed, and BSD's `__.SYMDEF` is a member, as Apple's `ar x` extracts it | thin references to directories or to members of other libraries, AIX archives with free lists, and the older AIX small layout (`<aiaff>`) |
 | CPIO | new ASCII (`070701`), new ASCII with sums (`070702`), portable ASCII (`070707`), old binary in both byte orders; raw or in gzip (CPGZ), zlib, bzip2, XZ, LZMA, lzip, Zstandard, Brotli or compress | archives one after another in a file: the first is listed and a warning says that more follows |
 | XAR | version 1, encodings none, gzip (zlib data), bzip2, lzma, xz; files, folders, links, hard links, devices; checksums SHA-1, SHA-256, SHA-512, MD5 | another encoding: the member is listed and refused by name |
 | DEB | format 2.0 with control and data members stored or in gzip, XZ, Zstandard, bzip2 or LZMA; the format before 2.0 (`0.939000`) | a member in another compression: the package opens with that member as it is and a warning |
-| RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name (#811) |
+| RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name. Delta reconstruction is not planned because it needs the exact installed base and the reader works independently of the host's package database. |
 | PKG | flat component and product packages; payloads and scripts in CPIO, stored, gzip or pbzx (`pkgbuild --compression latest`) | Apple Archive payloads (`AA01`, `YAA1`) stay one entry (#810); the old package that is a folder is not a file to open |
+
+### GNU thin libraries
+
+A thin archive is an index. ArcForge reads the names and declared sizes
+without following them to disk. In the desktop app, request a preview and
+choose the matching file. With the CLI, approve each input separately.
+
+```sh
+arcforge-cli extract --output unpacked --sidecar short.txt=short.txt \
+    --sidecar odd.txt=odd.txt -- thin.a
+```
+
+The file must be a regular file beside the index, with the recorded name
+and size. Links, directory components and references into another library
+are unsupported. The archive has no payload checksums, so a size match
+cannot establish that these are the original bytes. ArcForge checks for
+changes during the copy, protects the approved inputs against replacement
+and leaves them in place even when automatic source cleanup is enabled.
+
+### AIX libraries
+
+For a big archive, ArcForge follows the member links in order. A file can
+come before its predecessor on disk. A repeated offset, an overlapping
+extent, a broken back link or a member index that disagrees with the
+chain prevents opening. ArcForge reads the index one field at a time
+and checks the ranges of the 32-bit and 64-bit symbol tables without
+reading their contents. An archive with unused blocks linked into a free
+list needs compaction first.
+
+Support for the older small format is not planned. Its link fields have
+a different layout, and we have no independently produced small archive
+to check it against. LLVM produces the big format. See the [fixture
+instructions](../tests/fixtures/package-variants/README.md#aix-big-archives)
+for round trips of text files and 32-bit and 64-bit objects.
 
 ## Malformed input
 
@@ -142,7 +185,7 @@ cases of the [conformance harness](conformance.md).
 
 ## Detection
 
-Detection goes by content, never by the name. `!<arch>` is AR, and AR with
+Detection goes by content, never by the name. `!<arch>` and `<bigaf>` identify AR. An AR with
 `debian-binary` as its first member is a DEB; `xar!` is XAR, and a XAR whose
 table of contents names `PackageInfo` or `Distribution` at its top, or
 `PackageInfo` in a folder at its top, is a PKG;
@@ -168,9 +211,10 @@ To browse an installer package in ArcForge on Linux, open it from the app.
 
 `tests/fixtures/package-corpus.txt` holds 42 files: each was written by the
 format's own tool and read back by it, and the corpus records every member's
-kind, mode, size and SHA-256 as that tool extracted it. One of them,
-`thin.a`, is a thin archive that ArcForge names and refuses; the other 41
-open. ArcForge never wrote or read them while they were made. `scripts/generate_package_fixtures.py`
+kind, mode, size and SHA-256. All 42 open. For `thin.a`, GNU `ar p` reads
+the two original files through the index. The test supplies both by name
+and compares them with the same files in `common.a`.
+`scripts/generate_package_fixtures.py`
 records the commands; it runs on three systems and joins the parts:
 
 | Part | System | Tools |
@@ -234,7 +278,7 @@ docker --context vcluster-mac exec b6pkg-debian python3 -I /interop/scripts/veri
 The Linux CLI was built for arm64 in a `debian:trixie` container and run in
 the two containers that made the corpus; the macOS CLI was built on the Mac.
 On 2026-12-11 every fixture that a tool there reads matched, so each of the
-41 that open but one matched on at least one system:
+41 that opened then but one matched on at least one system:
 
 | System | Tools | Matched | Not compared there |
 | --- | --- | --- | --- |
@@ -242,7 +286,16 @@ On 2026-12-11 every fixture that a tool there reads matched, so each of the
 | Fedora 43 container | GNU ar 2.45.1, GNU cpio 2.15, rpm2cpio 6.0.2, bsdtar 3.8.4, xar 1.8dev | 28: 4 AR, 11 CPIO, 9 RPM, 4 XAR | the DEBs (no dpkg-deb); the SHA-256 and SHA-512 XARs, which xar 1.8 does not read as it writes them; the PKGs |
 | macOS 27.2.1 | Apple ar and xar, bsdcpio and bsdtar 3.5.3, pkgutil, and dpkg-deb 1.23.12 and rpm2cpio 6.1.0 from Homebrew | 39: 3 AR, 11 CPIO, 7 DEB, 9 RPM, 6 XAR, 3 PKG | `gnu-long.a`: Apple's ar reads no GNU names, and bsdtar 3.5 fails on its name table |
 
-The one is `gnu-symbols-duplicate.a`, which holds two members named
+On December 16, 2026 both GNU ar 2.40 (Debian) and 2.47 (Ubuntu)
+returned the same two files through `ar p thin.a` as the CLI did with
+the approvals above. On macOS, 39 trees matched and Apple's ar skipped
+GNU long names and thin libraries. On Ubuntu, 38 trees matched and the
+three Apple packages were skipped. The unprivileged Ubuntu comparison
+listed the character device `etc/fixture-null` separately with `cpio -itv`
+and excluded only that device from GNU cpio's extraction. Both runs
+also checked the duplicate-name refusal.
+
+The collision case is `gnu-symbols-duplicate.a`, which holds two members named
 `short.txt`: ArcForge refuses the extraction as a collision, as documented
 above, where `ar x` writes the second over the first, and the run checks
 that refusal. A GNU-format AR is read by GNU `ar`, or by bsdtar where
@@ -259,7 +312,9 @@ The readers follow these public descriptions; no source code of the tools
 was adapted.
 
 - AR: the System V, GNU and BSD layouts as `ar(5)` of FreeBSD and the GNU
-  Binutils manual describe them.
+  Binutils manual describe them. For the AIX big archive layout, see the
+  [LLVM archive headers](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/Object/Archive.h)
+  and the [llvm-ar format choices](https://llvm.org/docs/CommandGuide/llvm-ar.html).
 - CPIO: `cpio(5)` of libarchive for the four layouts, and the GNU cpio
   manual for the `crc` sum.
 - DEB: `deb(5)`, `deb-old(5)`, `deb-control(5)` and `deb-md5sums(5)` of dpkg.

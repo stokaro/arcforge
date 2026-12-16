@@ -160,6 +160,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("90-new-rar-recovery-volumes", None),
     ("91-rebuild-volumes-check", None),
     ("92-repair-result", None),
+    ("132-compound-stream", None),
+    ("133-installer-file", None),
+    ("134-installer-media", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -3105,6 +3108,11 @@ fn validate_scene(
         nested::validate_state(value, scene, None)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
+    } else if matches!(
+        scene,
+        "132-compound-stream" | "133-installer-file" | "134-installer-media"
+    ) {
+        storage::validate_compound(value, scene)?;
     } else if scene == "95-split-zip-info" {
         storage::validate_split_zip_info(value)?;
     } else if matches!(
@@ -9873,6 +9881,67 @@ mod tests {
             Some(SFX_STUB_BYTES)
         );
         assert_eq!(&sfx[SFX_STUB_BYTES..], archive.as_slice());
+    }
+
+    #[test]
+    fn compound_documents_need_the_right_source_selection_and_preview_state() {
+        for (name, archive, format, path, preview, missing) in [
+            (
+                "132-compound-stream",
+                "Notebook.cfb",
+                "ole-cfb",
+                "First/plain",
+                Some("first\n"),
+                None,
+            ),
+            (
+                "133-installer-file",
+                "Field Notes.msi",
+                "msi",
+                "Files/Field Notes/Docs/Guide.txt",
+                Some("The second file.\n"),
+                None,
+            ),
+            (
+                "134-installer-media",
+                "Separate media.msi",
+                "msi",
+                "Files/Field Notes/Docs/Guide.txt",
+                None,
+                Some("notes.cab"),
+            ),
+        ] {
+            assert!(SCENES.contains(&(name, None)), "{name} is missing");
+            let mut observed = scene();
+            observed["scene"] = json!(name);
+            observed["archive_name"] = json!(archive);
+            observed["selected_entry_name"] = json!(path);
+            observed["selection_count"] = json!(1);
+            observed["document_dirty"] = json!(false);
+            observed["native_picker_pending"] = json!(false);
+            observed["compound"] =
+                json!({"format":format,"inspector_tab":0,"preview":preview,"missing":missing});
+            validate_scene(&observed, name, None, [1280, 800]).unwrap();
+            for (key, bad) in [
+                ("/snapshot_id", Value::Null),
+                ("/archive_name", json!("Other.msi")),
+                ("/native_picker_pending", json!(true)),
+                ("/selection_count", json!(0)),
+                ("/selected_entry_name", json!("other.txt")),
+                ("/compound/inspector_tab", json!(1)),
+                ("/compound/format", json!("zip")),
+                ("/compound/preview", json!("stale")),
+                ("/compound/missing", json!("other.cab")),
+                ("/document_dirty", json!(true)),
+            ] {
+                let mut changed = observed.clone();
+                *changed.pointer_mut(key).unwrap() = bad;
+                assert!(
+                    validate_scene(&changed, name, None, [1280, 800]).is_err(),
+                    "{name} let {key} through"
+                );
+            }
+        }
     }
 
     #[test]

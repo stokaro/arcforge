@@ -11,26 +11,19 @@ use super::input::{Part, Window};
 use super::model::{Body, Contents, Item, Kind, MAX_NAME, Owner, Section};
 use super::opening::{Opening, read_sized};
 
+mod aix;
+
 pub(super) const MAGIC: &[u8; 8] = b"!<arch>\n";
-/// The kinds of `ar` archive that are named and not read (#811).
-const UNREAD: [(&[u8; 8], &str); 3] = [
-    (
-        b"!<thin>\n",
-        "a thin ar archive holds the names of files, not the files: open them where they are",
-    ),
-    (
-        b"<bigaf>\n",
-        "this is an AIX ar archive, which ArcForge does not read",
-    ),
-    (
-        b"<aiaff>\n",
-        "this is an old AIX ar archive, which ArcForge does not read",
-    ),
-];
+const THIN: &[u8; 8] = b"!<thin>\n";
+const AIX_SMALL: &[u8; 8] = b"<aiaff>\n";
+pub(super) mod thin;
 
 /// Whether a file that starts with `prefix` is an `ar` archive of any kind.
 pub(super) fn is_archive(prefix: &[u8]) -> bool {
-    prefix.starts_with(MAGIC) || UNREAD.iter().any(|(magic, _)| prefix.starts_with(*magic))
+    prefix.starts_with(MAGIC)
+        || prefix.starts_with(aix::MAGIC)
+        || prefix.starts_with(THIN)
+        || prefix.starts_with(AIX_SMALL)
 }
 
 const HEADER: u64 = 60;
@@ -93,21 +86,25 @@ pub(super) fn list(
     input: &mut dyn TarInput,
 ) -> Result<Listing, ArchiveError> {
     let mut magic = [0; 8];
-    if input.read_full(&mut magic)? != 8 || &magic != MAGIC {
-        if let Some((_, reason)) = UNREAD.iter().find(|(unread, _)| **unread == magic) {
-            return Err(ArchiveError::Unsupported((*reason).into()));
-        }
+    input.read_full(&mut magic)?;
+    if &magic == AIX_SMALL {
+        return Err(ArchiveError::Unsupported(
+            "this is an old AIX ar archive, which ArcForge does not read".into(),
+        ));
+    }
+    let thin = &magic == THIN;
+    if !thin && &magic != MAGIC {
         return Err(ArchiveError::InvalidArchive("not an ar archive".into()));
     }
     let mut listing = Listing::default();
     let mut names: Option<Vec<u8>> = None;
     while input.position() < opening.length {
-        match next(opening, input, &mut names) {
+        match next(opening, input, &mut names, thin) {
             Ok(header) => {
                 opening.member()?;
                 listing.members.push(header);
             }
-            Err(ArchiveError::InvalidArchive(reason)) if !listing.members.is_empty() => {
+            Err(ArchiveError::InvalidArchive(reason)) if !thin && !listing.members.is_empty() => {
                 listing.damage = Some(reason);
                 break;
             }
@@ -122,6 +119,7 @@ fn next(
     opening: &Opening<'_>,
     input: &mut dyn TarInput,
     names: &mut Option<Vec<u8>>,
+    thin: bool,
 ) -> Result<Header, ArchiveError> {
     let offset = input.position();
     let invalid = |message: &str| {
@@ -143,15 +141,36 @@ fn next(
         .ok_or_else(malformed)?
         .ok_or_else(|| invalid("records no size"))?;
     let start = offset + HEADER;
-    let Some(mut data) = Window::new(start, size, opening.length) else {
-        return Err(ArchiveError::InvalidArchive(format!(
-            "the ar member at byte {offset} declares {size} bytes, more than the file has"
-        )));
-    };
     let field = header[..16]
         .iter()
         .rposition(|&byte| byte != b' ')
         .map_or(&header[..0], |last| &header[..=last]);
+    // A thin member's size describes the referenced file. Only GNU
+    // name and symbol tables occupy space after their headers.
+    let external = thin && !matches!(field, b"/" | b"/SYM64/" | b"//");
+    let mut data = if external {
+        if field.contains(&b':') {
+            return Err(ArchiveError::Unsupported(
+                "a thin member inside another archive needs the original library".into(),
+            ));
+        }
+        if !field
+            .strip_prefix(b"/")
+            .is_some_and(|at| !at.is_empty() && at.iter().all(u8::is_ascii_digit))
+        {
+            return Err(invalid("has no GNU thin name offset"));
+        }
+        Window {
+            start: 0,
+            length: size,
+        }
+    } else {
+        Window::new(start, size, opening.length).ok_or_else(|| {
+            ArchiveError::InvalidArchive(format!(
+                "the ar member at byte {offset} declares {size} bytes, more than the file has"
+            ))
+        })?
+    };
     let mut role = Role::Member;
     let mut long_name = LongNames::None;
     let name = if let Some(length) = field.strip_prefix(b"#1/") {
@@ -191,6 +210,7 @@ fn next(
             .ok_or_else(|| invalid("has a malformed name offset"))?;
         let name = names
             .as_deref()
+            .filter(|table| !thin || at == 0 || table.get(at - 1) == Some(&b'\n'))
             .and_then(|names| names.get(at..))
             .ok_or_else(|| invalid("names a place outside the name table"))?;
         // GNU ends a name with a slash and a line feed, Microsoft's tools
@@ -199,6 +219,9 @@ fn next(
             .iter()
             .position(|&byte| byte == b'\n' || byte == 0)
             .ok_or_else(|| invalid("has a name without its end"))?;
+        if thin && (name[length] != b'\n' || !name[..length].ends_with(b"/")) {
+            return Err(invalid("has an incomplete thin archive name"));
+        }
         let name = &name[..length];
         let name = name.strip_suffix(b"/").unwrap_or(name).to_vec();
         opening.charge(name.len() as u64)?;
@@ -208,7 +231,7 @@ fn next(
         field.strip_suffix(b"/").unwrap_or(field).to_vec()
     };
     // Go to the next header, at an even offset.
-    let end = start + size;
+    let end = if external { start } else { start + size };
     let next = end + end % 2;
     let left = next.min(opening.length) - input.position();
     if input.skip(left)? != left {
@@ -260,7 +283,14 @@ impl Header {
     }
 }
 
-pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
+pub(super) fn open(
+    opening: &Opening<'_>,
+    archive: &std::path::Path,
+    sidecars: Option<&crate::archive::source::SidecarAccess>,
+) -> Result<Contents, ArchiveError> {
+    if opening.head.starts_with(aix::MAGIC) {
+        return aix::open(opening);
+    }
     let part = Part::stored(Window {
         start: 0,
         length: opening.length,
@@ -293,6 +323,9 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
     );
     if let [first, ..] = tables(Role::Symbols)[..] {
         contents.fact("Symbol table", format!("{first} bytes, not listed"));
+    }
+    if opening.head.starts_with(THIN) {
+        return thin::attach(opening, archive, sidecars, listing.members, contents);
     }
     if let Some(damage) = &listing.damage {
         contents.damaged(format!(
