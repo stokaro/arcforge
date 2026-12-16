@@ -14485,7 +14485,12 @@ fn table_columns(
             let widths: Vec<_> = order
                 .shown(mask)
                 .map(|column| {
-                    let mut content = if column == Column::Modified {
+                    // If every row will be measured, an archive with no dates
+                    // only needs room for the header and the dash. Otherwise a
+                    // timestamp beyond the sample still needs a full column.
+                    let use_date_template =
+                        !fit_metadata || rows.len() > columns::AUTO_SIZE_SAMPLE_ROWS;
+                    let mut content = if column == Column::Modified && use_date_template {
                         measure("8888-88-88 88:88:88".into(), body_font.clone())
                     } else {
                         0.0

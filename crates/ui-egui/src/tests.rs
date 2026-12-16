@@ -2564,6 +2564,75 @@ fn compact_outline_keeps_short_names_readable_with_both_panes_open() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
+fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
+    let fixture = Fixture::new(b"package");
+    fs::write(
+        &fixture.path,
+        include_bytes!("../../../tests/fixtures/apple-archive/linked.aar"),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.expanded_folders.insert("Documents/".to_owned());
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    let doc = workspace.document.as_ref().unwrap();
+    assert!(
+        workspace
+            .rows
+            .iter()
+            .any(|&row| columns::cell(doc, row, Column::Kind) == "Symbolic link")
+    );
+    assert!(
+        workspace
+            .rows
+            .iter()
+            .all(|&row| columns::cell(doc, row, Column::Modified) == "—")
+    );
+
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        let measure = |text: &str, font| {
+            ui.painter()
+                .layout_no_wrap(text.into(), font, egui::Color32::WHITE)
+                .size()
+                .x
+                .ceil()
+                + 2.0 * CELL_HORIZONTAL_INSET
+        };
+        let date = measure("8888-88-88 88:88:88", typography::regular(METRICS.body));
+        let heading = measure("Modified", typography::semibold(METRICS.header));
+        let baseline = (Column::Name.width() * (METRICS.body / 13.0)).round();
+        let widths = |ui: &egui::Ui| {
+            table_columns(
+                ui,
+                doc,
+                &workspace.rows,
+                (workspace.column_order, workspace.column_mask),
+                true,
+                (1, 1, false),
+                None,
+            )
+        };
+        // Measure the other three columns at their content minimums.
+        ui.set_width(baseline);
+        let others: f32 = widths(ui).iter().skip(2).map(|(_, width)| width).sum();
+        let available = baseline + others + date - 10.0;
+        ui.set_width(available);
+        let result = widths(ui);
+        assert!(result[0].1 >= baseline);
+        assert!(result[1].1 >= heading + 13.0);
+        let total: f32 = result.iter().map(|(_, width)| width).sum();
+        assert!(
+            total <= available + 0.1,
+            "the Ratio column overflows by {} points",
+            total - available
+        );
+    });
+    output.textures_delta.clear();
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
 fn automatic_outline_fits_default_columns_with_both_panes_open() {
     let fixture = Fixture::new(b"entry-064.txt");
     let context = egui::Context::default();
