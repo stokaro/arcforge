@@ -24,10 +24,10 @@
 //!   local header, or a RAR archive whose headers pass their checksums.
 //!   Magic bytes alone, as a program holds them as constants, are never
 //!   an interpretation.
-//! - A program with exactly one such archive opens it by default, as a
-//!   self-extracting archive. With more than one, the user chooses; with
-//!   other content, such as an image with a ZIP appended, the archive is
-//!   offered only through Open As.
+//! - A supported program keeps its outer view and offers checked
+//!   archives through Open As. A stub without a readable section view
+//!   (including a sectionless ELF) opens a single checked payload. With
+//!   several payloads or other outer content the caller must choose.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -77,6 +77,9 @@ pub(in crate::archive) enum Route {
     /// Open the bytes `offset..offset + length`.
     #[default]
     Window,
+    /// Open a checked ZIP window. A second ZIP in the comment can have
+    /// the very same end, so keep the selected end record, too.
+    ZipWindow { directory_end: u64 },
     /// The provider opens the archive after the program itself: from
     /// `start`, where its search during detection found it, or by
     /// searching again, as for a self-extracting RAR whose position needs
@@ -135,6 +138,11 @@ impl Interpretation {
     pub fn described_as(&self, label: &str) -> String {
         match self.confidence {
             Confidence::Explicit => label.to_owned(),
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
+            Confidence::Signature if self.provider == super::super::views::PROVIDER => {
+                label.to_owned()
+            }
+            Confidence::Contents if self.offset != 0 => label.to_owned(),
             Confidence::Signature
             | Confidence::Name
             | Confidence::Payload
@@ -260,8 +268,22 @@ pub(in crate::archive) fn detect_with_progress(
     let mut prefix = vec![0; PROBE_BYTES.min(usize::try_from(length).unwrap_or(PROBE_BYTES))];
     cursor.read_exact(&mut prefix)?;
     let mut interpretations = Vec::new();
+    let mut prefer_embedded = false;
     for provider in registry.providers() {
-        if provider.adapter.recognizes(&prefix) {
+        let extra = if let Some(probe) = provider.adapter.signature_at(&prefix)
+            && (1..=PROBE_BYTES).contains(&probe.length)
+            && probe.offset <= length
+            && probe.length as u64 <= length - probe.offset
+        {
+            let mut buffer = [0u8; PROBE_BYTES];
+            let bytes = &mut buffer[..probe.length];
+            read_at(&mut cursor, probe.offset, bytes)?;
+            (probe.matches)(bytes)
+        } else {
+            false
+        };
+        if extra || provider.adapter.recognizes(&prefix) {
+            prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);
             interpretations.push(whole(
                 provider,
                 name,
@@ -309,13 +331,13 @@ pub(in crate::archive) fn detect_with_progress(
     let program = program_kind(&prefix);
     // An archive at the start of the file decides it: nothing found inside
     // replaces that interpretation.
-    if !interpretations
-        .iter()
-        .any(|item| item.confidence == Confidence::Signature)
+    // An executable view can coexist with a checked SFX interpretation.
+    if program.is_some()
+        || !interpretations
+            .iter()
+            .any(|item| item.confidence == Confidence::Signature)
     {
-        if let Some(found) = zip_inside(registry, &mut cursor, length, program, budget)? {
-            interpretations.push(found);
-        }
+        interpretations.extend(zip_inside(registry, &mut cursor, length, program, budget)?);
         if let Some(kind) = program {
             programs(
                 registry,
@@ -362,6 +384,7 @@ pub(in crate::archive) fn detect_with_progress(
         }
         // The package the one archive is, rather than the archive.
         (1, _, _) if count(Confidence::Contents) == 1 => position(Confidence::Contents),
+        (1, _, 1) if prefer_embedded => position(Confidence::Structure),
         (1, _, _) => position(Confidence::Signature),
         (0, 1, _) => position(Confidence::Name),
         (0, 0, 1) if program.is_some() => position(Confidence::Structure),
@@ -562,9 +585,36 @@ fn programs(
             }
         };
         budget.charge_read(found.bytes_read)?;
-        let (format, label) = provider.format_of("", &[]);
+        let (format, label, confidence) = match found.archive {
+            ProgramArchive::Contents { format, .. } => {
+                let variant = provider
+                    .descriptor
+                    .variants
+                    .iter()
+                    .find(|v| v.id == format)
+                    .ok_or_else(|| ArchiveError::Unsupported("Unknown program contents".into()))?;
+                (
+                    variant.id.clone(),
+                    variant.label.clone(),
+                    Confidence::Contents,
+                )
+            }
+            _ => {
+                let (format, label) = provider.format_of("", &[]);
+                (format, label, Confidence::Structure)
+            }
+        };
         let (id, offset, evidence, start) = match found.archive {
             ProgramArchive::None => continue,
+            ProgramArchive::Contents { start, .. } => (
+                format!("{format}@{start}"),
+                start,
+                format!(
+                    "{label} header at byte {} after {kind}.",
+                    group_digits(start)
+                ),
+                Some(start),
+            ),
             ProgramArchive::At(start) => (
                 format!("{format}@{start}"),
                 start,
@@ -591,7 +641,7 @@ fn programs(
             provider: provider.descriptor.id.clone(),
             offset,
             length: length.saturating_sub(offset),
-            confidence: Confidence::Structure,
+            confidence,
             evidence,
             route: Route::AfterProgram { start },
         });
@@ -599,24 +649,24 @@ fn programs(
     Ok(())
 }
 
-/// A ZIP inside the source: an end record that ends the source, whose
-/// central directory and first local header are where it says. Returns
-/// the window the ZIP occupies.
+/// Collect distinct ZIP windows whose end records reach the end of the
+/// source. A valid ZIP can have a second ZIP in its comment. Do not select
+/// between them by the order in which the end records appear.
 fn zip_inside(
     registry: &ProviderRegistry,
     cursor: &mut SourceCursor,
     length: u64,
     program: Option<&str>,
     budget: &TraversalBudget,
-) -> Result<Option<Interpretation>, ArchiveError> {
+) -> Result<Vec<Interpretation>, ArchiveError> {
     let Some(provider) = registry
         .providers()
         .find(|provider| provider.adapter.recognizes(b"PK\x03\x04\x14\0\0\0"))
     else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     if length < 22 {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let tail_length = length.min(ZIP_TAIL);
     let tail_start = length - tail_length;
@@ -625,6 +675,7 @@ fn zip_inside(
     cursor.seek(SeekFrom::Start(tail_start))?;
     cursor.read_exact(&mut tail)?;
     let mut candidates = 0;
+    let mut windows: Vec<Interpretation> = Vec::new();
     let mut position = tail.len() - 22;
     loop {
         if tail[position..].starts_with(b"PK\x05\x06") {
@@ -639,7 +690,9 @@ fn zip_inside(
                 && length_end == length
             {
                 candidates += 1;
-                if let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)? {
+                if let Some(start) = zip_start(cursor, &tail, position, end_offset, budget)?
+                    && !windows.iter().any(|w| w.offset == start.offset)
+                {
                     let label = "ZIP".to_owned();
                     let place = match program {
                         Some(kind) => format!("after {kind}"),
@@ -650,7 +703,7 @@ fn zip_inside(
                         group_digits(end_offset),
                         group_digits(start.offset)
                     );
-                    return Ok(Some(Interpretation {
+                    windows.push(Interpretation {
                         id: format!("zip@{}", start.offset),
                         format: "zip".into(),
                         label,
@@ -659,8 +712,10 @@ fn zip_inside(
                         length: length.saturating_sub(start.offset),
                         confidence: Confidence::Structure,
                         evidence,
-                        route: Route::Window,
-                    }));
+                        route: Route::ZipWindow {
+                            directory_end: end_offset - start.offset,
+                        },
+                    });
                 }
                 if candidates == ZIP_CANDIDATES {
                     break;
@@ -672,7 +727,7 @@ fn zip_inside(
         }
         position -= 1;
     }
-    Ok(None)
+    Ok(windows)
 }
 
 struct ZipStart {

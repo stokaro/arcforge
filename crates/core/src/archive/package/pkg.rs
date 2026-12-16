@@ -5,13 +5,16 @@
 //! The layout is the one `pkgbuild`, `productbuild` and `pkgutil` write and
 //! read; Apple documents the tools and not the files (docs/packages.md).
 
+mod payload;
+use super::super::tar::input::TarInput;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::super::stream::StreamFormat;
 use super::super::{ArchiveError, FormatDetail};
+use super::apple;
 use super::cpio::{self, finish_part, note_end};
-use super::input::{Layer, Part, PartDigest};
+use super::input::{Frame, Layer, Part, PartDigest};
 use super::model::{Body, Contents, Item, Kind, PACKAGE_DATA, Section};
 use super::opening::Opening;
 use super::xar::{self, Toc};
@@ -125,12 +128,10 @@ fn folder_of(location: &str) -> Arc<str> {
 /// How a component's archive is stored, from the first bytes it has after
 /// the XAR's own encoding.
 fn archive_layers(head: &[u8]) -> Result<Vec<Layer>, &'static str> {
-    if cpio::looks_like_header(head) {
+    if cpio::looks_like_header(head) || apple::raw(head) {
         Ok(Vec::new())
-    } else if head.starts_with(b"pbzx") {
-        Ok(vec![Layer::Pbzx])
-    } else if head.starts_with(b"AA01") || head.starts_with(b"YAA1") {
-        Err("an Apple Archive")
+    } else if let Some(frame) = Frame::of(head) {
+        Ok(vec![Layer::Apple(frame)])
     } else if let Some(format) = StreamFormat::from_signature(head) {
         Ok(vec![Layer::Stream(format)])
     } else {
@@ -236,7 +237,7 @@ fn read_xml(opening: &Opening<'_>, toc: &Toc, at: usize) -> Result<Vec<u8>, Arch
     opening.load(&part, 0, size)
 }
 
-/// List the CPIO archive in a member. `None` when the member is not one that
+/// List the CPIO or Apple Archive in a member. `None` when the member is not one that
 /// ArcForge reads: it then stays as it is, with a warning.
 fn expand(
     opening: &Opening<'_>,
@@ -267,7 +268,7 @@ fn expand(
         Err(ArchiveError::Unsupported(reason)) => return keep(format!("cannot be read: {reason}")),
         Err(error) => return Err(error),
     };
-    let head = match opening.load(&Part::encoded(window, outer.clone()), 0, data.size.min(512)) {
+    let head = match opening.load(&Part::encoded(window, outer.clone()), 0, data.size.min(128)) {
         Ok(head) => head,
         Err(ArchiveError::InvalidArchive(reason)) => {
             return keep(format!("cannot be read: {reason}"));
@@ -278,31 +279,74 @@ fn expand(
         Ok(layers) => layers,
         Err(form) => return keep(format!("is {form}")),
     };
+    // XAR checks the bytes after its own decoder, before the archive's
+    // internal compression. With no XAR encoding both cover the stored bytes.
+    let mut stored: Vec<_> = data.stored_digest().into_iter().collect();
+    let mut unpacked = Vec::new();
+    if let Some(recorded) = data.extracted_digest() {
+        if !outer.is_empty() {
+            unpacked.push(recorded);
+        } else if !stored.contains(&recorded) {
+            stored.push(recorded);
+        }
+    }
+    let inside = inner.len();
     let mut part = Part::encoded(window, [outer, inner].concat());
     part.name = what.to_owned();
-    part.digest = data.stored_digest().map(|recorded| PartDigest {
-        stored: vec![recorded],
-        unpacked: Vec::new(),
-        combined: None,
-    });
+    if !stored.is_empty() || !unpacked.is_empty() {
+        part.digest = Some(PartDigest {
+            stored,
+            unpacked,
+            inside,
+            combined: None,
+        });
+    }
     let decoded = !part.is_stored() || part.digest.is_some();
-    let mut input = opening.open(&part)?;
-    let listing = match cpio::list(opening, input.input(), decoded, None) {
-        Ok(listing) => listing,
+    let index = contents.parts.len();
+    let mut read = || -> Result<_, ArchiveError> {
+        let mut input = opening.open(&part)?;
+        let mut bytes = payload::Payload::start(input.input())?;
+        let is_apple = bytes.is_apple();
+        let (items, description) = if is_apple {
+            let items = apple::list(opening, &mut bytes, index, folder, decoded, contents)?;
+            part.end = bytes.position();
+            (items, "Apple Archive".to_owned())
+        } else {
+            let listing = cpio::list(opening, &mut bytes, decoded, None)?;
+            note_end(contents, &listing, what);
+            part.end = listing.end;
+            let name = format!("CPIO, {}", cpio::layouts(&listing.members));
+            (cpio::items(&listing.members, index, folder, false), name)
+        };
+        Ok((input, items, description, is_apple))
+    };
+    let (mut input, mut items, description, is_apple) = match read() {
+        Ok(result) => result,
         Err(ArchiveError::InvalidArchive(reason)) => {
+            contents
+                .unlisted
+                .get_or_insert_with(|| format!("{what} holds files that are not listed"));
             contents.damaged(format!("{what} cannot be read: {reason}"));
+            return Ok(None);
+        }
+        Err(ArchiveError::Unsupported(reason)) => {
+            contents
+                .unlisted
+                .get_or_insert_with(|| format!("{what} holds files that are not listed"));
+            contents.warnings.push(format!(
+                "{what} cannot be read: {reason}. It is listed in {PACKAGE_DATA}."
+            ));
             return Ok(None);
         }
         Err(error) => return Err(error),
     };
-    note_end(contents, &listing, what);
-    part.end = listing.end;
-    let any = !listing.members.is_empty();
+    let any = !items.is_empty();
     let before = contents.facts.len();
     finish_part(opening, contents, &mut part, &mut input, what, any)?;
     // The digest is one of the table's; Info names it in the checks.
     contents.facts.truncate(before);
-    let layers: Vec<&str> = part.layers.iter().map(|layer| layer.label()).collect();
+    part.solid = is_apple && !part.is_stored();
+    let layers: Vec<&str> = part.layers.iter().map(|&layer| part.label(layer)).collect();
     contents.facts.push(FormatDetail::new(
         if what.ends_with("Scripts") {
             "Scripts archive"
@@ -310,8 +354,7 @@ fn expand(
             "Payload"
         },
         format!(
-            "{what}: CPIO, {}, compression: {}",
-            cpio::layouts(&listing.members),
+            "{what}: {description}, compression: {}",
             if layers.is_empty() {
                 "none".to_owned()
             } else {
@@ -326,8 +369,12 @@ fn expand(
             ));
         }
     }
-    let index = contents.parts.len();
-    let mut items = cpio::items(&listing.members, index, folder, part.covered);
+    for item in &mut items {
+        item.attested = part.covered;
+    }
+    if is_apple {
+        apple::describe(contents, &items, &part);
+    }
     if what.ends_with("Scripts") {
         for item in items.iter_mut().filter(|item| item.kind == Kind::File) {
             debug_assert!(matches!(item.body, Body::Range { .. } | Body::None));

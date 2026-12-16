@@ -1388,7 +1388,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 9
+                || value["data"]["archive_provider_count"] != 10
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1411,12 +1411,15 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "tar-gnu",
                         "ar",
                         "cpio",
+                        "aar",
                         "xar",
                         "deb",
                         "rpm",
                         "pkg",
+                        "nsis",
+                        "inno",
                         "cab",
-                        "ole-cfb", "msi"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1535,7 +1538,12 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][8]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][8]["write"] != false
-                || value["data"]["providers"][8]["encrypted_content"] != false)
+                || value["data"]["providers"][8]["encrypted_content"] != false
+                || value["data"]["providers"][9]["name"] != "object-views-rs"
+                || value["data"]["providers"][9]["operations"]
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][9]["write"] != false
+                || value["data"]["providers"][9]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

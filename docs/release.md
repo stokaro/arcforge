@@ -1137,6 +1137,14 @@ script; the System Settings route is automated where the check finds the
 switch, and `pluginkit -e` repeats each change, so the two routes are
 compared on every run.
 
+A launch in the host log can precede the first request to the extension.
+For an expected preview, the check restarts `qlmanage` once only if the
+host was still running without any window, no extension logged a request
+or even built its view, and no alert, crash or competing launch was seen.
+The first observation remains in `stalled_attempt`. The second attempt
+must show the expected preview and pass the same executable checks.
+Finder and disabled-provider observations never restart.
+
 The **Quick Look lifecycle macOS 15 ARM64** job (`macos-quicklook-lifecycle`)
 runs it on main only, like the disk image job, on the aarch64 image of the
 same run and with the app of the latest green main build to upgrade from,

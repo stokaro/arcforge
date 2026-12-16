@@ -72,6 +72,10 @@ impl Data {
     pub(super) fn stored_digest(&self) -> Option<Recorded> {
         recorded(self.archived.as_ref())
     }
+
+    pub(super) fn extracted_digest(&self) -> Option<Recorded> {
+        recorded(self.extracted.as_ref())
+    }
 }
 
 fn recorded(digest: Option<&(String, String)>) -> Option<Recorded> {

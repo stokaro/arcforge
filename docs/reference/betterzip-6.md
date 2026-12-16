@@ -1539,6 +1539,20 @@ message naming the cabinet and the action to locate it. Selecting a row
 leaves navigation available. [Three desktop captures](../../screenshots/compound-files/README.md)
 record both the preview and the missing-media state.
 
+### File names in deep folders
+
+Keep the selected file readable when both sidebars are open. In a compact
+window the default indent pushed even **Data.bin** past the Name column
+in a firmware volume. Use the full tree depth to choose a smaller step
+when necessary. Keep it stable as the user scrolls or expands a folder.
+
+In the Apple Archive examples, reserving room for a full timestamp in
+every empty **Modified** cell pushed **Ratio** out of view. When automatic
+sizing measures all rows, use the widest visible date or the heading.
+Keep the timestamp allowance if more rows exist outside the sample.
+The [seven file previews](../../screenshots/file-views/README.md) show
+these cases on macOS, Windows and Linux.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.

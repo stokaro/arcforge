@@ -65,6 +65,55 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn a_failed_block_decoder_only_refuses_the_matching_apple_layers() {
+    let scratch = Scratch::new("apple-codecs");
+    let test = |name: &str, data: &[u8]| {
+        let path = scratch.0.join(name);
+        std::fs::write(&path, data).unwrap();
+        open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+    };
+    let lz4 = include_bytes!("../../../../../tests/fixtures/apple-archive/linked.aar");
+    let lzfse = include_bytes!("../../../../../tests/fixtures/apple-archive/short.aar");
+    let mut alternate = lzfse.to_vec();
+    alternate[..4].copy_from_slice(b"pbzx");
+    let xz = include_bytes!("../../../../../tests/fixtures/apple-archive/lzma.aar");
+    for (backend, codec, blocked, allowed) in [
+        (
+            "ferrosys-lzfse",
+            &["lzfse"] as &'static [&'static str],
+            lzfse.as_slice(),
+            lz4.as_slice(),
+        ),
+        ("lz4_flex", &["lz4"], lz4.as_slice(), lzfse.as_slice()),
+        (
+            "ferrosys-lzfse",
+            &["lzfse"],
+            alternate.as_slice(),
+            xz.as_slice(),
+        ),
+        (
+            "lzma-rust2",
+            &["lzma", "lzma2", "xz"],
+            xz.as_slice(),
+            alternate.as_slice(),
+        ),
+    ] {
+        let injected = with_failed(failed(backend, codec, "injected"));
+        assert!(!crate::diagnostics_with(&injected).ready_for_archive_operations);
+        let _guard = inject(injected);
+        assert!(
+            matches!(test("broken.aar",blocked),Err(ArchiveError::ProviderUnavailable{reason,..}) if reason.contains(backend))
+        );
+        assert!(test("other.aar", allowed).is_ok());
+    }
+}
+
+#[test]
 fn every_backend_passes_its_check_here() {
     for status in check_all(BACKENDS) {
         assert_eq!(status.state, BackendState::Ok, "{}", status.id);

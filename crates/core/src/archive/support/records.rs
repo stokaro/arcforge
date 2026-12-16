@@ -15,6 +15,7 @@ use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
+use crate::archive::views::PROVIDER as OBJECT_PROVIDER;
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -216,7 +217,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: PACKAGE_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header",
+        entry_point: "registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header",
     },
     ProviderRecord {
         id: PACKAGE_PROVIDER,
@@ -235,6 +236,19 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: CAB_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
+        id: OBJECT_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "lzma-rust2",
+            version: "0.26.0",
+            features: &["std", "xz"],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: object headers, Intel HEX lines and UEFI file or volume headers",
     },
     ProviderRecord {
         id: COMPOUND_PROVIDER,
@@ -285,6 +299,16 @@ pub const PROVIDERS: &[ProviderRecord] = &[
 /// a XAR and compute the digests that packages record; the decoders are the
 /// ones of `stream-rs`.
 const PACKAGE_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "ferrosys-lzfse",
+        version: "0.9.0",
+        features: &[],
+    },
+    Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-encode", "safe-decode", "checked-decode"],
+    },
     Dependency {
         name: "quick-xml",
         version: "0.41.0",
@@ -1119,7 +1143,10 @@ macro_rules! package {
             provider: Some($provider),
             operations: &[
                 offered(O::Detect, S::Partial, $provider, $detect),
-                offered(O::List, S::Partial, $provider, PACKAGE_LIST),
+                offered(O::List, S::Partial, $provider, match $format {
+                    PackageFormat::Aar => "One pass checks the headers and ranges under the operation limits. A malformed or cut archive fails to open.",
+                    _ => PACKAGE_LIST,
+                }),
                 offered(O::Metadata, S::Partial, $provider, $metadata),
                 offered(O::ReadStream, S::Partial, $provider, PACKAGE_READ),
                 offered(O::RawExtract, S::Partial, $provider, PACKAGE_EXTRACT),
@@ -1140,8 +1167,8 @@ macro_rules! package {
                 ),
             ],
             features: &[
-                feature(F::ContentEncryption, S::Unsupported, &[], "The format has no encryption."),
-                feature(F::HeaderEncryption, S::Unsupported, &[], "The format has no encryption."),
+                feature(F::ContentEncryption, S::Unsupported, &[], package_encryption($format)),
+                feature(F::HeaderEncryption, S::Unsupported, &[], package_encryption($format)),
                 feature(F::SolidStreams, if $format.solid() { S::Partial } else { S::Unsupported }, &[], $solid),
                 feature(
                     F::Volumes,
@@ -1164,6 +1191,13 @@ macro_rules! package {
     };
 }
 
+const fn package_encryption(format: PackageFormat) -> &'static str {
+    match format {
+        PackageFormat::Aar => "Encrypted Apple Archives are unsupported.",
+        _ => "The format has no encryption.",
+    }
+}
+
 const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
     CodecRecord {
         id,
@@ -1173,6 +1207,109 @@ const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
         pending: &[],
         note,
     }
+}
+
+const FIRMWARE_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Inspect the content even without a filename extension.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Separate original records from decoded content. Unknown types stay visible as raw entries with a warning.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Entry IDs, record type, source positions and transformations. No signature validation.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Read or hash individual views without executing their content.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Copy original records or sections without changing their bytes.",
+    ),
+    offered(
+        O::TransformedExport,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Export decoded data under separate paths without writing gaps.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        OBJECT_PROVIDER,
+        "Check structure, ranges, and recorded checksums when present. Reading the data does not authenticate it.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const OBJECT_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "Opaque bytes only.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No header password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Independent file ranges.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps.",
+    ),
+];
+
+const fn setup_features(volumes: FeatureRecord, metadata: &'static str) -> [FeatureRecord; 6] {
+    [
+        feature(
+            F::ContentEncryption,
+            S::Unsupported,
+            &[],
+            "Encrypted files are not offered.",
+        ),
+        feature(
+            F::HeaderEncryption,
+            S::Unsupported,
+            &[],
+            "No encrypted headers.",
+        ),
+        feature(
+            F::SolidStreams,
+            S::Partial,
+            &[],
+            "Frames can share one compressed stream. A later file requires decoding its prefix.",
+        ),
+        volumes,
+        feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+        feature(F::MetadataPreservation, S::Partial, &[], metadata),
+    ]
 }
 
 pub const RECORDS: &[FormatRecord] = &[
@@ -1757,6 +1894,27 @@ pub const RECORDS: &[FormatRecord] = &[
         boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
     ),
     package!(
+        PackageFormat::Aar,
+        CONTAINER_PROVIDER,
+        &[],
+        &["aar", "yaa"],
+        detect: "AA01 and YAA1 headers, or an Apple compression frame followed by Apple Archive headers. A filename alone is insufficient.",
+        metadata: "UTF-8 paths, type, link target, mode, owner and group IDs, data length and modification time. Auxiliary blobs are skipped by length.",
+        test: "Reads files and compares all recorded POSIX cksum, SHA-1, SHA-256, SHA-384 and SHA-512 values. Files without a digest or a verified covering stream remain unverified.",
+        create: ARCHIVE_CREATE,
+        rewrite: ARCHIVE_REWRITE,
+        streams: "A compressed archive is read in order. Going back starts a new decoder.",
+        comments: "No editable archive comment.",
+        codecs: &[
+            package_codec("stored", "Plain headers and raw chunks."),
+            package_codec("deflate", "Zlib in pbzz."),
+            package_codec("lzma2", "XZ in pbzx, as aa -a lzma writes."),
+            package_codec("lzfse", "LZFSE v2, LZVN and literal blocks in pbze or pbzx."),
+            package_codec("lz4", "Apple LZ4 frames in pbz4."),
+        ],
+        boundary: "Read-only. LZFSE and LZ4 compressed chunks can expand to 64 MiB each. Encrypted archives, patches, data-free manifests and LZFSE v1 blocks are unsupported. Devices are never created. Links follow the extraction policy.",
+    ),
+    package!(
         PackageFormat::Xar,
         CONTAINER_PROVIDER,
         &[],
@@ -1839,8 +1997,10 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("bzip2", "The XAR's bzip2 encoding."),
             package_codec("lzma", "The XAR's lzma encoding."),
             package_codec("lzma2", "A payload in pbzx chunks, as pkgbuild --compression latest writes."),
+            package_codec("lzfse", "LZFSE v2 or LZVN in an Apple Archive payload."),
+            package_codec("lz4", "Apple LZ4 in an Apple Archive payload."),
         ],
-        boundary: "Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.",
+        boundary: "Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. CPIO and Apple Archive payloads expand into their files. The older package that is a folder is not a file to open. Nothing installs, and no script runs.",
     ),
     FormatRecord {
         id: "cab",
@@ -2005,30 +2165,121 @@ pub const RECORDS: &[FormatRecord] = &[
         &[87],
         "A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
-    pending(
-        "pe",
-        "PE executables",
-        13,
-        &["exe", "dll", "sys"],
-        &[88],
-        "Raw resources and ICO, BMP or text transforms are separate representations.",
-    ),
-    pending(
-        "object-files",
-        "ELF, Mach-O, COFF and TE objects",
-        14,
-        &["elf", "mach-o", "coff", "te"],
-        &[88],
-        "Bounded read-only object views.",
-    ),
-    pending(
-        "embedded-archives",
-        "Self-extracting and embedded archives",
-        15,
-        &["sfx"],
-        &[53, 88],
-        "Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423).",
-    ),
+    FormatRecord {
+        id: "pe",
+        label: "Windows program resources",
+        matrix_row: MATRIX_ROWS[13],
+        further_matrix_rows: &[MATRIX_ROWS[15]],
+        aliases: &["exe", "dll", "sys", "sfx"],
+        extensions: &[],
+        provider: Some(OBJECT_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "PE32 and PE32+ signatures at the position specified by the DOS header.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Sections, overlay and resources by type, name or ID, and language.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Record identities, physical offsets and resource languages and conversion inputs. No signature validation.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Preview and hash the selected view without starting the program.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules.",
+            ),
+            offered(
+                O::TransformedExport,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Separate ICO, CUR, BMP, numbered strings and fixed version fields with the original resource IDs.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Check structure and lengths and read the payloads. There is no per-section integrity claim.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec("stored", "Raw section and resource bytes.")],
+        pending: &[],
+        boundary: "Standard PE images, with checked embedded ZIP windows under Open As. Signed and unsigned images stay read-only. See [Object files](object-files.md).",
+    },
+    FormatRecord {
+        id: "object-files",
+        label: "ELF, Mach-O, COFF and TE sections",
+        matrix_row: MATRIX_ROWS[14],
+        further_matrix_rows: &[],
+        aliases: &["elf", "mach-o", "coff", "te"],
+        extensions: &[],
+        provider: Some(OBJECT_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "ELF and Mach-O headers, standard COFF objects and UEFI terse images.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "File-backed sections, with separate roots for the slices of a universal binary.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Record identities, physical offsets and section identifiers. No signature validation.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Preview and hash the selected view without starting the program.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Check structure and lengths and read the payloads. There is no per-section integrity claim.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec("stored", "Raw section and resource bytes.")],
+        pending: &[],
+        boundary: "Ordinary section tables only. No linking, disassembly or reconstruction of loadable files. See [Object files](object-files.md).",
+    },
     FormatRecord {
         id: "msi",
         label: "Windows Installer database or merge module",
@@ -2138,22 +2389,155 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Static MSI and MSM reading only. See [Windows Installer](compound-storage.md#windows-installer).",
     },
-    pending(
-        "nsis",
-        "NSIS installer",
-        17,
-        &[],
-        &[91],
-        "Version, compressor, solid and custom layouts; setup code never runs.",
-    ),
-    pending(
-        "inno",
-        "Inno Setup installer",
-        18,
-        &[],
-        &[92],
-        "Version-aware native and fallback coverage, with no blind fallback assumption.",
-    ),
+    FormatRecord {
+        id: "nsis",
+        label: "NSIS installer",
+        matrix_row: MATRIX_ROWS[17],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(PACKAGE_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "The Nullsoft first header at the end of a PE image. Open As keeps the enclosing program available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Static file records in NSIS 3 Unicode installers. The header appears separately under Installer data.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Reconstructed paths under $INSTDIR with the instruction offset in Header.bin and the referenced data block.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Read individual file contents or the decoded header. Solid blocks decode from the beginning.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Copy the file data by entry ID without running the setup program. Duplicate destinations stay distinct.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "No original script recovery.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Check the installer CRC32 on open, complete data frames and file offsets. There is no separate per-file checksum.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], PACKAGE_CREATE),
+            not_offered(O::Rewrite, S::Unsupported, &[], PACKAGE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &setup_features(
+            feature(
+                F::Volumes,
+                S::Unsupported,
+                &[],
+                "Only a self-contained setup file.",
+            ),
+            "Static relative paths and file content only. No installer actions or permission changes.",
+        ),
+        codecs: &[
+            package_codec("stored", "Uncompressed blocks."),
+            package_codec("deflate", "NSIS zlib, per block and solid."),
+            package_codec("lzma", "NSIS LZMA without filters, per block and solid."),
+        ],
+        pending: &[],
+        boundary: "NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).",
+    },
+    FormatRecord {
+        id: "inno",
+        label: "Inno Setup installer",
+        matrix_row: MATRIX_ROWS[18],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(PACKAGE_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "The PE resource points to the setup index. Open As keeps the enclosing program available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Static files in the Unicode 6.0.0 layout. File paths are relative to the application folder.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Application name, version, file location, size, UTC modification time and SHA-1.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Decode the selected file. Files in a solid chunk require decoding from its beginning.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Copy file data by entry ID without running the setup program. Duplicate names stay distinct.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "No setup script export.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                PACKAGE_PROVIDER,
+                "Check table CRC32 values on open and compare file bytes against their recorded SHA-1 digests.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], PACKAGE_CREATE),
+            not_offered(O::Rewrite, S::Unsupported, &[], PACKAGE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &setup_features(
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "Embedded data or one external -1.bin through the volume resolver.",
+            ),
+            "Relative file names, content and UTC modification times. No setup actions.",
+        ),
+        codecs: &[
+            package_codec("stored", "Uncompressed chunks."),
+            package_codec("deflate", "Zlib streams in independent and solid chunks."),
+            package_codec("bzip2", "Bzip2 chunks."),
+            package_codec("lzma", "LZMA without filters, independent or solid."),
+            package_codec(
+                "lzma2",
+                "LZMA2 with an 8 MiB dictionary, independent or solid.",
+            ),
+        ],
+        pending: &[],
+        boundary: "File-only installers made with Inno Setup 6.0.5. Other layouts, scripts, password prompts, encryption and spanning multiple volumes are outside this subset. See [Installer files](installer-files.md#inno-setup).",
+    },
     pending(
         "installshield",
         "InstallShield",
@@ -2250,14 +2634,43 @@ pub const RECORDS: &[FormatRecord] = &[
         &[108],
         "Verified separately; no inferred 7-Zip coverage.",
     ),
-    pending(
-        "firmware",
-        "UEFI/FFS and Intel HEX",
-        31,
-        &["uefi", "ffs", "intel hex"],
-        &[119],
-        "Inspection only, with checked ranges; nothing is flashed.",
-    ),
+    FormatRecord {
+        id: "ihex",
+        label: "Intel HEX records",
+        matrix_row: MATRIX_ROWS[31],
+        further_matrix_rows: &[],
+        aliases: &["intel hex", "intel-hex"],
+        extensions: &["hex", "ihex"],
+        provider: Some(OBJECT_PROVIDER),
+        operations: FIRMWARE_OPERATIONS,
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec(
+            "stored",
+            "Original lines and decoded contiguous address ranges.",
+        )],
+        pending: &[],
+        boundary: "Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).",
+    },
+    FormatRecord {
+        id: "uefi",
+        label: "UEFI firmware files",
+        matrix_row: MATRIX_ROWS[31],
+        further_matrix_rows: &[],
+        aliases: &["ffs2", "ffs3", "firmware"],
+        extensions: &["fv", "ffs"],
+        provider: Some(OBJECT_PROVIDER),
+        operations: FIRMWARE_OPERATIONS,
+        features: OBJECT_FEATURES,
+        codecs: &[
+            package_codec("stored", "Original file and section bytes."),
+            package_codec(
+                "lzma",
+                "EDK II LZMA GUID-defined sections with a known size.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Revision 2 FFS2 and FFS3 volumes and single small firmware files up to 64 MiB. No device access or execution. See [Firmware files](firmware-files.md).",
+    },
     FormatRecord {
         id: "ole-cfb",
         label: "OLE compound storage",

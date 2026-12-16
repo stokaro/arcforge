@@ -145,9 +145,10 @@ pub(super) fn read_local(
 /// central directory/footer, and an EOCD whose comment ends at physical EOF.
 pub(super) fn preflight(
     reader: &mut BudgetReader,
-    file_len: u64,
+    window: super::super::source::SourceWindow,
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
+    let file_len = window.len();
     reader.check()?;
     if file_len < 22 {
         if starts_spanned(reader, file_len)? {
@@ -161,7 +162,10 @@ pub(super) fn preflight(
     let mut tail = vec![0; tail_len];
     reader.read_at(tail_start, &mut tail)?;
     let Some(end) = (0..=tail_len - 22).rev().find(|&position| {
-        tail[position..position + 4] == *b"PK\x05\x06"
+        window
+            .end_record
+            .is_none_or(|expected| expected == tail_start + position as u64)
+            && tail[position..position + 4] == *b"PK\x05\x06"
             && position + 22 + usize::from(u16_at(&tail, position + 20)) == tail_len
     }) else {
         // The first file of a split ZIP starts with the spanning signature,

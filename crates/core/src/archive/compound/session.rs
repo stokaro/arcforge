@@ -1,6 +1,7 @@
 //! Byte-preserving export, preview and hashing share the same chain walk.
+use super::super::derived::Output;
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::Write;
 use std::ops::Range;
 use std::time::Instant;
 
@@ -558,49 +559,5 @@ impl EntryStream for Reader<'_> {
         self.check()?;
         self.session.check()?;
         Ok(self.totals)
-    }
-}
-
-struct Output<'a> {
-    entry: EntryId,
-    size: u64,
-    base: u64,
-    written: &'a mut u64,
-    sink: &'a mut dyn Write,
-    progress: &'a mut dyn FnMut(StreamProgress),
-    cancel: &'a CancellationToken,
-    deadline: Option<Instant>,
-}
-
-impl Output<'_> {
-    fn check(&self) -> Result<(), ArchiveError> {
-        self.cancel.check()?;
-        if self.deadline.is_some_and(|end| Instant::now() >= end) {
-            return Err(ArchiveError::LimitExceeded("compound stream time".into()));
-        }
-        Ok(())
-    }
-    fn send(&mut self, mut remaining: &[u8], discarded: u64) -> Result<(), ArchiveError> {
-        while !remaining.is_empty() {
-            self.check()?;
-            match self.sink.write(remaining) {
-                Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
-                Ok(count) if count <= remaining.len() => {
-                    *self.written += count as u64;
-                    remaining = &remaining[count..];
-                }
-                Ok(_) => return Err(io::Error::other("invalid byte count from output").into()),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e.into()),
-            }
-        }
-        (self.progress)(StreamProgress {
-            entry_id: self.entry,
-            bytes_discarded: discarded,
-            entry_bytes_written: *self.written,
-            total_bytes_written: self.base + *self.written,
-            entry_size: self.size,
-        });
-        Ok(())
     }
 }

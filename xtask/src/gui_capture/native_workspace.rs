@@ -26,6 +26,13 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "132-compound-stream"
                 | "133-installer-file"
                 | "134-installer-media"
+                | "135-resource-bitmap"
+                | "136-nsis-file"
+                | "137-inno-file"
+                | "138-apple-archive-file"
+                | "139-apple-package-file"
+                | "140-uefi-section"
+                | "141-hex-address-range"
                 | "95-split-zip-info"
                 // The title names the archive inside another and its chain.
                 | "116-nested-archive"

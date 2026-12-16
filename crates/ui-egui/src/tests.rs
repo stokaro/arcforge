@@ -2564,6 +2564,75 @@ fn compact_outline_keeps_short_names_readable_with_both_panes_open() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
+fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
+    let fixture = Fixture::new(b"package");
+    fs::write(
+        &fixture.path,
+        include_bytes!("../../../tests/fixtures/apple-archive/linked.aar"),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.expanded_folders.insert("Documents/".to_owned());
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    let doc = workspace.document.as_ref().unwrap();
+    assert!(
+        workspace
+            .rows
+            .iter()
+            .any(|&row| columns::cell(doc, row, Column::Kind) == "Symbolic link")
+    );
+    assert!(
+        workspace
+            .rows
+            .iter()
+            .all(|&row| columns::cell(doc, row, Column::Modified) == "—")
+    );
+
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        let measure = |text: &str, font| {
+            ui.painter()
+                .layout_no_wrap(text.into(), font, egui::Color32::WHITE)
+                .size()
+                .x
+                .ceil()
+                + 2.0 * CELL_HORIZONTAL_INSET
+        };
+        let date = measure("8888-88-88 88:88:88", typography::regular(METRICS.body));
+        let heading = measure("Modified", typography::semibold(METRICS.header));
+        let baseline = (Column::Name.width() * (METRICS.body / 13.0)).round();
+        let widths = |ui: &egui::Ui| {
+            table_columns(
+                ui,
+                doc,
+                &workspace.rows,
+                (workspace.column_order, workspace.column_mask),
+                true,
+                (1, 1, false),
+                None,
+            )
+        };
+        // Measure the other three columns at their content minimums.
+        ui.set_width(baseline);
+        let others: f32 = widths(ui).iter().skip(2).map(|(_, width)| width).sum();
+        let available = baseline + others + date - 10.0;
+        ui.set_width(available);
+        let result = widths(ui);
+        assert!(result[0].1 >= baseline);
+        assert!(result[1].1 >= heading + 13.0);
+        let total: f32 = result.iter().map(|(_, width)| width).sum();
+        assert!(
+            total <= available + 0.1,
+            "the Ratio column overflows by {} points",
+            total - available
+        );
+    });
+    output.textures_delta.clear();
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
 fn automatic_outline_fits_default_columns_with_both_panes_open() {
     let fixture = Fixture::new(b"entry-064.txt");
     let context = egui::Context::default();
@@ -9941,6 +10010,53 @@ fn macos_sidebars_stop_at_both_ends_under_trackpad_momentum() {
             Some(last)
         );
     }
+}
+
+#[test]
+fn outline_spacing_stays_native_where_it_fits_and_keeps_levels_distinct_in_a_narrow_column() {
+    let indent = |level, deepest, width| outline_indent(level, deepest, width, METRICS.list_icon);
+    for depth in 0..=12 {
+        assert_eq!(indent(depth, 12, 380.0), depth as f32 * METRICS.indent);
+    }
+    assert_eq!(indent(1, 1, 148.0), METRICS.indent);
+    for width in [84.0, 148.0, 180.0] {
+        let steps: Vec<_> = (0..=12).map(|d| indent(d, 24, width)).collect();
+        assert!(steps.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(indent(24, 24, width), steps[12]);
+        assert!(steps[12] + METRICS.list_icon + DISCLOSURE_WIDTH + 18.0 < width);
+    }
+}
+
+#[test]
+fn the_outline_keeps_short_names_legible_at_depth_in_a_compact_name_column() {
+    let path = "Files/One/Sections/Two/Decoded/Three/Inner/Data.bin";
+    let fixture = Fixture::new(path.as_bytes());
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.auto_size_columns = false;
+    workspace.column_widths[Column::Name as usize] = 148;
+    for (i, _) in path.match_indices('/') {
+        workspace.expanded_folders.insert(path[..=i].to_owned());
+    }
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    let frame = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(962.0, 641.0),
+        0,
+        vec![],
+    );
+    let (text, clip) =
+        painted_text_rect(&frame, "Data.bin").expect("the complete basename in the row");
+    assert!(clip.contains_rect(text), "{text:?} in {clip:?}");
+    let (inner, _) = painted_text_rect(&frame, "Inner").expect("parent folder");
+    assert!(
+        inner.left() < text.left(),
+        "a child still has its own level"
+    );
 }
 
 #[test]

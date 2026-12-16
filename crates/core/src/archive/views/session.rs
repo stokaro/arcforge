@@ -1,0 +1,309 @@
+//! Copy raw and reconstructed content through the same stream budget.
+use super::super::derived::Output;
+use super::super::registry::{ArchiveSession, EntryAccess};
+use super::super::source::HostFile;
+use super::super::source::ReadSource;
+use super::super::{
+    ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
+    EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
+    ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
+};
+use super::index::{Item, Piece, bad};
+use std::fs::File;
+use std::io::Write;
+use std::sync::Arc;
+use std::time::Instant;
+
+#[derive(Debug)]
+pub(super) struct Session {
+    pub source: Arc<HostFile>,
+    pub marked: File,
+    pub format: String,
+    pub read: u64,
+    pub items: Vec<Item>,
+    pub info: Vec<FormatDetail>,
+}
+impl Session {
+    fn check(&self) -> Result<(), ArchiveError> {
+        self.source.check_unchanged()
+    }
+    fn item(&self, id: EntryId) -> Result<&Item, ArchiveError> {
+        usize::try_from(id)
+            .ok()
+            .and_then(|i| self.items.get(i))
+            .ok_or(ArchiveError::EntryNotFound(id))
+    }
+}
+impl ArchiveSession for Session {
+    fn unlisted_part(&self) -> Option<String> {
+        Some("the exported views do not contain the whole original file".into())
+    }
+    fn source_length(&self) -> Option<u64> {
+        Some(self.source.len())
+    }
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.read)
+    }
+    fn preview_checks_data(&self) -> bool {
+        false
+    }
+    fn checks(&self) -> Vec<String> {
+        let note = match self.format.as_str() {
+            super::IHEX => {
+                "Each line's length and checksum and the decoded address ranges were checked on open."
+            }
+            super::UEFI => {
+                "Opening checks volume and file headers and each file checksum when present. Publisher signatures are not verified."
+            }
+            _ => {
+                "The file layout and read lengths are checked. Program signatures and payload authenticity are not verified."
+            }
+        };
+        vec![note.into()]
+    }
+    fn verify_metadata(
+        &self,
+        _limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.check()
+    }
+    fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
+        let mut info = match entry {
+            Some(id) => self
+                .item(id)
+                .map(|item| item.details.clone())
+                .unwrap_or_default(),
+            None => self.info.clone(),
+        };
+        if entry.is_none() {
+            info.push(FormatDetail::new("Checks", self.checks().join(" ")))
+        }
+        ProviderMetadataProperties {
+            header_encrypted: entry.is_none().then_some(false),
+            format_details: info,
+            ..Default::default()
+        }
+    }
+    fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        self.item(id).map(|_| ())
+    }
+    fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
+        self.item(id).is_ok_and(|item| {
+            item.size <= limits.max_preview_bytes
+                && item.input
+                    <= limits
+                        .max_read_bytes
+                        .min(limits.max_preview_compressed_bytes)
+        })
+    }
+    fn preview(
+        &self,
+        id: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_progress(id, policy, limits, cancel, &OpenProgressSink::default())
+    }
+
+    fn preview_with_progress(
+        &self,
+        id: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let options = StreamLimits {
+            max_entries: 1,
+            max_entry_bytes: limits.max_preview_bytes,
+            max_total_bytes: limits.max_preview_bytes,
+            max_read_bytes: limits
+                .max_read_bytes
+                .min(limits.max_preview_compressed_bytes),
+            operation_timeout: limits.operation_timeout,
+            decoder_memory: limits.decoder_memory,
+        };
+        let mut reader = self.begin_stream(policy, &options, cancel)?;
+        let mut bytes = Vec::new();
+        reader.copy_entry(id, &mut bytes, &mut |item| {
+            progress.report(OpenProgress::bytes(
+                OpenPhase::Copying,
+                item.entry_bytes_written,
+                Some(item.entry_size),
+            ));
+        })?;
+        reader.finish()?;
+        Ok(bytes)
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        _policy: &'a FilenamePolicy,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        let started = Instant::now();
+        cancel.check()?;
+        self.check()?;
+        Ok(Box::new(Reader {
+            session: self,
+            limits: limits.clone(),
+            cancel: cancel.clone(),
+            started,
+            totals: StreamTotals::default(),
+            failed: None,
+        }))
+    }
+}
+
+struct Reader<'a> {
+    session: &'a Session,
+    limits: StreamLimits,
+    cancel: CancellationToken,
+    started: Instant,
+    totals: StreamTotals,
+    failed: Option<ArchiveError>,
+}
+impl Reader<'_> {
+    fn check(&self) -> Result<(), ArchiveError> {
+        if let Some(error) = &self.failed {
+            return Err(error.clone());
+        }
+        self.cancel.check()?;
+        if self.started.elapsed() >= self.limits.operation_timeout {
+            return Err(ArchiveError::LimitExceeded("object stream time".into()));
+        }
+        Ok(())
+    }
+
+    fn budget(&self, totals: &mut StreamTotals, item: &Item) -> Result<(), ArchiveError> {
+        self.check()?;
+        let limits = &self.limits;
+        if totals.entries >= limits.max_entries
+            || item.size > limits.max_entry_bytes
+            || item.size > limits.max_total_bytes.saturating_sub(totals.bytes_written)
+            || item.input > limits.max_read_bytes.saturating_sub(totals.bytes_read)
+        {
+            return Err(ArchiveError::LimitExceeded("object export".into()));
+        }
+        totals.entries += 1;
+        totals.bytes_read += item.input;
+        totals.bytes_written += item.size;
+        Ok(())
+    }
+    fn copy(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.check()?;
+        let session = self.session;
+        let item = session.item(entry)?;
+        let mut planned = self.totals;
+        self.budget(&mut planned, item)?;
+        session.check()?;
+        let mut written = 0;
+        let mut output = Output {
+            entry,
+            size: item.size,
+            base: self.totals.bytes_written,
+            written: &mut written,
+            sink,
+            progress,
+            cancel: &self.cancel,
+            deadline: self.limits.deadline(self.started),
+        };
+        let mut buffer = [0; 32768];
+        let result = (|| {
+            for piece in &item.parts {
+                output.check()?;
+                match piece {
+                    Piece::Ready(data) => {
+                        for bytes in data.chunks(buffer.len()) {
+                            output.send(bytes, 0)?;
+                        }
+                    }
+                    Piece::Shared(data, range) => {
+                        for bytes in data[range.clone()].chunks(buffer.len()) {
+                            output.send(bytes, 0)?;
+                        }
+                    }
+                    Piece::Source(span) => {
+                        let mut at = span.at;
+                        while at < span.end() {
+                            output.check()?;
+                            let len = (span.end() - at).min(buffer.len() as u64) as usize;
+                            let n = session.source.read_at(at, &mut buffer[..len])?;
+                            if n == 0 {
+                                return Err(bad("short object read"));
+                            }
+                            self.totals.bytes_read += n as u64;
+                            output.send(&buffer[..n], 0)?;
+                            at += n as u64;
+                        }
+                    }
+                }
+            }
+            Ok::<_, ArchiveError>(())
+        })();
+        self.totals.bytes_written += written;
+        result?;
+        self.check()?;
+        session.check()?;
+        self.totals.entries += 1;
+        Ok(StreamedEntry {
+            entry_id: entry,
+            bytes_written: written,
+            crc32_verified: false,
+        })
+    }
+}
+impl EntryStream for Reader<'_> {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        let mut totals = self.totals;
+        let result = (|| {
+            self.check()?;
+            for entry in entries {
+                self.budget(&mut totals, self.session.item(entry)?)?;
+            }
+            self.session.check()
+        })();
+        if let Err(e) = &result {
+            self.failed = Some(e.clone());
+        }
+        result
+    }
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let result = self.copy(entry, sink, progress);
+        if let Err(e) = &result {
+            self.failed = Some(e.clone());
+        }
+        result
+    }
+    fn totals(&self) -> StreamTotals {
+        self.totals
+    }
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        Ok(DownloadMark::read(
+            &self.session.marked,
+            self.session.source.path(),
+        )?)
+    }
+    fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        self.check()?;
+        self.session.check()?;
+        Ok(self.totals)
+    }
+}

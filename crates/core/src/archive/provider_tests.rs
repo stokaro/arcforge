@@ -39,6 +39,10 @@ mod encrypted_edits;
 mod explicit_write_limits;
 mod filtered_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod firmware;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod inno;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installer;
 mod integrity;
 mod interrupted_saves;
@@ -47,6 +51,10 @@ mod methods;
 mod move_entries;
 mod new_folders;
 mod no_hard_links;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod nsis;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod object_views;
 mod open_stages;
 mod portable_cleanup;
 mod recovery;

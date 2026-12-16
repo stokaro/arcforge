@@ -44,6 +44,9 @@ crc32fast = "1"
 # Standalone compressed streams (#80): pure-Rust codecs only.
 # bzip2 defaults to libbz2-rs-sys, the Rust port of libbzip2; no C library.
 bzip2 = "=0.6.1"
+# Apple compression frames in standalone archives and installer payloads.
+ferrosys-lzfse = "=0.9.0"
+lz4_flex = { version = "=0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 # Without "optimization", lzma-rust2 forbids unsafe code.
 lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }

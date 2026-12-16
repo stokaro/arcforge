@@ -1,6 +1,7 @@
 //! The checks package formats record: the CPIO sum and message digests.
 //! Each format chooses which recorded checks apply to its byte ranges.
 
+use super::apple::cksum::Cksum;
 use md5::Md5;
 use sha1::{Digest as _, Sha1};
 use sha2::{Digest as _, Sha224, Sha256, Sha384, Sha512};
@@ -8,6 +9,7 @@ use sha3::Sha3_256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Algorithm {
+    Cksum,
     Md5,
     Sha1,
     Sha224,
@@ -20,6 +22,7 @@ pub(super) enum Algorithm {
 impl Algorithm {
     pub(super) const fn label(self) -> &'static str {
         match self {
+            Self::Cksum => "POSIX cksum",
             Self::Md5 => "MD5",
             Self::Sha1 => "SHA-1",
             Self::Sha224 => "SHA-224",
@@ -32,6 +35,7 @@ impl Algorithm {
 
     const fn bytes(self) -> usize {
         match self {
+            Self::Cksum => 4,
             Self::Md5 => 16,
             Self::Sha1 => 20,
             Self::Sha224 => 28,
@@ -105,6 +109,7 @@ impl Recorded {
 /// A digest being computed.
 #[derive(Clone)]
 pub(super) enum Hasher {
+    Cksum(Cksum),
     Md5(Md5),
     Sha1(Sha1),
     Sha224(Sha224),
@@ -117,6 +122,7 @@ pub(super) enum Hasher {
 impl Hasher {
     pub(super) fn new(algorithm: Algorithm) -> Self {
         match algorithm {
+            Algorithm::Cksum => Self::Cksum(Cksum::default()),
             Algorithm::Md5 => Self::Md5(Md5::new()),
             Algorithm::Sha1 => Self::Sha1(Sha1::new()),
             Algorithm::Sha224 => Self::Sha224(Sha224::new()),
@@ -129,6 +135,7 @@ impl Hasher {
 
     pub(super) fn update(&mut self, bytes: &[u8]) {
         match self {
+            Self::Cksum(hasher) => hasher.update(bytes),
             Self::Md5(hasher) => hasher.update(bytes),
             Self::Sha1(hasher) => hasher.update(bytes),
             Self::Sha224(hasher) => hasher.update(bytes),
@@ -141,6 +148,7 @@ impl Hasher {
 
     pub(super) fn matches(self, recorded: &Recorded) -> bool {
         match self {
+            Self::Cksum(hasher) => hasher.matches(recorded),
             Self::Md5(hasher) => hasher.finalize()[..] == recorded.value[..],
             Self::Sha1(hasher) => hasher.finalize()[..] == recorded.value[..],
             Self::Sha224(hasher) => hasher.finalize()[..] == recorded.value[..],
@@ -159,6 +167,8 @@ pub(super) enum Check {
     /// CRC, whatever its name says.
     Sum(u32),
     Digest(Recorded),
+    /// Multiple checks in one Apple Archive header cover the same bytes.
+    Together(Vec<Recorded>),
 }
 
 impl Check {
@@ -166,6 +176,7 @@ impl Check {
         match self {
             Self::Sum(_) => "CPIO sum",
             Self::Digest(recorded) => recorded.algorithm.label(),
+            Self::Together(_) => "Apple Archive checks",
         }
     }
 
@@ -173,6 +184,11 @@ impl Check {
         match self {
             Self::Sum(sum) => format!("{sum:08x}"),
             Self::Digest(recorded) => recorded.hex(),
+            Self::Together(checks) => checks
+                .iter()
+                .map(|record| format!("{} {}", record.algorithm.label(), record.hex()))
+                .collect::<Vec<_>>()
+                .join(", "),
         }
     }
 }
@@ -181,12 +197,19 @@ impl Check {
 pub(super) enum Checking<'a> {
     Sum(u32, u32),
     Digest(Box<Hasher>, &'a Recorded),
+    Together(Vec<(Hasher, &'a Recorded)>),
 }
 
 impl<'a> Checking<'a> {
     pub(super) fn start(check: &'a Check) -> Self {
         match check {
             Check::Sum(sum) => Self::Sum(0, *sum),
+            Check::Together(checks) => Self::Together(
+                checks
+                    .iter()
+                    .map(|r| (Hasher::new(r.algorithm), r))
+                    .collect(),
+            ),
             Check::Digest(recorded) => {
                 Self::Digest(Box::new(Hasher::new(recorded.algorithm)), recorded)
             }
@@ -201,6 +224,11 @@ impl<'a> Checking<'a> {
                 }
             }
             Self::Digest(hasher, _) => hasher.update(bytes),
+            Self::Together(hashes) => {
+                for (hasher, _) in hashes {
+                    hasher.update(bytes);
+                }
+            }
         }
     }
 
@@ -208,6 +236,12 @@ impl<'a> Checking<'a> {
         match self {
             Self::Sum(sum, recorded) => sum == recorded,
             Self::Digest(hasher, recorded) => hasher.matches(recorded),
+            Self::Together(hashes) => {
+                !hashes.is_empty()
+                    && hashes
+                        .into_iter()
+                        .all(|(hash, record)| hash.matches(record))
+            }
         }
     }
 }

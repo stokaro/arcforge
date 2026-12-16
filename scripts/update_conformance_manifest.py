@@ -13,6 +13,11 @@ SHA-256.
   7z              7-Zip (7zz or 7z)
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   ole-cfb         7-Zip for the storage directory and streams
+  pe, object-files  7-Zip and the original LLVM bitmap and section inputs
+  ihex, uefi        7-Zip payloads and physical records from the data-only examples
+  nsis             7-Zip payload files and Python lzma header bytes
+  inno             innoextract (reference reader only)
+  aar              CPython field lengths and file digests from the plain aa fixture
   msi             7-Zip, msiextract and cabextract for the merge module
   streams         the payload table of the corpus the fixture comes from
   packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
@@ -440,6 +445,7 @@ def tree_bytes(root):
 def read_7z(data, scratch, suffix, password):
     seven = program(["7zz", "7z"], "ARCFORGE_7ZIP")
     archive = scratch / f"fixture.{suffix}"
+    force = ["-t" + suffix] if suffix in ("nsis", "uefif", "ihex") else []
     archive.write_bytes(data)
     banner = subprocess.run([seven], capture_output=True, text=True).stdout
     version = re.search(r"7-Zip[^:]*?(\d+\.\d+)", banner).group(1)
@@ -447,7 +453,7 @@ def read_7z(data, scratch, suffix, password):
     # input, so the password stays out of the arguments.
     answer = f"{password}\n" if password else ""
     listing = subprocess.run(
-        [seven, "l", "-slt", "-ba", str(archive)],
+        [seven, "l", *force, "-slt", "-ba", str(archive)],
         input=answer,
         capture_output=True,
         text=True,
@@ -455,7 +461,7 @@ def read_7z(data, scratch, suffix, password):
     ).stdout
     out = scratch / "7z"
     subprocess.run(
-        [seven, "x", "-y", "-bd", "-bso0", f"-o{out}", str(archive)],
+        [seven, "x", *force, "-y", "-bd", "-bso0", f"-o{out}", str(archive)],
         input=answer,
         text=True,
         check=True,
@@ -472,6 +478,142 @@ def read_7z(data, scratch, suffix, password):
         else:
             entries.append(entry(path, "file", files[path]))
     return {"name": "7-Zip", "version": version}, entries
+
+
+def read_object(fixture, data, scratch):
+    """Only LLVM's two pinned conformance objects use these view names."""
+    if fixture["format"] == "object-files":
+        reader, rows = read_7z(data, scratch, "elf", None)
+        assert [row["path"] for row in rows] == ["NULL", ".strtab", ".text", ".data", ".symtab"]
+        for i, row in enumerate(rows[1:], 1):
+            row["path"] = f'Sections/{i} {row["path"]}'
+        return reader, rows[1:]
+
+    reader, rows = read_7z(data, scratch, "dll", None)
+    # This file has one physical section. Verify the raw section against
+    # the COFF layout, the two DIBs against 7-Zip and both exports against
+    # the image from which llvm-rc built the library.
+    pe, = struct.unpack_from("<I", data, 60)
+    if data[pe:pe + 4] != b"PE\0\0" or struct.unpack_from("<H", data, pe + 6)[0] != 1:
+        raise SystemExit("Expected the single-section resource library")
+    section = pe + 24 + struct.unpack_from("<H", data, pe + 20)[0]
+    assert data[section:section + 8] == b".rsrc\0\0\0"
+    size, offset = struct.unpack_from("<II", data, section + 16)
+    assert offset + size == len(data)
+    raw = [entry("Sections/1 .rsrc", "file", data[offset:])]
+    exports = []
+    original = (ROOT / "tests/fixtures/object-views/card.bmp").read_bytes()
+    for row, number in zip(rows, [103, 104], strict=True):
+        image = (scratch / "7z" / row["path"]).read_bytes()
+        assert image == original and row["path"].endswith(f"BITMAP/{number}.bmp")
+        assert data[offset:].count(image[14:]) == 2
+        raw.append(entry(f"Resources/BITMAP/{number}/1033.bin", "file", image[14:]))
+        exports.append(entry(f"Converted/BITMAP/{number}/1033.bmp", "file", image))
+    return reader, raw + exports
+
+
+def read_firmware(fixture, data, scratch):
+    """Compare the two small generated samples to an independent extraction.
+    Never flatten the sparse Intel HEX example into a 4 GiB output.
+    """
+    suffix = "ihex" if fixture["format"] == "ihex" else "uefif"
+    if suffix == "ihex":
+        lines = data.splitlines(keepends=True)
+        assert len(lines) == 3 and lines[-1].strip() == b":00000001FF"
+        decoded = b"".join(bytes.fromhex(line.rstrip()[9:-2].decode("ascii")) for line in lines[:-1])
+        assert decoded == b"A line of blue text.\n"
+        rows = [entry(f"Records/{i:06}.hex", "file", line) for i, line in enumerate(lines, 1)]
+        rows.append(entry("Data/0x00000000.bin", "file", decoded))
+        payloads = [decoded]
+    else:
+        assert data[40:44] == b"_FVH" and len(data) == 4096
+        header_size, = struct.unpack_from("<H", data, 48)
+        assert header_size == 72
+        end = 72 + int.from_bytes(data[92:95], "little")
+        assert data[end:] == b"\xff" * (4096 - end)
+        first = data[105:121]
+        second = lzma.decompress(data[148:end], format=lzma.FORMAT_ALONE)
+        payloads = [first[4:], second[4:]]
+        assert payloads == [b"One record.\n", b"Archive section\n" * 20]
+        rows = [entry("Volume header.bin", "file", data[:72]),
+                entry("Files/001/File.ffs", "file", data[72:end])]
+        for i, (raw, child) in enumerate(((data[96:121], first),
+                                          (data[124:end], second)), 1):
+            root = f"Files/001/Sections/{i:03}"
+            rows.append(entry(root + "/Section.bin", "file", raw))
+            rows.append(entry(root + "/Decoded/001/Section.bin", "file", child))
+            rows.append(entry(root + "/Decoded/001/Data.bin", "file", child[4:]))
+    reader, extracted = read_7z(data, scratch, suffix, None)
+    actual = [(scratch / "7z" / row["path"]).read_bytes()
+              for row in extracted if row["kind"] == "file"]
+    assert sorted(actual) == sorted(payloads)
+    return reader, rows
+
+
+def read_aar(data):
+    """Walk only the uncompressed aa fixture, checking SHA-256 against its actual data."""
+    rows, at = [], 0
+    while at < len(data):
+        assert data[at:at + 4] == b"AA01"
+        end = at + int.from_bytes(data[at + 4:at + 6], "little")
+        assert at + 6 < end <= len(data)
+        at += 6
+        fields = {}
+        while at < end:
+            key = data[at:at + 3].decode("ascii")
+            tag = chr(data[at + 3])
+            at += 4
+            if tag == "P":
+                width = int.from_bytes(data[at:at + 2], "little")
+                at += 2
+            else:
+                width = {"1": 1, "2": 2, "A": 2, "F": 4, "G": 20, "H": 32, "I": 48, "J": 64}[tag]
+            assert at + width <= end and key not in fields
+            fields[key] = data[at:at + width]
+            at += width
+        name = fields["PAT"].decode()
+        kind = {b"D": "directory", b"L": "symlink", b"F": "file"}[fields["TYP"]]
+        body = None
+        if kind == "file":
+            size = int.from_bytes(fields["DAT"], "little")
+            body = data[at:at + size]
+            assert len(body) == size and sha256(body) == fields["SH2"].hex()
+            at += size
+        if name:
+            rows.append(entry(name, kind, body))
+    return python_tool(), rows
+
+
+def read_inno(data, scratch):
+    """Read the Unicode fixture without running the setup program."""
+    reader = program(["innoextract"])
+    version = subprocess.check_output([reader, "--version"], text=True).splitlines()[0]
+    setup = scratch / "Notes.exe"
+    setup.write_bytes(data)
+    out = scratch / "payloads"
+    subprocess.run([reader, "--silent", "-d", out, setup], check=True)
+    files = tree_bytes(out)
+    paths = ["Guides/First.txt", "Guides/Second.txt", "Notes.txt"]
+    if files.keys() != {"app/" + path for path in paths}:
+        raise SystemExit("Unexpected Inno Setup payload")
+    rows = [entry(path, "file", files["app/" + path]) for path in paths]
+    return {"name": "innoextract", "version": version.removeprefix("innoextract ")}, rows
+
+
+def read_nsis(data, scratch):
+    """The solid-lzma file-only installer. Keep header bytes as a fourth entry."""
+    reader, rows = read_7z(data, scratch, "nsis", None)
+    if [r["path"] for r in rows] != ["Guides/First.txt", "Guides/Second.txt", "Read me.txt"]:
+        raise SystemExit("Unexpected NSIS payload")
+    start = data.index(b"\xef\xbe\xad\xdeNullsoftInst") - 4
+    size, length = struct.unpack_from("<II", data, start + 20)
+    if start + length != len(data) or zlib.crc32(data[512:-4]) != int.from_bytes(data[-4:], "little"):
+        raise SystemExit("Wrong NSIS length or CRC32")
+    block = data[start + 28:-4]
+    decoded = lzma.decompress(block[:5] + b"\xff" * 8 + block[5:], lzma.FORMAT_ALONE)
+    if int.from_bytes(decoded[:4], "little") != size or len(decoded) < size + 4:
+        raise SystemExit("Inconsistent solid header size")
+    return reader, [entry("Installer data/Header.bin", "file", decoded[4:4 + size])] + rows
 
 
 def read_storage(data, scratch):
@@ -586,7 +728,17 @@ def expectations(fixture, manifest, scratch):
         return data, parent["expected_by"], [dict(item) for item in parent["entries"]]
     data = mutate(fixture["id"], source_bytes(fixture["source"]), fixture.get("mutation", []))
     format_id = fixture["format"]
-    if format_id == "ole-cfb":
+    if format_id in ("pe", "object-files"):
+        reader, entries = read_object(fixture, data, scratch)
+    elif format_id in ("ihex", "uefi"):
+        reader, entries = read_firmware(fixture, data, scratch)
+    elif format_id == "aar":
+        reader, entries = read_aar(data)
+    elif format_id == "inno":
+        reader, entries = read_inno(data, scratch)
+    elif format_id == "nsis":
+        reader, entries = read_nsis(data, scratch)
+    elif format_id == "ole-cfb":
         reader, entries = read_storage(data, scratch)
     elif format_id == "msi":
         reader, entries = read_module(data, scratch)

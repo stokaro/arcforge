@@ -751,7 +751,7 @@ fn a_package_keeps_a_payload_it_cannot_read_as_it_is() {
     let folder = Folder::new();
     let info = b"<pkg-info identifier=\"a.b\" version=\"1\" install-location=\"/\"/>";
     for (payload, reason) in [
-        (&b"AA01 an Apple Archive"[..], "is an Apple Archive"),
+        (&b"AA01 an Apple Archive"[..], "Apple Archive"),
         (b"plain words", "a form ArcForge does not know"),
     ] {
         let style = "application/octet-stream";

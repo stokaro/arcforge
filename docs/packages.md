@@ -1,6 +1,6 @@
 # Packages and Unix archives
 
-ArcForge reads AR, CPIO and XAR archives, and the Debian (DEB), RPM and
+ArcForge reads AR, CPIO, Apple Archive and XAR files, and the Debian (DEB), RPM and
 macOS installer (PKG) packages made of them (#85). They open in the desktop,
 the CLI, Quick Look and the Explorer preview, also from inside another
 archive, and list, search, preview, hash, test and extract as a TAR does.
@@ -12,6 +12,8 @@ from the public descriptions listed under [Sources](#sources). They decode
 with the codecs of `stream-rs`, read XML with `quick-xml`, and compute
 digests with the RustCrypto `md-5`, `sha1`, `sha2`, and `sha3` crates. No C library
 and no external program is used.
+
+For files embedded in Windows setup programs, see [Installer files](installer-files.md).
 
 ## What a package shows
 
@@ -77,7 +79,8 @@ in the activity log:
 | XAR | the table of contents' checksum (SHA-1, SHA-256, SHA-512 or MD5); each member's extracted and archived checksum | the table when the archive opens; each member as it is read |
 | DEB | the check of each compressed member; the `md5sums` list of the installed files | members by Test; `md5sums` by Test only, as dpkg does not check it on install |
 | RPM | Header (SHA-1, SHA-256, SHA3-256), stored and uncompressed payload (SHA-256, SHA-512, SHA3-256), and the combined header and payload MD5 when present. File digests come from the main header. | Header and payload at open. Files as they are read. |
-| PKG | as XAR, for every member and each payload | as XAR |
+| Apple Archive | POSIX cksum, SHA-1, SHA-256, SHA-384 and SHA-512 | every recorded member digest on read |
+| PKG | as XAR, plus any Apple Archive member checks | at the package and member layers |
 
 A header or a table of contents that does not match its digest refuses the
 file, since its offsets and names cannot be trusted. A payload that does
@@ -117,7 +120,72 @@ location on the system.
 | XAR | version 1, encodings none, gzip (zlib data), bzip2, lzma, xz; files, folders, links, hard links, devices; checksums SHA-1, SHA-256, SHA-512, MD5 | another encoding: the member is listed and refused by name |
 | DEB | format 2.0 with control and data members stored or in gzip, XZ, Zstandard, bzip2 or LZMA; the format before 2.0 (`0.939000`) | a member in another compression: the package opens with that member as it is and a warning |
 | RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name. Delta reconstruction is not planned because it needs the exact installed base and the reader works independently of the host's package database. |
-| PKG | flat component and product packages; payloads and scripts in CPIO, stored, gzip or pbzx (`pkgbuild --compression latest`) | Apple Archive payloads (`AA01`, `YAA1`) stay one entry (#810); the old package that is a folder is not a file to open |
+| PKG | flat component and product packages with CPIO payloads and scripts (stored, gzip or pbzx) or Apple Archive payloads | Older directory packages are unsupported |
+| Apple Archive | `AA01` and compatible `YAA1` entries, plain or compressed | No encrypted containers, patch reconstruction or data-free file manifests |
+
+### Apple Archive
+
+Open a standalone `.aar` or `.yaa` from the file panel or CLI. Opening a
+flat package with an Apple Archive payload shows its files under the
+component's install location. A malformed or unsupported component stays in
+**Package Data** with a reason. Open the package as **XAR** to export the
+original payload. No installation or external decoder is needed.
+
+The reader accepts `AA01` and the matching fields of `YAA1`. Each member's
+header declares the sizes of its fields and following blobs. ArcForge uses
+the UTF-8 path and link target, type, mode, owner and group IDs, data length
+and modification time. Auxiliary data such as ACLs and extended attributes
+is skipped by length. A hard-link record with no file data stays listed.
+ArcForge never fetches missing data from the host. A malformed standalone
+archive fails to open.
+
+| Frame | Decoders | Limits |
+| --- | --- | --- |
+| Plain | Stored headers and blobs | All offsets refer to the current archive |
+| `pbze` | LZFSE v2, LZVN and literal blocks | LZFSE v1 is unsupported |
+| `pbz4` | LZ4 with linked subblocks | The dictionary stays in the current chunk |
+| `pbzx` | XZ with LZMA2, or LZFSE and LZVN as identified in each chunk | The XZ reader enforces its window budget |
+| `pbzz` | zlib | The stream must end at the declared length |
+
+Each chunk declares its stored and decoded sizes. Equal sizes mean stored
+bytes. LZFSE and LZ4 use bounded buffers with a 64 MiB ceiling on the
+decoded size of one chunk. The caller's memory budget also applies. Earlier
+chunks in the same part decode on the way to a selected file. ArcForge
+keeps the largest workspace requirement for later preview and extraction.
+A preview reports the result of the member's own checks. Test reads
+through the archive and checks each recorded `CKS`, `SH1`, `SH2`, `SH3`
+and `SH5` value. These are POSIX cksum, SHA-1, SHA-256, SHA-384 and
+SHA-512. An XAR payload digest covers the bytes at the XAR layer, before
+any internal Apple frame is decoded. These checks do not authenticate the
+publisher.
+
+#### Reproduce the Apple fixtures
+
+On macOS, point the [generator](../research/apple-fixtures/generate.py) at
+a new directory and an ArcForge CLI build. It creates its own sample files.
+
+```sh
+cargo build --locked -p arcforge-cli
+python3 -I research/apple-fixtures/generate.py /tmp/arcforge-aa-example \
+    --check-cli "${CARGO_TARGET_DIR:-target}/debug/arcforge-cli"
+diff -rq tests/fixtures/apple-archive /tmp/arcforge-aa-example
+```
+
+On macOS 27.2.1 the seven `aa` archives and the synthetic XAR wrapper
+regenerated byte for byte. The CLI matched all regular files and the
+relative link extracted by `aa`. The two LZFSE inputs exercise LZVN and
+LZFSE v2. The large LZ4 input uses linked subblocks. A unit test changes
+the header magic to exercise the common legacy fields. Another puts the
+LZFSE chunks behind a `pbzx` tag. These two variants are synthetic.
+
+For `example.pkg`, both `xar` and `pkgutil --expand` returned the original
+`aa` archive. The CLI's result matched `aa extract` on that payload.
+`pkgutil --expand-full` on this system tried CPIO and rejected the synthetic
+wrapper. For an independent comparison, the generator builds two ordinary
+packages from the same directory with `pkgbuild`, using its default
+compression and `--compression latest`. Both fully expanded with
+`pkgutil --expand-full` and matched all the files and the link. A direct
+comparison against an Apple-supplied update package remains unverified.
 
 ### GNU thin libraries
 
@@ -195,7 +263,8 @@ Open As. An archive that only looks like a package, such as an AR whose
 first member is `debian-binary` without control or data members, opens as
 the archive it is, with a warning that says why.
 
-The formats are listed on [the formats page](formats.md), in the Files
+The [formats page](formats.md) shows the supported extensions. Open Apple
+Archives from inside ArcForge. The original package formats appear in the Files
 sidebar, in the macOS bundle's document types and in the Windows
 registration, at the same rank as the other formats: ArcForge is offered in
 Open With wherever macOS allows it and leaves existing defaults in place.
@@ -323,6 +392,13 @@ was adapted.
   RPM package format chapter for format 3.
 - XAR: the XAR file format description of the xar project (`xar.txt`) and
   its table of contents schema.
+- [Apple Archive](https://developer.apple.com/documentation/applearchive/),
+  the AppleArchive SDK's `AADefs.h`, `aa help`, the [Apple Archive layout](https://theapplewiki.com/wiki/Apple_Archive),
+  [LZFSE block definitions](https://github.com/lzfse/lzfse/blob/master/src/lzfse_internal.h)
+  and [Apple LZ4](https://developer.apple.com/documentation/compression/compression_lz4).
+  The reader uses the pinned [ferrosys-lzfse](https://crates.io/crates/ferrosys-lzfse)
+  and [lz4_flex](https://crates.io/crates/lz4_flex) crates. See the
+  [dependency notices](../licenses/dependency-source-notices.md).
 - PKG: Apple's `pkgbuild(1)`, `productbuild(1)` and `pkgutil(1)`, and the
   distribution XML reference; pbzx from the description of its chunk layout
   in the same project's notes.

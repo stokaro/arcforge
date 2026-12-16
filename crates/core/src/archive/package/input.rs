@@ -6,6 +6,9 @@
 //! waits for a blocked read. Reads of the file are positional: the threads
 //! share one handle and no cursor.
 
+mod blocks;
+pub(super) use blocks::Frame;
+
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,22 +43,26 @@ impl Window {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Layer {
     Stream(StreamFormat),
-    /// Apple's chunked XZ, around the payload of newer macOS packages.
-    Pbzx,
+    /// A five-byte LZMA header and a stream with an end marker.
+    SetupLzma,
+    /// Apple compression, around an archive or a component package's payload.
+    Apple(Frame),
 }
 
 impl Layer {
     pub(super) const fn label(self) -> &'static str {
         match self {
             Self::Stream(format) => format.label(),
-            Self::Pbzx => "pbzx (XZ in chunks)",
+            Self::Apple(frame) => frame.label(),
+            Self::SetupLzma => "LZMA with no size field",
         }
     }
 
     pub(super) const fn codec(self) -> &'static str {
         match self {
             Self::Stream(format) => format.codec(),
-            Self::Pbzx => "lzma2",
+            Self::Apple(frame) => frame.codec(),
+            Self::SetupLzma => "lzma",
         }
     }
 }
@@ -66,6 +73,8 @@ impl Layer {
 pub(super) struct PartDigest {
     pub stored: Vec<Recorded>,
     pub unpacked: Vec<Recorded>,
+    /// Decoder layers inside the range the unpacked checksum covers.
+    pub inside: usize,
     pub combined: Option<Box<(md5::Md5, Recorded)>>,
 }
 
@@ -105,10 +114,16 @@ pub(super) struct Part {
     pub window: Window,
     /// Outermost first; none for content stored as it is.
     pub layers: Vec<Layer>,
+    /// Measured while listing all chunks. A later one can be larger.
+    blocks: Option<Arc<blocks::Observed>>,
     pub digest: Option<PartDigest>,
     /// Every decoded byte is covered by a check that a read to the end
     /// verifies: the layers' own, or the part's digest.
     pub covered: bool,
+    /// Reaching a later item decodes earlier items in this block.
+    pub solid: bool,
+    /// The last file ends exactly at the end of one encoded stream.
+    pub exact_end: bool,
     /// Where the members end in the decoded bytes.
     pub end: u64,
 }
@@ -119,26 +134,51 @@ impl Part {
             name: String::new(),
             window,
             layers: Vec::new(),
+            blocks: None,
             digest: None,
             covered: false,
+            exact_end: false,
+            solid: false,
             end: window.length,
         }
     }
 
     pub(super) fn encoded(window: Window, layers: Vec<Layer>) -> Self {
         Self {
+            blocks: layers
+                .iter()
+                .any(|layer| matches!(layer, Layer::Apple(_)))
+                .then(|| Arc::new(blocks::Observed::default())),
             layers,
             ..Self::stored(window)
         }
+    }
+
+    pub(super) fn block_memory(&self) -> Option<u64> {
+        self.blocks
+            .as_ref()
+            .map(|info| info.memory())
+            .filter(|&n| n > 0)
     }
 
     pub(super) fn is_stored(&self) -> bool {
         self.layers.is_empty()
     }
 
-    /// The outermost codec, for a listing's compression column.
+    pub(super) fn label(&self, layer: Layer) -> &'static str {
+        match (layer, &self.blocks) {
+            (Layer::Apple(frame), Some(info)) => info.description(frame).0,
+            _ => layer.label(),
+        }
+    }
+
+    /// The innermost codec, for a listing's compression column.
     pub(super) fn codec(&self) -> &'static str {
-        self.layers.last().map_or("stored", |layer| layer.codec())
+        match (self.layers.last(), &self.blocks) {
+            (Some(Layer::Apple(frame)), Some(info)) => info.description(*frame).1,
+            (Some(layer), _) => layer.codec(),
+            _ => "stored",
+        }
     }
 }
 
@@ -158,6 +198,10 @@ pub(super) struct WindowReader {
 }
 
 impl WindowReader {
+    /// Resolver reads already contribute to the source meter.
+    pub(super) fn sidecar(file: &Arc<PartFile>, window: Window) -> Self {
+        Self::from_input(InputFile::Sidecar(Arc::clone(file)), window, None)
+    }
     pub(super) fn new(file: &Arc<File>, window: Window, meter: Option<&ReadMeter>) -> Self {
         Self::from_input(InputFile::Index(Arc::clone(file)), window, meter)
     }
@@ -406,6 +450,23 @@ pub(super) struct DigestResult {
 }
 
 impl DecodedInput {
+    /// Stop at the first surplus byte. Only wait for the decoder's final
+    /// status after EOF, when this cannot expand a discarded suffix.
+    pub(super) fn check_end(&mut self, expected: u64) -> Result<(), ArchiveError> {
+        if self.pipe.read(&mut [0])? != 0 {
+            return Err(ArchiveError::InvalidArchive(
+                "More data than the file table describes".into(),
+            ));
+        }
+        let decoded = self.pipe.finish()??;
+        if decoded.bytes != expected || decoded.input_bytes != self.window.length {
+            return Err(ArchiveError::InvalidArchive(
+                "Incorrect compressed chunk length".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Read to the end of the content and of the window, and compare the
     /// digest.
     pub(super) fn finish(&mut self, file: &Arc<File>) -> Result<Finished, ArchiveError> {
@@ -480,11 +541,19 @@ pub(super) enum PartInput {
 }
 
 impl PartInput {
-    /// Thin members are stored in the chosen file. Positional reads share
-    /// its counted handle and the resolver revalidates it after eviction.
-    pub(super) fn sidecar(file: &Arc<PartFile>, window: Window, budget: ReadBudget) -> Self {
-        let reader = WindowReader::from_input(InputFile::Sidecar(Arc::clone(file)), window, None);
-        Self::Stored(StoredInput { reader, budget })
+    pub(super) fn sidecar(
+        file: &Arc<PartFile>,
+        part: &Part,
+        budget: &ReadBudget,
+        sequential: bool,
+    ) -> Result<Self, ArchiveError> {
+        open_window(
+            WindowReader::sidecar(file, part.window),
+            part,
+            budget,
+            None,
+            sequential,
+        )
     }
 
     pub(super) fn input(&mut self) -> &mut dyn TarInput {
@@ -543,13 +612,30 @@ pub(super) fn open_part(
     meter: Option<&ReadMeter>,
     sequential: bool,
 ) -> Result<PartInput, ArchiveError> {
+    open_window(
+        WindowReader::new(file, part.window, meter),
+        part,
+        budget,
+        meter,
+        sequential,
+    )
+}
+
+fn open_window(
+    mut reader: WindowReader,
+    part: &Part,
+    budget: &ReadBudget,
+    meter: Option<&ReadMeter>,
+    sequential: bool,
+) -> Result<PartInput, ArchiveError> {
     for layer in &part.layers {
         require_stream(match layer {
             Layer::Stream(format) => *format,
-            Layer::Pbzx => StreamFormat::Xz,
+            // Apple framing can mix codecs. Gate each chunk once identified.
+            Layer::Apple(_) => continue,
+            Layer::SetupLzma => StreamFormat::LzmaAlone,
         })?;
     }
-    let mut reader = WindowReader::new(file, part.window, meter);
     if part.is_stored() && !sequential {
         return Ok(PartInput::Stored(StoredInput {
             reader,
@@ -574,21 +660,33 @@ pub(super) fn open_part(
     reader.tap = stored.as_ref().map(|check| check.tap.clone());
     let read = Arc::clone(&reader.read);
     let mut layers = part.layers.iter().copied();
-    let last = |remaining: usize| {
-        if remaining == 0 {
+    let measured = |remaining: usize| {
+        if part.digest.as_ref().is_some_and(|d| remaining == d.inside) {
             unpacked.clone()
         } else {
             None
         }
     };
-    let mut pipe = spawn_layer(reader, layers.next(), budget, last(layers.len()))?;
+    let mut pipe = spawn_layer(
+        reader,
+        layers.next(),
+        budget,
+        measured(layers.len()),
+        part.blocks.clone(),
+    )?;
     while let Some(layer) = layers.next() {
         // Only the outermost decoder reads the file: the budget is its.
         let inner = ReadBudget {
             max_read: u64::MAX,
             ..budget.clone()
         };
-        pipe = spawn_layer(PipeReader(pipe), Some(layer), &inner, last(layers.len()))?;
+        pipe = spawn_layer(
+            PipeReader(pipe),
+            Some(layer),
+            &inner,
+            measured(layers.len()),
+            part.blocks.clone(),
+        )?;
     }
     Ok(PartInput::Decoded(DecodedInput {
         pipe,
@@ -604,10 +702,18 @@ fn spawn_layer(
     layer: Option<Layer>,
     budget: &ReadBudget,
     tap: Option<Tap>,
+    blocks: Option<Arc<blocks::Observed>>,
 ) -> Result<PipeInput, ArchiveError> {
     if let (Some(Layer::Stream(format)), None) = (layer, &tap) {
         return PipeInput::spawn_reader(reader, format, budget, None);
     }
+    let apple = match layer {
+        Some(Layer::Apple(frame)) => Some(blocks::Reader::new(
+            frame,
+            blocks.expect("each Apple layer records its chunks"),
+        )),
+        _ => None,
+    };
     PipeInput::spawn_decoder(reader, budget, None, move |input, out, limits| {
         let mut measured;
         let sink: &mut dyn Write = match tap {
@@ -619,10 +725,51 @@ fn spawn_layer(
         };
         match layer {
             Some(Layer::Stream(format)) => decode(format, input, sink, limits, &mut |_| {}),
-            Some(Layer::Pbzx) => pbzx(input, sink, limits),
+            Some(Layer::Apple(_)) => apple
+                .expect("Apple layer above")
+                .chunks(input, sink, limits),
+            Some(Layer::SetupLzma) => setup_lzma(input, sink, limits),
             None => copy(input, sink, limits),
         }
     })
+}
+
+/// Insert the absent eight-byte size field only in the decoder input.
+/// The counters, window and progress refer to the real installer bytes.
+pub(super) fn setup_lzma(
+    input: &mut dyn Read,
+    sink: &mut dyn Write,
+    budget: &DecodeBudget<'_>,
+) -> Result<Decoded, StreamFailure> {
+    let mut header = [0xff; 13];
+    if budget.max_input < 5 {
+        return Err(StreamFailure::Limit {
+            limit: budget.input_limit.into(),
+        });
+    }
+    if let Err(e) = input.read_exact(&mut header[..5]) {
+        return Err(if e.kind() == io::ErrorKind::UnexpectedEof {
+            StreamFailure::Truncated
+        } else {
+            read_failure(e)
+        });
+    }
+    let mut joined = header.as_slice().chain(input);
+    let mut result = decode(
+        StreamFormat::LzmaAlone,
+        &mut joined,
+        sink,
+        &DecodeBudget {
+            max_input: budget.max_input.saturating_add(8),
+            ..*budget
+        },
+        &mut |_| {},
+    )?;
+    result.input_bytes = result
+        .input_bytes
+        .checked_sub(8)
+        .ok_or(StreamFailure::Truncated)?;
+    Ok(result)
 }
 
 /// The decoder of stored content: the bytes themselves.
@@ -677,95 +824,4 @@ fn read_failure(error: io::Error) -> StreamFailure {
             detail: error.to_string(),
         },
     }
-}
-
-/// The largest chunk a pbzx stream may declare. Apple's tools write 16 MiB;
-/// a chunk is streamed, so this only refuses a header that is no header.
-const PBZX_CHUNK: u64 = 1 << 32;
-
-/// Decode pbzx: `pbzx`, the chunk size, then for each chunk its decoded and
-/// stored sizes and its data, an XZ stream, or the bytes themselves where
-/// XZ did not make them smaller. The sizes are big-endian.
-fn pbzx(
-    input: &mut dyn Read,
-    sink: &mut dyn Write,
-    budget: &DecodeBudget<'_>,
-) -> Result<Decoded, StreamFailure> {
-    let mut head = [0; 12];
-    if fill(input, &mut head)? != head.len() || !head.starts_with(b"pbzx") {
-        return Err(StreamFailure::Truncated);
-    }
-    let mut total = Decoded {
-        bytes: 0,
-        input_bytes: 12,
-        members: 0,
-        checked: true,
-        skipped: 0,
-    };
-    loop {
-        stop(budget.cancel)?;
-        let mut sizes = [0; 16];
-        match fill(input, &mut sizes)? {
-            0 => return Ok(total),
-            16 => {}
-            _ => return Err(StreamFailure::Truncated),
-        }
-        let size = u64::from_be_bytes(sizes[..8].try_into().expect("eight bytes"));
-        let stored = u64::from_be_bytes(sizes[8..].try_into().expect("eight bytes"));
-        if size > PBZX_CHUNK || stored > size {
-            return Err(StreamFailure::Damaged {
-                detail: format!("a pbzx chunk declares {stored} bytes for {size}"),
-            });
-        }
-        total.input_bytes += 16 + stored;
-        if total.input_bytes > budget.max_input {
-            return Err(StreamFailure::Limit {
-                limit: budget.input_limit.to_owned(),
-            });
-        }
-        let mut chunk = Read::take(&mut *input, stored);
-        let written = if stored == size {
-            total.checked &= size == 0;
-            let copied = copy(&mut chunk, sink, budget)?;
-            if copied.bytes != stored {
-                return Err(StreamFailure::Truncated);
-            }
-            copied.bytes
-        } else {
-            let decoded = decode(
-                StreamFormat::Xz,
-                &mut chunk,
-                sink,
-                &DecodeBudget {
-                    max_input: u64::MAX,
-                    recorded_size: None,
-                    ..*budget
-                },
-                &mut |_| {},
-            )?;
-            total.checked &= decoded.checked;
-            decoded.bytes
-        };
-        if written != size {
-            return Err(StreamFailure::Damaged {
-                detail: format!("a pbzx chunk of {size} bytes decodes to {written}"),
-            });
-        }
-        total.bytes += written;
-        total.members += 1;
-    }
-}
-
-/// Fill `buffer`, or return how many bytes there were before the end.
-fn fill(input: &mut dyn Read, buffer: &mut [u8]) -> Result<usize, StreamFailure> {
-    let mut filled = 0;
-    while filled < buffer.len() {
-        match input.read(&mut buffer[filled..]) {
-            Ok(0) => break,
-            Ok(count) => filled += count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(read_failure(error)),
-        }
-    }
-    Ok(filled)
 }

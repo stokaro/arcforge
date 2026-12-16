@@ -1,0 +1,16 @@
+[Setup]
+AppName=Archive Notes
+AppVersion=1.0
+DefaultDirName={localappdata}\Archive Notes
+PrivilegesRequired=lowest
+Uninstallable=no
+OutputDir=examples
+OutputBaseFilename=@NAME@
+Compression=@CODEC@
+SolidCompression=@SOLID@
+TimeStampsInUTC=yes
+@EXTRA@
+[Files]
+Source: "Guides\First.txt"; DestDir: "{app}\Guides"; Flags: ignoreversion
+Source: "Guides\Second.txt"; DestDir: "{app}\Guides"; Flags: ignoreversion
+Source: "Notes.txt"; DestDir: "{app}"; Flags: ignoreversion

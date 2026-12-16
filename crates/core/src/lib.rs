@@ -558,7 +558,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 9);
+        assert_eq!(report.archive_provider_count, 10);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -582,13 +582,20 @@ mod tests {
                 "tar-gnu",
                 "ar",
                 "cpio",
+                "aar",
                 "xar",
                 "deb",
                 "rpm",
                 "pkg",
+                "nsis",
+                "inno",
                 "cab",
                 "ole-cfb",
-                "msi"
+                "msi",
+                "pe",
+                "object-files",
+                "ihex",
+                "uefi"
             ]
         );
         assert_eq!(
@@ -669,12 +676,19 @@ mod tests {
                 "rar",
                 "ar",
                 "cpio",
+                "aar",
                 "xar",
                 "deb",
                 "rpm",
                 "pkg",
                 "cab",
+                "pe",
+                "object-files",
                 "msi",
+                "nsis",
+                "inno",
+                "ihex",
+                "uefi",
                 "ole-cfb"
             ]
         );

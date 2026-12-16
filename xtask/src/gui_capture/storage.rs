@@ -1,4 +1,4 @@
-//! Fixtures and readiness checks for split ZIP, AppleDouble and compound files.
+//! Fixtures and readiness checks for split ZIP, AppleDouble and read-only views.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -82,6 +82,34 @@ impl Fixtures {
                 "Separate media.msi",
                 include_bytes!("../../../tests/fixtures/compound/external.msi").as_slice(),
             ),
+            (
+                "Gallery.dll",
+                include_bytes!("../../../tests/fixtures/object-views/bitmap.bin").as_slice(),
+            ),
+            (
+                "Paper Setup.exe",
+                include_bytes!("../../../tests/fixtures/nsis/solid-lzma.bin").as_slice(),
+            ),
+            (
+                "Journal Setup.exe",
+                include_bytes!("../../../tests/fixtures/inno/solid-zip.bin").as_slice(),
+            ),
+            (
+                "Swatches.aar",
+                include_bytes!("../../../tests/fixtures/apple-archive/linked.aar").as_slice(),
+            ),
+            (
+                "Swatches.pkg",
+                include_bytes!("../../../tests/fixtures/apple-archive/example.pkg").as_slice(),
+            ),
+            (
+                "Records.fv",
+                include_bytes!("../../../tests/fixtures/firmware/nested.fv").as_slice(),
+            ),
+            (
+                "Addresses.hex",
+                include_bytes!("../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
+            ),
         ] {
             let path = directory.join(name);
             fs::write(&path, bytes)?;
@@ -98,6 +126,7 @@ impl Fixtures {
             "appledouble_source": APPLE_DOUBLE_FIXTURE,
             "finder_zip_source": DITTO_FIXTURE,
             "compound_sources": "tests/fixtures/compound",
+            "read_only_sources": {"Gallery.dll":"tests/fixtures/object-views/bitmap.bin","Paper Setup.exe":"tests/fixtures/nsis/solid-lzma.bin","Journal Setup.exe":"tests/fixtures/inno/solid-zip.bin","Swatches.aar":"tests/fixtures/apple-archive/linked.aar","Swatches.pkg":"tests/fixtures/apple-archive/example.pkg","Records.fv":"tests/fixtures/firmware/nested.fv","Addresses.hex":"tests/fixtures/firmware/sparse.ihex"},
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
         })
@@ -237,6 +266,55 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
             None,
         ),
         "134-installer-media" => ("Separate media.msi", "msi", guide, None, Some("notes.cab")),
+        "135-resource-bitmap" => (
+            "Gallery.dll",
+            "pe",
+            "Converted/BITMAP/103/1033.bmp",
+            None,
+            None,
+        ),
+        "136-nsis-file" => (
+            "Paper Setup.exe",
+            "nsis",
+            "Read me.txt",
+            Some("These are original test files.\n"),
+            None,
+        ),
+        "137-inno-file" => (
+            "Journal Setup.exe",
+            "inno",
+            "Notes.txt",
+            Some("Original test material.\n"),
+            None,
+        ),
+        "138-apple-archive-file" => (
+            "Swatches.aar",
+            "aar",
+            "Documents/Notes.txt",
+            Some("Blue color\n"),
+            None,
+        ),
+        "139-apple-package-file" => (
+            "Swatches.pkg",
+            "pkg",
+            "Example/Documents/Notes.txt",
+            Some("Blue color\n"),
+            None,
+        ),
+        "140-uefi-section" => (
+            "Records.fv",
+            "uefi",
+            "Files/001/Sections/001/Decoded/001/Data.bin",
+            Some("One record.\n"),
+            None,
+        ),
+        "141-hex-address-range" => (
+            "Addresses.hex",
+            "ihex",
+            "Data/0xFFFFFE00.bin",
+            Some("offset two\n"),
+            None,
+        ),
         _ => return Err(format!("unknown compound scene {scene}").into()),
     };
     if value["archive_open"] == true
@@ -250,10 +328,11 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
         && value["document_dirty"] == false
         && value["compound"]
             == json!({"format":format,"inspector_tab":0,"preview":preview,"missing":missing})
+        && (scene != "135-resource-bitmap" || value["preview_image_size"] == json!([16, 16]))
     {
         Ok(())
     } else {
-        Err(format!("{scene} did not show the expected compound entry and media state").into())
+        Err(format!("{scene} did not show the expected file, preview and media state").into())
     }
 }
 

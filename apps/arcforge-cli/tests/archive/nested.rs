@@ -379,6 +379,187 @@ fn the_operation_after_an_inner_open_gets_what_the_chain_left() {
 }
 
 #[test]
+fn nsis_offers_its_payload_and_an_explicit_program_view() {
+    let fixture = Fixture::new();
+    let setup = fixture.0.join("Notes.exe");
+    let bytes = include_bytes!("../../../../tests/fixtures/nsis/solid-lzma.bin");
+    fs::write(&setup, bytes).unwrap();
+    let listing = success(cli("list", &setup, &["--json"]));
+    let path = "Guides/Second.txt";
+    let id = entry_id(&listing, path);
+    let out = fixture.0.join("payload");
+    success(cli(
+        "extract",
+        &setup,
+        &[
+            "--json",
+            "--entry",
+            &id.to_string(),
+            "--output",
+            out.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(
+        fs::read(out.join(path)).unwrap(),
+        b"Data from the second file.\n".repeat(80)
+    );
+    assert!(!out.join("Guides/First.txt").exists());
+    let pe = success(cli("list", &setup, &["--json", "--open-as", "pe@0"]));
+    entry_id(&pe, "Sections/1 .rsrc");
+    assert_eq!(fs::read(setup).unwrap(), bytes.as_slice());
+}
+
+#[test]
+fn inno_offers_its_payload_and_an_explicit_program_view() {
+    let fixture = Fixture::new();
+    let setup = fixture.0.join("Notes.exe");
+    let bytes = include_bytes!("../../../../tests/fixtures/inno/solid-zip.bin");
+    fs::write(&setup, bytes).unwrap();
+    let listing = success(cli("list", &setup, &["--json"]));
+    let path = "Guides/Second.txt";
+    let id = entry_id(&listing, path);
+    let out = fixture.0.join("payload");
+    success(cli(
+        "extract",
+        &setup,
+        &[
+            "--json",
+            "--entry",
+            &id.to_string(),
+            "--output",
+            out.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(
+        fs::read(out.join(path)).unwrap(),
+        b"Field notes on paper.\n".repeat(80)
+    );
+    assert!(!out.join("Guides/First.txt").exists());
+    let pe = success(cli("list", &setup, &["--json", "--open-as", "pe@0"]));
+    entry_id(&pe, "Sections/1 .rsrc");
+    assert_eq!(fs::read(setup).unwrap(), bytes.as_slice());
+}
+
+#[test]
+fn firmware_exports_keep_the_address_or_section_identity() {
+    let fixture = Fixture::new();
+    for (kind, input, path, payload) in [
+        (
+            "ihex",
+            include_bytes!("../../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
+            "Data/0xFFFFFE00.bin",
+            b"offset two\n".to_vec(),
+        ),
+        (
+            "uefi",
+            include_bytes!("../../../../tests/fixtures/firmware/nested.fv").as_slice(),
+            "Files/001/Sections/002/Decoded/001/Data.bin",
+            b"Archive section\n".repeat(20),
+        ),
+    ] {
+        let file = fixture.0.join(format!("Sample.{kind}"));
+        fs::write(&file, input).unwrap();
+        let listing = success(cli("list", &file, &["--json"]));
+        let id = entry_id(&listing, path);
+        assert_eq!(
+            id,
+            entry_id(&success(cli("list", &file, &["--json"])), path)
+        );
+        let out = fixture.0.join(format!("{kind}.out"));
+        success(cli(
+            "extract",
+            &file,
+            &[
+                "--json",
+                "--entry",
+                &id.to_string(),
+                "--output",
+                out.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(fs::read(out.join(path)).unwrap(), payload);
+        assert_eq!(fs::read(&file).unwrap(), input);
+    }
+}
+
+#[test]
+fn apple_archive_extracts_a_selected_file_from_a_package_or_standalone_frame() {
+    let fixture = Fixture::new();
+    for (name, bytes, root) in [
+        (
+            "Travel.aar",
+            include_bytes!("../../../../tests/fixtures/apple-archive/linked.aar").as_slice(),
+            "",
+        ),
+        (
+            "Sample.pkg",
+            include_bytes!("../../../../tests/fixtures/apple-archive/example.pkg").as_slice(),
+            "Example/",
+        ),
+    ] {
+        let file = fixture.0.join(name);
+        fs::write(&file, bytes).unwrap();
+        let listing = success(cli("list", &file, &["--json"]));
+        let path = format!("{root}Documents/Notes.txt");
+        let id = entry_id(&listing, &path);
+        let out = fixture.0.join(format!("{name}.out"));
+        success(cli(
+            "extract",
+            &file,
+            &[
+                "--json",
+                "--entry",
+                &id.to_string(),
+                "--output",
+                out.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(fs::read(out.join(&path)).unwrap(), b"Blue color\n");
+        assert!(!out.join(format!("{root}Documents/Pattern.bin")).exists());
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn pe_resource_views_export_bitmap_and_original_by_id_and_keep_the_zip_alternative() {
+    let fixture = Fixture::new();
+    let archive = create_zip(&fixture.0, "contents.zip", &[("nested.txt", b"Notes\n")]);
+    let setup = fixture.0.join("resources.bin");
+    let mut program = include_bytes!("../../../../tests/fixtures/object-views/bitmap.bin").to_vec();
+    let zip_id = format!("zip@{}", program.len());
+    program.extend(fs::read(&archive).unwrap());
+    fs::write(&setup, &program).unwrap();
+    let listing = success(cli("list", &setup, &["--json"]));
+    let image = include_bytes!("../../../../tests/fixtures/object-views/card.bmp");
+    for (path, expected) in [
+        ("Resources/BITMAP/103/1033.bin", &image[14..]),
+        ("Converted/BITMAP/103/1033.bmp", image.as_slice()),
+    ] {
+        let id = entry_id(&listing, path).to_string();
+        let dir = fixture.0.join(&id);
+        success(cli(
+            "extract",
+            &setup,
+            &[
+                "--json",
+                "--open-as",
+                "pe@0",
+                "--entry",
+                &id,
+                "--output",
+                dir.to_str().unwrap(),
+            ],
+        ));
+        assert_eq!(fs::read(dir.join(path)).unwrap(), expected);
+    }
+    let inside = success(cli("list", &setup, &["--json", "--open-as", &zip_id]));
+    assert_eq!(entry_id(&inside, "nested.txt"), 0);
+    let text = String::from_utf8(cli("info", &setup, &[]).stdout).unwrap();
+    assert!(text.contains("Windows program resources (pe@0)"), "{text}");
+    assert_eq!(fs::read(&setup).unwrap(), program);
+}
+
+#[test]
 fn a_program_with_a_zip_opens_read_only_and_other_content_needs_open_as() {
     let fixture = Fixture::new();
     let archive = create_zip(&fixture.0, "payload.zip", &[("readme.txt", b"hello\n")]);

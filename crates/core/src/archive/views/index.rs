@@ -1,0 +1,392 @@
+//! All offsets used by a reader come from a subrange of its enclosing file.
+//! Validate the complete table before iterating it, then read one record at
+//! a time. Never allocate a raw section or assume that a virtual size is a
+//! count of physical bytes.
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::sync::Arc;
+use std::time::Instant;
+
+use super::super::derived::entry;
+use super::super::registry::{ArchiveContents, OpenedArchive};
+use super::super::source::{HostFile, ReadMeter, ReadSource};
+use super::super::{
+    ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId, FormatDetail, OpenPhase,
+    OpenProgress, OpenProgressSink,
+};
+use super::session::Session;
+use sha2::{Digest, Sha256};
+
+pub(super) fn bad(reason: &str) -> ArchiveError {
+    ArchiveError::InvalidArchive(format!("Invalid object file: {reason}"))
+}
+
+pub(super) fn le16(b: &[u8], i: usize) -> u64 {
+    u16::from_le_bytes([b[i], b[i + 1]]).into()
+}
+pub(super) fn le32(b: &[u8], i: usize) -> u64 {
+    u32::from_le_bytes(b[i..i + 4].try_into().expect("fixed 32-bit field")).into()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Span {
+    pub at: u64,
+    pub len: u64,
+}
+impl Span {
+    pub fn whole(len: u64) -> Self {
+        Self { at: 0, len }
+    }
+    pub fn end(self) -> u64 {
+        self.at + self.len
+    }
+    pub fn part(self, start: u64, len: u64) -> Result<Self, ArchiveError> {
+        if start > self.len || len > self.len - start {
+            return Err(bad("range outside its container"));
+        }
+        Ok(Self {
+            at: self.at + start,
+            len,
+        })
+    }
+    pub fn table(self, start: u64, count: u64, width: u64) -> Result<Self, ArchiveError> {
+        self.part(
+            start,
+            count
+                .checked_mul(width)
+                .ok_or_else(|| bad("table length overflow"))?,
+        )
+    }
+}
+
+/// One map per level. A resource belongs inside its section, but two
+/// independent section payloads may never overlap.
+#[derive(Default)]
+pub(super) struct Ranges(BTreeMap<u64, u64>);
+impl Ranges {
+    pub fn add(&mut self, span: Span) -> Result<(), ArchiveError> {
+        if span.len == 0 {
+            return Ok(());
+        }
+        if self
+            .0
+            .range(..span.end())
+            .next_back()
+            .is_some_and(|(_, end)| *end > span.at)
+        {
+            return Err(bad("overlapping or repeated ranges"));
+        }
+        self.0.insert(span.at, span.end());
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum Piece {
+    Source(Span),
+    Ready(Vec<u8>),
+    /// A slice of an already checked, budgeted buffer shared by parent
+    /// sections and their children. Never charge or copy it twice.
+    Shared(Arc<Vec<u8>>, std::ops::Range<usize>),
+}
+#[derive(Debug)]
+pub(super) struct Item {
+    pub parts: Vec<Piece>,
+    pub details: Vec<FormatDetail>,
+    pub size: u64,
+    pub input: u64,
+}
+
+/// Preserve the original name bytes alongside this single, portable
+/// component. A name from an object is never a directory hierarchy.
+pub(super) fn component(raw: &[u8]) -> String {
+    // Leave room for a section number, a type prefix and an extension.
+    // The full bytes remain in raw_name_hex.
+    let mut name = String::new();
+    for &byte in raw {
+        if name.len() >= 144 {
+            name.push_str(&format!("~{:x}", Sha256::digest(raw)));
+            break;
+        }
+        if byte.is_ascii_alphanumeric() || b"._-+@$".contains(&byte) {
+            name.push(char::from(byte));
+        } else {
+            name.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    if name.is_empty() {
+        name.push_str("unnamed");
+    }
+    if name.ends_with('.') {
+        name.pop();
+        name.push_str("%2E");
+    }
+    if super::super::extraction::reserved_device_name(&name)
+        || super::super::extraction::reserved_stage_name(name.as_ref())
+    {
+        name.insert(0, '~');
+    }
+    name
+}
+
+pub(super) struct Index<'a> {
+    source: Arc<HostFile>,
+    meter: ReadMeter,
+    limits: &'a ArchiveLimits,
+    cancel: &'a CancellationToken,
+    progress: &'a OpenProgressSink,
+    started: Instant,
+    read: u64,
+    retained: u64,
+    hash: Sha256,
+    entries: Vec<ArchiveEntry>,
+    items: Vec<Item>,
+    total: u64,
+    pub info: Vec<FormatDetail>,
+    pub warnings: Vec<String>,
+}
+
+impl<'a> Index<'a> {
+    pub fn new(
+        source: Arc<HostFile>,
+        meter: ReadMeter,
+        limits: &'a ArchiveLimits,
+        cancel: &'a CancellationToken,
+        progress: &'a OpenProgressSink,
+    ) -> Self {
+        Self {
+            meter,
+            limits,
+            cancel,
+            progress,
+            started: Instant::now(),
+            read: 0,
+            retained: 0,
+            hash: Sha256::new().chain_update(source.len().to_le_bytes()),
+            source,
+            entries: Vec::new(),
+            items: Vec::new(),
+            total: 0,
+            info: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+    pub fn check(&self) -> Result<(), ArchiveError> {
+        self.cancel.check()?;
+        if self.started.elapsed() >= self.limits.operation_timeout {
+            return Err(ArchiveError::LimitExceeded("object listing time".into()));
+        }
+        Ok(())
+    }
+    pub fn retain(&mut self, n: u64) -> Result<(), ArchiveError> {
+        self.retained = self
+            .retained
+            .checked_add(n)
+            .ok_or_else(|| bad("index size overflow"))?;
+        self.limits.decoder_memory.check(self.retained)
+    }
+    pub(super) fn remaining_memory(&self) -> u64 {
+        self.limits
+            .decoder_memory
+            .allowance()
+            .saturating_sub(self.retained)
+    }
+    // The decoder sees only its share. A retry applies to the whole job.
+    pub(super) fn decoder_error(&self, error: ArchiveError) -> ArchiveError {
+        if let ArchiveError::MemoryNeeded { needed, .. } = error {
+            let needed = needed.saturating_add(self.retained);
+            ArchiveError::MemoryNeeded {
+                needed,
+                limit: self.limits.decoder_memory.refusal(needed),
+            }
+        } else {
+            error
+        }
+    }
+    pub(super) fn remaining_metadata(&self) -> u64 {
+        self.limits.max_metadata_bytes.saturating_sub(self.read)
+    }
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.limits.deadline(self.started)
+    }
+    pub(super) fn cancellation(&self) -> &CancellationToken {
+        self.cancel
+    }
+
+    pub fn check_count(&self, count: u64) -> Result<(), ArchiveError> {
+        self.check()?;
+        if count
+            > self
+                .limits
+                .max_entries
+                .saturating_sub(self.entries.len() as u64)
+        {
+            return Err(ArchiveError::LimitExceeded("object entry count".into()));
+        }
+        Ok(())
+    }
+    pub fn read(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
+        self.check()?;
+        Span::whole(self.source.len()).part(span.at, span.len)?;
+        if span.len
+            > self
+                .limits
+                .max_metadata_bytes
+                .min(self.limits.max_read_bytes)
+                .saturating_sub(self.read)
+        {
+            return Err(ArchiveError::LimitExceeded("object metadata bytes".into()));
+        }
+        self.limits
+            .decoder_memory
+            .check(self.retained.saturating_add(span.len))?;
+        let limit = || ArchiveError::LimitExceeded("object record allocation".into());
+        let len = usize::try_from(span.len).map_err(|_| limit())?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(len).map_err(|_| limit())?;
+        bytes.resize(len, 0);
+        let mut position = 0;
+        while position < len {
+            self.check()?;
+            let end = (len - position).min(32768) + position;
+            let n = self
+                .source
+                .read_at(span.at + position as u64, &mut bytes[position..end])?;
+            if n == 0 {
+                return Err(bad("short metadata read"));
+            }
+            self.meter.add(n as u64);
+            self.read += n as u64;
+            position += n;
+        }
+        self.hash.update(span.at.to_le_bytes());
+        self.hash.update(span.len.to_le_bytes());
+        self.hash.update(&bytes);
+        self.progress
+            .report(OpenProgress::bytes(OpenPhase::Reading, self.read, None));
+        Ok(bytes)
+    }
+    pub fn fact(&mut self, name: &'static str, value: impl Into<String>) {
+        self.info.push(FormatDetail::new(name, value.into()))
+    }
+    pub fn raw(
+        &mut self,
+        path: String,
+        name: &[u8],
+        span: Span,
+        details: Vec<FormatDetail>,
+    ) -> Result<EntryId, ArchiveError> {
+        self.add(path, name, span.at, vec![Piece::Source(span)], details)
+    }
+    pub fn add(
+        &mut self,
+        path: String,
+        name: &[u8],
+        at: u64,
+        parts: Vec<Piece>,
+        details: Vec<FormatDetail>,
+    ) -> Result<EntryId, ArchiveError> {
+        self.check_count(1)?;
+        let mut size = 0u64;
+        let mut input = 0;
+        let mut generated = 0u64;
+        for piece in &parts {
+            let n = match piece {
+                Piece::Source(span) => {
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    span.len
+                }
+                Piece::Ready(bytes) => {
+                    generated = generated.saturating_add(bytes.len() as u64);
+                    bytes.len() as u64
+                }
+                Piece::Shared(bytes, range) => bytes
+                    .get(range.clone())
+                    .ok_or_else(|| bad("invalid shared entry span"))?
+                    .len() as u64,
+            };
+            size = size
+                .checked_add(n)
+                .ok_or_else(|| bad("entry size overflow"))?;
+            if matches!(piece, Piece::Source(_)) {
+                input += n
+            }
+        }
+        let cost = size_of::<ArchiveEntry>()
+            + size_of::<Item>()
+            + path.len() * 2
+            + name.len() * 4
+            + parts.len() * size_of::<Piece>()
+            + details
+                .iter()
+                .map(|d| size_of::<FormatDetail>() + d.value.len())
+                .sum::<usize>();
+        self.retain((cost as u64).saturating_add(generated))?;
+        let id = self.entries.len() as EntryId;
+        self.total = self
+            .total
+            .checked_add(size)
+            .ok_or_else(|| bad("listing size overflow"))?;
+        let raw = name.iter().map(|b| format!("{b:02x}")).collect();
+        let mut row = entry(id, path, raw, size, false, at);
+        if input != size {
+            row.container.codec = None;
+            row.container.packed_size = None;
+            row.compressed_size = 0;
+        }
+        self.items.push(Item {
+            parts,
+            details,
+            size,
+            input,
+        });
+        self.entries.push(row);
+        Ok(id)
+    }
+
+    pub fn finish(mut self, marked: File, format: &str) -> Result<OpenedArchive, ArchiveError> {
+        let mut first = BTreeMap::new();
+        for i in 0..self.entries.len() {
+            self.check()?;
+            let other = *first
+                .entry(self.entries[i].name.display.clone())
+                .or_insert(i);
+            if other != i {
+                let warning =
+                    |id| format!("This path also occurs at entry {id}. Choose the entry by ID.");
+                if self.entries[other].warnings.is_empty() {
+                    self.entries[other].warnings.push(warning(i));
+                }
+                self.entries[i].warnings.push(warning(other));
+            }
+        }
+        let count = self.entries.len() as u64;
+        self.progress.finish(OpenProgress::entries(
+            OpenPhase::Listing,
+            count,
+            Some(count),
+        ));
+        self.source.check_unchanged()?;
+        self.check()?;
+        Ok(OpenedArchive {
+            format: format.into(),
+            metadata_revision: format!("{:x}", self.hash.finalize()),
+            disabled: Vec::new(),
+            contents: ArchiveContents {
+                entries: self.entries,
+                compressed_size: self.source.len(),
+                uncompressed_size: self.total,
+                comment_hex: String::new(),
+                warnings: self.warnings,
+            },
+            session: Arc::new(Session {
+                source: self.source,
+                marked,
+                format: format.into(),
+                read: self.read,
+                items: self.items,
+                info: self.info,
+            }),
+        })
+    }
+}

@@ -650,3 +650,27 @@ fn an_archive_opened_through_a_link_is_not_moved() {
     let error = refused.map(drop).unwrap_err().to_string();
     assert!(error.contains("is a link"), "{error}");
 }
+
+#[test]
+fn view_exports_cannot_move_or_trash_the_program_or_object() {
+    let folder = Folder::new();
+    let host = FakeHost::new(&folder);
+    let path = folder.write(
+        "in/sample.dll",
+        include_bytes!("../../../../../../tests/fixtures/object-views/library64.bin"),
+    );
+    let doc = open(&path);
+    let destination = folder.at("out/exported");
+    PreparedPostActions::for_extraction(&PostActionPlan::default(), &doc, &destination, &host)
+        .unwrap();
+    for plan in [move_plan(&folder.at("out")), trash_plan()] {
+        let Err(error) = PreparedPostActions::for_extraction(&plan, &doc, &destination, &host)
+        else {
+            panic!("extracting the program's resources would remove the original")
+        };
+        assert!(
+            error.to_string().contains("cannot be moved after"),
+            "{error}"
+        );
+    }
+}

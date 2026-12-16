@@ -37,6 +37,48 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
             include_bytes!("../../../../tests/fixtures/compound/external.msi").as_slice(),
             None,
         ),
+        (
+            Scene::ResourceBitmap,
+            "Gallery.dll",
+            include_bytes!("../../../../tests/fixtures/object-views/bitmap.bin").as_slice(),
+            None,
+        ),
+        (
+            Scene::NsisFile,
+            "Paper Setup.exe",
+            include_bytes!("../../../../tests/fixtures/nsis/solid-lzma.bin").as_slice(),
+            Some("These are original test files.\n"),
+        ),
+        (
+            Scene::InnoFile,
+            "Journal Setup.exe",
+            include_bytes!("../../../../tests/fixtures/inno/solid-zip.bin").as_slice(),
+            Some("Original test material.\n"),
+        ),
+        (
+            Scene::AppleArchiveFile,
+            "Swatches.aar",
+            include_bytes!("../../../../tests/fixtures/apple-archive/linked.aar").as_slice(),
+            Some("Blue color\n"),
+        ),
+        (
+            Scene::ApplePackageFile,
+            "Swatches.pkg",
+            include_bytes!("../../../../tests/fixtures/apple-archive/example.pkg").as_slice(),
+            Some("Blue color\n"),
+        ),
+        (
+            Scene::UefiSection,
+            "Records.fv",
+            include_bytes!("../../../../tests/fixtures/firmware/nested.fv").as_slice(),
+            Some("One record.\n"),
+        ),
+        (
+            Scene::HexAddressRange,
+            "Addresses.hex",
+            include_bytes!("../../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
+            Some("offset two\n"),
+        ),
     ] {
         fs::write(folder.join(name), bytes).unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -60,7 +102,12 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
                 assert_eq!(view.archive_name, name);
                 assert_eq!(view.preview.as_deref(), expected);
                 assert!(!view.picker_pending);
-                if expected.is_none() {
+                assert_eq!(
+                    view.image_size,
+                    (scene == Scene::ResourceBitmap).then_some([16, 16])
+                );
+                assert_eq!(view.missing.is_some(), scene == Scene::InstallerMedia);
+                if scene == Scene::InstallerMedia {
                     assert_eq!(view.missing.as_deref(), Some("notes.cab"));
                     let (label, clip) = painted_text_rect(&output, "This file needs “notes.cab”.")
                         .expect("visible cabinet notice");
@@ -793,6 +840,162 @@ fn current_interpretation(workspace: &ArchiveWorkspace) -> String {
     let document = workspace.document.as_ref().expect("an open document");
     let location = document.snapshot.location.as_ref().expect("a location");
     location.current().unwrap().interpretation.id.clone()
+}
+
+#[test]
+fn nsis_opens_as_files_and_can_switch_to_the_enclosing_program() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"nested.txt");
+    let bytes = include_bytes!("../../../../tests/fixtures/nsis/solid-lzma.bin");
+    fs::write(&fixture.path, bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(current_interpretation(&workspace), "nsis@5632");
+    let doc = workspace.document.as_ref().unwrap();
+    assert!(
+        doc.snapshot
+            .entries
+            .iter()
+            .any(|e| e.name.display == "Guides/Second.txt")
+    );
+    assert!(!doc.snapshot.capabilities().format.write);
+    assert!(workspace.toolbar_state().can_open_as);
+    workspace.dispatch_command(
+        WorkspaceCommand::OpenAsInterpretation("pe@0".into()),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), "pe@0");
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes.as_slice());
+}
+
+#[test]
+fn inno_opens_as_files_and_can_switch_to_the_enclosing_program() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"nested.txt");
+    let bytes = include_bytes!("../../../../tests/fixtures/inno/solid-zip.bin");
+    fs::write(&fixture.path, bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(current_interpretation(&workspace), "inno@1024");
+    let doc = workspace.document.as_ref().unwrap();
+    assert!(
+        doc.snapshot
+            .entries
+            .iter()
+            .any(|e| e.name.display == "Guides/Second.txt")
+    );
+    assert!(!doc.snapshot.capabilities().format.write);
+    assert!(workspace.toolbar_state().can_open_as);
+    workspace.dispatch_command(
+        WorkspaceCommand::OpenAsInterpretation("pe@0".into()),
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert_eq!(current_interpretation(&workspace), "pe@0");
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes.as_slice());
+}
+
+#[test]
+fn firmware_views_open_the_decoded_entry_as_data() {
+    let context = egui::Context::default();
+    for (kind, input, path, _) in [
+        (
+            "ihex",
+            include_bytes!("../../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
+            "Data/0xFFFFFE00.bin",
+            b"offset two\n".to_vec(),
+        ),
+        (
+            "uefi",
+            include_bytes!("../../../../tests/fixtures/firmware/nested.fv").as_slice(),
+            "Files/001/Sections/002/Decoded/001/Data.bin",
+            b"Archive section\n".repeat(20),
+        ),
+    ] {
+        let fixture = Fixture::new(b"nested.txt");
+        fs::write(&fixture.path, input).unwrap();
+        let workspace = opened_workspace(&fixture, &context);
+        let doc = workspace.document.as_ref().unwrap();
+        assert_eq!(doc.snapshot.capabilities().format.id, kind);
+        assert!(!doc.snapshot.capabilities().format.write);
+        assert!(
+            doc.snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.name.display == path)
+        );
+        assert_eq!(fs::read(&fixture.path).unwrap(), input);
+    }
+}
+
+#[test]
+fn apple_archive_lists_the_payload_before_any_extraction() {
+    let context = egui::Context::default();
+    for (name, bytes, root) in [
+        (
+            "Travel.aar",
+            include_bytes!("../../../../tests/fixtures/apple-archive/linked.aar").as_slice(),
+            "",
+        ),
+        (
+            "Sample.pkg",
+            include_bytes!("../../../../tests/fixtures/apple-archive/example.pkg").as_slice(),
+            "Example/",
+        ),
+    ] {
+        let fixture = Fixture::new(b"nested.txt");
+        fs::write(&fixture.path, bytes).unwrap();
+        let workspace = opened_workspace(&fixture, &context);
+        let doc = workspace.document.as_ref().unwrap();
+        let format = if root.is_empty() { "aar" } else { "pkg" };
+        assert_eq!(doc.snapshot.capabilities().format.id, format, "{name}");
+        assert!(
+            doc.snapshot
+                .entries
+                .iter()
+                .any(|e| e.name.display == format!("{root}Documents/Notes.txt"))
+        );
+        assert!(!doc.snapshot.capabilities().format.write);
+        assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn pe_resource_views_can_switch_to_the_zip_and_back_with_open_as() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"nested.txt");
+    let mut image = include_bytes!("../../../../tests/fixtures/object-views/bitmap.bin").to_vec();
+    let payload = format!("zip@{}", image.len());
+    image.extend(fs::read(&fixture.path).unwrap());
+    fs::write(&fixture.path, &image).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for (before, after, listed) in [
+        ("pe@0", payload.as_str(), "Converted/BITMAP/103/1033.bmp"),
+        (payload.as_str(), "pe@0", "nested.txt"),
+    ] {
+        assert_eq!(current_interpretation(&workspace), before);
+        assert!(workspace.toolbar_state().can_open_as);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert!(snapshot.entries.iter().any(|e| e.name.display == listed));
+        let menu = workspace.open_as_menu();
+        let [
+            crate::MenuEntry::Item {
+                command: crate::MenuCommand::Workspace(command),
+                enabled: true,
+                ..
+            },
+        ] = menu.as_slice()
+        else {
+            panic!("{menu:?}");
+        };
+        assert_eq!(
+            *command,
+            WorkspaceCommand::OpenAsInterpretation(after.into())
+        );
+        workspace.dispatch_command(command.clone(), &context);
+        finish_job(&mut workspace);
+    }
+    assert_eq!(current_interpretation(&workspace), "pe@0");
+    assert_eq!(fs::read(&fixture.path).unwrap(), image);
 }
 
 /// Neither archive after a program opens by default; each has a button.

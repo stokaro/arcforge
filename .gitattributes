@@ -19,6 +19,8 @@ integrations/midnight-commander/host/extfs-4.8.33.patch -whitespace
 *.icns binary
 *.zip binary
 *.gz binary
+# Keep the original Intel HEX record endings for raw export comparisons.
+tests/fixtures/firmware/*.ihex binary
 # Even an empty AIX archive contains fixed-width, space-padded fields.
 tests/fixtures/package-variants/aix-*.bin binary
 

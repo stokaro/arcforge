@@ -161,14 +161,15 @@ impl ExpectedEntry {
     }
 }
 
-/// A transformed export: what an extraction writes instead of a member's
-/// bytes. Its assertions check the output's structure and where it came
-/// from; the member's hash only proves the raw export.
+/// A transformed export can supplement or replace a member's bytes.
+/// Check the output's structure and origin separately from raw digests.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Transformed {
     /// `apple_double_metadata`: an AppleDouble member becomes the macOS
-    /// metadata of the item it describes.
+    /// metadata of the item it describes. `resource_bitmap` pairs a DIB
+    /// with the separate BMP file that contains it. `intel_hex_data` and
+    /// `lzma_section` associate original records with their decoded views.
     pub kind: String,
     /// Each member and the item it describes, as archive paths.
     pub members: Vec<TransformedMember>,

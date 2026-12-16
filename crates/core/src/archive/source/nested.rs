@@ -878,7 +878,10 @@ pub(in crate::archive) fn open_detected(
     // damaged before its first member, the file opens as the stream it is.
     // The same holds for an archive whose first members look like a
     // package's: it then opens as the archive it is.
-    let contents = chosen.confidence == Confidence::Contents;
+    // A package identified at the program boundary has its own signature.
+    // Once recognized, surface a damaged or unsupported installer. The
+    // user can still choose the program itself with Open As.
+    let contents = chosen.confidence == Confidence::Contents && !chosen.starts_after_program();
     let outer = (request.open_as.is_none()
         && (contents || chosen.confidence == Confidence::Payload))
         .then(|| {
@@ -1033,7 +1036,27 @@ fn open_interpretation(
             saveable = true;
             attempt?.ok_or_else(unrecognized)?
         }
-        Route::Window => {
+        Route::Window | Route::ZipWindow { .. } => {
+            let selected_window = |mut window: super::SourceWindow| {
+                if let Route::ZipWindow { directory_end } = chosen.route {
+                    window.end_record = Some(directory_end);
+                }
+                window
+            };
+            let open_copy = |spool: &Arc<dyn ReadSource>| {
+                let host = spool.host_window().ok_or_else(unrecognized)??;
+                if matches!(chosen.route, Route::ZipWindow { .. }) {
+                    open_window(
+                        provider,
+                        host.path,
+                        host.file,
+                        selected_window(host.window),
+                        request,
+                    )
+                } else {
+                    open_whole(provider, (host.path, host.file, spool.len()), None, request)
+                }
+            };
             let host = match source.host_window() {
                 Some(host) => Some(host?),
                 None => None,
@@ -1042,7 +1065,13 @@ fn open_interpretation(
                 Some(host) if provider.adapter.reads_windows() => {
                     let window = host.window.narrow(chosen.offset, chosen.length)?;
                     held = host.slot;
-                    open_window(provider, host.path, host.file, window, request)?
+                    open_window(
+                        provider,
+                        host.path,
+                        host.file,
+                        selected_window(window),
+                        request,
+                    )?
                 }
                 None if whole
                     && provider.adapter.reads_sets()
@@ -1060,9 +1089,7 @@ fn open_interpretation(
                     let spool = copy_lent(source, chosen, name, request)?;
                     uncharged = spool.1;
                     let spool = spool.0;
-                    let host = spool.host_window().ok_or_else(unrecognized)??;
-                    let opened =
-                        open_whole(provider, (host.path, host.file, spool.len()), None, request)?;
+                    let opened = open_copy(&spool)?;
                     origin = Some(spool);
                     opened
                 }
@@ -1138,9 +1165,7 @@ fn open_interpretation(
                             None,
                         )?
                     };
-                    let host = spool.host_window().ok_or_else(unrecognized)??;
-                    let opened =
-                        open_whole(provider, (host.path, host.file, spool.len()), None, request)?;
+                    let opened = open_copy(&spool)?;
                     origin = Some(spool);
                     opened
                 }

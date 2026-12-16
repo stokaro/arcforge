@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 
@@ -45,13 +45,25 @@ impl Stamp {
             modified: metadata.modified().ok(),
         })
     }
+    /// A handle held open across a callback still refers to the old file
+    /// after a rename. Check both the current path and its contents stamp.
+    pub(super) fn reopen(self, path: &Path, identity: &Handle) -> Result<File, ArchiveError> {
+        let file =
+            super::super::source::open_regular(path).map_err(|_| ArchiveError::SourceChanged)?;
+        if Self::of(&file)? != self
+            || Handle::from_file(file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
+                != *identity
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(file)
+    }
 }
 
 #[derive(Debug)]
 pub(super) struct PackageSession {
     pub format: PackageFormat,
     pub path: PathBuf,
-    pub file: Mutex<File>,
     pub identity: Handle,
     pub stamp: Stamp,
     pub contents: Contents,
@@ -182,26 +194,11 @@ impl PackageSession {
         }
     }
 
-    fn check_unchanged(&self, file: &File) -> Result<(), ArchiveError> {
+    fn reopen(&self) -> Result<File, ArchiveError> {
         if let Some(files) = &self.contents.external {
             files.check()?;
         }
-        if Stamp::of(file)? == self.stamp
-            && Handle::from_file(file.try_clone()?).map_err(|_| ArchiveError::SourceChanged)?
-                == self.identity
-        {
-            Ok(())
-        } else {
-            Err(ArchiveError::SourceChanged)
-        }
-    }
-
-    /// A new handle on the source, checked to be the file that was opened.
-    fn reopen(&self) -> Result<File, ArchiveError> {
-        let file = super::super::source::open_regular(&self.path)
-            .map_err(|_| ArchiveError::SourceChanged)?;
-        self.check_unchanged(&file)?;
-        Ok(file)
+        self.stamp.reopen(&self.path, &self.identity)
     }
 
     fn pass(&self, budget: ReadBudget) -> Result<Pass<'_>, ArchiveError> {
@@ -364,6 +361,14 @@ impl Pass<'_> {
             }
             Err(error) => return Err(error.into()),
         };
+        // A trailer error belongs to the final file. Report it once,
+        // like a file digest mismatch, so Test can retain earlier results.
+        if part.exact_end
+            && range.end == part.end
+            && let PartInput::Decoded(decoded) = current
+        {
+            decoded.check_end(part.end).map_err(Failed::entry)?;
+        }
         // A caller can publish a replacement as soon as copy_entry returns.
         // Recheck this part before success, even on the first pass.
         if let Some(files) = &self.session.contents.external {
@@ -403,7 +408,9 @@ impl Pass<'_> {
         }
         let description = &self.session.contents.parts[part];
         let input = match &self.session.contents.external {
-            Some(files) => PartInput::sidecar(files.file(part)?, description.window, self.left()),
+            Some(files) => {
+                PartInput::sidecar(files.file(part)?, description, &self.left(), sequential)?
+            }
             None => open_part(&self.file, description, &self.left(), None, sequential)?,
         };
         self.current = Some((part, input));
@@ -606,27 +613,37 @@ impl ArchiveSession for PackageSession {
         Some(self.opened_read)
     }
 
-    /// A member stored as it is, or encoded on its own, reads only itself.
-    /// One in a compressed payload needs what is before it decoded: like the
-    /// files before a solid RAR file, that must fit the preview output
-    /// limit, and the compressed bytes, estimated from the payload's ratio,
-    /// its read limit.
+    fn solid_group(&self, entry: EntryId) -> Option<u64> {
+        let Data::Range(range) = self.data(entry).ok()? else {
+            return None;
+        };
+        self.contents.parts[range.part]
+            .solid
+            .then_some(range.part as u64)
+    }
+
+    /// A stored or independently encoded member needs only its own bytes.
+    /// For a member in a compressed payload, estimate the input through
+    /// the end of the member. The actual read enforces the same budget.
     fn preview_within(&self, entry: EntryId, limits: &ArchiveLimits) -> bool {
-        let Ok(Data::Range(range)) = self.data(entry) else {
-            return true;
+        let budget = limits
+            .max_read_bytes
+            .min(limits.max_preview_compressed_bytes);
+        let range = match self.data(entry) {
+            Ok(Data::Range(range)) => range,
+            Ok(Data::Alone { window, .. }) => return window.length <= budget,
+            _ => return true,
         };
         let part = &self.contents.parts[range.part];
         if part.is_stored() {
-            return true;
+            return range.end.saturating_sub(range.offset) <= budget;
         }
         let decoded = part.end.max(range.end).max(1);
         let compressed =
             (u128::from(range.end) * u128::from(part.window.length)).div_ceil(u128::from(decoded));
         let memory = self.first_memory[range.part]
             .is_none_or(|needed| limits.decoder_memory.limit_for(needed).is_none());
-        range.offset <= limits.max_preview_bytes
-            && compressed <= u128::from(limits.max_read_bytes)
-            && memory
+        range.offset <= limits.max_preview_bytes && compressed <= u128::from(budget) && memory
     }
 
     fn extraction_skip(&self, entry: EntryId) -> Option<SkipReason> {
@@ -685,8 +702,7 @@ impl ArchiveSession for PackageSession {
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        let file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-        self.check_unchanged(&file)
+        self.reopen().map(drop)
     }
 
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
@@ -721,6 +737,18 @@ impl ArchiveSession for PackageSession {
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
     ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_integrity(entry, _policy, limits, cancel, progress)
+            .map(|(bytes, _)| bytes)
+    }
+
+    fn preview_with_integrity(
+        &self,
+        entry: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<(Vec<u8>, bool), ArchiveError> {
         let data = self.data(entry)?;
         let (size, to_reach) = match &data {
             Data::None { .. } if self.is_file(entry)? => (0, None),
@@ -742,7 +770,9 @@ impl ArchiveSession for PackageSession {
             )));
         }
         let mut pass = self.pass(ReadBudget {
-            max_read: limits.max_read_bytes,
+            max_read: limits
+                .max_read_bytes
+                .min(limits.max_preview_compressed_bytes),
             read_limit: "preview input bytes".into(),
             deadline: Instant::now().checked_add(limits.operation_timeout),
             time_limit: "preview time".into(),
@@ -758,31 +788,30 @@ impl ArchiveSession for PackageSession {
         // behind it takes none.
         let mut bytes = Vec::new();
         let decoded = std::cell::Cell::new(0);
-        pass.copy(
-            &data,
-            false,
-            &mut |passed| {
-                decoded.set(passed);
-                progress.report(copying(0, passed));
-            },
-            &mut |chunk| {
-                bytes.extend_from_slice(chunk);
-                progress.report(copying(bytes.len(), decoded.get()));
-                Ok(())
-            },
-        )
-        .map_err(|failed| failed.error)?;
+        let copied = pass
+            .copy(
+                &data,
+                false,
+                &mut |passed| {
+                    decoded.set(passed);
+                    progress.report(copying(0, passed));
+                },
+                &mut |chunk| {
+                    bytes.extend_from_slice(chunk);
+                    progress.report(copying(bytes.len(), decoded.get()));
+                    Ok(())
+                },
+            )
+            .map_err(|failed| failed.error)?;
         cancel.check()?;
-        if let Some(files) = &self.contents.external {
-            files.check()?;
-        }
-        Ok(bytes)
+        self.reopen()?;
+        Ok((bytes, copied.verified))
     }
 
     /// Some members have a check of their own, and others rely on that of
     /// the payload around them, which a preview does not reach.
     fn preview_checks_data(&self) -> bool {
-        false
+        matches!(self.format, PackageFormat::Inno)
     }
 
     fn begin_stream<'a>(
@@ -872,10 +901,12 @@ impl PackageSession {
         let (window, format, part) = match data {
             Data::Range(range) => {
                 let part = &self.contents.parts[range.part];
+                if let Some(memory) = part.block_memory() {
+                    return Ok(Some(memory));
+                }
                 match part.layers.first() {
                     Some(Layer::Stream(format)) => (part.window, *format, Some(range.part)),
-                    // A chunked XZ has the same dictionary throughout, and
-                    // its decoder checks each chunk.
+                    Some(Layer::SetupLzma) => return Ok(self.first_memory[range.part]),
                     _ => return Ok(None),
                 }
             }
@@ -904,7 +935,10 @@ impl PackageSession {
             memory: pass.budget.memory,
             recorded_size: None,
         };
-        let mut reader = WindowReader::new(&pass.file, window, None);
+        let mut reader = match (&self.contents.external, part) {
+            (Some(files), Some(index)) => WindowReader::sidecar(files.file(index)?, window),
+            _ => WindowReader::new(&pass.file, window, None),
+        };
         let mut read = 0;
         let declared =
             declared_memory(format, &mut reader, &budget, &mut read, XzWindows::Declared);
@@ -1123,25 +1157,14 @@ impl EntryStream for PackageEntries<'_> {
     }
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
-        let file = self
-            .session
-            .file
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        Ok(DownloadMark::read(&file, &self.session.path)?)
+        Ok(DownloadMark::read(&self.pass.file, &self.session.path)?)
     }
 
     fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;
         self.pass.finish()?;
         self.totals.bytes_read = self.pass.bytes_read();
-        self.session.check_unchanged(
-            &self
-                .session
-                .file
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        )?;
+        self.session.reopen()?;
         Ok(self.totals)
     }
 }

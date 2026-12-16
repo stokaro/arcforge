@@ -180,6 +180,10 @@ pub struct SourceWindow {
     len: u64,
     #[serde(skip)]
     end: u64,
+    /// Relative to this window only, when detection selected a specific
+    /// directory. A narrower view does not inherit the parent's record.
+    #[serde(skip)]
+    pub(in crate::archive) end_record: Option<u64>,
 }
 
 impl SourceWindow {
@@ -188,7 +192,12 @@ impl SourceWindow {
         let end = start
             .checked_add(len)
             .ok_or_else(|| ArchiveError::InvalidArchive("source window end overflows".into()))?;
-        Ok(Self { start, len, end })
+        Ok(Self {
+            start,
+            len,
+            end,
+            end_record: None,
+        })
     }
 
     /// The whole of a source of `len` bytes.
@@ -197,6 +206,7 @@ impl SourceWindow {
             start: 0,
             len,
             end: len,
+            end_record: None,
         }
     }
 

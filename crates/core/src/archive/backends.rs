@@ -53,6 +53,39 @@ pub enum BackendState {
 }
 
 pub const BACKENDS: &[Backend] = &[
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    Backend {
+        id: "ferrosys-lzfse",
+        codecs: &["lzfse"],
+        check: || {
+            let block = decode_hex(concat!(
+                "6276786e8a0100003c000000e00141413031110054595031445041545000000811561b4e46e00104006e6f",
+                "7465444154415e01546f6e652e3805f0fff02fe12e060000000000000062767824",
+            ));
+            let mut out = [0; 394];
+            let used =
+                ferrosys_lzfse::decompress_lzfse(&block, &mut out).map_err(|e| e.to_string())?;
+            apple_answer(&out[..used])
+        },
+    },
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    Backend {
+        id: "lz4_flex",
+        codecs: &["lz4"],
+        check: || {
+            let block = decode_hex(concat!(
+                "f00241413031110054595031445041545000001100111b110010461100ff0204006e6f7465444154415e01",
+                "546f6e652e0500c9f06e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e",
+                "652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e54",
+                "6f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e652e546f6e65",
+                "2e546f6e652e",
+            ));
+            let mut out = [0; 394];
+            let used = lz4_flex::block::decompress_into_with_dict(&block, &mut out, &[])
+                .map_err(|e| e.to_string())?;
+            apple_answer(&out[..used])
+        },
+    },
     Backend {
         id: "flate2",
         codecs: &["deflate"],
@@ -191,7 +224,7 @@ pub(crate) fn inject(status: Vec<BackendStatus>) -> impl Drop {
     Restore
 }
 
-fn codec_failure_here(codec: &str) -> Option<String> {
+pub(super) fn codec_failure_here(codec: &str) -> Option<String> {
     #[cfg(test)]
     if let Some(failure) = INJECTED.with(|injected| {
         injected
@@ -236,6 +269,20 @@ pub(crate) fn require_opened(
         }
     }
     Ok(())
+}
+
+/// Reference payload from macOS aa: a directory with one file called
+/// note containing 70 copies of "Tone.", no attributes, xattrs or ACLs.
+/// The test vectors omit the outer pbze and pbz4 frame headers.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+fn apple_answer(actual: &[u8]) -> Result<(), String> {
+    if format!("{:x}", Sha256::digest(actual))
+        == "85aca5ca97f7ec4f84d0997102022b7ea908a45308accd3e8788b6ea3fd6c340"
+    {
+        Ok(())
+    } else {
+        Err("Apple Archive sample differs".into())
+    }
 }
 
 /// The SHA-256 and size of the corpus payload `text` the vectors hold.

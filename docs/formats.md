@@ -25,9 +25,10 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
 | `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
 | `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
-| `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
-| `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
+| `container-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
+| `package-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
+| `object-views-rs` | 0.1.0-dev | native Rust | bundled | `lzma-rust2 0.26.0` (std, xz) | all six release targets | registered: object headers, Intel HEX lines and UEFI file or volume headers |
 | `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
@@ -739,6 +740,40 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. One archive. Ar
 | brotli | partial | unsupported |  | Brotli around the CPIO, with a .br name. |
 | lzw | partial | unsupported |  | Unix compress around the CPIO. |
 
+### Apple Archive (`aar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Read-only. LZFSE and LZ4 compressed chunks can expand to 64 MiB each. Encrypted archives, patches, data-free manifests and LZFSE v1 blocks are unsupported. Devices are never created. Links follow the extraction policy.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | AA01 and YAA1 headers, or an Apple compression frame followed by Apple Archive headers. A filename alone is insufficient. |
+| list | partial |  | One pass checks the headers and ranges under the operation limits. A malformed or cut archive fails to open. |
+| metadata | partial |  | UTF-8 paths, type, link target, mode, owner and group IDs, data length and modification time. Auxiliary blobs are skipped by length. |
+| read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
+| raw_extract | partial |  | Files, folders, symbolic links and hard links, through the shared placement, link and collision policy; a path outside the destination is refused and two entries with one path stay two entries. Each compressed part is decoded once. Device files, FIFOs and entries without their data are skipped and reported. Package scripts are written as text files and nothing runs them. |
+| transformed_export | unsupported |  | The members are files already; there is no decoded representation to export. |
+| test | partial |  | Reads files and compares all recorded POSIX cksum, SHA-1, SHA-256, SHA-384 and SHA-512 values. Files without a digest or a verified covering stream remain unverified. |
+| create | unsupported |  | Read only: TAR, which ArcForge writes, holds the same files with more of their metadata. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Damage is reported; writing a repaired file is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted Apple Archives are unsupported. |
+| header_encryption | unsupported |  | Encrypted Apple Archives are unsupported. |
+| solid_streams | partial |  | A compressed archive is read in order. Going back starts a new decoder. |
+| volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
+| comments | unsupported |  | No editable archive comment. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Plain headers and raw chunks. |
+| deflate | partial | unsupported |  | Zlib in pbzz. |
+| lzma2 | partial | unsupported |  | XZ in pbzx, as aa -a lzma writes. |
+| lzfse | partial | unsupported |  | LZFSE v2, LZVN and literal blocks in pbze or pbzx. |
+| lz4 | partial | unsupported |  | Apple LZ4 frames in pbz4. |
+
 ### XAR (`xar`)
 
 Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Format version 1. An encoding of another name is listed and its member refused by name.
@@ -845,7 +880,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: srpm. Paylo
 
 ### PKG (`pkg`)
 
-Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. An Apple Archive payload stays one entry (#810). The older package that is a folder is not a file to open. Nothing installs, and no script runs.
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat component and product packages. The files are shown where they would be installed and the package's own files in Package Data. CPIO and Apple Archive payloads expand into their files. The older package that is a folder is not a file to open. Nothing installs, and no script runs.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -876,6 +911,8 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat 
 | bzip2 | partial | unsupported |  | The XAR's bzip2 encoding. |
 | lzma | partial | unsupported |  | The XAR's lzma encoding. |
 | lzma2 | partial | unsupported |  | A payload in pbzx chunks, as pkgbuild --compression latest writes. |
+| lzfse | partial | unsupported |  | LZFSE v2 or LZVN in an Apple Archive payload. |
+| lz4 | partial | unsupported |  | Apple LZ4 in an Apple Archive payload. |
 
 ### Microsoft Cabinet (`cab`)
 
@@ -910,6 +947,66 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
 | quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
 
+### Windows program resources (`pe`)
+
+Epic #6 row: PE EXE/DLL/SYS sections/resource tree/overlay; SFX and embedded archive alternate views. Provider: `object-views-rs`. Also: exe, dll, sys, sfx. Standard PE images, with checked embedded ZIP windows under Open As. Signed and unsigned images stay read-only. See [Object files](object-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | PE32 and PE32+ signatures at the position specified by the DOS header. |
+| list | partial |  | Sections, overlay and resources by type, name or ID, and language. |
+| metadata | partial |  | Record identities, physical offsets and resource languages and conversion inputs. No signature validation. |
+| read_stream | partial |  | Preview and hash the selected view without starting the program. |
+| raw_extract | partial |  | Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules. |
+| transformed_export | partial |  | Separate ICO, CUR, BMP, numbered strings and fixed version fields with the original resource IDs. |
+| test | partial |  | Check structure and lengths and read the payloads. There is no per-section integrity claim. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Raw section and resource bytes. |
+
+### ELF, Mach-O, COFF and TE sections (`object-files`)
+
+Epic #6 row: ELF/Mach-O universal/COFF/TE. Provider: `object-views-rs`. Also: elf, mach-o, coff, te. Ordinary section tables only. No linking, disassembly or reconstruction of loadable files. See [Object files](object-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | ELF and Mach-O headers, standard COFF objects and UEFI terse images. |
+| list | partial |  | File-backed sections, with separate roots for the slices of a universal binary. |
+| metadata | partial |  | Record identities, physical offsets and section identifiers. No signature validation. |
+| read_stream | partial |  | Preview and hash the selected view without starting the program. |
+| raw_extract | partial |  | Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Check structure and lengths and read the payloads. There is no per-section integrity claim. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Raw section and resource bytes. |
+
 ### Windows Installer database or merge module (`msi`)
 
 Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. Static MSI and MSM reading only. See [Windows Installer](compound-storage.md#windows-installer).
@@ -941,6 +1038,133 @@ Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. S
 | stored | partial | unsupported |  | Compound streams, cabinet blocks and loose files. |
 | mszip | partial | unsupported |  | MSZIP blocks in a single media cabinet. |
 | lzx | partial | unsupported |  | LZX folders in a single media cabinet. |
+
+### NSIS installer (`nsis`)
+
+Epic #6 row: NSIS. Provider: `package-rs`. NSIS 3 Unicode file-only layouts with an installer CRC32. Custom actions, dynamic names, bzip2 and uninstallers are outside this subset. See [Installer files](installer-files.md#nsis).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The Nullsoft first header at the end of a PE image. Open As keeps the enclosing program available. |
+| list | partial |  | Static file records in NSIS 3 Unicode installers. The header appears separately under Installer data. |
+| metadata | partial |  | Reconstructed paths under $INSTDIR with the instruction offset in Header.bin and the referenced data block. |
+| read_stream | partial |  | Read individual file contents or the decoded header. Solid blocks decode from the beginning. |
+| raw_extract | partial |  | Copy the file data by entry ID without running the setup program. Duplicate destinations stay distinct. |
+| transformed_export | unsupported |  | No original script recovery. |
+| test | partial |  | Check the installer CRC32 on open, complete data frames and file offsets. There is no separate per-file checksum. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted files are not offered. |
+| header_encryption | unsupported |  | No encrypted headers. |
+| solid_streams | partial |  | Frames can share one compressed stream. A later file requires decoding its prefix. |
+| volumes | unsupported |  | Only a self-contained setup file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Static relative paths and file content only. No installer actions or permission changes. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Uncompressed blocks. |
+| deflate | partial | unsupported |  | NSIS zlib, per block and solid. |
+| lzma | partial | unsupported |  | NSIS LZMA without filters, per block and solid. |
+
+### Inno Setup installer (`inno`)
+
+Epic #6 row: Inno Setup. Provider: `package-rs`. File-only installers made with Inno Setup 6.0.5. Other layouts, scripts, password prompts, encryption and spanning multiple volumes are outside this subset. See [Installer files](installer-files.md#inno-setup).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The PE resource points to the setup index. Open As keeps the enclosing program available. |
+| list | partial |  | Static files in the Unicode 6.0.0 layout. File paths are relative to the application folder. |
+| metadata | partial |  | Application name, version, file location, size, UTC modification time and SHA-1. |
+| read_stream | partial |  | Decode the selected file. Files in a solid chunk require decoding from its beginning. |
+| raw_extract | partial |  | Copy file data by entry ID without running the setup program. Duplicate names stay distinct. |
+| transformed_export | unsupported |  | No setup script export. |
+| test | partial |  | Check table CRC32 values on open and compare file bytes against their recorded SHA-1 digests. |
+| create | unsupported |  | Read only: a package is made by its system's own tools, which fill in what its package manager checks. |
+| rewrite | unsupported |  | Read only: a changed package would no longer match its signature and its package manager's checks. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted files are not offered. |
+| header_encryption | unsupported |  | No encrypted headers. |
+| solid_streams | partial |  | Frames can share one compressed stream. A later file requires decoding its prefix. |
+| volumes | partial |  | Embedded data or one external -1.bin through the volume resolver. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Relative file names, content and UTC modification times. No setup actions. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Uncompressed chunks. |
+| deflate | partial | unsupported |  | Zlib streams in independent and solid chunks. |
+| bzip2 | partial | unsupported |  | Bzip2 chunks. |
+| lzma | partial | unsupported |  | LZMA without filters, independent or solid. |
+| lzma2 | partial | unsupported |  | LZMA2 with an 8 MiB dictionary, independent or solid. |
+
+### Intel HEX records (`ihex`)
+
+Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, intel-hex. Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the content even without a filename extension. |
+| list | partial |  | Separate original records from decoded content. Unknown types stay visible as raw entries with a warning. |
+| metadata | partial |  | Entry IDs, record type, source positions and transformations. No signature validation. |
+| read_stream | partial |  | Read or hash individual views without executing their content. |
+| raw_extract | partial |  | Copy original records or sections without changing their bytes. |
+| transformed_export | partial |  | Export decoded data under separate paths without writing gaps. |
+| test | partial |  | Check structure, ranges, and recorded checksums when present. Reading the data does not authenticate it. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Original lines and decoded contiguous address ranges. |
+
+### UEFI firmware files (`uefi`)
+
+Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: ffs2, ffs3, firmware. Revision 2 FFS2 and FFS3 volumes and single small firmware files up to 64 MiB. No device access or execution. See [Firmware files](firmware-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect the content even without a filename extension. |
+| list | partial |  | Separate original records from decoded content. Unknown types stay visible as raw entries with a warning. |
+| metadata | partial |  | Entry IDs, record type, source positions and transformations. No signature validation. |
+| read_stream | partial |  | Read or hash individual views without executing their content. |
+| raw_extract | partial |  | Copy original records or sections without changing their bytes. |
+| transformed_export | partial |  | Export decoded data under separate paths without writing gaps. |
+| test | partial |  | Check structure, ranges, and recorded checksums when present. Reading the data does not authenticate it. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Original file and section bytes. |
+| lzma | partial | unsupported |  | EDK II LZMA GUID-defined sections with a known size. |
 
 ### OLE compound storage (`ole-cfb`)
 
@@ -983,11 +1207,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS | hxs | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Split WIM (`split-volumes`) | Numbered raw byte splits/native ZIP/7z/RAR/SFX volumes |  | #87 | A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check. |
-| PE executables (`pe`) | PE EXE/DLL/SYS sections/resource tree/overlay | exe, dll, sys | #88 | Raw resources and ICO, BMP or text transforms are separate representations. |
-| ELF, Mach-O, COFF and TE objects (`object-files`) | ELF/Mach-O universal/COFF/TE | elf, mach-o, coff, te | #88 | Bounded read-only object views. |
-| Self-extracting and embedded archives (`embedded-archives`) | SFX and embedded archive alternate views | sfx | #53, #88 | Structural detection keeps the outer view; the first magic match is not trusted. A self-extracting RAR already opens as a RAR (#423). |
-| NSIS installer (`nsis`) | NSIS |  | #91 | Version, compressor, solid and custom layouts; setup code never runs. |
-| Inno Setup installer (`inno`) | Inno Setup |  | #92 | Version-aware native and fallback coverage, with no blind fallback assumption. |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr | #105 | Independent layouts, helpers and versions; portable gaps stay recorded. |
 | Wise, Setup Factory, CreateInstall, Gentee and VISE (`legacy-installers`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | wise, setup factory, createinstall, gentee, vise | #105 | Per-family research and implementation follow-ups; a Windows worker is not portable parity. |
 | Install4j installer (`install4j`) | Install4j |  | #105 | Overlay tables with ZIP and LZMA composition, not a magic-only scan. |
@@ -1000,7 +1219,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
 | SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
 | exFAT images (`exfat`) | exFAT |  | #108 | Verified separately; no inferred 7-Zip coverage. |
-| UEFI/FFS and Intel HEX (`firmware`) | UEFI/FFS/Intel HEX | uefi, ffs, intel hex | #119 | Inspection only, with checked ranges; nothing is flashed. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |
@@ -1017,7 +1235,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-66 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+67 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

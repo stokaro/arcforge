@@ -1,0 +1,36 @@
+LANGUAGE 9, 1
+101 ICON "badge.ico"
+102 CURSOR "dot.cur"
+103 BITMAP "card.bmp"
+104 MENU
+BEGIN
+    MENUITEM "Notes", 9
+END
+105 DIALOG 0, 0, 100, 40
+CAPTION "Field notes"
+BEGIN
+    LTEXT "Draft", 4, 2, 2, 68, 12
+END
+106 RCDATA "notes.txt"
+107 197 "other.txt"
+108 24 "manifest.xml"
+109 VERSIONINFO
+FILEVERSION 4,3,2,1
+PRODUCTVERSION 4,3,2,1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "ProductName", "ArcForge resource sample"
+        END
+    END
+END
+STRINGTABLE
+BEGIN
+    1001 "Paper & ink"
+    1007 "Line two"
+END
+LANGUAGE 12, 1
+106 RCDATA "french.txt"
+Notes RCDATA "notes.txt"

@@ -679,6 +679,7 @@ fn payload_digest(signature: &Header, header: &Header) -> Result<Option<PartDige
     Ok(Some(PartDigest {
         stored,
         unpacked,
+        inside: 0,
         combined,
     }))
 }

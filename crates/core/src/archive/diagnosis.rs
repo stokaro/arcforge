@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, XAR and CAB archives, OLE compound files, MSI and MSM databases, DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -528,9 +528,14 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Zstandard" => "zstd",
         "Microsoft Cabinet" => "cab",
         "OLE compound file" => "ole-cfb",
+        "PE program" => "pe",
+        "object file" => "object-files",
+        "Intel HEX" => "ihex",
+        "UEFI firmware" => "uefi",
         "InstallShield" => "installshield",
         "XAR" => "xar",
         "ar" => "ar",
+        "Apple Archive" => "aar",
         "CPIO" => "cpio",
         "ARJ" | "LHA" => "lha",
         "lzip" => "lzip",
@@ -694,12 +699,18 @@ fn plain_io(reason: &str) -> String {
 }
 
 /// The first bytes of a program: a Windows or DOS executable, a Linux ELF
-/// file, and a 64-bit or universal macOS Mach-O file.
-const PROGRAMS: [(&[u8], &str); 4] = [
+/// file, and a thin or universal macOS Mach-O file.
+const PROGRAMS: [(&[u8], &str); 10] = [
     (b"MZ", "a Windows program"),
     (b"\x7fELF", "a Linux program"),
     (b"\xcf\xfa\xed\xfe", "a macOS program"),
     (b"\xca\xfe\xba\xbe", "a macOS program"),
+    (b"\xce\xfa\xed\xfe", "a macOS program"),
+    (b"\xfe\xed\xfa\xce", "a macOS program"),
+    (b"\xfe\xed\xfa\xcf", "a macOS program"),
+    (b"\xca\xfe\xba\xbf", "a macOS program"),
+    (b"\xbe\xba\xfe\xca", "a macOS program"),
+    (b"\xbf\xba\xfe\xca", "a macOS program"),
 ];
 
 /// The kind of program a file is, from its first bytes, as the diagnosis
@@ -741,6 +752,8 @@ fn recognize(head: &[u8]) -> Content {
         (b"!<thin>\n", "ar"),
         (b"<bigaf>\n", "ar"),
         (b"<aiaff>\n", "ar"),
+        (b"AA01", "Apple Archive"),
+        (b"YAA1", "Apple Archive"),
         (b"070701", "CPIO"),
         (b"070702", "CPIO"),
         (b"070707", "CPIO"),
@@ -778,6 +791,10 @@ fn recognize(head: &[u8]) -> Content {
         (b"fLaC", "a FLAC audio file"),
         (b"{\\rtf", "an RTF document"),
     ];
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    if let Some(kind) = super::views::signature(head) {
+        return Content::Archive(kind);
+    }
     if let Some(content) = program_kind(head) {
         return Content::Other(content);
     }
@@ -1032,6 +1049,7 @@ mod tests {
                 "7z" => "7z",
                 "rar" => "RAR",
                 "ar" => "AR",
+                "aar" => "Apple Archive",
                 "cpio" => "CPIO",
                 "xar" => "XAR",
                 "deb" => "DEB",
@@ -1040,6 +1058,12 @@ mod tests {
                 "cab" => "CAB",
                 "ole-cfb" => "OLE compound files",
                 "msi" => "MSI and MSM databases",
+                "nsis" => "NSIS",
+                "inno" => "Inno Setup installers",
+                "pe" => "PE resources",
+                "object-files" => "object files",
+                "ihex" => "Intel HEX records",
+                "uefi" => "UEFI firmware files",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

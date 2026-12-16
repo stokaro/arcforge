@@ -4308,7 +4308,9 @@ fn location_lines(snapshot: &ArchiveSnapshot) -> String {
     }
     if let Some(layer) = location.current() {
         let interpretation = &layer.interpretation;
-        if interpretation.confidence != arcforge_core::archive::source::Confidence::Signature {
+        if !layer.alternatives.is_empty()
+            || interpretation.confidence != arcforge_core::archive::source::Confidence::Signature
+        {
             text.push_str(&format!(
                 "Opened as: {} ({})\nEvidence: {}\n",
                 interpretation.description(),
