@@ -49,15 +49,36 @@ jobs:
           export ARCFORGE_CAPTURE_CLI_LINK="$RUNNER_TEMP/Field Notes.zip"
           python3 -c 'import os,zipfile; zipfile.ZipFile(os.environ["ARCFORGE_CAPTURE_CLI_LINK"], "x").writestr("Notes.txt", "Example")'
           swiftc scripts/capture_macos_settings_activity.swift -o "$RUNNER_TEMP/observe-cli"
+          cat >"$RUNNER_TEMP/standard.swift" <<'SWIFT'
+          import AppKit
+          let _ = NSApplication.shared
+          let named = NSImage(named: "NSMultipleDocuments")?.tiffRepresentation?.count ?? 0
+          let file = NSWorkspace.shared.icon(forFile: CommandLine.arguments[1]).tiffRepresentation?.count ?? 0
+          print("ICON PROBE sizes", named, file)
+          SWIFT
+          swiftc "$RUNNER_TEMP/standard.swift" -o "$RUNNER_TEMP/stock-icon"
+          python3 - <<'PY'
+          import os,subprocess
+          root=os.environ['RUNNER_TEMP']
+          os.mkdir(root+'/test-icon-home')
+          for isolated in [False, True]:
+              env=os.environ.copy()
+              if isolated:env.update(HOME=root+'/test-icon-home',PATH='/usr/bin:/bin')
+              try:
+                  r=subprocess.run([root+'/stock-icon',env['ARCFORGE_CAPTURE_CLI_LINK']],env=env,timeout=22)
+                  print('ICON completed',isolated,r.returncode)
+              except subprocess.TimeoutExpired:
+                  print('ICON timeout',isolated)
+          PY
           system_profiler SPDisplaysDataType | grep -E 'Model:|Metal Support|Resolution:' || true
           (
-            for _ in {1..10}; do
+            for _ in {1..5}; do
               sleep 15
               pid=$(pgrep -x arcforge || true)
               if [[ "$pid" =~ ^[0-9]+$ ]]; then
                 ps -p "$pid" -o pid,etime,%cpu,rss,state
                 if sample "$pid" 1 5 -file "$RUNNER_TEMP/our-app.sample"; then
-                  awk '/^Call graph:/{show=1; next} show && /Thread_/{if (nthreads++) exit} show && nthreads==1{print substr($0,1,160); if (++n>=55) exit}' "$RUNNER_TEMP/our-app.sample"
+                  awk '/^Call graph:/{show=1; next} /^Total number in stack/{exit} show && /Thread_/{print substr($0,1,90); next} show {gsub(/^[ +!:|0-9]+/,"");print substr($0,1,170)}' "$RUNNER_TEMP/our-app.sample" | grep -E 'Thread_|IconServ|dispatch_once|dispatch_sync|dispatch_sema|dispatch_mach|NSPath|xpc_|NSImage|ISIcon|Kit.*[Ii]con|NSWorkspace|load_image|frame.*arcforge|[mM]ain[qQ]ueue|wait_on|main_thread|synchroniz|[sS]erver|lock_wait|[Aa]ppearance|[Gg]etCGImage|mach_msg'
                 fi
               fi
             done
