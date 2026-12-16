@@ -346,7 +346,29 @@ fn shortcut_text(shortcut: &egui::KeyboardShortcut) -> String {
 fn commands_document_lists_the_menus_of_this_system() {
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_managed_windows();
-    let rows: String = find_commands(&workspace.desktop_menus())
+    #[cfg(windows)]
+    let commands = find_commands(&workspace.desktop_menus());
+    #[cfg(target_os = "linux")]
+    let commands = {
+        use crate::desktop_menu::SettingsMenu;
+
+        // Both editions of the menu bar go in one table even when the
+        // generator runs without a desktop session.
+        let mut entries = find_commands(&workspace.menus_for_session(false, SettingsMenu::Edit));
+        let settings = MenuCommand::Workspace(C::OpenSettings);
+        let preferences = entries.iter_mut().find(|f| f.command == settings).unwrap();
+        preferences.menu.push_str(" (except Plasma)");
+        let mut configure =
+            find_commands(&workspace.menus_for_session(false, SettingsMenu::Plasma))
+                .into_iter()
+                .find(|f| f.command == settings)
+                .unwrap();
+        configure.menu.push_str(" (Plasma)");
+        let help = entries.iter().position(|f| f.menu == "Help").unwrap();
+        entries.insert(help, configure);
+        entries
+    };
+    let rows: String = commands
         .iter()
         // These depend on the folders of the computer.
         .filter(|found| {

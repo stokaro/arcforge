@@ -92,6 +92,12 @@ control may show a text that the workspace refused or wrote in another way.
 All but Activity hold the archive window on Windows, as dialogs do there; a
 question over the archive window waits until such a window has closed.
 
+On Linux and FreeBSD the document window receives the system theme from
+the Settings portal. A secondary window can receive no theme from the
+window system. Follow System Style uses the last theme reported by the
+document as its fallback, including changes while Settings is open. An
+explicit Light or Dark choice still takes precedence.
+
 Every command is in a menu. A test goes through all commands and asks for a
 reason when one has no menu item, and another compares the menus with
 [commands.md](commands.md). The menus, the toolbar and the shortcuts use one

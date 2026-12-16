@@ -17,10 +17,11 @@ from check_wayland_archive_go import keys, wait, walk
 from check_wayland_pane_replay import App, Desktop
 from check_wayland_window_captions import window_state
 from check_x11_archive_open_scroll import xdotool
+from linux_menu_bar import menu_bar
 
 SHORTCUT = re.compile(r" (?:(?:Ctrl|Shift|Alt)\+.+|F\d+|Space|Delete)$")
 HANDLER = "Archive Menu Verifier"
-MENU_BAR = {"File", "Edit", "View", "Go", "Help"}
+MENU_BAR = {name for _, name in menu_bar(os.environ.get("XDG_CURRENT_DESKTOP", ""))}
 GROUP = (NAMES[1], NAMES[3])
 
 

@@ -321,6 +321,26 @@ desktop program is. Linux draws a separate modeless window, because the winit
 window has no toolkit; its layout follows the settings of GNOME and KDE, with
 the list of pages at the left.
 
+**Where to find settings on Linux**
+
+[GNOME's menu guidance](https://developer.gnome.org/hig/patterns/controls/menus.html)
+puts application preferences in the primary menu. [Ctrl+,](https://developer.gnome.org/hig/reference/keyboard.html)
+opens them directly. On Ubuntu 26.10, the installed menu resources for
+Files 51.0.1, Text Editor 50.1 and Calculator 50.0 all put **Preferences**
+in that menu. ArcForge uses a menu bar for archive operations. On Linux
+outside Plasma it puts **Preferences…** at the end of **Edit**, where a
+user of a traditional GTK menu bar can find it. This is ArcForge's
+choice of heading. The command applies even with no archive open.
+
+[KDE's layout guidance](https://develop.kde.org/hig/layout_and_nav/)
+supports a menu bar for an application with many commands.
+[Dolphin](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/configuring-dolphin.html),
+Kate and [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/configure.html)
+26.08.1 each exposed **Settings > Configure** followed by the application
+name in their menu bars on the same system. On Plasma use **Settings >
+Configure ArcForge…**, between **Go** and **Help**. Both layouts keep
+**Ctrl+,** and both names in Find a Command.
+
 On macOS, General holds the preview viewer choice because it applies across
 document windows. A new preview uses the current choice. An open preview keeps
 its viewer and position. The File menu keeps Command-Y and names the viewer
