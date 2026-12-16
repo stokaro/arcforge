@@ -73,16 +73,29 @@ jobs:
           if ! control 12; then
             agent=gui/$(id -u)/com.apple.iconservices.iconservicesagent
             launchctl print "$agent" | grep -E 'state =|last exit|successive crashes|last terminating signal|runs ='
-            # Allow the next automatic relaunch on this disposable VM to log
-            # the virtual Metal error. Restore the environment before the replay.
+            # Scope the VM workaround to the repeatedly failing user icon
+            # process. Do not edit the installed plist or the login environment.
             launchctl print "$agent" | grep -E 'successive crashes = [1-9][0-9]*'
-            test -z "$(launchctl getenv MTL_ERROR_MODE || true)"
-            trap 'launchctl unsetenv MTL_ERROR_MODE' EXIT
-            launchctl setenv MTL_ERROR_MODE nslog
-            control 55
-            launchctl unsetenv MTL_ERROR_MODE
-            trap - EXIT
-            control 12
+            test "$(id -u)" != 0
+            icon_config="/System/Library/LaunchAgents/${agent##*/}.plist"
+            scratch="$RUNNER_TEMP/arcforge-icons.plist"
+            test -f "$icon_config"
+            cp "$icon_config" "$scratch"
+            if ! plutil -extract EnvironmentVariables xml1 -o - "$scratch" >/dev/null 2>&1; then
+              plutil -insert EnvironmentVariables -dictionary "$scratch"
+            fi
+            plutil -insert EnvironmentVariables.MTL_ERROR_MODE -string nslog "$scratch"
+            plutil -lint "$scratch"
+            session="${agent%/*}"
+            restore_icons() {
+              launchctl bootout "$agent" || true
+              launchctl bootstrap "$session" "$icon_config"
+            }
+            launchctl bootout "$agent"
+            trap restore_icons EXIT
+            launchctl bootstrap "$session" "$scratch"
+            control 30
+            launchctl print "$agent" | grep -E 'state =|last exit|successive crashes|last terminating signal|runs ='
           fi
           for look in light dark; do
             output="$RUNNER_TEMP/results/$look"
