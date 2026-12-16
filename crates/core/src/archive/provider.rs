@@ -2284,6 +2284,10 @@ fn check_source_identity(
     let current = SourceStamp::of(file)?;
     let path_stamp = SourceStamp::of_path(path).ok();
     if &current != stamp || path_stamp.as_ref() != Some(stamp) {
+        eprintln!(
+            "zip identity stored {stamp:?} - held {current:?} - named {path_stamp:?}, metadata {:?}",
+            file.metadata()
+        );
         return Err(ArchiveError::SourceChanged);
     }
     let path_identity =

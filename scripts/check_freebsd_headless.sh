@@ -28,6 +28,37 @@ export TMPDIR="$HOME/test-tmp"
 install -d -m 700 "$TMPDIR"
 id
 ls -ld /tmp "$TMPDIR"
+cat >"$HOME/stamps.rs" <<'STAMPS'
+use std::{fs, io::{Read,Write}, time::*};
+use std::os::unix::fs::MetadataExt;
+fn main(){
+    for mode in ["held","closed","synced","given","linked","cloned"] {
+        let p=std::env::temp_dir().join(mode);
+        let mut f=fs::File::create_new(&p).unwrap();
+        f.write_all(&[1;4096]).unwrap();
+        if mode=="given" { f.set_modified(UNIX_EPOCH+Duration::from_secs(1234567890)).unwrap(); }
+        if mode=="synced" { f.sync_all().unwrap(); }
+        if mode=="linked" {let q=p.with_extension("other");fs::hard_link(&p,&q).unwrap();fs::remove_file(q).unwrap();}
+        if mode=="closed" { drop(f); f=fs::File::open(&p).unwrap(); }
+        print!("{mode}:");
+        for i in 0..5{
+            let m=f.metadata().unwrap();
+            print!(" t{i}={}/{}/{}",m.ctime_nsec(),m.mtime_nsec(),m.atime_nsec());
+            std::thread::sleep(Duration::from_millis(8));
+            match i {
+             0 => {},
+             1 => { let _=fs::File::open(&p).unwrap(); },
+             2 => { let _=fs::File::open(&p).unwrap().read(&mut [0;16]).unwrap(); },
+             _ => { f.sync_all().unwrap(); }
+            }
+        }
+        println!();
+        fs::remove_file(p).unwrap();
+    }
+}
+STAMPS
+rustc --edition 2024 "$HOME/stamps.rs" -o "$HOME/stamps"
+"$HOME/stamps"
 # Temporary source-stamp diagnostics for this probe only.
 (
     cd crates/core/src/archive
@@ -45,4 +76,4 @@ fi
 cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
-cargo test --locked --all-features --no-fail-fast -p arcforge-platform-fs -p arcforge-core -p arcforge-cli
+cargo test --locked --all-features --no-fail-fast -p arcforge-core -p arcforge-cli --lib --bins -- encrypted_creation interrupt::tests::cooperative_listing provider_tests::interrupted_saves extraction_tests::placement::
