@@ -121,6 +121,8 @@ def study(preview):
     expect("February", "button")
     if control("Report.pdf") is not None:
         raise RuntimeError("The old archive is still visible")
+    # Give the native resize and page transition time to finish.
+    time.sleep(0.6)
     capture("03-next")
     show(FIXTURES / "Lookalikes.zip")
     for marker in ("A  ·  #1", "#1", "#2", "#3"):
@@ -184,7 +186,9 @@ def delayed():
             archive.unlink()
             expect("The file changed. Close the preview and open it again.")
         else:
+            capture("loading")
             expect("The preview timed out.")
+            capture("timeout")
         wait("reader terminated", lambda: not child.exists(), seconds=2)
         marker.unlink()
         if control("Notes.txt") is not None:
