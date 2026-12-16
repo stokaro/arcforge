@@ -2,6 +2,8 @@
 # with the scenes and names of capture_linux_settings_activity.py. Then move
 # the archive with File > Move archive to. Every action is a SendInput keyboard
 # event. The report names the control that has the focus after each step.
+# ARCFORGE_CAPTURE_RUNNING_ACTIVITY points to the ZIP from check_running_activity.py
+# for a separate run which uses Stop on the selected test.
 # ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 captures only the newer-schema notice.
 param(
     [Parameter(Mandatory)][string]$Application,
@@ -298,7 +300,60 @@ function Wait-AlertWith([string]$Button, [string]$Text) {
     } 30
 }
 
+function Save-TestState([IntPtr]$Window, [string]$Name, [bool]$Running) {
+    $null = Move-NativeFocus $Window 'Tab' { param($focus) $focus.class -ceq 'SysListView32' }
+    Press 'Home'
+    $row = Wait-For 'selected test and matching Stop state' {
+        $selection = [ArcForgeNativeFocus]::SelectedRow($Window)
+        $button = Find-Named $Window 'Stop'
+        if ($selection -and $button -and $button.Current.IsEnabled -eq $Running) { $selection }
+    } 6
+    Start-Sleep -Milliseconds 300
+    Save-Frame $Window $Name
+    $button = Find-Named $Window 'Stop'
+    if (-not $button -or $button.Current.IsEnabled -ne $Running -or
+        [ArcForgeNativeFocus]::SelectedRow($Window) -cne $row -or @(Get-Log).Count -ne [int](-not $Running)) {
+        throw "The selection, log or Stop state changed during $Name."
+    }
+    Add-Step $Name @('Tab', 'Home') (Get-NativeFocus $Window) @{ selected = $row; stop_enabled = $Running }
+}
+
+function Capture-RunningTest([string]$Archive) {
+    $report.stage = 'test the survey archive'
+    $source = [IO.Path]::GetFullPath($Archive)
+    $digest = (Get-FileHash -LiteralPath $source).Hash
+    $report.fixture_sha256 = @{ ([IO.Path]::GetFileName($source)) = $digest.ToLowerInvariant() }
+    Start-Workspace $source
+    Press 'Ctrl+T'
+    Start-Sleep -Milliseconds 350
+    Press 'Ctrl+J'
+    $window = Wait-Window 'Activity'
+    $report.stage = 'select the running test'
+    Save-TestState $window '01-activity-running' $true
+    $report.stage = 'stop the selected test'
+    $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Stop' }
+    Add-Step 'press Stop' @('Tab', 'Space') $focus
+    Press 'Space'
+    $null = Wait-For 'the canceled test' { @(Get-Log).Count -eq 1 }
+    Save-TestState $window '02-activity-canceled' $false
+    Press 'Escape'
+    Wait-Workspace 'Escape in Activity'
+    Press 'Alt+F4'
+    if (-not $app.WaitForExit(10000) -or $app.ExitCode -ne 0 -or
+        (Get-FileHash -LiteralPath $source).Hash -cne $digest) {
+        throw 'ArcForge did not exit normally or the test changed the archive.'
+    }
+    python -I "$PSScriptRoot/check_running_activity.py" verify $source (Join-Path $settings 'activity.jsonl')
+    if ($LASTEXITCODE -ne 0) { throw 'Unexpected activity log.' }
+    $report.checked_canceled_test = $true
+    $report.status = 'captured'
+}
+
 try {
+    if ($env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY) {
+        Capture-RunningTest $env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY
+        return
+    }
     if ($futureSettings) {
         $report.stage = 'settings from a newer version'
         $notice = 'A newer ArcForge wrote these settings. Changes last until you quit.'

@@ -656,7 +656,12 @@ motion evidence](../screenshots/desktop-pane-motion/README.md).
 
 ### Native context menu observers
 
-Scenes 11, 39 and 40 open a context menu. Linux draws it in the window, so the
+Scenes 11, 39, 40 and 43 open a context menu. If the native helper reports
+that the menu is unavailable, the run stops with the scene name and the
+helper's reason. A successful report still requires a valid PNG from that
+scene.
+
+Linux draws the menu in the window, so the
 client image shows it. On macOS and Windows the menu is the platform's own
 window, which the client image does not contain. The application writes the
 ready record in the frame that hands the menu to the shell, and the shell

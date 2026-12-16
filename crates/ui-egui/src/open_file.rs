@@ -116,9 +116,10 @@ pub(super) fn planned(
     reserved: &Reserved,
     snapshot: &ArchiveSnapshot,
     entry: EntryId,
+    options: CopyOptions,
     cancel: &CancellationToken,
 ) -> Result<std::path::PathBuf, ArchiveError> {
-    session.planned_copy(reserved, snapshot, entry, cancel, refuse_programs)
+    session.planned_copy(reserved, snapshot, entry, options, cancel, refuse_programs)
 }
 
 /// [`prepare`] at the path a reservation named.

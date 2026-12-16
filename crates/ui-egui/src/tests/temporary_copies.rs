@@ -2906,6 +2906,204 @@ fn a_finder_conflict_waits_for_an_open_file_picker_to_deliver_its_choice() {
 }
 
 #[cfg(target_os = "macos")]
+fn wait_for_drag_result(mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < end, "the drag worker did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn ready_drag_path(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> PathBuf {
+    drag_first_row(workspace, context);
+    workspace.prepare_drag_file_urls(context);
+    wait_for_drag_result(|| workspace.drag_file_urls.paths().is_some());
+    let path = workspace.drag_file_urls.paths().unwrap()[0].clone();
+    assert_eq!(fs::read(&path).unwrap(), b"Fixture preview\n");
+    // More frames in the same gesture must not start more writes.
+    workspace.prepare_drag_file_urls(context);
+    assert_eq!(
+        workspace.drag_file_urls.paths().unwrap(),
+        std::slice::from_ref(&path)
+    );
+    assert!(workspace.temporary.copies().is_empty());
+    path
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_uses_one_promise_and_watches_the_exact_file_an_app_drops() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[]);
+    let path = ready_drag_path(&mut workspace, &context);
+    let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].immediate.as_ref(), Some(&path));
+    assert!(requests[0].open.is_none());
+    ended(true);
+    wait_for_drag_result(|| {
+        workspace.update_archive_drag();
+        workspace.temporary.copies().len() == 1
+            && workspace.status == "Gave the dropped items to the app"
+    });
+    workspace.close(&context);
+    assert!(path.exists());
+    edit_in_app(&mut workspace, &context, &path);
+    assert_eq!(
+        asked.lock().unwrap()[0].question,
+        "Do you want to update “notes.txt” in “fixture.zip”?"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_withdraws_when_finder_claims_the_promise_or_the_drag_is_canceled() {
+    for finder in [false, true] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        let path = ready_drag_path(&mut workspace, &context);
+        let (requests, ended, work) = workspace.prepare_native_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        assert!(requests[0].open.is_none());
+        if finder {
+            (requests[0].claimed)();
+        }
+        ended(finder);
+        wait_for_drag_result(|| !path.exists());
+        if finder {
+            let target = fixture.directory.join("Finder").join("notes.txt");
+            fs::create_dir(target.parent().unwrap()).unwrap();
+            (requests[0].write)(&target, false).unwrap();
+            assert_eq!(fs::read(target).unwrap(), b"Fixture preview\n");
+        }
+        workspace.update_archive_drag();
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_never_reuses_a_copy_for_another_gesture_or_an_internal_move() {
+    for replacement in [false, true] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        let path = ready_drag_path(&mut workspace, &context);
+        if replacement {
+            drag_first_row(&mut workspace, &context);
+            let (requests, _, _) = workspace.prepare_native_archive_drag(&context).unwrap();
+            assert!(requests[0].immediate.is_none());
+            assert!(requests[0].open.is_some());
+        } else {
+            egui::DragAndDrop::clear_payload(&context);
+            workspace.prepare_drag_file_urls(&context);
+        }
+        wait_for_drag_result(|| !path.exists());
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_does_not_prepare_ordinary_selection_changes() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.set_native_archive_drag_attached(true);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.prepare_drag_file_urls(&context);
+    assert!(!workspace.drag_file_urls.started());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_budgets_the_whole_selection_and_keeps_on_demand_urls_available() {
+    const FOUR_MIB: usize = 4 * 1024 * 1024;
+    for (count, size, last_extra, starts) in [
+        (32, 1, 0, true),
+        (33, 1, 0, false),
+        (2, FOUR_MIB, 0, true),
+        (2, FOUR_MIB, 1, false),
+    ] {
+        let fixture = Fixture::new(b"unused.txt");
+        let body = vec![b'x'; size + last_extra];
+        let names: Vec<_> = (0..count).map(|id| format!("File{id:02}.txt")).collect();
+        let files: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let len = if index + 1 == count { body.len() } else { size };
+                (name.as_bytes(), &body[..len])
+            })
+            .collect();
+        fs::write(&fixture.path, stored_zip_entries(&files)).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        workspace.select_all_visible(&context);
+        drag_first_row(&mut workspace, &context);
+        workspace.prepare_drag_file_urls(&context);
+        assert_eq!(
+            workspace.drag_file_urls.started(),
+            starts,
+            "files={count} last={}",
+            body.len()
+        );
+        if !starts {
+            let (requests, ended, _work) = workspace.prepare_native_archive_drag(&context).unwrap();
+            assert_eq!(requests.len(), count);
+            assert!(
+                requests
+                    .iter()
+                    .all(|item| item.immediate.is_none() && item.open.is_some())
+            );
+            ended(false);
+        }
+        wait_for_drag_result(|| !workspace.hold_window_close());
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_is_bound_to_the_source_window_even_when_row_ids_and_generations_match() {
+    let first = Fixture::new(b"first.txt");
+    let second = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let mut source = workspace_for(&first, &context);
+    let mut other = workspace_for(&second, &context);
+    assert_eq!(source.generation, other.generation);
+    other.set_native_archive_drag_attached(true);
+    drag_first_row(&mut source, &context);
+    other.prepare_drag_file_urls(&context);
+    assert!(!other.drag_file_urls.started());
+    assert!(other.prepare_native_archive_drag(&context).is_none());
+    assert!(source.prepare_native_archive_drag(&context).is_some());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ready_drag_cannot_outlive_a_close_request_before_the_native_drag_started() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let path = ready_drag_path(&mut workspace, &context);
+    let held = workspace.hold_window_close();
+    assert!(held || !path.exists(), "withdraw before allowing close");
+    assert!(workspace.drag_file_urls.paths().is_none());
+    wait_for_drag_result(|| {
+        workspace.update_archive_drag();
+        !workspace.hold_window_close()
+    });
+    assert!(!path.exists());
+    assert!(workspace.temporary.copies().is_empty());
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 fn an_app_that_reads_the_file_url_gets_one_copy_that_stays_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");

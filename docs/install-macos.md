@@ -136,19 +136,41 @@ you followed its steps, see [repair](#repair-the-quick-look-extension).
 
 ## Use the command-line tool
 
-The CLI is inside the app and needs nothing else installed. Make a link to
-it in a folder on your `PATH`:
+The app contains a standalone tool at
+`ArcForge.app/Contents/MacOS/arcforge-cli`. You can run it by its full path
+even when the app is closed.
+
+For a direct download, move ArcForge to Applications, open it there and
+choose **ArcForge → Install Command-Line Tool…**. Choose where to put the
+link to the tool.
+
+- **Only for Me** puts the link in `~/.local/bin`. It needs no administrator
+  approval.
+- **All Users…** puts the link in `/usr/local/bin`. The app must be in
+  `/Applications`. Approve the change in the macOS prompt or cancel to
+  leave the link alone.
+
+Open a fresh Terminal window and run `arcforge-cli --version`. ArcForge
+warns if it cannot find the folder on its own `PATH`. Your shell may use
+a different one. If the shell cannot find the command, add the line for
+the location you chose to `~/.zshrc` and open a new window.
 
 ```sh
-mkdir -p ~/.local/bin
-ln -s /Applications/ArcForge.app/Contents/MacOS/arcforge-cli ~/.local/bin/arcforge-cli
-arcforge-cli --version
+export PATH="$HOME/.local/bin:$PATH"  # Only for Me
+export PATH="/usr/local/bin:$PATH"    # All Users
 ```
 
-Add `~/.local/bin` to `PATH` in `~/.zshrc` if it is not there
-(`export PATH="$HOME/.local/bin:$PATH"`). To make the tool available to
-every account instead, link it into `/usr/local/bin` with `sudo`. The link
-keeps working after an upgrade. Remove it with `rm ~/.local/bin/arcforge-cli`.
+ArcForge never edits your shell startup files. A replacement app at the
+same path keeps the link working. If you moved the app or the link points
+to a missing copy, choose Install again from the copy you intend to use,
+select the same location and confirm **Repair Link**. To undo the install,
+choose **ArcForge → Remove Command-Line Tool…**, select the location and
+confirm **Remove**. The executable stays inside the app.
+
+ArcForge leaves existing files and manually created links alone. Run
+`ls -l ~/.local/bin/arcforge-cli /usr/local/bin/arcforge-cli` to see what
+is there. You can keep a manual link or remove it yourself after checking
+the target. The Mac App Store edition has no link commands.
 
 ## Upgrade
 
@@ -186,6 +208,14 @@ quicklook status` lists one copy, from `/Applications`, and no repair step.
 
 ## Uninstall
 
+Before moving the app to the Trash, use **Remove Command-Line Tool…**
+for each location you chose. Moving an app to the Trash cannot run its
+uninstaller. If you already removed the app, check the exact link with
+`readlink ~/.local/bin/arcforge-cli` or `readlink /usr/local/bin/arcforge-cli`.
+Only if that prints the path to the removed app's CLI, use
+`unlink ~/.local/bin/arcforge-cli` or `sudo unlink /usr/local/bin/arcforge-cli`
+for that link. Leave an unrelated entry alone.
+
 Quit ArcForge and move it from Applications to the Trash. macOS then stops
 offering it in Open With, gives each format back the default it had before
 ArcForge was installed, and removes its Quick Look extension, already while
@@ -200,7 +230,7 @@ remove them:
 | Preferences macOS keeps for the app, such as window sizes | `~/Library/Preferences/com.stokaro.arcforge.plist` |
 | The Quick Look extension's sandbox folders | `~/Library/Containers/com.stokaro.arcforge.quicklook` and `~/Library/Application Scripts/com.stokaro.arcforge.quicklook` |
 | Saved archive passwords | Keychain Access, items named `org.stokaro.arcforge.archive-password` |
-| A CLI link you made | `~/.local/bin/arcforge-cli` or `/usr/local/bin/arcforge-cli` |
+| A remaining CLI link | `~/.local/bin/arcforge-cli` or `/usr/local/bin/arcforge-cli` |
 
 To remove everything:
 
@@ -209,7 +239,6 @@ rm -rf ~/Library/"Application Support"/ArcForge \
   ~/Library/Containers/com.stokaro.arcforge.quicklook \
   ~/Library/"Application Scripts"/com.stokaro.arcforge.quicklook
 defaults delete com.stokaro.arcforge
-rm -f ~/.local/bin/arcforge-cli
 ```
 
 and delete the password items in Keychain Access. macOS may refuse to

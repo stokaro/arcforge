@@ -304,3 +304,37 @@ Retina remain open for [#478](https://github.com/stokaro/arcforge/issues/478).
 
 [Reproduction workflow](https://github.com/stokaro/arcforge/blob/e032d8920cd69aa03456873cd5e451efbeb073d7/.github/workflows/macos-retina-replay-648.yml) ·
 [Original captures and logs](https://github.com/stokaro/arcforge/actions/runs/48057229025/artifacts/16165018582)
+
+## View menu, shortcuts and toolbar after a restart
+
+[Run 49727601670](https://github.com/stokaro/arcforge/actions/runs/49727601670)
+used the packaged Apple silicon app from
+[run 49722374506](https://github.com/stokaro/arcforge/actions/runs/49722374506)
+at `0b909af443f0e68c4714177b988e7050ca4aa368`.
+The [observer](https://github.com/stokaro/arcforge/blob/19678f137659f17b5116ad2f5e302c3df8fd8523/scripts/capture_macos_settings_activity.swift)
+exercised the light and dark appearances on macOS 15.8.3 (24H241) and
+26.7.3 (25G342). These 1024 × 768 full-display captures at 1× include
+the menu bar, active window and Dock. The table links the original PNGs.
+
+| Step | macOS 26, light | macOS 15, dark |
+| --- | --- | --- |
+| Select Notes.txt and open View | [Hide Sidebar](macos-26-light/01-hide-sidebar.png) | [Hide Sidebar](macos-15-dark/01-hide-sidebar.png) |
+| Return to View with the Inspector hidden | [Show Inspector](macos-26-light/02-show-inspector.png) | |
+| Quit with both panes hidden and launch again | [Both hidden](macos-26-light/03-restart.png) | |
+| Restore each pane | [Both visible](macos-26-light/04-restored.png) | [Both visible](macos-15-dark/04-restored.png) |
+
+To repeat, create `Field Notes.zip` with a single stored `Notes.txt`
+containing `Example`. Set `ARCFORGE_CAPTURE_PANE_COMMANDS` to its absolute
+path and `ARCFORGE_CAPTURE_APPEARANCE` to `light` or `dark`. Run the
+[compiled observer](../../scripts/capture_macos_settings_activity.swift)
+with the app bundle and an empty output directory. It uses the same
+isolated preferences across both launches.
+
+The selected row stayed selected through the View commands, Command-B,
+Command-I and toolbar clicks. In each of the four runs its horizontal
+edges moved from 190.31 and 680.09 points to 6 and 1018 with both panes
+hidden. After relaunch the row still spanned 6 to 1018. Opening both
+panes restored the edges to 190 and 680. The next launch starts without
+a selection. The full-width table and the Inspector's return are visible
+in the captures. The row measurements check settled layouts. The motion
+traces above cover intermediate frames.

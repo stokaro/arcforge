@@ -49,6 +49,52 @@ pub struct CopyOptions {
     pub origin: CopyOrigin,
     /// A receiver that copies the staged file needs its archived metadata.
     pub preserve_metadata: bool,
+    /// A deadline shared by the entries of a speculative copy. Explicit
+    /// user requests retain their usual extraction limits.
+    pub prepare_until: Option<Instant>,
+}
+
+impl CopyOptions {
+    /// Planning and extracting can both read the source. Recompute the
+    /// remaining time for each pass so a batch has one deadline.
+    pub(super) fn limits(
+        self,
+        snapshot: &ArchiveSnapshot,
+        entry: EntryId,
+    ) -> Result<ExtractionLimits, ArchiveError> {
+        let Some(deadline) = self.prepare_until else {
+            return Ok(ExtractionLimits::default());
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(ArchiveError::LimitExceeded(
+                "Background copy time limit reached".into(),
+            ));
+        }
+        let file = snapshot
+            .entry(entry)
+            .ok_or(ArchiveError::EntryNotFound(entry))?;
+        let (Some(size), Some(packed)) = (file.recorded_size(), file.recorded_packed_size()) else {
+            return Err(ArchiveError::Unsupported(
+                "The background copy has no recorded sizes".into(),
+            ));
+        };
+        // Include room for metadata checks and source verification. A
+        // provider that needs more can still run on an explicit request.
+        let max_read_bytes = packed.checked_add(1024 * 1024).ok_or_else(|| {
+            ArchiveError::LimitExceeded("Background copy read limit exceeded".into())
+        })?;
+        Ok(ExtractionLimits {
+            stream: crate::archive::StreamLimits {
+                max_entry_bytes: size,
+                max_total_bytes: size,
+                max_read_bytes,
+                operation_timeout: remaining,
+                ..crate::archive::StreamLimits::default()
+            },
+            ..ExtractionLimits::default()
+        })
+    }
 }
 
 /// Whether a copy holds decrypted data.
@@ -231,6 +277,7 @@ impl fmt::Debug for TemporaryCopy {
 fn plan_copy(
     snapshot: &ArchiveSnapshot,
     entry: EntryId,
+    copy_options: CopyOptions,
     cancel: &CancellationToken,
 ) -> Result<(ExtractionOptions, PathBuf), ArchiveError> {
     let selection = ExtractionSelection::ExactEntries(vec![entry]);
@@ -248,7 +295,7 @@ fn plan_copy(
         snapshot,
         &selection,
         options.apple_double,
-        &ExtractionLimits::default(),
+        &copy_options.limits(snapshot, entry)?,
         cancel,
     )?;
     let [planned] = plan.entries.as_slice() else {
@@ -299,10 +346,11 @@ impl Session {
         reserved: &Reserved,
         snapshot: &ArchiveSnapshot,
         entry: EntryId,
+        copy_options: CopyOptions,
         cancel: &CancellationToken,
         check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
     ) -> Result<PathBuf, ArchiveError> {
-        let (_, archive_path) = plan_copy(snapshot, entry, cancel)?;
+        let (_, archive_path) = plan_copy(snapshot, entry, copy_options, cancel)?;
         check(&archive_path)?;
         Ok(self
             .path()
@@ -322,8 +370,7 @@ impl Session {
         check: impl FnOnce(&Path) -> Result<(), ArchiveError>,
     ) -> Result<(TemporaryCopy, DownloadMarkOutcome), ArchiveError> {
         let selection = ExtractionSelection::ExactEntries(vec![entry]);
-        let limits = ExtractionLimits::default();
-        let (mut options, archive_path) = plan_copy(snapshot, entry, cancel)?;
+        let (mut options, archive_path) = plan_copy(snapshot, entry, copy_options, cancel)?;
         options.preserve_metadata = copy_options.preserve_metadata;
         check(&archive_path)?;
         let listed = snapshot
@@ -335,6 +382,7 @@ impl Session {
             listed.encrypted || snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
         let name = (!sensitive).then(|| listed.name.display.clone());
 
+        let limits = copy_options.limits(snapshot, entry)?;
         let directory = format!("{COPY_PREFIX}{}", reserved.0);
         let (parent, folder) = self.create_folder(&directory)?;
         let destination = self.path().join(&directory).join(PAYLOAD_DIR);

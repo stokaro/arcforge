@@ -8,6 +8,55 @@ Linux, where no toolkit of the system belongs to the window.
 
 Every entry of the activity logs comes from a real operation in the run.
 
+## Stop a running test
+
+Use Test Archive on `Survey logs.zip`, open Activity and select the running
+row. The result column and the detail area both show progress. After Stop,
+the same test reads **Canceled** and Stop is disabled. On macOS the short
+result column can end in an ellipsis. The detail area shows the full result.
+
+| System | Running with Stop enabled | After Stop |
+| --- | --- | --- |
+| macOS 26 | [light](macos/26/light/41-activity-running.png), [dark](macos/26/dark/41-activity-running.png) | [light](macos/26/light/42-activity-stopped.png), [dark](macos/26/dark/42-activity-stopped.png) |
+| Windows | [light](windows/light/41-activity-running.png), [dark](windows/dark/41-activity-running.png) | [light](windows/light/42-activity-stopped.png), [dark](windows/dark/42-activity-stopped.png) |
+| Linux | [light](linux/light/41-activity-running.png), [dark](linux/dark/41-activity-running.png) | [light](linux/light/42-activity-stopped.png), [dark](linux/dark/42-activity-stopped.png) |
+
+All six light and dark replays used the application and drivers from
+`35bd49ed5` (#833). The two probe commits add only the hosted workflow.
+Each pair of PNGs comes straight from its run, including the window frame.
+
+- [macOS and Windows, run 49718997397](https://github.com/stokaro/arcforge/actions/runs/49718997397)
+  used [`4e51f27e7`](https://github.com/stokaro/arcforge/commit/4e51f27e7412bcb2151af0f84728bc34ab750df3).
+  On macOS 26.7.3 (25G342, ARM64), the release app ran on a 1024 × 768
+  display at 1×. The [AppKit driver](../../scripts/capture_macos_settings_activity.swift)
+  used Command-T, Option-Command-0, Down and AXPress on Stop. The window
+  is 720 × 512 pixels. On Windows Server 2025 Datacenter 24H2 (26100.33828,
+  x64), the [Windows driver](../../scripts/capture_windows_settings_activity.ps1)
+  ran a debug build with native capture on a 1024 × 768 desktop at 96 dpi.
+  The window is 825 × 557 pixels.
+- [Linux, run 49720481478](https://github.com/stokaro/arcforge/actions/runs/49720481478)
+  used [`fa87c6939`](https://github.com/stokaro/arcforge/commit/fa87c693950a58482db2bdc4e1995f699346aeb1).
+  The [Linux driver](../../scripts/capture_linux_settings_activity.py)
+  ran a debug build on Ubuntu 24.04.5 LTS x86-64, Openbox 3.6.1 and Xvfb
+  at 96 dpi. The 1600 × 1000 desktop shows both windows. The Windows and
+  Linux drivers used Ctrl+T, Ctrl+J, Home in the list and Space on Stop.
+
+To repeat, follow the [macOS and Windows workflow](https://github.com/stokaro/arcforge/blob/4e51f27e7412bcb2151af0f84728bc34ab750df3/.github/workflows/probe-activity-stop-833.yml)
+or the [Linux workflow](https://github.com/stokaro/arcforge/blob/fa87c693950a58482db2bdc4e1995f699346aeb1/.github/workflows/probe-activity-stop-833.yml),
+which includes `x11-utils`. Run
+`python3 -I scripts/check_running_activity.py make "Survey logs.zip"` in
+a fresh directory with the path to the script adjusted as needed. Set
+`ARCFORGE_CAPTURE_RUNNING_ACTIVITY` to the absolute path of that archive.
+Use a fresh output directory for each appearance.
+
+The [fixture and verifier](../../scripts/check_running_activity.py) produce
+128 BZIP2 members of 16 MiB each and a small text file. Test reads the
+streams without extracting them. Each driver checks the selected row and
+Stop state around both captures, a normal exit and an unchanged ZIP. The
+verifier requires exactly one log record containing the schema version,
+operation, outcome, expected source, ordered timestamps and exact summary.
+It rejects extra fields and the synthetic marker in the file and comment.
+
 ## macOS
 
 macOS 26.7.3 (25G342) and 15.8.3 (24H241) on ARM64 GitHub-hosted runners, with

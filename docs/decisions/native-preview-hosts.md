@@ -17,8 +17,8 @@ Files and Dolphin feasibility study.
    an archive as a folder in Finder's or Explorer's own navigation is a
    different extension point: a File Provider extension on macOS, a Shell
    namespace extension on Windows. Each has its own lifecycle, interfaces
-   and risks, and neither is delivered by this epic. #644 researches
-   them.
+   and risks, and neither is delivered by this epic. The [folder navigation decision](archive-folder-navigation.md)
+   records the reasons to defer both integrations (#644).
 2. **Each host's own source type is read through the shared
    [`ReadSource`](../../crates/core/src/archive/source.rs) contract of #53.**
    There is no second source abstraction. Quick Look hands an extension a
@@ -349,5 +349,5 @@ edition #635.
 - Payload previews of a selected member inside the preview.
 - A Spotlight importer that indexes member names, which BetterZip offers
   as a separate extension (#104).
-- File Provider and Shell namespace navigation (see decision 1, #644).
+- [File Provider and Shell namespace navigation](archive-folder-navigation.md) (#644).
 - A Share extension that creates an archive from shared files (#645).
