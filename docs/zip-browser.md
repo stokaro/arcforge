@@ -840,9 +840,9 @@ Windows shows the error or warning icon in alerts that report a problem, and non
 
 Open **Help** from the application menu. On macOS, AppKit adds a search field.
 
-- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build.
-- **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the installed bundle, so they work offline. A build without a bundle opens them online.
-- **Report an Issue…** opens the project's new-issue form with the ArcForge version, the operating system and the architecture filled in. Nothing else is sent; the user adds what they choose.
+- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build. **ArcForge Unpacker Free Help** opens the [unpacking guide](unpacker-free.md) for that edition.
+- **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the bundle when available. If either file is missing, the command opens its copy on GitHub. On a Mac, the app includes the notices. The release notes can be beside the app in the downloaded ZIP, so moving just the app may require a connection to read them.
+- **Report an Issue…** opens the project's new-issue form with the ArcForge version, edition when applicable, operating system and architecture in the URL. GitHub receives those details when the form opens. Review the report before submitting it.
 - **Copy Diagnostics** puts on the clipboard the version, the build's commit, the operating system, the renderer and display scale, the menu presentation, the providers with their formats, and the settings changed from their defaults. It never contains a path, a file or archive name, or a user or computer name; a test opens an archive with a sentinel name and checks the report.
 - **Show Settings File in Finder** (**Open settings file location** on Windows, **Show Settings File** on Linux) selects `settings.json` in Finder, Explorer, or the file manager that answers the `org.freedesktop.FileManager1` D-Bus interface, falling back to opening its folder. Before any setting is saved it shows the settings folder, or says there is nothing to show yet.
 
