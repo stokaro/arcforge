@@ -705,8 +705,17 @@ func captureCliLink(_ archive: URL) throws {
     let install = "Install Command-Line Tool…", remove = "Remove Command-Line Tool…"
 
     func alert(_ action: String, _ detail: String) throws -> AXUIElement {
-        try awaitState("No alert for \(action) with \(detail)") {
-            elements(arcforge, "AXWindows").first { window in
+        var last = Date.distantPast
+        return try awaitState("No alert for \(action) with \(detail)") {
+            if Date().timeIntervalSince(last) > 2 {
+                last = Date()
+                print("FOR TEST: alert", action, "running", application.isRunning, "pid", application.processIdentifier, "front", foreground())
+                if !application.isRunning { print("FOR TEST: status", application.terminationStatus, application.terminationReason) }
+                for window in elements(arcforge, "AXWindows") {
+                    print("FOR TEST: window", text(window, "AXTitle") ?? "-", buttons(window).prefix(8), texts(window).prefix(4))
+                }
+            }
+            return elements(arcforge, "AXWindows").first { window in
                 buttons(window).contains(action) && texts(window).joined(separator: " ").contains(detail)
             }
         }
