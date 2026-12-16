@@ -660,7 +660,7 @@ func viewHeading(_ app: AXUIElement) -> AXUIElement? {
     element(app, "AXMenuBar").flatMap { bar in children(bar).first { text($0, "AXTitle") == "View" } }
 }
 
-/// Every full-screen item of the View menu: there must be one (#732).
+/// Record both the window command and the separate image browser command.
 func fullScreenItems(_ app: AXUIElement) -> [[String: Any]] {
     guard let view = viewHeading(app) else { return [] }
     var found: [[String: Any]] = []
@@ -1482,7 +1482,11 @@ do {
         report["full_screen"] = ["entered_by": entered, "left_by": left, "menu_in_full_screen": inside, "menu_in_a_window": outside]
         for (menu, title) in [(inside, "Exit Full Screen"), (outside, "Enter Full Screen")] {
             let items = menu["open"] as? [[String: Any]] ?? []
-            if items.count != 1 || items[0]["AXTitle"] as? String != title {
+            // The image browser opens a different window. Keep it in the
+            // report, but count only the commands for the current window.
+            let windowItems = items.filter { $0["AXTitle"] as? String != "Browse Images in Full Screen" }
+            if windowItems.count != 1 || windowItems[0]["AXTitle"] as? String != title
+                || windowItems[0]["AXEnabled"] as? String != "true" {
                 failures.append("The open View menu does not show one \(title) item (#732): \(items)")
             }
         }
