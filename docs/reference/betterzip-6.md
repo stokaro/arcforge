@@ -1561,6 +1561,8 @@ end of each name while leaving much of **Modified** empty. Even when the
 table fits, let **Name** use the spare space if every row lacks a date.
 Keep **Modified** visible and sortable. This applies to automatic widths
 with the standard columns. A manual width stays as the user set it.
+The [disk image gallery](../../screenshots/disk-images/README.md) shows
+both full names at the same window sizes, including the 960-point Windows client.
 
 ## State inventory
 
