@@ -40,6 +40,10 @@ jobs:
           run: |
             set -eu
             pw useradd arcbuild -m -s /bin/sh
+            install -d /home/arcbuild/test-tmp
+            mount -t tmpfs -o size=2g tmpfs /home/arcbuild/test-tmp
+            chown arcbuild:arcbuild /home/arcbuild/test-tmp
+            chmod 700 /home/arcbuild/test-tmp
             install -d -o arcbuild -g arcbuild /home/arcbuild/source
             tar --exclude .git -cf /tmp/source.tar .
             chown arcbuild:arcbuild /tmp/source.tar

@@ -24,50 +24,50 @@ test "$(rustc -V | cut -d' ' -f2)" = "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 export CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3
 unset DISPLAY WAYLAND_DISPLAY
-export TMPDIR="$HOME/test-tmp"
-install -d -m 700 "$TMPDIR"
-id
-ls -ld /tmp "$TMPDIR"
 cat >"$HOME/stamps.rs" <<'STAMPS'
-use std::{fs, io::{Read,Write}, time::*};
+use std::{fs, io::Write};
 use std::os::unix::fs::MetadataExt;
 fn main(){
-    for mode in ["held","closed","synced","given","linked","cloned"] {
-        let p=std::env::temp_dir().join(mode);
-        let mut f=fs::File::create_new(&p).unwrap();
-        f.write_all(&[1;4096]).unwrap();
-        if mode=="given" { f.set_modified(UNIX_EPOCH+Duration::from_secs(1234567890)).unwrap(); }
-        if mode=="synced" { f.sync_all().unwrap(); }
-        if mode=="linked" {let q=p.with_extension("other");fs::hard_link(&p,&q).unwrap();fs::remove_file(q).unwrap();}
-        if mode=="closed" { drop(f); f=fs::File::open(&p).unwrap(); }
-        print!("{mode}:");
-        for i in 0..5{
-            let m=f.metadata().unwrap();
-            print!(" t{i}={}/{}/{}",m.ctime_nsec(),m.mtime_nsec(),m.atime_nsec());
-            std::thread::sleep(Duration::from_millis(8));
-            match i {
-             0 => {},
-             1 => { let _=fs::File::open(&p).unwrap(); },
-             2 => { let _=fs::File::open(&p).unwrap().read(&mut [0;16]).unwrap(); },
-             _ => { f.sync_all().unwrap(); }
+    let base=std::env::temp_dir();
+    let mut stamp_changes=[0;5];
+    for run in 0..10 {
+        for method in 0..5 {
+            let folder=base.join(format!("stage-{run}-{method}"));
+            fs::create_dir(&folder).unwrap();
+            let from=folder.join("archive.zip");
+            let to=base.join("published");
+            let mut f=fs::File::create_new(&from).unwrap();
+            f.write_all(&[1;4096]).unwrap();
+            f.sync_all().unwrap();
+            drop(f);
+            fs::hard_link(&from,&to).unwrap();
+            fs::remove_file(&from).unwrap();
+            if method == 1 || method == 4 {fs::File::open(&folder).unwrap().sync_all().unwrap();}
+            fs::remove_dir(&folder).unwrap();
+            let f=fs::File::open(&to).unwrap();
+            if method == 2 || method == 4 {f.sync_all().unwrap();}
+            if method == 3 || method == 4 {fs::File::open(&base).unwrap().sync_all().unwrap();}
+            let stamp=||{let m=f.metadata().unwrap(); (m.ctime(),m.ctime_nsec())};
+            let t=stamp();
+            for _ in 0..2 {
+                let trigger=base.join("sync-me");
+                fs::File::create_new(&trigger).unwrap().sync_all().unwrap();
+                fs::remove_file(trigger).unwrap();
             }
+            if stamp()!=t {stamp_changes[method]+=1;}
+            fs::remove_file(&to).unwrap();
         }
-        println!();
-        fs::remove_file(p).unwrap();
     }
+    println!("Delayed link count ctime changes in 10 runs [none, stage dir, file, parent, all] = {stamp_changes:?}");
 }
 STAMPS
 rustc --edition 2024 "$HOME/stamps.rs" -o "$HOME/stamps"
+export TMPDIR="$HOME/test-ufs"
+install -d -m 700 "$TMPDIR"
 "$HOME/stamps"
-# Temporary source-stamp diagnostics for this probe only.
-(
-    cd crates/core/src/archive
-    for src in provider.rs source.rs source/sidecar.rs source/parts.rs registry.rs split_join.rs provider/rewrite.rs temporary.rs; do
-        if [ -f "$src" ]; then
-            sed -i '' 's/return Err(ArchiveError::SourceChanged);/eprintln!("Changed {}:{}",file!(),line!()); return Err(ArchiveError::SourceChanged);/' "$src"
-        fi
-    done
-)
+export TMPDIR="$HOME/test-tmp"
+df -T "$TMPDIR"
+"$HOME/stamps"
 cargo tree --locked -p arcforge-cli --all-features --edges normal,build,dev --prefix none > "$HOME/cli-tree.txt"
 if grep -E '^(eframe|egui(_[^ ]*)?|winit|rfd|wgpu|glutin|gtk|gtk4[^ ]*|gdk4[^ ]*|libadwaita|smithay-clipboard|objc2-app-kit|arcforge-ui-egui|arcforge-platform-(linux|windows|macos)|arcforge-alert-gtk|arcforge-quicklook-macos|arcforge-preview-windows) ' "$HOME/cli-tree.txt"; then
     echo "Found a desktop dependency" >&2
@@ -76,19 +76,4 @@ fi
 cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
-cli="$PWD/target/debug/arcforge-cli"
-(
-    cd "$TMPDIR"
-    echo hello > deep.txt
-    "$cli" create deep.txt --output inner.zip --compression stored
-    "$cli" create inner.zip --output outer.zip --compression stored
-    for run in 1 2 3 4 5; do
-        if ktrace -f "observe-$run" -t cn "$cli" list outer.zip --inner 0 --json; then
-            echo "nested OK"
-        else
-            kdump -f "observe-$run" | grep -E 'NAMI|CALL.*(close|stat|chmod|utime|dup|read|open|sync|chown|fcntl|link|rename|truncate|acl_|chflags|extattr)' | tail -220
-            break
-        fi
-    done
-)
-cargo test --locked --all-features --no-fail-fast -p arcforge-core -p arcforge-cli --lib --bins -- encrypted_creation interrupt::tests::cooperative_listing provider_tests::interrupted_saves extraction_tests::placement::
+cargo test --locked --all-features --no-fail-fast -p arcforge-platform-fs -p arcforge-core -p arcforge-cli

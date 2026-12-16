@@ -972,12 +972,6 @@ impl ReadSource for Spool {
         let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
         let named = identity_at(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
         if current != self.stamp || named != self.handle {
-            eprintln!(
-                "spool mismatch {:?} => {:?} handle mismatch {}",
-                self.stamp,
-                current,
-                named != self.handle
-            );
             return Err(ArchiveError::SourceChanged);
         }
         Ok(())
@@ -1003,11 +997,6 @@ impl ReadSource for Spool {
             if Handle::from_file(file.try_clone()?)? != self.handle
                 || SourceStamp::of(&file)? != self.stamp
             {
-                eprintln!(
-                    "spool host window {:?} => {:?}",
-                    self.stamp,
-                    SourceStamp::of(&file)
-                );
                 return Err(ArchiveError::SourceChanged);
             }
             Ok(HostWindow {

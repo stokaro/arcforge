@@ -965,7 +965,6 @@ impl KeptStamp {
         if *kept == *current {
             return true;
         }
-        eprintln!("stamp mismatch: {kept:?} => {current:?}");
         if launch_services_opened(file, &self.opened.starts(), &kept, current) {
             current.clone_into(&mut kept);
             return true;
@@ -1065,7 +1064,6 @@ fn read_zip_window(
     } = source;
     let meter = Some(meter.unwrap_or(source_meter));
     let stamp = SourceStamp::of(&file)?;
-    eprintln!("stamp path {:?} before reader {stamp:?}", path.file_name());
     let window = window.unwrap_or(super::source::SourceWindow::whole(stamp.len));
     if window.end() > stamp.len {
         return invalid("the archive's window ends past the file");
@@ -2284,12 +2282,7 @@ fn check_source_identity(
     };
     let current = SourceStamp::of(file)?;
     let path_stamp = SourceStamp::of_path(path).ok();
-    eprintln!("checked {:?} now {current:?}", path.file_name());
     if &current != stamp || path_stamp.as_ref() != Some(stamp) {
-        eprintln!(
-            "zip identity stored {stamp:?} - held {current:?} - named {path_stamp:?}, metadata {:?}",
-            file.metadata()
-        );
         return Err(ArchiveError::SourceChanged);
     }
     let path_identity =
