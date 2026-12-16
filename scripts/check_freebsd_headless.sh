@@ -35,14 +35,4 @@ fi
 cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
-for method in link rename flush; do
-    echo "UFS round trip using $method"
-    if env ARC_TEST_PUBLISH="$method" cargo test --locked --all-features -p arcforge-core --lib -- the_published_cab_session staged_names_decide a_copy_that_does_not_finish the_published_zip interrupted_creation --nocapture --test-threads=1; then
-        echo "UFS $method finished"
-    else
-        echo "UFS $method reported failures"
-    fi
-done
-export TMPDIR="$HOME/test-tmp"
-df -T "$TMPDIR"
 cargo test --locked --all-features --no-fail-fast -p arcforge-platform-fs -p arcforge-core -p arcforge-cli

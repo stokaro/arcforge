@@ -965,7 +965,6 @@ impl KeptStamp {
         if *kept == *current {
             return true;
         }
-        eprintln!("checking reader {:?} now {:?}", *kept, current);
         if launch_services_opened(file, &self.opened.starts(), &kept, current) {
             current.clone_into(&mut kept);
             return true;
@@ -2284,7 +2283,6 @@ fn check_source_identity(
     let current = SourceStamp::of(file)?;
     let path_stamp = SourceStamp::of_path(path).ok();
     if &current != stamp || path_stamp.as_ref() != Some(stamp) {
-        eprintln!("checking path was {stamp:?} now {current:?} by path {path_stamp:?}");
         return Err(ArchiveError::SourceChanged);
     }
     let path_identity =

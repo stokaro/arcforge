@@ -225,14 +225,7 @@ impl StagingZip<'_> {
             }
             return Err(io::Error::other("injected link failure"));
         }
-        if std::env::var("ARC_TEST_PUBLISH").as_deref() == Ok("rename") {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
         let linked = self.directory.hard_link(name, &target.parent, leaf);
-        if std::env::var("ARC_TEST_PUBLISH").as_deref() == Ok("flush") {
-            open_regular_nofollow(&self.directory, name)?.sync_all()?;
-            self.cleanup.target.sync_parent()?;
-        }
         #[cfg(test)]
         let linked = linked.and_then(|()| {
             if super::LINK_REPLY_LOST.with(std::cell::Cell::take) {
