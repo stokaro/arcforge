@@ -149,7 +149,7 @@ impl ArchiveProvider for ObjectProvider {
             .map(|offset| SignatureProbe {
                 offset,
                 length: PE_PROBE,
-                matches: pe_header,
+                identify: |header| pe_header(header).then_some(PE),
             })
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {

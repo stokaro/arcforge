@@ -105,7 +105,9 @@ pub struct WrittenArchive {
 pub struct SignatureProbe {
     pub offset: u64,
     pub length: usize,
-    pub matches: fn(&[u8]) -> bool,
+    /// Identify the actual variant at the requested offset. The initial
+    /// prefix alone need not contain any format-specific bytes.
+    pub identify: fn(&[u8]) -> Option<&'static str>,
 }
 
 /// A second, original-byte view of a recognized source. Its reader only
@@ -981,15 +983,18 @@ impl RegisteredProvider {
                     _ => None,
                 });
         match id {
-            Some(id) => {
-                let label = variants
-                    .iter()
-                    .find(|variant| variant.id == id)
-                    .map_or_else(|| id.to_uppercase(), |variant| variant.label.clone());
-                (id, label)
-            }
+            Some(id) => self.named(id),
             None => (self.descriptor.id.clone(), self.descriptor.id.clone()),
         }
+    }
+    pub(in crate::archive) fn named(&self, id: String) -> (String, String) {
+        let label = self
+            .descriptor
+            .variants
+            .iter()
+            .find(|variant| variant.id == id)
+            .map_or_else(|| id.to_uppercase(), |variant| variant.label.clone());
+        (id, label)
     }
 }
 

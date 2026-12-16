@@ -2,13 +2,16 @@
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apple;
 mod exfat;
+mod ext;
 mod fat;
 mod filesystem;
 mod gpt;
 mod mbr;
 mod ntfs;
 
-use super::super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, RawView};
+use super::super::registry::{
+    ArchiveProvider, OpenedArchive, ProviderSource, RawView, SignatureProbe,
+};
 use super::super::source::{HostFile, ReadMeter, SourceWindow};
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
@@ -24,9 +27,12 @@ const RAW_LABEL: &str = "Raw disk image";
 const FAT: &str = "fat";
 const EXFAT: &str = "exfat";
 const NTFS: &str = "ntfs";
+const EXT2: &str = "ext2";
+const EXT3: &str = "ext3";
+const EXT4: &str = "ext4";
 
 pub(super) fn is_volume(format: &str) -> bool {
-    matches!(format, FAT | EXFAT | NTFS)
+    matches!(format, FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4)
 }
 const MBR: &str = "mbr";
 const GPT: &str = "gpt";
@@ -47,13 +53,16 @@ pub(in crate::archive) struct DiskProvider {
 }
 
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
-    match signature(prefix)? {
+    match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
         MBR => Some("MBR partition table"),
         GPT => Some("GUID partition table"),
         APM => Some("Apple partition map"),
         FAT => Some("FAT volume"),
         EXFAT => Some("exFAT volume"),
         NTFS => Some("NTFS volume"),
+        EXT2 => Some("ext2 volume"),
+        EXT3 => Some("ext3 volume"),
+        EXT4 => Some("ext4 volume"),
         _ => None,
     }
 }
@@ -151,7 +160,10 @@ impl DiskProvider {
             RAW
         } else {
             let head = ix.read(whole.part(0, 512)?)?;
-            let format = signature(&head).ok_or_else(|| bad("missing disk signature"))?;
+            let Some(format) = signature(&head) else {
+                let found = ext::read(&mut ix, whole)?;
+                return ix.finish(marked, found);
+            };
             match format {
                 MBR => mbr::read(&mut ix, whole, &head)?,
                 GPT => gpt::read(&mut ix, whole, &head)?,
@@ -180,6 +192,9 @@ impl ArchiveProvider for DiskProvider {
                 variant(FAT, "FAT volume"),
                 variant(EXFAT, "exFAT volume"),
                 variant(NTFS, "NTFS volume"),
+                variant(EXT2, "ext2 volume"),
+                variant(EXT3, "ext3 volume"),
+                variant(EXT4, "ext4 volume"),
             ],
         }
     }
@@ -188,6 +203,13 @@ impl ArchiveProvider for DiskProvider {
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         signature(prefix).map(String::from)
+    }
+    fn signature_at(&self, prefix: &[u8]) -> Option<SignatureProbe> {
+        (prefix.len() == 512 && signature(prefix).is_none()).then_some(SignatureProbe {
+            offset: 1024,
+            length: 104,
+            identify: ext::identify,
+        })
     }
     fn raw_view(&self) -> Option<RawView> {
         Some(RawView {

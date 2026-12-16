@@ -281,19 +281,25 @@ pub(in crate::archive) fn detect_with_progress(
             let mut buffer = [0u8; PROBE_BYTES];
             let bytes = &mut buffer[..probe.length];
             read_at(&mut cursor, probe.offset, bytes)?;
-            (probe.matches)(bytes)
+            (probe.identify)(bytes)
         } else {
-            false
+            None
         };
-        if extra || provider.adapter.recognizes(&prefix) {
+        if extra.is_some() || provider.adapter.recognizes(&prefix) {
             prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);
             interpretations.push(whole(
                 provider,
-                name,
-                &prefix,
+                extra.map_or_else(
+                    || provider.format_of(name, &prefix),
+                    |id| provider.named(id.into()),
+                ),
                 length,
                 Confidence::Signature,
-                "its signature at the start of the file",
+                if extra.is_some() {
+                    "a signature in the file header"
+                } else {
+                    "its signature at the start of the file"
+                },
             ));
         }
     }
@@ -302,8 +308,7 @@ pub(in crate::archive) fn detect_with_progress(
             if provider.adapter.recognizes_name(name, &prefix) {
                 interpretations.push(whole(
                     provider,
-                    name,
-                    &prefix,
+                    provider.format_of(name, &prefix),
                     length,
                     Confidence::Name,
                     "its name, as the format has no signature",
@@ -451,13 +456,11 @@ fn allowed_in_the_unpacker(found: &Interpretation) -> bool {
 
 fn whole(
     provider: &super::super::registry::RegisteredProvider,
-    name: &str,
-    prefix: &[u8],
+    (format, label): (String, String),
     length: u64,
     confidence: Confidence,
     evidence: &str,
 ) -> Interpretation {
-    let (format, label) = provider.format_of(name, prefix);
     Interpretation {
         id: format!("{format}@0"),
         format,
@@ -522,8 +525,7 @@ fn payloads(
     let evidence = format!("the first block its {} stream decodes to", outer.label);
     interpretations.push(whole(
         inner,
-        name,
-        &decoded,
+        inner.format_of(name, &decoded),
         length,
         Confidence::Payload,
         &evidence,
@@ -565,8 +567,7 @@ fn packages(
         )? {
             found.push(whole(
                 provider,
-                name,
-                prefix,
+                provider.format_of(name, prefix),
                 length,
                 Confidence::Contents,
                 evidence,
