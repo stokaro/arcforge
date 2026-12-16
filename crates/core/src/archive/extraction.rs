@@ -700,7 +700,15 @@ fn export_entry_to(
         }
         Ok(copied)
     })();
-    finish_replacement_stage(&stage, &target.parent, &file, !moved, warnings);
+    // FreeBSD publishes a new hard link, so its private name still
+    // needs the normal identity-checked cleanup even on success.
+    finish_replacement_stage(
+        &stage,
+        &target.parent,
+        &file,
+        !moved || cfg!(target_os = "freebsd"),
+        warnings,
+    );
     result
 }
 
@@ -826,11 +834,23 @@ fn publish_export(
     {
         arcforge_platform_fs::publish_open_file(_file, &target.parent, &target.leaf)
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "exclusive entry publication is unavailable",
-    ))
+    #[cfg(target_os = "freebsd")]
+    {
+        _directory.hard_link(_leaf, &target.parent, &target.leaf)
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "freebsd"
+    )))]
+    {
+        let _ = target;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "exclusive entry publication is unavailable",
+        ))
+    }
 }
 
 fn check_job(
@@ -4486,9 +4506,14 @@ impl<'a> Placer<'a> {
     ) -> Result<Moved, ArchiveError> {
         // The staged name is the held file's until the rename, unless
         // someone with this account's access swapped it.
-        #[cfg(unix)]
+        // Stage::moves_into declines the move optimization where there is
+        // no exclusive rename. Keep the operation unavailable there even
+        // if a caller ever bypasses that check.
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+        let rename = |_: &str| Err(io::Error::from(io::ErrorKind::Unsupported));
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let held = Handle::from_file(file.try_clone()?.into_std())?;
-        #[cfg(unix)]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let rename = |candidate: &str| {
             use rustix::fs::{RenameFlags, renameat_with};
             verify_named_file(stage, staged, &held)?;
