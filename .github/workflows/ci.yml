@@ -588,6 +588,10 @@ jobs:
           } else {
             ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
           }
+      - name: Verify the Windows archive save observer under exclusive access
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: ./scripts/test_windows_archive_pointer_observer.ps1
       - name: Exercise Windows archive menus, row dragging and native file drops
         id: windows-archive-pointer
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
