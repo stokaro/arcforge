@@ -350,6 +350,26 @@ fn vdi_dynamic_and_static_reach_the_fat_file_without_a_copy() {
 }
 
 #[test]
+fn a_fixed_vhd_footer_wins_over_the_ext_superblock_in_its_guest() {
+    let mut disk = image(VHD_FIXED);
+    let fs = image(include_bytes!(
+        "../../../../../../tests/fixtures/disk/ext4-1024.img.gz"
+    ));
+    assert_eq!(disk.len(), fs.len() + 512);
+    disk[..fs.len()].copy_from_slice(&fs);
+    let temp = Folder::new();
+    let path = temp.write("unknown", &disk);
+    let b = budget();
+    assert!(detect_file(&path, &b).unwrap().find("vhd").is_ok());
+    let doc = open(&path, &b, None).unwrap();
+    assert_eq!(doc.capabilities().format.id, "vhd");
+    let volume = nested(&doc, entry(&doc, "Logical disk.img"), &b, Some(0)).unwrap();
+    assert_eq!(volume.capabilities().format.id, "ext4");
+    let note = entry(&volume, "Cards/Field notes.txt");
+    assert_eq!(read_entry(&volume, note).unwrap(), b"Blue notes.\n");
+}
+
+#[test]
 fn vhd_footer_wins_over_the_guest_mbr_and_dynamic_blocks_respect_holes() {
     for x in [VHD_FIXED, VHD] {
         verify(x, "vhd")

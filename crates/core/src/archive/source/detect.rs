@@ -275,9 +275,12 @@ pub(in crate::archive) fn detect_with_progress(
     let mut first_chunk = false;
     for provider in registry.providers() {
         let mut extra = None;
+        // Read a nearby signature while the first block is still in the
+        // host's read-ahead cache. A recognized wrapper at the end of the
+        // file still takes precedence over its guest's file system.
         for probe in [
-            provider.adapter.trailer_signature(length),
             provider.adapter.signature_at(&prefix),
+            provider.adapter.trailer_signature(length),
         ]
         .into_iter()
         .flatten()
@@ -291,10 +294,7 @@ pub(in crate::archive) fn detect_with_progress(
             let mut buffer = [0u8; PROBE_BYTES];
             let bytes = &mut buffer[..probe.length];
             read_at(&mut cursor, probe.offset, bytes)?;
-            extra = (probe.identify)(bytes);
-            if extra.is_some() {
-                break;
-            }
+            extra = (probe.identify)(bytes).or(extra);
         }
         first_chunk |= extra.is_some_and(|id| provider.adapter.embeds_first_stream(id));
         if extra.is_some() || provider.adapter.recognizes(&prefix) {
