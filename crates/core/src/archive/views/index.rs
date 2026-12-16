@@ -24,6 +24,10 @@ pub(super) fn bad(reason: &str) -> ArchiveError {
 pub(super) fn le16(b: &[u8], i: usize) -> u64 {
     u16::from_le_bytes([b[i], b[i + 1]]).into()
 }
+pub(super) fn le64(b: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(b[at..at + 8].try_into().expect("fixed 64-bit field"))
+}
+
 pub(super) fn le32(b: &[u8], i: usize) -> u64 {
     u32::from_le_bytes(b[i..i + 4].try_into().expect("fixed 32-bit field")).into()
 }

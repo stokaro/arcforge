@@ -1,4 +1,5 @@
 //! Independent, compressed regular test images. Only the test loader inflates them.
+mod ntfs;
 use super::*;
 use std::io::Read as _;
 

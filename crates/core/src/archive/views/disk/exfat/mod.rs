@@ -4,16 +4,12 @@
 mod directory;
 mod system;
 
-use super::super::index::{Index, Span, bad, le16, le32};
+use super::super::index::{Index, Span, bad, le16, le32, le64};
 use super::ArchiveError;
 use super::fat::links::{Layout, Links};
 use directory::Directory;
 use std::collections::VecDeque;
 use system::Tables;
-
-fn le64(b: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(b[at..at + 8].try_into().expect("fixed 64-bit field"))
-}
 
 pub(super) fn read(ix: &mut Index<'_>, image: Span, b: &[u8]) -> Result<(), ArchiveError> {
     if !(9..=12).contains(&b[108]) || b[109] > 25 - b[108] {

@@ -6,6 +6,7 @@ mod fat;
 mod filesystem;
 mod gpt;
 mod mbr;
+mod ntfs;
 
 use super::super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, RawView};
 use super::super::source::{HostFile, ReadMeter, SourceWindow};
@@ -22,9 +23,10 @@ pub(super) const RAW: &str = "raw-disk";
 const RAW_LABEL: &str = "Raw disk image";
 const FAT: &str = "fat";
 const EXFAT: &str = "exfat";
+const NTFS: &str = "ntfs";
 
 pub(super) fn is_volume(format: &str) -> bool {
-    matches!(format, FAT | EXFAT)
+    matches!(format, FAT | EXFAT | NTFS)
 }
 const MBR: &str = "mbr";
 const GPT: &str = "gpt";
@@ -51,6 +53,7 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         APM => Some("Apple partition map"),
         FAT => Some("FAT volume"),
         EXFAT => Some("exFAT volume"),
+        NTFS => Some("NTFS volume"),
         _ => None,
     }
 }
@@ -61,6 +64,13 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     }
     if prefix.starts_with(b"\xeb\x76\x90EXFAT   ") && prefix[510..512] == [0x55, 0xaa] {
         return Some(EXFAT);
+    }
+    if prefix[0] == 0xeb
+        && prefix[2] == 0x90
+        && &prefix[3..11] == b"NTFS    "
+        && prefix[510..512] == [0x55, 0xaa]
+    {
+        return Some(NTFS);
     }
     if fat::recognizes(prefix) {
         return Some(FAT);
@@ -148,6 +158,7 @@ impl DiskProvider {
                 APM => apple::read(&mut ix, whole, &head)?,
                 FAT => fat::read(&mut ix, whole, &head)?,
                 EXFAT => exfat::read(&mut ix, whole, &head)?,
+                NTFS => ntfs::read(&mut ix, whole, &head)?,
                 _ => unreachable!(),
             }
             format
@@ -168,6 +179,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(RAW, RAW_LABEL),
                 variant(FAT, "FAT volume"),
                 variant(EXFAT, "exFAT volume"),
+                variant(NTFS, "NTFS volume"),
             ],
         }
     }
