@@ -757,6 +757,8 @@ func captureCliLink(_ archive: URL) throws {
 
     try start(archive, from: original, overriding: environment)
     defer { quit() }
+    let first = try awaitState("The document window disappeared") { archiveWindow() }
+    try shoot("00-path-bar", window: first)
     try choose(install, picture: true)
     try reportAndClose("isn’t on ArcForge’s PATH", picture: "03-installed")
     try checkShell(original)

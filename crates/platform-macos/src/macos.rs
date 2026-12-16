@@ -2286,6 +2286,29 @@ fn show_about_panel(mtm: MainThreadMarker, edition: &str) {
     }
 }
 
+enum PathIcon {
+    Archive,
+    Folder,
+    File,
+}
+
+impl PathIcon {
+    fn image(self) -> Option<Retained<NSImage>> {
+        // The standard file images can block the main thread on the
+        // same IconServices request as the file icon worker. These
+        // components describe positions in an archive, not disk paths.
+        let symbol = match self {
+            Self::Archive => "doc.zipper",
+            Self::Folder => "folder",
+            Self::File => "doc",
+        };
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(symbol),
+            None,
+        )
+    }
+}
+
 fn configure_item(item: &NSToolbarItem, title: &str, symbol: &str, action: Action) {
     let title = NSString::from_str(title);
     item.setLabel(&title);
@@ -4268,10 +4291,10 @@ impl NativeShell {
         unsafe {
             let class = objc2::runtime::AnyClass::get(c"NSPathControlItem")
                 .expect("NSPathControlItem is available on macOS 11+");
-            let part = |title: &str, image_name: &str| {
+            let part = |title: &str, icon: PathIcon| {
                 let item: Retained<AnyObject> = msg_send![class, new];
                 let _: () = msg_send![&*item, setTitle: &*NSString::from_str(title)];
-                let image = NSImage::imageNamed(&NSString::from_str(image_name));
+                let image = icon.image();
                 let _: () = msg_send![&*item, setImage: image.as_deref()];
                 item
             };
@@ -4282,15 +4305,15 @@ impl NativeShell {
                     part(
                         title,
                         if index == 0 {
-                            "NSMultipleDocuments"
+                            PathIcon::Archive
                         } else {
-                            "NSFolder"
+                            PathIcon::Folder
                         },
                     )
                 })
                 .collect();
             if let Some(file) = &file {
-                items.push(part(file, "NSMultipleDocuments"));
+                items.push(part(file, PathIcon::File));
             }
             let items = NSArray::from_retained_slice(&items);
             let _: () = msg_send![&*self.archive_path, setPathItems: &*items];
@@ -5777,6 +5800,14 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn path_bar_uses_template_symbols_instead_of_waiting_for_file_icons() {
+        for part in [PathIcon::Archive, PathIcon::Folder, PathIcon::File] {
+            let image = part.image().expect("a path symbol is available");
+            assert!(image.isTemplate(), "{:?} is a file icon", image.name());
+        }
+    }
 
     /// The error of macOS 26.7.3 after "Keep", read on a hosted runner.
     #[test]

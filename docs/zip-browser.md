@@ -202,7 +202,9 @@ same in full screen (#781).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
-The macOS path bar below the list follows a single selected item. Click a
+The macOS path bar below the list follows a single selected item. It uses
+system symbols for the archive, folders and the selected file. This lets
+the path render while the file icon service is still responding. Click a
 folder once to navigate to it, or click the archive name to go to its root.
 The mouse's Back and Forward buttons follow the same folder history as the
 navigation arrows.
