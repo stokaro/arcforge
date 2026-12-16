@@ -21,7 +21,6 @@ jobs:
             target: x86_64-apple-darwin
             cpu: x86_64
     env:
-      EPHEMERAL: ${{ runner.environment }}
       TARGET: ${{ matrix.target }}
       PROCESSOR: ${{ matrix.cpu }}
     steps:
@@ -36,6 +35,8 @@ jobs:
           name: cli-link-app-${{ matrix.target }}
           path: ${{ runner.temp }}/dist
       - name: Verify the menu in the packaged app, then start a fresh shell
+        env:
+          EPHEMERAL: ${{ runner.environment }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/results" "$RUNNER_TEMP/unpacked"
