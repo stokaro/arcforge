@@ -3,9 +3,9 @@
 These checks are part of #41. The
 [keyboard-only workflow](../macos-keyboard-workflow/README.md) describes how the
 package is built, the fixture and the display. The files here are the original
-artifact files, copied without changes. The artifacts expire on 2026-12-25.
+artifact files, copied without changes. The original #41 artifacts expire on 2026-12-25.
 
-The checks ran on packages of three product commits:
+The original checks ran on packages of three product commits. The placement and alert sections identify their later replays.
 
 | Product | Package | Change to the commit before it |
 | --- | --- | --- |
@@ -116,6 +116,37 @@ the same on both systems:
 Setting `AXFocused` on a row while Search Files has the keyboard gives the
 keyboard to the row. A selection of several rows that includes the row stays.
 Otherwise the row becomes the selection.
+
+The [December 16 replay](https://github.com/stokaro/arcforge/actions/runs/49685425272)
+ran [the placement observer](../../scripts/check_macos_overlay_placement.swift)
+at `0b455c950` on Free for ARM64 from `3fe946241` (macOS 15.8.3 and
+26.7.3, 1600 × 1200 at 1×). Each report contains seven states and 28
+in-pane frame checks. Search Files, Refresh, the path bar and the page control
+kept that order in the accessibility tree. The observer operated all four in
+each stable state and checked their positions during the drag. Both keyboard
+cycles above also passed in reverse. The View menu had one enabled window
+command in each mode. **Browse Images in Full Screen** stayed in the report
+as a separate command.
+
+The [single-container trial](https://github.com/stokaro/arcforge/actions/runs/49685876433)
+used the same observer and a separate Free build at
+[`13a61ed31`](https://github.com/stokaro/arcforge/commit/13a61ed3141bd8c84e8e699993e28973bd1aaef4).
+The prototype put the seven controls in one view above the renderer and
+passed clicks in the gaps through to the renderer. Compare `states` by
+name in each pair of `placement.json` reports. All 56 control frames and
+all 14 window child lists matched. Both layouts logged the frame warning
+on macOS 15 and returned the title at the path bar’s center in full screen
+on macOS 26. The path bar still navigated into Docs and back on both.
+These runs measured accessibility data and actions. They did not record
+speech. See the [placement decision](../../docs/architecture.md#macos-workspace-control-placement).
+
+| Layout | macOS 15 | macOS 26 |
+| --- | --- | --- |
+| Current | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685425272/artifacts/16948288591) | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685425272/artifacts/16949545022) |
+| Trial | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685876433/artifacts/16948822470) | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685876433/artifacts/16950275273) |
+
+The placement artifacts expire December 23, 2026. Each run's workflow
+records its build or package source, display setup and replay command.
 
 ## Focus after a start and in the Inspector
 

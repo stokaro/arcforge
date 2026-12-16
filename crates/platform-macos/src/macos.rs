@@ -3497,10 +3497,9 @@ impl NativeShell {
         );
         // Winit casts NSWindow.contentView back to its private WinitView for
         // cursor, IME and raw-window-handle operations, so it must remain the
-        // root content view. The window frame view gives us a legitimate
-        // sibling layer: the semantic AppKit split view sits immediately below
-        // the transparent WinitView and therefore supplies the live material
-        // without violating winit's ownership contract.
+        // root content view. The split view supplies material behind it.
+        // AppKit does not document siblings in the window frame. See the
+        // placement decision and native replay in docs/architecture.md (#714).
         frame_view.addSubview_positioned_relativeTo(
             &split_view,
             NSWindowOrderingMode::Below,
