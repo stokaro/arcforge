@@ -14,10 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            runner: macos-26
-          - target: x86_64-pc-windows-msvc
-            runner: windows-2025
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
@@ -43,7 +39,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth x11-utils libgl1-mesa-dri python3-pil xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity
       - name: Make the survey archive once for both appearances
         shell: bash
         run: |
