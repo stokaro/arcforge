@@ -233,7 +233,7 @@ pub fn split_file(
         .map(|(leaf, key, _)| (leaf, key))
         .collect();
     staging.publish_all(&files)?;
-    let _ = target.sync_parent();
+    let _ = staging.finish_batch();
     Ok(SplitReport {
         written: names
             .iter()
@@ -345,7 +345,7 @@ pub fn join_parts(
     }
     cancel.check()?;
     staging.publish_all(&[(leaf, key)])?;
-    let _ = target.sync_parent();
+    let _ = staging.finish_batch();
     Ok(SplitReport {
         written: vec![target.path.clone()],
         read: joined

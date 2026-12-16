@@ -2265,6 +2265,8 @@ struct StagingLocation<'a> {
     home: StageHome,
     leaf: PathBuf,
     remove_on_drop: bool,
+    #[cfg(target_os = "freebsd")]
+    settle_links: bool,
 }
 
 impl StagingLocation<'_> {
@@ -2286,6 +2288,8 @@ impl<'a> StagingZip<'a> {
             home: StageHome::create(target, &leaf)?,
             leaf,
             remove_on_drop: false,
+            #[cfg(target_os = "freebsd")]
+            settle_links: true,
         };
         let directory = cleanup
             .home
@@ -2474,6 +2478,22 @@ impl<'a> StagingZip<'a> {
             named.push(name.to_owned());
         }
         Ok(())
+    }
+
+    /// Flush a batch once, after its staging names have gone. On UFS this
+    /// also covers the deferred link count update from the last unlink.
+    pub(in crate::archive) fn finish_batch(self) -> io::Result<()> {
+        let target = self.cleanup.target;
+        #[cfg(target_os = "freebsd")]
+        let mut stage = self;
+        #[cfg(target_os = "freebsd")]
+        {
+            stage.cleanup.settle_links = false;
+            drop(stage);
+        }
+        #[cfg(not(target_os = "freebsd"))]
+        drop(self);
+        target.sync_parent()
     }
 
     /// The path of a staged file, for opening it with its siblings.
@@ -3190,6 +3210,11 @@ impl Drop for StagingZip<'_> {
             let _ = self.directory.remove_file(name);
         }
         self.cleanup.remove_on_drop = self.verify().is_ok();
+        #[cfg(target_os = "freebsd")]
+        {
+            let linked = !self.linked_files().is_empty();
+            self.cleanup.settle_links &= linked;
+        }
     }
 }
 
@@ -3197,6 +3222,13 @@ impl Drop for StagingLocation<'_> {
     fn drop(&mut self) {
         if self.remove_on_drop {
             let _ = self.home.folder(self.target).0.remove_dir(&self.leaf);
+            // Single-file writers may have flushed the destination before
+            // this directory was removed. UFS soft updates can still advance
+            // the published file's ctime as it retires the staging link.
+            #[cfg(target_os = "freebsd")]
+            if self.settle_links {
+                let _ = self.target.sync_parent();
+            }
         }
     }
 }
