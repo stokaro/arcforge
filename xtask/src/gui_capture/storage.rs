@@ -110,9 +110,58 @@ impl Fixtures {
                 "Addresses.hex",
                 include_bytes!("../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
             ),
+            (
+                "Field disk.img",
+                include_bytes!("../../../tests/fixtures/disk/gpt-4096.img").as_slice(),
+            ),
+            (
+                "Field Notes.dmg",
+                include_bytes!("../../../tests/fixtures/disk/udzo.dmg").as_slice(),
+            ),
+            (
+                "Samples.sqfs",
+                include_bytes!("../../../tests/fixtures/disk/fragment.sqfs").as_slice(),
+            ),
+            (
+                "Guides.cramfs",
+                include_bytes!("../../../tests/fixtures/disk/big.cramfs").as_slice(),
+            ),
         ] {
             let path = directory.join(name);
             fs::write(&path, bytes)?;
+            inputs.insert(name.into(), file_sha256(&path)?);
+        }
+        // Only the repository transport uses gzip. The desktop receives
+        // the original volume or disk image, with its own extension.
+        for (name, packed, length) in [
+            (
+                "Station.qcow2",
+                include_bytes!("../../../tests/fixtures/disk/qcow2-v3.img.gz").as_slice(),
+                589_824,
+            ),
+            (
+                "Cards.exfat",
+                include_bytes!("../../../tests/fixtures/disk/exfat.img.gz").as_slice(),
+                8_388_608,
+            ),
+            (
+                "Field notes.ntfs",
+                include_bytes!("../../../tests/fixtures/disk/ntfs.img.gz").as_slice(),
+                8_388_608,
+            ),
+            (
+                "Archive.ext4",
+                include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz").as_slice(),
+                8_388_608,
+            ),
+        ] {
+            let path = directory.join(name);
+            let mut reader = flate2::read::GzDecoder::new(packed).take(length + 1);
+            let mut file = fs::File::create_new(&path)?;
+            if std::io::copy(&mut reader, &mut file)? != length {
+                return Err(format!("wrong size for disk fixture {name}").into());
+            }
+            drop(file);
             inputs.insert(name.into(), file_sha256(&path)?);
         }
         fs::create_dir(directory.join(EXTRACTION_FOLDER))?;
@@ -127,6 +176,16 @@ impl Fixtures {
             "finder_zip_source": DITTO_FIXTURE,
             "compound_sources": "tests/fixtures/compound",
             "read_only_sources": {"Gallery.dll":"tests/fixtures/object-views/bitmap.bin","Paper Setup.exe":"tests/fixtures/nsis/solid-lzma.bin","Journal Setup.exe":"tests/fixtures/inno/solid-zip.bin","Swatches.aar":"tests/fixtures/apple-archive/linked.aar","Swatches.pkg":"tests/fixtures/apple-archive/example.pkg","Records.fv":"tests/fixtures/firmware/nested.fv","Addresses.hex":"tests/fixtures/firmware/sparse.ihex"},
+            "disk_sources": {
+                "Field disk.img": "tests/fixtures/disk/gpt-4096.img",
+                "Station.qcow2": "tests/fixtures/disk/qcow2-v3.img.gz",
+                "Field Notes.dmg": "tests/fixtures/disk/udzo.dmg",
+                "Cards.exfat": "tests/fixtures/disk/exfat.img.gz",
+                "Field notes.ntfs": "tests/fixtures/disk/ntfs.img.gz",
+                "Archive.ext4": "tests/fixtures/disk/ext4-1024.img.gz",
+                "Samples.sqfs": "tests/fixtures/disk/fragment.sqfs",
+                "Guides.cramfs": "tests/fixtures/disk/big.cramfs",
+            },
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
         })
@@ -315,9 +374,80 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
             Some("offset two\n"),
             None,
         ),
+        "142-gpt-partition" => (
+            "Field disk.img",
+            "gpt",
+            "Partition 2 - Files.img",
+            None,
+            None,
+        ),
+        "143-qcow-inside" => (
+            "Station.qcow2",
+            "fat",
+            "Documents/Field notes.txt",
+            Some("Blue notes.\n"),
+            None,
+        ),
+        "144-dmg-inside" => (
+            "Field Notes.dmg",
+            "fat",
+            "Documents/Field notes.txt",
+            Some("Blue notes.\n"),
+            None,
+        ),
+        "145-exfat-file" => (
+            "Cards.exfat",
+            "exfat",
+            "Cards/Card.txt",
+            Some("A blue card.\n"),
+            None,
+        ),
+        "146-ntfs-file" => (
+            "Field notes.ntfs",
+            "ntfs",
+            "Field notes.txt",
+            Some("Blue notes.\n"),
+            None,
+        ),
+        "147-ext4-file" => (
+            "Archive.ext4",
+            "ext4",
+            "Cards/Field notes.txt",
+            Some("Blue notes.\n"),
+            None,
+        ),
+        "148-squash-file" => (
+            "Samples.sqfs",
+            "squashfs",
+            "Notes/Blue.txt",
+            Some("Blue notes.\n"),
+            None,
+        ),
+        "149-cram-file" => (
+            "Guides.cramfs",
+            "cramfs",
+            "Guide.txt",
+            Some("Read the field notes.\n"),
+            None,
+        ),
         _ => return Err(format!("unknown compound scene {scene}").into()),
     };
-    if value["archive_open"] == true
+    let tab = u8::from(scene == "142-gpt-partition");
+    let source_matches = match scene {
+        "142-gpt-partition" => value["selected_size"] == 32768,
+        "143-qcow-inside" | "144-dmg-inside" => {
+            let outer = if scene == "143-qcow-inside" {
+                "qcow2"
+            } else {
+                "dmg"
+            };
+            value["enclosing_entries"]
+                == json!([[outer, "Logical disk.img"], ["mbr", "Partition 1.img"]])
+        }
+        _ => true,
+    };
+    if source_matches
+        && value["archive_open"] == true
         && value["archive_name"] == archive
         && value["snapshot_id"]
             .as_str()
@@ -327,7 +457,7 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
         && value["native_picker_pending"] == false
         && value["document_dirty"] == false
         && value["compound"]
-            == json!({"format":format,"inspector_tab":0,"preview":preview,"missing":missing})
+            == json!({"format":format,"inspector_tab":tab,"preview":preview,"missing":missing})
         && (scene != "135-resource-bitmap" || value["preview_image_size"] == json!([16, 16]))
     {
         Ok(())

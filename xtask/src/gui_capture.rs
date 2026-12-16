@@ -170,6 +170,14 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("139-apple-package-file", None),
     ("140-uefi-section", None),
     ("141-hex-address-range", None),
+    ("142-gpt-partition", None),
+    ("143-qcow-inside", None),
+    ("144-dmg-inside", None),
+    ("145-exfat-file", None),
+    ("146-ntfs-file", None),
+    ("147-ext4-file", None),
+    ("148-squash-file", None),
+    ("149-cram-file", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -3127,6 +3135,14 @@ fn validate_scene(
             | "139-apple-package-file"
             | "140-uefi-section"
             | "141-hex-address-range"
+            | "142-gpt-partition"
+            | "143-qcow-inside"
+            | "144-dmg-inside"
+            | "145-exfat-file"
+            | "146-ntfs-file"
+            | "147-ext4-file"
+            | "148-squash-file"
+            | "149-cram-file"
     ) {
         storage::validate_compound(value, scene)?;
     } else if scene == "95-split-zip-info" {
@@ -9982,6 +9998,70 @@ mod tests {
                 Some("offset two\n"),
                 None,
             ),
+            (
+                "142-gpt-partition",
+                "Field disk.img",
+                "gpt",
+                "Partition 2 - Files.img",
+                None,
+                None,
+            ),
+            (
+                "143-qcow-inside",
+                "Station.qcow2",
+                "fat",
+                "Documents/Field notes.txt",
+                Some("Blue notes.\n"),
+                None,
+            ),
+            (
+                "144-dmg-inside",
+                "Field Notes.dmg",
+                "fat",
+                "Documents/Field notes.txt",
+                Some("Blue notes.\n"),
+                None,
+            ),
+            (
+                "145-exfat-file",
+                "Cards.exfat",
+                "exfat",
+                "Cards/Card.txt",
+                Some("A blue card.\n"),
+                None,
+            ),
+            (
+                "146-ntfs-file",
+                "Field notes.ntfs",
+                "ntfs",
+                "Field notes.txt",
+                Some("Blue notes.\n"),
+                None,
+            ),
+            (
+                "147-ext4-file",
+                "Archive.ext4",
+                "ext4",
+                "Cards/Field notes.txt",
+                Some("Blue notes.\n"),
+                None,
+            ),
+            (
+                "148-squash-file",
+                "Samples.sqfs",
+                "squashfs",
+                "Notes/Blue.txt",
+                Some("Blue notes.\n"),
+                None,
+            ),
+            (
+                "149-cram-file",
+                "Guides.cramfs",
+                "cramfs",
+                "Guide.txt",
+                Some("Read the field notes.\n"),
+                None,
+            ),
         ] {
             assert!(SCENES.contains(&(name, None)), "{name} is missing");
             let mut observed = scene();
@@ -9993,6 +10073,26 @@ mod tests {
             observed["native_picker_pending"] = json!(false);
             observed["compound"] =
                 json!({"format":format,"inspector_tab":0,"preview":preview,"missing":missing});
+            if let Some(fmt) = match name {
+                "143-qcow-inside" => Some("qcow2"),
+                "144-dmg-inside" => Some("dmg"),
+                _ => None,
+            } {
+                assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
+                observed["enclosing_entries"] =
+                    json!([[fmt, "Logical disk.img"], ["mbr", "Partition 1.img"]]);
+                let mut other = observed.clone();
+                other["enclosing_entries"][1][1] = json!("Partition 2.img");
+                assert!(validate_scene(&other, name, None, [1280, 800]).is_err());
+            }
+            if name == "142-gpt-partition" {
+                assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
+                observed["compound"]["inspector_tab"] = json!(1);
+                observed["selected_size"] = json!(32768);
+                let mut stale = observed.clone();
+                stale["selected_size"] = json!(4096);
+                assert!(validate_scene(&stale, name, None, [1280, 800]).is_err());
+            }
             if name == "135-resource-bitmap" {
                 assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
                 observed["preview_image_size"] = json!([8, 16]);
@@ -10006,7 +10106,10 @@ mod tests {
                 ("/native_picker_pending", json!(true)),
                 ("/selection_count", json!(0)),
                 ("/selected_entry_name", json!("other.txt")),
-                ("/compound/inspector_tab", json!(1)),
+                (
+                    "/compound/inspector_tab",
+                    json!(if name == "142-gpt-partition" { 0 } else { 1 }),
+                ),
                 ("/compound/format", json!("zip")),
                 ("/compound/preview", json!("stale")),
                 ("/compound/missing", json!("other.cab")),
