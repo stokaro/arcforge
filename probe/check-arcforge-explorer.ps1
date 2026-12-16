@@ -94,14 +94,16 @@ public static class DropDesktop {
 }
 '@
 
-function Wait-For([string]$Name, [scriptblock]$Probe) {
+# The probe runs in the scope of Wait-For. Keep the wait description
+# distinct from the archive item name in Drag-Row.
+function Wait-For([string]$Description, [scriptblock]$Probe) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 25) {
         $result = & $Probe
         if ($result) { return $result }
         Start-Sleep -Milliseconds 100
     }
-    throw "Timed out waiting for $Name."
+    throw "Timed out waiting for $Description."
 }
 
 function Capture-Desktop([string]$Path) {
@@ -297,13 +299,13 @@ try {
         }
 
         Drag-Row $rootName 'stop'
-        $writing = '^Extracting dropped items · (\d+) of (\d+)$'
+        $writing = '^Extracting dropped items · (\d+) of 4$'
         $reading = $null
         $clock = [Diagnostics.Stopwatch]::StartNew()
         while ($null -eq $reading -and $clock.Elapsed.TotalSeconds -lt 90) {
             # Stop once a part is complete and the next one is still written.
             foreach ($text in Read-Texts) {
-                if ($text -match $writing -and [int]$Matches[1] -ge 1) { $reading = $text }
+                if ($text -match $writing -and [int]$Matches[1] -in 1..3) { $reading = $text }
             }
             if ($null -eq $reading) { Start-Sleep -Milliseconds 100 }
         }
@@ -339,12 +341,7 @@ try {
         foreach ($item in $kept) { Write-Output "Kept $($item.path) $($item.size)" }
         Write-Output "Status after Esc: $($status -join ' | ')"
         Write-Output "Shell dialogs after Esc: $($dialogs -join ' | ')"
-        foreach ($item in $kept) {
-            if (-not ($item.path -eq $rootName -or $item.path.StartsWith("$rootName\", [StringComparison]::Ordinal))) {
-                throw "Esc left an item outside the dropped folder: $($item.path)"
-            }
-            if ($null -ne $item.size -and $item.size -gt $PartBytes) { throw "Esc left an oversized file: $($item.path)" }
-        }
+        if ($kept.Count -ne 0) { throw 'Explorer received files after Esc interrupted staging.' }
         if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) { throw 'Esc changed the source archive.' }
         if ($process.HasExited) { throw "ArcForge exited with $($process.ExitCode)." }
         [ordered]@{

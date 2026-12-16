@@ -595,8 +595,13 @@ private func verifyPromisedFiles(in target: URL) throws {
                 try resolveFolderGrant("Allow", requirePanel: true, frame: "10-sandbox-allow-folder")
             }
             try confirmReplacement("Cancel", frame: "09-finder-replace-cancel")
-            _ = try wait("Cancel left a written item or a recovery copy") {
-                (try? deliveredNames(in: target)) == ["Guide.txt"] && recordedCopies().isEmpty ? true : nil
+            // The confirmation can disappear before the promise writer
+            // has returned. Wait for the worker result before dragging again.
+            _ = try wait("The canceled replacement did not settle") {
+                texts(window).contains("Canceled the drop")
+                    && (try? deliveredNames(in: target)) == ["Guide.txt"]
+                    && recordedCopies().isEmpty
+                    && hit(goal, owner: finder.processIdentifier) ? true : nil
             }
             try require(try Data(contentsOf: existingGuide) == originalGuide, "Cancel replaced the existing file")
 
@@ -871,7 +876,8 @@ private func inventory(_ root: URL) throws -> [Output] {
     do {
         // Stop once a part is complete and the next one is still written.
         total = try wait("ArcForge did not show the drop writing its second part", timeout: 60) {
-            guard let (done, total) = dropProgress(window), done >= 1 else { return nil as (Int, Int)? }
+            guard let (done, total) = dropProgress(window), total == 4, (1..<total).contains(done)
+            else { return nil as (Int, Int)? }
             return (done, total)
         }.1
     } catch {
@@ -883,10 +889,11 @@ private func inventory(_ root: URL) throws -> [Output] {
     guard let frame = bounds(stop) else { throw Failure("The Stop button had no frame") }
     let press = CGPoint(x: frame.midX, y: frame.midY)
     try require(hit(press, owner: application.processIdentifier), "The Stop button was covered")
-    let before = dropProgress(window)
+    guard let (before, count) = dropProgress(window), count == total, (1..<total).contains(before)
+    else { throw Failure("The last part finished before Stop could be pressed") }
     try post(.leftMouseDown, press)
     try post(.leftMouseUp, press)
-    print("Pressed Stop at \(press) while the status row read \(String(describing: before)) of \(total)")
+    print("Pressed Stop at \(press) while the status row read \(before) of \(total)")
     do {
         _ = try wait("The drop did not end after Stop", timeout: 30) {
             dropProgress(window) == nil && button(window, "Stop") == nil ? true : nil
@@ -899,7 +906,7 @@ private func inventory(_ root: URL) throws -> [Output] {
     var listing = try inventory(target)
     _ = try wait("The destination kept changing after Stop", timeout: 20) {
         RunLoop.main.run(until: Date().addingTimeInterval(1))
-        let again = (try? inventory(target)) ?? []
+        guard let again = try? inventory(target) else { return nil as Bool? }
         defer { listing = again }
         return again.map(\.path) == listing.map(\.path) && again.map(\.size) == listing.map(\.size) ? true : nil
     }
@@ -910,6 +917,12 @@ private func inventory(_ root: URL) throws -> [Output] {
     }
     print("Finder windows after Stop: \(finderWindows)")
     try capture(output, "02-arcforge-after-stop")
+    try require(status.contains("Canceled the drop"), "ArcForge did not confirm cancellation")
+    let files = listing.filter { !$0.path.hasSuffix("/") }
+    let parts = Set((1...total).map { "Large Payload/Part \($0).bin" })
+    try require(files.allSatisfy { parts.contains($0.path) }, "Unexpected part name after Stop")
+    try require(files.filter { $0.size == partBytes }.count < total, "Stop allowed the whole folder through")
+    try require(files.filter { $0.size < partBytes }.count <= 1, "More than one part is incomplete")
     for item in listing {
         print("Kept \(item.path) \(item.size) bytes\(item.path.hasSuffix("/") ? "" : item.size == partBytes ? " (complete)" : " (partial)")")
         try require(item.path == "Large Payload/" || item.path.hasPrefix("Large Payload/"),
@@ -918,7 +931,7 @@ private func inventory(_ root: URL) throws -> [Output] {
     }
     try require(try Data(contentsOf: archive) == source, "Stop changed the original archive")
     let report: [String: Any] = [
-        "part_bytes": partBytes, "parts": total,
+        "part_bytes": partBytes, "parts": total, "parts_finished_before_stop": before,
         "status_after_stop": status, "finder_windows": finderWindows,
         "kept": listing.map { ["path": $0.path, "size": $0.size, "complete": $0.size == partBytes] as [String: Any] },
     ]

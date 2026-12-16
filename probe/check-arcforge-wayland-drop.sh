@@ -60,6 +60,12 @@ sway_socket=( "$XDG_RUNTIME_DIR"/sway-ipc.*.sock )
 export WAYLAND_DISPLAY=${wayland_socket[0]##*/}
 export SWAYSOCK=${sway_socket[0]}
 
+if [[ "$mode" == stop ]]; then
+    # Ask for the AT-SPI tree before ArcForge creates the workspace.
+    gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
+fi
+
 archive_title='Archive Drag.zip'
 target_title='ArcForge Drop Target'
 filename='Guide café.txt'
@@ -274,6 +280,7 @@ PY
 # row while the parts are still written, and record what each side keeps.
 stop_during_write() {
     local src_line dst_line reading status finished
+    wait_for 'the ArcForge accessibility tree' accessibility_node arcforge name 'Archive contents'
     src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
     dst_line=$(( $(wc -l < "$receiver_log") + 1 ))
     xdotool mousemove --sync "$start_x" "$start_y" mousedown 1
@@ -292,7 +299,7 @@ stop_during_write() {
     reading=
     for _ in {1..300}; do
         # Stop once a part is complete and the next one is still written.
-        reading=$(accessibility_node arcforge match 'Extracting dropped items · [1-9][0-9]* of [0-9]+' | head -n 1) || true
+        reading=$(accessibility_node arcforge match 'Extracting dropped items · [1-3] of 4' | head -n 1) || true
         if [[ -n "$reading" ]]; then break; fi
         sleep 0.1
     done
@@ -306,8 +313,9 @@ stop_during_write() {
     printf 'stop: pressed Stop while the status row read "%s"\n' "$reading"
     wait_for 'the transfer ending after Stop' fresh_lines "$output/arcforge-protocol.log" \
         "$src_line" 'wayland archive drag: finished '
-    finished=$(tail -n "+$src_line" "$output/arcforge-protocol.log" | grep -m 1 -o 'wayland archive drag: finished .*')
+    finished=$(tail -n "+$src_line" "$output/arcforge-protocol.log" | grep -Eo 'wayland archive drag: finished Ok\((true|false)\)')
     printf 'stop: %s\n' "$finished"
+    [[ "$finished" == 'wayland archive drag: finished Ok(false)' ]]
     copies_gone() { [[ $(private_copies) -eq 0 ]]; }
     wait_for 'the stopped drop removing its private copy' copies_gone
     progress_gone() { ! accessibility_node arcforge match 'Extracting dropped items · .*' >/dev/null; }
@@ -315,6 +323,8 @@ stop_during_write() {
     sleep 2
     status=$(accessibility_node arcforge match '.*([Dd]rop|[Ss]top|[Cc]ancel|[Ee]xtract).*' | sort -u | paste -sd '|' -) || true
     printf 'stop: status after Stop: %s\n' "$status"
+    kill -0 "$receiver_pid" || { echo 'Nautilus exited after Stop' >&2; return 1; }
+    bounds "$target_title" >/dev/null
     (cd "$destination" && find . -mindepth 1 -printf 'stop: kept %P %s\n')
     grim "$output/after-stop.png"
     cmp "$output/original-archive.zip" "$archive"
@@ -332,6 +342,7 @@ for item in sorted(Path(destination).rglob("*")):
     size = None if item.is_dir() else item.stat().st_size
     assert size is None or size <= int(part_bytes), f"Stop left an oversized {relative}"
     kept.append({"path": relative, "size": size})
+assert not kept, f"Nautilus received files before the drop was ready: {kept}"
 json.dump({
     "part_bytes": int(part_bytes),
     "status_row_before_stop": reading,
@@ -342,6 +353,7 @@ json.dump({
 PY
 
     # The workspace stays usable: a second, small drop still arrives.
+    dst_line=$(( $(wc -l < "$receiver_log") + 1 ))
     src_line=$(( $(wc -l < "$output/arcforge-protocol.log") + 1 ))
     xdotool mousemove --sync "$((arc_x + standalone_x))" "$((arc_y + standalone_y))" mousedown 1
     for step in {1..15}; do
@@ -352,6 +364,8 @@ PY
     done
     wait_for 'ArcForge beginning the second drag' fresh_lines "$output/arcforge-protocol.log" \
         "$src_line" 'wayland archive drag: offer '
+    wait_for 'Nautilus accepting the next file' fresh_lines "$receiver_log" \
+        "$dst_line" 'wl_data_offer[@#][0-9]+\.accept\([^)]*"text/uri-list"\)'
     xdotool mouseup 1
     wait_for 'the small drop after Stop' cmp -s "$output/fixture.txt" "$destination/$standalone"
     wait_for 'the second transfer finishing' fresh_lines "$output/arcforge-protocol.log" \
