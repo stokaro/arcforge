@@ -3022,6 +3022,54 @@ fn ready_drag_does_not_prepare_ordinary_selection_changes() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn ready_drag_budgets_the_whole_selection_and_keeps_on_demand_urls_available() {
+    const FOUR_MIB: usize = 4 * 1024 * 1024;
+    for (count, size, last_extra, starts) in [
+        (32, 1, 0, true),
+        (33, 1, 0, false),
+        (2, FOUR_MIB, 0, true),
+        (2, FOUR_MIB, 1, false),
+    ] {
+        let fixture = Fixture::new(b"unused.txt");
+        let body = vec![b'x'; size + last_extra];
+        let names: Vec<_> = (0..count).map(|id| format!("File{id:02}.txt")).collect();
+        let files: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let len = if index + 1 == count { body.len() } else { size };
+                (name.as_bytes(), &body[..len])
+            })
+            .collect();
+        fs::write(&fixture.path, stored_zip_entries(&files)).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        workspace.select_all_visible(&context);
+        drag_first_row(&mut workspace, &context);
+        workspace.prepare_drag_file_urls(&context);
+        assert_eq!(
+            workspace.drag_file_urls.started(),
+            starts,
+            "files={count} last={}",
+            body.len()
+        );
+        if !starts {
+            let (requests, ended, _work) = workspace.prepare_native_archive_drag(&context).unwrap();
+            assert_eq!(requests.len(), count);
+            assert!(
+                requests
+                    .iter()
+                    .all(|item| item.immediate.is_none() && item.open.is_some())
+            );
+            ended(false);
+        }
+        wait_for_drag_result(|| !workspace.hold_window_close());
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn ready_drag_is_bound_to_the_source_window_even_when_row_ids_and_generations_match() {
     let first = Fixture::new(b"first.txt");
     let second = Fixture::new(b"second.txt");
