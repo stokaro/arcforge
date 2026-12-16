@@ -158,13 +158,27 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
                 assert_eq!(view.archive_name, name);
                 let nested = matches!(scene, Scene::QcowNested | Scene::DmgNested);
                 assert_eq!(workspace.levels.depth(), if nested { 2 } else { 0 });
+                assert_eq!(view.enclosing_entries.len(), workspace.levels.depth());
                 if nested {
+                    let outer = if scene == Scene::QcowNested {
+                        "qcow2"
+                    } else {
+                        "dmg"
+                    };
+                    assert_eq!(view.enclosing_entries[0], [outer, "Logical disk.img"]);
+                    assert_eq!(view.enclosing_entries[1], ["mbr", "Partition 1.img"]);
                     assert_eq!(view.format, "fat");
                     assert_eq!(workspace.levels.outer()[1].child.name, "Partition 1.img");
                 }
                 if scene == Scene::GptPartition {
                     assert_eq!(view.inspector_tab, 1);
                     assert_eq!(view.selected_entry, "Partition 2 - Files.img");
+                    assert_eq!(view.selected_size, Some(32_768));
+                } else if matches!(
+                    view.format.as_str(),
+                    "fat" | "exfat" | "ntfs" | "ext4" | "squashfs" | "cramfs"
+                ) {
+                    assert_eq!(view.selected_size, Some(expected.unwrap().len() as u64));
                 }
                 assert_eq!(view.preview.as_deref(), expected);
                 assert!(!view.picker_pending);

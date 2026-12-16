@@ -14527,7 +14527,18 @@ fn table_columns(
                         content = content
                             .max(f32::from(arcforge_core::settings::MIN_ARCHIVE_COLUMN_WIDTH));
                     }
-                    let preferred = (column.width() * scale).round().max(content);
+                    // Give Name the unused timestamp space even when all
+                    // five default widths would fit in the viewport.
+                    let undated = column == Column::Modified
+                        && !use_date_template
+                        && !rows
+                            .iter()
+                            .any(|&row| columns::has_modified_time(document, row));
+                    let preferred = if undated {
+                        content
+                    } else {
+                        (column.width() * scale).round().max(content)
+                    };
                     let minimum = if !can_fit {
                         preferred
                     } else if rows.len() <= columns::AUTO_SIZE_SAMPLE_ROWS

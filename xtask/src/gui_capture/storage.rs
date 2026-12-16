@@ -433,20 +433,22 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
         _ => return Err(format!("unknown compound scene {scene}").into()),
     };
     let tab = u8::from(scene == "142-gpt-partition");
-    let source_matches = match scene {
-        "142-gpt-partition" => value["selected_size"] == 32768,
-        "143-qcow-inside" | "144-dmg-inside" => {
-            let outer = if scene == "143-qcow-inside" {
-                "qcow2"
-            } else {
-                "dmg"
-            };
-            value["enclosing_entries"]
-                == json!([[outer, "Logical disk.img"], ["mbr", "Partition 1.img"]])
+    let parents = match scene {
+        "143-qcow-inside" => json!([["qcow2", "Logical disk.img"], ["mbr", "Partition 1.img"]]),
+        "144-dmg-inside" => json!([["dmg", "Logical disk.img"], ["mbr", "Partition 1.img"]]),
+        _ => json!([]),
+    };
+    // Each disk scene selects a complete, known text file except for the
+    // GPT scene, which selects the partition itself on the Info tab.
+    let size_matches = match format {
+        "gpt" => value["selected_size"] == 32_768,
+        "fat" | "exfat" | "ntfs" | "ext4" | "squashfs" | "cramfs" => {
+            preview.is_some_and(|text| value["selected_size"] == text.len())
         }
         _ => true,
     };
-    if source_matches
+    if size_matches
+        && value["enclosing_entries"] == parents
         && value["archive_open"] == true
         && value["archive_name"] == archive
         && value["snapshot_id"]

@@ -235,7 +235,7 @@ pub(crate) fn create(
     let writable = work.join("writable.dmg");
     crate::run(
         Command::new("hdiutil")
-            .args(["create", "-quiet", "-volname", VOLUME_NAME])
+            .args(["create", "-volname", VOLUME_NAME])
             .args(["-fs", "HFS+", "-format", "UDRW", "-size"])
             .arg(format!("{megabytes}m"))
             .arg("-srcfolder")
