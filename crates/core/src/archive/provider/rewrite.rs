@@ -2701,6 +2701,7 @@ impl<'a> StagingZip<'a> {
             .as_ref()
             .map(|identity| SourceStamp::of(identity.as_file()))
         {
+            eprintln!("stamp after unlink {stamp:?} sync failure {deferred_unlink:?}");
             source.stamp.refresh(stamp);
         }
         #[cfg(test)]

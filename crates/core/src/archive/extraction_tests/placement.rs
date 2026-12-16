@@ -252,7 +252,12 @@ fn preserve_metadata_restores_known_times_after_descendants_and_limits_permissio
     };
     let preview = fixture.preview(&options);
     let metadata = preview.metadata.unwrap();
-    let directory_times = cfg!(any(target_os = "macos", target_os = "linux", windows));
+    let directory_times = cfg!(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "freebsd",
+        windows
+    ));
     let parent_time = metadata
         .iter()
         .find(|entry| entry.path == "new")
