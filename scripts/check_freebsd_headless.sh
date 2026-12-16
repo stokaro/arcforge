@@ -31,4 +31,4 @@ fi
 cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
-cargo test --locked --all-features --no-fail-fast -p arcforge-core -p arcforge-cli
+cargo test --locked --all-features --no-fail-fast -p arcforge-platform-fs -p arcforge-core -p arcforge-cli
