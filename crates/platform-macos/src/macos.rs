@@ -211,10 +211,7 @@ fn present_input_review(
         let width = 460.0;
         let height = (review.entries.lines().count() as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
-        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
-        let text = alert::review_text(mtm, frame);
+        let (scroll, text) = alert::review_views(mtm, frame);
         extraction_form::accessibility_label(&text, "Details");
         text.setMaxSize(NSSize::new(width, 1_000_000.0));
         text.setTextContainerInset(NSSize::new(5.0, 5.0));
