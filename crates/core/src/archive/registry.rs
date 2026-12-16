@@ -104,6 +104,13 @@ pub struct WrittenArchive {
 pub trait ArchiveProvider: Send + Sync {
     fn descriptor(&self) -> ProviderDescriptor;
 
+    /// A one-open adapter for an explicitly selected format that cannot be
+    /// recognized. Only exact registered format IDs qualify. Ordinary
+    /// formats must still appear among the interpretations of the source.
+    fn explicit_reader(&self, _format: &str) -> Option<Box<dyn ArchiveProvider>> {
+        None
+    }
+
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
     fn recognizes(&self, prefix: &[u8]) -> bool;
 
@@ -953,7 +960,7 @@ impl ProviderRegistry {
             .register(super::provider::ZipProvider)
             .expect("valid built-in ZIP descriptor");
         registry
-            .register(super::stream::StreamProvider)
+            .register(super::stream::StreamProvider::default())
             .expect("valid built-in stream descriptor");
         #[cfg(not(arcforge_variant = "unpacker-free"))]
         {

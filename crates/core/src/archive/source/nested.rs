@@ -785,6 +785,47 @@ pub(in crate::archive) struct Parent<'a> {
     entry: LayerEntry,
 }
 
+/// Only a provider that advertises the exact ID can opt in. In particular,
+/// a file name or an unrelated signature never selects a headerless stream.
+fn explicit_reader(
+    registry: &ProviderRegistry,
+    choice: &str,
+    length: u64,
+) -> Option<(Detection, RegisteredProvider)> {
+    let choice = choice.strip_suffix("@0").unwrap_or(choice);
+    registry.providers().find_map(|provider| {
+        let descriptor = &provider.descriptor;
+        let format = descriptor
+            .variants
+            .iter()
+            .find(|variant| variant.id.eq_ignore_ascii_case(choice))?;
+        let adapter = provider.adapter.explicit_reader(&format.id)?;
+        let interpretation = Interpretation {
+            id: format!("{}@0", format.id),
+            format: format.id.clone(),
+            label: format.label.clone(),
+            provider: descriptor.id.clone(),
+            offset: 0,
+            length,
+            confidence: Confidence::Explicit,
+            evidence: "Explicitly selected. No header identifies this format.".into(),
+            route: Route::Window,
+        };
+        Some((
+            Detection {
+                length,
+                program: None,
+                interpretations: vec![interpretation],
+                default: None,
+            },
+            RegisteredProvider {
+                adapter,
+                descriptor: descriptor.clone(),
+            },
+        ))
+    })
+}
+
 /// Detect `source` and open the chosen interpretation.
 pub(in crate::archive) fn open_detected(
     registry: &ProviderRegistry,
@@ -794,14 +835,24 @@ pub(in crate::archive) fn open_detected(
     parent: Option<Parent<'_>>,
     request: &OpenRequest<'_>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
-    let detection = super::detect_with_progress(
-        registry,
-        &source,
-        name,
-        request.budget,
-        request.limits,
-        &request.progress,
-    )?;
+    request.budget.check()?;
+    let (detection, explicit) = match request
+        .open_as
+        .and_then(|choice| explicit_reader(registry, choice, source.len()))
+    {
+        Some((detection, provider)) => (detection, Some(provider)),
+        None => (
+            super::detect_with_progress(
+                registry,
+                &source,
+                name,
+                request.budget,
+                request.limits,
+                &request.progress,
+            )?,
+            None,
+        ),
+    };
     // A file no format claims may belong to a layout ArcForge recognizes
     // and does not read, such as a split ZIP: say so, rather than that it
     // is not an archive. The selected file, or the parts of a split joined,
@@ -838,8 +889,16 @@ pub(in crate::archive) fn open_detected(
                 .cloned()
         })
         .flatten();
+    let reader = |item: &Interpretation| {
+        explicit
+            .as_ref()
+            .or_else(|| registry.provider(&item.provider))
+            .ok_or_else(|| {
+                ArchiveError::Unsupported(format!("provider {} is not registered", item.provider))
+            })
+    };
     let opened = open_interpretation(
-        registry,
+        reader(&chosen)?,
         &source,
         name,
         selected,
@@ -860,7 +919,7 @@ pub(in crate::archive) fn open_detected(
                 outer.description()
             );
             open_interpretation(
-                registry,
+                reader(&outer)?,
                 &source,
                 name,
                 selected,
@@ -877,7 +936,7 @@ pub(in crate::archive) fn open_detected(
                 chosen.label
             );
             open_interpretation(
-                registry,
+                reader(&stream)?,
                 &source,
                 name,
                 selected,
@@ -911,7 +970,7 @@ fn choose<'a>(
 
 #[allow(clippy::too_many_arguments)]
 fn open_interpretation(
-    registry: &ProviderRegistry,
+    provider: &RegisteredProvider,
     source: &Arc<dyn ReadSource>,
     name: &str,
     selected: &Path,
@@ -922,9 +981,7 @@ fn open_interpretation(
     warning: Option<String>,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let budget = request.budget;
-    let provider = registry.provider(&chosen.provider).ok_or_else(|| {
-        ArchiveError::Unsupported(format!("provider {} is not registered", chosen.provider))
-    })?;
+
     let whole = chosen.is_whole(source.len());
     // The parts of a split, joined: copied into a private file for the
     // provider, and saved only as a new file.

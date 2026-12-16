@@ -29,7 +29,10 @@ use super::{
 /// The bytes read to recognize a format and to fingerprint the source.
 const HEAD_BYTES: u64 = 512;
 
-pub(in crate::archive) struct StreamProvider;
+#[derive(Default)]
+pub(in crate::archive) struct StreamProvider {
+    explicit: Option<StreamFormat>,
+}
 
 fn variant(format: StreamFormat) -> FormatCapabilities {
     let mut operations = vec![
@@ -71,6 +74,15 @@ impl ArchiveProvider for StreamProvider {
             version: env!("CARGO_PKG_VERSION").into(),
             variants: StreamFormat::ALL.into_iter().map(variant).collect(),
         }
+    }
+
+    fn explicit_reader(&self, format: &str) -> Option<Box<dyn ArchiveProvider>> {
+        let explicit = StreamFormat::ALL
+            .into_iter()
+            .find(|candidate| candidate.explicit_only() && candidate.id() == format)?;
+        Some(Box::new(Self {
+            explicit: Some(explicit),
+        }))
     }
 
     fn recognizes(&self, prefix: &[u8]) -> bool {
@@ -180,9 +192,11 @@ impl ArchiveProvider for StreamProvider {
         let stamp = Stamp::of(&file)?;
         let identity = Handle::from_file(file.try_clone()?)?;
         let mut head = Vec::new();
-        (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
-        meter.add(head.len() as u64);
-        file.rewind()?;
+        if self.explicit.is_none() {
+            (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
+            meter.add(head.len() as u64);
+            file.rewind()?;
+        }
         let mut counted = Counted {
             inner: &mut file,
             count: head.len() as u64,
@@ -192,7 +206,9 @@ impl ArchiveProvider for StreamProvider {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let format = StreamFormat::from_signature(&head)
+        let format = self
+            .explicit
+            .or_else(|| StreamFormat::from_signature(&head))
             .or_else(|| StreamFormat::from_name(&name, &head))
             .ok_or_else(|| {
                 ArchiveError::Unsupported("not a recognized compressed stream".into())
@@ -553,7 +569,7 @@ impl StreamSession {
                     push("Largest code", format!("{} bits", window.trailing_zeros()));
                 }
                 StreamFormat::Bzip2 => push("Block size", format!("{window} bytes")),
-                StreamFormat::LzmaAlone | StreamFormat::Lzip => {
+                StreamFormat::LzmaAlone | StreamFormat::Lzip | StreamFormat::Lzma2Raw => {
                     push("Dictionary", size_text(window));
                 }
                 _ => push("Window", size_text(window)),

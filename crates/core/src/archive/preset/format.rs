@@ -68,8 +68,8 @@ impl PresetFormat {
             Self::Tar(None),
         ]
         .into_iter()
-        .chain(StreamFormat::ALL.map(|stream| Self::Tar(Some(stream))))
-        .chain(StreamFormat::ALL.map(Self::Stream))
+        .chain(StreamFormat::automatic().map(|stream| Self::Tar(Some(stream))))
+        .chain(StreamFormat::automatic().map(Self::Stream))
         .collect()
     }
 

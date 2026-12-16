@@ -28,7 +28,10 @@ found in it: ID, path, kind, size and SHA-256. A fixture can be derived from
 another by declared mutations, as `zip-recovered` is cut from a CPython ZIP
 before its central directory. `test` is the outcome the format's own checks
 allow: `verified`, or `unverified` where the format records no data check
-(raw TAR, `.lzma`, Brotli, `.Z`, a scanned ZIP). `unwritten` lists members an
+(raw TAR, raw Deflate, raw LZMA2, `.lzma`, Brotli, `.Z`, a scanned ZIP).
+The `explicit` entry point passes the fixture's format through Open As.
+These cases exercise listing and reading without claiming automatic detection.
+`unwritten` lists members an
 extraction never writes under their own name, with the documented rule.
 
 `negative` cases change a fixture's bytes, or read another reference file

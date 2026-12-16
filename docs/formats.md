@@ -23,7 +23,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | --- | --- | --- | --- | --- | --- | --- |
 | `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (aes-crypto, deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
-| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims |
+| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
 | `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
 | `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
@@ -576,6 +576,66 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | --- | --- | --- | --- | --- |
 | lzw | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
 
+### Raw Deflate stream (`deflate-raw`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. Explicit format choice in the CLI and core only. Reads one unchecked payload. Never guesses a format or opens the payload as TAR automatically.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | unsupported |  | Choose --open-as deflate-raw. No signature or suffix selects this format. |
+| list | partial |  | One entry. Drop the matching suffix from the input name or append .out when the suffix differs. |
+| metadata | partial |  | A 32 KiB history window. The size is unknown until decoded. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Requires a complete Deflate stream with no trailing bytes. No checksum is stored, so a successful read is unverified. |
+| create | unsupported |  | Read only. Use gzip or XZ to write a stream with a header and a check value. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| deflate | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
+
+### Raw LZMA2 stream (`lzma2-raw`)
+
+Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Provider: `stream-rs`. Explicit format choice in the CLI and core only. Reads one unchecked payload. Never guesses a format or opens the payload as TAR automatically.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | unsupported |  | Choose --open-as lzma2-raw. No signature or suffix selects this format. |
+| list | partial |  | One entry. Drop the matching suffix from the input name or append .out when the suffix differs. |
+| metadata | partial |  | Uses an 8 MiB dictionary. The size is unknown until decoded. |
+| read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
+| raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
+| transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
+| test | partial |  | Requires a complete LZMA2 stream with no trailing bytes. No checksum is stored, so a successful read is unverified. |
+| create | unsupported |  | Read only. Use gzip or XZ to write a stream with a header and a check value. |
+| rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
+| repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | A stream compresses one file. |
+| volumes | unsupported |  | A stream is one file. A byte split of one, such as name.gz.001, opens from any part as the joined file (#84). |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The stream policies in docs/streams.md: no name, time or permissions are stored or applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lzma2 | partial | unsupported |  | Within the decoder's output, input and time budgets, with the memory its window needs. |
+
 ### RAR (`rar`)
 
 Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery. Provider: `rars`. Also: rar5, cbr. Reading, testing and extracting RAR 1.3 to 7, creating RAR 4 and RAR 5 with recovery records and recovery volumes, deleting, renaming and commenting in RAR 1.5 to 5, repairing from a recovery record and rebuilding volumes from recovery volumes (#83). Reading and writing encrypted archives with a session password or one remembered in the system's credential store (#49), and reading and writing volume sets (#84), and editing encrypted archives with it (#402, #507).
@@ -919,8 +979,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
 | Writing 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #120 | A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled. |
-| Raw Deflate stream (`deflate-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | A raw stream has no header or check; it is never chosen from an extension alone. |
-| Raw LZMA2 stream (`lzma2-raw`) | gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z |  | #378 | Needs an explicit framing contract rather than extension guessing. |
 | WIM, split WIM and ESD (`wim`) | WIM/split WIM/ESD/solid variants | swm, esd | #87 | Per-image, per-codec and preservation evidence. |
 | LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS | hxs | #113 | Research needs production follow-ups; the family stays pending until then. |

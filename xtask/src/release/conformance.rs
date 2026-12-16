@@ -95,6 +95,8 @@ pub(crate) struct Reference {
     pub check: Check,
     /// Streams do not record their size; the listing shows none.
     pub sizes_listed: bool,
+    /// A format the reference data cannot identify on its own.
+    explicit: bool,
 }
 
 impl Reference {
@@ -377,13 +379,14 @@ fn tar_references() -> Result<Vec<Reference>> {
                     Check::Verified
                 },
                 sizes_listed: true,
+                explicit: false,
             })
         })
         .collect()
 }
 
 /// One reference-tool stream per stream format: the row and its format.
-const STREAM_READS: [(&str, &str, Check); 9] = [
+const STREAM_READS: [(&str, &str, Check); 11] = [
     ("gzip/no-name.gz", "gzip", Check::Verified),
     ("zlib/text.zz", "zlib", Check::Verified),
     ("bzip2/text.bz2", "bzip2", Check::Verified),
@@ -393,6 +396,8 @@ const STREAM_READS: [(&str, &str, Check); 9] = [
     ("zstd/checksum.zst", "zstd", Check::Verified),
     ("brotli/text.br", "brotli", Check::Unverified),
     ("compress/text.Z", "compress", Check::Unverified),
+    ("deflate-raw/text.deflate", "deflate-raw", Check::Unverified),
+    ("lzma2-raw/text.lzma2", "lzma2-raw", Check::Unverified),
 ];
 
 fn stream_references() -> Result<Vec<Reference>> {
@@ -447,6 +452,7 @@ fn stream_references() -> Result<Vec<Reference>> {
                 unextracted: BTreeMap::new(),
                 check,
                 sizes_listed: false,
+                explicit: false,
                 name,
             })
         })
@@ -514,6 +520,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
+            explicit: false,
         },
         Reference {
             name: "rar7-solid.rar".into(),
@@ -528,6 +535,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
+            explicit: false,
         },
     ])
 }
@@ -624,6 +632,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         unextracted,
         check,
         sizes_listed: true,
+        explicit: false,
     })
 }
 
@@ -694,6 +703,7 @@ fn cabinet_set_references() -> Result<Vec<Reference>> {
             unextracted: BTreeMap::new(),
             check: Check::Verified,
             sizes_listed: true,
+            explicit: false,
         })
     })
     .collect()
@@ -755,6 +765,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             return Err(format!("{MANIFEST_PATH}: {id} names no creator").into());
         };
         reference.creator = format!("{name} {version}");
+        reference.explicit = entry["entry_point"] == "explicit";
     }
     references.extend(cabinet_set_references()?);
     Ok(references)
@@ -948,6 +959,9 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                     "--json",
                 ],
             };
+            if reference.explicit {
+                arguments.extend(["--open-as", reference.format.as_str()]);
+            }
             if operation == "raw_extract" && !reference.unextracted.is_empty() {
                 if file_ids.is_empty() {
                     return Err(

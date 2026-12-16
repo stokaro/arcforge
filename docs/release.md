@@ -601,7 +601,8 @@ commands above and their write evidence.
     GNU, USTAR and PAX layouts and an XZ-compressed TAR, from GNU tar
     1.35, bsdtar 3.5.3 and XZ Utils;
   - one file per stream format from the
-    [stream corpus](../tests/fixtures/stream-corpus.txt);
+    [stream corpus](../tests/fixtures/stream-corpus.txt), including explicit
+    `--open-as` reads of raw Deflate and raw LZMA2;
   - two RAR archives: field notes from RAR 6.24 and a solid RAR 7.23
     archive;
   - the AR, CPIO, CPGZ, DEB, RPM, XAR, and PKG cases from the

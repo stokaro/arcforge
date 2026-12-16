@@ -198,7 +198,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: STREAM_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: opening a file whose first bytes are a stream signature, or a .br, .zz or .lzma file that no signature claims",
+        entry_point: "registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2",
     },
     ProviderRecord {
         id: TAR_PROVIDER,
@@ -762,12 +762,20 @@ macro_rules! stream {
             extensions: $extensions,
             provider: Some(STREAM_PROVIDER),
             operations: &[
-                offered(O::Detect, S::Partial, STREAM_PROVIDER, $detect),
+                if $format.explicit_only() {
+                    not_offered(O::Detect, S::Unsupported, &[], $detect)
+                } else {
+                    offered(O::Detect, S::Partial, STREAM_PROVIDER, $detect)
+                },
                 offered(
                     O::List,
                     S::Partial,
                     STREAM_PROVIDER,
-                    "One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used.",
+                    if $format.explicit_only() {
+                        "One entry. Drop the matching suffix from the input name or append .out when the suffix differs."
+                    } else {
+                        "One entry, named after the compressed file without its suffix; name.tgz holds name.tar. A name stored in the stream is shown, never used."
+                    },
                 ),
                 offered(O::Metadata, S::Partial, STREAM_PROVIDER, $metadata),
                 offered(
@@ -825,7 +833,11 @@ macro_rules! stream {
                 note: STREAM_BUDGETS,
             }],
             pending: &[],
-            boundary: "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379).",
+            boundary: if $format.explicit_only() {
+                "Explicit format choice in the CLI and core only. Reads one unchecked payload. Never guesses a format or opens the payload as TAR automatically."
+            } else {
+                "One compressed file; a stream whose decoded start is a TAR header opens as that TAR (tar-rs). Separate Outputs writes one stream per selected file (#379)."
+            },
         }
     };
 }
@@ -1572,21 +1584,23 @@ pub const RECORDS: &[FormatRecord] = &[
         READ_ONLY_COMPRESS,
         NO_COMMENTS,
     ),
-    pending(
-        "deflate-raw",
-        "Raw Deflate stream",
-        6,
+    stream!(
+        StreamFormat::DeflateRaw,
         &[],
-        &[378],
-        "A raw stream has no header or check; it is never chosen from an extension alone.",
+        "Choose --open-as deflate-raw. No signature or suffix selects this format.",
+        "A 32 KiB history window. The size is unknown until decoded.",
+        "Requires a complete Deflate stream with no trailing bytes. No checksum is stored, so a successful read is unverified.",
+        READ_ONLY_RAW,
+        NO_COMMENTS,
     ),
-    pending(
-        "lzma2-raw",
-        "Raw LZMA2 stream",
-        6,
+    stream!(
+        StreamFormat::Lzma2Raw,
         &[],
-        &[378],
-        "Needs an explicit framing contract rather than extension guessing.",
+        "Choose --open-as lzma2-raw. No signature or suffix selects this format.",
+        "Uses an 8 MiB dictionary. The size is unknown until decoded.",
+        "Requires a complete LZMA2 stream with no trailing bytes. No checksum is stored, so a successful read is unverified.",
+        READ_ONLY_RAW,
+        NO_COMMENTS,
     ),
     FormatRecord {
         id: "rar",
@@ -2545,6 +2559,12 @@ const READ_ONLY_LZMA: OperationRecord = not_offered(
     S::Unsupported,
     &[],
     "Read only: .lzma has no check value, and XZ, which ArcForge writes, replaces it.",
+);
+const READ_ONLY_RAW: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only. Use gzip or XZ to write a stream with a header and a check value.",
 );
 const READ_ONLY_COMPRESS: OperationRecord = not_offered(
     O::Create,

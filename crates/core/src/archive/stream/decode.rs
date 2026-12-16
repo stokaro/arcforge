@@ -314,14 +314,8 @@ impl<'a> Input<'a> {
         io::Error::other("stream input stopped")
     }
 
-    /// Read more after the buffered bytes; false at the end of the input.
+    /// Read more after the buffered bytes. Only a zero-byte read means EOF.
     fn refill(&mut self) -> io::Result<bool> {
-        if self.budget.cancel.is_cancelled() {
-            return Err(self.stopped(StreamFailure::Cancelled));
-        }
-        if self.budget.expired() {
-            return Err(self.stopped(StreamFailure::limit(self.budget.time_limit)));
-        }
         if self.start > 0 {
             self.buffer.copy_within(self.start..self.end, 0);
             self.end -= self.start;
@@ -332,29 +326,33 @@ impl<'a> Input<'a> {
         }
         let room = (self.buffer.len() - self.end) as u64;
         let allowed = self.budget.max_input.saturating_sub(self.read).min(room);
-        if allowed == 0 {
-            // One byte past the limit tells a full budget from a longer input.
-            let mut probe = [0];
-            return match self.inner.read(&mut probe) {
-                Ok(0) => Ok(false),
-                Ok(_) => Err(self.stopped(StreamFailure::limit(self.budget.input_limit))),
-                Err(error) => Err(self.stopped(StreamFailure::Io {
-                    detail: error.to_string(),
-                })),
-            };
-        }
-        let end = self.end + allowed as usize;
-        match self.inner.read(&mut self.buffer[self.end..end]) {
-            Ok(0) => Ok(false),
-            Ok(count) => {
-                self.end += count;
-                self.read += count as u64;
-                Ok(true)
+        // Probe one byte at the limit to distinguish exact consumption
+        // from a longer input. Never expose that byte to the decoder.
+        let end = self.end + allowed.max(1) as usize;
+        loop {
+            if self.budget.cancel.is_cancelled() {
+                return Err(self.stopped(StreamFailure::Cancelled));
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(true),
-            Err(error) => Err(self.stopped(StreamFailure::Io {
-                detail: error.to_string(),
-            })),
+            if self.budget.expired() {
+                return Err(self.stopped(StreamFailure::limit(self.budget.time_limit)));
+            }
+            match self.inner.read(&mut self.buffer[self.end..end]) {
+                Ok(0) => return Ok(false),
+                Ok(_) if allowed == 0 => {
+                    return Err(self.stopped(StreamFailure::limit(self.budget.input_limit)));
+                }
+                Ok(count) => {
+                    self.end += count;
+                    self.read += count as u64;
+                    return Ok(true);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    return Err(self.stopped(StreamFailure::Io {
+                        detail: error.to_string(),
+                    }));
+                }
+            }
         }
     }
 
@@ -592,6 +590,8 @@ pub(in crate::archive) fn decode_with_dictionary_window(
         | StreamFormat::Zstd
         | StreamFormat::Brotli
         | StreamFormat::Lzip
+        | StreamFormat::DeflateRaw
+        | StreamFormat::Lzma2Raw
         | StreamFormat::Compress => {
             codecs::decode(format, &mut input, &mut output, dictionary_window)?
         }
@@ -1042,6 +1042,18 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
         dictionary_window: None,
         header: StreamHeader::default(),
     };
+    // A raw stream has no header. Listing never needs to start its decoder.
+    if format.explicit_only() {
+        #[cfg(not(arcforge_variant = "unpacker-free"))]
+        if format == StreamFormat::Lzma2Raw {
+            facts.window_bytes = Some(u64::from(codecs::RAW_LZMA2_DICT));
+            facts.decoder_memory = Some(codecs::raw_lzma2_memory());
+        } else {
+            facts.window_bytes = Some(32 * 1024);
+            facts.decoder_memory = Some(codecs::RAW_DEFLATE_MEMORY);
+        }
+        return Ok(facts);
+    }
     let mut head = Vec::new();
     (&mut *file).take(18).read_to_end(&mut head).map_err(io)?;
     // What a decode of the whole stream with no output bound takes, once
@@ -1155,6 +1167,7 @@ pub(in crate::archive) fn read_facts_with_xz_windows(
         StreamFormat::Compress => {
             facts.window_bytes = head.get(2).map(|flags| 1_u64 << (flags & 0x1f));
         }
+        StreamFormat::DeflateRaw | StreamFormat::Lzma2Raw => unreachable!("no header"),
     }
     file.seek(SeekFrom::Start(0)).map_err(io)?;
     Ok(facts)

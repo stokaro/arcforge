@@ -1,6 +1,6 @@
 # Single-file compressed streams
 
-ArcForge opens a file compressed on its own as a document with one file. The formats are gzip, zlib, bzip2, XZ, LZMA (`.lzma`), Zstandard, Brotli, lzip and Unix compress (`.Z`). It writes gzip, zlib, bzip2, XZ, Zstandard, Brotli and lzip from one selected file. The built-in provider is `stream-rs` (`crates/core/src/archive/stream`). Its codecs are pure Rust crates pinned in `Cargo.lock`, and no C library is linked. The [format support page](formats.md) lists the status of each operation, generated from the same records the code is checked against.
+ArcForge opens a file compressed on its own as a document with one file. The formats are gzip, zlib, bzip2, XZ, LZMA (`.lzma`), Zstandard, Brotli, lzip and Unix compress (`.Z`). The core and CLI also read raw Deflate and raw LZMA2 when the caller specifies the format. ArcForge writes gzip, zlib, bzip2, XZ, Zstandard, Brotli and lzip from one selected file. The built-in provider is `stream-rs` (`crates/core/src/archive/stream`). Its codecs are pure Rust crates pinned in `Cargo.lock`, and no C library is linked. The [format support page](formats.md) lists the status of each operation, generated from the same records the code is checked against.
 
 | Format | Codec crate | Recognized by | Check | Writes |
 | --- | --- | --- | --- | --- |
@@ -12,6 +12,8 @@ ArcForge opens a file compressed on its own as a document with one file. The for
 | Zstandard | ruzstd 0.9.1 | frame or skippable-frame magic | content checksum when present, and the recorded content size | fastest level only |
 | Brotli | brotli 9.1.3 | `.br` name and a first byte that is not the large-window code | none | levels 0–11, default 9 |
 | lzip | lzma-rust2 0.26.0 | `LZIP`; version 1 is decoded, another is unsupported | CRC-32, data size, member size | presets 0–6, default 6 |
+| Raw Deflate | flate2 1.1.11 | explicit `deflate-raw` | none | read only |
+| Raw LZMA2 | lzma-rust2 0.26.0 | explicit `lzma2-raw` | none | read only |
 | compress | ArcForge's own LZW decoder | `1F 9D` | none | read only |
 
 lzma-rust2 is built without its `optimization` feature, so it contains no unsafe code. The LZW decoder follows the classic `compress` 4.2 decoder that ncompress keeps.
@@ -24,13 +26,25 @@ Three capabilities have no Rust route at these versions, and each has a known na
 
 - Zstandard levels above the fastest, and decoding frames that name a dictionary: the `zstd` crate over the C libzstd would provide both, at the cost of a C build on all six targets and unsafe FFI. [#380](https://github.com/stokaro/arcforge/issues/380) decides between that and newer ruzstd releases.
 - XZ and lzip presets 7 to 9: lzma-rust2 supports them, but they need 186 to 674 MiB to compress, so the limit is memory, not the backend. liblzma would need the same.
-- Raw Deflate and raw LZMA2: every backend decodes them, but nothing in the data identifies them ([#378](https://github.com/stokaro/arcforge/issues/378)).
 
 LZMA and compress writing is left out by choice, not for lack of a route: neither format checks its data, and XZ and gzip replace them.
 
 ## Detection
 
-Signatures are checked first. Brotli, zlib and `.lzma` have no reliable signature, so the registry consults a provider's `recognizes_name` only when no provider recognizes the first 512 bytes. A suffix therefore never overrides a signature, and these three formats are never chosen from content alone. A `.zz` file must also start with a valid zlib header and a `.lzma` file with valid properties. A `.br` file may start with any byte except the one window code RFC 7932 leaves invalid (low bits `0010001`, used by large-window Brotli), so the suffix is what chooses Brotli. Raw Deflate and raw LZMA2 data are not opened at all, because nothing identifies them ([#378](https://github.com/stokaro/arcforge/issues/378)).
+Signatures are checked first. Brotli, zlib and `.lzma` have no reliable signature, so the registry consults a provider's `recognizes_name` only when no provider recognizes the first 512 bytes. A suffix therefore never overrides a signature, and these three formats are never chosen from content alone. A `.zz` file must also start with a valid zlib header and a `.lzma` file with valid properties. A `.br` file may start with any byte except the one window code RFC 7932 leaves invalid (low bits `0010001`, used by large-window Brotli), so the suffix is what chooses Brotli.
+
+## Headerless input
+
+Use an explicit format for a file whose producer is known ([#378](https://github.com/stokaro/arcforge/issues/378)).
+
+```sh
+arcforge-cli test notes.deflate --open-as deflate-raw
+arcforge-cli extract notes.lzma2 --open-as lzma2-raw --output recovered
+```
+
+The core accepts the same IDs in `OpenRequest.open_as`. The selection applies to one open. Neither ID appears in automatic detection, even for these file names. A matching suffix is removed from the output name. Other names gain `.out`. The desktop does not offer a raw format picker.
+
+Both decoders require one complete stream and reject any bytes after its end. Deflate uses a 32 KiB history window. LZMA2 uses an 8 MiB dictionary with no preset data. A stream that refers further back cannot be decoded. Neither format records a check value or identifies its wrapper. Successful decoding alone cannot establish that the choice was correct. Compare the output with an independent digest before relying on it. The same read, output, memory, cancellation and time limits apply as for the other streams.
 
 ## The one entry
 
@@ -53,7 +67,7 @@ Preview, Hash, Test and Extract decode the whole stream from its start. Concaten
 | Limit | A budget below was reached. | limit exceeded |
 | Canceled, source changed, I/O | As for every provider. | the matching error |
 
-Test reports an entry as verified only when a check in the format covered all of its data. A Brotli, LZMA or compress file, an XZ file with any stream of check type None and a Zstandard file with any frame without a content checksum decode cleanly but test as unverified, and Hash prints no digest for them. A truncated compress file reads as a shorter one, because the format records no size. An `.lzma` header that declares the size may also be followed by an end marker, as liblzma accepts.
+Test reports an entry as verified only when a check in the format covered all of its data. A raw Deflate, raw LZMA2, Brotli, LZMA or compress file, an XZ file with any stream of check type None and a Zstandard file with any frame without a content checksum decode cleanly but test as unverified, and Hash labels the digest as unconfirmed. Both commands exit with code 11 for these entries. A truncated compress file reads as a shorter one, because the format records no size. An `.lzma` header that declares the size may also be followed by an end marker, as liblzma accepts.
 
 Each decode opens its own input cursor and checks that the file's identity,
 length and modification time match the opened document. At completion it
@@ -118,7 +132,7 @@ arcforge-cli extract --output out -- notes.txt.xz
 
 ## Evidence
 
-`tests/fixtures/stream-corpus.txt` holds 42 fixtures written by the reference tools, never by ArcForge: gzip 1.13, bzip2 1.0.8, XZ Utils 5.8.1, lzip 1.25, zstd 1.5.7, brotli 1.1.0, ncompress 5.0, and CPython 3.13.5's zlib 1.3.1 for zlib streams. They include concatenated members, empty and highly compressed inputs, every XZ check type, stream padding, a skippable frame, and zlib and Zstandard dictionaries. The header lists the tool versions and each payload's size and SHA-256. ncompress 5.0's `-b 9` output is not used: neither ncompress nor gzip decodes it, because ncompress's encoder and decoder disagree on when a 9-bit table is full. To regenerate the corpus:
+`tests/fixtures/stream-corpus.txt` holds 48 fixtures written by the reference tools, never by ArcForge: gzip 1.13, bzip2 1.0.8, XZ Utils 5.8.1, lzip 1.25, zstd 1.5.7, brotli 1.1.0, ncompress 5.0, and CPython 3.13.5's zlib 1.3.1 for zlib streams. zlib 1.2.12 and XZ Utils 5.8.5 produced the raw streams. zlib 1.3.2 and XZ Utils 5.8.3 reproduced all six byte for byte. They include concatenated members, empty and highly compressed inputs, every XZ check type, stream padding, a skippable frame, and zlib and Zstandard dictionaries. The header lists the tool versions and each payload's size and SHA-256. ncompress 5.0's `-b 9` output is not used: neither ncompress nor gzip decodes it, because ncompress's encoder and decoder disagree on when a 9-bit table is full. To regenerate the corpus:
 
 ```sh
 docker run --rm -i debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 bash -c \

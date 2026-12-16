@@ -54,6 +54,8 @@ const PROGRAM_SCAN_MEMORY: u64 = 8 << 20;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
+    /// The caller explicitly selected a format without a detectable header.
+    Explicit,
     /// The format's signature at the start of the source.
     Signature,
     /// No signature matched; the provider recognized the name, as for a
@@ -132,6 +134,7 @@ impl Interpretation {
     /// suggested another.
     pub fn described_as(&self, label: &str) -> String {
         match self.confidence {
+            Confidence::Explicit => label.to_owned(),
             Confidence::Signature
             | Confidence::Name
             | Confidence::Payload
@@ -381,7 +384,7 @@ pub(in crate::archive) fn detect_with_progress(
 fn allowed_in_the_unpacker(found: &Interpretation) -> bool {
     match found.confidence {
         Confidence::Payload => found.provider == super::super::tar::TAR_PROVIDER,
-        Confidence::Contents => false,
+        Confidence::Explicit | Confidence::Contents => false,
         Confidence::Signature | Confidence::Name | Confidence::Structure => {
             matches!(found.format.as_str(), "zip" | "zip64")
         }

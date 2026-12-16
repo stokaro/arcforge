@@ -82,13 +82,21 @@ fn password(text: Option<&str>) -> Option<ArchivePassword> {
 
 fn open(
     path: &Path,
-    entry_point: EntryPoint,
+    fixture: &Fixture,
     password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<ArchiveSnapshot, ArchiveError> {
     let policy = FilenamePolicy::default();
     let limits = ArchiveLimits::user_started();
-    match entry_point {
+    match fixture.entry_point {
+        EntryPoint::Explicit => {
+            use crate::archive::{OpenRequest, TraversalBudget, TraversalLimits, builtin_registry};
+            let budget = TraversalBudget::new(TraversalLimits::default(), cancel);
+            let mut request = OpenRequest::new(&policy, &limits, &budget);
+            request.password = password;
+            request.open_as = Some(&fixture.format);
+            builtin_registry().open_request(path, &request)
+        }
         EntryPoint::Open => open_archive_with_password(path, &policy, &limits, cancel, password),
         EntryPoint::Scan => scan_entries(path, &policy, &limits, cancel),
     }
@@ -551,7 +559,7 @@ impl Run<'_> {
         fs::write(&path, &bytes).unwrap();
         let cancel = CancellationToken::new();
         let key = password(fixture.password.as_deref());
-        let snapshot = match open(&path, fixture.entry_point, key.as_ref(), &cancel) {
+        let snapshot = match open(&path, fixture, key.as_ref(), &cancel) {
             Ok(snapshot) => snapshot,
             Err(error) => return (None, Vec::new(), vec![format!("open: {error}")]),
         };
@@ -717,14 +725,14 @@ fn operations(
     let canceled = CancellationToken::new();
     canceled.cancel();
     let mut detect = Vec::new();
-    match open(path, fixture.entry_point, key.as_ref(), &canceled) {
+    match open(path, fixture, key.as_ref(), &canceled) {
         Err(ArchiveError::Cancelled) => {}
         other => detect.push(format!(
             "an open canceled before it starts gave {:?}",
             other.map(|_| "an archive")
         )),
     }
-    let snapshot = match open(path, fixture.entry_point, key.as_ref(), &cancel) {
+    let snapshot = match open(path, fixture, key.as_ref(), &cancel) {
         Ok(snapshot) => snapshot,
         Err(error) => {
             detect.push(format!("open: {error}"));
@@ -1165,7 +1173,7 @@ fn negative_problems(
     };
     let mut problems = Vec::new();
     let opens_at = matches!(expect.operation.as_str(), "detect" | "list");
-    let snapshot = match open(path, fixture.entry_point, key.as_ref(), &cancel) {
+    let snapshot = match open(path, fixture, key.as_ref(), &cancel) {
         Ok(snapshot) => snapshot,
         Err(error) => {
             if opens_at {

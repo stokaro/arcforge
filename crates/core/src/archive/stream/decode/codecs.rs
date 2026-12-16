@@ -1,6 +1,5 @@
-//! The decoders of every stream format that is not Deflate. A build that
-//! leaves those formats out has `absent.rs` in place of this file, and none
-//! of their libraries.
+//! Stream decoders other than gzip and zlib. A build that leaves these
+//! formats out has `absent.rs` in place of this file.
 
 use std::io::{self, BufRead as _, Read as _};
 
@@ -26,10 +25,78 @@ pub(super) fn decode(
         StreamFormat::Brotli => brotli(input, output),
         StreamFormat::Lzip => lzip(input, output, dictionary_window),
         StreamFormat::Compress => compress(input, output),
+        StreamFormat::DeflateRaw => raw_deflate(input, output),
+        StreamFormat::Lzma2Raw => raw_lzma2(input, output),
         StreamFormat::Gzip | StreamFormat::Zlib => {
-            unreachable!("Deflate streams are decoded by the caller")
+            unreachable!("wrapped Deflate streams are decoded by the caller")
         }
     }
+}
+
+// Headerless streams ----------------------------------------------------
+
+// The Rust Deflate backend keeps a 32 KiB history window and fixed Huffman
+// tables. Reserve a full 64 KiB for the decoder before constructing it.
+pub(super) const RAW_DEFLATE_MEMORY: u64 = 64 * 1024;
+pub(super) const RAW_LZMA2_DICT: u32 = 8 * 1024 * 1024;
+
+pub(super) fn raw_lzma2_memory() -> u64 {
+    u64::from(lzma_rust2::lzma2_get_memory_usage(RAW_LZMA2_DICT)) * 1024
+}
+
+fn raw_deflate(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+) -> Result<(u64, bool), StreamFailure> {
+    use flate2::{Decompress, FlushDecompress, Status};
+
+    output.budget.take(RAW_DEFLATE_MEMORY)?;
+    let mut decoder = Decompress::new(false);
+    let mut buffer = vec![0; CHUNK];
+    loop {
+        // Unlike gzip or zlib, no trailer follows the last Deflate block.
+        // Require the decoder's own end signal, even at a buffer boundary.
+        let bytes = input.available()?;
+        let eof = bytes.is_empty();
+        let before = (decoder.total_in(), decoder.total_out());
+        let status = decoder
+            .decompress(bytes, &mut buffer, FlushDecompress::None)
+            .map_err(|_| StreamFailure::damaged("the Deflate data is invalid"))?;
+        let read = (decoder.total_in() - before.0) as usize;
+        let written = (decoder.total_out() - before.1) as usize;
+        input.consume(read);
+        output.write(&buffer[..written])?;
+        if status == Status::StreamEnd {
+            break;
+        }
+        if read == 0 && written == 0 {
+            return Err(if eof {
+                StreamFailure::Truncated
+            } else {
+                StreamFailure::damaged("the Deflate decoder made no progress")
+            });
+        }
+    }
+    end_raw(input)
+}
+
+fn raw_lzma2(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
+    output.budget.take(raw_lzma2_memory())?;
+    let copied = {
+        let mut decoder = lzma_rust2::Lzma2Reader::new(&mut *input, RAW_LZMA2_DICT, None);
+        copy_member(&mut decoder, output, &mut |_| {})
+    };
+    copied.map_err(|error| error.into_failure(input, lzma_error))?;
+    end_raw(input)
+}
+
+fn end_raw(input: &mut Input<'_>) -> Result<(u64, bool), StreamFailure> {
+    if !input.at_end()? {
+        return Err(StreamFailure::TrailingData {
+            offset: Some(input.position),
+        });
+    }
+    Ok((1, false))
 }
 
 // bzip2 -----------------------------------------------------------------

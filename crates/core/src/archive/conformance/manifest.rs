@@ -91,6 +91,8 @@ pub(super) enum EntryPoint {
     /// Opened as a user opens a file.
     #[default]
     Open,
+    /// Only an explicit choice of the fixture's format can open it.
+    Explicit,
     /// Read by Scan for Entries, the zip-scan provider's entry point.
     Scan,
 }

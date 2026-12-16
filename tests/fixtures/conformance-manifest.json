@@ -589,6 +589,32 @@
       "test": "verified"
     },
     {
+      "id": "deflate-raw/text.deflate",
+      "provider": "stream-rs",
+      "format": "deflate-raw",
+      "entry_point": "explicit",
+      "source": "tests/fixtures/stream-corpus.txt#deflate-raw/text.deflate",
+      "name": "text.deflate",
+      "creator": {"name": "zlib", "version": "1.2.12", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "df83b5020d6d47974c52c38343c1005cd8ebc83fe0a419ea665fb568f4b5f77e",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
+      "id": "lzma2-raw/text.lzma2",
+      "provider": "stream-rs",
+      "format": "lzma2-raw",
+      "entry_point": "explicit",
+      "source": "tests/fixtures/stream-corpus.txt#lzma2-raw/text.lzma2",
+      "name": "text.lzma2",
+      "creator": {"name": "XZ Utils", "version": "5.8.5", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "b1e0d5ac60ba84f6f1c24214b02d39b63cce0621e1bf84433332620fea8625f2",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "text", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "unverified"
+    },
+    {
       "id": "brotli/text.br",
       "provider": "stream-rs",
       "format": "brotli",

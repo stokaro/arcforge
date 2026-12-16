@@ -1780,6 +1780,8 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "cab/stored-set",
         "cab/mszip-set",
         "cab/lzx-set",
+        "deflate-raw/text.deflate",
+        "lzma2-raw/text.lzma2",
         "ole-cfb/storage-v3",
         "ole-cfb/storage-v4",
         "msi/module",

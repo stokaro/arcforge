@@ -88,6 +88,8 @@ impl TarWriteOptions {
                 StreamFormat::Brotli => "tar.br",
                 StreamFormat::Lzip => "tar.lz",
                 StreamFormat::Compress => "tar.Z",
+                StreamFormat::DeflateRaw => "tar.deflate",
+                StreamFormat::Lzma2Raw => "tar.lzma2",
             },
         }
     }
