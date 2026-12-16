@@ -4,6 +4,7 @@ use objc2::rc::autoreleasepool;
 use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::NSApplication;
 
+mod alerts;
 mod drive;
 mod forms;
 mod menus;
@@ -34,6 +35,7 @@ pub(crate) fn main() {
         .iter()
         .chain(tables::TESTS)
         .chain(menus::TESTS)
+        .chain(alerts::TESTS)
         .chain(quick_look::TESTS)
     {
         if filter.as_ref().is_some_and(|filter| !name.contains(filter)) {

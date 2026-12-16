@@ -255,7 +255,7 @@ fn run_loop_turn() {
     NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
 }
 
-fn key(
+pub(crate) fn key(
     window: &NSWindow,
     characters: &str,
     code: u16,
