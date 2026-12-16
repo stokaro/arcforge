@@ -248,8 +248,14 @@ EOF
         QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME QT_LINUX_ACCESSIBILITY_ALWAYS_ON XDG_MENU_PREFIX
     kbuildsycoca6 --noincremental > "$output/desktop-index.log" 2>&1
     enable_accessibility
-    gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
-        --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<true>'
+    # AT-SPI 2.62 exposes only IsEnabled. On older desktops the extra
+    # ScreenReaderEnabled signal still starts some accessibility bridges.
+    gdbus introspect --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --only-properties > "$output/at-spi-properties.txt"
+    if grep -qw ScreenReaderEnabled "$output/at-spi-properties.txt"; then
+        gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+            --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled '<true>'
+    fi
     backend=$(dpkg-query -L xdg-desktop-portal-kde | awk '/\/libexec\/xdg-desktop-portal-kde$/ {print; exit}')
     frontend=$(dpkg-query -L xdg-desktop-portal | awk '/\/libexec\/xdg-desktop-portal$/ {print; exit}')
     env -u DISPLAY "$backend" > "$output/portal-kde.log" 2>&1 &

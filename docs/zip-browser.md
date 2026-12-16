@@ -850,7 +850,14 @@ What ArcForge did with your archives is in the [Activity window](#activity), not
 
 ### Settings
 
-Open Settings with **ArcForge > Settings…** (Command-Comma) on macOS, and with **File > Settings…** (Ctrl+,) on Windows and Linux. It is one window with a page per task. On macOS and Linux it stays open beside the archive window. On Windows it is a dialog of the archive window, which waits until you close it. A change works at once and is saved; there is no OK button.
+On macOS, choose **ArcForge > Settings…** or press **Command-Comma**.
+On Windows, choose **File > Settings…**. On KDE Plasma, choose
+**Settings > Configure ArcForge…**. On other Linux desktops, choose
+**Edit > Preferences…**. On Windows and Linux, **Ctrl+,** opens the same
+window, and searching for either “settings” or “preferences” in **Find a
+Command…** finds the command.
+
+Settings has one page per task. On macOS and Linux it stays open beside the archive window. On Windows it is a dialog of the archive window, which waits until you close it. A change works at once and is saved; there is no OK button.
 
 | Page | What it has |
 | --- | --- |
@@ -913,7 +920,8 @@ Every command is in a menu with its shortcut; [commands.md](commands.md) lists t
 ### Linux application menu keyboard shortcuts
 
 Press **F10** to open **File**. **Alt+F**, **Alt+E**, **Alt+V**, **Alt+G**,
-and **Alt+H** open **File**, **Edit**, **View**, **Go**, and **Help**. Use
+and **Alt+H** open **File**, **Edit**, **View**, **Go**, and **Help**.
+On Plasma, **Alt+S** opens **Settings** between **Go** and **Help**. Use
 **Left** and **Right** to move between headings, **Up** and **Down** to
 highlight items, and **Enter** to choose. **Right** enters a highlighted
 submenu and **Left** returns from it. **Escape** or **F10** dismisses the

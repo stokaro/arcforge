@@ -1046,6 +1046,57 @@ fn a_default_application_changed_for_some_types_names_the_others() {
 }
 
 #[test]
+fn settings_follow_the_session_and_both_names_run_the_same_command() {
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    let mut workspace = hosted(FormHost::Modal);
+    let expected = if !cfg!(target_os = "linux") {
+        ("File", "Settings…")
+    } else if crate::kdialog::on_plasma() {
+        ("Settings", "Configure ArcForge…")
+    } else {
+        ("Edit", "Preferences…")
+    };
+    let commands = crate::forms::find_commands(&workspace.desktop_menus());
+    let mut settings = commands
+        .iter()
+        .filter(|found| found.command == MenuCommand::Workspace(WorkspaceCommand::OpenSettings));
+    let entry = settings.next().expect("Settings is in the menu bar");
+    assert!(settings.next().is_none(), "only one Settings action");
+    assert_eq!((entry.menu.as_str(), entry.title.as_str()), expected);
+    assert_eq!(entry.shortcut.unwrap().logical_key, egui::Key::Comma);
+
+    workspace.dispatch_command(WorkspaceCommand::FindCommand, &context);
+    let shown = form(&mut workspace, COMMANDS, &context);
+    let table = only_table(&shown);
+    for query in ["settings", "preferences"] {
+        assert!(
+            table.matching(query).iter().any(|&i| {
+                let row = &table.rows[i];
+                row.key == entry.key && row.enabled && row.cells[2] == "Ctrl+,"
+            }),
+            "{query} finds the enabled command and shortcut"
+        );
+    }
+    workspace.take_form_updates(&context);
+    workspace.apply_form_event(
+        COMMANDS,
+        FormEvent::TableButton {
+            row: shown.pages[0].rows[0].key,
+            button: shown.accept.as_ref().unwrap().button,
+            item: Some(entry.key),
+        },
+        &context,
+    );
+    assert_eq!(
+        workspace.take_form_updates(&context),
+        [(COMMANDS, FormUpdate::Close)]
+    );
+    workspace.take_form_updates(&context);
+    assert!(workspace.form_window_open(SETTINGS));
+}
+
+#[test]
 fn the_command_list_has_every_command_of_the_menus_and_runs_one() {
     let context = egui::Context::default();
     // The list is for Windows and Linux. With macOS's names for the keys

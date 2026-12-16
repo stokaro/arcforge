@@ -29,6 +29,7 @@ from check_wayland_archive_go import editor_values, find, keys, wait, walk
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
 from linux_accessibility_audit import INTERACTIVE, audit, describe
+from linux_menu_bar import go_round_trip, menu_bar
 
 
 ARCHIVE = "Desktop smoke.zip"
@@ -38,7 +39,8 @@ RENAMED = "Renamed notes.txt"
 # at-spi2-core 2.60 (Ubuntu 26.04) names the GTK 4 button role "button".
 BUTTONS = ("push button", "button")
 HEADERS = ("column header", "table column header", "row header")
-HEADINGS = ["File", "Edit", "View", "Go", "Help"]
+DESKTOPS = os.environ.get("XDG_CURRENT_DESKTOP", "")
+HEADINGS = [name for _, name in menu_bar(DESKTOPS)]
 # The Files pane lists HOME: a folder without archives, a folder with one, and
 # an archive beside them.
 EMPTY_FOLDER = "Empty shelf"
@@ -669,7 +671,7 @@ def run(application, output, source):
         expect("AT-SPI focus reaches the heading Go", lambda: ["menu item", "Go"] in focused_nodes())
         record["after_grab_focus"] = focused_nodes()
         record["arrow_keys"] = []
-        for key, name in (("Right", "Help"), ("Right", "File"), ("Left", "Help"), ("Left", "Go")):
+        for key, name in go_round_trip(DESKTOPS):
             press(key)
             expect(f"{key} moves the focus to the closed heading {name} and not in the list",
                    lambda: focused_nodes() == [["menu item", name]] and not any_menu() and list_unchanged())

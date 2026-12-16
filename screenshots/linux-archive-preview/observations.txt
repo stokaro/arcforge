@@ -1,0 +1,34 @@
+Sushi, X11
+PASS stock
+Replaced source reopened
+PASS study
+PASS other-first
+JAR after ZIP: This viewer lists ZIP archives only.
+PASS zip-first
+PASS existing
+Stopped delayed reader reselect
+Stopped delayed reader close
+Stopped delayed reader replace
+Stopped delayed reader timeout
+PASS delay
+PASS removed
+Default ZIP handler: org.gnome.Nautilus.desktop
+
+Sushi, KWin Wayland
+Files Space
+Plans True
+Archive True
+Nested hierarchy visible
+
+Sushi, Mutter Wayland, direct ShowFile
+Plans True
+Archive True
+Nested hierarchy visible
+
+Dolphin, KWin Wayland, kioclient exit status and ArcForge CLI entries
+01-normal 0
+[('Plans/Tuesday.txt', 1)]
+02-duplicate 1
+[('Plans/Tuesday.txt', 1), ('Plans/Tuesday.txt', 4)]
+03-ascii 1
+[('Plans/Tuesday.txt', 1), ('Plans/Tuesday.txt', 4)]

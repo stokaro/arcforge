@@ -43,6 +43,7 @@ const SYNONYMS: &[(&str, &str)] = &[
     ("rename", "change name"),
     ("appearance", "theme dark light"),
     ("settings", "preferences options configuration"),
+    ("preferences", "settings options configuration"),
     ("search", "find filter"),
     ("by filter", "rules pattern glob wildcard exclude matching"),
     ("inspector", "info details preview"),

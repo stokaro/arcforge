@@ -97,12 +97,26 @@ struct TempArchive {
 
 impl TempArchive {
     fn new(bytes: &[u8]) -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "arcforge-provider-{}-{}",
-            std::process::id(),
-            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&directory).expect("create isolated fixture directory");
+        Self::in_directory(&std::env::temp_dir(), &NEXT_TEMP, bytes)
+    }
+
+    fn in_directory(root: &Path, serial: &AtomicU64, bytes: &[u8]) -> Self {
+        // An interrupted earlier run can leave a directory for this PID.
+        // Claim a fresh one atomically, without touching the old contents.
+        let directory = (0..128)
+            .find_map(|_| {
+                let folder = root.join(format!(
+                    "arcforge-provider-{}-{}",
+                    std::process::id(),
+                    serial.fetch_add(1, Ordering::Relaxed)
+                ));
+                match fs::create_dir(&folder) {
+                    Ok(()) => Some(folder),
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                    Err(error) => panic!("create isolated fixture directory: {error}"),
+                }
+            })
+            .expect("all 128 fixture directory names were occupied");
         let path = directory.join("fixture.zip");
         fs::write(&path, bytes).expect("write fixture");
         Self { directory, path }
@@ -117,6 +131,18 @@ impl TempArchive {
         )
         .expect("open independent ZIP fixture")
     }
+}
+
+#[test]
+fn a_reused_process_id_leaves_an_older_fixture_alone() {
+    let root = TempArchive::new(b"parent");
+    let previous = TempArchive::in_directory(&root.directory, &AtomicU64::new(0), b"original");
+    {
+        let next = TempArchive::in_directory(&root.directory, &AtomicU64::new(0), b"new");
+        assert_ne!(previous.directory, next.directory);
+        assert_eq!(fs::read(&next.path).unwrap(), b"new");
+    }
+    assert_eq!(fs::read(&previous.path).unwrap(), b"original");
 }
 
 impl Drop for TempArchive {
