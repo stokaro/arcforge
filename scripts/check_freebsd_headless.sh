@@ -25,6 +25,10 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 export CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3
 unset DISPLAY WAYLAND_DISPLAY
 mount | grep -E " on / |/home/arcbuild/test-"
+if mount | grep -F ' on /home/arcbuild/test-ufs ' | grep -F 'soft-updates'; then
+    echo "Expected a synchronous UFS test volume" >&2
+    exit 1
+fi
 cargo tree --locked -p arcforge-cli --all-features --edges normal,build,dev --prefix none > "$HOME/cli-tree.txt"
 if grep -E '^(eframe|egui(_[^ ]*)?|winit|rfd|wgpu|glutin|gtk|gtk4[^ ]*|gdk4[^ ]*|libadwaita|smithay-clipboard|objc2-app-kit|arcforge-ui-egui|arcforge-platform-(linux|windows|macos)|arcforge-alert-gtk|arcforge-quicklook-macos|arcforge-preview-windows) ' "$HOME/cli-tree.txt"; then
     echo "Found a desktop dependency" >&2

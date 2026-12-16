@@ -47,7 +47,9 @@ jobs:
             truncate -s 3g /tmp/arc-test-ufs.img
             unit=$(mdconfig -a -t vnode -f /tmp/arc-test-ufs.img)
             case "$unit" in md[0-9]*) ;; *) exit 1 ;; esac
-            newfs "/dev/$unit"
+            # UFS2 defaults to soft updates, which can publish a delayed
+            # change time on 15.1. Use only the new, disposable data disk.
+            newfs -u "/dev/$unit"
             mount "/dev/$unit" /home/arcbuild/test-ufs
             mount -t tmpfs -o size=2g tmpfs /home/arcbuild/test-tmp
             chown arcbuild:arcbuild /home/arcbuild/test-ufs /home/arcbuild/test-tmp
