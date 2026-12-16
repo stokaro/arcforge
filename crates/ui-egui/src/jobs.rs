@@ -186,6 +186,8 @@ pub(super) struct PreparedDocument {
     pub metadata_samples: MetadataSamples,
     search_keys: Vec<String>,
     outline: Vec<ViewRow>,
+    /// Deepest level before filtering or collapsing folders.
+    pub outline_depth: usize,
     /// The memory the user agreed this document's decoders may take, after
     /// work on it stopped and named the amount; zero before. It belongs
     /// to this document and its edits, not to the next file opened.
@@ -466,6 +468,12 @@ impl PreparedDocument {
             }
         }
         progress.report_now(finalizing_sample(1, snapshot.entries.len()));
+        let mut outline_depth = 0;
+        let mut depth_of = |name: &str| {
+            let depth = name.bytes().filter(|byte| *byte == b'/').count();
+            outline_depth = outline_depth.max(depth);
+            depth
+        };
         let mut outline: Vec<_> = folders
             .iter()
             .enumerate()
@@ -473,11 +481,7 @@ impl PreparedDocument {
                 column: None,
                 entry: None,
                 folder: Some(index),
-                depth: folder
-                    .trim_end_matches('/')
-                    .bytes()
-                    .filter(|byte| *byte == b'/')
-                    .count(),
+                depth: depth_of(folder.trim_end_matches('/')),
                 enclosed: 0,
             })
             .collect();
@@ -500,13 +504,7 @@ impl PreparedDocument {
                 column: None,
                 entry: Some(index),
                 folder: None,
-                depth: entry
-                    .name
-                    .display
-                    .trim_end_matches('/')
-                    .bytes()
-                    .filter(|byte| *byte == b'/')
-                    .count(),
+                depth: depth_of(entry.name.display.trim_end_matches('/')),
                 enclosed: 0,
             });
         }
@@ -516,12 +514,7 @@ impl PreparedDocument {
                 column: None,
                 entry: Some(base + offset),
                 folder: None,
-                depth: entry
-                    .name
-                    .display
-                    .bytes()
-                    .filter(|byte| *byte == b'/')
-                    .count(),
+                depth: depth_of(&entry.name.display),
                 enclosed: 0,
             });
         }
@@ -568,6 +561,7 @@ impl PreparedDocument {
             staged,
             search_keys,
             outline,
+            outline_depth,
             metadata_samples: MetadataSamples::default(),
             agreed_memory: AtomicU64::new(0),
             grants: OnceLock::new(),

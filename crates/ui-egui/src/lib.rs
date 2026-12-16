@@ -11064,14 +11064,12 @@ impl ArchiveWorkspace {
                                     } else {
                                         self.list_text_color(ui)
                                     };
-                                    let name_gutter = 4.0
-                                        + DISCLOSURE_WIDTH
-                                        + 2.0
-                                        + icon_size
-                                        + LABEL_GAP
-                                        + CELL_HORIZONTAL_INSET;
-                                    let indent = ((row.depth.min(12) as f32) * METRICS.indent)
-                                        .min((columns[0].1 - name_gutter).max(0.0));
+                                    let indent = outline_indent(
+                                        row.depth,
+                                        document.outline_depth,
+                                        columns[0].1,
+                                        icon_size,
+                                    );
                                     let disclosure_rect = egui::Rect::from_center_size(
                                         egui::pos2(
                                             rect.left() + 4.0 + indent + DISCLOSURE_WIDTH / 2.0,
@@ -14787,6 +14785,20 @@ fn favorites_display_label(row: &FavoritesRow) -> String {
     } else {
         native_path::bounded_label(&row.label)
     }
+}
+
+/// Keep a short basename beside the file icon, even deep in a narrow
+/// outline. Use one step for the whole document so scrolling, expanding or
+/// filtering cannot move a sibling's disclosure button.
+fn outline_indent(depth: usize, deepest: usize, width: f32, icon: f32) -> f32 {
+    const LEVELS: usize = 12;
+    let gutter = 4.0 + DISCLOSURE_WIDTH + 2.0 + icon + LABEL_GAP + CELL_HORIZONTAL_INSET;
+    let available = (width - gutter).max(0.0);
+    // Keep at most two thirds for the name when the user narrows the column
+    // by hand. At standard widths five and a half em fit names like Data.bin.
+    let reserve = (5.5 * METRICS.body).min(available * 2.0 / 3.0);
+    let step = ((available - reserve) / deepest.clamp(1, LEVELS) as f32).min(METRICS.indent);
+    depth.min(LEVELS) as f32 * step
 }
 
 fn favorites_indent(depth: usize, compact: bool) -> f32 {
