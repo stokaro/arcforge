@@ -194,7 +194,12 @@ impl Drop for TerminalHold {
 /// Whether a password prompt waits for the person. Nothing has started
 /// then that could stop by itself, and the prompt does not see the flag,
 /// so a signal ends the process at once.
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "freebsd",
+    windows
+))]
 fn prompting() -> bool {
     TERMINAL
         .lock()
@@ -230,7 +235,7 @@ fn end_by(signal: usize) -> ! {
     if std::process::id() == 1 {
         std::process::exit(128 + signal);
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
     let _ = signal_hook::low_level::emulate_default_handler(signal);
     std::process::exit(128 + signal)
 }
@@ -238,7 +243,7 @@ fn end_by(signal: usize) -> ! {
 /// Install the handler. Without it the process still ends on the signal;
 /// it only cannot stop the operation or remove its copies first. `tell`:
 /// whether a slow stop is explained at the terminal.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 pub fn install(tell: bool) {
     use std::io::{ErrorKind, Read as _};
     use std::os::unix::net::UnixStream;
@@ -346,7 +351,7 @@ fn ignored_at_start(signal: i32) -> bool {
         .is_some_and(|mask| mask.checked_shr(bit).is_some_and(|mask| mask & 1 == 1))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 fn ignored_at_start(signal: i32) -> bool {
     arcforge_platform_fs::signal_is_ignored(signal)
 }
@@ -387,10 +392,18 @@ fn console_interrupt(request: arcforge_platform_fs::ConsoleRequest) {
     end_now();
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "freebsd",
+    windows
+)))]
 pub fn install(_tell: bool) {}
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "macos", target_os = "freebsd")
+))]
 mod tests {
     use std::ffi::OsString;
     use std::fs;

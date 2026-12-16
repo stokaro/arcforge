@@ -244,7 +244,7 @@ pub(super) fn terminal_available() -> bool {
     terminal::available()
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 mod terminal {
     use std::fs::{File, OpenOptions};
     use std::io::{self, Read, Write};
@@ -446,7 +446,12 @@ mod terminal {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "freebsd",
+    windows
+)))]
 mod terminal {
     use std::io;
 

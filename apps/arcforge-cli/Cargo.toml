@@ -19,8 +19,10 @@ zeroize.workspace = true
 cap-fs-ext.workspace = true
 cap-std.workspace = true
 getrandom.workspace = true
-rustix = { workspace = true, features = ["process", "termios"] }
 sha2.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))'.dependencies]
+rustix = { workspace = true, features = ["process", "termios"] }
 signal-hook = { version = "=0.3.18", default-features = false }
 tempfile = "=3.27.0"
 
