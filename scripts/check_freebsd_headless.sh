@@ -24,10 +24,7 @@ test "$(rustc -V | cut -d' ' -f2)" = "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 export CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3
 unset DISPLAY WAYLAND_DISPLAY
-export TMPDIR="$HOME/test-ufs"
-install -d -m 700 "$TMPDIR"
-df -T "$TMPDIR"
-mount | grep " on / "
+mount | grep -E " on / |/home/arcbuild/test-"
 cargo tree --locked -p arcforge-cli --all-features --edges normal,build,dev --prefix none > "$HOME/cli-tree.txt"
 if grep -E '^(eframe|egui(_[^ ]*)?|winit|rfd|wgpu|glutin|gtk|gtk4[^ ]*|gdk4[^ ]*|libadwaita|smithay-clipboard|objc2-app-kit|arcforge-ui-egui|arcforge-platform-(linux|windows|macos)|arcforge-alert-gtk|arcforge-quicklook-macos|arcforge-preview-windows) ' "$HOME/cli-tree.txt"; then
     echo "Found a desktop dependency" >&2
@@ -36,4 +33,10 @@ fi
 cargo build --locked --all-features -p arcforge-cli
 target/debug/arcforge-cli --version
 ldd target/debug/arcforge-cli
-cargo test --locked --all-features --no-fail-fast -p arcforge-platform-fs -p arcforge-core -p arcforge-cli
+status=0
+for disk in test-ufs test-tmp; do
+    export TMPDIR="$HOME/$disk"
+    df -T "$TMPDIR"
+    cargo test --locked --all-features --no-fail-fast -p arcforge-platform-fs -p arcforge-core -p arcforge-cli || status=1
+done
+exit "$status"

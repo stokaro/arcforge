@@ -113,7 +113,7 @@ pub fn split_file(
     // must be the same once every byte is read: a file rewritten in place
     // keeps its identity and length.
     let input_key = FileKey::of(&source)?;
-    let input_stamp = SourceStamp::initial(&source)?;
+    let input_stamp = SourceStamp::of(&source)?;
     let total = metadata.len();
     let count = total.div_ceil(part_size);
     if count == 0 {
@@ -233,7 +233,6 @@ pub fn split_file(
         .map(|(leaf, key, _)| (leaf, key))
         .collect();
     staging.publish_all(&files)?;
-    drop(staging);
     let _ = target.sync_parent();
     Ok(SplitReport {
         written: names
@@ -346,7 +345,6 @@ pub fn join_parts(
     }
     cancel.check()?;
     staging.publish_all(&[(leaf, key)])?;
-    drop(staging);
     let _ = target.sync_parent();
     Ok(SplitReport {
         written: vec![target.path.clone()],

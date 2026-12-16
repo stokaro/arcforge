@@ -2688,7 +2688,7 @@ impl<'a> StagingZip<'a> {
         if let Some(Ok(stamp)) = source
             .identity
             .as_ref()
-            .map(|identity| SourceStamp::initial(identity.as_file()))
+            .map(|identity| SourceStamp::of(identity.as_file()))
         {
             source.stamp.refresh(stamp);
         }

@@ -294,7 +294,7 @@ impl Stamped {
         Ok(Self {
             path: path.to_owned(),
             key: FileKey::of(&file)?,
-            stamp: SourceStamp::initial(&file)?,
+            stamp: SourceStamp::of(&file)?,
         })
     }
 

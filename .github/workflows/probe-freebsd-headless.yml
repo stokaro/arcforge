@@ -41,6 +41,17 @@ jobs:
             set -eu
             pw groupadd arcfiles
             pw useradd arcbuild -G arcfiles -m -s /bin/sh
+            # Keep the VM's soft-updates root for compilation. Tests that
+            # depend on stable link counts use two separate local volumes.
+            install -d /home/arcbuild/test-ufs /home/arcbuild/test-tmp
+            truncate -s 3g /tmp/arc-test-ufs.img
+            unit=$(mdconfig -a -t vnode -f /tmp/arc-test-ufs.img)
+            case "$unit" in md[0-9]*) ;; *) exit 1 ;; esac
+            newfs "/dev/$unit"
+            mount "/dev/$unit" /home/arcbuild/test-ufs
+            mount -t tmpfs -o size=2g tmpfs /home/arcbuild/test-tmp
+            chown arcbuild:arcbuild /home/arcbuild/test-ufs /home/arcbuild/test-tmp
+            chmod 700 /home/arcbuild/test-ufs /home/arcbuild/test-tmp
             install -d -o arcbuild -g arcbuild /home/arcbuild/source
             tar --exclude .git -cf /tmp/source.tar .
             chown arcbuild:arcbuild /tmp/source.tar
