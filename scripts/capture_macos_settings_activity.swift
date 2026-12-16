@@ -2024,6 +2024,74 @@ func captureDeniedSave() throws {
     report["original_only_and_unchanged"] = true
 }
 
+/// Keep the same ZIP, file identity, and Open Recent entry. Only the
+/// synthetic record's opaque data becomes unreadable to Foundation. The
+/// capture runs on a disposable host, with ArcForge stopped for the edit.
+func reauthorizeRecent(_ file: URL, entry: String, unchanged: Data) throws {
+    let files = FileManager.default
+    let name = file.lastPathComponent
+    let settings = files.homeDirectoryForCurrentUser.appendingPathComponent(
+        "Library/Containers/com.stokaro.arcforge/Data/Library/Application Support/ArcForge/settings.json")
+    let expected = file.resolvingSymlinksInPath().path.utf8.map { String(format: "%02x", $0) }.joined()
+    let record = try files.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+    func checkSource() throws {
+        let current = try files.attributesOfItem(atPath: file.path)[.systemFileNumber] as? NSNumber
+        try require(record != nil && record == current, "The original archive was replaced")
+        try require(Data(contentsOf: file) == unchanged, "The original archive changed")
+    }
+    func restartAndOpenRecent() throws {
+        let process = processIdentifier()
+        try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+        try require(processIdentifier() != process, "A new process must exercise Open Recent")
+        _ = try awaitState("The restarted app has no workspace") { archiveWindow() }
+        try require(recentArchiveListing(name, entry: entry) == nil, "The workspace reopened the ZIP by itself")
+        try openRecent(name)
+    }
+    let attributes = try settings.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+    guard !running(), attributes.isRegularFile == true, attributes.isSymbolicLink == false,
+          var values = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as? [String: Any],
+          var records = values["recent_archive_bookmarks"] as? [[String: Any]], records.count == 1,
+          let path = records[0]["path"] as? [String: String], path["encoding"] == "unix-bytes-hex",
+          path["value"] == expected, let identity = records[0]["identity"] as? String, !identity.isEmpty,
+          let bookmark = records[0]["bookmark"] as? String, !bookmark.isEmpty else {
+        throw Failure("Expected one recent bookmark for the isolated ZIP")
+    }
+    // A nonempty, well-formed hex value that is not NSURL bookmark data.
+    records[0]["bookmark"] = "6e6f74206120626f6f6b6d61726b"
+    values["recent_archive_bookmarks"] = records
+    let changed = try JSONSerialization.data(withJSONObject: values)
+    try changed.write(to: settings, options: .atomic)
+    try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: settings.path)
+    try restartAndOpenRecent()
+    let denied = try awaitState("An unusable bookmark must ask for access") { currentPicker("Allow") }
+    try require(shoot("07-unusable-bookmark", area: union([archiveWindow(), denied])),
+                "Could not capture the new request for file access")
+    try pressButton("Cancel", in: denied)
+    _ = try awaitState("Cancel did not dismiss the request") { currentPicker("Allow") == nil ? true : nil }
+    try require(recentArchiveListing(name, entry: entry) == nil, "Cancel opened the ZIP")
+    try checkSource()
+    report["unusable_bookmark_cancel_preserved_source"] = true
+    try openRecent(name)
+    let retry = try awaitState("Open Recent did not request fresh access again") { currentPicker("Allow") }
+    try pressButton("Allow", in: retry)
+    _ = try awaitState("Allow did not open the original ZIP") {
+        currentPicker("Allow") == nil ? recentArchiveListing(name, entry: entry) : nil
+    }
+    try checkSource()
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after reauthorization") { running() ? nil : true }
+    try restartAndOpenRecent()
+    let restored = try awaitState("The renewed bookmark did not reopen the ZIP", timeout: 25) {
+        currentPicker("Allow") ?? recentArchiveListing(name, entry: entry)
+    }
+    try require(currentPicker("Allow") == nil, "The renewed file grant did not survive a restart")
+    try checkSource()
+    try shoot("08-renewed-access", window: restored)
+    report["renewed_bookmark_reopened_without_question"] = true
+    try press(Key.q, .maskCommand)
+    _ = try awaitState("ArcForge did not quit after using the new bookmark") { running() ? nil : true }
+}
+
 func captureAppStoreRecents() throws {
     let documents = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
     let folder = documents.appendingPathComponent("ArcForge Recent Access \(UUID().uuidString)", isDirectory: true)
@@ -2124,6 +2192,9 @@ func captureAppStoreRecents() throws {
         try press(Key.q, .maskCommand)
         _ = try awaitState("ArcForge did not quit after reopening the bookmarked archive") {
             running() ? nil : true
+        }
+        if environment["ARCFORGE_CHECK_UNUSABLE_BOOKMARK"] == "1" {
+            try reauthorizeRecent(file, entry: currentEntry, unchanged: stableArchive)
         }
         let moved = folder.appendingPathComponent("Moved Ledger.zip")
         try FileManager.default.moveItem(at: file, to: moved)

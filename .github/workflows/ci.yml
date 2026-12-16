@@ -1143,17 +1143,21 @@ jobs:
             and ($scene != "path" or (.typed_path_opened and .typed_path_cancel_preserved_archive))
             and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
             and .editor_update_staged and .archive_unchanged_before_save and .zip_verified_after_save' "$output/report.json"
-      - name: Reopen a saved archive and ask again after it moves
+      - name: Renew unusable access and distinguish a replacement ZIP
         if: matrix.scene == 'recents'
         env:
           ARCFORGE_EXPECT_RECENT_BOOKMARK: "1"
           ARCFORGE_CHECK_RECENT_SAVE: "1"
+          ARCFORGE_CHECK_UNUSABLE_BOOKMARK: "1"
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-mas-recents"
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recents
-          jq -e '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access
-            and .saved_archive_reopened_without_question and .archive_unchanged' "$output/report.json"
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .source_commit == $sha and .failures == []
+            and .reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access == true
+            and .saved_archive_reopened_without_question == true and .archive_unchanged == true
+            and .unusable_bookmark_cancel_preserved_source == true
+            and .renewed_bookmark_reopened_without_question == true' "$output/report.json"
       - name: Cancel and complete sandboxed extraction through the native folder panel
         if: matrix.scene == 'extraction'
         run: |

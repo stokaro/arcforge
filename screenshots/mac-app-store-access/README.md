@@ -109,6 +109,22 @@ The [Save permission sheet](macos-15/09-save-file-access.png) is a 1,024 × 713
 pixel screen region with the native menu bar and sheet visible on the same
 macOS 15.8.3, Apple silicon, 1× light setup.
 
+The [unusable bookmark replay](https://github.com/stokaro/arcforge/actions/runs/49680720393)
+kept the path, file identifier, and contents of the saved ZIP. With ArcForge
+stopped, the driver replaced only the synthetic bookmark data in the test
+account. Open Recent displayed the [native Allow panel](macos-15/38-recent-renew-access.png).
+Cancel left the archive closed. Allow on the next attempt opened the original
+file. Open Recent worked in a new process without another question. The driver
+checked the file identifier and bytes after each step. This exercises an
+unresolvable bookmark. OS revocation of a valid grant remains a separate check.
+
+Package `3fe946241d6c`, driver `b13142826009`, and the same fixture passed on
+macOS 15.8.3 (24H241) on Intel and Apple silicon and 26.7.3 (25G342) on Apple
+silicon. The Intel frame includes the full native window and sheet at 1× in
+light appearance on a 1,920 × 1,080 display. To repeat the scene on a disposable
+hosted Mac, use `app-store-recents` with `ARCFORGE_EXPECT_RECENT_BOOKMARK=1`,
+`ARCFORGE_CHECK_RECENT_SAVE=1`, and `ARCFORGE_CHECK_UNUSABLE_BOOKMARK=1`.
+
 ## Finder Quick Look
 
 The [Finder replay](https://github.com/stokaro/arcforge/actions/runs/49530609150/artifacts/16873581605)

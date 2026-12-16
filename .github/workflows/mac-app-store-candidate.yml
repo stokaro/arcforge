@@ -341,9 +341,12 @@ jobs:
               ;;
             recents)
               export ARCFORGE_EXPECT_RECENT_BOOKMARK=1 ARCFORGE_CHECK_RECENT_SAVE=1
+              export ARCFORGE_CHECK_UNUSABLE_BOOKMARK=1
               xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-recents
-              check '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access
-                and .saved_archive_reopened_without_question and .archive_unchanged'
+              check '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access == true
+                and .saved_archive_reopened_without_question == true and .archive_unchanged == true
+                and .unusable_bookmark_cancel_preserved_source == true
+                and .renewed_bookmark_reopened_without_question == true'
               ;;
             extraction)
               xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-extraction
