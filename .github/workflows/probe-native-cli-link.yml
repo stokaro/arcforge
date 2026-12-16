@@ -1,4 +1,4 @@
-name: Check the packaged CLI through the native menu on macOS 15 and 26
+name: Verify foreground menu and alert behavior in both appearances on Intel 26
 
 on:
   push:
@@ -17,15 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            cpu: arm64
-          - runner: macos-26
-            target: aarch64-apple-darwin
-            cpu: arm64
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            cpu: x86_64
           - runner: macos-26-intel
             target: x86_64-apple-darwin
             cpu: x86_64
@@ -110,7 +101,16 @@ jobs:
           fi
           for look in light dark; do
             output="$RUNNER_TEMP/results/$look"
-            ARCFORGE_CAPTURE_APPEARANCE="$look" "$RUNNER_TEMP/observe-cli" "$bundle" "$output" || { cat "$output/report.json"; exit 1; }
+            ARCFORGE_CAPTURE_APPEARANCE="$look" "$RUNNER_TEMP/observe-cli" "$bundle" "$output" || {
+              cat "$output/report.json"
+              launchctl print "$agent" | grep -E 'state =|last exit|successive crashes|last terminating signal|runs =' || true
+              sleep 3
+              for report in "$HOME"/Library/Logs/DiagnosticReports/{arcforge,ArcForge}*.ips; do
+                [[ -f "$report" ]] || continue
+                tail -n +2 "$report" | jq '{procName,exception,termination,faultingThread,frames:[.threads[.faultingThread].frames[:20][]|.symbol]}'
+              done
+              exit 1
+            }
             jq -e '.cli_link_checked == true and (.failures | length == 0)' "$output/report.json"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
