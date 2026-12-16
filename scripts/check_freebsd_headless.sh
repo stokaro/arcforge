@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+[ "$(uname -s)" = FreeBSD ]
+[ "$(uname -m)" = amd64 ]
+[ "$(id -u)" -ne 0 ]
+uname -mrs
+freebsd-version -ku
+cd "$HOME"
+export PATH="$HOME/pkg/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin"
+install_tool() {
+    fetch -o "$1" "https://static.rust-lang.org/dist/2026-11-27/$1"
+    test "$(sha256 -q "$1")" = "$2"
+    tar -xf "$1"
+    sh "${1%.tar.xz}/install.sh" --prefix="$HOME/pkg" --disable-ldconfig
+}
+install_tool rustc-1.100.1-x86_64-unknown-freebsd.tar.xz 9856c73a5e36ec27697944e70932817b4fea6920185ab2da5edf2e4778c5752a
+install_tool rust-std-1.100.1-x86_64-unknown-freebsd.tar.xz 673cd30a692c57c72e76faade613667b789e44f1d549ed4a5517d01f18e29af0
+install_tool cargo-1.100.1-x86_64-unknown-freebsd.tar.xz 01591e5545fd7ca8d34e80d22c213e7e12b8e160bd4f6cfd3af3c828c67807ba
+cd source
+rustc -vV
+cargo -V
+test "$(rustc -V | cut -d' ' -f2)" = "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+export CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3
+unset DISPLAY WAYLAND_DISPLAY
+cargo tree --locked -p arcforge-cli --all-features --edges normal,build --prefix none > "$HOME/cli-tree.txt"
+if grep -E '^(eframe|egui|winit|wgpu|glutin|gtk4?|arcforge-ui-egui|arcforge-platform-[^ ]+) ' "$HOME/cli-tree.txt"; then
+    echo "Found a desktop dependency" >&2
+    exit 1
+fi
+cargo build --locked --all-features -p arcforge-cli
+target/debug/arcforge-cli --version
+ldd target/debug/arcforge-cli
+cargo test --locked --all-features --no-fail-fast -p arcforge-core -p arcforge-cli

@@ -1,0 +1,47 @@
+name: Check the FreeBSD core and CLI in a headless guest
+on:
+  push:
+    branches: [probe/freebsd-headless-101]
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .cargo
+            apps
+            appstore
+            assets
+            crates
+            docs
+            integrations
+            licenses
+            release
+            scripts
+            tests
+            vendor
+            xtask
+      - name: Record input revision
+        run: git rev-parse HEAD
+      - name: Run as an ordinary user on FreeBSD 14.5 amd64
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1
+        with:
+          release: '14.5'
+          arch: amd64
+          sync: rsync
+          copyback: false
+          mem: '6144'
+          run: |
+            set -eu
+            pw useradd arcbuild -m -s /bin/sh
+            install -d -o arcbuild -g arcbuild /home/arcbuild/source
+            tar --exclude .git -cf /tmp/source.tar .
+            chown arcbuild:arcbuild /tmp/source.tar
+            su -l arcbuild -c 'cd /home/arcbuild/source && tar -xf /tmp/source.tar'
+            su -l arcbuild -c 'sh source/scripts/check_freebsd_headless.sh'
