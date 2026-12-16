@@ -228,6 +228,17 @@ impl ArchiveWorkspace {
     /// menu on macOS: the Trash, the usual folders that exist here, the
     /// folders the user added to Files, and a folder from the panel.
     pub(super) fn move_menu(&self) -> Vec<MenuEntry> {
+        self.move_menu_for_places(
+            Place::ALL
+                .into_iter()
+                .filter(|place| place.path().is_some()),
+        )
+    }
+
+    pub(super) fn move_menu_for_places(
+        &self,
+        places: impl IntoIterator<Item = Place>,
+    ) -> Vec<MenuEntry> {
         let movable = self.can_move_archive();
         let item = |title: &str, enabled: bool, target: MoveTarget| MenuEntry::Item {
             title: title.to_owned(),
@@ -243,9 +254,8 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
         ];
         entries.extend(
-            Place::ALL
+            places
                 .into_iter()
-                .filter(|place| place.path().is_some())
                 .map(|place| item(place.title(), movable, MoveTarget::Place(place))),
         );
         entries.extend(self.move_places().iter().enumerate().map(|(index, place)| {

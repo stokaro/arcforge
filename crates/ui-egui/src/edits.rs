@@ -951,20 +951,18 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         review_timeout: Option<std::time::Duration>,
     ) {
-        let path = match (&destination, &self.document) {
-            (SaveDestination::Chosen(path) | SaveDestination::NewFile(path), _) => path.clone(),
-            (SaveDestination::ReplaceSource, Some(document)) => document.snapshot.path().to_owned(),
+        let need = match (&destination, &self.document) {
+            (SaveDestination::Chosen(path) | SaveDestination::NewFile(path), _) => Need::save(path),
+            (SaveDestination::ReplaceSource, Some(document)) => {
+                Need::replace_archive(document.snapshot.path())
+            }
             (SaveDestination::ReplaceSource, None) => return,
         };
-        self.with_access(
-            [Need::save(&path)],
-            context,
-            move |workspace, allowed, context| {
-                if allowed {
-                    workspace.start_allowed_save(destination, context, review_timeout);
-                }
-            },
-        );
+        self.with_access([need], context, move |workspace, allowed, context| {
+            if allowed {
+                workspace.start_allowed_save(destination, context, review_timeout);
+            }
+        });
     }
 
     fn start_allowed_save(
@@ -1098,6 +1096,17 @@ impl ArchiveWorkspace {
 
     /// True if the viewport must remain open for a result or a user decision.
     pub fn hold_window_close(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            if self.drag_file_urls.withdraw() {
+                if let Some(context) = &self.repaint {
+                    context.request_repaint_after(std::time::Duration::from_millis(16));
+                }
+                return true;
+            }
+            // A completed handoff may have arrived after the last frame.
+            self.update_archive_drag();
+        }
         // A decision, or the save it chose, is pending. Repeated close events
         // and Quit wait for it instead of asking again or cancelling the save.
         if self.transition.is_some() || self.native_alert_pending() {

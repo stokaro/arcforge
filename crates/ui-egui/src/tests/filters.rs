@@ -480,7 +480,7 @@ fn a_typed_value_counts_at_once_and_the_archive_is_read_after_a_pause() {
 
     let delays = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let asked = delays.clone();
-    context.set_request_repaint_callback(move |info| asked.lock().unwrap().push(info.delay));
+    context.set_repaint_observer(move |info| asked.lock().unwrap().push(info.delay));
     let at = |time: f64| {
         let mut output = context.run_ui(
             egui::RawInput {
@@ -503,17 +503,19 @@ fn a_typed_value_counts_at_once_and_the_archive_is_read_after_a_pause() {
         assert!(!workspace.filter_runs(), "{text} started a run");
     }
     assert_eq!(form(&mut workspace, FILTER, &context).edits, edits + 3);
-    // Frames that were asked for before come first.
-    for _ in 0..3 {
-        at(10.6);
-    }
+    at(10.6);
+    // An earlier repaint can already be waiting when the filter asks for
+    // the frame at the end of its typing pause.
+    context.request_repaint();
     delays.lock().unwrap().clear();
     form(&mut workspace, FILTER, &context);
     assert!(!workspace.filter_runs(), "the pause is not over");
-    let delay = *delays.lock().unwrap().last().expect("a later frame");
+    let requests = std::mem::take(&mut *delays.lock().unwrap());
     assert!(
-        delay.as_secs_f64() <= 0.05 + 1e-3,
-        "the next frame comes when the pause is over: {delay:?}"
+        requests
+            .iter()
+            .any(|delay| (delay.as_secs_f64() - 0.05).abs() <= 1e-3),
+        "a repaint is requested at the end of the pause: {requests:?}"
     );
     at(10.65);
     form(&mut workspace, FILTER, &context);

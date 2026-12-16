@@ -1,7 +1,10 @@
 """Exercise the Quick Look check's log and provider parsing without a Mac."""
 
+from contextlib import redirect_stdout
+import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import check_macos_quicklook as check
+import check_macos_store_quicklook as store
 
 
 SHOWN = (
@@ -28,6 +32,120 @@ LOG_TOOL = (
 
 def completed(stdout):
     return subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
+
+
+class StoreCleanupTests(unittest.TestCase):
+    app = Path("/Applications/ArcForge.app")
+    fixture = Path("/tmp/Preview.zip")
+
+    def test_handler_query_checks_both_the_default_and_the_open_with_list(self):
+        for handlers, default, expected in [
+            ([str(self.app)], None, True),
+            (["/Applications/Other.app"], str(self.app), True),
+            (["/Applications/Other.app"], None, False),
+        ]:
+            with self.subTest(handlers=handlers, default=default):
+                record = {"handlers": handlers, "default": default}
+                answer = {"status": "observed", "files": {self.fixture.name: record}}
+                with patch.object(check, "run", return_value=completed(json.dumps(answer))):
+                    self.assertEqual(store.offered("probe", self.fixture, self.app), expected)
+
+    def test_a_failed_database_dump_does_not_count_as_an_empty_database(self):
+        failed = subprocess.CompletedProcess([], 1, stdout="path:    /Applications/Other.app")
+        with patch.object(store.open_documents, "run", return_value=failed):
+            with self.assertRaises(subprocess.CalledProcessError):
+                store.open_documents.registered_bundles()
+
+    def test_slow_launch_services_query_preserves_the_second_observation(self):
+        documents = store.open_documents
+        with (patch.object(documents, "LSREGISTER"), patch.object(documents, "run"),
+              patch.object(documents.time, "sleep"),
+              patch.object(documents.time, "monotonic", side_effect=[0, 15, 30]),
+              patch.object(documents, "registered_bundles", return_value={"/Applications/Other.app"}) as probes):
+            self.assertEqual(documents.unregister(self.app), "unregistered")
+            self.assertEqual(probes.call_count, 2)
+
+    def test_a_missing_database_does_not_skip_the_callers_cleanup(self):
+        documents = store.open_documents
+        with (patch.object(documents, "LSREGISTER"), patch.object(documents, "run"),
+              patch.object(documents.time, "sleep"),
+              patch.object(documents, "registered_bundles", side_effect=subprocess.TimeoutExpired("lsregister", 120))):
+            self.assertEqual(documents.unregister(self.app), "Launch Services query failed")
+
+    def test_an_empty_query_cannot_prove_removal(self):
+        for answer in [{"status": "failed"}, {"status": "observed", "files": {
+                self.fixture.name: {"handlers": [], "default": None}}}]:
+            with self.subTest(answer=answer), patch.object(check, "run", return_value=completed(json.dumps(answer))):
+                with self.assertRaises(RuntimeError):
+                    store.offered("probe", self.fixture, self.app)
+
+    def test_only_two_consecutive_observations_without_a_handler_or_provider_pass(self):
+        # Launch Services can briefly register an app again while the provider exits.
+        provider = {"id": check.BUNDLE_ID}
+        for handlers, plugins, expected in [
+            ([False, True, False, False], [[], [], [], []], True),
+            ([False, False, False, False], [[], [provider], [], []], True),
+            ([True, True, True, False], [[], [], [], []], False),
+            ([False, False, False, False], [[provider]] * 4, False),
+        ]:
+            with (self.subTest(handlers=handlers, plugins=plugins),
+                  patch.object(store, "offered", side_effect=handlers),
+                  patch.object(check, "providers", side_effect=plugins),
+                  patch.object(store.time, "sleep"),
+                  tempfile.TemporaryDirectory() as scratch):
+                removed = Path(scratch) / check.APP_NAME
+                observations = store.after_removal("probe", self.fixture, removed, attempts=4)
+                self.assertEqual(len(observations), 4)
+                self.assertEqual(store.inactive(observations), expected)
+
+    def test_teardown_attempts_every_step_after_a_finder_timeout(self):
+        with tempfile.TemporaryDirectory() as root:
+            installed = Path(root) / check.APP_NAME
+            installed.mkdir()
+            timeout = subprocess.TimeoutExpired("osascript", 10)
+            failure = subprocess.CalledProcessError(1, ["pluginkit"])
+            with patch.object(check, "run", side_effect=[timeout, failure, completed("")]) as run:
+                errors = store.remove_test_app(installed)
+            self.assertEqual(len(errors), 2)
+            self.assertEqual([call.args[0] for call in run.call_args_list],
+                             ["osascript", "pluginkit", check.LSREGISTER])
+            self.assertFalse(installed.exists())
+
+    def test_tree_removal_failure_is_reported(self):
+        with tempfile.TemporaryDirectory() as root:
+            installed = Path(root) / check.APP_NAME
+            installed.mkdir()
+            with (patch.object(check, "run", return_value=completed("")),
+                  patch.object(store.shutil, "rmtree", side_effect=OSError("busy"))):
+                errors = store.remove_test_app(installed)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("busy", errors[0])
+
+    def test_leftover_bundle_or_missing_sample_is_a_failure(self):
+        clean = {"bundle_exists": False, "offered": False, "providers": 0}
+        self.assertFalse(store.inactive([clean]))
+        self.assertFalse(store.inactive([clean, dict(clean, bundle_exists=True)]))
+        self.assertTrue(store.inactive([clean, clean]))
+
+
+class StoreReportTests(unittest.TestCase):
+    def test_only_the_result_reaches_the_job_log(self):
+        runner = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
+        marker = "synthetic diagnostic detail"
+        for status, exit_code, message in [
+            ("passed", 0, "Finder Quick Look verification passed.\n"),
+            ("failed", 1, "Finder Quick Look verification failed. See the report artifact.\n"),
+        ]:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "evidence"
+                arguments = ["check", "--app", directory, "--output", str(output), "--commit", "test"]
+                evidence = {"status": status, "detail": marker}
+                console = io.StringIO()
+                with (patch.dict(store.os.environ, runner), patch.object(sys, "argv", arguments),
+                      patch.object(store, "inspect", return_value=evidence), redirect_stdout(console)):
+                    self.assertEqual(store.main(), exit_code)
+                self.assertEqual(json.loads((output / "report.json").read_text()), evidence)
+                self.assertEqual(console.getvalue(), message)
 
 
 class LogTests(unittest.TestCase):

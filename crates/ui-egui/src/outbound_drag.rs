@@ -323,7 +323,8 @@ impl ArchiveWorkspace {
     #[cfg(windows)]
     pub fn has_native_archive_drag_payload(&self, context: &egui::Context) -> bool {
         self.can_begin_archive_drag()
-            && egui::DragAndDrop::has_payload_of_type::<MovePayload>(context)
+            && egui::DragAndDrop::payload::<MovePayload>(context)
+                .is_some_and(|payload| payload.belongs_to(self))
     }
 
     fn drag_selection(&self, context: &egui::Context) -> Option<Vec<(String, Selection)>> {
@@ -331,7 +332,7 @@ impl ArchiveWorkspace {
             return None;
         }
         let payload = egui::DragAndDrop::payload::<MovePayload>(context)?;
-        if payload.generation != self.generation {
+        if !payload.belongs_to(self) {
             return None;
         }
         let document = self.document.as_ref()?;
@@ -765,6 +766,7 @@ impl ArchiveWorkspace {
                 copy_options: CopyOptions {
                     origin,
                     preserve_metadata,
+                    ..CopyOptions::default()
                 },
                 cancel,
                 progress,
@@ -1167,6 +1169,11 @@ impl ArchiveWorkspace {
             .ok()
             .and_then(|state| state.current.clone());
         ui.spinner();
+        #[cfg(target_os = "macos")]
+        if work.state.lock().is_ok_and(|state| state.registering) {
+            ui.small("Recording the dropped files…");
+            return;
+        }
         #[cfg(windows)]
         ui.small("Esc to stop");
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1518,6 +1525,7 @@ impl AppCopyPlan {
                         &reserved,
                         &document.snapshot,
                         entry,
+                        copy_options,
                         &cancel,
                     )
                     .map_err(|error| drop_error(&error))?,

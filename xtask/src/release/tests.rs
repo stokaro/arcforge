@@ -168,7 +168,10 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         staging.0.join("BUILD-INFO.json"),
         serde_json::to_vec(build)?,
     )?;
-    fs::write(staging.0.join("DEPENDENCIES.json"), b"{}")?;
+    fs::write(
+        staging.0.join("DEPENDENCIES.json"),
+        serde_json::to_vec(&json!({"target": target.target}))?,
+    )?;
     fs::write(staging.0.join("DEVELOPMENT-BUNDLE.txt"), b"fixture")?;
     for (source, destination) in
         crate::package::application_icon_files(&target.target, target.variant)
@@ -208,7 +211,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             fs::write(&destination, b"fixture signature")?;
         }
     }
-    if target.target.contains("apple") && target.variant.has_cli_and_extension() {
+    if target.target.contains("apple") && target.variant.has_quick_look_extension() {
         let extension = staging.0.join(crate::package::quicklook::APPEX);
         fs::write(
             extension.join("Contents/Info.plist"),
@@ -760,7 +763,22 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     let dist = directory.0.join("dist-app-store");
     bundle_fixture(&root, &dist, store, &store_build)?;
     let (unpacked, _) = inspect_package(&root, &dist, store, &store_build)?;
+    assert_eq!(store.cli, None);
     assert!(!unpacked.0.join("arcforge-cli").exists());
+    let bundled_cli = "ArcForge.app/Contents/MacOS/arcforge-cli";
+    assert!(!unpacked.0.join(bundled_cli).exists());
+    assert!(unpacked.0.join(crate::package::quicklook::APPEX).is_dir());
+
+    let extra_cli = Directory::new()?;
+    crate::package::copy_directory(&unpacked.0, &extra_cli.0)?;
+    fs::write(
+        extra_cli.0.join(bundled_cli),
+        b"unexpected command-line tool",
+    )?;
+    let error = verify_bundle_inventory(&root, &extra_cli.0, store)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains(bundled_cli), "{error}");
     // The release gate reads `dist` and expects no such file there.
     let error = verify_inventory(&manifest, &dist, true, true)
         .unwrap_err()
@@ -2344,10 +2362,92 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
         br#"{"target": "universal-apple-darwin", "packages": []}"#,
     )?;
     refused("list different packages");
-    fs::write(merged.join("DEPENDENCIES.json"), b"{}")?;
+    fs::write(
+        merged.join("DEPENDENCIES.json"),
+        br#"{"target":"universal-apple-darwin"}"#,
+    )?;
     universal::compare(&merged, &parts)?;
     fs::remove_file(merged.join("docs/example.md"))?;
     refused("missing: [\"docs/example.md\"]");
+    Ok(())
+}
+
+#[test]
+fn universal_store_bundles_keep_their_own_files_and_thin_code() -> Result<()> {
+    for variant in [Variant::AppStore, Variant::UnpackerFree] {
+        let manifest = Manifest::load(&crate::workspace_root()?)?.for_macos_variant(variant)?;
+        let target = &manifest.universal;
+        let directory = Directory::new()?;
+        let root = directory.0.join("source");
+        let dist = directory.0.join("dist");
+        let parts = unpacked_parts(&root, &dist, &manifest)?;
+        let merged = directory.0.join("merged");
+        crate::package::universal::merge(&parts, &merged, &join)?;
+
+        let application = variant.application();
+        let files = relative_files(&merged, &merged)?;
+        assert!(files.contains(&target.gui));
+        assert!(files.iter().all(|file| !file.ends_with("arcforge-cli")));
+        assert!(!files.contains(&application.contents("Resources/BUILD-INFO.json")));
+        assert!(!files.contains(&application.contents("_CodeSignature/CodeResources")));
+        assert_eq!(
+            files.iter().any(|file| file.contains("/Contents/PlugIns/")),
+            variant == Variant::AppStore
+        );
+        assert!(target.disk_image_filename().is_none());
+
+        // The build record binds each product to its own two input archives.
+        let build = universal::build_info(&manifest, &parts, Some(COMMIT), false);
+        assert_eq!(build["variant"], variant.name());
+        assert_eq!(build["merged_from"].as_array().unwrap().len(), 2);
+        for (slice, part) in build["merged_from"].as_array().unwrap().iter().zip(&parts) {
+            assert_eq!(slice["archive"], part.target.filename());
+            assert_eq!(slice["archive_sha256"], part.digest);
+            assert_eq!(part.target.variant, variant);
+        }
+        fs::write(
+            merged.join("DEPENDENCIES.json"),
+            br#"{"target":"x86_64-apple-darwin"}"#,
+        )?;
+        let error = universal::compare(&merged, &parts)
+            .expect_err("the universal dependency inventory names a thin target")
+            .to_string();
+        assert!(error.contains("expected universal-apple-darwin"), "{error}");
+        fs::write(
+            merged.join("DEPENDENCIES.json"),
+            br#"{"target":"universal-apple-darwin"}"#,
+        )?;
+        let slices = universal::compare(&merged, &parts)?;
+        assert_eq!(
+            slices.len(),
+            if variant == Variant::AppStore { 4 } else { 2 }
+        );
+        assert!(slices.iter().any(|slice| slice["architecture"] == "arm64"));
+        assert!(slices.iter().any(|slice| slice["architecture"] == "x86_64"));
+    }
+    Ok(())
+}
+
+#[test]
+fn universal_store_bundles_refuse_two_dirty_inputs_at_the_same_commit() -> Result<()> {
+    for variant in [Variant::AppStore, Variant::UnpackerFree] {
+        let manifest = Manifest::load(&crate::workspace_root()?)?.for_macos_variant(variant)?;
+        let directory = Directory::new()?;
+        let root = directory.0.join("source");
+        let dist = directory.0.join("dist");
+        fixture_root(&root)?;
+        for slice in &manifest.universal.slices {
+            let target = manifest.target(&slice.target)?;
+            let build = build_info(&manifest, target, Some(COMMIT), true);
+            bundle_fixture(&root, &dist, target, &build)?;
+        }
+
+        let error = universal::parts(&root, &dist, &manifest, Some(COMMIT), true)
+            .err()
+            .expect("accepted dirty store input")
+            .to_string();
+        assert!(error.contains("clean source checkout"), "{error}");
+    }
     Ok(())
 }
 

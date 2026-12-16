@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, ExtractionLimits,
     ExtractionSelection, ExtractionStatus, FilenamePolicy, OpenRequest, TraversalBudget,
-    TraversalLimits, builtin_registry, diagnose_open, extract_archive, open_archive,
+    TraversalLimits, builtin_registry, diagnose_open, extract_archive, open_archive, preview_entry,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
 
@@ -215,6 +215,38 @@ fn zip_and_tar_gz_open_list_and_extract_under_any_name() {
             README
         );
         assert_eq!(fs::read(destination.join("notes.txt")).unwrap(), NOTES);
+
+        let notes = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "notes.txt")
+            .unwrap();
+        let preview = preview_entry(
+            &snapshot,
+            notes.id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap_or_else(|error| panic!("{name} preview: {error}"));
+        assert_eq!(preview.bytes, NOTES, "{name} preview");
+
+        let selected = folder.0.join(format!("{name}-selected"));
+        let report = extract_archive(
+            &snapshot,
+            &ExtractionSelection::Entries(vec![notes.id]),
+            &selected,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_or_else(|error| panic!("{name} selected extraction: {error}"));
+        assert_eq!(report.status, ExtractionStatus::Completed, "{name}");
+        let outputs: Vec<_> = fs::read_dir(&selected)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(outputs, ["notes.txt"], "{name} selection");
+        assert_eq!(fs::read(selected.join("notes.txt")).unwrap(), NOTES);
         assert_eq!(fs::read(&path).unwrap(), bytes, "{name} is unchanged");
     }
 }

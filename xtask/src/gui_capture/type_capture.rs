@@ -748,13 +748,18 @@ mod tests {
     /// rows tall from row 10, and an "o" after a gap. `soft` spreads every
     /// edge over one more pixel on each side.
     fn specimen(cap: usize, soft: bool, dark: bool) -> Raster {
-        specimen_with_gap(cap, soft, dark, None)
+        specimen_with_neighbor(cap, soft, dark, 20 + cap, None)
     }
 
-    /// With `touching`, the "o" starts two columns after the "D" and a
-    /// column of that coverage joins them, as anti-aliasing does at small
-    /// sizes.
-    fn specimen_with_gap(cap: usize, soft: bool, dark: bool, touching: Option<f64>) -> Raster {
+    /// The neighbor represents the last letter of the word. At small
+    /// advances it can touch the capital through a column of partial ink.
+    fn specimen_with_neighbor(
+        cap: usize,
+        soft: bool,
+        dark: bool,
+        o_left: usize,
+        touching: Option<f64>,
+    ) -> Raster {
         let (width, height) = (60, cap + 20);
         let mut coverage = vec![0.0_f64; width * height];
         let mut ink = |x: usize, y: usize| coverage[y * width + x] = 1.0;
@@ -767,18 +772,13 @@ mod tests {
             ink(x, 10);
             ink(x, 10 + cap - 1);
         }
-        let o_left = if touching.is_some() {
-            12 + cap * 2 / 3
-        } else {
-            20 + cap
-        };
         for y in 10 + cap / 3..10 + cap {
             ink(o_left, y);
             ink(o_left + 1, y);
         }
         if let Some(joined) = touching {
             for y in 10 + cap / 3..10 + cap {
-                coverage[y * width + 11 + cap * 2 / 3] = joined;
+                coverage[y * width + o_left - 1] = joined;
             }
         }
         if soft {
@@ -826,7 +826,11 @@ mod tests {
 
     #[test]
     fn a_capital_joined_to_the_next_letter_ends_at_the_lightest_column() {
-        let glyph = measure(&specimen_with_gap(10, false, false, Some(0.3)), RECT).unwrap();
+        let glyph = measure(
+            &specimen_with_neighbor(10, false, false, 18, Some(0.3)),
+            RECT,
+        )
+        .unwrap();
         assert_eq!(glyph.glyph_box, [10, 10, 7, 10]);
         assert_eq!(glyph.cap_rows, 10);
         assert_eq!(glyph.word, [10, 20]);
@@ -834,48 +838,72 @@ mod tests {
 
     #[test]
     fn one_fractional_edge_pixel_is_tolerated_but_a_wider_edge_fails() {
-        let crisp = measure(&specimen(10, false, false), RECT).unwrap();
-        let soft = measure(&specimen(10, true, false), RECT).unwrap();
-        assert!(soft.edge >= 1.0, "{soft:?}");
-        assert_eq!(compare(&soft, &crisp, 0.0), None);
-        let wider = Glyph {
-            edge: crisp.edge + EDGE_TOLERANCE_PX + 0.01,
-            ..soft
-        };
-        let failure = compare(&wider, &crisp, 0.0).unwrap();
-        assert!(failure.contains("stem edge"), "{failure}");
-        assert_eq!(compare(&crisp, &crisp, 0.0), None);
-        // The crisp glyph is never held to a softer native one's edges.
-        assert_eq!(compare(&crisp, &wider, 0.0), None);
+        for dark in [false, true] {
+            let crisp = measure(&specimen(10, false, dark), RECT).unwrap();
+            let mut raster = specimen(10, true, dark);
+            let soft = measure(&raster, RECT).unwrap();
+            assert_eq!(soft.edge, 1.0, "{soft:?}");
+            assert_eq!(compare(&soft, &crisp, 0.0), None);
+            let just_over = Glyph { edge: 1.01, ..soft };
+            assert!(
+                compare(&just_over, &crisp, 0.0)
+                    .unwrap()
+                    .contains("stem edge")
+            );
+
+            // Extend only the fractional column left of the stem. Both
+            // columns stay below the threshold for the word's ink extent.
+            for row in raster.rgba.chunks_exact_mut(raster.width * 4) {
+                row.copy_within(9 * 4..10 * 4, 8 * 4);
+            }
+            let wider = measure(&raster, RECT).unwrap();
+            assert_eq!(wider.edge, 2.0);
+            assert_eq!(wider.word, crisp.word);
+            let failure = compare(&wider, &crisp, 0.0).unwrap();
+            assert!(failure.contains("stem edge"), "{failure}");
+            // Sharper edges than the reference remain acceptable.
+            assert_eq!(compare(&crisp, &wider, 0.0), None);
+        }
     }
 
     #[test]
     fn a_stem_much_weaker_or_heavier_than_the_native_one_fails() {
-        let crisp = measure(&specimen(10, false, false), RECT).unwrap();
-        let with_stem = |stem| Glyph {
-            stem,
-            ..crisp.clone()
-        };
-        let native = with_stem(0.7);
-        for stem in [0.5, 0.9] {
-            let failure = compare(&with_stem(stem), &native, 0.0).unwrap();
-            assert!(failure.contains("stem strength"), "{failure}");
+        for dark in [false, true] {
+            let crisp = measure(&specimen(10, false, dark), RECT).unwrap();
+            let with_stem = |stem| Glyph {
+                stem,
+                ..crisp.clone()
+            };
+            let native = with_stem(0.7);
+            for stem in [0.5, 0.9] {
+                let failure = compare(&with_stem(stem), &native, 0.0).unwrap();
+                assert!(failure.contains("stem strength"), "{failure}");
+            }
+            assert_eq!(compare(&with_stem(0.6), &native, 0.0), None);
+            assert_eq!(compare(&with_stem(0.8), &native, 0.0), None);
         }
-        assert_eq!(compare(&with_stem(0.6), &native, 0.0), None);
-        assert_eq!(compare(&with_stem(0.8), &native, 0.0), None);
     }
 
     #[test]
-    fn a_word_more_than_one_pixel_wider_than_the_native_one_fails() {
-        let native = measure(&specimen(10, false, false), RECT).unwrap();
-        let with_width = |width| Glyph {
-            word: [native.word[0], native.word[0] + width],
-            ..native.clone()
-        };
-        let native_width = native.word[1] - native.word[0];
-        assert_eq!(compare(&with_width(native_width + 1), &native, 0.0), None);
-        let failure = compare(&with_width(native_width + 2), &native, 0.0).unwrap();
-        assert!(failure.contains("word width"), "{failure}");
+    fn a_word_can_drift_one_pixel_in_either_direction_but_not_two() {
+        for dark in [false, true] {
+            let native = measure(&specimen(10, false, dark), RECT).unwrap();
+            // The first glyph never moves. Only the extent of the complete
+            // word reveals a change in the accumulated advances.
+            for x in [28, 29, 31, 32] {
+                let raster = specimen_with_neighbor(10, false, dark, x, None);
+                let actual = measure(&raster, RECT).unwrap();
+                assert_eq!(actual.glyph_box, native.glyph_box);
+                assert_eq!(actual.word, [10, x + 2]);
+                let result = compare(&actual, &native, 0.0);
+                if x.abs_diff(30) == 1 {
+                    assert_eq!(result, None);
+                } else {
+                    let failure = result.unwrap();
+                    assert!(failure.contains("word width"), "{failure}");
+                }
+            }
+        }
     }
 
     /// Segoe UI at 24 px: GDI's whole-pixel advances make the word wider
@@ -909,15 +937,17 @@ mod tests {
 
     #[test]
     fn cap_heights_match_within_a_pixel() {
-        let native = measure(&specimen(10, false, false), RECT).unwrap();
-        let one_more = measure(&specimen(11, false, false), RECT).unwrap();
-        let two_more = measure(&specimen(12, false, false), RECT).unwrap();
-        assert_eq!(compare(&one_more, &native, 0.0), None);
-        let failure = compare(&two_more, &native, 0.0).unwrap();
-        assert!(
-            failure.contains("cap height 12.00 px against 10.00 px"),
-            "{failure}"
-        );
+        for dark in [false, true] {
+            let native = measure(&specimen(10, false, dark), RECT).unwrap();
+            let one_more = measure(&specimen(11, false, dark), RECT).unwrap();
+            let two_more = measure(&specimen(12, false, dark), RECT).unwrap();
+            assert_eq!(compare(&one_more, &native, 0.0), None);
+            let failure = compare(&two_more, &native, 0.0).unwrap();
+            assert!(
+                failure.contains("cap height 12.00 px against 10.00 px"),
+                "{failure}"
+            );
+        }
     }
 
     #[test]

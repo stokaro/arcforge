@@ -851,7 +851,8 @@ pub struct ArchiveWorkspace {
     transfers: file_transfer::Transfers,
     /// The collapsed folder a drag rests on, which opens after a delay.
     spring: Option<moving::Spring>,
-    /// A drop released while the list was updating, applied when it is ready.
+    /// Document windows can share an egui context and generation numbers.
+    drag_owner: Arc<()>,
     /// A drop waiting for the list, and whether it copies.
     pending_drop: Option<(Arc<moving::MovePayload>, String, bool)>,
     contents_view_generation: u64,
@@ -926,7 +927,10 @@ pub struct ArchiveWorkspace {
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
     recent_archives: Vec<PathBuf>,
-    pending_recent_archive: Option<PathBuf>,
+    pending_recent_archive: Option<(
+        PathBuf,
+        Option<arcforge_core::access::RecentArchiveBookmark>,
+    )>,
     favorites_query: String,
     files_search_focus_pending: bool,
     pane_focus_requested: Option<pane_focus::Pane>,
@@ -1406,6 +1410,7 @@ impl ArchiveWorkspace {
             clipboard: None,
             transfers: file_transfer::Transfers::default(),
             spring: None,
+            drag_owner: Arc::new(()),
             pending_drop: None,
             contents_view_generation: 0,
             visible_rows: 0..0,
@@ -4952,11 +4957,14 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         self.keyboard_row = None;
-        let path = document.snapshot.path().to_path_buf();
         // The worker has checked the original and resolved source paths.
         if document.remember_source {
+            let (path, bookmark) = document.recent_archive_bookmark.get().cloned().map_or_else(
+                || (document.snapshot.path().to_owned(), None),
+                |(path, bookmark)| (path, Some(bookmark)),
+            );
             RecentArchiveChange::Opened(path.clone()).apply(&mut self.recent_archives);
-            self.pending_recent_archive = Some(path);
+            self.pending_recent_archive = Some((path, bookmark));
         }
         self.status = view_status(
             rows.len(),
@@ -4991,6 +4999,8 @@ impl ArchiveWorkspace {
             self.error = Some("Document generation limit reached; restart the application.".into());
             return false;
         };
+        #[cfg(target_os = "macos")]
+        self.drag_file_urls.withdraw();
         self.generation = next;
         self.request = 0;
         true

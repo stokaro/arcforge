@@ -39,6 +39,15 @@ impl Drop for Pending {
 }
 
 impl DragFileUrls {
+    /// Discard this gesture's copy and report whether its worker still
+    /// owns files. Never wait for disk I/O on the AppKit thread.
+    pub(crate) fn withdraw(&mut self) -> bool {
+        self.pending = None;
+        self.worker
+            .as_ref()
+            .is_some_and(|worker| !worker.is_finished())
+    }
+
     #[cfg(test)]
     pub(crate) fn started(&self) -> bool {
         self.worker.is_some()
@@ -76,7 +85,7 @@ impl ArchiveWorkspace {
     /// immutable payload or falls back to on-demand file URLs.
     pub fn prepare_drag_file_urls(&mut self, context: &egui::Context) {
         let gesture = egui::DragAndDrop::payload::<MovePayload>(context).filter(|payload| {
-            payload.generation == self.generation
+            payload.belongs_to(self)
                 && payload.keys.len() <= MAX_FILES
                 && self.can_begin_archive_drag()
         });
@@ -122,6 +131,7 @@ impl ArchiveWorkspace {
             session,
             copy_options: CopyOptions {
                 origin,
+                prepare_until: Some(std::time::Instant::now() + std::time::Duration::from_secs(2)),
                 ..CopyOptions::default()
             },
             cancel: cancel.clone(),
@@ -169,10 +179,14 @@ impl ArchiveWorkspace {
 }
 
 fn can_prepare(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
-    if !offers_apps(document, selections) {
+    if document.snapshot.names_encrypted()
+        || document.snapshot.inside_encrypted_layer()
+        || !offers_apps(document, selections)
+    {
         return false;
     }
     let mut budget = MAX_BYTES;
+    let mut packed_budget = MAX_BYTES;
     let limits = ArchiveLimits {
         max_preview_bytes: MAX_BYTES,
         ..ArchiveLimits::default()
@@ -190,13 +204,17 @@ fn can_prepare(document: &PreparedDocument, selections: &[(String, Selection)]) 
         {
             return false;
         }
-        let Some(remaining) = entry
-            .recorded_size()
-            .and_then(|size| budget.checked_sub(size))
+        let (Some(size), Some(packed)) = (entry.recorded_size(), entry.recorded_packed_size())
         else {
             return false;
         };
-        budget = remaining;
+        let (Some(output), Some(input)) =
+            (budget.checked_sub(size), packed_budget.checked_sub(packed))
+        else {
+            return false;
+        };
+        budget = output;
+        packed_budget = input;
         true
     })
 }

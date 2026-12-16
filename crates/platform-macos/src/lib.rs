@@ -250,6 +250,8 @@ pub struct AccessPanel<'a> {
     /// Whether `path` is a folder. The panel then opens in it, so its button
     /// allows it without a selection.
     pub folder: bool,
+    /// Whether a folder grant would be broader than this operation needs.
+    pub exact_file: bool,
     /// What it is for, above the files.
     pub message: &'a str,
     /// The button that allows it: "Allow".
@@ -258,14 +260,26 @@ pub struct AccessPanel<'a> {
     pub correction: &'a str,
 }
 
-/// Whether `chosen` is `asked` or a folder that holds it.
+/// Whether the choice names the requested item or an allowed enclosing folder.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn holds(chosen: &std::path::Path, asked: &std::path::Path) -> bool {
-    asked.starts_with(chosen)
-        || matches!(
-            (chosen.canonicalize(), asked.canonicalize()),
-            (Ok(chosen), Ok(asked)) if asked.starts_with(&chosen)
-        )
+pub(crate) fn permits_access_choice(
+    chosen: &std::path::Path,
+    asked: &std::path::Path,
+    exact_file: bool,
+) -> bool {
+    let matches = |chosen: &std::path::Path, asked: &std::path::Path| {
+        if exact_file {
+            chosen == asked
+        } else {
+            asked.starts_with(chosen)
+        }
+    };
+    (!exact_file || chosen.is_file())
+        && (matches(chosen, asked)
+            || matches!(
+                (chosen.canonicalize(), asked.canonicalize()),
+                (Ok(chosen), Ok(asked)) if matches(&chosen, &asked)
+            ))
 }
 
 /// Whether Finder hides `path` or a folder around it for its name, so that
@@ -331,7 +345,8 @@ pub struct InputReview<'a> {
     pub entries: &'a str,
     pub actions: &'a [&'a str],
     pub dismiss: &'a str,
-    pub cancel_is_default: bool,
+    /// Return chooses Cancel, or OK at the end of a report.
+    pub dismiss_is_default: bool,
     pub warning: bool,
     pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -586,15 +601,20 @@ pub fn desktop_setup() -> Vec<&'static str> {
 /// Make the application bundle at `application` the default for files named
 /// as one of `names`. It needs macOS 12 or later. macOS may ask the user
 /// about each type, so this waits for the answers, off the event loop. After
-/// an error some types can have changed.
-pub fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
+/// an error some types can have changed. App Sandbox builds give the
+/// Finder instructions if Launch Services refuses permission.
+pub fn make_default(
+    application: &std::path::Path,
+    names: &[String],
+    sandboxed: bool,
+) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        macos::make_default(application, names)
+        macos::make_default(application, names, sandboxed)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (application, names);
+        let _ = (application, names, sandboxed);
         Err("Launch Services is only on macOS".into())
     }
 }
@@ -1560,17 +1580,38 @@ mod tests {
             ("/Users/Someone/Down", false),
             ("/Users/Someone/Downloads/a.zip/inner", false),
         ] {
-            assert_eq!(holds(Path::new(chosen), asked), right, "{chosen}");
+            assert_eq!(
+                permits_access_choice(Path::new(chosen), asked, false),
+                right,
+                "{chosen}"
+            );
         }
         let place = tempfile::tempdir().unwrap();
         std::fs::create_dir(place.path().join("real")).unwrap();
         std::os::unix::fs::symlink("real", place.path().join("link")).unwrap();
-        assert!(holds(
+        assert!(permits_access_choice(
             &place.path().join("real"),
-            &place.path().join("link")
+            &place.path().join("link"),
+            false,
         ));
         assert!(!is_hidden(asked));
         assert!(is_hidden(Path::new("/Users/Someone/.cache/a.zip")));
+    }
+
+    #[test]
+    fn permission_to_replace_an_archive_must_choose_the_file() {
+        let place = tempfile::tempdir().unwrap();
+        let archive = place.path().join("Archive.zip");
+        let alias = place.path().join("Alias.zip");
+        let other = place.path().join("Other.zip");
+        std::fs::write(&archive, b"archive").unwrap();
+        std::fs::write(&other, b"other").unwrap();
+        std::os::unix::fs::symlink(&archive, &alias).unwrap();
+        assert!(permits_access_choice(&archive, &archive, true));
+        assert!(permits_access_choice(&alias, &archive, true));
+        assert!(!permits_access_choice(&other, &archive, true));
+        assert!(!permits_access_choice(place.path(), &archive, true));
+        assert!(!permits_access_choice(place.path(), place.path(), true));
     }
 
     #[test]

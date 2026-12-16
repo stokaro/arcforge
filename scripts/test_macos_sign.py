@@ -398,15 +398,18 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(signed, [])
         (self.staging / macos_sign.PAYLOADS[2]).unlink()
         with patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "bundle of the full variant"):
+                macos_sign.sign_app_store(self.staging)
+        self.assertEqual(signed, [])
+        (self.staging / macos_sign.PAYLOADS[1]).unlink()
+        with patch.object(subprocess, "run", side_effect=run):
             macos_sign.sign_app_store(self.staging)
-        # Inside out: the app's signature seals the other two.
-        self.assertEqual([name for name, _ in signed], ["arcforge-cli", "ArcForgeQuickLook.appex", "ArcForge.app"])
+        # Inside out: the application's signature seals the extension.
+        self.assertEqual([name for name, _ in signed], ["ArcForgeQuickLook.appex", "ArcForge.app"])
         sandbox = "com.apple.security.app-sandbox"
         for name, entitlements in signed:
             self.assertIs(entitlements[sandbox], True, name)
             self.assertFalse([key for key in entitlements if "temporary-exception" in key], name)
-        # A tool that inherits the sandbox can have no other entitlement.
-        self.assertEqual(signed[0][1], {sandbox: True, "com.apple.security.inherit": True})
 
     def test_every_architecture_of_a_universal_file_is_checked(self):
         committed = macos_sign.APPEX_ENTITLEMENTS.read_text()

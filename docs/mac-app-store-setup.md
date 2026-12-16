@@ -103,6 +103,71 @@ Native CMS/profile verification and Apple service access need the real signing
 assets. The tests use generated test identities and a synthetic profile at that
 boundary; they are not evidence of a valid Apple account.
 
+## Rehearse the Installer package locally
+
+On macOS, build and verify both slices of the selected variant from a clean
+checkout. Leave both thin ZIPs next to the universal ZIP as described in the
+[development packaging instructions](release.md#universal-app-store-development-candidates).
+
+```sh
+cargo xtask package-store-installer-dev --variant app-store \
+  --store-version 1.4.0 --store-build 23.1 --report /path/to/new-report
+```
+
+Use `unpacker-free` for the separate free product. The command checks the exact
+input commit and both architecture slices. It replaces the version and build in
+a temporary copy of the app, including the paid Quick Look extension, and
+renews their ad hoc signatures. It builds an unsigned Installer package for
+`/Applications` and expands it for verification. The report binds the exact
+input ZIP and executable slices to the installer digest and records the
+bundle ID, macOS minimum, version, and build. The PR workflow uploads this
+report as development evidence.
+
+Use three decimal components for the Store version and up to three for the
+build number. The developer rehearsal uses sample numbers. Before an actual
+upload, choose a build number higher than the last uploaded build for that app.
+The [Apple packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+and [build version reference](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion)
+cover distribution signing and the App Store build numbering requirements.
+
+The rehearsal only runs the local packaging and verification tools. The
+installer is unsigned and has no distribution profile. It is not a candidate
+for App Store Connect or TestFlight.
+
+### Native verification on Intel
+
+In **Mac App Store development candidates**, enable **Replay both universal
+development packages on native Intel macOS** to run native verification after
+packaging. The [Intel macOS 15 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories)
+checks the universal ZIP checksum, source commit, bundle identity, both
+Mach-O slices, and App Sandbox before launching either application.
+
+The paid application runs Finder drops, folder synchronization, Open Recent,
+extraction through the system folder panel, and Finder Quick Look. Open Recent
+covers an unreadable bookmark, Cancel, a fresh grant after Allow, and a
+different file at the old path. The paid application also
+[recovers an edited ZIP](../screenshots/mac-app-store-access/README.md#recover-after-a-refused-save)
+after a refused Save, a canceled recovery, and a second launch. Unpacker Free
+runs its native ZIP and TAR.GZ browsing and extraction and refusal checks.
+Both editions [open nested archives](../screenshots/mac-app-store-access/README.md#preview-and-navigate-nested-archives)
+and show a text preview. Unpacker Free also checks that it can extract a
+nested encrypted ZIP as a file even though it cannot open that ZIP.
+Each job records the package and observer commits, the running architecture,
+and the macOS version alongside the replay report. These results cover the
+ad hoc development packages. Record final signing and TestFlight results
+separately.
+
+The [Intel development replay](https://github.com/stokaro/arcforge/actions/runs/49643917023)
+ran on macOS 15.8.3 (24H241) `x86_64` with both universal packages from
+`e78f77dca328` and observer `1983ae3b6bb8`. All six jobs passed. The
+[Unpacker Free report](https://github.com/stokaro/arcforge/actions/runs/49643917023/artifacts/16929328154)
+records all four ZIP files and only the selected `Route.txt` from TAR.GZ in
+both appearances. The 11 fixture archives retained their bytes. The
+[Quick Look report](https://github.com/stokaro/arcforge/actions/runs/49643917023/artifacts/16928931434)
+verifies the preview and its closing. Launch Services still listed the test
+bundle at the end of the unregistration wait. Store installation, update,
+and removal remain a separate check.
+
 ## Store edition rules
 
 These hold for every store product and none of them applies to the direct

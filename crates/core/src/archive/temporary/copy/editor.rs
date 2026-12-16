@@ -254,7 +254,7 @@ impl EditorCopy {
         progress: &mut impl FnMut(u64),
     ) -> Result<Option<StagedInput>, ArchiveError> {
         cancel.check()?;
-        let Some((mut file, metadata)) = self.open_version(expected, cancel)? else {
+        let Some((mut file, metadata, started)) = self.open_version(expected, cancel)? else {
             return Ok(None);
         };
         let written = self
@@ -263,14 +263,7 @@ impl EditorCopy {
             .map(|_| observed_file(&file))
             .transpose()?;
         let input = stage_checked_input(&self.session, self.sensitivity, &metadata, |output| {
-            self.write_approved(
-                &mut file,
-                metadata.len(),
-                expected,
-                output,
-                cancel,
-                progress,
-            )
+            self.write_approved(&mut file, started, expected, output, cancel, progress)
         })?;
         let Some(input) = input else {
             return Ok(None);
@@ -297,7 +290,7 @@ impl EditorCopy {
         destination: &Path,
         cancel: &CancellationToken,
     ) -> Result<bool, ArchiveError> {
-        let Some((mut file, metadata)) = self.open_version(expected, cancel)? else {
+        let Some((mut file, metadata, started)) = self.open_version(expected, cancel)? else {
             return Ok(false);
         };
         let target = DestinationParent::open_file(destination, "choose a new filename")?;
@@ -322,7 +315,7 @@ impl EditorCopy {
         let mut output = SpaceChecked::new(output.into_std());
         if !self.write_approved(
             &mut file,
-            metadata.len(),
+            started,
             expected,
             &mut output,
             cancel,
@@ -345,7 +338,7 @@ impl EditorCopy {
         &self,
         expected: &EditorVersion,
         cancel: &CancellationToken,
-    ) -> Result<Option<(File, std::fs::Metadata)>, ArchiveError> {
+    ) -> Result<Option<(File, std::fs::Metadata, InputStamp)>, ArchiveError> {
         cancel.check()?;
         if !expected.has_fingerprint() {
             return Ok(None);
@@ -356,19 +349,22 @@ impl EditorCopy {
         let metadata = file.metadata()?;
         let comparable = Metadata::from_just_metadata(metadata.clone());
         let stamp = InputStamp::from_file(&file, &comparable)?;
-        Ok(same_stamp(expected.stamp, stamp).then_some((file, metadata)))
+        // An editor can update file status after saving its data. Bind the
+        // approved payload to the same file, size, and mtime here. The stream
+        // checks its approved digest and the fresh ctime through completion.
+        Ok((expected.stamp == stamp).then_some((file, metadata, stamp)))
     }
 
     fn write_approved(
         &self,
         file: &mut File,
-        size: u64,
+        started: InputStamp,
         expected: &EditorVersion,
         output: &mut impl Write,
         cancel: &CancellationToken,
         progress: &mut impl FnMut(u64),
     ) -> Result<bool, ArchiveError> {
-        let Some(digest) = read_version(file, size, output, cancel, progress)? else {
+        let Some(digest) = read_version(file, started.size(), output, cancel, progress)? else {
             return Ok(false);
         };
         cancel.check()?;
@@ -376,8 +372,8 @@ impl EditorCopy {
             return Ok(false);
         };
         Ok(expected.fingerprint.digest() == Some(digest)
-            && same_stamp(expected.stamp, read_stamp(file)?)
-            && same_stamp(expected.stamp, read_stamp(&named)?))
+            && same_stamp(started, read_stamp(file)?)
+            && same_stamp(started, read_stamp(&named)?))
     }
 
     fn matches_original(

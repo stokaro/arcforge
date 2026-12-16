@@ -1091,8 +1091,18 @@ impl Settings {
         values
             .entry(SCHEMA_VERSION)
             .or_insert_with(|| Value::from(CURRENT_SETTINGS_VERSION));
-        let mut bytes = serde_json::to_vec_pretty(&values)
-            .map_err(|error| SettingsError::Invalid(error.to_string()))?;
+        let encode = |values: &Map<String, Value>| {
+            serde_json::to_vec_pretty(values)
+                .map_err(|error| SettingsError::Invalid(error.to_string()))
+        };
+        let mut bytes = encode(&values)?;
+        // A bookmark cache can be rebuilt after the next authorization.
+        // Keep saving the user's settings if the cache cannot fit.
+        if bytes.len() as u64 >= MAX_SETTINGS_BYTES
+            && values.remove(recent::RECENT_ARCHIVE_BOOKMARKS).is_some()
+        {
+            bytes = encode(&values)?;
+        }
         bytes.push(b'\n');
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
             return Err(SettingsError::TooLarge);
@@ -1106,7 +1116,8 @@ impl Settings {
             path,
             parent,
             &bytes,
-            values.contains_key(recent::RECENT_ARCHIVES),
+            values.contains_key(recent::RECENT_ARCHIVES)
+                || values.contains_key(recent::RECENT_ARCHIVE_BOOKMARKS),
         )
     }
 }

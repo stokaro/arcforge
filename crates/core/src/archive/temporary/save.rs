@@ -330,7 +330,7 @@ fn open_stage(stage: &Path) -> io::Result<Dir> {
 /// mount to the next, and its volume and file ID on Windows. Every file
 /// compared is in the archive's folder or the stage beside it, on one
 /// volume.
-fn file_identity(file: &File) -> io::Result<String> {
+pub(in crate::archive) fn file_identity(file: &File) -> io::Result<String> {
     #[cfg(unix)]
     {
         Ok(std_identity(&file.metadata()?))
@@ -367,7 +367,7 @@ fn std_identity(metadata: &std::fs::Metadata) -> String {
 }
 
 /// A folder's identity, as [`file_identity`].
-fn dir_identity(dir: &Dir) -> io::Result<String> {
+pub(crate) fn dir_identity(dir: &Dir) -> io::Result<String> {
     #[cfg(unix)]
     {
         Ok(std_identity(&dir.try_clone()?.into_std_file().metadata()?))

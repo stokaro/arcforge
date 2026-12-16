@@ -56,6 +56,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Pop-up buttons and their menus](native-pickers/README.md) | Inspector filename encoding with the AppKit and Win32 menus, and the drawn Linux menus of the encoding and Extract policy buttons |
 | [macOS window after a failed AppKit attach](macos-shell-failure/README.md) | Injected attach failure on macOS 15 and 26: the native warning alert, the drawn menu bar below the title bar, the Help menu and the diagnostics line |
 | [Appearance, checksum, and catalog controls](native-controls/README.md) | AppKit Appearance and Command Availability, plus Linux workspace submenus and catalog |
+| [macOS command-line tool](macos-cli-link/README.md) | Install, check PATH, repair a moved app, remove a link and preserve a conflicting file |
 | [Settings, Activity and Find a Command](settings-and-activity/README.md) | Every page of Settings, a running test before and after Stop, the activity log, the command search and the menus |
 | [Free macOS edition](free-edition/README.md) | Menus, toolbar, Settings, New Archive and About of the packaged free edition on macOS 15 and 26, and a RAR archive that it opens read-only |
 | [ArcForge Unpacker Free](unpacker-free/README.md) | Packaged macOS app with ZIP and TAR.GZ archives, preview, menus, and refusal alerts in both appearances |

@@ -1450,6 +1450,22 @@ fn a_zip_encrypted_entry_opens_after_the_password() {
         }
         panic!("the password prompt did not settle");
     };
+    #[cfg(target_os = "macos")]
+    let check_private_drag = |workspace: &mut ArchiveWorkspace, entry| {
+        workspace.set_native_archive_drag_attached(true);
+        assert!(workspace.can_begin_archive_drag());
+        let payload = workspace.drag_payload(&RowKey::Entry(entry), 0).unwrap();
+        egui::DragAndDrop::set_payload(&context, payload);
+        workspace.prepare_drag_file_urls(&context);
+        assert!(
+            !workspace.drag_file_urls.started(),
+            "no speculative decrypted copy"
+        );
+        egui::DragAndDrop::clear_payload(&context);
+    };
+    #[cfg(target_os = "macos")]
+    check_private_drag(&mut workspace, id);
+
     workspace.open_entry_as_archive(id, &context);
     settle(&mut workspace);
     assert_eq!(*asked.lock().unwrap(), 1);
@@ -1460,6 +1476,14 @@ fn a_zip_encrypted_entry_opens_after_the_password() {
     assert_eq!(*asked.lock().unwrap(), 2);
     assert_eq!(workspace.levels.depth(), 1, "{:?}", workspace.error);
     assert_eq!(names(&workspace), ["a.txt"]);
+    #[cfg(target_os = "macos")]
+    {
+        let child = entry_id(&workspace, "a.txt");
+        let archive = &workspace.document.as_ref().unwrap().snapshot;
+        assert!(archive.inside_encrypted_layer());
+        assert!(!archive.entry(child).unwrap().encrypted);
+        check_private_drag(&mut workspace, child);
+    }
 }
 
 /// Scenes 115 to 117 reach their ready state with a real copy, held part

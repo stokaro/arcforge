@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU8, AtomicUsize};
 use std::time::{Duration, Instant};
 
 use arcforge_core::access::{Access, Sandbox, Started, Use};
@@ -20,7 +20,10 @@ use crate::file_picker::{FilePickerFuture, FilePickerRequest, Picked};
 #[derive(Default)]
 struct State {
     named: Mutex<Vec<PathBuf>>,
-    running: Mutex<BTreeMap<PathBuf, usize>>,
+    running: Mutex<BTreeMap<(PathBuf, bool), usize>>,
+    // Changing the generation revokes old bookmarks without changing the file.
+    generation: AtomicU8,
+    rejected: AtomicUsize,
     starts: AtomicUsize,
     stops: AtomicUsize,
 }
@@ -46,29 +49,55 @@ impl State {
 struct FakeSandbox(Arc<State>);
 
 impl Sandbox for FakeSandbox {
-    fn refuses(&self, path: &Path, _: Use) -> bool {
+    fn refuses(&self, path: &Path, need: Use) -> bool {
         let named = self.0.named.lock().unwrap();
         let running = self.0.running.lock().unwrap();
         // The temporary folder of macOS is behind a link.
         let real = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let covers = |allowed: &Path| {
+            path.starts_with(allowed)
+                || real.starts_with(
+                    allowed
+                        .canonicalize()
+                        .unwrap_or_else(|_| allowed.to_owned()),
+                )
+        };
         path.exists_or_has_parent()
-            && !named
-                .iter()
-                .chain(running.keys())
-                .any(|allowed| path.starts_with(allowed) || real.starts_with(allowed))
+            && !named.iter().any(|allowed| covers(allowed))
+            && !running
+                .keys()
+                .any(|(allowed, writable)| (*writable || need == Use::Read) && covers(allowed))
     }
 
-    fn bookmark(&self, path: &Path) -> io::Result<Vec<u8>> {
-        Ok(path.to_str().unwrap().as_bytes().to_vec())
+    fn bookmark(
+        &self,
+        path: &Path,
+        access: arcforge_core::access::BookmarkAccess,
+    ) -> io::Result<Vec<u8>> {
+        let writable = u8::from(access == arcforge_core::access::BookmarkAccess::ReadWrite);
+        let mut bookmark = vec![self.0.generation.load(Ordering::SeqCst), writable];
+        bookmark.extend_from_slice(path.to_str().unwrap().as_bytes());
+        Ok(bookmark)
     }
 
     fn start(&self, bookmark: &[u8]) -> io::Result<Started> {
-        let path = PathBuf::from(std::str::from_utf8(bookmark).unwrap());
+        let (&generation, bookmark) = bookmark.split_first().unwrap();
+        if generation != self.0.generation.load(Ordering::SeqCst) {
+            self.0.rejected.fetch_add(1, Ordering::SeqCst);
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let (&writable, name) = bookmark.split_first().unwrap();
+        let path = PathBuf::from(std::str::from_utf8(name).unwrap());
+        let stopped = (path.clone(), writable != 0);
         self.0.starts.fetch_add(1, Ordering::SeqCst);
-        *(self.0.running.lock().unwrap())
-            .entry(path.clone())
+        *self
+            .0
+            .running
+            .lock()
+            .unwrap()
+            .entry(stopped.clone())
             .or_default() += 1;
-        let (state, stopped) = (Arc::clone(&self.0), path.clone());
+        let state = Arc::clone(&self.0);
         Ok(Started {
             path,
             stale: false,
@@ -308,7 +337,11 @@ fn a_save_that_may_not_write_keeps_the_edits_and_the_source() {
     workspace.answer_transition(Decision::Save, &context);
     assert!(workspace.hold_window_close());
     settle(&mut workspace, &context);
-    assert_eq!(asked().len(), 1);
+    let [(asked_for, message)] = &asked()[..] else {
+        panic!("one question before replacing the open archive");
+    };
+    assert_eq!(asked_for, &fixture.path);
+    assert!(message.contains("save changes to"), "{message}");
     assert!(workspace.transition.is_none());
     assert!(workspace.has_staged_edits());
     assert!(workspace.status.starts_with("The changes were not saved."));
@@ -320,6 +353,250 @@ fn a_save_that_may_not_write_keeps_the_edits_and_the_source() {
     assert_eq!(asked(), []);
     assert!(!workspace.has_staged_edits(), "{:?}", workspace.error);
     assert_ne!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn a_saved_archive_keeps_a_recent_grant_for_the_published_file() {
+    let fixture = Fixture::new(b"notes.txt");
+    save_through_recent_archive(&fixture, &fixture.path);
+}
+
+#[cfg(unix)]
+#[test]
+fn saving_through_an_alias_renews_the_original_recent_entry() {
+    let fixture = Fixture::new(b"notes.txt");
+    let alias = fixture.directory.join("Archive Alias.zip");
+    std::os::unix::fs::symlink(&fixture.path, &alias).unwrap();
+    save_through_recent_archive(&fixture, &alias);
+    assert!(fs::symlink_metadata(&alias).unwrap().is_symlink());
+}
+
+fn save_recent_archive(fixture: &Fixture, selected: &Path, context: &egui::Context) -> Arc<State> {
+    let settings = fixture.directory.join("settings.json");
+    let (mut original, state) = sandboxed(context);
+    original.set_folder_access(Access::sandboxed_for_settings(
+        FakeSandbox(Arc::clone(&state)),
+        Some(&settings),
+    ));
+    original.load_settings(settings, context);
+    state.name(&fixture.path);
+    original.open(selected.to_owned(), context);
+    settle(&mut original, context);
+    original.save_opened_recent_archive(context);
+    drop(original);
+    state.restart();
+
+    state
+}
+
+/// Relaunch with a fresh access manager. Only the on-disk grant survives.
+fn launch_with_recent_archive(
+    fixture: &Fixture,
+    selected: &Path,
+    context: &egui::Context,
+    state: &Arc<State>,
+) -> (ArchiveWorkspace, Access) {
+    let settings = fixture.directory.join("settings.json");
+    let access = Access::sandboxed_for_settings(FakeSandbox(Arc::clone(state)), Some(&settings));
+    let mut reopened = ArchiveWorkspace::default();
+    reopened.set_folder_access(access.clone());
+    reopened.set_native_file_picker(panel);
+    reopened.load_settings(settings, context);
+    assert_eq!(reopened.recent_archives, [selected.to_owned()]);
+    assert!(!access.allows(&fixture.path, Use::Read));
+    (reopened, access)
+}
+
+fn reopen_through_recent_archive(
+    fixture: &Fixture,
+    selected: &Path,
+    context: &egui::Context,
+) -> (ArchiveWorkspace, Arc<State>, Access) {
+    let state = save_recent_archive(fixture, selected, context);
+    let (mut reopened, access) = launch_with_recent_archive(fixture, selected, context, &state);
+    reopened.open(selected.to_owned(), context);
+    settle(&mut reopened, context);
+    assert!(reopened.document.is_some(), "{:?}", reopened.error);
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.path, Use::Save));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+
+    (reopened, state, access)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_revoked_recent_file_needs_fresh_consent_for_that_file_only() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"Ledger.txt");
+    let file = &fixture.path;
+    let before = fs::read(file).unwrap();
+    let state = save_recent_archive(&fixture, file, &context);
+    state.generation.store(1, Ordering::SeqCst);
+    let permissions = fs::metadata(file).unwrap().permissions();
+    let (mut workspace, access) = launch_with_recent_archive(&fixture, file, &context, &state);
+
+    for consent in [Answer::Cancel, Answer::Allow] {
+        let canceled = matches!(consent, Answer::Cancel);
+        // A bookmark can fail for a file the process can still read.
+        // Match a real denial on the first read, before the picker answers.
+        fs::set_permissions(file, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(file).is_ok() {
+            fs::set_permissions(file, permissions.clone()).unwrap();
+            return; // Root can read the fixture regardless of its mode.
+        }
+        answer(consent);
+        workspace.open(file.clone(), &context);
+        finish_job(&mut workspace);
+        fs::set_permissions(file, permissions.clone()).unwrap();
+        settle(&mut workspace, &context);
+        let [(requested, _)] = &asked()[..] else {
+            panic!("each attempt needs a new grant for the same file");
+        };
+        assert_eq!(
+            requested.canonicalize().unwrap(),
+            file.canonicalize().unwrap()
+        );
+        assert_eq!(
+            workspace.document.is_none(),
+            canceled,
+            "{:?}",
+            workspace.error
+        );
+        assert_eq!(access.allows(file, Use::Read), !canceled);
+        assert!(!access.allows(&fixture.directory, Use::Read));
+        assert_eq!(fs::read(file).unwrap(), before);
+    }
+    assert!(state.rejected.load(Ordering::SeqCst) > 0);
+    workspace.save_opened_recent_archive(&context);
+    drop(workspace);
+    drop(access);
+    state.restart();
+
+    answer(Answer::Cancel);
+    let (mut next, access) = launch_with_recent_archive(&fixture, file, &context, &state);
+    next.open(file.clone(), &context);
+    settle(&mut next, &context);
+    assert_eq!(asked(), []);
+    assert!(next.document.is_some(), "{:?}", next.error);
+    assert!(access.allows(file, Use::Read));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+    drop(next);
+    let (starts, stops) = balanced(&state);
+    assert!(starts > 0);
+    assert_eq!(starts, stops);
+    assert!(!access.allows(file, Use::Read));
+    assert_eq!(fs::read(file).unwrap(), before);
+}
+
+#[test]
+fn the_recent_file_grant_spans_nested_navigation_and_canceled_preview_cleanup() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let inner = stored_zip_entries(&[(b"notes.txt", b"from the child")]);
+    let original =
+        stored_zip_entries(&[(b"inner.zip", &inner), (b"parent.txt", b"from the parent")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let (mut workspace, state, access) =
+        reopen_through_recent_archive(&fixture, &fixture.path, &context);
+
+    let child = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+    workspace.open_entry_as_archive(child, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    let note = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+    workspace.select_row_key(&RowKey::Entry(note), egui::Modifiers::NONE, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, note);
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+    workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 0);
+
+    // Keep the worker's request alive after Close cancels its preview.
+    let parent = workspace.document.as_ref().unwrap().snapshot.entries[1].id;
+    let (worker, requests, _replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.select_row_key(&RowKey::Entry(parent), egui::Modifiers::NONE, &context);
+    let preview = requests.try_recv().expect("the parent preview started");
+    assert!(matches!(preview.task, Task::Preview { entry, .. } if entry == parent));
+    workspace.close_document();
+    assert!(workspace.document.is_none());
+    assert!(preview.cancel.is_cancelled());
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.path, Use::Save));
+    assert_eq!(asked(), []);
+
+    drop(preview);
+    let (starts, stops) = balanced(&state);
+    assert!(starts > 0);
+    assert_eq!(starts, stops);
+    assert!(!access.allows(&fixture.path, Use::Read));
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+fn save_through_recent_archive(fixture: &Fixture, selected: &Path) {
+    let settings = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let (mut reopened, state, access) = reopen_through_recent_archive(fixture, selected, &context);
+    let before = fs::read(&fixture.path).unwrap();
+    reopened.edit(EditAction::Comment("saved after relaunch".into()), &context);
+    settle(&mut reopened, &context);
+    answer(Answer::Cancel);
+    reopened.start_save(jobs::SaveDestination::ReplaceSource, &context);
+    settle(&mut reopened, &context);
+    assert!(reopened.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    let [(path, _)] = &asked()[..] else {
+        panic!("one question for the file opened with read-only access");
+    };
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        fixture.path.canonicalize().unwrap()
+    );
+    answer(Answer::Allow);
+    reopened.start_save(jobs::SaveDestination::ReplaceSource, &context);
+    settle(&mut reopened, &context);
+    assert!(!reopened.has_staged_edits(), "{:?}", reopened.error);
+    assert_ne!(fs::read(&fixture.path).unwrap(), before);
+    let published = Arc::clone(&reopened.document.as_ref().unwrap().source);
+    assert!(access.allows(&fixture.path, Use::Read));
+    reopened.save_opened_recent_archive(&context);
+    drop(reopened);
+    state.restart();
+
+    assert!(!access.allows(&fixture.path, Use::Read));
+    assert_eq!(
+        arcforge_core::settings::Settings::load(&settings)
+            .unwrap()
+            .recent_archives(),
+        [selected.to_owned()]
+    );
+    let grant = access.hold_recent_archive(selected);
+    assert!(
+        grant.is_some(),
+        "the next launch can reopen the committed file"
+    );
+    assert!(access.allows(&fixture.path, Use::Read));
+    assert!(!access.allows(&fixture.directory, Use::Read));
+    drop(grant);
+    let (starts, stops) = balanced(&state);
+    assert_eq!(starts, stops);
+
+    let moved = fixture.directory.join("published.zip");
+    fs::rename(&fixture.path, &moved).unwrap();
+    fs::copy(&moved, &fixture.path).unwrap();
+    // Even temporary authorization for the replacement path cannot turn it
+    // into the file published by this save.
+    state.name(&fixture.path);
+    assert!(
+        access
+            .renew_recent_archive_after_save(&published, selected)
+            .is_none()
+    );
 }
 
 #[test]

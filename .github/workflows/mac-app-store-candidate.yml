@@ -1,0 +1,397 @@
+name: Mac App Store development candidates
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mac-app-store-candidate.yml
+      - appstore/*listing.json
+      - Cargo.lock
+      - Cargo.toml
+      - rust-toolchain.toml
+      - xtask/Cargo.toml
+      - xtask/src/main.rs
+      - release/app-store/**
+      - release/targets.json
+      - scripts/macos_sign.py
+      - xtask/src/package/**
+      - xtask/src/package.rs
+      - xtask/src/release/**
+      - xtask/src/variant.rs
+  workflow_dispatch:
+    inputs:
+      capture_listing_reference:
+        description: Capture native Retina listing references for both development packages
+        type: boolean
+        default: false
+      test_native_intel:
+        description: Replay both universal development packages on native Intel macOS
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+
+jobs:
+  slices:
+    name: Store development slice (${{ matrix.variant }}, ${{ matrix.target }})
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [app-store, unpacker-free]
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned toolchain and select the common macOS SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mas-candidate-${{ matrix.variant }}-${{ matrix.target }}
+      - name: Build and verify the development ZIP
+        run: |
+          cargo xtask package --variant "$VARIANT" --target "$TARGET"
+          cargo xtask verify-package --variant "$VARIANT" --target "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mas-dev-slice-${{ matrix.variant }}-${{ matrix.target }}
+          path: |
+            dist-${{ matrix.variant }}/*.zip
+            dist-${{ matrix.variant }}/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  universal:
+    name: Verify the universal development bundle (${{ matrix.variant }})
+    needs: slices
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [app-store, unpacker-free]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the pinned toolchain and select the common macOS SDK
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mas-dev-slice-${{ matrix.variant }}-*
+          merge-multiple: true
+          path: dist-${{ matrix.variant }}
+      - name: Assemble and verify the development ZIP against both slices
+        run: |
+          cargo xtask package-universal --variant "$VARIANT"
+          cargo xtask verify-package --variant "$VARIANT" --target universal-apple-darwin
+      - name: Match the packaged app with its listing
+        run: |
+          set -euo pipefail
+          case "$VARIANT" in
+            app-store) listing=appstore/listing.json ;;
+            unpacker-free) listing=appstore/free-listing.json ;;
+            *) exit 2 ;;
+          esac
+          bundles=("dist-$VARIANT"/*-universal-apple-darwin-*.zip)
+          test "${#bundles[@]}" -eq 1
+          archive="${bundles[0]}"
+          root="$(basename "$archive" .zip)"
+          name="$(jq -er '.localizations[.primary_locale].name' "$listing")"
+          unzip -p "$archive" "$root/$name.app/Contents/Info.plist" | plutil -convert json -o - -- - |
+            jq -e --slurpfile listing "$listing" '
+              $listing[0] as $draft |
+              .CFBundleIdentifier == $draft.bundle_id and
+              .LSApplicationCategoryType == $draft.bundle_category and
+              .CFBundleName == $draft.localizations[$draft.primary_locale].name and
+              .CFBundleDisplayName == .CFBundleName'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mas-dev-universal-${{ matrix.variant }}
+          path: |
+            dist-${{ matrix.variant }}/*-universal-apple-darwin-*.zip
+            dist-${{ matrix.variant }}/*-universal-apple-darwin-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Rehearse versioned Installer packaging
+        run: |
+          cargo xtask package-store-installer-dev --variant "$VARIANT" \
+            --store-version 1.0.0 --store-build 1.0.1 \
+            --report "$RUNNER_TEMP/arcforge-store-installer-dev"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mas-dev-installer-verification-${{ matrix.variant }}
+          path: ${{ runner.temp }}/arcforge-store-installer-dev/INSTALLER-INFO.json
+          if-no-files-found: error
+          retention-days: 7
+
+  listing-reference:
+    if: inputs.capture_listing_reference == true
+    needs: slices
+    name: Listing capture (${{ matrix.variant }})
+    runs-on: macos-26
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: app-store
+            bundle: ArcForge.app
+            mode: app-store-listing-paid
+          - variant: unpacker-free
+            bundle: ArcForge Unpacker Free.app
+            mode: app-store-listing-free
+    env:
+      PACKAGE_COMMIT: ${{ github.sha }}
+      VARIANT: ${{ matrix.variant }}
+      BUNDLE: ${{ matrix.bundle }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mas-dev-slice-${{ matrix.variant }}-aarch64-apple-darwin
+          path: ${{ runner.temp }}/listing-input
+      - name: Verify the exact App Store development bundle
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/listing-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/listing-bundle"
+          manifests=("$RUNNER_TEMP/listing-bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == $variant' "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/$BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/listing-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/listing-entitlements.plist")" = true
+          printf 'ARCFORGE_LISTING_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Capture the native listing workspace and preview at 2×
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/app-store-listing"
+          mkdir -p "$output"
+          helper="$RUNNER_TEMP/listing-display"
+          xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics scripts/probe_macos_retina_display.m -o "$helper"
+          "$helper" "$output/display.json" > "$output/display.log" 2>&1 &
+          display_pid=$!
+          trap 'kill "$display_pid" 2>/dev/null || true' EXIT
+          for _ in {1..100}; do
+            if [[ -s "$output/display.json" ]]; then break; fi
+            kill -0 "$display_pid"
+            sleep 0.1
+          done
+          export ARCFORGE_PROBE_DISPLAY_ID
+          ARCFORGE_PROBE_DISPLAY_ID=$(jq -er '.display_id' "$output/display.json")
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_LISTING_APP" "$output" "$MODE"
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" '
+            ["01-browse-zip", "02-preview-text"] as $zip |
+            ($variant == "unpacker-free") as $free |
+            ($zip + (if $free then ["03-extract-selected-options", "04-extract-selected-complete"] else ["03-create-zip-review", "04-rename-zip-entry", "05-extract-selected-zip", "06-test-revised-zip"] end)) as $scenes |
+            .package_source_commit == $sha and .development_reference and .listing_backing_scale == 2
+            and ([.listing_scenes[].scene] == $scenes)
+            and all(.listing_scenes[]; .pixels == [2880, 1800] and (.corner_rgb.png | length) == 4 and (.corner_rgb.jpg | length) == 4)
+            and .source_zip_unchanged and .failures == []
+            and (if $variant == "unpacker-free" then
+              .bundle_id == "com.stokaro.arcforge.unpacker" and .fixture == "Trip Photos.zip"
+              and .review_samples == ["Field Notes.tar.gz", "Trip Photos.zip"]
+            else
+              .bundle_id == "com.stokaro.arcforge" and .fixture == "Design Assets.zip"
+              and .review_samples == ["Design Assets.zip", "Overview.txt", "Palette.txt"]
+            end)
+            and (if $free then .source_tar_gz_unchanged and .selected_tar_files == ["Route.txt"]
+                 else .creation_inputs_unchanged and .created_zip_entries == ["Overview.txt", "Palette.txt"]
+                   and .paid_zip_undo_redo_and_copy_verified and .paid_zip_selected_extraction == "Exhibition Notes.txt"
+                   and .paid_tested_zip == "Design Brief Revised.zip" and .paid_test_preserved_archives end)' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-samples-${{ matrix.variant }}
+          path: ${{ runner.temp }}/app-store-listing/review-samples/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: app-store-listing-${{ matrix.variant }}
+          path: ${{ runner.temp }}/app-store-listing/
+          if-no-files-found: warn
+          retention-days: 7
+
+  native-intel:
+    if: inputs.test_native_intel == true
+    needs: universal
+    name: Intel macOS 15 (${{ matrix.scene }})
+    runs-on: macos-15-intel
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scene: finder-drop
+            variant: app-store
+          - scene: synchronize
+            variant: app-store
+          - scene: recents
+            variant: app-store
+          - scene: extraction
+            variant: app-store
+          - scene: quicklook
+            variant: app-store
+          - scene: denied-save
+            variant: app-store
+          - scene: nested-paid
+            variant: app-store
+          - scene: nested-unpacker
+            variant: unpacker-free
+          - scene: unpacker
+            variant: unpacker-free
+    env:
+      SCENE: ${{ matrix.scene }}
+      VARIANT: ${{ matrix.variant }}
+      PACKAGE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mas-dev-universal-${{ matrix.variant }}
+          path: ${{ runner.temp }}/store-input
+      - name: Verify the universal package and Intel runner
+        run: |
+          set -euo pipefail
+          observer="$(git rev-parse HEAD)"
+          test "$observer" = "$PACKAGE_COMMIT"
+          test "$(uname -m)" = x86_64
+          test "$RUNNER_ARCH" = X64
+          bundles=("$RUNNER_TEMP/store-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/store-bundle"
+          manifests=("$RUNNER_TEMP/store-bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg variant "$VARIANT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "universal-apple-darwin" and .variant == $variant' "${manifests[0]}"
+          root="$(dirname "${manifests[0]}")"
+          if [[ "$VARIANT" == "app-store" ]]; then
+            app="$root/ArcForge.app"
+            identifier=com.stokaro.arcforge
+          else
+            app="$root/ArcForge Unpacker Free.app"
+            identifier=com.stokaro.arcforge.unpacker
+          fi
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "$identifier"
+          executable="$(plutil -extract CFBundleExecutable raw "$plist")"
+          test "$(xcrun lipo -archs "$app/Contents/MacOS/$executable" | tr -s ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)" = 'arm64 x86_64'
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/store-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/store-entitlements.plist")" = true
+          printf 'ARCFORGE_STORE_APP=%s\n' "$app" >> "$GITHUB_ENV"
+          output="$RUNNER_TEMP/store-intel"
+          mkdir -p "$output"
+          jq -n --arg package "$PACKAGE_COMMIT" --arg observer "$observer" \
+            --arg variant "$VARIANT" --arg os "$(sw_vers -productVersion)" --arg architecture "$(uname -m)" \
+            '{package_source_commit:$package,observer_source_commit:$observer,variant:$variant,os:$os,architecture:$architecture}' \
+            > "$output/bundle.json"
+      - name: Replay native actions with the ad hoc development app
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/store-intel"
+          driver=scripts/capture_macos_settings_activity.swift
+          check() {
+            jq -e --arg sha "$PACKAGE_COMMIT" \
+              ".package_source_commit == \$sha and .source_commit == \$sha and (.failures == []) and ($1)" "$output/report.json"
+          }
+          case "$SCENE" in
+            finder-drop)
+              plutil -extract CFBundleDocumentTypes json -o - "$ARCFORGE_STORE_APP/Contents/Info.plist" | jq -e \
+                'any(.[]; .CFBundleTypeRole == "Editor" and ((.LSItemContentTypes // []) | index("public.zip-archive") != null))'
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-finder-drop
+              check '.finder_drop_opened_zip and .finder_drop_cancel_preserved_inputs and .finder_drop_saved_exact_zip'
+              ;;
+            synchronize)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-update
+              check '.synchronize_cancel_preserved_inputs and .synchronize_staged_without_writing
+                and .synchronize_cancel_save_preserved_staged_edit and .synchronize_saved_exact_zip'
+              ;;
+            recents)
+              export ARCFORGE_EXPECT_RECENT_BOOKMARK=1 ARCFORGE_CHECK_RECENT_SAVE=1
+              export ARCFORGE_CHECK_UNUSABLE_BOOKMARK=1
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-recents
+              check '.reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access == true
+                and .saved_archive_reopened_without_question == true and .archive_unchanged == true
+                and .unusable_bookmark_cancel_preserved_source == true
+                and .renewed_bookmark_reopened_without_question == true'
+              ;;
+            extraction)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-extraction
+              check '.cancel_preserved_archive_and_destination and .confirmation_preceded_writes
+                and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
+                and .source_and_other_locations_unchanged'
+              ;;
+            quicklook)
+              extension="$ARCFORGE_STORE_APP/Contents/PlugIns/ArcForgeQuickLook.appex"
+              test "$(xcrun lipo -archs "$extension/Contents/MacOS/arcforge-quicklook" | tr -s ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)" = 'arm64 x86_64'
+              codesign --display --entitlements - --xml "$extension" > "$RUNNER_TEMP/store-quicklook-entitlements.plist"
+              plutil -convert json -o - "$RUNNER_TEMP/store-quicklook-entitlements.plist" | \
+                jq -e '.["com.apple.security.app-sandbox"] == true
+                  and ([keys[] | select(startswith("com.apple.security.temporary-exception"))] | length == 0)'
+              python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_STORE_APP" \
+                --output "$output" --commit "$PACKAGE_COMMIT"
+              jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .status == "passed"
+                and .archive_rows_visible and .open_in_arcforge_absent and .source_unchanged' "$output/report.json"
+              ;;
+            denied-save)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-denied-save
+              check '.refusal_preserved_source_and_rename == true and .reoffered_after_cancel == true
+                and .verified_recovered_entry == "February.txt" and .original_only_and_unchanged == true'
+              ;;
+            nested-paid|nested-unpacker)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-nested
+              check '.nested_entry_previewed == "Greenhouse.txt" and .back_forward_restored_parent == true
+                and .tar_gz_opened_by_content == "Cities.txt" and .original_only_and_unchanged == true'
+              jq -e --arg variant "$VARIANT" '.variant == $variant
+                and ($variant == "app-store" or (.nested_refusals == ["Sealed.zip", "No Archive.zip"]
+                  and .nested_ordinary_copy == "Sealed.zip"))' "$output/report.json"
+              ;;
+            unpacker)
+              xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" unpacker
+              check '(.archives_before | length) >= 11 and .archives_before == .archives_after
+                and ([.steps[] | select(.part == "extraction" and .files != null) | .appearance] | sort) == ["dark", "light"]
+                and ([.steps[] | select(.part == "extract the selected TAR entry" and .files == ["Route.txt"])
+                      | .appearance] | sort) == ["dark", "light"]'
+              ;;
+            *) exit 2 ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-intel-store-${{ matrix.scene }}
+          path: ${{ runner.temp }}/store-intel/
+          if-no-files-found: warn
+          retention-days: 7

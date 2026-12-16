@@ -128,12 +128,26 @@ func finderServices(_ selection: [URL], _ action: String) throws -> (AXUIElement
     let bar = try wait("Finder did not provide its menu bar") {
         attribute(app, "AXMenuBar") as! AXUIElement?
     }
-    let menu = try wait("Finder application menu is missing") {
-        tree(bar).first { role($0) == "AXMenuBarItem" && title($0) == "Finder" }
-    }
-    try click(menu)
-    let services = try wait("Finder's Services submenu is missing") {
-        tree(menu).first { role($0) == "AXMenuItem" && title($0) == "Services" && point($0) != nil }
+    let services = try wait("Finder's Services submenu is missing") { () -> AXUIElement? in
+        if workspace.frontmostApplication?.processIdentifier != finder.processIdentifier {
+            // Canceling an AppKit sheet can complete by activating its
+            // owning application after Finder has selected the files.
+            _ = finder.activate()
+            return nil
+        }
+        guard let menu = tree(bar).first(where: { role($0) == "AXMenuBarItem" && title($0) == "Finder" }) else {
+            return nil
+        }
+        if let services = tree(menu).first(where: {
+            role($0) == "AXMenuItem" && title($0) == "Services" && point($0) != nil
+        }) {
+            return services
+        }
+        // Address Finder's own menu rather than clicking a menu-bar position
+        // that another application can take while it becomes active.
+        AXUIElementSetMessagingTimeout(menu, 0.5)
+        AXUIElementPerformAction(menu, kAXPressAction as CFString)
+        return nil
     }
     if let target = point(services) { mouse(.mouseMoved, target) }
     let command = try wait("Finder did not offer \(action)") {
@@ -189,6 +203,9 @@ do {
     }
     try capture("03-finder-extract-destination")
     try click(cancelExtract)
+    _ = try wait("The canceled destination chooser stayed open") {
+        includesText("Choose a folder for extraction", in: app) ? nil : true
+    }
 
     let (services, compress) = try finderServices([first, second], "Compress with ArcForge")
     guard !tree(services).contains(where: {

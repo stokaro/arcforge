@@ -40,12 +40,15 @@ impl Drop for ScopedAccess {
 
 /// A security-scoped bookmark of `path`, which this process may use now.
 /// Blocks on the file system.
-pub fn create_bookmark(path: &Path) -> io::Result<Vec<u8>> {
+pub fn create_bookmark(path: &Path, read_only: bool) -> io::Result<Vec<u8>> {
     let url = NSURL::from_file_path(path).ok_or_else(|| io::Error::other("the path is empty"))?;
+    let mut options = NSURLBookmarkCreationOptions::WithSecurityScope;
+    options.set(
+        NSURLBookmarkCreationOptions::SecurityScopeAllowOnlyReadAccess,
+        read_only,
+    );
     url.bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
-        NSURLBookmarkCreationOptions::WithSecurityScope,
-        None,
-        None,
+        options, None, None,
     )
     .map(|data| data.to_vec())
     .map_err(system_error)
@@ -133,7 +136,7 @@ mod tests {
         let place = place.path().canonicalize().unwrap();
         let (folder, moved) = (place.join("Überprüfung"), place.join("moved"));
         std::fs::create_dir(&folder).unwrap();
-        let bookmark = create_bookmark(&folder).unwrap();
+        let bookmark = create_bookmark(&folder, false).unwrap();
         let access = start_bookmark(&bookmark).unwrap();
         assert_eq!(access.path(), folder);
         assert!(!access.is_stale());
@@ -142,7 +145,7 @@ mod tests {
         assert_eq!(start_bookmark(&bookmark).unwrap().path(), moved);
         std::fs::remove_dir(&moved).unwrap();
         assert!(start_bookmark(&bookmark).is_err());
-        assert!(create_bookmark(&moved).is_err());
+        assert!(create_bookmark(&moved, false).is_err());
         assert!(start_bookmark(b"not a bookmark").is_err());
     }
 }

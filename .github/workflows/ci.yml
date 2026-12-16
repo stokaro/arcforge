@@ -693,6 +693,10 @@ jobs:
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
+      - name: Check Windows MSI window observations
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: ./scripts/test_windows_msi_observer.ps1
       # Installs, upgrades, rolls back and removes the MSI on this disposable
       # runner after setting up a competing default app (#59). It runs last:
       # it changes the runner's associations, PATH and local accounts, so
@@ -775,6 +779,7 @@ jobs:
         continue-on-error: true
         env:
           SOURCE: ${{ github.sha }}
+          ARCFORGE_PROBE_INACTIVE_AFTER_DROP: "1"
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/archive-pointer"
@@ -787,6 +792,7 @@ jobs:
           python3 scripts/generate_archive_pointer_fixture.py "$output/ArchivePointer.zip"
           swiftc scripts/probe_macos_archive_pointer.swift -o "$RUNNER_TEMP/archive-pointer-probe"
           "$RUNNER_TEMP/archive-pointer-probe" "$binary" "$output" scripts/generate_archive_pointer_fixture.py
+          jq -e '.zip_focus_after_drop == "status-bar-click" and .status == "passed"' "$output/replay.json"
       # Last, because it may switch the display to a HiDPI mode.
       - name: Compare list text with the native list
         run: cargo xtask type-capture --target "$TARGET" --directory "$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/macos-26-$TARGET/type-capture"
@@ -1039,9 +1045,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   # The Mac App Store variant (#633), see docs/decisions/build-variants.md. It
-  # compiles every dependency again, so like the job above it runs on main
-  # only. Nothing here starts the sandboxed application. The packages named
-  # below are the ones that ask for the variant; the native legs test the rest.
+  # compiles each dependency for the variant on main and labeled PRs, then
+  # exercises the verified development package in the App Sandbox.
   macos-app-store:
     if: ${{ !inputs.macos_signing_smoke && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: App Store variant macOS ARM64
@@ -1091,6 +1096,219 @@ jobs:
           path: dist-app-store/
           if-no-files-found: error
           retention-days: 14
+  # Isolate Finder, Launch Services, and the App Sandbox container for each replay.
+  macos-app-store-native:
+    needs: macos-app-store
+    name: App Store native replay (${{ matrix.scene }})
+    runs-on: macos-15
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [editor, path, recents, extraction, favorites, quicklook, handoff, recovery, association, split-zip, keychain, clipboard, transfer, update, finder-drop]
+    env:
+      PACKAGE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-store-bundle-aarch64-apple-darwin
+          path: ${{ runner.temp }}/arcforge-mas-input
+      - name: Unpack the verified App Store development package for native tests
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/arcforge-mas-input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/arcforge-mas-package"
+          manifests=("$RUNNER_TEMP/arcforge-mas-package"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
+            "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          printf 'ARCFORGE_MAS_CI_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Save a watched archive member through TextEdit
+        if: matrix.scene == 'editor' || matrix.scene == 'path'
+        env:
+          SCENE: ${{ matrix.scene }}
+        run: |
+          set -euo pipefail
+          export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/arcforge-mas-textedit-replay"
+          output="$RUNNER_TEMP/arcforge-mas-$SCENE"
+          xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" "app-store-$SCENE"
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg scene "$SCENE" '
+            .package_source_commit == $sha and .failures == []
+            and ($scene != "path" or (.typed_path_opened and .typed_path_cancel_preserved_archive))
+            and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
+            and .editor_update_staged and .archive_unchanged_before_save and .zip_verified_after_save' "$output/report.json"
+      - name: Renew unusable access and distinguish a replacement ZIP
+        if: matrix.scene == 'recents'
+        env:
+          ARCFORGE_EXPECT_RECENT_BOOKMARK: "1"
+          ARCFORGE_CHECK_RECENT_SAVE: "1"
+          ARCFORGE_CHECK_UNUSABLE_BOOKMARK: "1"
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-recents"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recents
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .source_commit == $sha and .failures == []
+            and .reopen_result == "opened_with_no_question" and .moved_bookmark_asked_for_access == true
+            and .saved_archive_reopened_without_question == true and .archive_unchanged == true
+            and .unusable_bookmark_cancel_preserved_source == true
+            and .renewed_bookmark_reopened_without_question == true' "$output/report.json"
+      - name: Cancel and complete sandboxed extraction through the native folder panel
+        if: matrix.scene == 'extraction'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-extraction"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-extraction
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
+            and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
+            and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
+      - name: Watch a pinned folder and require new access for a replacement
+        if: matrix.scene == 'favorites'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-favorites"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-favorites
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .volume_qualified_folder_bookmark_written and .folder_listed_after_restart_without_question
+            and .folder_watched_after_restart_without_question
+            and .pinned_replacement_cancel_kept_closed and .pinned_replacement_reauthorized_and_reopened
+            and .renewed_folder_opened_unique_entry == "New Grant.txt"
+            and .file_opened_after_restart_without_question and .archive_unchanged and .failures == []' "$output/report.json"
+      - name: Open a private copy with a chosen application and reveal the source in Finder
+        if: matrix.scene == 'handoff'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-handoff"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-handoff
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .cancel_left_no_copy_and_preserved_archive and .default_handler_differs_from_chosen_editor
+            and .explicit_editor_received_private_copy
+            and .finder_selected_failed_source and .private_copy_absent_after_quit
+            and .sources_unchanged and .failures == []' "$output/report.json"
+      - name: Recover an edited private copy after unexpectedly terminating ArcForge
+        if: matrix.scene == 'recovery'
+        run: |
+          set -euo pipefail
+          export ARCFORGE_TEXTEDIT_REPLAY="$RUNNER_TEMP/arcforge-mas-textedit-replay"
+          output="$RUNNER_TEMP/arcforge-mas-recovery"
+          xcrun swiftc scripts/replay_macos_textedit_save.swift -o "$ARCFORGE_TEXTEDIT_REPLAY"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-recovery
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .copy_in_app_container and .copy_in_private_session and .editor.replacement_observed
+            and .cancel_preserved_recovery_copy and .recovered_exact_bytes_without_overwriting
+            and .source_archive_unchanged and .abandoned_recovery_session_removed and .failures == []' "$output/report.json"
+      - name: Show Finder instructions when the sandbox cannot change the default application
+        if: matrix.scene == 'association'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-association"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-association
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .zip_handler_unchanged and .finder_guidance_visible and .failures == []' "$output/report.json"
+      - name: Verify the split ZIP folder grant, cancellation, and relaunch
+        if: matrix.scene == 'split-zip'
+        run: |
+          set -euo pipefail
+          export ARCFORGE_SPLIT_ZIP_FIXTURE="$RUNNER_TEMP/split-zip-fixture"
+          python3 -B scripts/generate_archive_availability_fixture.py "$ARCFORGE_SPLIT_ZIP_FIXTURE"
+          output="$RUNNER_TEMP/arcforge-mas-split-zip"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-split-zip
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .cancel_left_set_closed_and_unchanged and .opened_with_folder_access
+            and .reopened_with_saved_folder_access and .entries_verified_after_restart == 28
+            and .replacement_folder_requested_new_access and .original_and_replacement_volumes_unchanged
+            and .failures == []' "$output/report.json"
+      - name: Save and forget the synthetic ZIP password
+        if: matrix.scene == 'keychain'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-keychain"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-keychain
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .test_password_saved and .saved_password_verified_entries_after_relaunch == 7
+            and .test_password_forgotten and .password_requested_again_after_forgetting
+            and .encrypted_zip_unchanged and .failures == []' "$output/report.json"
+      - name: Copy files between Finder and the App Store app
+        if: matrix.scene == 'clipboard'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-clipboard"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-clipboard
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .finder_copied_fixture_url and .paste_cancel_preserved_archive_and_source
+            and .finder_paste_saved_exact_zip_entries and .finder_received_exact_archive_member
+            and .archive_and_finder_source_preserved_after_outbound_copy and .failures == []' "$output/report.json"
+      - name: Synchronize a ZIP from a folder selected through AppKit
+        if: matrix.scene == 'update'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-update"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-update
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .synchronize_cancel_preserved_inputs and .synchronize_staged_without_writing
+            and .synchronize_cancel_save_preserved_staged_edit and .synchronize_saved_exact_zip and .failures == []' "$output/report.json"
+      - name: Open a ZIP and add a file using real Finder drops
+        if: matrix.scene == 'finder-drop'
+        run: |
+          set -euo pipefail
+          plutil -extract CFBundleDocumentTypes json -o - "$ARCFORGE_MAS_CI_APP/Contents/Info.plist" | jq -e \
+            'any(.[]; .CFBundleTypeRole == "Editor" and ((.LSItemContentTypes // []) | index("public.zip-archive") != null))'
+          output="$RUNNER_TEMP/arcforge-mas-finder-drop"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-finder-drop
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .finder_drop_opened_zip and .finder_drop_cancel_preserved_inputs
+            and .finder_drop_saved_exact_zip and .failures == []' "$output/report.json"
+      - name: Move a file between two sandboxed ArcForge windows and verify both ZIPs
+        if: matrix.scene == 'transfer'
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/arcforge-mas-transfer"
+          xcrun swiftc scripts/check_macos_file_transfer.swift -o "$RUNNER_TEMP/transfer-test"
+          "$RUNNER_TEMP/transfer-test" "$ARCFORGE_MAS_CI_APP" "$output"
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .variant == "app-store"
+            and .result == "passed" and .failures == [] and .killed == []
+            and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
+            and .steps[2].verified_saved_payloads == true' "$output/report.json"
+      - name: Show the ZIP through the App Store Quick Look extension in Finder
+        if: matrix.scene == 'quicklook'
+        run: |
+          set -euo pipefail
+          extension="$ARCFORGE_MAS_CI_APP/Contents/PlugIns/ArcForgeQuickLook.appex"
+          codesign --display --entitlements - --xml "$extension" > "$RUNNER_TEMP/mas-quicklook-entitlements.plist"
+          plutil -convert json -o - "$RUNNER_TEMP/mas-quicklook-entitlements.plist" | \
+            jq -e '.["com.apple.security.app-sandbox"] == true
+              and ([keys[] | select(startswith("com.apple.security.temporary-exception"))] | length == 0)'
+          python3 -B scripts/check_macos_store_quicklook.py --app "$ARCFORGE_MAS_CI_APP" \
+            --output "$RUNNER_TEMP/arcforge-mas-quicklook" --commit "$PACKAGE_COMMIT"
+      - name: Upload the transfer report and frames without the fixture directories
+        if: always() && !cancelled() && matrix.scene == 'transfer'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-store-transfer
+          path: |
+            ${{ runner.temp }}/arcforge-mas-transfer/report.json
+            ${{ runner.temp }}/arcforge-mas-transfer/*.png
+            ${{ runner.temp }}/arcforge-mas-transfer/failed-*.txt
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload the App Sandbox replay
+        if: always() && !cancelled() && matrix.scene != 'transfer'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-store-${{ matrix.scene }}
+          path: ${{ runner.temp }}/arcforge-mas-${{ matrix.scene }}/
+          if-no-files-found: warn
+          retention-days: 14
   # ArcForge Unpacker Free (#643), see docs/decisions/build-variants.md. Its
   # package checks that the application has no code of what it leaves out.
   # The screenshot label also exercises the packaged edition before merge.
@@ -1129,8 +1347,18 @@ jobs:
         run: |
           cargo xtask test --variant unpacker-free
           cargo xtask check --variant unpacker-free
+      - name: Upload the Unpacker Free bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Not arcforge-*: the release check takes every artifact of that name.
+          name: unpacker-free-bundle-aarch64-apple-darwin
+          path: dist-unpacker-free/
+          if-no-files-found: error
+          retention-days: 14
       - name: Capture the verified Unpacker Free app
         id: capture-unpacker
+        env:
+          PACKAGE_COMMIT: ${{ github.sha }}
         if: contains(github.event.pull_request.labels.*.name, 'ci-screenshots')
         run: |
           mkdir -p "$RUNNER_TEMP/unpacker-package"
@@ -1139,21 +1367,14 @@ jobs:
           apps=("$RUNNER_TEMP"/unpacker-package/*/"ArcForge Unpacker Free.app")
           test "${#apps[@]}" -eq 1
           test -d "${apps[0]}"
-          swift scripts/capture_macos_settings_activity.swift             "${apps[0]}" "$RUNNER_TEMP/unpacker-free-capture" unpacker
+          swift scripts/capture_macos_settings_activity.swift \
+            "${apps[0]}" "$RUNNER_TEMP/unpacker-free-capture" unpacker
       - name: Upload the Unpacker Free screenshots
         if: always() && (steps.capture-unpacker.outcome == 'success' || steps.capture-unpacker.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-unpacker-free-capture
           path: ${{ runner.temp }}/unpacker-free-capture/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload the Unpacker Free bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          # Not arcforge-*: the release check takes every artifact of that name.
-          name: unpacker-free-bundle-aarch64-apple-darwin
-          path: dist-unpacker-free/
           if-no-files-found: error
           retention-days: 14
   filename-conformance:
@@ -1233,10 +1454,8 @@ jobs:
           path: ${{ runner.temp }}/stream-interop/report.json
           if-no-files-found: warn
           retention-days: 14
-  # The native legs package the free edition of macOS (#784). This job packages
-  # the full one, as the paid direct download has it before the signature, and
-  # tests the code that asks for the variant in the free edition. Like the App
-  # Store variant it compiles every dependency again, so it runs on main only.
+  # The native jobs ship the free edition on macOS (#784). Build the
+  # paid direct edition separately on main and on ci-screenshots PRs.
   macos-full:
     if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: Full edition macOS ARM64
@@ -1270,6 +1489,17 @@ jobs:
         run: |
           cargo xtask verify-package --target "$TARGET"
           cargo xtask verify-dmg --target "$TARGET"
+      - name: Exercise direct path entry, TextEdit, and the Midnight Commander helper
+        run: bash scripts/check_macos_full_integration.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: macos-direct-replay
+          path: |
+            ${{ runner.temp }}/arcforge-direct-replay/*.json
+            ${{ runner.temp }}/arcforge-direct-replay/*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Clippy and tests of the code that asks for the variant in the free edition
         env:
           RUSTFLAGS: --cfg arcforge_variant="free"

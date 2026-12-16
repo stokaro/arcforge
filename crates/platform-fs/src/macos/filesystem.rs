@@ -27,6 +27,13 @@ const SF_APPEND: u32 = 0x0004_0000;
 
 unsafe extern "C" {
     fn fchflags(fd: c_int, flags: c_uint) -> c_int;
+    fn fgetattrlist(
+        fd: c_int,
+        attributes: *mut c_void,
+        buffer: *mut c_void,
+        size: usize,
+        options: c_uint,
+    ) -> c_int;
     fn acl_init(count: c_int) -> *mut c_void;
     fn acl_get_fd_np(fd: c_int, acl_type: c_int) -> *mut c_void;
     fn acl_set_fd_np(fd: c_int, acl: *mut c_void, acl_type: c_int) -> c_int;
@@ -48,6 +55,64 @@ fn status(value: c_int) -> io::Result<()> {
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+/// Persistent filesystem UUID obtained from the same handle as the item's
+/// metadata. Some volumes cannot supply one.
+pub fn volume_uuid(file: &impl AsFd) -> io::Result<[u8; 16]> {
+    // Darwin sys/attr.h uses five attribute groups. A request for volume
+    // attributes must include ATTR_VOL_INFO, which has no output bytes.
+    #[repr(C)]
+    struct Attributes {
+        group_count: u16,
+        reserved: u16,
+        common: u32,
+        volume: u32,
+        directory: u32,
+        file: u32,
+        fork: u32,
+    }
+    #[repr(C)]
+    struct VolumeUuid {
+        length: u32,
+        uuid: [u8; 16],
+    }
+
+    const ATTR_VOL_UUID: u32 = 0x0004_0000;
+    const ATTR_VOL_INFO: u32 = 0x8000_0000;
+    let mut attributes = Attributes {
+        group_count: 5,
+        reserved: 0,
+        common: 0,
+        volume: ATTR_VOL_UUID | ATTR_VOL_INFO,
+        directory: 0,
+        file: 0,
+        fork: 0,
+    };
+    let mut result = VolumeUuid {
+        length: 0,
+        uuid: [0; 16],
+    };
+    let size = size_of::<VolumeUuid>();
+    // SAFETY: The descriptor is borrowed for the call. The aligned buffers
+    // have the Darwin attribute list layout and room for one UUID and its
+    // returned length. The kernel cannot write beyond the passed size.
+    status(unsafe {
+        fgetattrlist(
+            file.as_fd().as_raw_fd(),
+            (&raw mut attributes).cast(),
+            (&raw mut result).cast(),
+            size,
+            0,
+        )
+    })?;
+    if result.length as usize != size || result.uuid == [0; 16] {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the volume supplies no persistent UUID",
+        ));
+    }
+    Ok(result.uuid)
 }
 
 /// Whether the item `metadata` is of cannot be removed or renamed, or a

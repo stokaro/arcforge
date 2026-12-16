@@ -20,18 +20,18 @@ Open and Save panels. When an operation needs access to a folder, select that
 folder in the system panel. Selecting one archive does not grant access to all
 other files beside it.
 
-Suggested review:
-
-1. In Finder, create a folder containing a short text file and a second file in a
-   subfolder. Compress that folder using Finder to obtain a sample ZIP.
-2. Open the ZIP in ArcForge using File > Open. Expand its folders, use the search
-   field, select the text file and inspect its contents and properties.
-3. Extract the selected file to a directory chosen in the system folder panel.
-   Then extract the complete ZIP to a new destination. The input archive is kept.
-4. Use File > New Archive, add the sample files, review the inputs and select a
-   ZIP destination using the Save panel. Reopen the result and test the archive.
-5. Rename a file inside the ZIP, use Undo and Redo, and Save As to a separate ZIP.
-   Reopen the saved copy to verify the change.
+1. Open the supplied Design Assets.zip. Expand Documents, select Guide.txt and
+   press Space. Check that the preview starts with “ArcForge workspace guide”.
+   Press Escape to return to the archive.
+2. Choose File > New Archive. Add the supplied Overview.txt and Palette.txt.
+   Review the two inputs and use the macOS Save panel to save Design Brief.zip.
+3. Rename Overview.txt to Exhibition Notes.txt. Undo restores Overview.txt.
+   Redo restores Exhibition Notes.txt. Choose Save As to save a separate copy
+   named Design Brief Revised.zip.
+4. In the revised ZIP, extract only Exhibition Notes.txt to a new folder.
+   Check that the folder contains one file with the same text as Overview.txt.
+5. Run Test Archive on Design Brief Revised.zip. Both entries should pass.
+   Reopen Design Brief.zip. The original still lists Overview.txt and Palette.txt.
 6. For RAR password handling, create a RAR from these sample inputs, set a test
    password and reopen it. The password prompt is native to macOS. Password
    remembering is optional. [Retain this step only if verified in this candidate.]

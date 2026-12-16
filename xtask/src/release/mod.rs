@@ -13,6 +13,7 @@ pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
 pub(crate) mod rpm;
+pub(crate) mod store_installer;
 pub(crate) mod universal;
 pub(crate) mod unpack;
 
@@ -307,8 +308,7 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
 }
 
 /// Inspect the App Store variant's package. Its sandboxed code is not
-/// started: the app would create a container in the user's Library, and the
-/// bundled CLI runs only as a child of the app.
+/// started: the app would create a container in the user's Library.
 fn verify_app_store_package(
     root: &Path,
     options: &Options,
@@ -323,8 +323,9 @@ fn verify_app_store_package(
         .clone()
         .unwrap_or_else(|| target.variant.delivery_directory(root));
     let (commit, dirty) = source_state(root)?;
-    let expected_build = build_info(manifest, target, commit.as_deref(), dirty);
-    let (directory, digest) = inspect_package(root, &dist, target, &expected_build)?;
+    let Delivery {
+        directory, digest, ..
+    } = inspect(root, &dist, manifest, target, commit.as_deref(), dirty)?;
     crate::package::quicklook::verify_signatures(&directory.0, target, false)?;
     backends::check_components(&directory.0, target)?;
     exclusions::check(root, &directory.0, target)?;
@@ -705,7 +706,7 @@ fn inspect_package(
         {
             return Err("macOS application Info.plist differs from the package contract".into());
         }
-        if target.variant.has_cli_and_extension() {
+        if target.variant.has_quick_look_extension() {
             crate::package::quicklook::inspect(&directory.0, target)?;
         }
     }
