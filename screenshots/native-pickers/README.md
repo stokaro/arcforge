@@ -48,9 +48,9 @@ spacing and show every label in full. The Linux menus are crisp at 1×, list eve
 clipping and stay inside the window. The Linux drawn menus are the
 documented exception for a window without a toolkit host.
 
-Not verified here: what VoiceOver and Narrator say for the buttons and
-menus ([#678](https://github.com/stokaro/arcforge/issues/678),
-[#679](https://github.com/stokaro/arcforge/issues/679)), and a design
-review of the buttons and menus on all three systems
-([#680](https://github.com/stokaro/arcforge/issues/680)). The menus were
-captured on hosted runners at 1×, not on a Retina display.
+The [VoiceOver replay](../macos-accessibility-tree/README.md#choosing-a-filename-encoding)
+checks UTF-8 before and after applying the filename review on macOS 15 and
+26. The [Narrator replay](../windows-narrator-reading/README.md#narrator-reading-the-pop-up-menus)
+checks checksum selection and canceling the filename menu on Windows x64
+and ARM64. The three-desktop [visual review](https://github.com/stokaro/arcforge/issues/680)
+remains open. These menu captures used hosted runners at 1×.

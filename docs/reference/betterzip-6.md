@@ -1604,6 +1604,15 @@ adds it.
 
 ## Recording a design decision
 
+**Default application in the macOS App Sandbox (#635).** The native Formats
+page invokes Launch Services, which can ask the user to confirm a new default.
+The macOS 15 development package returned an underlying `permErr` and left
+Archive Utility as the ZIP handler. Formats now explains the corresponding
+Finder workflow when the sandboxed request receives that permission error.
+The system's choice appears in Opens With after ArcForge refreshes the list.
+[Baseline replay](https://github.com/stokaro/arcforge/actions/runs/49597411581/artifacts/16906544587) ·
+[Apple’s Finder instructions](https://support.apple.com/guide/mac-help/mh35597/mac)
+
 **Background extraction (#834).** Finder gives file copies a separate
 progress window that can be shown again from the Window menu. BetterZip
 collects archive operations in its Drop Bar/Queue window. Microsoft describes

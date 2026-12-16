@@ -256,7 +256,7 @@ pub(crate) fn components(target: &Target) -> Vec<String> {
             .iter()
             .map(|library| library.file.to_owned()),
     );
-    if target.target.contains("apple") && target.variant.has_cli_and_extension() {
+    if target.target.contains("apple") && target.variant.has_quick_look_extension() {
         components.push(format!(
             "{}/Contents/MacOS/{}",
             crate::package::quicklook::APPEX,

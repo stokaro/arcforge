@@ -635,6 +635,63 @@ fn a_large_editor_save_restarts_its_fingerprint_after_replacement() {
     assert!(checked.completed());
 }
 
+#[cfg(unix)]
+#[test]
+fn the_approved_editor_bytes_survive_a_file_status_change_before_update() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let original = fs::read(&archive).unwrap();
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    let editor = copy.editor_copy();
+    let cancel = CancellationToken::new();
+
+    fs::write(copy.path(), b"approved edit").unwrap();
+    let modified = fs::metadata(copy.path()).unwrap().modified().unwrap();
+    let approved = editor.observe(&cancel).unwrap().unwrap();
+    fs::set_permissions(copy.path(), fs::Permissions::from_mode(0o400)).unwrap();
+    let current = editor.observe(&cancel).unwrap().unwrap();
+    assert!(approved.same_contents(&current));
+    assert!(!approved.same_version(&current));
+
+    let staged = editor
+        .stage_version(&approved, &cancel, &mut |_| {})
+        .unwrap()
+        .expect("an unchanged file and approved payload remain valid");
+    assert_eq!(fs::read(&staged.source).unwrap(), b"approved edit");
+
+    let export = scratch.0.join("kept.txt");
+    assert!(editor.export_version(&approved, &export, &cancel).unwrap());
+    assert_eq!(fs::read(&export).unwrap(), b"approved edit");
+
+    let while_reading = editor.stage_version(&approved, &cancel, &mut |_| {
+        fs::set_permissions(copy.path(), fs::Permissions::from_mode(0o600)).unwrap();
+    });
+    assert!(while_reading.unwrap().is_none());
+
+    let mut rewritten = fs::OpenOptions::new()
+        .write(true)
+        .open(copy.path())
+        .unwrap();
+    rewritten.write_all(b"changed bytes").unwrap();
+    rewritten.set_modified(modified).unwrap();
+    drop(rewritten);
+    assert!(
+        editor
+            .stage_version(&approved, &cancel, &mut |_| {})
+            .unwrap()
+            .is_none()
+    );
+    let refused = scratch.0.join("refused.txt");
+    assert!(!editor.export_version(&approved, &refused, &cancel).unwrap());
+    assert!(!refused.exists());
+    assert_eq!(fs::read(archive).unwrap(), original);
+}
+
 #[test]
 fn an_approved_editor_save_is_frozen_until_the_staged_archive_is_written() {
     use std::collections::BTreeSet;

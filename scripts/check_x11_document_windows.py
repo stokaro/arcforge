@@ -106,9 +106,22 @@ def run(application, output, source):
         wait("the intended document to gain focus", lambda: xdotool("getactivewindow") == window)
 
     def click_row(name):
-        item = wait(f"archive row {name}", lambda: row(name))
-        box = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-        assert box.width > 0 and box.height > 0, f"The row has no visible bounds: {name}"
+        def visible_row_bounds():
+            try:
+                item = row(name)
+                if item is None:
+                    return None
+                box = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+            except GLib.Error as error:
+                # A resize can replace an AccessKit object between enumeration
+                # and the bounds query. Poll the current tree before clicking.
+                if (error.domain == "atspi_error" and error.code == 1
+                        and error.message.startswith("/org/a11y/atspi/accessible/")):
+                    return None
+                raise
+            return box if box.width > 0 and box.height > 0 else None
+
+        box = wait(f"visible archive row {name}", visible_row_bounds)
         xdotool("mousemove", str(box.x + min(62, box.width // 2)),
                 str(box.y + box.height // 2), "click", "1")
         return xdotool("getactivewindow")

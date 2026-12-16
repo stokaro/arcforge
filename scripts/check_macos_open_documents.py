@@ -307,7 +307,9 @@ def quit_application(pid, timeout):
 def registered_bundles():
     """Bundle paths in the Launch Services database, from lines such as
     `path:   /Applications/App.app (0x1a2b)`."""
-    listing = run([str(LSREGISTER), "-dump"]).stdout
+    result = run([str(LSREGISTER), "-dump"], timeout=120)
+    result.check_returncode()
+    listing = result.stdout
     paths = set()
     for line in listing.splitlines():
         if line.startswith("path:"):
@@ -323,13 +325,20 @@ def unregister(app, timeout=20.0):
         return "lsregister is missing"
     deadline = time.monotonic() + timeout
     absent = 0
-    while absent < 2:
+    while True:
         run([str(LSREGISTER), "-u", str(app)])
         time.sleep(1.0)
-        absent = absent + 1 if str(app) not in registered_bundles() else 0
+        try:
+            paths = registered_bundles()
+        except (OSError, subprocess.SubprocessError):
+            return "Launch Services query failed"
+        if not paths:
+            return "Launch Services returned no registration data"
+        absent = absent + 1 if str(app) not in paths else 0
+        if absent == 2:
+            return "unregistered"
         if time.monotonic() > deadline:
-            return f"still registered after {timeout} s"
-    return "unregistered"
+            return f"removal not confirmed after {timeout} s"
 
 
 def process_exists(pid):

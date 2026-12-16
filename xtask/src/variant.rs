@@ -117,11 +117,9 @@ impl Variant {
         }
     }
 
-    /// Whether the bundle has `arcforge-cli` and the Quick Look extension.
-    /// ArcForge Unpacker Free is the application alone: the CLI creates and
-    /// changes archives, and the extension previews formats the edition
-    /// leaves out.
-    pub(crate) fn has_cli_and_extension(self) -> bool {
+    /// Whether the bundle previews archives in Finder. ArcForge Unpacker Free
+    /// previews its two supported formats in its own workspace.
+    pub(crate) fn has_quick_look_extension(self) -> bool {
         self != Self::UnpackerFree
     }
 
@@ -461,14 +459,14 @@ mod tests {
         let unpacker = Variant::UnpackerFree.application();
         for variant in [Variant::Full, Variant::Free, Variant::AppStore] {
             assert_eq!(variant.application(), ARCFORGE);
-            assert!(variant.has_cli_and_extension());
+            assert!(variant.has_quick_look_extension());
             assert_eq!(variant.operations("test"), None);
         }
         assert_eq!(unpacker.identifier, "com.stokaro.arcforge.unpacker");
         assert_eq!(unpacker.name, "ArcForge Unpacker Free");
         assert_eq!(unpacker.bundle, format!("{}.app", unpacker.name));
         assert_ne!(unpacker.icon, ARCFORGE.icon);
-        assert!(!Variant::UnpackerFree.has_cli_and_extension());
+        assert!(!Variant::UnpackerFree.has_quick_look_extension());
         for name in ["build", "test", "clippy"] {
             let operations = Variant::UnpackerFree
                 .operations(name)

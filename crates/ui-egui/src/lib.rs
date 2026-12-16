@@ -927,7 +927,10 @@ pub struct ArchiveWorkspace {
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
     recent_archives: Vec<PathBuf>,
-    pending_recent_archive: Option<PathBuf>,
+    pending_recent_archive: Option<(
+        PathBuf,
+        Option<arcforge_core::access::RecentArchiveBookmark>,
+    )>,
     favorites_query: String,
     files_search_focus_pending: bool,
     pane_focus_requested: Option<pane_focus::Pane>,
@@ -4954,11 +4957,14 @@ impl ArchiveWorkspace {
         self.selected_staged.clear();
         self.selected_folder = None;
         self.keyboard_row = None;
-        let path = document.snapshot.path().to_path_buf();
         // The worker has checked the original and resolved source paths.
         if document.remember_source {
+            let (path, bookmark) = document.recent_archive_bookmark.get().cloned().map_or_else(
+                || (document.snapshot.path().to_owned(), None),
+                |(path, bookmark)| (path, Some(bookmark)),
+            );
             RecentArchiveChange::Opened(path.clone()).apply(&mut self.recent_archives);
-            self.pending_recent_archive = Some(path);
+            self.pending_recent_archive = Some((path, bookmark));
         }
         self.status = view_status(
             rows.len(),

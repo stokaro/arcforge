@@ -89,7 +89,11 @@ impl arcforge_ui_egui::Applications for Platform {
     fn make_default(&self, names: &[String]) -> Result<(), String> {
         let own = arcforge_platform_macos::own_bundle()
             .ok_or("ArcForge does not run as an installed app")?;
-        arcforge_platform_macos::make_default(&own, names)
+        arcforge_platform_macos::make_default(
+            &own,
+            names,
+            arcforge_core::BuildVariant::CURRENT.is_sandboxed(),
+        )
     }
 }
 

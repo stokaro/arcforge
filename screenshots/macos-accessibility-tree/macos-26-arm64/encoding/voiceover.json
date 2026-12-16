@@ -1,0 +1,139 @@
+{
+  "before": {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/49687297481",
+    "source_commit": "3fe946241d6c9dd5ef27dcb9d7143db41ebded01",
+    "os": "Version 26.7.3 (Build 25G342)",
+    "status": "spoken",
+    "problem_count": 2,
+    "pop_up_buttons": {
+      "selected": [
+        "Guide.txt"
+      ],
+      "checksum_after": {
+        "role": "AXPopUpButton",
+        "value": "SHA-256",
+        "heard": [
+          "SHA-256 Checksum algorithm pop up button"
+        ]
+      },
+      "review_scope": {
+        "role": "AXPopUpButton",
+        "value": "Only Guide.txt",
+        "heard": [
+          "Only Guide.txt Scope pop up button"
+        ]
+      },
+      "review_encoding": {
+        "role": "AXPopUpButton",
+        "value": "Automatic",
+        "heard": [
+          "Automatic Encoding pop up button",
+          "You are currently on a pop up button. To display a list of options, press Control-Option-Space."
+        ]
+      },
+      "review_encoding_menu": {
+        "chosen": [
+          "Closing menu Automatic Encoding pop up button, group"
+        ],
+        "down": [
+          [
+            "UTF-8 dimmed",
+            "You are currently on a menu item. This item is dimmed."
+          ]
+        ],
+        "opened": [
+          "menu 13 items ✓ Automatic dimmed"
+        ],
+        "reached": true
+      },
+      "review_encoding_after": {
+        "role": "AXPopUpButton",
+        "value": "Automatic",
+        "heard": [
+          "Automatic Encoding pop up button, group"
+        ]
+      },
+      "review_applied": [
+        "Applying the reviewed filenames…",
+        "Filename interpretation applied. Archive bytes and staged edits are unchanged.",
+        "Closing dialog Inspector group"
+      ],
+      "encoding": {
+        "role": "AXPopUpButton",
+        "value": "Automatic",
+        "heard": [
+          "Automatic Filename encoding pop up button"
+        ]
+      }
+    }
+  },
+  "after": {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/49693347222",
+    "source_commit": "9c6a92403cc1d4739a1ec384840461cc4b498b66",
+    "os": "Version 26.7.3 (Build 25G342)",
+    "status": "spoken",
+    "problem_count": 0,
+    "pop_up_buttons": {
+      "selected": [
+        "Guide.txt"
+      ],
+      "checksum_after": {
+        "role": "AXPopUpButton",
+        "value": "SHA-256",
+        "heard": [
+          "SHA-256 Checksum algorithm pop up button"
+        ]
+      },
+      "review_scope": {
+        "role": "AXPopUpButton",
+        "value": "Only Guide.txt",
+        "heard": [
+          "Only Guide.txt Scope pop up button"
+        ]
+      },
+      "review_encoding": {
+        "role": "AXPopUpButton",
+        "value": "Automatic",
+        "heard": [
+          "Automatic Encoding pop up button",
+          "You are currently on a pop up button. To display a list of options, press Control-Option-Space."
+        ]
+      },
+      "review_encoding_menu": {
+        "chosen": [
+          "Review the proposed filenames, then Apply or Cancel."
+        ],
+        "down": [
+          [
+            "UTF-8",
+            "You are currently on a menu item. To choose this menu item, press Control-Option-Space. To close this menu, press Escape."
+          ]
+        ],
+        "opened": [
+          "menu 13 items ✓ Automatic"
+        ],
+        "reached": true
+      },
+      "review_encoding_after": {
+        "role": "AXPopUpButton",
+        "value": "UTF-8",
+        "heard": [
+          "UTF-8 Encoding pop up button, group"
+        ]
+      },
+      "review_applied": [
+        "Applying the reviewed filenames…",
+        "Filename interpretation applied. Archive bytes and staged edits are unchanged.",
+        "Inspector group",
+        "Closing dialog Inspector group"
+      ],
+      "encoding": {
+        "role": "AXPopUpButton",
+        "value": "UTF-8",
+        "heard": [
+          "UTF-8 Filename encoding pop up button"
+        ]
+      }
+    }
+  }
+}

@@ -39,6 +39,7 @@ Usage: cargo xtask <command> [options]
   package-rpm  Build a development RPM from the inspected native Linux bundle
   package-appimage  Build a development AppImage from the inspected native Linux bundle
   package-universal  Merge both macOS bundles into the universal one (macOS)
+  package-store-installer-dev  Rehearse App Store installer creation and inspect its payload
   ci-matrix  Print native target/runner matrix from release/targets.json
   ci-universal-matrix  Print the runners that check the universal macOS bundle
   verify-package  Inspect and smoke-test an unpacked native development bundle
@@ -67,7 +68,9 @@ bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] [--variant V
 verify-dmg: [--target TARGET] [--directory DIR] [--variant VARIANT] (after verify-package)
                 --sign-macos the macOS packages are the full variant, without it the
                 free one)
-package-universal: [--directory DIR] [--variant full|free] [--sign-macos] (default: dist; needs both macOS ZIPs there)
+package-universal: [--directory DIR] [--variant VARIANT] [--sign-macos] (needs both macOS ZIPs of the same variant)
+package-store-installer-dev: --variant app-store|unpacker-free --store-version X.Y.Z
+                --store-build BUILD --report NEW_DIR [--directory BUNDLE_DIR] (macOS)
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
                 [--conformance-reports DIR] (each target's TARGET.json from the provider
                                              conformance harness; required in CI)
@@ -105,6 +108,8 @@ struct Options {
     conformance_evidence: Option<PathBuf>,
     conformance_reports: Option<PathBuf>,
     report: Option<PathBuf>,
+    store_version: Option<String>,
+    store_build: Option<String>,
     large_zip64: bool,
     sign_macos: bool,
     without_universal: bool,
@@ -181,6 +186,7 @@ fn execute() -> Result<()> {
         Some("package-rpm") => release::rpm::package(&root, &options),
         Some("package-appimage") => release::appimage::package(&root, &options),
         Some("package-universal") => package::universal::run(&root, &options),
+        Some("package-store-installer-dev") => release::store_installer::rehearse(&root, &options),
         Some("ci-matrix") => release::matrix(&root),
         Some("ci-universal-matrix") => release::universal_matrix(&root),
         Some("verify-package") => release::verify_package(&root, &options),
@@ -266,6 +272,21 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
                     .filter(|path| !path.is_empty() && !path.as_encoded_bytes().starts_with(b"--"))
                     .ok_or("--conformance-reports requires a directory")?;
                 options.conformance_reports = Some(PathBuf::from(path));
+            }
+            Some(flag @ ("--store-version" | "--store-build")) => {
+                let slot = if flag == "--store-version" {
+                    &mut options.store_version
+                } else {
+                    &mut options.store_build
+                };
+                if slot.is_some() {
+                    return Err(format!("{flag} may be supplied only once").into());
+                }
+                let value = args
+                    .next()
+                    .and_then(|value| value.into_string().ok())
+                    .ok_or_else(|| format!("{flag} requires a numeric version string"))?;
+                *slot = Some(value);
             }
             Some("--report") => {
                 if options.report.is_some() {
@@ -392,6 +413,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "gui-capture"
             | "type-capture"
             | "rars-pin"
+            | "package-store-installer-dev"
     );
     let supports_variant = matches!(
         command,
@@ -403,6 +425,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "verify-package"
             | "verify-dmg"
             | "bench-package"
+            | "package-store-installer-dev"
     );
     if (options.target.is_some() && !supports_target)
         || (options.variant.is_some() && !supports_variant)
@@ -423,12 +446,18 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             && command != "verify-package")
         || ((options.msi_evidence.is_some() || options.opengl.is_some() || options.no_desktop)
             && command != "verify-msi")
-        || (options.report.is_some() && command != "bench-package")
+        || (options.report.is_some()
+            && !matches!(command, "bench-package" | "package-store-installer-dev"))
+        || ((options.store_version.is_some() || options.store_build.is_some())
+            && command != "package-store-installer-dev")
         || (options.conformance_reports.is_some() && command != "verify-release")
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
     let variant = options.variant();
+    if command == "package-store-installer-dev" {
+        release::store_installer::validate_options(options)?;
+    }
     if options.sign_macos && variant != variant::Variant::Full {
         return Err(format!(
             "only the full variant is signed with a Developer ID, not {}",
@@ -668,6 +697,64 @@ mod tests {
             );
             let args = [&["--variant", "full"], extra].concat();
             validate_options("verify-package", &parse(&args)?)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_store_installer_requires_store_identity_and_explicit_version_and_build() -> Result<()> {
+        let parse = |arguments: &[&str]| parse_options(arguments.iter().map(OsString::from));
+        let values = [
+            "--store-version",
+            "1.4.0",
+            "--store-build",
+            "23.1",
+            "--report",
+            "new",
+        ];
+        let args = [&["--variant", "app-store"][..], &values].concat();
+        let options = parse(&args)?;
+        validate_options("package-store-installer-dev", &options)?;
+        assert!(validate_options("package", &options).is_err());
+        for variant in ["full", "free"] {
+            let args = [&["--variant", variant][..], &values].concat();
+            assert!(validate_options("package-store-installer-dev", &parse(&args)?).is_err());
+        }
+        for args in [
+            vec!["--variant", "unpacker-free"],
+            vec![
+                "--variant",
+                "app-store",
+                "--store-version",
+                "1.0.0",
+                "--report",
+                "new",
+            ],
+            vec![
+                "--variant",
+                "app-store",
+                "--store-version",
+                "1.0.0",
+                "--store-build",
+                "23",
+            ],
+            vec![
+                "--variant",
+                "app-store",
+                "--store-version",
+                "1.0.0-dev",
+                "--store-build",
+                "23",
+                "--report",
+                "new",
+            ],
+        ] {
+            assert!(
+                parse(&args)
+                    .and_then(|options| validate_options("package-store-installer-dev", &options))
+                    .is_err(),
+                "{args:?}"
+            );
         }
         Ok(())
     }

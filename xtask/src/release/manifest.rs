@@ -59,13 +59,10 @@ pub(crate) struct Target {
 }
 
 impl Target {
-    /// This target as `variant` delivers it. A sandboxed variant is the
-    /// application alone: no command-line tool beside it, no disk image.
-    /// ArcForge Unpacker Free has no command-line tool at all.
+    /// This target as `variant` delivers it. Sandboxed variants deliver ZIP
+    /// archives containing their application bundle and supporting documents.
+    /// Direct distributions include the command-line tool.
     pub fn for_variant(&self, variant: Variant) -> Result<Self> {
-        if self.is_universal() && variant.sandboxed() {
-            return Err("a sandboxed edition is packaged as one architecture".into());
-        }
         let mut target = self.clone();
         target.variant = variant;
         if variant != Variant::Full && self.minimum_macos.is_none() {
@@ -78,9 +75,7 @@ impl Target {
         }
         let application = variant.application();
         if variant.sandboxed() {
-            target.cli = variant
-                .has_cli_and_extension()
-                .then(|| application.contents("MacOS/arcforge-cli"));
+            target.cli = None;
         }
         if variant != Variant::Full {
             target.gui = application.contents("MacOS/arcforge");

@@ -67,4 +67,22 @@ File > Rename… and Move To… are for the archive's own file, not for files in
 The toolbar has every button of the full edition, because none of them is for
 something on the list.
 
-Intel, VoiceOver and macOS 11 to 14 were not checked for this topic.
+These menu captures cover Apple silicon. They do not measure VoiceOver or
+macOS 11 to 14.
+
+## Checking the shipped variants
+
+The [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/49661228156/artifacts/16938382481)
+and [Intel](https://github.com/stokaro/arcforge/actions/runs/49661228156/artifacts/16942050134)
+development packages at `3fe946241d6c` both identify the GitHub build as
+`free` in the ZIP and inside the application. Each disk image report identifies
+the same build and records an ad hoc signature. The ZIP and disk image
+checksums match their reports. Each architecture passed 24 package checks
+and 113 CLI cases. The separate [full build](https://github.com/stokaro/arcforge/actions/runs/49661228156/artifacts/16938391654)
+passed those checks on Apple silicon.
+
+The [command table](../../crates/ui-egui/src/tests/commands.rs) lists the
+commands of each edition. The [settings test](../../crates/ui-egui/src/tests/preset_use.rs)
+writes a filter and a default preset with a post action in the full edition,
+then uses Free to change a shared preference and reset it. It compares all
+saved values after each write.

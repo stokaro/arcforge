@@ -5,7 +5,7 @@ in the Mac App Store. It leaves out only what Apple's rules or the App Sandbox
 forbid. This page compares it with the `full` variant, names the issue that
 adapts each difference, and gives the reason for every omission and entitlement.
 
-State of 11 December 2026 ([#634](https://github.com/stokaro/arcforge/issues/634)):
+State of December 16, 2026 ([#634](https://github.com/stokaro/arcforge/issues/634)):
 ArcForge asks for the files and folders an operation needs and keeps the folders
 for later runs. [How it works](architecture.md#file-access-in-the-app-sandbox).
 The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635).
@@ -40,7 +40,7 @@ operations are the same as before.
 | Capability | Reason | Instead |
 | --- | --- | --- |
 | Open in ArcForge in the Quick Look preview | An extension may open its application only with a temporary sandbox exception, and App Review asks for a justification of every one ([decision](decisions/native-preview-hosts.md#open-in-arcforge)) | Open the file in Finder |
-| The CLI beside the application | The store delivers one application | The CLI is inside the application; see [the CLI](#the-command-line-tool) |
+| Command-line and Midnight Commander integration | Terminal cannot start the CLI under inherited App Sandbox entitlements | Use the CLI from a [direct distribution](#the-command-line-tool) |
 | Programs that a preset runs after an operation | The sandbox refuses a program the user installed, and choosing it in a panel does not change that ([Apple](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)). A program of macOS runs, but only inside the sandbox | The other actions afterward: the Trash, a folder for the sources, Show in Finder and the notification. A preset with programs keeps them in its file, and its window offers Remove Programs; [#635](https://github.com/stokaro/arcforge/issues/635) may bring scripts back from `~/Library/Application Scripts` |
 
 Nothing else is left out: no format, no encryption and no other command of the window.
@@ -49,16 +49,17 @@ has not asked for an exclusion.
 
 ## Archives
 
-The variant has the same code here. Only three places ask which variant they are
-in: the text that packaging reads back, the edition in a problem report, and the
-button of the Quick Look extension. No dependency asks it, and the executables
-load the same system libraries as in the full variant.
+Paid ArcForge uses the full variant's format registry and codecs. The App Store
+variant supplies its sandbox file authorization and the integration choices
+below. Unpacker Free has its own compile-time format and command support.
+[Unpacker Free capabilities](unpacker-free.md)
 
 | Capability | App Store | Adapted by |
 | --- | --- | --- |
-| Browse, preview, test, hash and extract every format in [formats](formats.md), encrypted ones included | Seen with ZIP. Packaging asks the CLI for its providers and compares them with the manifest, as for the full variant | None |
+| Browse, preview, test, hash and extract the formats in [formats](formats.md), including supported encrypted entries | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49656119867) browsed, previewed, extracted a selected entry and verified the edited copy with Test Archive. The [Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password) tested the encrypted fixture ZIP. | None |
+| Create and edit ZIP, including Save As | On the installed development app, the [ZIP replay](https://github.com/stokaro/arcforge/actions/runs/49656119867) created a ZIP, renamed an entry, exercised Undo and Redo, and verified the saved copy and preserved original. | None |
 | Create, edit, encrypt, split, repair | Seen: edits saved in place and under a new name, a RAR set with volumes created, a missing volume rebuilt. Encryption and Repair Archive were not tried; they write like the others | None |
-| Passwords remembered in the keychain | Test tool: adds, reads and deletes an item | [#635](https://github.com/stokaro/arcforge/issues/635), also for [items of another variant](#beside-another-variant) |
+| Remember a ZIP password in Keychain | The [installed development app](../screenshots/mac-app-store-access/README.md#remembered-zip-password) saved a fixture password, used it after relaunch, forgot it, and prompted again after a second relaunch. | [#635](https://github.com/stokaro/arcforge/issues/635), also for [items of another variant](#beside-another-variant) |
 
 ## Files
 
@@ -66,51 +67,55 @@ The sandbox grants the files and folders that the user names in a system panel,
 by a drop or by opening them from Finder. A grant for a file does not cover its
 folder. Where an operation needs a folder that the user has not named, ArcForge
 shows an open panel as a sheet, at that folder, with one sentence that says what
-for. Allow gives the folder for this and later runs; Cancel ends the command
-before anything is written, and the archive and the staged edits stay as they
-were. ArcForge asks once per folder and never for the folder of a save.
+for. Allow grants access for this run. ArcForge keeps the grant for later
+runs when the filesystem provides a reliable directory identity. If it cannot
+keep the grant, ArcForge asks again when the folder needs authorization after
+relaunch. Cancel ends the command before anything is written, with the archive
+and staged edits intact. Save in place asks for the archive file if it needs
+write access.
 
 | Operation | App Store | Adapted by |
 | --- | --- | --- |
 | Open an archive in the Open panel, also while another one is open | Seen | None |
+| Browse and preview entries in nested archives | The [native replay](../screenshots/mac-app-store-access/README.md#preview-and-navigate-nested-archives) opens a ZIP within a ZIP and a TAR.GZ named `Travel.dat`. Back and Command-Up restore the selected child. | None |
 | Open from Finder, `open -a ArcForge file` | Seen | None |
-| Drop an archive on the window | Seen: it opens and saves in place without a question | None |
-| Drop files into an open archive | Seen: they are added without a question | None |
-| Paste files copied in Finder into an open archive ([#55](https://github.com/stokaro/arcforge/issues/55)) | Not tried. A drop of the same files is granted (above); whether the sandbox grants files read from the pasteboard is unverified | None |
-| Copy or cut rows for Finder or another ArcForge window (#55) | Not tried. The rows are extracted into the session folder in the container's `tmp`, which Finder and the other window read | None |
+| Drop an archive on the window | The paid development app on macOS 15 and 26 opened a ZIP dropped from Finder in the empty workspace and preserved the original ZIP bytes. [Native replay](../screenshots/mac-app-store-access/README.md#open-and-add-files-by-dropping-from-finder) | None |
+| Drop files into an open archive | A file dragged from a separate Finder folder opens the native Add and Replace review. Cancel preserves the source and archive. Confirming and saving writes the exact original and added entries and preserves the disk file. [Native replay](../screenshots/mac-app-store-access/README.md#open-and-add-files-by-dropping-from-finder) | None |
+| Paste files copied in Finder into an open archive ([#55](https://github.com/stokaro/arcforge/issues/55)) | The paid development app on macOS 15 and 26 uses the Finder file URL without an extra access prompt. Canceling the Add and Replace sheet leaves the archive clean and preserves both source files; accepting and saving writes the exact reviewed payload. [Native replay](../screenshots/mac-app-store-access/README.md#finder-clipboard) | None |
+| Copy an archive entry to Finder (#55) | The paid development app on macOS 15 and 26 sends the exact entry bytes to a Finder folder and preserves the archive. [Cut between windows](../screenshots/mac-app-store-access/README.md#cut-between-archive-windows) stages the source removal only after saving the destination. Saving the source completes the move. [Native replay](../screenshots/mac-app-store-access/README.md#finder-clipboard) | None |
 | Extract into a folder chosen in the panel | Seen | None |
 | Save in place | Seen, without a question. The new version is staged in the folder macOS makes for replacing the archive, then checked and renamed over it, as in the full variant. The folder of the archive is not read | #634 |
 | Save As, under a new name or over another file | Seen, without a question: the save panel names the file | #634 |
-| A save that the file system refuses | Seen with a folder of mode 555: the archive is unchanged, the window says that the changes are still staged and where the checked copy is, and the next start offers it to recover. A second save after the folder was writable again succeeded | #634 |
+| A save that the file system refuses | In a read-only folder the original ZIP stays intact, the rename stays staged, and the status points to a verified copy. [Cancel and relaunch](../screenshots/mac-app-store-access/README.md#recover-after-a-refused-save) offers that copy again. Recover saves the renamed entry in a folder the user chooses. The earlier replay also verified Save after restoring write access | #634 |
 | Extract beside the archive, which the preset Beside does | Seen: one question for the folder; none after a restart. Cancel leaves the folder and the archive as they were | #634 |
-| Open a RAR volume set or a split ZIP | Seen: one question for the folder of the set. Cancel leaves the alert about the missing volume with Choose File…. After Allow the set opens and tests intact, also after a restart without a question | #634 |
+| Open a RAR volume set or a split ZIP | Seen: one question for the folder of the set. Cancel leaves the alert about the missing volume with Choose File…. After Allow the set opens and tests intact, also after a restart without a question. The [native split ZIP replay](../screenshots/mac-app-store-access/README.md#split-zip-folder-access) also verifies that a replacement folder at the same path requires a new grant | #634 |
 | Rebuild Volumes from recovery volumes | Seen: one question for the folder of the set; the rebuilt volume is the lost one byte for byte | #634 |
-| Open a path from an argument, or in Open by Path | Seen: a question for the file, with the file selected in the panel. Cancel leaves the window empty. Another file chosen in that panel is refused with a sentence that names the right one | #634 |
+| Open a path from an argument or in Open by Path | The system preselects the requested file. Cancel leaves the workspace empty. A different file is refused with a message naming the requested one. The direct edition opens the path without a grant. [Native comparison](../screenshots/mac-app-store-access/README.md#open-by-path-in-the-paid-editions) | #634 |
 | Files in the sidebar | Seen: the user's Desktop, Documents and Downloads. Each asks once when it is opened, and the answer stays after a restart. Cancel leaves the folder closed | #634 |
-| A pinned folder in Files | Seen: kept, watched for new archives, and shown after a restart without a question | #634 |
-| Recent archives after a restart | Not kept between runs in any variant yet ([#50](https://github.com/stokaro/arcforge/issues/50)), so there is no bookmark for them | #50 |
+| A pinned folder in Files | Seen: kept and watched for new archives. The [native replay](../screenshots/mac-app-store-access/README.md#pinned-folder-after-relaunch) verifies the saved folder identity, observes an added, renamed and deleted ZIP after relaunch, and opens the original ZIP without another Allow panel | #634 |
+| Recent archives after a restart | Seen: the original file and the ZIP published by an in-place Save both reopen through Open Recent without another question. If the bookmark cannot be read, Cancel leaves the same ZIP closed. Allow renews access through the next launch. A replacement at the old path needs Allow even if it has identical ZIP bytes. Cancel leaves the workspace empty and both files unchanged. [Replay and captures](../screenshots/mac-app-store-access/README.md#recent-archives) | #634 |
 | Rename the archive file, Move To…, Move to Trash | Seen: rename in the save panel and Move To in the folder panel, each without another question. The Trash works with the grant for the file | #634 |
 | Presets with a folder for the result or for the archive afterward | Seen: one question for each folder the first time, none later. A preset that moves the archive to the Trash afterward needs none | #634 |
 | New Archive with volumes, into the folder of a preset | Seen: one question for the folder, because a set has more files than the one named. Cancel returns to the review, which then offers Choose Destination…, and writes nothing. After Allow the four volumes are written | #634 |
-| Update from Disk | Not tried. It reads the files the user names in a panel or a drop | None |
+| Update from Disk | The installed paid development app on macOS 15 and 26 synchronized a ZIP root from the folder selected in the native panel. Cancel preserved the ZIP and input files. Canceling the Save review also preserved the staged edit, and confirming Save published the exact reviewed additions, replacements, and removals. [Native replay](../screenshots/mac-app-store-access/README.md#synchronize-a-zip-from-disk) | None |
 | A volume that is not the startup disk | Seen on ExFAT: save in place without a question, extraction after one question for the volume. macOS leaves an empty `.TemporaryItems` folder at the root of such a volume | #634 |
 | Extracted programs and scripts | Seen: from an archive without a download mark they keep their permissions and start. From a downloaded archive they get its mark, and Gatekeeper stops the app as in the full variant | #634 |
-| A kept folder that was moved, renamed or deleted | Seen with a damaged bookmark: ArcForge asks for the folder again. A new folder at the old path of a moved one could be used without a question; macOS allowed it, and ArcForge does not count on that | #634 |
+| A kept folder that was moved, renamed or deleted | ArcForge checks the saved directory identity before restoring or reusing a folder grant. A [replacement at the old path](../screenshots/mac-app-store-access/README.md#pinned-folder-after-relaunch) needs fresh permission. Cancel leaves it closed through a restart. Allow saves the new identity and lets Files open its ZIP after the next restart | #634 |
 | Cancel an extraction | Seen with a job that had its folder from a bookmark only: Stop ends it, the sheet names the incomplete file, the new folder keeps the completed files as in the full variant, and the archive is unchanged | #634 |
 
 ## macOS integration
 
 | Capability | App Store now | Adapted by |
 | --- | --- | --- |
-| Open an entry in its application, and Open With | Test tool: both open a file of the container | #635 |
-| Watch the copy and stage its changes | Not tried. The copy is in the container, where the editor must be able to write | #635 |
-| Show in Finder | Seen with the settings file | None |
-| Quick Look preview of archives | macOS starts the extension, for example in the Open panel. Its pictures were not compared with the full variant's | #635 |
-| Always Open with ArcForge | Seen on macOS 26, which asks the user. Refused on macOS 15 | #635: say on macOS 15 that Get Info in Finder sets it |
+| Open an entry in its application, and Open With | Seen: Open in Default App opens a private copy in TextEdit. The [native Open With replay](../screenshots/mac-app-store-access/README.md#open-with-and-finder-reveal) chooses TextEdit for an HTML entry whose default is Safari. Cancel leaves no copy, and the unmodified copy is absent after a normal quit | #635 |
+| Watch the copy and stage its changes | Seen: TextEdit replaced the private session copy, Update staged the change, and Save wrote the edited entry. An independent ZIP reader verified the result. [Replay and captures](../screenshots/mac-app-store-access/README.md#external-editor) | #635 |
+| Show in Finder | Seen with the settings file and the failed-open alert for a source with a ZIP extension. [Finder selects the original file](../screenshots/mac-app-store-access/README.md#open-with-and-finder-reveal) | None |
+| Quick Look preview of archives | Finder displays the ZIP entries without Open in ArcForge and leaves the ZIP unchanged. After the test removes its own bundle, the handler and provider are absent on Apple silicon and Intel. [Replay and capture](../screenshots/mac-app-store-access/README.md#finder-quick-look) | #635 |
+| Always Open with ArcForge | Seen on macOS 26, which asks the user. When Launch Services refuses permission in the sandbox, Formats points to Finder’s Get Info and Change All | #635 |
 | Notifications, the Dock and recent documents | Not tried | #635 |
 | Programs after an extraction or a save | [Left out](#what-is-left-out). Test tool: a program of macOS runs, inside the sandbox. A user's own program is not found | #635, for example with scripts in the folder macOS has for them, `~/Library/Application Scripts/com.stokaro.arcforge` |
 | Trash the sources afterward | Seen with a preset | None |
-| Midnight Commander integration | It runs the CLI from a terminal, which is refused | #635 |
+| Midnight Commander integration | The packaged direct CLI extracted the selected ZIP into the other panel’s directory. [Helper verification](../screenshots/mac-app-store-access/README.md#open-by-path-in-the-paid-editions) | #635 |
 
 ## Settings and temporary files
 
@@ -121,24 +126,21 @@ folders, so nothing had to change.
 | What | Full | App Store |
 | --- | --- | --- |
 | Settings and presets | `~/Library/Application Support/ArcForge` | The same path in the container. Seen |
-| Temporary copies and their recovery | `arcforge-{uid}` in the user's temporary folder | The same name in the container's `tmp` |
-| Folders the user allowed | None | `folder-access.json` beside the settings: the path and the security-scoped bookmark of each, the 128 used last |
+| Temporary copies and their recovery | `arcforge-{uid}` in the user's temporary folder | The same name in the container's `tmp`. The [native crash-recovery replay](../screenshots/mac-app-store-access/README.md#edited-copy-after-an-unexpected-exit) recovers an edited copy to a selected folder without replacing an existing file or changing the archive |
+| Folders the user allowed | None | `folder-access.json` beside the settings: the directory identity, path, and security-scoped bookmark of each, the 128 used last |
 | A save's stage | `.arcforge-save-…` beside the archive | The same when the folder is allowed. Otherwise in the folder macOS makes for replacing that file, on its volume, which macOS clears after some days |
 | `ARCFORGE_PORTABLE_HOME` | Any folder | Only one that ArcForge may write, such as a folder of the container |
 
 ## The command-line tool
 
-The CLI is in `Contents/MacOS` as in the full variant, signed with the sandbox
-and `com.apple.security.inherit`. Such a tool has the sandbox of the process that
-starts it, and macOS stops it at once when that process has none. Both were seen:
-a sandboxed parent runs `arcforge-cli version`, and a terminal gets a crash with
-signal 5. So nobody can use it from a terminal or a script today. The application
-does not start it either.
-
-Apple requires a sandbox for every executable in a store application. A CLI with
-its own sandbox, without `inherit`, also stopped at its start in the one way that
-was tried. #635 decides whether the CLI stays and how it can be used. It is kept
-until then because nothing forbids it.
+The paid store package ships the desktop application and its Quick Look
+extension. An earlier development bundle carried an inherited-sandbox CLI.
+A sandboxed test parent ran `arcforge-cli version`, while launching it from
+Terminal ended with signal 5. The desktop app uses the archive core directly,
+so the CLI served neither an in-app workflow nor terminal users there. Both
+direct distributions of ArcForge provide the CLI and its Midnight Commander
+integration. The store package verifier checks the exact file list and rejects
+an embedded or standalone CLI.
 
 ## Entitlements
 
@@ -152,7 +154,6 @@ less.
 | Application | `com.apple.security.files.user-selected.executable` | Extracted programs and scripts keep their permission to run. Without it macOS gives each file the application writes a quarantine attribute that stops it from starting, also when the archive was not downloaded. The App Review asks for a reason for it; this is the reason. A downloaded archive passes its own mark to the files, so Gatekeeper checks them as in the full variant |
 | Application | `com.apple.security.files.user-selected.read-write` | Open, change and create the files the user names |
 | Extension | `com.apple.security.files.user-selected.read-only` | Read the file that Quick Look shows. The same as in the full variant |
-| CLI | `com.apple.security.inherit` | Work with the files of the application that starts it. Apple allows no other sandbox entitlement beside these two |
 
 There is no network entitlement, because ArcForge makes no connection; links open
 in the browser. There is none for Downloads or other standard folders either: the
@@ -172,14 +173,13 @@ before it asks, or uses another way.
 | Save in place, Save As | `deny(1) file-read-data` of the archive's folder; `open` of the folder for reading, `access` for writing and `mkdirat` of the stage in it | Opens the folder for searching only and stages in the replacement folder |
 | Open a volume set | `deny(1) file-read-data` of the set's folder | Asks for the folder |
 | Extract beside, Files, a path argument | The same for the folder or the file | Asks for it |
-| Always Open with ArcForge, macOS 15 | No line. ArcForge shows "The default application was not changed: The file couldn’t be opened.", and the error below it is −54, `permErr` | #635 |
+| Always Open with ArcForge, macOS 15 | Launch Services returns `NSOSStatusErrorDomain` −54, `permErr`. The current default remains selected by the system | Formats explains how to change the association in Finder. [Replay and capture](../screenshots/mac-app-store-access/README.md#default-application-permission-denied) · [Apple’s Finder instructions](https://support.apple.com/guide/mac-help/mh35597/mac) |
 | Each start, macOS 15 | `deny(1) hid-control` for `arcforge` and `arcforge-quicklook` | Nothing; no effect seen |
 | Some starts | `deny(1) iokit-open-user-client AppleNVMeEANUC` | Nothing; no effect seen |
 | Each start of the extension, macOS 26 | `arcforge-quicklook deny(1) mach-lookup com.apple.backboard.hid-services.xpc` | Nothing; no effect seen |
 
-The CLI as a child of the sandboxed application, with a file that was not
-granted, gets `deny(1) file-read-data` for that file (#633). The application does
-not start it.
+A sandboxed test parent running the CLI from an older development bundle
+received `deny(1) file-read-data` for a file without a grant (#633).
 
 ## Beside another variant
 
@@ -198,7 +198,10 @@ shared ID:
 - Remembered passwords are generic items of the service
   `org.stokaro.arcforge.archive-password`. macOS ties an item to the signature of
   the application that made it, so another variant may be asked for permission or
-  find nothing. This was not tried, because it needs the real signatures.
+  find nothing. The [native Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password)
+  verified remembering, using and forgetting a fixture password across launches
+  of the same installed development app. Cross-edition access, migration and the
+  final App Store signing identity still need verification.
 - The container stays when the user changes to the full variant, which does not
   read it. From macOS 14 on, a container belongs to the signature of its
   application, so a test package with another signature makes macOS ask before it

@@ -212,15 +212,8 @@ fn present_input_review(
         let width = 460.0;
         let height = (review.entries.lines().count() as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
-        let scroll = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
-        let text = NSTextView::initWithFrame(NSTextView::alloc(mtm), frame);
+        let (scroll, text) = alert::review_views(mtm, frame);
         extraction_form::accessibility_label(&text, "Details");
-        text.setEditable(false);
-        text.setSelectable(true);
-        text.setVerticallyResizable(true);
-        text.setHorizontallyResizable(false);
         text.setMaxSize(NSSize::new(width, 1_000_000.0));
         text.setTextContainerInset(NSSize::new(5.0, 5.0));
         text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
@@ -229,7 +222,7 @@ fn present_input_review(
         alert.setAccessoryView(Some(&scroll));
     }
 
-    let buttons = crate::alert_buttons(review.actions.len(), review.cancel_is_default);
+    let buttons = crate::alert_buttons(review.actions.len(), review.dismiss_is_default);
     alert::add_buttons(&alert, &buttons, review.actions, review.dismiss);
     alert::begin_sheet(window, alert, buttons, review.close_requested, None, answer);
 }
@@ -3564,10 +3557,9 @@ impl NativeShell {
         );
         // Winit casts NSWindow.contentView back to its private WinitView for
         // cursor, IME and raw-window-handle operations, so it must remain the
-        // root content view. The window frame view gives us a legitimate
-        // sibling layer: the semantic AppKit split view sits immediately below
-        // the transparent WinitView and therefore supplies the live material
-        // without violating winit's ownership contract.
+        // root content view. The split view supplies material behind it.
+        // AppKit does not document siblings in the window frame. See the
+        // placement decision and native replay in docs/architecture.md (#714).
         frame_view.addSubview_positioned_relativeTo(
             &split_view,
             NSWindowOrderingMode::Below,
@@ -5690,7 +5682,11 @@ pub(crate) fn desktop_setup() -> Vec<&'static str> {
 }
 
 /// See [`crate::make_default`].
-pub(crate) fn make_default(application: &std::path::Path, names: &[String]) -> Result<(), String> {
+pub(crate) fn make_default(
+    application: &std::path::Path,
+    names: &[String],
+    sandboxed: bool,
+) -> Result<(), String> {
     use objc2_foundation::NSURL;
     use objc2_uniform_type_identifiers::UTType;
 
@@ -5726,7 +5722,9 @@ pub(crate) fn make_default(application: &std::path::Path, names: &[String]) -> R
                 // SAFETY: AppKit passes null or an error that lives for the
                 // call.
                 let error = unsafe { error.as_ref() };
-                let _ = sender.send(error.map_or(Ok(()), |error| Err(Unchanged::from(error))));
+                let _ = sender.send(
+                    error.map_or(Ok(()), |error| Err(Unchanged::from_error(error, sandboxed))),
+                );
             });
             NSWorkspace::sharedWorkspace()
                 .setDefaultApplicationAtURL_toOpenContentType_completionHandler(
@@ -5748,23 +5746,27 @@ enum Unchanged {
     Failed(String),
 }
 
-impl From<&NSError> for Unchanged {
-    /// macOS 26 answers a refusal with "The file couldn't be opened" and
-    /// the reason below it.
-    fn from(error: &NSError) -> Self {
+impl Unchanged {
+    /// Launch Services can wrap the actionable status in a generic Cocoa
+    /// error. Check the domain and code before interpreting either outcome.
+    fn from_error(error: &NSError, sandboxed: bool) -> Self {
         const USER_CANCELED: isize = -128;
+        const PERMISSION_DENIED: isize = -54; // permErr in MacErrors.h.
         // SAFETY: Foundation exports this immutable NSString constant.
         let status = unsafe { NSOSStatusErrorDomain };
-        let canceled = |error: &NSError| {
-            error.code() == USER_CANCELED && error.domain().isEqualToString(status)
+        let underlying = error.underlyingErrors();
+        let has_status = |code| {
+            let matches =
+                |error: &NSError| error.code() == code && error.domain().isEqualToString(status);
+            matches(error) || underlying.iter().any(|below| matches(&below))
         };
-        if canceled(error)
-            || error
-                .underlyingErrors()
-                .iter()
-                .any(|below| canceled(&below))
-        {
+        if has_status(USER_CANCELED) {
             Self::Kept
+        } else if sandboxed && has_status(PERMISSION_DENIED) {
+            Self::Failed(
+                "macOS denied the change. In Finder, select a file of this type and choose File > Get Info. Under Open with, select this app and click Change All."
+                    .into(),
+            )
         } else {
             Self::Failed(error.localizedDescription().to_string())
         }
@@ -5809,24 +5811,32 @@ mod tests {
         }
     }
 
+    fn association_error(domain: &str, code: isize, below: Option<&NSError>) -> Retained<NSError> {
+        let domain = NSString::from_str(domain);
+        // SAFETY: The methods have these signatures. The dictionary has
+        // an NSError under NSUnderlyingErrorKey, as Foundation expects.
+        unsafe {
+            let info: Option<Retained<AnyObject>> = below.map(|below| {
+                msg_send![objc2::class!(NSDictionary), dictionaryWithObject: below, forKey: NSUnderlyingErrorKey]
+            });
+            msg_send![objc2::class!(NSError), errorWithDomain: &*domain, code: code, userInfo: info.as_deref()]
+        }
+    }
+
     /// The error of macOS 26.7.3 after "Keep", read on a hosted runner.
     #[test]
     fn a_kept_default_application_is_not_a_failure_of_the_system() {
-        let error = |domain: &str, code: isize, below: Option<&NSError>| -> Retained<NSError> {
-            let domain = NSString::from_str(domain);
-            // SAFETY: The methods have these signatures. The dictionary has
-            // an NSError under NSUnderlyingErrorKey, as Foundation expects.
-            unsafe {
-                let info: Option<Retained<AnyObject>> = below.map(|below| {
-                    msg_send![objc2::class!(NSDictionary), dictionaryWithObject: below, forKey: NSUnderlyingErrorKey]
-                });
-                msg_send![objc2::class!(NSError), errorWithDomain: &*domain, code: code, userInfo: info.as_deref()]
-            }
-        };
+        let error = association_error;
         let canceled = error("NSOSStatusErrorDomain", -128, None);
         let kept = error("NSCocoaErrorDomain", 256, Some(&canceled));
-        assert!(matches!(Unchanged::from(&*kept), Unchanged::Kept));
-        assert!(matches!(Unchanged::from(&*canceled), Unchanged::Kept));
+        assert!(matches!(
+            Unchanged::from_error(&kept, true),
+            Unchanged::Kept
+        ));
+        assert!(matches!(
+            Unchanged::from_error(&canceled, true),
+            Unchanged::Kept
+        ));
 
         let missing = error("NSOSStatusErrorDomain", -10814, None);
         for other in [
@@ -5834,10 +5844,33 @@ mod tests {
             error("NSCocoaErrorDomain", 256, None),
             error("NSPOSIXErrorDomain", -128, None),
         ] {
-            let Unchanged::Failed(reason) = Unchanged::from(&*other) else {
+            let Unchanged::Failed(reason) = Unchanged::from_error(&other, true) else {
                 panic!("{other:?} is not a refusal");
             };
             assert_eq!(reason, other.localizedDescription().to_string());
+        }
+    }
+
+    #[test]
+    fn sandboxed_association_permission_denial_gives_finder_steps() {
+        let denied = association_error("NSOSStatusErrorDomain", -54, None);
+        let wrapped = association_error("NSCocoaErrorDomain", 256, Some(&denied));
+        for sandbox_error in [&denied, &wrapped] {
+            let Unchanged::Failed(reason) = Unchanged::from_error(sandbox_error, true) else {
+                panic!("a sandbox denial must be reported as a failure");
+            };
+            assert!(
+                reason.contains("Get Info") && reason.contains("Change All"),
+                "The denial has no Finder instructions: {reason}"
+            );
+        }
+
+        let same_code = association_error("NSCocoaErrorDomain", -54, None);
+        for (error, sandboxed) in [(&denied, false), (&wrapped, false), (&same_code, true)] {
+            let Unchanged::Failed(reason) = Unchanged::from_error(error, sandboxed) else {
+                panic!("the original failure should be reported");
+            };
+            assert_eq!(reason, error.localizedDescription().to_string());
         }
     }
 

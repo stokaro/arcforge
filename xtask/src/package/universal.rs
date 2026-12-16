@@ -12,12 +12,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{copy_file, development_bundle_text, dmg, macho, quicklook};
+use super::{app_store_bundle_text, copy_file, development_bundle_text, dmg, macho, quicklook};
 use crate::release::universal::{Part, build_info, compare, parts};
-use crate::release::{Manifest, VERSION, backends, macos_signing, remove_if_present, source_state};
+use crate::release::{
+    Manifest, VERSION, backends, exclusions, macos_signing, remove_if_present, source_state,
+};
 use crate::{Options, Result};
-
-const RESOURCES: &str = "ArcForge.app/Contents/Resources";
 
 pub fn run(root: &Path, options: &Options) -> Result<()> {
     crate::notices::run(root)?;
@@ -70,17 +70,19 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     )?;
     fs::write(
         staging.join("DEVELOPMENT-BUNDLE.txt"),
-        development_bundle_text(VERSION, target),
+        if target.variant.sandboxed() {
+            app_store_bundle_text(VERSION, target)
+        } else {
+            development_bundle_text(VERSION, target)
+        },
     )?;
     fs::write(
         staging.join("BUILD-INFO.json"),
         serde_json::to_vec_pretty(&build)?,
     )?;
+    let resources = staging.join(target.variant.application().contents("Resources"));
     for filename in ["DEPENDENCIES.json", "BUILD-INFO.json"] {
-        copy_file(
-            &staging.join(filename),
-            &staging.join(RESOURCES).join(filename),
-        )?;
+        copy_file(&staging.join(filename), &resources.join(filename))?;
     }
 
     // Sign last: every file of the app is in place and merged.
@@ -92,7 +94,10 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     // Signing must have changed nothing but the signatures.
     compare(&staging, &parts)?;
     backends::check_components(&staging, target)?;
-    backends::probe(root, &staging, target, &super::host_target(root)?)?;
+    exclusions::check(root, &staging, target)?;
+    if target.cli.is_some() {
+        backends::probe(root, &staging, target, &super::host_target(root)?)?;
+    }
 
     super::write_archive(&staging, target, &dist)?;
     // As for one architecture: the development image carries the ad hoc

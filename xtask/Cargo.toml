@@ -13,8 +13,12 @@ tar = "0.4"
 # Bundle writer uses Stored; the core enables the shared Deflate backend.
 zip.workspace = true
 sha2.workspace = true
+roxmltree = "=0.21.2"
 # Already in the lockfile through image; reads capture pixels.
 png = { version = "=0.18.1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix.workspace = true
 
 [lints]
 workspace = true

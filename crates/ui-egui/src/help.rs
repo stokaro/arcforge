@@ -20,7 +20,7 @@ use super::lifecycle::{
 use super::{ArchiveWorkspace, PickerRepaint};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
-/// The user guide, among the documents every bundle carries.
+/// The guide to browsing and editing archives.
 const GUIDE: &str = "docs/zip-browser.md";
 /// What ArcForge Unpacker Free is, and what ArcForge adds to it.
 const UNPACKER: &str = "docs/unpacker-free.md";
@@ -188,7 +188,9 @@ impl ArchiveWorkspace {
             return;
         }
         match item {
-            HelpItem::Documentation => self.open_location(Location::Url(online(GUIDE))),
+            HelpItem::Documentation => {
+                self.open_location(Location::Url(online(user_guide(self.edition()))))
+            }
             HelpItem::ReleaseNotes => self.open_location(bundled_or_online(RELEASE_NOTES)),
             HelpItem::Notices => self.open_location(bundled_or_online(NOTICES)),
             HelpItem::ReportIssue => {
@@ -203,7 +205,9 @@ impl ArchiveWorkspace {
             }
             HelpItem::DesktopSetup => self.check_desktop_setup(context),
             HelpItem::RevealSettings => self.reveal_settings(context),
-            HelpItem::CreatingArchives => self.open_location(Location::Url(online(UNPACKER))),
+            HelpItem::CreatingArchives => {
+                self.open_location(Location::Url(online(&format!("{UNPACKER}#arcforge"))))
+            }
         }
     }
 
@@ -462,6 +466,13 @@ impl ArchiveWorkspace {
     }
 }
 
+fn user_guide(edition: BuildVariant) -> &'static str {
+    match edition {
+        BuildVariant::UnpackerFree => UNPACKER,
+        BuildVariant::Full | BuildVariant::Free | BuildVariant::AppStore => GUIDE,
+    }
+}
+
 /// `relative` in the repository at the source the build came from.
 fn online(relative: &str) -> String {
     let revision = build_commit().unwrap_or_else(|| "main".to_owned());
@@ -565,6 +576,21 @@ mod tests {
             None
         );
         assert_eq!(commit_from_build_info(&clean.replace(commit, "0123")), None);
+    }
+
+    #[test]
+    fn help_opens_the_guide_for_the_installed_edition() {
+        for edition in [
+            BuildVariant::Full,
+            BuildVariant::Free,
+            BuildVariant::AppStore,
+        ] {
+            assert_eq!(user_guide(edition), "docs/zip-browser.md");
+        }
+        assert_eq!(
+            user_guide(BuildVariant::UnpackerFree),
+            "docs/unpacker-free.md"
+        );
     }
 
     #[test]

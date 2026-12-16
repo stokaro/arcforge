@@ -951,20 +951,18 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         review_timeout: Option<std::time::Duration>,
     ) {
-        let path = match (&destination, &self.document) {
-            (SaveDestination::Chosen(path) | SaveDestination::NewFile(path), _) => path.clone(),
-            (SaveDestination::ReplaceSource, Some(document)) => document.snapshot.path().to_owned(),
+        let need = match (&destination, &self.document) {
+            (SaveDestination::Chosen(path) | SaveDestination::NewFile(path), _) => Need::save(path),
+            (SaveDestination::ReplaceSource, Some(document)) => {
+                Need::replace_archive(document.snapshot.path())
+            }
             (SaveDestination::ReplaceSource, None) => return,
         };
-        self.with_access(
-            [Need::save(&path)],
-            context,
-            move |workspace, allowed, context| {
-                if allowed {
-                    workspace.start_allowed_save(destination, context, review_timeout);
-                }
-            },
-        );
+        self.with_access([need], context, move |workspace, allowed, context| {
+            if allowed {
+                workspace.start_allowed_save(destination, context, review_timeout);
+            }
+        });
     }
 
     fn start_allowed_save(

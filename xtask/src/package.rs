@@ -63,7 +63,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         build.args(["-p", library.package]);
     }
     if target.contains("apple") {
-        if delivery.variant.has_cli_and_extension() {
+        if delivery.variant.has_quick_look_extension() {
             build.args(["-p", quicklook::PACKAGE]);
         }
         // The published minimum is the one the linker records, so the
@@ -135,7 +135,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             app.join("Info.plist"),
             macos_bundle_info_plist(delivery.variant, delivery.minimum_macos()?),
         )?;
-        if delivery.variant.has_cli_and_extension() {
+        if delivery.variant.has_quick_look_extension() {
             quicklook::stage(&binary_dir, &staging, delivery)?;
         }
     }
@@ -204,8 +204,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         }
         Ok(())
     };
-    // Signed for the App Store, the CLI starts only as a child of the
-    // sandboxed app, so it answers before it is signed.
+    // Check the sandboxed bundle's components and variant before signing.
     if delivery.variant.sandboxed() {
         check()?;
     }
@@ -329,7 +328,7 @@ fn app_store_bundle_text(version: &str, delivery: &crate::release::Target) -> St
         );
     }
     format!(
-        "ArcForge {version}, App Store variant\nTarget: {target}\n\nDevelopment bundle of the sandboxed Mac App Store application, signed ad hoc; not a release and not for distribution.\nOpened on a Mac, ArcForge.app creates a sandbox container in the user's Library. Test it on a disposable machine; see docs/mac-app-store-capabilities.md.\nThe command-line tool in the application starts only from the application, not from a terminal.\n"
+        "ArcForge {version}, App Store variant\nTarget: {target}\n\nDevelopment bundle of the sandboxed Mac App Store application, signed ad hoc; not a release and not for distribution.\nOpened on a Mac, ArcForge.app creates a sandbox container in the user's Library. Test it on a disposable machine; see docs/mac-app-store-capabilities.md.\nThe bundle contains ArcForge and its Quick Look extension. The direct distributions include the command-line tool.\n"
     )
 }
 

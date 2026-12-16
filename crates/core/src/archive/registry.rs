@@ -428,6 +428,12 @@ impl EntryAccess {
 /// A provider's source state pinned for this document's lifetime. Checks called
 /// by the UI use retained metadata. Reads and writes run in the archive worker.
 pub trait ArchiveSession: fmt::Debug + Send + Sync {
+    /// Whether `file` is the same open filesystem object the provider kept.
+    /// Only a retained file handle can establish this identity.
+    fn matches_host_file(&self, _file: &super::source::HostFile) -> bool {
+        false
+    }
+
     /// The length of every file this session reads, when the archive is
     /// more than the file it was opened from, as a volume set is (#84).
     fn source_length(&self) -> Option<u64> {

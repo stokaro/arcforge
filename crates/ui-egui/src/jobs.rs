@@ -168,6 +168,7 @@ pub(super) struct PreparedDocument {
     pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
     pub remember_source: bool,
+    pub recent_archive_bookmark: OnceLock<(PathBuf, arcforge_core::access::RecentArchiveBookmark)>,
     pub edits: EditHistory,
     pub renamed_count: usize,
     pub unresolved_names: usize,
@@ -571,6 +572,7 @@ impl PreparedDocument {
             agreed_memory: AtomicU64::new(0),
             grants: OnceLock::new(),
             remember_source,
+            recent_archive_bookmark: OnceLock::new(),
         };
         if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
@@ -2131,17 +2133,67 @@ pub(super) fn complete(
     report: &ReportProgress,
     access: &Access,
 ) -> Result<Completed, ArchiveError> {
+    let _recent = match &request.task {
+        Task::Open { path, .. } => access.hold_recent_archive(path),
+        _ => None,
+    };
     let _held = if access.is_sandboxed() {
         access.hold(request.task.paths())
     } else {
         Vec::new()
+    };
+    let opened_file = match &request.task {
+        Task::Open {
+            path,
+            how: OpenAs::Document,
+            ..
+        } if access.is_sandboxed() => {
+            arcforge_core::archive::source::HostFile::open_selected(path).ok()
+        }
+        _ => None,
     };
     let mut result = execute(request, report);
     if access.is_sandboxed()
         && let Ok(completed) = &mut result
     {
         if let Some(document) = completed.document() {
-            let _ = document.grants.set(access.hold([document.source.path()]));
+            let mut grants = access.hold([document.source.path()]);
+            if document.remember_source {
+                let bookmark = match (&*completed, &request.task) {
+                    (
+                        Completed::Saved { nested: false, .. },
+                        Task::Save {
+                            destination,
+                            document: original,
+                            ..
+                        },
+                    ) => {
+                        let selected = match destination {
+                            SaveDestination::ReplaceSource => original.source.path(),
+                            SaveDestination::Chosen(path) | SaveDestination::NewFile(path) => path,
+                        };
+                        let selected = if super::preferences::remember_recent_path(selected) {
+                            selected
+                        } else {
+                            document.source.path()
+                        };
+                        access
+                            .renew_recent_archive_after_save(&document.source, selected)
+                            .map(|(path, bookmark, grant)| {
+                                grants.push(grant);
+                                (path, bookmark)
+                            })
+                    }
+                    _ => opened_file
+                        .as_ref()
+                        .and_then(|file| access.make_recent_archive_bookmark(file))
+                        .map(|bookmark| (document.snapshot.path().to_owned(), bookmark)),
+                };
+                if let Some(bookmark) = bookmark {
+                    let _ = document.recent_archive_bookmark.set(bookmark);
+                }
+            }
+            let _ = document.grants.set(grants);
         }
         if let Completed::OpenFailed(failed) = completed {
             failed.find_refused(access);
