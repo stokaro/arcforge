@@ -224,7 +224,7 @@ fn present_input_review(
         alert.setAccessoryView(Some(&scroll));
     }
 
-    let buttons = crate::alert_buttons(review.actions.len(), review.cancel_is_default);
+    let buttons = crate::alert_buttons(review.actions.len(), review.dismiss_is_default);
     alert::add_buttons(&alert, &buttons, review.actions, review.dismiss);
     alert::begin_sheet(window, alert, buttons, review.close_requested, None, answer);
 }

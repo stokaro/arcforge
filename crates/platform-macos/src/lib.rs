@@ -345,7 +345,8 @@ pub struct InputReview<'a> {
     pub entries: &'a str,
     pub actions: &'a [&'a str],
     pub dismiss: &'a str,
-    pub cancel_is_default: bool,
+    /// Return chooses Cancel, or OK at the end of a report.
+    pub dismiss_is_default: bool,
     pub warning: bool,
     pub close_requested: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
