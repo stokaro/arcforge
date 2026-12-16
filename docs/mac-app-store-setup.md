@@ -143,7 +143,9 @@ checks the universal ZIP checksum, source commit, bundle identity, both
 Mach-O slices, and App Sandbox before launching either application.
 
 The paid application runs Finder drops, folder synchronization, Open Recent,
-extraction through the system folder panel, and Finder Quick Look. It also
+extraction through the system folder panel, and Finder Quick Look. Open Recent
+covers an unreadable bookmark, Cancel, a fresh grant after Allow, and a
+different file at the old path. The paid application also
 [recovers an edited ZIP](../screenshots/mac-app-store-access/README.md#recover-after-a-refused-save)
 after a refused Save, a canceled recovery, and a second launch. Unpacker Free
 runs its native ZIP and TAR.GZ browsing and extraction and refusal checks.
