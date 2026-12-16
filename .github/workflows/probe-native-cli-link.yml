@@ -1,4 +1,4 @@
-name: Exercise the macOS CLI link on both processors
+name: Trace the first window on Intel macOS 26
 
 on:
   push:
@@ -6,56 +6,17 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  package:
-    name: Bundle the app for ${{ matrix.target }}
-    runs-on: macos-26
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
-    env:
-      TARGET: ${{ matrix.target }}
-      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-          save-if: false
-      - run: cargo xtask package --target "$TARGET"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cli-link-app-${{ matrix.target }}
-          path: dist/*-${{ matrix.target }}.zip
-          if-no-files-found: error
-          retention-days: 3
   exercise:
     name: Install, run, repair and remove on ${{ matrix.runner }}
-    needs: package
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            cpu: arm64
-          - runner: macos-26
-            target: aarch64-apple-darwin
-            cpu: arm64
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            cpu: x86_64
           - runner: macos-26-intel
             target: x86_64-apple-darwin
             cpu: x86_64
@@ -69,6 +30,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          run-id: 49726983589
+          github-token: ${{ github.token }}
           name: cli-link-app-${{ matrix.target }}
           path: ${{ runner.temp }}/dist
       - name: Verify the menu in the packaged app, then start a fresh shell
@@ -86,6 +49,21 @@ jobs:
           export ARCFORGE_CAPTURE_CLI_LINK="$RUNNER_TEMP/Field Notes.zip"
           python3 -c 'import os,zipfile; zipfile.ZipFile(os.environ["ARCFORGE_CAPTURE_CLI_LINK"], "x").writestr("Notes.txt", "Example")'
           swiftc scripts/capture_macos_settings_activity.swift -o "$RUNNER_TEMP/observe-cli"
+          system_profiler SPDisplaysDataType | grep -E 'Model:|Metal Support|Resolution:' || true
+          (
+            for _ in {1..10}; do
+              sleep 15
+              pid=$(pgrep -x arcforge || true)
+              if [[ "$pid" =~ ^[0-9]+$ ]]; then
+                ps -p "$pid" -o pid,etime,%cpu,rss,state
+                if sample "$pid" 1 5 -file "$RUNNER_TEMP/our-app.sample"; then
+                  awk '/^Call graph:/{show=1; next} show && /Thread_/{if (nthreads++) exit} show && nthreads==1{print substr($0,1,160); if (++n>=55) exit}' "$RUNNER_TEMP/our-app.sample"
+                fi
+              fi
+            done
+          ) &
+          watch=$!
+          trap 'kill "$watch" 2>/dev/null || true' EXIT
           for look in light dark; do
             output="$RUNNER_TEMP/results/$look"
             ARCFORGE_CAPTURE_APPEARANCE="$look" "$RUNNER_TEMP/observe-cli" "$bundle" "$output" || { cat "$output/report.json"; exit 1; }

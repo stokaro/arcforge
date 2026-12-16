@@ -364,10 +364,23 @@ func start(_ archive: URL, from source: URL = bundle, overriding overrides: [Str
     // A directly launched process can show an inactive Untitled window
     // before its first draw. Activate the window before waiting for the
     // archive title, and still require the exact document to appear.
-    _ = try awaitState("ArcForge did not create its window", timeout: 60) { archiveWindow() }
+    let started = Date()
+    var next: TimeInterval = 0
+    func report() {
+        let age = Date().timeIntervalSince(started)
+        guard age >= next else { return }
+        next = age + 10
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(arcforge, "AXWindows" as CFString, &value)
+        let windows = value as? [AXUIElement] ?? []
+        print("PROBE age=\(Int(age)) running=\(running()) front=\(foreground()) AX=\(status.rawValue) subroles=\(windows.map {text($0, "AXSubrole") ?? "-"})")
+    }
+    print("PROBE trusted=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) capture=\(CGPreflightScreenCaptureAccess())")
+    _ = try awaitState("ArcForge did not create its window", timeout: 175) { report(); return archiveWindow() }
     NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
-    _ = try awaitState("ArcForge did not show \(archive.lastPathComponent)", timeout: 60) {
-        archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent)
+    _ = try awaitState("ArcForge did not show \(archive.lastPathComponent)", timeout: 150) {
+        report()
+        return archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent)
     }
     _ = try awaitState("ArcForge did not become active") { foreground() ? true : nil }
     pause(1)
