@@ -165,8 +165,10 @@ pub(super) struct Index<'a> {
     cancel: &'a CancellationToken,
     progress: &'a OpenProgressSink,
     started: Instant,
-    read: u64,
+    metadata_read: u64,
     retained: u64,
+    decoded: u64,
+    memory: Option<super::super::source::Reservation>,
     hash: Sha256,
     entries: Vec<ArchiveEntry>,
     items: Vec<Item>,
@@ -200,8 +202,10 @@ impl<'a> Index<'a> {
             cancel,
             progress,
             started: Instant::now(),
-            read: 0,
+            metadata_read: 0,
             retained: 0,
+            decoded: 0,
+            memory: None,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
             mark_path,
             source,
@@ -242,7 +246,40 @@ impl<'a> Index<'a> {
             .retained
             .checked_add(n)
             .ok_or_else(|| bad("index size overflow"))?;
-        self.limits.decoder_memory.check(self.retained)
+        self.limits.decoder_memory.check(self.retained)?;
+        if let Some(held) = &mut self.memory {
+            held.grow(self.retained.saturating_sub(held.bytes()))?;
+        }
+        Ok(())
+    }
+
+    /// Keep a high-water reservation for the live tables and decoder
+    /// scratch until a compressed file system finishes opening.
+    pub(super) fn track_memory(&mut self) -> Result<(), ArchiveError> {
+        if let Some(b) = &self.meter.traversal {
+            self.memory = Some(b.reserve_memory(self.retained)?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn remaining_decode(&self) -> u64 {
+        let remaining = self
+            .meter
+            .traversal
+            .as_ref()
+            .map_or(u64::MAX, |b| b.remaining_decoded());
+        self.remaining_metadata().min(remaining)
+    }
+
+    pub(super) fn decoded_metadata(&mut self, count: u64) -> Result<(), ArchiveError> {
+        if let Some(b) = &self.meter.traversal {
+            b.charge_decoded(count)?;
+        }
+        if count > self.remaining_metadata() {
+            return Err(ArchiveError::LimitExceeded("decoded metadata bytes".into()));
+        }
+        self.decoded += count;
+        Ok(())
     }
     /// Charge a transient buffer only while the caller owns it. Any
     /// entries retained by the operation stay in the cumulative count.
@@ -275,7 +312,10 @@ impl<'a> Index<'a> {
         }
     }
     pub(super) fn remaining_metadata(&self) -> u64 {
-        self.limits.max_metadata_bytes.saturating_sub(self.read)
+        self.limits
+            .max_metadata_bytes
+            .saturating_sub(self.metadata_read)
+            .saturating_sub(self.decoded)
     }
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.limits.deadline(self.started)
@@ -297,20 +337,41 @@ impl<'a> Index<'a> {
         Ok(())
     }
     pub fn read(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
-        self.check()?;
-        Span::whole(self.source.len()).part(span.at, span.len)?;
-        if span.len > self.limits.max_metadata_bytes.saturating_sub(self.read)
-            || self.source.stored_bytes(span.at, span.len)
-                > self
-                    .limits
-                    .max_read_bytes
-                    .saturating_sub(self.meter.total())
-        {
+        if span.len > self.remaining_metadata() {
             return Err(ArchiveError::LimitExceeded("object metadata bytes".into()));
         }
         self.limits
             .decoder_memory
             .check(self.retained.saturating_add(span.len))?;
+        let bytes = self.read_span(span)?;
+        self.metadata_read += span.len;
+        Ok(bytes)
+    }
+
+    // A whole-image checksum also reads the file payload. Charge the
+    // input and live buffer without counting file bytes as metadata.
+    pub(super) fn visit_payload(
+        &mut self,
+        span: Span,
+        visit: impl FnOnce(&mut [u8]),
+    ) -> Result<(), ArchiveError> {
+        self.with_scratch(span.len, |ix| {
+            visit(&mut ix.read_span(span)?);
+            Ok(())
+        })
+    }
+
+    fn read_span(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
+        self.check()?;
+        Span::whole(self.source.len()).part(span.at, span.len)?;
+        if self.source.stored_bytes(span.at, span.len)
+            > self
+                .limits
+                .max_read_bytes
+                .saturating_sub(self.meter.total())
+        {
+            return Err(ArchiveError::LimitExceeded("object input bytes".into()));
+        }
         let limit = || ArchiveError::LimitExceeded("object record allocation".into());
         let len = usize::try_from(span.len).map_err(|_| limit())?;
         let mut bytes = Vec::new();
@@ -324,20 +385,22 @@ impl<'a> Index<'a> {
                 .source
                 .read_at(span.at + position as u64, &mut bytes[position..end])?;
             if n == 0 {
-                return Err(bad("short metadata read"));
+                return Err(bad("short object read"));
             }
             self.meter.add(
                 self.source
                     .stored_bytes(span.at + position as u64, n as u64),
             );
-            self.read += n as u64;
             position += n;
         }
         self.hash.update(span.at.to_le_bytes());
         self.hash.update(span.len.to_le_bytes());
         self.hash.update(&bytes);
-        self.progress
-            .report(OpenProgress::bytes(OpenPhase::Reading, self.read, None));
+        self.progress.report(OpenProgress::bytes(
+            OpenPhase::Reading,
+            self.meter.total(),
+            None,
+        ));
         Ok(bytes)
     }
     pub fn fact(&mut self, name: &'static str, value: impl Into<String>) {
@@ -507,7 +570,7 @@ impl<'a> Index<'a> {
                 source: self.source,
                 origin,
                 format: format.into(),
-                read: self.read,
+                read: self.meter.total(),
                 items: self.items,
                 info: self.info,
             }),

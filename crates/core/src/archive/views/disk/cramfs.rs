@@ -142,7 +142,7 @@ impl Image {
                 if name <= last.as_str() {
                     return Err(bad("duplicate or unordered CramFS directory entry"));
                 }
-                let path = filesystem::path(&parent, name)?;
+                let path = filesystem::unix_path(&parent, name)?;
                 ix.retain((path.len() + 128) as u64)?;
                 last = name.to_owned();
                 let scratch = if matches!(node.meta.mode & 0xf000, 0x8000 | 0xa000) {
@@ -207,11 +207,12 @@ pub(super) fn read(ix: &mut Index<'_>, disk: Span, head: &[u8]) -> Result<(), Ar
     let mut at = 0;
     while at < size {
         let n = (size - at).min(32768);
-        let mut bytes = ix.read(image.disk.part(at, n)?)?;
-        if at == 0 {
-            bytes[32..36].fill(0);
-        }
-        hash.update(&bytes);
+        ix.visit_payload(image.disk.part(at, n)?, |bytes| {
+            if at == 0 {
+                bytes[32..36].fill(0);
+            }
+            hash.update(bytes);
+        })?;
         at += n;
     }
     if u64::from(hash.finalize()) != image.number(head, 32) {

@@ -1757,6 +1757,96 @@
       "expected_by": {"name": "diskutil", "version": "macOS 27.2.1"},
       "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
       "test": "unverified"
+    },
+    {
+      "id": "cramfs/little",
+      "provider": "disk-images-rs",
+      "format": "cramfs",
+      "source": "tests/fixtures/disk/little.cramfs",
+      "name": "little.cramfs",
+      "creator": {"name": "mkfs.cramfs", "version": "2.42.2", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "f4ef8318baa361a230963400be45c5a20d97dece5b69aceb93d042aa9f5cc967",
+      "expected_by": {"name": "fsck.cramfs", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "cramfs/big",
+      "provider": "disk-images-rs",
+      "format": "cramfs",
+      "source": "tests/fixtures/disk/big.cramfs",
+      "name": "big.cramfs",
+      "creator": {"name": "mkfs.cramfs", "version": "2.42.2", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "f5e15f9b3dafb85c7d88009ed3b9115be24132250dad7f375c51f1b1e01baf65",
+      "expected_by": {"name": "fsck.cramfs", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/fragment",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/fragment.sqfs",
+      "name": "fragment.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.7.5", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "4408cfebf5b4a94a9bf89c64690c005d0fecfea469de2bd2565a09bbd58b80be",
+      "expected_by": {"name": "unsquashfs", "version": "4.7.5"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/stored",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/stored.sqfs",
+      "name": "stored.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.7.5", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "bbb9be898fb1719377a6ad2d91baa9cc6df099b0fb6486a999e26db8aff4c0fd",
+      "expected_by": {"name": "unsquashfs", "version": "4.7.5"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/export",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/export.sqfs",
+      "name": "export.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.7.5", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "1a84c43624409e973a6db64a6089c12cddfc20ff34a6c0bf2f02a6ddfd514e82",
+      "expected_by": {"name": "unsquashfs", "version": "4.7.5"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

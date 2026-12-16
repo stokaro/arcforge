@@ -74,6 +74,7 @@ impl Block {
             &bytes,
             &mut decoded,
             u64::from(self.decoded),
+            u64::MAX,
             out.cancel,
             out.deadline,
         )
@@ -98,7 +99,8 @@ impl Block {
 pub(super) fn inflate(
     bytes: &[u8],
     output: &mut Vec<u8>,
-    maximum: u64,
+    block_limit: u64,
+    allowance: u64,
     cancel: &CancellationToken,
     deadline: Option<Instant>,
 ) -> Result<(), ArchiveError> {
@@ -106,13 +108,19 @@ pub(super) fn inflate(
     let limits = DecodeBudget {
         max_input: bytes.len() as u64,
         input_limit: "file block input",
-        max_output: maximum,
+        // Format bounds report a corrupt image. The user's smaller
+        // metadata allowance is the only output limit in this decode.
+        max_output: if allowance < block_limit {
+            allowance
+        } else {
+            u64::MAX
+        },
         output_limit: "file block output",
         time_limit: "file block decode time",
         cancel,
         deadline,
         memory: DecoderMemory::Allowed(WORKSPACE),
-        recorded_size: None,
+        recorded_size: Some(block_limit),
     };
     let decoded = decode(
         StreamFormat::Zlib,

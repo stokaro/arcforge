@@ -2,6 +2,7 @@
 
 For files inside a partition or a volume, see [File systems](#file-systems-108).
 For the disk inside a virtual machine image, see [Virtual disks](#virtual-disks-107).
+For Linux compressed images, see [Compressed file systems](#compressed-file-systems-118).
 For Apple disk images, see [DMG images](#dmg-images-116).
 
 Open a regular image file in ArcForge. The table view shows data partitions
@@ -289,3 +290,54 @@ cargo test --locked -p arcforge-cli --all-features --test archive -- the_dmg_exp
 The [UDIF field guide](https://old-file-viewer.bobpritchett.com/docs/udif-dmg-format/)
 and [block map overview](https://omniviewer.org/s/dmg/inside-a-dmg-the-koly-trailer-and-block-maps.html)
 describe the layout. The five round trips define the subset tested here.
+
+## Compressed file systems (#118)
+
+Open a CramFS or SquashFS file directly or select its partition and use
+**Open as Archive**. A file can share compressed bytes with a neighbor.
+Extracting one file produces only its contents. ArcForge reads the whole
+shared block and counts the other bytes as discarded work. The inspector
+omits the packed size when that space cannot be attributed to one file.
+
+| Image | Layout | Integrity and limits |
+| --- | --- | --- |
+| CramFS | Version 2 in either byte order, 4 KiB pages, sorted directories, standard block pointers, zlib. | Opening checks CRC-32 over the declared image including data. Each page must decode to its declared length. No boot prefix, holes flag or extended pointers. |
+| SquashFS | Little-endian version 4.0 with the gzip compressor, stored or zlib blocks from 4 KiB to 1 MiB, sparse runs, shared fragments and optional export table. | Check inode, directory, ID, fragment and lookup references. Stored blocks have no checksum. No extended attributes, custom compressor options or other codecs. |
+
+The portable reader uses the same block decoder and traversal limits on
+all three desktops. Metadata expansion, output bytes, scratch space and
+bytes decoded for another file count toward the corresponding budgets.
+The CramFS checksum consumes read time and a temporary buffer. Listing
+a large file does not use up the metadata allowance on its contents.
+Links follow the extraction link policy. ArcForge shows devices, sockets
+and FIFOs without creating any of them. Ownership and mode bits are
+informational. A colon or backslash can appear in the Linux listing,
+but the portable extraction check rejects that path before writing it.
+
+The [Linux SquashFS overview](https://docs.kernel.org/filesystems/squashfs.html),
+[SquashFS format notes](https://dr-emann.github.io/squashfs/) and
+[Linux CramFS overview](https://docs.kernel.org/filesystems/cramfs.html)
+describe the layouts. The remaining variants are outside the
+[format coverage in #6](https://github.com/stokaro/arcforge/issues/6).
+ArcForge never invokes a mount helper or another archive manager.
+
+### Reproduce the compressed volume checks
+
+The [generator](../research/disk-fixtures/compressed.py) uses
+`mksquashfs` and `unsquashfs` 4.7.5, plus `mkfs.cramfs` and
+`fsck.cramfs` from util-linux 2.42.2 with `fakeroot` for ownership.
+It reads the hierarchy back and compares every regular file. Additional
+images include a symbolic link, a FIFO, two names for one inode, a
+directory spanning multiple metadata blocks and a compressed fragment
+followed by sparse and stored data. The packaged CLI compares file
+digests in both CramFS byte orders and three SquashFS layouts.
+
+```sh
+python3 research/disk-fixtures/compressed.py volume-check
+for file in volume-check/*; do
+  cmp "$file" "tests/fixtures/disk/${file##*/}" || exit 1
+done
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::compressed::
+arcforge-cli list tests/fixtures/disk/fragment.sqfs --json
+arcforge-cli extract tests/fixtures/disk/little.cramfs --entry 0 --output selected
+```

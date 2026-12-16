@@ -1141,20 +1141,31 @@ impl Seek for SourceCursor {
 /// [`ArchiveProvider::meters_reads`](super::registry::ArchiveProvider::meters_reads))
 /// is charged what its session reports, or one pass of its file.
 #[derive(Clone, Debug, Default)]
-pub struct ReadMeter(Arc<AtomicU64>);
+pub struct ReadMeter {
+    read: Arc<AtomicU64>,
+    /// Metadata decoders share the traversal that owns this attempt.
+    /// A standalone provider still uses the per-open archive limits.
+    pub(in crate::archive) traversal: Option<TraversalBudget>,
+}
 
 impl ReadMeter {
+    fn for_listing(budget: &TraversalBudget) -> Self {
+        Self {
+            read: Arc::default(),
+            traversal: Some(budget.clone()),
+        }
+    }
     pub fn add(&self, bytes: u64) {
-        self.0.fetch_add(bytes, Ordering::Relaxed);
+        self.read.fetch_add(bytes, Ordering::Relaxed);
     }
 
     pub fn total(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
+        self.read.load(Ordering::Relaxed)
     }
 
     /// The counter itself, for a reader that adds to a shared atomic.
     pub(crate) fn counter(&self) -> Arc<AtomicU64> {
-        Arc::clone(&self.0)
+        Arc::clone(&self.read)
     }
 }
 

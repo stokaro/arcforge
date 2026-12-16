@@ -34,6 +34,9 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
+        Ok(self.item(id)?.workspace)
+    }
     fn map_bytes(&self) -> u64 {
         match self.items.first().map(|item| item.parts.as_slice()) {
             Some([Piece::Disk(map)]) => map.retained(),
@@ -90,6 +93,9 @@ impl ArchiveSession for Session {
         let note = match self.format.as_str() {
             super::disk::RAW => {
                 "The whole image is available as raw bytes. No partition metadata was checked."
+            }
+            super::disk::SQUASHFS => {
+                "Opening checks directory and block references. Reading checks each compressed block. There is no checksum for stored file data."
             }
             super::disk::CRAMFS => {
                 "Opening checks the image CRC-32 and file layout. Reading a file checks each zlib block."
@@ -302,7 +308,7 @@ impl Reader<'_> {
                             output.check()?;
                             let (n, cost) = map.read(session.source.as_ref(), at, &mut buffer)?;
                             self.totals.bytes_read += cost;
-                            output.send(&buffer[..n], 0)?;
+                            output.send(&buffer[..n], self.totals.bytes_discarded)?;
                             at += n as u64;
                         }
                     }
@@ -311,18 +317,18 @@ impl Reader<'_> {
                         let mut remaining = *length;
                         while remaining != 0 {
                             let n = remaining.min(buffer.len() as u64) as usize;
-                            output.send(&buffer[..n], 0)?;
+                            output.send(&buffer[..n], self.totals.bytes_discarded)?;
                             remaining -= n as u64;
                         }
                     }
                     Piece::Ready(data) => {
                         for bytes in data.chunks(buffer.len()) {
-                            output.send(bytes, 0)?;
+                            output.send(bytes, self.totals.bytes_discarded)?;
                         }
                     }
                     Piece::Shared(data, range) => {
                         for bytes in data[range.clone()].chunks(buffer.len()) {
-                            output.send(bytes, 0)?;
+                            output.send(bytes, self.totals.bytes_discarded)?;
                         }
                     }
                     Piece::Source(span) => {
@@ -335,7 +341,7 @@ impl Reader<'_> {
                                 return Err(bad("short object read"));
                             }
                             self.totals.bytes_read += session.source.stored_bytes(at, n as u64);
-                            output.send(&buffer[..n], 0)?;
+                            output.send(&buffer[..n], self.totals.bytes_discarded)?;
                             at += n as u64;
                         }
                     }

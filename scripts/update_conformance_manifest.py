@@ -19,6 +19,7 @@ SHA-256.
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
+  squashfs, cramfs  files verified by unsquashfs and fsck.cramfs
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -552,6 +553,16 @@ def read_filesystem(fixture):
     note = b"Blue notes.\n"
     palette = bytes(range(256))
     family = fixture["format"]
+    if family in ("squashfs", "cramfs"):
+        add("Guide.txt", b"Read the field notes.\n")
+        add("Notes")
+        add("Notes/Blue.txt", note)
+        add("Notes/Empty", b"")
+        add("Notes/Samples.bin", b"Lake" * 1024 + bytes(4096)
+            + hashlib.shake_256(b"sample").digest(4096) + b"Last page.\n")
+        if family == "cramfs":
+            return {"name": "fsck.cramfs", "version": "2.42.2"}, files
+        return {"name": "unsquashfs", "version": "4.7.5"}, files
     if family == "fat":
         add("Documents")
         add("Empty")
@@ -818,7 +829,7 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_dmg(fixture)
     elif format_id in ("vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"):
         reader, entries = read_virtual_disk()
-    elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4"):
+    elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "cramfs", "squashfs"):
         reader, entries = read_filesystem(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)

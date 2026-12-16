@@ -7,6 +7,260 @@ const LE: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/littl
 const BE: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/big.cramfs");
 const CR_LINK: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/special.cramfs");
 
+const SQ: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/fragment.sqfs");
+const UNPACKED: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/stored.sqfs");
+const LONG: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/directory.sqfs");
+const SQ_LINK: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/links.sqfs");
+
+#[test]
+fn squashfs_handles_shared_tails_stored_blocks_and_sparse_pages() {
+    let exported = include_bytes!("../../../../../../../tests/fixtures/disk/export.sqfs");
+    for data in [SQ, UNPACKED, exported.as_slice()] {
+        check_volume(data, "squashfs");
+        check_partition(data);
+    }
+    check_special(SQ_LINK);
+}
+
+#[test]
+fn squashfs_indexes_long_directories_and_accounts_for_the_shared_fragment() {
+    let f = Folder::new();
+    let doc = open(&f.write("directory", LONG), &budget(), None).unwrap();
+    assert_eq!(doc.entries.len(), 361);
+    let id = entry(&doc, "Page number 0001.txt");
+    let other = entry(&doc, "Also page 1");
+    assert_ne!(id, other);
+    assert_eq!(read_entry(&doc, other).unwrap(), b"Page 1\n");
+    assert_eq!(
+        read_entry(&doc, entry(&doc, "Page number 0359.txt")).unwrap(),
+        b"Page 359\n"
+    );
+    assert_eq!(doc.entry(id).unwrap().container.packed_size, None);
+    assert_eq!(
+        doc.entry(id).unwrap().modified_time.utc_seconds,
+        Some(1735689600)
+    );
+    let expected = (0..360)
+        .map(|i| format!("Page {i}\n").len() as u64)
+        .sum::<u64>();
+    let c = CancellationToken::new();
+    let mut limits = StreamLimits {
+        max_entry_bytes: 7,
+        max_total_bytes: expected,
+        ..Default::default()
+    };
+    let mut stream = begin_stream(&doc, &limits, &c).unwrap();
+    let mut progress = 0;
+    let mut bytes = Vec::new();
+    stream
+        .copy_entry(id, &mut bytes, &mut |event| {
+            progress = event.bytes_discarded
+        })
+        .unwrap();
+    assert_eq!(bytes, b"Page 1\n");
+    assert_eq!(progress, expected - 7);
+    assert_eq!(stream.totals().bytes_read, 720);
+    assert_eq!(stream.totals().bytes_discarded, expected - 7);
+    assert!(matches!(
+        stream.copy_entry(other, &mut Vec::new(), &mut |_| {}),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    limits.max_total_bytes -= 1;
+    let mut stream = begin_stream(&doc, &limits, &c).unwrap();
+    assert!(matches!(
+        stream.copy_entry(other, &mut Vec::new(), &mut |_| {}),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert_eq!(stream.totals().bytes_read, 0);
+}
+
+#[test]
+fn squashfs_rejects_bad_inode_offsets_loops_and_invalid_directory_sizes() {
+    // Stored image with a 216-byte inode table and two directory records.
+    let inode = 8333 + 2;
+    let root_dir = 8551 + 2 + 60;
+    for (at, value) in [
+        (32, 185u64),          // root points inside an inode
+        (64, 8552),            // inode table spans two sections
+        (inode + 16, 8332),    // file crosses into metadata
+        (inode + 20, 0),       // nonexistent fragment
+        (inode + 28, 21),      // stored block longer than file
+        (inode + 184 + 24, 0), // directory length below three
+        (root_dir + 4, 999),   // nonexistent metadata block
+    ] {
+        let mut b = UNPACKED.to_vec();
+        let size = if at < 96 { 8 } else { 4 };
+        b[at..at + size].copy_from_slice(&value.to_le_bytes()[..size]);
+        let f = Folder::new();
+        assert!(
+            open(&f.write("image", &b), &budget(), None).is_err(),
+            "accepted {at}"
+        );
+    }
+    // Point Notes at the root itself, matching the root's inode number.
+    let mut b = UNPACKED.to_vec();
+    b[root_dir + 29..root_dir + 33].copy_from_slice(&[184, 0, 5, 0]);
+    let f = Folder::new();
+    assert!(open(&f.write("cyclic", &b), &budget(), None).is_err());
+    let mut b = SQ.to_vec();
+    b[4472..4480].fill(255);
+    assert!(open(&f.write("fragment", &b), &budget(), None).is_err());
+}
+
+#[test]
+fn squashfs_charges_decoded_metadata_separately_and_rejects_a_second_attempt() {
+    let f = Folder::new();
+    let path = f.write("compressed", SQ);
+    let b = TraversalBudget::new(
+        TraversalLimits {
+            max_decoded_bytes: 338,
+            ..Default::default()
+        },
+        &CancellationToken::new(),
+    );
+    let doc = open(&path, &b, None).unwrap();
+    assert_eq!(b.usage().decoded_bytes, 338);
+    assert_eq!(b.usage().memory_bytes, 0);
+    assert!(matches!(
+        open(&path, &b, None),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert_eq!(
+        read_entry(&doc, entry(&doc, "Guide.txt")).unwrap(),
+        b"Read the field notes.\n"
+    );
+    let b = TraversalBudget::new(
+        TraversalLimits {
+            max_memory_bytes: 256,
+            ..Default::default()
+        },
+        &CancellationToken::new(),
+    );
+    assert!(matches!(
+        open(&path, &b, None),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert_eq!(b.usage().memory_bytes, 0);
+    let mut d = SQ.to_vec();
+    d[20] = 6;
+    assert!(
+        matches!(open(&f.write("other",&d),&budget(),None),Err(ArchiveError::Unsupported(e))if e.contains("SquashFS")&&e.contains('6'))
+    );
+}
+
+#[test]
+fn cramfs_image_crc_spends_reads_and_scratch_but_not_metadata_bytes() {
+    let f = Folder::new();
+    let path = f.write("disk", LE);
+    let b = budget();
+    let limits = ArchiveLimits {
+        max_metadata_bytes: 4096,
+        ..Default::default()
+    };
+    let policy = FilenamePolicy::default();
+    let request = OpenRequest::new(&policy, &limits, &b);
+    let doc = builtin_registry().open_request(&path, &request).unwrap();
+    assert_eq!(doc.entries.len(), 5);
+    assert!(b.usage().read_bytes >= LE.len() as u64);
+    assert!(b.usage().peak_memory_bytes >= LE.len() as u64);
+    let fewer = ArchiveLimits {
+        max_read_bytes: LE.len() as u64,
+        ..Default::default()
+    };
+    let request = OpenRequest::new(&policy, &fewer, &b);
+    assert!(matches!(
+        builtin_registry().open_request(&path, &request),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
+#[test]
+fn opening_a_fragment_uses_the_nested_workspace_allowance_before_decoding() {
+    let f = Folder::new();
+    let doc = open(&f.write("directory", LONG), &budget(), None).unwrap();
+    let id = entry(&doc, "Page number 0001.txt");
+    let b = TraversalBudget::new(
+        TraversalLimits {
+            max_memory_bytes: 4096,
+            ..Default::default()
+        },
+        &CancellationToken::new(),
+    );
+    assert!(matches!(
+        nested(&doc, id, &b, None),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert_eq!(b.usage().decoded_bytes, 0);
+    assert_eq!(b.usage().memory_bytes, 0);
+    assert_eq!(b.usage().temp_bytes, 0);
+}
+
+#[test]
+fn linux_names_can_be_read_even_if_they_are_not_portable_for_extraction() {
+    for data in [LE, UNPACKED] {
+        for name in ["Guide:txt", r"Guide\txt"] {
+            let mut image = data.to_vec();
+            let at = image.windows(9).position(|s| s == b"Guide.txt").unwrap();
+            image[at..at + 9].copy_from_slice(name.as_bytes());
+            if data == LE {
+                crc(&mut image);
+            }
+            let f = Folder::new();
+            let doc = open(&f.write("disk", &image), &budget(), None).unwrap();
+            let id = entry(&doc, name);
+            assert_eq!(read_entry(&doc, id).unwrap(), b"Read the field notes.\n");
+            let plan = |entry_id| {
+                plan_extraction(
+                    &doc,
+                    &ExtractionSelection::Entries(vec![entry_id]),
+                    &ExtractionLimits::default(),
+                    &CancellationToken::new(),
+                )
+            };
+            assert!(
+                matches!(plan(id),Err(ArchiveError::UnsafeEntryPath{entry_id,..}) if entry_id==id)
+            );
+            assert!(plan(entry(&doc, "Notes/Blue.txt")).is_ok());
+        }
+    }
+}
+
+#[test]
+fn a_block_larger_than_its_recorded_size_is_damaged() {
+    let mut image = LE.to_vec();
+    image[80] = 21;
+    crc(&mut image);
+    let f = Folder::new();
+    let doc = open(&f.write("disk", &image), &budget(), None).unwrap();
+    let result = read_entry(&doc, entry(&doc, "Guide.txt"));
+    assert!(
+        matches!(result, Err(ArchiveError::InvalidArchive(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn fragment_work_remains_in_progress_across_sparse_and_stored_blocks() {
+    let data = include_bytes!("../../../../../../../tests/fixtures/disk/mixed.sqfs");
+    let f = Folder::new();
+    let doc = open(&f.write("disk", data), &budget(), None).unwrap();
+    let cancel = CancellationToken::new();
+    let mut s = begin_stream(&doc, &StreamLimits::default(), &cancel).unwrap();
+    let mut progress = Vec::new();
+    for name in ["Red", "Samples.bin"] {
+        s.copy_entry(entry(&doc, name), &mut Vec::new(), &mut |e| {
+            progress.push(e.bytes_discarded)
+        })
+        .unwrap();
+    }
+    assert_eq!(progress.first(), Some(&320));
+    assert!(
+        progress.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{progress:?}"
+    );
+    assert_eq!(progress.last(), Some(&s.finish().unwrap().bytes_discarded));
+}
+
 fn check_volume(data: &[u8], kind: &str) {
     let f = Folder::new();
     let path = f.write("files", data);

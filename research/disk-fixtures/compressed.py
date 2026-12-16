@@ -51,6 +51,12 @@ def build(out, work):
     (src / "Notes").mkdir(parents=True)
     for name, data in content().items():
         (src / name).write_bytes(data)
+    # Ordinary 4.0 defaults, including the export lookup table.
+    exported = out / "export.sqfs"
+    subprocess.run(["mksquashfs", src, exported, "-noappend", "-quiet", "-processors", "1",
+                    "-no-progress", "-all-root", "-all-time", "1735689600",
+                    "-mkfs-time", "1735689600"], check=True)
+    check(exported, work, False)
     for special in (False, True):
         if special:
             (src / "Readme").symlink_to("Guide.txt")
@@ -71,6 +77,21 @@ def build(out, work):
             subprocess.run(["fakeroot", "mkfs.cramfs", "-b", "4096", "-N", endian,
                             "-n", "ArcForge", src, image], check=True)
             check(image, work, special)
+
+    # A compressed shared fragment followed in the same stream by both a
+    # zero page and an incompressible page. Check the original file bytes.
+    mixed = work / "Mixed"
+    mixed.mkdir()
+    for name in ("Red", "Blue"):
+        (mixed / name).write_bytes((name + "\n").encode() * 64)
+    (mixed / "Samples.bin").write_bytes(content()["Notes/Samples.bin"])
+    image = out / "mixed.sqfs"
+    squash(mixed, image, [])
+    target = work / "mixed-copy"
+    subprocess.run(["unsquashfs", "-processors", "1", "-no-progress", "-d",
+                    target, image], check=True)
+    for source in mixed.iterdir():
+        assert (target / source.name).read_bytes() == source.read_bytes()
 
     # A directory and an inode table spanning multiple metadata blocks.
     tree = work / "Directory"

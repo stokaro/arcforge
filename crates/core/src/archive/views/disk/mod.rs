@@ -2,6 +2,8 @@
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apple;
 mod cramfs;
+mod squashfs;
+pub(super) const SQUASHFS: &str = "squashfs";
 mod packed;
 mod unix;
 pub(super) use packed::Block;
@@ -80,6 +82,7 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
     match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
         DMG => Some("DMG (UDIF)"),
         CRAMFS => Some("CramFS volume"),
+        SQUASHFS => Some("SquashFS volume"),
         VDI => Some("VirtualBox disk image"),
         VHD => Some("Virtual hard disk"),
         VHDX => Some("Hyper-V disk image"),
@@ -100,6 +103,9 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn signature(prefix: &[u8]) -> Option<&'static str> {
+    if prefix.starts_with(b"hsqs") || prefix.starts_with(b"sqsh") {
+        return Some(SQUASHFS);
+    }
     if cramfs::recognizes(prefix) {
         return Some(CRAMFS);
     }
@@ -162,7 +168,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn variant(id: &str, label: &str) -> FormatCapabilities {
-    let codecs = if id == CRAMFS {
+    let codecs = if id == SQUASHFS {
+        vec!["stored".into(), "deflate".into()]
+    } else if id == CRAMFS {
         vec!["deflate".into()]
     } else if id == DMG {
         vec![
@@ -246,7 +254,14 @@ impl DiskProvider {
                 return ix.finish_from(origin, found);
             };
             match format {
-                CRAMFS => cramfs::read(&mut ix, whole, &head)?,
+                SQUASHFS => {
+                    ix.track_memory()?;
+                    squashfs::read(&mut ix, whole, &head)?
+                }
+                CRAMFS => {
+                    ix.track_memory()?;
+                    cramfs::read(&mut ix, whole, &head)?
+                }
                 DMG => udif::read(&mut ix, whole, &head)?,
                 VDI => vdi::read(&mut ix, whole, &head)?,
                 VHD => vhd::read(&mut ix, whole, &head)?,
@@ -285,6 +300,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT4, "ext4 volume"),
                 variant(DMG, "DMG (UDIF)"),
                 variant(CRAMFS, "CramFS volume"),
+                variant(SQUASHFS, "SquashFS volume"),
                 variant(VDI, "VirtualBox disk image"),
                 variant(VHD, "Virtual hard disk"),
                 variant(VHDX, "Hyper-V disk image"),

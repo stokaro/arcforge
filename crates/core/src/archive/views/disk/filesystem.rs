@@ -4,7 +4,16 @@ use super::super::super::{ArchiveError, EntryKind, FormatDetail, ModifiedTime};
 use super::super::index::{Index, Piece, bad};
 
 pub(super) fn path(parent: &str, name: &str) -> Result<String, ArchiveError> {
-    if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', '\0', ':']) {
+    if name.contains(['\\', ':']) {
+        return Err(bad("invalid filesystem name component"));
+    }
+    unix_path(parent, name)
+}
+
+// Backslashes and colons are ordinary Unix filename bytes. Extraction
+// checks portability separately, after the user has chosen the files.
+pub(super) fn unix_path(parent: &str, name: &str) -> Result<String, ArchiveError> {
+    if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\0']) {
         return Err(bad("invalid filesystem name component"));
     }
     if parent.len().saturating_add(name.len()).saturating_add(1) > 4096 {

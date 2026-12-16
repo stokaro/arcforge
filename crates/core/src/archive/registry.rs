@@ -521,6 +521,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok(None)
     }
 
+    /// Largest transient buffer the provider must hold to decode the
+    /// entry into a nested source. The reservation ends with the copy.
+    fn copy_workspace(&self, _entry: EntryId) -> Result<u64, ArchiveError> {
+        Ok(0)
+    }
+
     /// Retained disk map bytes that are not entry names or comments.
     fn map_bytes(&self) -> u64 {
         0

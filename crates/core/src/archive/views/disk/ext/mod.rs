@@ -275,7 +275,7 @@ impl Directory<'_> {
             let name = std::str::from_utf8(raw).map_err(|_| {
                 ArchiveError::Unsupported("Only UTF-8 ext names are supported.".into())
             })?;
-            let path = filesystem::path(&self.owner.path, name)?;
+            let path = filesystem::unix_path(&self.owner.path, name)?;
             ix.retain((size_of::<Pending>() * 2 + raw.len() + path.len()) as u64)?;
             self.pending.push_back(Pending {
                 id,

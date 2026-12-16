@@ -1406,6 +1406,53 @@ const VOLUME_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
 
+const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the volume header inside a file or partition.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read directories and inode references without mounting the volume.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show modes and ownership as information. Keep special records visible.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Decode the selected file and account for shared fragments.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file bytes.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check table and block ranges and zlib checksums. Stored SquashFS data has no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
 const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
     "stored",
     "File data from a volume, including logical zeros where supported.",
@@ -2969,14 +3016,37 @@ pub const RECORDS: &[FormatRecord] = &[
         &[117],
         "Forks, snapshots, encryption and compression are explicit.",
     ),
-    pending(
-        "squashfs",
-        "SquashFS and CramFS images",
-        29,
-        &["cramfs"],
-        &[118],
-        "Bounded inode, fragment and compressor subsets.",
-    ),
+    FormatRecord {
+        codecs: &[package_codec(
+            "deflate",
+            "Independent zlib blocks with 4 KiB pages.",
+        )],
+        operations: COMPRESSED_VOLUME_OPERATIONS,
+        ..volume(
+            "cramfs",
+            "CramFS volume",
+            29,
+            &["cramfs"],
+            "CramFS v2 in either byte order with sorted directories and standard pointers. Opening verifies the image CRC-32. No hole flags, boot padding or alternate page sizes.",
+        )
+    },
+    FormatRecord {
+        codecs: &[
+            package_codec("stored", "Uncompressed blocks and logical zeros."),
+            package_codec(
+                "deflate",
+                "SquashFS gzip compression, including shared fragments.",
+            ),
+        ],
+        operations: COMPRESSED_VOLUME_OPERATIONS,
+        ..volume(
+            "squashfs",
+            "SquashFS volume",
+            29,
+            &["sqfs", "squashfs"],
+            "Little-endian SquashFS 4.0 with zlib or stored blocks, without extended attributes or custom compressor options. See [Disk images](disk-images.md).",
+        )
+    },
     volume(
         "exfat",
         "exFAT volume",

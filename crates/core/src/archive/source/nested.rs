@@ -1102,7 +1102,7 @@ fn open_interpretation(
                     && source.image_origin().is_some() =>
                 {
                     let granted = budget.provider_limits(request.limits)?;
-                    let meter = ReadMeter::default();
+                    let meter = ReadMeter::for_listing(budget);
                     let result = provider.adapter.open_mapped(
                         Arc::clone(source),
                         &meter,
@@ -1355,7 +1355,7 @@ fn open_window(
 ) -> Result<OpenedArchive, ArchiveError> {
     let budget = request.budget;
     let granted = budget.provider_limits(request.limits)?;
-    let meter = ReadMeter::default();
+    let meter = ReadMeter::for_listing(budget);
     let attempt = provider.adapter.open_window(
         ProviderSource::new(path, file),
         window,
@@ -1492,7 +1492,8 @@ fn open_whole(
 ) -> Result<OpenedArchive, ArchiveError> {
     let budget = request.budget;
     let granted = budget.provider_limits(request.limits)?;
-    let source = ProviderSource::new(path, file);
+    let mut source = ProviderSource::new(path, file);
+    source.meter = ReadMeter::for_listing(budget);
     let meter = source.meter.clone();
     let attempt = provider
         .adapter
@@ -1682,6 +1683,7 @@ fn open_nested_with(
         // stream's output limit includes the space reserved for this copy.
         let limit = request.spool_limit();
         let expected = record.container.size;
+        let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
         let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
         // The parent's decoders copy the entry, with the memory the request
         // gives them; the child's own open below takes `request.limits`.

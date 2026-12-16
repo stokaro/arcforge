@@ -1590,6 +1590,67 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Checked extent
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
 
+### CramFS volume (`cramfs`)
+
+Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. CramFS v2 in either byte order with sorted directories and standard pointers. Opening verifies the image CRC-32. No hole flags, boot padding or alternate page sizes.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the volume header inside a file or partition. |
+| list | partial |  | Read directories and inode references without mounting the volume. |
+| metadata | partial |  | Show modes and ownership as information. Keep special records visible. |
+| read_stream | partial |  | Decode the selected file and account for shared fragments. |
+| raw_extract | partial |  | Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone. |
+| transformed_export | unsupported |  | Read the original file bytes. |
+| test | partial |  | Check table and block ranges and zlib checksums. Stored SquashFS data has no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| deflate | partial | unsupported |  | Independent zlib blocks with 4 KiB pages. |
+
+### SquashFS volume (`squashfs`)
+
+Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. Little-endian SquashFS 4.0 with zlib or stored blocks, without extended attributes or custom compressor options. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the volume header inside a file or partition. |
+| list | partial |  | Read directories and inode references without mounting the volume. |
+| metadata | partial |  | Show modes and ownership as information. Keep special records visible. |
+| read_stream | partial |  | Decode the selected file and account for shared fragments. |
+| raw_extract | partial |  | Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone. |
+| transformed_export | unsupported |  | Read the original file bytes. |
+| test | partial |  | Check table and block ranges and zlib checksums. Stored SquashFS data has no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Uncompressed blocks and logical zeros. |
+| deflate | partial | unsupported |  | SquashFS gzip compression, including shared fragments. |
+
 ### exFAT volume (`exfat`)
 
 Epic #6 row: exFAT. Provider: `disk-images-rs`. exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.
@@ -1729,7 +1790,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
 | HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
-| SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |
@@ -1746,7 +1806,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-80 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+81 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 
