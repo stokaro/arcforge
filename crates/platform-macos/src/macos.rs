@@ -49,6 +49,7 @@ use crate::{
 mod access_panel;
 mod alert;
 mod bookmark;
+mod cli_tool;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;
@@ -476,6 +477,8 @@ enum Action {
     NewWindow,
     BrowseImagesFullScreen,
     HelpDesktopSetup,
+    InstallCli,
+    RemoveCli,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -694,6 +697,8 @@ impl Action {
             109 => Self::NewWindow,
             110 => Self::BrowseImagesFullScreen,
             111 => Self::HelpDesktopSetup,
+            112 => Self::InstallCli,
+            113 => Self::RemoveCli,
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -709,6 +714,7 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
+            Self::InstallCli | Self::RemoveCli => cli_tool::available(),
             Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
             // Windows of their own, which a running task does not block.
             Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
@@ -929,6 +935,8 @@ impl Action {
             Self::RenameArchive => Command::MoveArchive(MoveItem::Rename),
             Self::EditPlaces => Command::EditPlaces,
             Self::Unavailable
+            | Self::InstallCli
+            | Self::RemoveCli
             | Self::IconsOnly
             | Self::IconsAndLabels
             | Self::TextOnly
@@ -978,6 +986,7 @@ struct TargetIvars {
     /// The application's name in its menus, ArcForge or ArcForge Unpacker
     /// Free.
     application: String,
+    command_line_tool: bool,
     /// The tags of the actions that the edition does not have.
     left_out: Vec<isize>,
     /// A context menu waiting to open outside winit's event handler, with
@@ -1639,6 +1648,7 @@ impl ShellTarget {
             register_items: Cell::new(true),
             edition: edition.name.map(str::to_owned),
             application: edition.application.to_owned(),
+            command_line_tool: edition.command_line_tool,
             left_out,
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
@@ -1775,6 +1785,18 @@ impl ShellTarget {
                 }
                 _ => {}
             }
+        }
+        if matches!(action, Action::InstallCli | Action::RemoveCli) {
+            if self.ivars().command_line_tool {
+                let task = if matches!(action, Action::InstallCli) {
+                    cli_tool::Task::Install
+                } else {
+                    cli_tool::Task::Remove
+                };
+                let appearance = self.ivars().state.borrow().appearance;
+                cli_tool::choose(task, appearance);
+            }
+            return;
         }
         if matches!(action, Action::Favorites) {
             // ArcForge owns one pane transition; the semantic AppKit split
@@ -2736,6 +2758,21 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     }
     application.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&application, "Settings…", ",", Action::Settings);
+    if target.ivars().command_line_tool {
+        application.addItem(&NSMenuItem::separatorItem(mtm));
+        target.add_menu_item(
+            &application,
+            "Install Command-Line Tool…",
+            "",
+            Action::InstallCli,
+        );
+        target.add_menu_item(
+            &application,
+            "Remove Command-Line Tool…",
+            "",
+            Action::RemoveCli,
+        );
+    }
     application.addItem(&NSMenuItem::separatorItem(mtm));
     add_standard(&application, &format!("Hide {name}"), "h", sel!(hide:), mtm);
     let hide_others = add_standard(

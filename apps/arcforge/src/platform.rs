@@ -1069,6 +1069,8 @@ impl NativeShell {
                     let edition = arcforge_platform_macos::Edition {
                         name: workspace.edition().edition(),
                         application: workspace.edition().application_name(),
+                        command_line_tool: !workspace.edition().is_sandboxed()
+                            && arcforge_platform_macos::own_bundle().is_some(),
                         offers: &|command| offers(workspace, command),
                     };
                     let viewport = context.viewport_id();
