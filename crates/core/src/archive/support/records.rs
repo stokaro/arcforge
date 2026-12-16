@@ -15,7 +15,7 @@ use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
-use crate::archive::views::PROVIDER as OBJECT_PROVIDER;
+use crate::archive::views::{PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER};
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -236,6 +236,19 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: CAB_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
+        id: DISK_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "crc32fast",
+            version: "1.5.6",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: checked disk signatures and an explicit raw disk view",
     },
     ProviderRecord {
         id: OBJECT_PROVIDER,
@@ -1206,6 +1219,81 @@ const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
         evidence: None,
         pending: &[],
         note,
+    }
+}
+
+const PARTITION_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Inspect supported table headers. Raw disk is an explicit choice on a recognized image.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "List only the data partitions, or one complete disk in the raw view.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Record the original slot, sector size, type and byte range for each partition.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read and hash bytes inside the selected range.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Copy a range to a regular file. Do not mount or write the disk.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Each entry is an original byte range.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check geometry and both GPT tables. No data checksums are implied.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const DISK_RANGES: &[CodecRecord] = &[package_codec(
+    "stored",
+    "Exact ranges in the table or disk view.",
+)];
+
+const fn partition(
+    id: &'static str,
+    label: &'static str,
+    extensions: &'static [&'static str],
+    boundary: &'static str,
+) -> FormatRecord {
+    FormatRecord {
+        id,
+        label,
+        matrix_row: MATRIX_ROWS[24],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions,
+        provider: Some(DISK_PROVIDER),
+        operations: PARTITION_OPERATIONS,
+        features: OBJECT_FEATURES,
+        codecs: DISK_RANGES,
+        pending: &[],
+        boundary,
     }
 }
 
@@ -2578,13 +2666,29 @@ pub const RECORDS: &[FormatRecord] = &[
         &[106],
         "One task per wrapper, track layout or chunk format; no generic 7-Zip assumption.",
     ),
-    pending(
-        "partition-tables",
-        "MBR, GPT and Apple partition maps",
-        24,
-        &["mbr", "gpt", "apm"],
-        &[115],
-        "Checked source slices, overlaps and sector sizes.",
+    partition(
+        "mbr",
+        "MBR partition table",
+        &[],
+        "512-byte sectors. Primary partitions and one linked extended table. See [Disk images](disk-images.md).",
+    ),
+    partition(
+        "gpt",
+        "GUID partition table",
+        &[],
+        "Protective MBR, matching GPT copies, checksums and 512-byte or 4 KiB sectors. No hybrid layouts.",
+    ),
+    partition(
+        "apm",
+        "Apple partition map",
+        &[],
+        "Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list.",
+    ),
+    partition(
+        "raw-disk",
+        "Raw disk image",
+        &["img"],
+        "Choose the original disk explicitly to export its full byte range.",
     ),
     pending(
         "virtual-disks",

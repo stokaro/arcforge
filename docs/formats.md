@@ -28,6 +28,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `container-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
+| `disk-images-rs` | 0.1.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.1.0-dev | native Rust | bundled | `lzma-rust2 0.26.0` (std, xz) | all six release targets | registered: object headers, Intel HEX lines and UEFI file or volume headers |
 | `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
@@ -1105,6 +1106,126 @@ Epic #6 row: Inno Setup. Provider: `package-rs`. File-only installers made with 
 | lzma | partial | unsupported |  | LZMA without filters, independent or solid. |
 | lzma2 | partial | unsupported |  | LZMA2 with an 8 MiB dictionary, independent or solid. |
 
+### MBR partition table (`mbr`)
+
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. 512-byte sectors. Primary partitions and one linked extended table. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect supported table headers. Raw disk is an explicit choice on a recognized image. |
+| list | partial |  | List only the data partitions, or one complete disk in the raw view. |
+| metadata | partial |  | Record the original slot, sector size, type and byte range for each partition. |
+| read_stream | partial |  | Read and hash bytes inside the selected range. |
+| raw_extract | partial |  | Copy a range to a regular file. Do not mount or write the disk. |
+| transformed_export | unsupported |  | Each entry is an original byte range. |
+| test | partial |  | Check geometry and both GPT tables. No data checksums are implied. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### GUID partition table (`gpt`)
+
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Protective MBR, matching GPT copies, checksums and 512-byte or 4 KiB sectors. No hybrid layouts.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect supported table headers. Raw disk is an explicit choice on a recognized image. |
+| list | partial |  | List only the data partitions, or one complete disk in the raw view. |
+| metadata | partial |  | Record the original slot, sector size, type and byte range for each partition. |
+| read_stream | partial |  | Read and hash bytes inside the selected range. |
+| raw_extract | partial |  | Copy a range to a regular file. Do not mount or write the disk. |
+| transformed_export | unsupported |  | Each entry is an original byte range. |
+| test | partial |  | Check geometry and both GPT tables. No data checksums are implied. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### Apple partition map (`apm`)
+
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect supported table headers. Raw disk is an explicit choice on a recognized image. |
+| list | partial |  | List only the data partitions, or one complete disk in the raw view. |
+| metadata | partial |  | Record the original slot, sector size, type and byte range for each partition. |
+| read_stream | partial |  | Read and hash bytes inside the selected range. |
+| raw_extract | partial |  | Copy a range to a regular file. Do not mount or write the disk. |
+| transformed_export | unsupported |  | Each entry is an original byte range. |
+| test | partial |  | Check geometry and both GPT tables. No data checksums are implied. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
+### Raw disk image (`raw-disk`)
+
+Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. Choose the original disk explicitly to export its full byte range.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Inspect supported table headers. Raw disk is an explicit choice on a recognized image. |
+| list | partial |  | List only the data partitions, or one complete disk in the raw view. |
+| metadata | partial |  | Record the original slot, sector size, type and byte range for each partition. |
+| read_stream | partial |  | Read and hash bytes inside the selected range. |
+| raw_extract | partial |  | Copy a range to a regular file. Do not mount or write the disk. |
+| transformed_export | unsupported |  | Each entry is an original byte range. |
+| test | partial |  | Check geometry and both GPT tables. No data checksums are implied. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Exact ranges in the table or disk view. |
+
 ### Intel HEX records (`ihex`)
 
 Epic #6 row: UEFI/FFS/Intel HEX. Provider: `object-views-rs`. Also: intel hex, intel-hex. Records 00–05 with matching lengths and checksums, one address mode and no overlaps. See [Firmware files](firmware-files.md).
@@ -1212,7 +1333,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Install4j installer (`install4j`) | Install4j |  | #105 | Overlay tables with ZIP and LZMA composition, not a magic-only scan. |
 | ISO-9660 and UDF images (`iso9660`) | ISO-9660/Joliet/Rock Ridge/UDF | iso, joliet, rock ridge, udf | #106 | Extensions and revisions are explicit; ISO writing needs its own decision record. |
 | NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
-| MBR, GPT and Apple partition maps (`partition-tables`) | MBR/GPT/Apple Partition Map | mbr, gpt, apm | #115 | Checked source slices, overlaps and sector sizes. |
 | Virtual disk images (`virtual-disks`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | vdi, vmdk, vhd, vhdx, qcow, qcow2, xva | #107 | Sparse, differencing and backing extents go through an authorized resolver. |
 | DMG (UDIF) (`dmg`) | DMG/UDIF compressed/encrypted | udif | #116 | Reading the outer image is separate from its filesystem and from release DMG creation. |
 | FAT, NTFS and ext filesystem images (`pc-filesystems`) | FAT/NTFS/ext2/ext3/ext4 | fat, ntfs, ext2, ext3, ext4 | #108 | Per feature and read-only; no inference from a name. |
@@ -1235,7 +1355,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-67 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+70 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

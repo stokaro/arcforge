@@ -54,7 +54,7 @@ const PROGRAM_SCAN_MEMORY: u64 = 8 << 20;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
-    /// The caller explicitly selected a format without a detectable header.
+    /// A headerless format or raw view that requires an explicit choice.
     Explicit,
     /// The format's signature at the start of the source.
     Signature,
@@ -139,7 +139,10 @@ impl Interpretation {
         match self.confidence {
             Confidence::Explicit => label.to_owned(),
             #[cfg(not(arcforge_variant = "unpacker-free"))]
-            Confidence::Signature if self.provider == super::super::views::PROVIDER => {
+            Confidence::Signature
+                if self.provider == super::super::views::PROVIDER
+                    || self.provider == super::super::views::disk::PROVIDER =>
+            {
                 label.to_owned()
             }
             Confidence::Contents if self.offset != 0 => label.to_owned(),
@@ -390,6 +393,38 @@ pub(in crate::archive) fn detect_with_progress(
         (0, 0, 1) if program.is_some() => position(Confidence::Structure),
         _ => None,
     };
+    // Add whole-image views only for a provider that actually recognized
+    // this input. They cannot affect the default or hide one another.
+    for provider in registry.providers() {
+        let Some(view) = provider.adapter.raw_view() else {
+            continue;
+        };
+        if !interpretations
+            .iter()
+            .any(|i| i.provider == provider.descriptor.id && i.confidence == Confidence::Signature)
+        {
+            continue;
+        }
+        let Some(format) = provider
+            .descriptor
+            .variants
+            .iter()
+            .find(|f| f.id == view.format)
+        else {
+            continue;
+        };
+        interpretations.push(Interpretation {
+            id: format!("{}@0", format.id),
+            format: format.id.clone(),
+            label: format.label.clone(),
+            provider: provider.descriptor.id.clone(),
+            offset: 0,
+            length,
+            confidence: Confidence::Explicit,
+            evidence: view.evidence.into(),
+            route: Route::Window,
+        });
+    }
     budget.check()?;
     Ok(Detection {
         length,
@@ -565,7 +600,10 @@ fn programs(
         let host = host?;
         // A provider searches a whole file; a window of one is read as
         // the file it is only when it is the whole file.
-        if host.window.start() != 0 || host.window.len() != length {
+        if host.window.start() != 0
+            || host.window.len() != length
+            || host.file.metadata()?.len() != length
+        {
             continue;
         }
         let _memory = budget.reserve_memory(PROGRAM_SCAN_MEMORY.min(length))?;

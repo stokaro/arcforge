@@ -1,8 +1,8 @@
 //! Copy raw and reconstructed content through the same stream budget.
 use super::super::derived::Output;
 use super::super::registry::{ArchiveSession, EntryAccess};
-use super::super::source::HostFile;
 use super::super::source::ReadSource;
+use super::super::source::SourceWindow;
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
     EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
@@ -16,7 +16,8 @@ use std::time::Instant;
 
 #[derive(Debug)]
 pub(super) struct Session {
-    pub source: Arc<HostFile>,
+    pub source: Arc<dyn ReadSource>,
+    pub mark_path: std::path::PathBuf,
     pub marked: File,
     pub format: String,
     pub read: u64,
@@ -35,8 +36,18 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
+        if super::disk::is_table(&self.format) {
+            self.check()?;
+            if let [Piece::Source(span)] = self.item(id)?.parts.as_slice() {
+                return Ok(Some(SourceWindow::new(span.at, span.len)?));
+            }
+        }
+        Ok(None)
+    }
     fn unlisted_part(&self) -> Option<String> {
-        Some("the exported views do not contain the whole original file".into())
+        (self.format != super::disk::RAW)
+            .then(|| "the exported views do not contain the whole original file".into())
     }
     fn source_length(&self) -> Option<u64> {
         Some(self.source.len())
@@ -49,6 +60,12 @@ impl ArchiveSession for Session {
     }
     fn checks(&self) -> Vec<String> {
         let note = match self.format.as_str() {
+            super::disk::RAW => {
+                "The whole image is available as raw bytes. No partition metadata was checked."
+            }
+            format if super::disk::is_table(format) => {
+                "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
+            }
             super::IHEX => {
                 "Each line's length and checksum and the decoded address ranges were checked on open."
             }
@@ -298,7 +315,7 @@ impl EntryStream for Reader<'_> {
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
         Ok(DownloadMark::read(
             &self.session.marked,
-            self.session.source.path(),
+            &self.session.mark_path,
         )?)
     }
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {

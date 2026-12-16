@@ -108,6 +108,14 @@ pub struct SignatureProbe {
     pub matches: fn(&[u8]) -> bool,
 }
 
+/// A second, original-byte view of a recognized source. Its reader only
+/// becomes available after identification, unlike a headerless stream.
+pub struct RawView {
+    pub format: &'static str,
+    pub evidence: &'static str,
+    pub reader: fn() -> Box<dyn ArchiveProvider>,
+}
+
 /// Trusted in-process adapter interface. A future external provider can sit
 /// behind an adapter implementing this contract. Rust trait objects stay here.
 pub trait ArchiveProvider: Send + Sync {
@@ -117,6 +125,11 @@ pub trait ArchiveProvider: Send + Sync {
     /// recognized. Only exact registered format IDs qualify. Ordinary
     /// formats must still appear among the interpretations of the source.
     fn explicit_reader(&self, _format: &str) -> Option<Box<dyn ArchiveProvider>> {
+        None
+    }
+
+    /// A separate way to inspect the whole source of a recognized format.
+    fn raw_view(&self) -> Option<RawView> {
         None
     }
 
@@ -462,6 +475,16 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// Only a retained file handle can establish this identity.
     fn matches_host_file(&self, _file: &super::source::HostFile) -> bool {
         false
+    }
+
+    /// A strictly smaller, stored region to open directly as a child.
+    /// Only return this after validating the layout and source identity.
+    /// Entries with a codec or a payload checksum go through the stream.
+    fn entry_window(
+        &self,
+        _entry: EntryId,
+    ) -> Result<Option<super::source::SourceWindow>, ArchiveError> {
+        Ok(None)
     }
 
     /// The length of every file this session reads, when the archive is
@@ -1014,6 +1037,9 @@ impl ProviderRegistry {
             registry
                 .register(super::views::ObjectProvider)
                 .expect("the object view descriptor is valid");
+            registry
+                .register(super::views::disk::DiskProvider::TABLE)
+                .expect("the disk image descriptor is valid");
         }
         registry
     }

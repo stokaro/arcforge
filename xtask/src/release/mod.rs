@@ -1388,7 +1388,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 10
+                || value["data"]["archive_provider_count"] != 11
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1419,7 +1419,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "nsis",
                         "inno",
                         "cab",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "mbr", "gpt", "apm", "raw-disk"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1543,7 +1543,12 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][9]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][9]["write"] != false
-                || value["data"]["providers"][9]["encrypted_content"] != false)
+                || value["data"]["providers"][9]["encrypted_content"] != false
+                || value["data"]["providers"][10]["name"] != "disk-images-rs"
+                || value["data"]["providers"][10]["operations"]
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][10]["write"] != false
+                || value["data"]["providers"][10]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

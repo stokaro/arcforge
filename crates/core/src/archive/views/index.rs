@@ -18,7 +18,7 @@ use super::session::Session;
 use sha2::{Digest, Sha256};
 
 pub(super) fn bad(reason: &str) -> ArchiveError {
-    ArchiveError::InvalidArchive(format!("Invalid object file: {reason}"))
+    ArchiveError::InvalidArchive(format!("Invalid file layout: {reason}"))
 }
 
 pub(super) fn le16(b: &[u8], i: usize) -> u64 {
@@ -57,6 +57,23 @@ impl Span {
                 .ok_or_else(|| bad("table length overflow"))?,
         )
     }
+}
+
+pub(super) fn guid(b: &[u8]) -> String {
+    format!(
+        "{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
+        le32(b, 0),
+        le16(b, 4),
+        le16(b, 6),
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
 }
 
 /// One map per level. A resource belongs inside its section, but two
@@ -130,7 +147,8 @@ pub(super) fn component(raw: &[u8]) -> String {
 }
 
 pub(super) struct Index<'a> {
-    source: Arc<HostFile>,
+    source: Arc<dyn ReadSource>,
+    mark_path: std::path::PathBuf,
     meter: ReadMeter,
     limits: &'a ArchiveLimits,
     cancel: &'a CancellationToken,
@@ -163,6 +181,7 @@ impl<'a> Index<'a> {
             read: 0,
             retained: 0,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
+            mark_path: source.path().to_owned(),
             source,
             entries: Vec::new(),
             items: Vec::new(),
@@ -170,6 +189,20 @@ impl<'a> Index<'a> {
             info: Vec::new(),
             warnings: Vec::new(),
         }
+    }
+    /// Restrict every read and export to a checked part of the file.
+    pub fn within(
+        mut self,
+        window: super::super::source::SourceWindow,
+    ) -> Result<Self, ArchiveError> {
+        self.source = Arc::new(super::super::source::SourceSlice::new(
+            self.source,
+            window.start(),
+            window.len(),
+        )?);
+        self.hash.update(window.start().to_le_bytes());
+        self.hash.update(window.len().to_le_bytes());
+        Ok(self)
     }
     pub fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
@@ -381,6 +414,7 @@ impl<'a> Index<'a> {
             },
             session: Arc::new(Session {
                 source: self.source,
+                mark_path: self.mark_path,
                 marked,
                 format: format.into(),
                 read: self.read,

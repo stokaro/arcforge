@@ -441,6 +441,48 @@ fn inno_offers_its_payload_and_an_explicit_program_view() {
 }
 
 #[test]
+fn partition_info_and_extract_use_the_selected_slot_and_sector_size() {
+    let fixture = Fixture::new();
+    let disk = fixture.0.join("Notes.img");
+    let bytes = include_bytes!("../../../../tests/fixtures/disk/gpt-4096.img");
+    fs::write(&disk, bytes).unwrap();
+    let listing = success(cli("list", &disk, &["--json"]));
+    let name = "Partition 2 - Files.img";
+    let id = entry_id(&listing, name).to_string();
+    let info = success(cli("info", &disk, &["--entry", &id, "--json"]));
+    let details = info["data"]["entry_properties"][0]["format_details"]
+        .as_array()
+        .unwrap();
+    for (key, value) in [
+        ("Partition", "2"),
+        ("Byte offset", "204800"),
+        ("Sector size", "4096"),
+        ("Length", "32768"),
+    ] {
+        assert!(
+            details
+                .iter()
+                .any(|row| row["label"] == key && row["value"] == value),
+            "{details:?}"
+        );
+    }
+    let out = fixture.0.join("selected");
+    success(cli(
+        "extract",
+        &disk,
+        &["--json", "--entry", &id, "--output", out.to_str().unwrap()],
+    ));
+    assert_eq!(
+        fs::read(out.join(name)).unwrap(),
+        &bytes[50 * 4096..58 * 4096]
+    );
+    assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+    let raw = success(cli("list", &disk, &["--json", "--open-as", "raw-disk"]));
+    entry_id(&raw, "Disk image.bin");
+    assert_eq!(fs::read(&disk).unwrap(), bytes.as_slice());
+}
+
+#[test]
 fn firmware_exports_keep_the_address_or_section_identity() {
     let fixture = Fixture::new();
     for (kind, input, path, payload) in [

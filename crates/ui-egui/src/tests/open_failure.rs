@@ -895,6 +895,41 @@ fn inno_opens_as_files_and_can_switch_to_the_enclosing_program() {
 }
 
 #[test]
+fn the_disk_outline_tells_a_named_partition_from_the_complete_image() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"nested.txt");
+    let bytes = include_bytes!("../../../../tests/fixtures/disk/gpt-4096.img");
+    fs::write(&fixture.path, bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(current_interpretation(&workspace), "gpt@0");
+    assert!(arcforge_core::archive::support::opens_extension("img"));
+    let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+    let partition = &snapshot.entries[1];
+    assert_eq!(partition.name.display, "Partition 2 - Files.img");
+    assert_eq!(partition.size, 8 * 4096);
+    let properties = arcforge_core::archive::entry_properties(snapshot, partition);
+    assert!(
+        properties
+            .format_details
+            .iter()
+            .any(|d| d.label == "Byte offset" && d.value == "204800")
+    );
+    for (after, count) in [("raw-disk@0", 1), ("gpt@0", 2)] {
+        assert!(workspace.toolbar_state().can_open_as);
+        workspace.dispatch_command(
+            WorkspaceCommand::OpenAsInterpretation(after.into()),
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert_eq!(current_interpretation(&workspace), after);
+        let doc = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(doc.entries.len(), count);
+        assert!(!doc.capabilities().format.write);
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes.as_slice());
+}
+
+#[test]
 fn firmware_views_open_the_decoded_entry_as_data() {
     let context = egui::Context::default();
     for (kind, input, path, _) in [

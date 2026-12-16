@@ -15,6 +15,7 @@ SHA-256.
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
+  mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -512,6 +513,24 @@ def read_object(fixture, data, scratch):
     return reader, raw + exports
 
 
+def read_partitions(fixture, data):
+    """Use the generator's fixed geometry, independently of any table fields."""
+    family = fixture["format"]
+    if family == "raw-disk":
+        return {"name": "whole input", "version": "1"}, [entry("Disk image.bin", "file", data)]
+    reader, version, ranges = {
+        "mbr": ("sfdisk", "2.42.2", [("1", 1, 8), ("5", 17, 16), ("6", 90, 40)]),
+        "gpt": ("sfdisk", "2.42.2", [("1 - North", 40, 8), ("2 - Files", 50, 8)]),
+        "apm": ("mmls", "4.14.0", [("2 - Archive", 64, 36), ("3 - Data", 100, 60)]),
+    }[family]
+    rows = []
+    for label, start, count in ranges:
+        contents = data[start * 512:(start + count) * 512]
+        assert len(contents) == count * 512
+        rows.append(entry(f"Partition {label}.img", "file", contents))
+    return {"name": reader, "version": version}, rows
+
+
 def read_firmware(fixture, data, scratch):
     """Compare the two small generated samples to an independent extraction.
     Never flatten the sparse Intel HEX example into a 4 GiB output.
@@ -730,6 +749,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
+        reader, entries = read_partitions(fixture, data)
     elif format_id in ("ihex", "uefi"):
         reader, entries = read_firmware(fixture, data, scratch)
     elif format_id == "aar":

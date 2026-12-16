@@ -579,6 +579,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "cab-rs" => "cab-rs",
         "compound-rs" => "compound-rs",
         "object-views-rs" => "object-views-rs",
+        "disk-images-rs" => "disk-images-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -727,7 +728,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
     for fixture in fixtures.iter().filter(|row| {
         matches!(
             row["provider"].as_str(),
-            Some("compound-rs" | "object-views-rs")
+            Some("compound-rs" | "object-views-rs" | "disk-images-rs")
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {
         let source = fixture["source"]
@@ -748,6 +749,15 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             }
             "tests/fixtures/object-views/linux.bin" => {
                 include_bytes!("../../../tests/fixtures/object-views/linux.bin")
+            }
+            "tests/fixtures/disk/mbr-extended.img" => {
+                include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
+            }
+            "tests/fixtures/disk/gpt-512.img" => {
+                include_bytes!("../../../tests/fixtures/disk/gpt-512.img")
+            }
+            "tests/fixtures/disk/apple.img" => {
+                include_bytes!("../../../tests/fixtures/disk/apple.img")
             }
             "tests/fixtures/firmware/notes.ihex" => {
                 include_bytes!("../../../tests/fixtures/firmware/notes.ihex")

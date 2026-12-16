@@ -1375,6 +1375,65 @@
           {"member": "Files/001/Sections/002/Section.bin", "describes": "Files/001/Sections/002/Decoded/001/Data.bin"}
         ]
       }
+    },
+    {
+      "id": "mbr/extended",
+      "provider": "disk-images-rs",
+      "format": "mbr",
+      "source": "tests/fixtures/disk/mbr-extended.img",
+      "name": "mbr-extended.img",
+      "creator": {"name": "sfdisk", "version": "2.42.2", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "3b16971f134486cab3c8fea07689265c10355c227498830f9817df0f01203bf0",
+      "expected_by": {"name": "sfdisk", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Partition 1.img", "kind": "file", "size": 4096, "sha256": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7"},
+        {"id": 1, "path": "Partition 5.img", "kind": "file", "size": 8192, "sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47"},
+        {"id": 2, "path": "Partition 6.img", "kind": "file", "size": 20480, "sha256": "c5d303269d32d576c10ff07befa7b51055104c653c893477a08f89b5e3a15867"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "gpt/primary",
+      "provider": "disk-images-rs",
+      "format": "gpt",
+      "source": "tests/fixtures/disk/gpt-512.img",
+      "name": "gpt-512.img",
+      "creator": {"name": "sfdisk", "version": "2.42.2", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "9ca1d996c181c70af02bdd6d75b276dc55f3f0ea52de4f922eecad506b769f45",
+      "expected_by": {"name": "sfdisk", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Partition 1 - North.img", "kind": "file", "size": 4096, "sha256": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7"},
+        {"id": 1, "path": "Partition 2 - Files.img", "kind": "file", "size": 4096, "sha256": "f7259efae0a2f3a9d2c5144a4d0f91a1b26e5a56c2e6dac13ff75e9ca4ff5d20"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "apm/apple",
+      "provider": "disk-images-rs",
+      "format": "apm",
+      "source": "tests/fixtures/disk/apple.img",
+      "name": "apple.img",
+      "creator": {"name": "GNU Parted", "version": "3.8", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "36b62100d7b820a708f2128a920a4adbd87dbd6b1c5d59db458457a1fbcc3732",
+      "expected_by": {"name": "mmls", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "Partition 2 - Archive.img", "kind": "file", "size": 18432, "sha256": "69826aacd617c90988e2d52b5e61472bf2a2e0fc2cb86a417d728eef75c7d6cf"},
+        {"id": 1, "path": "Partition 3 - Data.img", "kind": "file", "size": 30720, "sha256": "4c7eea521d2218c5965fd3666c694a967a939e29a6928d528b6ed1101176b8ac"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "raw-disk/whole",
+      "provider": "disk-images-rs",
+      "format": "raw-disk",
+      "source": "tests/fixtures/disk/gpt-512.img",
+      "name": "gpt-512.img",
+      "creator": {"name": "sfdisk", "version": "2.42.2", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "9ca1d996c181c70af02bdd6d75b276dc55f3f0ea52de4f922eecad506b769f45",
+      "expected_by": {"name": "whole input", "version": "1"},
+      "entries": [{"id": 0, "path": "Disk image.bin", "kind": "file", "size": 98304, "sha256": "9ca1d996c181c70af02bdd6d75b276dc55f3f0ea52de4f922eecad506b769f45"}],
+      "test": "unverified",
+      "entry_point": "explicit"
     }
   ],
   "negative": [
@@ -2074,6 +2133,63 @@
       "mutation": [{"set": {"offset": 89, "hex": "c0"}}, {"set": {"offset": 104, "hex": "01"}}],
       "expect": {"operation": "list", "contained": true, "listed": 6},
       "note": "The first section uses the unsupported PI compression format. Its raw entry remains available with a warning and its two child entries are absent. The second section still opens."
+    },
+    {
+      "id": "gpt/primary/truncated",
+      "category": "truncated",
+      "from": "gpt/primary",
+      "mutation": [{"truncate": 97792}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Remove the backup header."
+    },
+    {
+      "id": "gpt/primary/corrupt_header",
+      "category": "corrupt_header",
+      "from": "gpt/primary",
+      "mutation": [{"set": {"offset": 568, "hex": "ff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The primary header checksum no longer covers the disk GUID."
+    },
+    {
+      "id": "apm/apple/unsupported_method",
+      "category": "unsupported_method",
+      "from": "apm/apple",
+      "mutation": [{"set": {"offset": 16, "hex": "0001"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "The image declares a driver descriptor."
+    },
+    {
+      "id": "apm/apple/duplicate_name",
+      "category": "duplicate_name",
+      "from": "apm/apple",
+      "mutation": [{"set": {"offset": 1040, "hex": "4461746100"}}],
+      "expect": {"operation": "raw_extract", "contained": true, "written": {"Partition 2 - Data.img": "Partition 2 - Archive.img", "Partition 3 - Data.img": "Partition 3 - Data.img"}},
+      "note": "Two equal labels retain distinct map numbers."
+    },
+    {
+      "id": "apm/apple/path_traversal",
+      "category": "path_traversal",
+      "from": "apm/apple",
+      "mutation": [{"set": {"offset": 1040, "hex": "2e2e2f6e6f746500"}}],
+      "expect": {"operation": "raw_extract", "contained": true, "written": {"Partition 2 - ..%2Fnote.img": "Partition 2 - Archive.img", "Partition 3 - Data.img": "Partition 3 - Data.img"}},
+      "note": "A separator in a label stays in one escaped component."
+    },
+    {
+      "id": "mbr/extended/oversized_entry",
+      "category": "oversized_entry",
+      "from": "mbr/extended",
+      "max_entry_bytes": 128,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "The primary partition exceeds the entry limit."
+    },
+    {
+      "id": "mbr/extended/missing_volume",
+      "category": "missing_volume",
+      "from": "mbr/extended",
+      "name": "disk.img.002",
+      "mutation": [{"drop_first": 100}],
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "Only a second split file is present."
     }
   ],
   "not_applicable": [
@@ -2100,7 +2216,8 @@
       "provider": "object-views-rs",
       "category": "path_traversal",
       "reason": "No file paths are read. Each resource label becomes one escaped component. Unit tests cover separators, device names and long labels."
-    }
+    },
+    {"provider": "disk-images-rs", "category": "wrong_password", "reason": "Partition maps and the whole disk view have no password operation."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

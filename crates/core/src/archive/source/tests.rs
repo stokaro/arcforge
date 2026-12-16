@@ -23,6 +23,9 @@ static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 /// A temporary folder of its own, removed afterwards.
 struct Folder(PathBuf);
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod partitions;
+
 impl Folder {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
@@ -2866,7 +2869,7 @@ fn root_opens(folder: &Path) -> usize {
 }
 
 /// A TAR of one regular file.
-#[cfg(unix)]
+#[cfg(any(unix, all(windows, not(arcforge_variant = "unpacker-free"))))]
 fn tar_of(name: &str, data: &[u8]) -> Vec<u8> {
     let mut header = [0u8; 512];
     header[..name.len()].copy_from_slice(name.as_bytes());

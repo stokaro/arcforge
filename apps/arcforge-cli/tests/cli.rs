@@ -29,8 +29,7 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    // The ZIP provider, the single-file stream provider, RAR, 7z and TAR.
-    assert_eq!(report["data"]["archive_provider_count"], 10);
+    assert_eq!(report["data"]["archive_provider_count"], 11);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -101,7 +100,11 @@ fn doctor_reports_supported_archive_operations() {
             "pe",
             "object-files",
             "ihex",
-            "uefi"
+            "uefi",
+            "mbr",
+            "gpt",
+            "apm",
+            "raw-disk"
         ])
     );
 }
@@ -346,6 +349,10 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "msi",
             "nsis",
             "inno",
+            "mbr",
+            "gpt",
+            "apm",
+            "raw-disk",
             "ihex",
             "uefi",
             "ole-cfb"

@@ -1,5 +1,6 @@
 //! File-backed, read-only views. Raw regions never need a second copy of
 //! the source. Generated headers and text stay separate from original data.
+pub(in crate::archive) mod disk;
 mod firmware;
 mod ihex;
 mod image;
@@ -107,6 +108,9 @@ pub(super) fn pe_header(header: &[u8]) -> bool {
 }
 
 pub(super) fn signature(bytes: &[u8]) -> Option<&'static str> {
+    if let Some(label) = disk::table_label(bytes) {
+        return Some(label);
+    }
     ObjectProvider.recognizes(bytes).then(|| {
         if ihex::recognizes(bytes) {
             "Intel HEX"
