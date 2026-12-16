@@ -277,6 +277,37 @@ The workflow runs on relevant pull requests and can also be started manually.
 It also records the [Installer rehearsal](mac-app-store-setup.md#rehearse-the-installer-package-locally)
 for each product, using the same three input ZIPs.
 
+#### Repeat builds of the ARM64 Store packages
+
+On December 16, 2026, two jobs built each development ZIP independently
+([#61](https://github.com/stokaro/arcforge/issues/61)). In each pair, the
+ZIPs matched byte for byte, including the executables and their ad hoc
+signatures. The two checksum files also matched.
+
+| Product | Build jobs | ZIP entries | Bytes | SHA-256 of both product ZIPs |
+| --- | --- | ---: | ---: | --- |
+| ArcForge | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258522) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067257158) | 200 | 72,657,632 | `d0c63b28c6d152c0c616f441c04dd7e1b57d1a404c82ab2e2c303911f3e1018f` |
+| Unpacker Free | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258436) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067256762) | 196 | 47,971,653 | `6ea06331fe08bd7d83656b028a8f66bc122a3bfd11cf8bd3c4f167613b974300` |
+
+All four jobs checked out the clean test merge
+`b01ca857d4ea1e9fe9be93fd9cbeae6f2ccadbc3` (same tree as
+[dbe03b353](https://github.com/stokaro/arcforge/commit/dbe03b35331e2a02490ca03c9f67176089e4e2da)).
+Each reported a Rust cache miss and compiled ArcForge in release mode.
+The build inputs included the pinned lockfile, Rust 1.100.1, Xcode 26.3
+with the macOS 26.2 SDK and the `macos-15-arm64` runner image
+`20261207.0585.1` (macOS 15.8.3, build 24H241).
+
+To repeat, run `cargo xtask package` and `cargo xtask verify-package`
+in two fresh checkouts with `--target aarch64-apple-darwin` and the same
+`--variant app-store` or `--variant unpacker-free` in both. For the hosted
+jobs, verify each Actions artifact against its own digest and unpack it to
+a separate directory. These outer ZIPs differ in timestamps and, for
+Unpacker Free, entry order. In each directory, run `shasum -a 256 -c *.zip.sha256`
+and compare the enclosed product ZIP and sidecar with their counterparts
+using `cmp`. Each product ZIP also passed its entry CRC checks. This sample
+does not measure Intel or universal builds, distribution signatures,
+timestamp services or installer packages.
+
 ### Unpacker Free variant
 
 `cargo xtask package --variant unpacker-free` builds ArcForge Unpacker Free
