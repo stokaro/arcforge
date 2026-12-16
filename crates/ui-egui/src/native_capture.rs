@@ -323,6 +323,13 @@ pub enum Scene {
     CompoundStream,
     InstallerFile,
     InstallerMedia,
+    ResourceBitmap,
+    NsisFile,
+    InnoFile,
+    AppleArchiveFile,
+    ApplePackageFile,
+    UefiSection,
+    HexAddressRange,
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
@@ -463,6 +470,13 @@ impl Scene {
         Self::CompoundStream,
         Self::InstallerFile,
         Self::InstallerMedia,
+        Self::ResourceBitmap,
+        Self::NsisFile,
+        Self::InnoFile,
+        Self::AppleArchiveFile,
+        Self::ApplePackageFile,
+        Self::UefiSection,
+        Self::HexAddressRange,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
@@ -552,6 +566,13 @@ impl Scene {
             Self::CompoundStream => "132-compound-stream",
             Self::InstallerFile => "133-installer-file",
             Self::InstallerMedia => "134-installer-media",
+            Self::ResourceBitmap => "135-resource-bitmap",
+            Self::NsisFile => "136-nsis-file",
+            Self::InnoFile => "137-inno-file",
+            Self::AppleArchiveFile => "138-apple-archive-file",
+            Self::ApplePackageFile => "139-apple-package-file",
+            Self::UefiSection => "140-uefi-section",
+            Self::HexAddressRange => "141-hex-address-range",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
@@ -2155,7 +2176,16 @@ impl ArchiveWorkspace {
                         .join(storage::SPLIT_FIRST),
                 );
             }
-            Scene::CompoundStream | Scene::InstallerFile | Scene::InstallerMedia => {
+            Scene::CompoundStream
+            | Scene::InstallerFile
+            | Scene::InstallerMedia
+            | Scene::ResourceBitmap
+            | Scene::NsisFile
+            | Scene::InnoFile
+            | Scene::AppleArchiveFile
+            | Scene::ApplePackageFile
+            | Scene::UefiSection
+            | Scene::HexAddressRange => {
                 return self.prepare_compound_capture(scene, context, saved_copy);
             }
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),

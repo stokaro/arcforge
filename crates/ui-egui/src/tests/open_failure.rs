@@ -37,6 +37,48 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
             include_bytes!("../../../../tests/fixtures/compound/external.msi").as_slice(),
             None,
         ),
+        (
+            Scene::ResourceBitmap,
+            "Gallery.dll",
+            include_bytes!("../../../../tests/fixtures/object-views/bitmap.bin").as_slice(),
+            None,
+        ),
+        (
+            Scene::NsisFile,
+            "Paper Setup.exe",
+            include_bytes!("../../../../tests/fixtures/nsis/solid-lzma.bin").as_slice(),
+            Some("These are original test files.\n"),
+        ),
+        (
+            Scene::InnoFile,
+            "Journal Setup.exe",
+            include_bytes!("../../../../tests/fixtures/inno/solid-zip.bin").as_slice(),
+            Some("Original test material.\n"),
+        ),
+        (
+            Scene::AppleArchiveFile,
+            "Swatches.aar",
+            include_bytes!("../../../../tests/fixtures/apple-archive/linked.aar").as_slice(),
+            Some("Blue color\n"),
+        ),
+        (
+            Scene::ApplePackageFile,
+            "Swatches.pkg",
+            include_bytes!("../../../../tests/fixtures/apple-archive/example.pkg").as_slice(),
+            Some("Blue color\n"),
+        ),
+        (
+            Scene::UefiSection,
+            "Records.fv",
+            include_bytes!("../../../../tests/fixtures/firmware/nested.fv").as_slice(),
+            Some("One record.\n"),
+        ),
+        (
+            Scene::HexAddressRange,
+            "Addresses.hex",
+            include_bytes!("../../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
+            Some("offset two\n"),
+        ),
     ] {
         fs::write(folder.join(name), bytes).unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -60,7 +102,12 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
                 assert_eq!(view.archive_name, name);
                 assert_eq!(view.preview.as_deref(), expected);
                 assert!(!view.picker_pending);
-                if expected.is_none() {
+                assert_eq!(
+                    view.image_size,
+                    (scene == Scene::ResourceBitmap).then_some([16, 16])
+                );
+                assert_eq!(view.missing.is_some(), scene == Scene::InstallerMedia);
+                if scene == Scene::InstallerMedia {
                     assert_eq!(view.missing.as_deref(), Some("notes.cab"));
                     let (label, clip) = painted_text_rect(&output, "This file needs “notes.cab”.")
                         .expect("visible cabinet notice");

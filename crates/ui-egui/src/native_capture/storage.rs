@@ -1,4 +1,4 @@
-//! Compound files, split ZIP, AppleDouble extraction and macOS metadata inspector
+//! Read-only file views, split ZIP, AppleDouble extraction and macOS metadata inspector
 //! capture states.
 
 use std::path::Path;
@@ -29,6 +29,7 @@ pub struct ReadyCompound {
     pub selection_count: usize,
     pub inspector_tab: u8,
     pub preview: Option<String>,
+    pub image_size: Option<[usize; 2]>,
     pub missing: Option<String>,
     pub picker_pending: bool,
     pub dirty: bool,
@@ -104,6 +105,13 @@ impl ArchiveWorkspace {
             Scene::CompoundStream => ("Notebook.cfb", "First/plain"),
             Scene::InstallerFile => ("Field Notes.msi", guide),
             Scene::InstallerMedia => ("Separate media.msi", guide),
+            Scene::ResourceBitmap => ("Gallery.dll", "Converted/BITMAP/103/1033.bmp"),
+            Scene::NsisFile => ("Paper Setup.exe", "Read me.txt"),
+            Scene::InnoFile => ("Journal Setup.exe", "Notes.txt"),
+            Scene::AppleArchiveFile => ("Swatches.aar", "Documents/Notes.txt"),
+            Scene::ApplePackageFile => ("Swatches.pkg", "Example/Documents/Notes.txt"),
+            Scene::UefiSection => ("Records.fv", "Files/001/Sections/001/Decoded/001/Data.bin"),
+            Scene::HexAddressRange => ("Addresses.hex", "Data/0xFFFFFE00.bin"),
             _ => return Err(format!("{} is not a compound scene", scene.name())),
         };
         let fixture = saved_copy.with_file_name(STORAGE_FOLDER).join(archive);
@@ -151,8 +159,27 @@ impl ArchiveWorkspace {
                 Some(reference.to_owned())
             }
         };
+        let mut image_size = None;
         let preview = match &self.preview {
+            Some(loaded)
+                if loaded.preview.entry_id == entry.id && scene == Scene::ResourceBitmap =>
+            {
+                let image = loaded.image.as_ref().ok_or_else(|| {
+                    loaded
+                        .image_error
+                        .clone()
+                        .unwrap_or_else(|| "The selected bitmap did not decode.".into())
+                })?;
+                if !self.preview_show_image || self.preview_texture.is_none() {
+                    return Ok(None);
+                }
+                image_size = Some(image.size);
+                None
+            }
             Some(loaded) if loaded.preview.entry_id == entry.id && missing.is_none() => {
+                if self.preview_hex || loaded.text_rows.is_none() {
+                    return Err(format!("{} did not show a text preview", scene.name()));
+                }
                 let bytes = loaded.preview.bytes.as_slice();
                 if bytes.len() > 128 {
                     return Err("unexpected compound preview length".into());
@@ -174,6 +201,7 @@ impl ArchiveWorkspace {
             selection_count: self.selection_count(),
             inspector_tab: self.inspector_tab,
             preview,
+            image_size,
             missing,
             picker_pending: self.native_picker_pending(),
             dirty: self.has_unsaved_changes(),

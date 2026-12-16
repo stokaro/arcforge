@@ -163,6 +163,13 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("132-compound-stream", None),
     ("133-installer-file", None),
     ("134-installer-media", None),
+    ("135-resource-bitmap", None),
+    ("136-nsis-file", None),
+    ("137-inno-file", None),
+    ("138-apple-archive-file", None),
+    ("139-apple-package-file", None),
+    ("140-uefi-section", None),
+    ("141-hex-address-range", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -3110,7 +3117,16 @@ fn validate_scene(
         validate_volume_set_info_state(value)?;
     } else if matches!(
         scene,
-        "132-compound-stream" | "133-installer-file" | "134-installer-media"
+        "132-compound-stream"
+            | "133-installer-file"
+            | "134-installer-media"
+            | "135-resource-bitmap"
+            | "136-nsis-file"
+            | "137-inno-file"
+            | "138-apple-archive-file"
+            | "139-apple-package-file"
+            | "140-uefi-section"
+            | "141-hex-address-range"
     ) {
         storage::validate_compound(value, scene)?;
     } else if scene == "95-split-zip-info" {
@@ -9910,6 +9926,62 @@ mod tests {
                 None,
                 Some("notes.cab"),
             ),
+            (
+                "135-resource-bitmap",
+                "Gallery.dll",
+                "pe",
+                "Converted/BITMAP/103/1033.bmp",
+                None,
+                None,
+            ),
+            (
+                "136-nsis-file",
+                "Paper Setup.exe",
+                "nsis",
+                "Read me.txt",
+                Some("These are original test files.\n"),
+                None,
+            ),
+            (
+                "137-inno-file",
+                "Journal Setup.exe",
+                "inno",
+                "Notes.txt",
+                Some("Original test material.\n"),
+                None,
+            ),
+            (
+                "138-apple-archive-file",
+                "Swatches.aar",
+                "aar",
+                "Documents/Notes.txt",
+                Some("Blue color\n"),
+                None,
+            ),
+            (
+                "139-apple-package-file",
+                "Swatches.pkg",
+                "pkg",
+                "Example/Documents/Notes.txt",
+                Some("Blue color\n"),
+                None,
+            ),
+            (
+                "140-uefi-section",
+                "Records.fv",
+                "uefi",
+                "Files/001/Sections/001/Decoded/001/Data.bin",
+                Some("One record.\n"),
+                None,
+            ),
+            (
+                "141-hex-address-range",
+                "Addresses.hex",
+                "ihex",
+                "Data/0xFFFFFE00.bin",
+                Some("offset two\n"),
+                None,
+            ),
         ] {
             assert!(SCENES.contains(&(name, None)), "{name} is missing");
             let mut observed = scene();
@@ -9921,6 +9993,12 @@ mod tests {
             observed["native_picker_pending"] = json!(false);
             observed["compound"] =
                 json!({"format":format,"inspector_tab":0,"preview":preview,"missing":missing});
+            if name == "135-resource-bitmap" {
+                assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
+                observed["preview_image_size"] = json!([8, 16]);
+                assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
+                observed["preview_image_size"] = json!([16, 16]);
+            }
             validate_scene(&observed, name, None, [1280, 800]).unwrap();
             for (key, bad) in [
                 ("/snapshot_id", Value::Null),
