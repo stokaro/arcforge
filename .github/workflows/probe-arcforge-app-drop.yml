@@ -50,7 +50,7 @@ jobs:
         run: cargo build --locked --target "$TARGET" -p arcforge --features native-capture
       - name: Drop on an app window and on TextEdit's Dock icon, edit there and update the archive
         env:
-          TEST_FINDER_APP_ICON: "true"
+          TEST_FINDER_APP_ICON: ${{ inputs.finder_app_icon }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-dock-evidence"

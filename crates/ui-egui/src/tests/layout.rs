@@ -1067,3 +1067,65 @@ fn a_window_size_is_saved_for_the_next_launch() {
     assert_eq!(workspace.status, status);
     assert!(workspace.settings_saver.is_none());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "hosted macOS experiment only"]
+fn measure_eager_recovery_for_non_drag_selections() {
+    let context = egui::Context::default();
+    for (count, bytes) in [
+        (1usize, 1024usize),
+        (128, 1024),
+        (512, 1024),
+        (1, 16 * 1024 * 1024),
+    ] {
+        let fixture = Fixture::new(b"unused.txt");
+        let body = vec![b'A'; bytes];
+        let names: Vec<_> = (0..count).map(|i| format!("Report {i:04}.txt")).collect();
+        let files: Vec<_> = names
+            .iter()
+            .map(|name| (name.as_bytes(), body.as_slice()))
+            .collect();
+        fs::write(&fixture.path, stored_zip_entries(&files)).unwrap();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_archive_drag_attached(true);
+        assert!(workspace.can_begin_archive_drag());
+        workspace.selected_entries = (0..count).map(|i| i as _).collect();
+        let start = std::time::Instant::now();
+        workspace.trial_prepare_on_selection(&context);
+        eprintln!(
+            "MEASURE dispatch count={count} size_each={bytes} elapsed_us={}",
+            start.elapsed().as_micros()
+        );
+        workspace.trial_measure_ready(count);
+        eprintln!(
+            "MEASURE prepare_and_discard count={count} size_each={bytes} elapsed_us={}",
+            start.elapsed().as_micros()
+        );
+        if count == 128 {
+            eprintln!("MEASURE start 32 non-drag selections every 33ms");
+            let mut max = 0;
+            let arrow = std::time::Instant::now();
+            for index in 0..32 {
+                workspace.selected_entries = std::iter::once(index).collect();
+                let start = std::time::Instant::now();
+                workspace.trial_prepare_on_selection(&context);
+                max = max.max(start.elapsed().as_micros());
+                std::thread::sleep(std::time::Duration::from_millis(33));
+            }
+            workspace.selected_entries.clear();
+            workspace.trial_prepare_on_selection(&context);
+            eprintln!(
+                "MEASURE end non-drag elapsed_us={} worst_dispatch_us={max}",
+                arrow.elapsed().as_micros()
+            );
+            workspace.selected_entries = (0..count).map(|i| i as _).collect();
+            workspace.trial_prepare_on_selection(&context);
+            std::thread::sleep(std::time::Duration::from_millis(33));
+            workspace.selected_entries.clear();
+            workspace.trial_prepare_on_selection(&context);
+            std::thread::sleep(std::time::Duration::from_millis(750));
+            eprintln!("MEASURE 128-file selection canceled by clearing at 33ms");
+        }
+    }
+}

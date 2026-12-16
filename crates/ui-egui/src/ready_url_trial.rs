@@ -150,3 +150,29 @@ impl ArchiveWorkspace {
         Some(paths)
     }
 }
+
+// Measurements are confined to the hosted experiment.
+#[cfg(test)]
+impl ArchiveWorkspace {
+    pub(crate) fn trial_measure_ready(&self, count: usize) {
+        let p = self.eager_trial.pending.as_ref().unwrap();
+        let reply = p
+            .result
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .unwrap();
+        let paths = reply.0.as_ref().unwrap().paths.clone();
+        assert_eq!(paths.len(), count);
+        assert!(paths.iter().all(|p| p.is_file()));
+        let start = std::time::Instant::now();
+        drop(reply);
+        eprintln!(
+            "MEASURE withdraw count={count} elapsed_us={}",
+            start.elapsed().as_micros()
+        );
+        assert!(
+            paths
+                .iter()
+                .all(|p| !p.exists() && !p.parent().unwrap().exists())
+        );
+    }
+}
