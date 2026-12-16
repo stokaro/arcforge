@@ -585,6 +585,104 @@ func captureSettings() throws {
     try closeForm("ArcForgeSettings", archive: photos)
 }
 
+/// Check both entrances to View against the actual archive row. The same
+/// row should stay selected and reclaim the panel's space at each endpoint.
+func capturePaneCommands(_ archive: URL) throws {
+    func notes() -> AXUIElement? {
+        guard let window = archiveWindow() else { return nil }
+        return descendants(window).first { node in
+            role(node) == "AXRow" && ["AXTitle", "AXDescription", "AXValue"].contains {
+                let name = text(node, $0) ?? ""
+                return name == "Notes.txt" || name.hasPrefix("Notes.txt, ")
+            }
+        }
+    }
+    func click(_ point: CGPoint) throws {
+        var hit: AXUIElement?
+        var owner: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == processIdentifier() else {
+            throw Failure("ArcForge does not own the pane replay's click target")
+        }
+        for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)
+                else { throw Failure("Could not make a pointer event") }
+            event.post(tap: .cghidEventTap)
+            pause(0.08)
+        }
+    }
+    func view(_ title: String, image: String? = nil) throws {
+        let view = try openMenu("View")
+        try highlight(title, in: view.menu)
+        if let image {
+            try require(shoot(image, area: union([archiveWindow(), view.menu])), "No View menu image")
+        }
+        try press(Key.enter)
+        record("View > \(title)", keys: view.how + ", Down, Return")
+    }
+    func toolbar(_ pane: String) throws {
+        let names = [pane, "Show \(pane)", "Hide \(pane)", "Toggle \(pane)"].map { $0.lowercased() }
+        let button = try awaitState("No \(pane) control in the toolbar") {
+            toolbarItem { node in
+                ["AXButton", "AXCheckBox", "AXToggleButton"].contains(role(node))
+                    && ["AXTitle", "AXDescription", "AXLabel", "AXHelp", "AXIdentifier"].contains {
+                        names.contains((text(node, $0) ?? "").lowercased())
+                    }
+            }.flatMap(bounds)
+        }
+        try click(CGPoint(x: button.midX, y: button.midY))
+        record("toggled \(pane)", keys: "Quartz toolbar click")
+    }
+    func row(_ step: String, selection: Bool = true) throws -> CGRect {
+        pause(0.65)
+        let rect = try awaitState("Missing archive row after \(step)") { notes().flatMap(bounds) }
+        let selected = notes().flatMap { text($0, "AXSelected") } == "1"
+        record(step, keys: "AXRow", ["left": rect.minX, "right": rect.maxX, "selected": selected])
+        try require(!selection || selected, "The selection was lost after \(step)")
+        return rect
+    }
+    func restored(_ frame: CGRect, _ expected: CGRect) throws {
+        try require(abs(frame.minX - expected.minX) <= 1 && abs(frame.maxX - expected.maxX) <= 1,
+                    "Expected the original archive edges \(expected), found \(frame)")
+    }
+    try start(archive)
+    let before = try row("launch", selection: false)
+    try click(CGPoint(x: before.minX + 64, y: before.midY))
+    let open = try row("select Notes.txt")
+    try view("Hide Sidebar", image: "01-hide-sidebar")
+    let left = try row("close Sidebar from View")
+    try require(left.minX < open.minX - 60 && abs(left.maxX - open.maxX) <= 1, "The sidebar did not release its width")
+    try press(11, .maskCommand)
+    try restored(row("reopen Sidebar with Command-B"), open)
+    try toolbar("Sidebar")
+    try restored(row("close Sidebar in the toolbar"), left)
+    try view("Show Sidebar")
+    try restored(row("reopen Sidebar from View"), open)
+    try view("Hide Inspector")
+    let right = try row("close Inspector from View")
+    try require(right.maxX > open.maxX + 60 && abs(right.minX - open.minX) <= 1, "The inspector did not release its width")
+    try press(34, .maskCommand)
+    try restored(row("reopen Inspector with Command-I"), open)
+    try press(34, .maskCommand)
+    try restored(row("close Inspector with Command-I"), right)
+    try view("Show Inspector", image: "02-show-inspector")
+    try restored(row("reopen Inspector from View"), open)
+    try press(11, .maskCommand)
+    try restored(row("close Sidebar before quit"), left)
+    try press(34, .maskCommand)
+    let wide = try row("close Inspector before quit")
+    try require(abs(wide.minX - left.minX) <= 1 && abs(wide.maxX - right.maxX) <= 1, "Both panes should be hidden")
+    quit()
+    try start(archive)
+    try restored(row("restore hidden panes on restart", selection: false), wide)
+    try toolbar("Sidebar")
+    try restored(row("restore Sidebar after restart", selection: false), right)
+    try press(34, .maskCommand)
+    try restored(row("restore Inspector after restart", selection: false), open)
+    quit()
+    report["pane_commands_checked"] = true
+}
+
 /// Exercise the bundled CLI in a disposable account directory. Never ask
 /// for administrator privileges or change the runner's own login files.
 func captureCliLink(_ archive: URL) throws {
@@ -1722,6 +1820,14 @@ let settings = futureSettings
     : #"{"appearance":"system","window":{"width":1180,"height":760}}"#
 let originalSettings = Data(settings.utf8)
 try originalSettings.write(to: settingsFile)
+if let path = environment["ARCFORGE_CAPTURE_PANE_COMMANDS"] {
+    stage("View, keyboard and toolbar pane commands") {
+        try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
+        try capturePaneCommands(URL(fileURLWithPath: path))
+    }
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
 if let path = environment["ARCFORGE_CAPTURE_CLI_LINK"] {
     stage("install, repair and remove the CLI from the app menu") {
         try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
