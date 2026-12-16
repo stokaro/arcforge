@@ -1286,7 +1286,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "ready_for_archive_operations":true,
         "archive_provider_count":9,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
-            "brotli","lzip","compress","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","xar",
+            "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","xar",
             "deb","rpm","pkg","cab","ole-cfb","msi"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",

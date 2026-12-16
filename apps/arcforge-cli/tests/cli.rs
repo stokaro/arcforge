@@ -79,6 +79,8 @@ fn doctor_reports_supported_archive_operations() {
             "brotli",
             "lzip",
             "compress",
+            "deflate-raw",
+            "lzma2-raw",
             "rar",
             "7z",
             "tar-ustar",
@@ -284,6 +286,20 @@ fn formats_doctor_and_commands_share_the_support_records() {
     assert_eq!(gzip["summary"], "partial");
     assert_eq!(gzip["provider"], "stream-rs");
 
+    for format in ["deflate-raw", "lzma2-raw"] {
+        let raw = records.iter().find(|r| r["id"] == format).unwrap();
+        assert_eq!(raw["provider"], "stream-rs");
+        assert!(raw.get("extensions").is_none());
+        let operations = raw["operations"].as_array().unwrap();
+        for (operation, expected) in [("detect", "unsupported"), ("read_stream", "partial")] {
+            let item = operations
+                .iter()
+                .find(|op| op["operation"] == operation)
+                .unwrap();
+            assert_eq!(item["status"], expected, "{format} {operation}");
+        }
+    }
+
     let doctor: serde_json::Value =
         serde_json::from_slice(&cli(&["doctor", "--json"]).stdout).expect("valid JSON");
     let support = &doctor["data"]["format_support"];
@@ -307,6 +323,8 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "brotli",
             "lzip",
             "compress",
+            "deflate-raw",
+            "lzma2-raw",
             "rar",
             "ar",
             "cpio",

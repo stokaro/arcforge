@@ -1402,6 +1402,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "brotli",
                         "lzip",
                         "compress",
+                        "deflate-raw",
+                        "lzma2-raw",
                         "rar",
                         "7z",
                         "tar-ustar",
