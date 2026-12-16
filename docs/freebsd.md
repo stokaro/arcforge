@@ -80,7 +80,8 @@ The workflow also checks the dependency tree for desktop crates, creates
 a ZIP on both mounts, lists it, previews and tests its entry, compares
 its SHA-256 with the system tool and compares the extracted bytes with
 `cmp`. It checks a refused cross-volume move with `getextattr`.
-The [native run at 8d7a8299](https://github.com/stokaro/arcforge/actions/runs/49776019316/job/153346716412)
+The [native run at 5b1f2be3](https://github.com/stokaro/arcforge/actions/runs/49783793512/job/153373514786)
 used FreeBSD 15.1-RELEASE-p8 amd64 and Rust 1.100.1. On each mount the
-platform, core and CLI suites passed 1,895 tests with 23 ignored. That
-run predates the standalone ZIP check and the additional format fixtures.
+platform, core and CLI suites passed 1,951 tests with 23 ignored. The ZIP
+round trip passed on both mounts. The source and its user attribute
+survived the refused move from UFS2 to tmpfs.
