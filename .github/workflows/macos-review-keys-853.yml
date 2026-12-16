@@ -11,11 +11,11 @@ permissions:
   contents: read
 
 env:
-  PACKAGE_COMMIT: "625ace3a33a22823eca3d824ba5234782c13ca67"
+  PACKAGE_COMMIT: "6669fa4b1c103b22a3d7e660bfb7358c7457aa72"
 
 concurrency:
   group: macos-review-keys-853
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   macos:
@@ -57,13 +57,13 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          archives=("$GITHUB_WORKSPACE/dist"/arcforge-*-"$TARGET"*.zip)
-          test "${#archives[@]}" -eq 1
+          archives=("$GITHUB_WORKSPACE/dist-free"/arcforge-*-"$TARGET"*.zip)
+          test "${#archives[@]}" -eq 1 || { echo "Expected exactly one free package"; exit 1; }
           bundle=$(basename "${archives[0]}" .zip)
           out="$RUNNER_TEMP/replay"
           mkdir -p "$out" "$RUNNER_TEMP/package"
-          (cd "$GITHUB_WORKSPACE/dist" && shasum -a 256 -c "$bundle.zip.sha256")
-          ditto -x -k "$GITHUB_WORKSPACE/dist/$bundle.zip" "$RUNNER_TEMP/package"
+          (cd "$GITHUB_WORKSPACE/dist-free" && shasum -a 256 -c "$bundle.zip.sha256")
+          ditto -x -k "$GITHUB_WORKSPACE/dist-free/$bundle.zip" "$RUNNER_TEMP/package"
           build="$RUNNER_TEMP/package/$bundle/ArcForge.app/Contents/Resources/BUILD-INFO.json"
           product="${PACKAGE_COMMIT:-$GITHUB_SHA}"
           jq -e --arg head "$product" '.source_commit == $head and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "free"' "$build"
