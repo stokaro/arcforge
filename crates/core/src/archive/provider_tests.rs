@@ -45,10 +45,10 @@ mod interrupted_saves;
 mod local_name_evidence;
 mod methods;
 mod move_entries;
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-mod object_views;
 mod new_folders;
 mod no_hard_links;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod object_views;
 mod open_stages;
 mod portable_cleanup;
 mod recovery;
