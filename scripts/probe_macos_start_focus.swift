@@ -430,7 +430,7 @@ func alertKeys(_ place: String, _ buttons: [String], _ keys: [(String, CGKeyCode
         }
         keyPress(code, flags)
         pause(0.5)
-        if checkReview { shoot("\(prefix)-\(name)") }
+        if checkReview { shoot("\(prefix)-\(steps.count)-\(name)") }
         var open = sheet() != nil
         if name == "Tab" || name == "Shift-Tab" || !open {
             steps.append("\(name): \(open ? focus() : "CLOSED, " + focus())")
@@ -480,13 +480,14 @@ if ProcessInfo.processInfo.environment["FOCUS_PART"] == "review-keys" {
         pause(0.5)
         for (place, action) in [("New Archive, contents", "Choose Destination…"),
                                 ("extraction, metadata", "Extract with Metadata")] {
-            let keys = navigation ? [fromList, tab, back, enter] : [enter]
+            let keys = navigation ? [fromList, tab, back, back, tab, enter] : [enter]
             var result = try alertKeys(place, [action], keys)
             result["keyboard_navigation"] = navigation
             let steps = result["steps"] as? [String] ?? []
             let startsInList = steps.first == "open: AXTextArea Details"
-            let traversed = steps.count == 5 && steps[1].hasSuffix("Tabs: AXTextArea Details")
+            let traversed = steps.count == 7 && steps[1].hasSuffix("Tabs: AXTextArea Details")
                 && steps[2] == "Tab: AXButton \(action)" && steps[3] == "Shift-Tab: AXTextArea Details"
+                && steps[4] == "Shift-Tab: AXButton Cancel" && steps[5] == "Tab: AXTextArea Details"
             let passed = (navigation ? traversed : startsInList && steps.count == 2)
                 && steps.last?.hasPrefix("Return: CLOSED") == true && result["confirmed"] as? Bool == true
             result["passed"] = passed

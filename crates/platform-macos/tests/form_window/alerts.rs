@@ -77,17 +77,7 @@ fn check(
         .unwrap();
     }
     drive::wait();
-    // With a hidden owner, AppKit may not publish attachedSheet on the
-    // parent. The child still identifies its own sheet parent.
-    let sheet = objc2_app_kit::NSApplication::sharedApplication(mtm)
-        .windows()
-        .into_iter()
-        .find(|child| {
-            child
-                .sheetParent()
-                .is_some_and(|parent| std::ptr::eq(&*parent, &*window))
-        })
-        .expect("the owner's sheet");
+    let sheet = drive::sheet(mtm, &window);
     let root = sheet.contentView().unwrap();
     if disclose {
         let details = find(&root, &|view| {

@@ -10,6 +10,7 @@ mod forms;
 mod menus;
 mod pages;
 mod pictures;
+mod popups;
 mod quick_look;
 mod tables;
 
@@ -36,6 +37,7 @@ pub(crate) fn main() {
         .chain(tables::TESTS)
         .chain(menus::TESTS)
         .chain(alerts::TESTS)
+        .chain(popups::TESTS)
         .chain(quick_look::TESTS)
     {
         if filter.as_ref().is_some_and(|filter| !name.contains(filter)) {

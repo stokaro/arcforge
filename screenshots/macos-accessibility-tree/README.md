@@ -3,9 +3,9 @@
 These checks are part of #41. The
 [keyboard-only workflow](../macos-keyboard-workflow/README.md) describes how the
 package is built, the fixture and the display. The files here are the original
-artifact files, copied without changes. The artifacts expire on 2026-12-25.
+artifact files, copied without changes. The original #41 artifacts expire on 2026-12-25.
 
-The checks ran on packages of three product commits:
+The original checks ran on packages of three product commits. The placement and alert sections identify their later replays.
 
 | Product | Package | Change to the commit before it |
 | --- | --- | --- |
@@ -117,6 +117,37 @@ Setting `AXFocused` on a row while Search Files has the keyboard gives the
 keyboard to the row. A selection of several rows that includes the row stays.
 Otherwise the row becomes the selection.
 
+The [December 16 replay](https://github.com/stokaro/arcforge/actions/runs/49685425272)
+ran [the placement observer](../../scripts/check_macos_overlay_placement.swift)
+at `0b455c950` on Free for ARM64 from `3fe946241` (macOS 15.8.3 and
+26.7.3, 1600 × 1200 at 1×). Each report contains seven states and 28
+in-pane frame checks. Search Files, Refresh, the path bar and the page control
+kept that order in the accessibility tree. The observer operated all four in
+each stable state and checked their positions during the drag. Both keyboard
+cycles above also passed in reverse. The View menu had one enabled window
+command in each mode. **Browse Images in Full Screen** stayed in the report
+as a separate command.
+
+The [single-container trial](https://github.com/stokaro/arcforge/actions/runs/49685876433)
+used the same observer and a separate Free build at
+[`13a61ed31`](https://github.com/stokaro/arcforge/commit/13a61ed3141bd8c84e8e699993e28973bd1aaef4).
+The prototype put the seven controls in one view above the renderer and
+passed clicks in the gaps through to the renderer. Compare `states` by
+name in each pair of `placement.json` reports. All 56 control frames and
+all 14 window child lists matched. Both layouts logged the frame warning
+on macOS 15 and returned the title at the path bar’s center in full screen
+on macOS 26. The path bar still navigated into Docs and back on both.
+These runs measured accessibility data and actions. They did not record
+speech. See the [placement decision](../../docs/architecture.md#macos-workspace-control-placement).
+
+| Layout | macOS 15 | macOS 26 |
+| --- | --- | --- |
+| Current | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685425272/artifacts/16948288591) | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685425272/artifacts/16949545022) |
+| Trial | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685876433/artifacts/16948822470) | [Report and frames](https://github.com/stokaro/arcforge/actions/runs/49685876433/artifacts/16950275273) |
+
+The placement artifacts expire December 23, 2026. Each run's workflow
+records its build or package source, display setup and replay command.
+
 ## Focus after a start and in the Inspector
 
 [probe_macos_start_focus.swift](../../scripts/probe_macos_start_focus.swift)
@@ -137,11 +168,46 @@ systems ([macOS 26](macos-26-arm64/preview-focus.json),
 
 ## Alerts with a list
 
-Command Availability and the contents review of New Archive are `NSAlert`s with
-a text area "Details". The same probe sent keys to both alerts and to a plain
-`NSAlert` with the same text area in its own process
+The [packaged replay](https://github.com/stokaro/arcforge/actions/runs/49688941004)
+used Free at `a68279fcf` and the [focus observer](../../scripts/probe_macos_start_focus.swift)
+at `07226b5ca` on Apple silicon. Both hosted desktops ran in light mode at
+1600 × 1200, 1×. The reports record the focused element after each key and
+confirm what happened after the sheet closed.
+
+| System | Tab from Details | Shift-Tab back | Both reviews |
+| --- | --- | --- | --- |
+| macOS 15.8.3 | [Choose Destination](macos-15-arm64/review-keys/01-destination.png) | [Details](macos-15-arm64/review-keys/02-details.png) | [4 cases](macos-15-arm64/review-keys/review-keys.json) |
+| macOS 26.7.3 | [Choose Destination](macos-26-arm64/review-keys/01-destination.png) | [Details](macos-26-arm64/review-keys/02-details.png) | [4 cases](macos-26-arm64/review-keys/review-keys.json) |
+
+With Keyboard navigation off, **Details** starts with focus. One Return
+opens the Save panel for **New Archive** or extracts the expected bytes of
+`notes.txt` for **Extract with Metadata**. With navigation on, Tab moves from
+the text to the primary button. Shift-Tab returns to the text, then to
+**Cancel**. Another Tab reaches the text again and one Return confirms.
+The images show the same New Archive sheet before and after the return to
+the text. The button keeps its blue fill as the default. Its focus ring
+disappears. The reports include the AX role and name at each stop for both
+New Archive and extraction. The full-screen captures include the system
+menu bar and Dock around a 1280 × 800 window. File times and the clock
+vary. The short dashes on the dimmed toolbar on macOS 26 are visible in
+the original frames.
+
+Separate AppKit tests use hidden windows to check **Cancel** for a destructive
+review, **OK** for a multipage report and **Cancel** for expanded details.
+
+To repeat on a disposable GitHub-hosted Mac, use
+[the replay workflow](https://github.com/stokaro/arcforge/blob/07226b5ca2c4fcf95dd5aad2ef0e7a5c515ea04c/.github/workflows/macos-review-keys-853.yml)
+with `FOCUS_PART=review-keys`. It builds the app from the recorded product
+commit and makes a five-entry ZIP with synthetic text. The replay changes
+the runner's Keyboard navigation setting.
+
+### Before the fix
+
+The earlier Command Availability alert and New Archive contents review used
+a read-only text area labeled “Details.” The probe sent keys to both alerts and
+to a plain `NSAlert` with the same text area in its own process
 ([macOS 26](macos-26-arm64/alert-keys.json), [macOS 15](macos-15-arm64/alert-keys.json)).
-ArcForge's alerts and the plain alert answered the same in every case:
+All three behaved the same way.
 
 | Focus | Key | macOS 26 | macOS 15 |
 | --- | --- | --- | --- |
@@ -151,9 +217,10 @@ ArcForge's alerts and the plain alert answered the same in every case:
 | Details or a button | Escape | closes only an alert with Cancel | the same |
 | A button | Return | closes the alert | the same |
 
-With Keyboard navigation off, the default, these alerts open with the focus on
-Details, so Return needs two presses there too. This is #765. The metadata
-review of the extraction, which is built the same way, was not measured.
+[The baseline with the current commands](https://github.com/stokaro/arcforge/actions/runs/49677149907)
+reproduced the second Return on both systems (#765). The current Settings
+window no longer has Command Availability. The new replay covers extraction
+and New Archive.
 
 ## VoiceOver
 

@@ -174,9 +174,6 @@ impl ConflictSheet {
             sel!(extractConflictChoice:),
         );
         accessibility_label(&action, "Action for selection");
-        if let Some(menu) = action.menu() {
-            menu.setAutoenablesItems(false);
-        }
         let chosen = label(&content, mtm, "", rect(367.0, 60.0, WIDTH - 387.0, 18.0));
         chosen.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let back = button(
