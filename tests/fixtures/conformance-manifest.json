@@ -1068,6 +1068,54 @@
       }
     },
     {
+      "id": "ole-cfb/storage-v3",
+      "provider": "compound-rs",
+      "format": "ole-cfb",
+      "source": "tests/fixtures/compound/storage-v3.cfb",
+      "name": "storage-v3.cfb",
+      "creator": {"name": "cfb", "version": "0.14.0", "generator": "research/compound-fixtures/src/main.rs"},
+      "input_sha256": "374f437fb40a5be1ecff41a02770c80785c94dce4190a930fdb3ebf2124253bb",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "First", "kind": "directory"},
+        {"id": 1, "path": "First/Empty", "kind": "directory"},
+        {"id": 2, "path": "First/plain", "kind": "file", "size": 6, "sha256": "b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41"},
+        {"id": 3, "path": "First/雪.txt", "kind": "file", "size": 139, "sha256": "89d8bbcf36850500adada903d6e46b8ba2af25ad3ecc2e2160a1325094f4ef52"},
+        {"id": 4, "path": "First/sectors.bin", "kind": "file", "size": 8417, "sha256": "910b78cfbba8e01efbd1f7a514394c564f9d2378e2d1aace0c0ffb2c96885880"},
+        {"id": 5, "path": "empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 6, "path": "mini", "kind": "file", "size": 4095, "sha256": "8f3d0672314ee808ec3428e2c730c0753d86b8a1176f40cceb9317763263ad4f"},
+        {"id": 7, "path": "Second", "kind": "directory"},
+        {"id": 8, "path": "Second/plain", "kind": "file", "size": 7, "sha256": "480c2336b410f1ad5f8bf1b28944490255804b65350c527787e74ebdd511e3a4"},
+        {"id": 9, "path": "normal", "kind": "file", "size": 4096, "sha256": "7b962f03e77f96fa63cc31c4a1b7f1f6e0e977abb65a19e51d93fe5b74907213"},
+        {"id": 10, "path": "[5]opaque", "kind": "file", "size": 8, "sha256": "45447b7afbd5e544f7d0f1df0fccd26014d9850130abd3f020b89ff96b82079f"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ole-cfb/storage-v4",
+      "provider": "compound-rs",
+      "format": "ole-cfb",
+      "source": "tests/fixtures/compound/storage-v4.cfb",
+      "name": "storage-v4.cfb",
+      "creator": {"name": "cfb", "version": "0.14.0", "generator": "research/compound-fixtures/src/main.rs"},
+      "input_sha256": "e0ad37b9e69e55677cc94fde2562454b089294eee0dc3b5a65c4a8b63ddae9b6",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "First", "kind": "directory"},
+        {"id": 1, "path": "First/Empty", "kind": "directory"},
+        {"id": 2, "path": "First/plain", "kind": "file", "size": 6, "sha256": "b640e840b19d378660b32fb51ae18d67dccb4a8596a29e7bd72c1b2ae5928f41"},
+        {"id": 3, "path": "First/雪.txt", "kind": "file", "size": 139, "sha256": "89d8bbcf36850500adada903d6e46b8ba2af25ad3ecc2e2160a1325094f4ef52"},
+        {"id": 4, "path": "First/sectors.bin", "kind": "file", "size": 8417, "sha256": "910b78cfbba8e01efbd1f7a514394c564f9d2378e2d1aace0c0ffb2c96885880"},
+        {"id": 5, "path": "empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 6, "path": "mini", "kind": "file", "size": 4095, "sha256": "8f3d0672314ee808ec3428e2c730c0753d86b8a1176f40cceb9317763263ad4f"},
+        {"id": 7, "path": "Second", "kind": "directory"},
+        {"id": 8, "path": "Second/plain", "kind": "file", "size": 7, "sha256": "480c2336b410f1ad5f8bf1b28944490255804b65350c527787e74ebdd511e3a4"},
+        {"id": 9, "path": "normal", "kind": "file", "size": 4096, "sha256": "7b962f03e77f96fa63cc31c4a1b7f1f6e0e977abb65a19e51d93fe5b74907213"},
+        {"id": 10, "path": "[5]opaque", "kind": "file", "size": 8, "sha256": "45447b7afbd5e544f7d0f1df0fccd26014d9850130abd3f020b89ff96b82079f"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "cab/stored",
       "provider": "cab-rs",
       "format": "cab",
@@ -1651,6 +1699,46 @@
       "note": "The package from byte 1000 on, named as part 2 of a numbered split, without part 1 beside it."
     },
     {
+      "id": "ole-cfb/storage-v3/truncated",
+      "category": "truncated",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"truncate": 28}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Only the first 28 bytes of the header remain."
+    },
+    {
+      "id": "ole-cfb/storage-v3/corrupt_header",
+      "category": "corrupt_header",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"set": {"offset": 516, "hex": "01000000"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The first directory sector points to itself in the FAT."
+    },
+    {
+      "id": "ole-cfb/storage-v3/path_traversal",
+      "category": "path_traversal",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"set": {"offset": 1152, "hex": "2e002e002f00"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "A storage name with an embedded slash is refused before it can create a path."
+    },
+    {
+      "id": "ole-cfb/storage-v3/oversized_entry",
+      "category": "oversized_entry",
+      "from": "ole-cfb/storage-v3",
+      "max_entry_bytes": 4,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "A four-byte extraction budget cannot hold the first stream."
+    },
+    {
+      "id": "ole-cfb/storage-v3/duplicate_name",
+      "category": "duplicate_name",
+      "from": "ole-cfb/storage-v3",
+      "mutation": [{"set": {"offset": 3200, "hex": "6d0069006e0069000000"}}, {"set": {"offset": 3264, "hex": "0a00"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 11},
+      "note": "Two streams named mini have distinct directory IDs and the same output path."
+    },
+    {
       "id": "cab/stored/truncated",
       "category": "truncated",
       "from": "cab/stored",
@@ -1728,6 +1816,9 @@
     {"provider": "stream-rs", "category": "duplicate_name", "reason": "A stream holds one file."},
     {"provider": "container-rs", "category": "wrong_password", "reason": "AR, CPIO and XAR have no encryption."},
     {"provider": "package-rs", "category": "wrong_password", "reason": "DEB, RPM and PKG have no encryption."},
+    {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
+    {"provider": "compound-rs", "category": "missing_volume", "reason": "One compound file contains the entire storage."},
+    {"provider": "compound-rs", "category": "unsupported_method", "reason": "The allocation tables map uncompressed sectors. Document codecs are not interpreted."},
     {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."}
   ],
   "writes": [

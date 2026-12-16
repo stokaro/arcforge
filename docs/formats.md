@@ -28,6 +28,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `container-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with an ar or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.1.0-dev | native Rust | bundled | `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
+| `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 
@@ -849,6 +850,36 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
 | quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
 
+### OLE compound storage (`ole-cfb`)
+
+Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The compound file signature and a valid version 3 or 4 sector layout. A file extension is not required. |
+| list | partial |  | Storages and streams by directory ID, including empty and unknown streams. Allocation chains are checked without reading all payloads. |
+| metadata | partial |  | The original UTF-16LE name bytes, directory ID, class ID, state and recorded FILETIME values. Control characters are shown by number. |
+| read_stream | partial |  | Mini-stream and regular sectors in allocation order. Preview and hashing read the selected bytes. |
+| raw_extract | partial |  | The original stream payloads, with the shared path and collision checks. There is no conversion to a document. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Readability, allocation and stream lengths only. The container has no payload checksums. Signatures are not validated. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A document's encrypted data remains opaque. |
+| header_encryption | unsupported |  | There is no header password. |
+| solid_streams | unsupported |  | Streams have independent extents. |
+| volumes | unsupported |  | A single compound file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps stream contents and hierarchy. The class, state and timestamps remain properties of the document. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Regular and mini-sector streams. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -881,7 +912,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | SquashFS and CramFS images (`squashfs`) | SquashFS/CramFS | cramfs | #118 | Bounded inode, fragment and compressor subsets. |
 | exFAT images (`exfat`) | exFAT |  | #108 | Verified separately; no inferred 7-Zip coverage. |
 | UEFI/FFS and Intel HEX (`firmware`) | UEFI/FFS/Intel HEX | uefi, ffs, intel hex | #119 | Inspection only, with checked ranges; nothing is flashed. |
-| OLE compound storage (`ole-cfb`) | OLE/CFB compound storage | cfb, ole | #89 | Raw streams reused by MSI, not semantic document claims. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |

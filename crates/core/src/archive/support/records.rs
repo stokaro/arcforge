@@ -9,6 +9,7 @@ use super::{
     SupportOperation as O, SupportStatus as S,
 };
 use crate::archive::cab::CAB_PROVIDER;
+use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -234,6 +235,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: CAB_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
+        id: COMPOUND_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[],
+        targets: SIX_TARGETS,
+        entry_point: "registered: the eight-byte compound file signature and a checked sector layout",
     },
     ProviderRecord {
         id: RAR_PROVIDER,
@@ -2128,14 +2138,95 @@ pub const RECORDS: &[FormatRecord] = &[
         &[119],
         "Inspection only, with checked ranges; nothing is flashed.",
     ),
-    pending(
-        "ole-cfb",
-        "OLE compound storage",
-        32,
-        &["cfb", "ole"],
-        &[89],
-        "Raw streams reused by MSI, not semantic document claims.",
-    ),
+    FormatRecord {
+        id: "ole-cfb",
+        label: "OLE compound storage",
+        matrix_row: MATRIX_ROWS[32],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["cfb", "ole"],
+        provider: Some(COMPOUND_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "The compound file signature and a valid version 3 or 4 sector layout. A file extension is not required.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Storages and streams by directory ID, including empty and unknown streams. Allocation chains are checked without reading all payloads.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "The original UTF-16LE name bytes, directory ID, class ID, state and recorded FILETIME values. Control characters are shown by number.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Mini-stream and regular sectors in allocation order. Preview and hashing read the selected bytes.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "The original stream payloads, with the shared path and collision checks. There is no conversion to a document.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                COMPOUND_PROVIDER,
+                "Readability, allocation and stream lengths only. The container has no payload checksums. Signatures are not validated.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "A document's encrypted data remains opaque.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "There is no header password.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Streams have independent extents.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "A single compound file."),
+            feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Extraction keeps stream contents and hierarchy. The class, state and timestamps remain properties of the document.",
+            ),
+        ],
+        codecs: &[CodecRecord {
+            id: "stored",
+            decode: S::Partial,
+            encode: S::Unsupported,
+            evidence: None,
+            pending: &[],
+            note: "Regular and mini-sector streams.",
+        }],
+        pending: &[],
+        boundary: "Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).",
+    },
     pending(
         "mime",
         "MIME messages and mailboxes",

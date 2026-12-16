@@ -966,6 +966,9 @@ impl ProviderRegistry {
             registry
                 .register(super::cab::CabProvider)
                 .expect("the built-in cabinet descriptor is valid");
+            registry
+                .register(super::compound::CompoundProvider)
+                .expect("the compound storage descriptor is valid");
         }
         registry
     }

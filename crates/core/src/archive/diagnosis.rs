@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, XAR and CAB archives, DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, XAR and CAB archives, OLE compound files, DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -527,6 +527,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "xz" => "xz",
         "Zstandard" => "zstd",
         "Microsoft Cabinet" => "cab",
+        "OLE compound file" => "ole-cfb",
         "InstallShield" => "installshield",
         "XAR" => "xar",
         "ar" => "ar",
@@ -731,6 +732,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"\xfd7zXZ\x00", "xz"),
         (b"\x28\xb5\x2f\xfd", "Zstandard"),
         (b"MSCF", "Microsoft Cabinet"),
+        (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE compound file"),
         // InstallShield's own cabinets and their headers (#105), which are
         // no Microsoft cabinets.
         (b"ISc(", "InstallShield"),
@@ -1036,6 +1038,7 @@ mod tests {
                 "rpm" => "RPM",
                 "pkg" => "macOS installer packages",
                 "cab" => "CAB",
+                "ole-cfb" => "OLE compound files",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }
