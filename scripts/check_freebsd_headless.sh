@@ -3,6 +3,8 @@ set -eu
 [ "$(uname -s)" = FreeBSD ]
 [ "$(uname -m)" = amd64 ]
 [ "$(id -u)" -ne 0 ]
+# A single-group login cannot exercise inherited group changes.
+test "$(id -G | tr ' ' '\n' | sort -u | wc -l)" -ge 2
 uname -mrs
 freebsd-version -ku
 df -T /tmp "$HOME"

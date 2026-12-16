@@ -612,7 +612,21 @@ mod terminal {
         let mut stdout = std::io::stdout();
         writeln!(stdout, "cli-pid {}", cli.id()).unwrap();
         stdout.flush().unwrap();
-        let status = cli.wait().unwrap();
+        // A second prompt after cancellation would otherwise block the
+        // parent waiting for a status line indefinitely.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let status = loop {
+            if let Some(status) = cli.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = cli.kill();
+                let _ = cli.wait();
+                panic!("CLI did not leave the password prompt");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        writeln!(stdout, "cli-code {}", status.code().unwrap_or(-1)).unwrap();
         let modes = rustix::termios::tcgetattr(&terminal).unwrap().local_modes;
         writeln!(
             stdout,
@@ -803,7 +817,7 @@ mod terminal {
         let archive = encrypted_zip(&fixture);
         let saved = fs::read(&archive).unwrap();
         for signal in [false, true] {
-            let mut pty = pty();
+            let pty = pty();
             let before = tcgetattr(&pty.slave_guard).unwrap().local_modes;
             let mut watcher = spawn(
                 "passwords::terminal::zip_prompt_restores_terminal_flags_before_its_session_ends",
@@ -823,7 +837,12 @@ mod terminal {
             let mut field = |key: &str| {
                 lines
                     .find_map(|line| line.strip_prefix(key).map(str::to_owned))
-                    .expect("the terminal watcher left before reporting")
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "no {key} from watcher, terminal showed {:?}",
+                            pty.transcript()
+                        )
+                    })
             };
             let pid = field("cli-pid ").parse().unwrap();
             pty.wait_for("Password for “secret.zip”: ");
@@ -840,8 +859,15 @@ mod terminal {
                 )
                 .unwrap();
             } else {
-                pty.master.write_all(b"partial\x03").unwrap();
+                (&pty.master).write_all(b"partial\x03").unwrap();
             }
+            let code = field("cli-code ");
+            assert_eq!(
+                code,
+                if signal { "-1" } else { "15" },
+                "{}",
+                pty.transcript()
+            );
             let end = field("cli-ended ");
             let (ended, flags) = end.split_once(' ').unwrap();
             assert_eq!(ended, if signal { "15" } else { "0" });
