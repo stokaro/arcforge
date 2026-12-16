@@ -350,7 +350,16 @@ fn a_destination_whose_group_a_stage_cannot_take_is_decoded_as_before() {
         fs::create_dir(&shared.0).unwrap();
         let options = options(AppleDoubleChoice::Skip, Placement::NewDirectory);
         let output = shared.path("out");
-        let (report, passes) = decodes(|| extract(&open(&path), &output, &options));
+        let (report, passes) = {
+            // Keep the stage on the destination volume with the user's group.
+            // If TMPDIR is on another volume, /var/tmp can otherwise supply
+            // a wheel-owned stage that needs no group change.
+            let home = shared.path("stage-home");
+            let _homes = Homes::at(&home);
+            std::os::unix::fs::chown(&home, None, Some(rustix::process::getegid().as_raw()))
+                .unwrap();
+            decodes(|| extract(&open(&path), &output, &options))
+        };
         let report = report.unwrap();
         assert_eq!(
             (passes, report.status),
