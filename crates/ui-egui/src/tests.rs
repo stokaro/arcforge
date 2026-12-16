@@ -9944,6 +9944,53 @@ fn macos_sidebars_stop_at_both_ends_under_trackpad_momentum() {
 }
 
 #[test]
+fn outline_spacing_stays_native_where_it_fits_and_keeps_levels_distinct_in_a_narrow_column() {
+    let indent = |level, deepest, width| outline_indent(level, deepest, width, METRICS.list_icon);
+    for depth in 0..=12 {
+        assert_eq!(indent(depth, 12, 380.0), depth as f32 * METRICS.indent);
+    }
+    assert_eq!(indent(1, 1, 148.0), METRICS.indent);
+    for width in [84.0, 148.0, 180.0] {
+        let steps: Vec<_> = (0..=12).map(|d| indent(d, 24, width)).collect();
+        assert!(steps.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(indent(24, 24, width), steps[12]);
+        assert!(steps[12] + METRICS.list_icon + DISCLOSURE_WIDTH + 18.0 < width);
+    }
+}
+
+#[test]
+fn the_outline_keeps_short_names_legible_at_depth_in_a_compact_name_column() {
+    let path = "Files/One/Sections/Two/Decoded/Three/Inner/Data.bin";
+    let fixture = Fixture::new(path.as_bytes());
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.auto_size_columns = false;
+    workspace.column_widths[Column::Name as usize] = 148;
+    for (i, _) in path.match_indices('/') {
+        workspace.expanded_folders.insert(path[..=i].to_owned());
+    }
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    let frame = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(962.0, 641.0),
+        0,
+        vec![],
+    );
+    let (text, clip) =
+        painted_text_rect(&frame, "Data.bin").expect("the complete basename in the row");
+    assert!(clip.contains_rect(text), "{text:?} in {clip:?}");
+    let (inner, _) = painted_text_rect(&frame, "Inner").expect("parent folder");
+    assert!(
+        inner.left() < text.left(),
+        "a child still has its own level"
+    );
+}
+
+#[test]
 fn list_view_fits_archive_paths_for_files_with_the_same_basename() {
     let fixture = Fixture::new(b"unused.txt");
     let paths = [
