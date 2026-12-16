@@ -37,6 +37,7 @@ impl ArchiveSession for Session {
     fn map_bytes(&self) -> u64 {
         match self.items.first().map(|item| item.parts.as_slice()) {
             Some([Piece::Disk(map)]) => map.retained(),
+            Some([Piece::Udif(image)]) => image.retained(),
             _ => 0,
         }
     }
@@ -45,7 +46,14 @@ impl ArchiveSession for Session {
         id: EntryId,
         parent: &Arc<dyn ReadSource>,
         identity: &SourceIdentity,
+        request: &super::super::source::OpenRequest<'_>,
     ) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+        if let [Piece::Udif(image)] = self.item(id)?.parts.as_slice() {
+            self.check()?;
+            return image
+                .child(parent, identity, Arc::clone(&self.origin), request)
+                .map(Some);
+        }
         if let [Piece::Disk(map)] = self.item(id)?.parts.as_slice() {
             self.check()?;
             return Ok(Some(map.source(
@@ -82,6 +90,9 @@ impl ArchiveSession for Session {
         let note = match self.format.as_str() {
             super::disk::RAW => {
                 "The whole image is available as raw bytes. No partition metadata was checked."
+            }
+            super::disk::DMG => {
+                "Reading the disk checks the data fork and the CRC-32 of each allocated region. The checks do not cover skipped sectors."
             }
             format if super::disk::is_virtual(format) => {
                 "ArcForge checked the logical block map. The image provides no checksum for the contents of the guest disk."
@@ -232,6 +243,9 @@ impl Reader<'_> {
         {
             return Err(ArchiveError::LimitExceeded("object export".into()));
         }
+        if let [Piece::Udif(image)] = item.parts.as_slice() {
+            limits.decoder_memory.check(image.working_memory())?;
+        }
         totals.entries += 1;
         totals.bytes_read += item.input;
         totals.bytes_written += item.size;
@@ -265,6 +279,12 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
+                    Piece::Udif(image) => image.copy(
+                        session.source.as_ref(),
+                        &self.limits,
+                        &mut self.totals.bytes_read,
+                        &mut output,
+                    )?,
                     Piece::Disk(map) => {
                         let mut at = 0;
                         while at < map.len {

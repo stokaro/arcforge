@@ -272,6 +272,7 @@ pub(in crate::archive) fn detect_with_progress(
     cursor.read_exact(&mut prefix)?;
     let mut interpretations = Vec::new();
     let mut prefer_embedded = false;
+    let mut first_chunk = false;
     for provider in registry.providers() {
         let mut extra = None;
         for probe in [
@@ -295,6 +296,7 @@ pub(in crate::archive) fn detect_with_progress(
                 break;
             }
         }
+        first_chunk |= extra.is_some_and(|id| provider.adapter.embeds_first_stream(id));
         if extra.is_some() || provider.adapter.recognizes(&prefix) {
             prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);
             interpretations.push(whole(
@@ -312,6 +314,9 @@ pub(in crate::archive) fn detect_with_progress(
                 },
             ));
         }
+    }
+    if first_chunk {
+        interpretations.retain(|i| i.provider != super::super::stream::STREAM_PROVIDER);
     }
     if interpretations.is_empty() {
         for provider in registry.providers() {

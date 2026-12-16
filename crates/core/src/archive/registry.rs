@@ -144,6 +144,12 @@ pub trait ArchiveProvider: Send + Sync {
         None
     }
 
+    /// A recognized container may start with a compressed chunk. Its
+    /// signature does not identify a stream spanning the entire source.
+    fn embeds_first_stream(&self, _trailer_format: &str) -> bool {
+        false
+    }
+
     /// An additional signature check, for example after a long DOS stub.
     fn signature_at(&self, _prefix: &[u8]) -> Option<SignatureProbe> {
         None
@@ -510,6 +516,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         _entry: EntryId,
         _parent: &std::sync::Arc<dyn super::source::ReadSource>,
         _identity: &super::source::SourceIdentity,
+        _request: &super::source::OpenRequest<'_>,
     ) -> Result<Option<std::sync::Arc<dyn super::source::ReadSource>>, ArchiveError> {
         Ok(None)
     }

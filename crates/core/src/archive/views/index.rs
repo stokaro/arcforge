@@ -106,6 +106,7 @@ impl Ranges {
 pub(super) enum Piece {
     Source(Span),
     Disk(Arc<super::disk::Mapping>),
+    Udif(Arc<super::disk::Udif>),
     /// Logical bytes without backing storage, including unwritten file tails.
     Zero(u64),
     Ready(Vec<u8>),
@@ -368,6 +369,12 @@ impl<'a> Index<'a> {
                         .checked_add(self.source.stored_bytes(span.at, span.len))
                         .ok_or_else(|| bad("entry size overflow"))?;
                     span.len
+                }
+                Piece::Udif(image) => {
+                    input = input
+                        .checked_add(self.source.stored_bytes(0, image.stored))
+                        .ok_or_else(|| bad("DMG input length overflow"))?;
+                    image.len()
                 }
                 Piece::Disk(map) => {
                     input = input

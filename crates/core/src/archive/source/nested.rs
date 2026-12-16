@@ -96,7 +96,7 @@ impl<'a> OpenRequest<'a> {
         }
     }
 
-    fn spool_limit(&self) -> u64 {
+    pub(in crate::archive) fn spool_limit(&self) -> u64 {
         self.spool_limit
             .unwrap_or(u64::MAX)
             .min(self.budget.remaining_temp())
@@ -1650,8 +1650,9 @@ fn open_nested_with(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
-    let (child_source, warning): (Arc<dyn ReadSource>, _) = if let Some(mapped) =
-        parent.session.mapped_entry(entry, &backing, &identity)?
+    let (child_source, warning): (Arc<dyn ReadSource>, _) = if let Some(mapped) = parent
+        .session
+        .mapped_entry(entry, &backing, &identity, request)?
     {
         if record.container.size != Some(mapped.len()) || mapped.image_origin().is_none() {
             return Err(ArchiveError::InvalidArchive(

@@ -1,6 +1,9 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apple;
+mod udif;
+pub(super) use udif::Image as Udif;
+pub(super) const DMG: &str = "dmg";
 mod image;
 mod qcow;
 mod vdi;
@@ -70,6 +73,7 @@ pub(in crate::archive) struct DiskProvider {
 
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
     match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
+        DMG => Some("DMG (UDIF)"),
         VDI => Some("VirtualBox disk image"),
         VHD => Some("Virtual hard disk"),
         VHDX => Some("Hyper-V disk image"),
@@ -90,6 +94,9 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn signature(prefix: &[u8]) -> Option<&'static str> {
+    if prefix.starts_with(b"encrcdsa") {
+        return Some(DMG);
+    }
     if prefix.len() >= 8 && prefix.starts_with(b"QFI\xfb") {
         return Some(if be32(prefix, 4) == 1 { QCOW } else { QCOW2 });
     }
@@ -146,6 +153,17 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn variant(id: &str, label: &str) -> FormatCapabilities {
+    let codecs = if id == DMG {
+        vec![
+            "stored".into(),
+            "deflate".into(),
+            "bzip2".into(),
+            "lzfse".into(),
+            "lzma2".into(),
+        ]
+    } else {
+        vec!["stored".into()]
+    };
     FormatCapabilities {
         id: id.into(),
         label: label.into(),
@@ -158,8 +176,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
             ArchiveCapability::Test,
             ArchiveCapability::Hash,
         ],
-        preview_compression: vec!["stored".into()],
-        extraction_compression: vec!["stored".into()],
+        preview_compression: codecs.clone(),
+        extraction_compression: codecs,
         write_compression: Vec::new(),
         write_encryption: Vec::new(),
         encrypted_content: false,
@@ -217,6 +235,7 @@ impl DiskProvider {
                 return ix.finish_from(origin, found);
             };
             match format {
+                DMG => udif::read(&mut ix, whole, &head)?,
                 VDI => vdi::read(&mut ix, whole, &head)?,
                 VHD => vhd::read(&mut ix, whole, &head)?,
                 VHDX => vhdx::read(&mut ix, whole)?,
@@ -252,6 +271,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT2, "ext2 volume"),
                 variant(EXT3, "ext3 volume"),
                 variant(EXT4, "ext4 volume"),
+                variant(DMG, "DMG (UDIF)"),
                 variant(VDI, "VirtualBox disk image"),
                 variant(VHD, "Virtual hard disk"),
                 variant(VHDX, "Hyper-V disk image"),
@@ -268,7 +288,7 @@ impl ArchiveProvider for DiskProvider {
         signature(prefix).map(String::from)
     }
     fn trailer_signature(&self, len: u64) -> Option<SignatureProbe> {
-        if len < 1024 || !len.is_multiple_of(512) {
+        if len < 1024 {
             return None;
         }
         Some(SignatureProbe {
@@ -277,6 +297,9 @@ impl ArchiveProvider for DiskProvider {
             // A guest's final sector may begin with the cookie. Only
             // a plausible VHD header should take precedence over it.
             identify: |b| {
+                if b.starts_with(b"koly") && be32(b, 4) == 4 && be32(b, 8) == 512 {
+                    return Some(DMG);
+                }
                 (b.starts_with(b"conectix")
                     && be32(b, 12) == 0x10000
                     && be32(b, 8) & !3 == 0
@@ -284,6 +307,9 @@ impl ArchiveProvider for DiskProvider {
                 .then_some(VHD)
             },
         })
+    }
+    fn embeds_first_stream(&self, format: &str) -> bool {
+        format == DMG
     }
     fn signature_at(&self, prefix: &[u8]) -> Option<SignatureProbe> {
         (prefix.len() == 512 && signature(prefix).is_none()).then_some(SignatureProbe {
