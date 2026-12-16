@@ -11,21 +11,41 @@ func describe(_ obj:NSResponder?) -> String {
     guard let obj else { return "nil" }
     return String(describing:type(of:obj)) + ((obj as? NSButton).map { "[\($0.title)]" } ?? "")
 }
-func step(_ t: Double=0.25) { RunLoop.main.run(until: Date().addingTimeInterval(t)) }
+func step(_ t: Double = 0.12) {
+    let end = Date().addingTimeInterval(t)
+    while Date() < end {
+        if let event = app.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) {
+            app.sendEvent(event)
+        }
+    }
+}
+func tab(_ shift:Bool) {
+    for down in [true,false] {
+        let ev = CGEvent(keyboardEventSource:nil,virtualKey:48,keyDown:down)
+        ev?.flags = shift ? .maskShift : []
+        ev?.post(tap:.cghidEventTap)
+        step(0.08)
+    }
+    step(0.15)
+}
 final class Review: NSTextView {
+    var native = false
     override func keyDown(with event:NSEvent) {
         print("review received", event.keyCode, event.modifierFlags.rawValue)
-        if event.keyCode == 48, let win = window {
+        if !native, event.keyCode == 48, let win = window {
+            let from:NSView? = event.modifierFlags.contains(.shift) ? previousValidKeyView : nextValidKeyView
+            let anchor:NSView = (from === enclosingScrollView) ? (from ?? self) : self
             if event.modifierFlags.contains(.shift) {
-                win.selectKeyView(preceding:self)
+                win.selectKeyView(preceding:anchor)
             } else {
-                win.selectKeyView(following:self)
+                win.selectKeyView(following:anchor)
             }
             print("responder just after Tab", describe(win.firstResponder))
         } else { super.keyDown(with:event) }
     }
 }
 step()
+for behavior in ["native","leave-scroll","wrapper","link","direct"] {
 for lines in [3,65] {
     let a=NSAlert()
     a.messageText="Check list"
@@ -42,31 +62,41 @@ for lines in [3,65] {
     txt.maxSize=NSSize(width:460,height:1000000)
     txt.string=(1...lines).map{"File \($0)"}.joined(separator:"\n")
     scroll.documentView=txt
-    a.accessoryView=scroll
+    txt.native=behavior=="native"
+    let wrapper=NSView(frame:frame)
+    if behavior=="wrapper" { wrapper.addSubview(scroll); a.accessoryView=wrapper }
+    else { a.accessoryView=scroll }
     a.beginSheetModal(for:w){ _ in }
     step(0.7)
     let sheet=a.window
     let def=sheet.defaultButtonCell?.controlView
     print("full nav",app.isFullKeyboardAccessEnabled,"contents",lines,"initial",describe(sheet.firstResponder),"default",describe(def),def?.canBecomeKeyView ?? false)
-    var next: NSView?=txt
-    for _ in 0..<7 {
-        print("view",describe(next),"prev valid",describe(next?.previousValidKeyView),"next valid",describe(next?.nextValidKeyView),"next",describe(next?.nextKeyView))
-        next=next?.nextValidKeyView
-        if next === txt || next == nil { break }
-    }
-    for method in ["keyboard","next","after-scroll","default"] {
+    if behavior=="link" { scroll.nextKeyView=txt; txt.nextKeyView=def }
+    if behavior=="direct" { a.buttons.last?.nextKeyView=txt; txt.nextKeyView=def }
+    if app.isFullKeyboardAccessEnabled {
+        let cycle = [false,false,true,true,true,false]
+        _=sheet.makeFirstResponder(a.buttons.last!)
+        step()
+        var steps=[describe(sheet.firstResponder)]
+        for backwards in cycle {
+            tab(backwards)
+            steps.append((backwards ? "back " : "next ") + describe(sheet.firstResponder))
+        }
+        print("sequence", behavior,lines,steps.joined(separator:" | "))
         _=sheet.makeFirstResponder(txt)
-        step()
-        print("before",method,describe(sheet.firstResponder))
-        if method=="keyboard" {
-            for down in [true,false] { CGEvent(keyboardEventSource:nil,virtualKey:48,keyDown:down)?.post(tap:.cghidEventTap); step(0.05) }
-        } else if method=="next" { sheet.selectKeyView(following:txt) }
-        else if method=="after-scroll" {sheet.selectKeyView(following:scroll)}
-        else if let def,def.canBecomeKeyView { print("default assigned",sheet.makeFirstResponder(def)) }
-        step()
-        print("after",method,describe(sheet.firstResponder))
+        tab(true)
+        print("back from text",behavior,lines,describe(sheet.firstResponder))
+        if let def {
+            _=sheet.makeFirstResponder(def)
+            print("back link",behavior,lines,describe(def.previousValidKeyView))
+            sheet.selectKeyView(preceding:def)
+            print("back from primary",behavior,lines,describe(sheet.firstResponder))
+        }
+    } else {
+        tab(false)
+        print("ordinary",behavior,lines,describe(sheet.firstResponder))
     }
     w.endSheet(sheet)
     step()
 }
-
+}
