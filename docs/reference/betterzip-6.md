@@ -339,7 +339,8 @@ Kate and [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/configure.htm
 26.08.1 each exposed **Settings > Configure** followed by the application
 name in their menu bars on the same system. On Plasma use **Settings >
 Configure ArcForge…**, between **Go** and **Help**. Both layouts keep
-**Ctrl+,** and both names in Find a Command.
+**Ctrl+,** and both names in Find a Command. See the [Plasma and X11
+captures](../../screenshots/linux-settings-menu/README.md).
 
 On macOS, General holds the preview viewer choice because it applies across
 document windows. A new preview uses the current choice. An open preview keeps
