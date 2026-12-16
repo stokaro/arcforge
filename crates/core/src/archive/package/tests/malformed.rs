@@ -353,6 +353,77 @@ fn rpm_payload_checks_are_cumulative_including_bytes_skipped_by_the_list() {
 }
 
 #[test]
+fn aix_member_offsets_cannot_loop_overlap_or_escape_the_file() {
+    let folder = Folder::new();
+    let original =
+        include_bytes!("../../../../../../tests/fixtures/package-variants/aix-files.bin");
+    for (offset, value) in [
+        (128 + 20, 128),
+        (252 + 20, 128),
+        (252 + 40, 0),
+        (128, 8),
+        (128, u64::MAX),
+        (68, 127),
+        (88, 128),
+        (8, 252),
+        (538, 9999),
+        (538 + 20, 128),
+        (108, 128),
+        (538 + 114 + 20, 252),
+    ] {
+        let mut bytes = original.to_vec();
+        bytes[offset..offset + 20].copy_from_slice(format!("{value:<20}").as_bytes());
+        assert!(
+            matches!(
+                open_bytes(&folder, "bad.a", &bytes),
+                Err(ArchiveError::InvalidArchive(_))
+            ),
+            "offset {offset}, value {value}"
+        );
+    }
+    let mut broken = original.to_vec();
+    broken[244] = b'!';
+    assert!(matches!(
+        open_bytes(&folder, "broken.a", &broken),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    for end in [8, 127, 128, 240, 246, 251, 400, 538, 650, 651, 772] {
+        assert!(
+            matches!(
+                open_bytes(&folder, "cut.a", &original[..end]),
+                Err(ArchiveError::InvalidArchive(_))
+            ),
+            "cut after {end}"
+        );
+    }
+}
+
+#[test]
+fn aix_member_index_cannot_request_storage_for_unlisted_names() {
+    let folder = Folder::new();
+    let mut bytes =
+        include_bytes!("../../../../../../tests/fixtures/package-variants/aix-files.bin").to_vec();
+    let size = 1024 * 1024;
+    bytes[538..558].copy_from_slice(format!("{size:<20}").as_bytes());
+    bytes.resize(538 + 114 + size, 0);
+    let path = folder.write("bad-index.a", &bytes);
+    let limits = ArchiveLimits {
+        max_metadata_bytes: 65536,
+        ..ArchiveLimits::default()
+    };
+    let result = super::super::super::open_archive(
+        &path,
+        &Default::default(),
+        &limits,
+        &CancellationToken::new(),
+    );
+    assert!(
+        matches!(result, Err(ArchiveError::InvalidArchive(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn rpm_headers_are_checked() {
     let folder = Folder::new();
     let files = [("a", 0o100_644, 1)];

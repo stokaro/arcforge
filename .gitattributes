@@ -19,6 +19,8 @@ integrations/midnight-commander/host/extfs-4.8.33.patch -whitespace
 *.icns binary
 *.zip binary
 *.gz binary
+# Even an empty AIX archive contains fixed-width, space-padded fields.
+tests/fixtures/package-variants/aix-*.bin binary
 
 # Keep the rars fixtures byte-identical to the copies in rars.
 tests/fixtures/rars/** -text

@@ -11,16 +11,14 @@ use super::input::{Part, Window};
 use super::model::{Body, Contents, Item, Kind, MAX_NAME, Owner, Section};
 use super::opening::{Opening, read_sized};
 
+mod aix;
+
 pub(super) const MAGIC: &[u8; 8] = b"!<arch>\n";
 /// The kinds of `ar` archive that are named and not read (#811).
-const UNREAD: [(&[u8; 8], &str); 3] = [
+const UNREAD: [(&[u8; 8], &str); 2] = [
     (
         b"!<thin>\n",
         "a thin ar archive holds the names of files, not the files: open them where they are",
-    ),
-    (
-        b"<bigaf>\n",
-        "this is an AIX ar archive, which ArcForge does not read",
     ),
     (
         b"<aiaff>\n",
@@ -30,7 +28,9 @@ const UNREAD: [(&[u8; 8], &str); 3] = [
 
 /// Whether a file that starts with `prefix` is an `ar` archive of any kind.
 pub(super) fn is_archive(prefix: &[u8]) -> bool {
-    prefix.starts_with(MAGIC) || UNREAD.iter().any(|(magic, _)| prefix.starts_with(*magic))
+    prefix.starts_with(MAGIC)
+        || prefix.starts_with(aix::MAGIC)
+        || UNREAD.iter().any(|(magic, _)| prefix.starts_with(*magic))
 }
 
 const HEADER: u64 = 60;
@@ -261,6 +261,9 @@ impl Header {
 }
 
 pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
+    if opening.head.starts_with(aix::MAGIC) {
+        return aix::open(opening);
+    }
     let part = Part::stored(Window {
         start: 0,
         length: opening.length,

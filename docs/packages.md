@@ -107,12 +107,28 @@ location on the system.
 
 | Family | Read | Not read |
 | --- | --- | --- |
-| AR | common (System V), GNU long names (`//` table), BSD long names (`#1/n`), duplicate names; the GNU symbol table is named in Info and not listed, and BSD's `__.SYMDEF` is a member, as Apple's `ar x` extracts it | thin archives (`!<thin>`) and AIX archives (`<bigaf>`, `<aiaff>`), which are named and refused (#811) |
+| AR | AIX big (`<bigaf>`, linked members), common (System V), GNU long names (`//` table), BSD long names (`#1/n`), duplicate names; the GNU symbol table is named in Info and not listed, and BSD's `__.SYMDEF` is a member, as Apple's `ar x` extracts it | thin archives (`!<thin>`), AIX archives with free lists, and the older AIX small layout (`<aiaff>`) |
 | CPIO | new ASCII (`070701`), new ASCII with sums (`070702`), portable ASCII (`070707`), old binary in both byte orders; raw or in gzip (CPGZ), zlib, bzip2, XZ, LZMA, lzip, Zstandard, Brotli or compress | archives one after another in a file: the first is listed and a warning says that more follows |
 | XAR | version 1, encodings none, gzip (zlib data), bzip2, lzma, xz; files, folders, links, hard links, devices; checksums SHA-1, SHA-256, SHA-512, MD5 | another encoding: the member is listed and refused by name |
 | DEB | format 2.0 with control and data members stored or in gzip, XZ, Zstandard, bzip2 or LZMA; the format before 2.0 (`0.939000`) | a member in another compression: the package opens with that member as it is and a warning |
 | RPM | formats 3, 4 and 6; binary and source packages; payloads in CPIO with names, or without them (`07070X`, RPM 6 and `rpmbuild` with large files); stored, gzip, bzip2, XZ, LZMA, Zstandard | delta RPMs (`drpm`) and an unknown compression list the files of the header and refuse their data by name. Delta reconstruction is not planned because it needs the exact installed base and the reader works independently of the host's package database. |
 | PKG | flat component and product packages; payloads and scripts in CPIO, stored, gzip or pbzx (`pkgbuild --compression latest`) | Apple Archive payloads (`AA01`, `YAA1`) stay one entry (#810); the old package that is a folder is not a file to open |
+
+### AIX libraries
+
+For a big archive, ArcForge follows the member links in order. A file can
+come before its predecessor on disk. A repeated offset, an overlapping
+extent, a broken back link or a member index that disagrees with the
+chain prevents opening. ArcForge reads the index one field at a time
+and checks the ranges of the 32-bit and 64-bit symbol tables without
+reading their contents. An archive with unused blocks linked into a free
+list needs compaction first.
+
+Support for the older small format is not planned. Its link fields have
+a different layout, and we have no independently produced small archive
+to check it against. LLVM produces the big format. See the [fixture
+instructions](../tests/fixtures/package-variants/README.md#aix-big-archives)
+for round trips of text files and 32-bit and 64-bit objects.
 
 ## Malformed input
 
@@ -146,7 +162,7 @@ cases of the [conformance harness](conformance.md).
 
 ## Detection
 
-Detection goes by content, never by the name. `!<arch>` is AR, and AR with
+Detection goes by content, never by the name. `!<arch>` and `<bigaf>` identify AR. An AR with
 `debian-binary` as its first member is a DEB; `xar!` is XAR, and a XAR whose
 table of contents names `PackageInfo` or `Distribution` at its top, or
 `PackageInfo` in a folder at its top, is a PKG;
@@ -263,7 +279,9 @@ The readers follow these public descriptions; no source code of the tools
 was adapted.
 
 - AR: the System V, GNU and BSD layouts as `ar(5)` of FreeBSD and the GNU
-  Binutils manual describe them.
+  Binutils manual describe them. For the AIX big archive layout, see the
+  [LLVM archive headers](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/Object/Archive.h)
+  and the [llvm-ar format choices](https://llvm.org/docs/CommandGuide/llvm-ar.html).
 - CPIO: `cpio(5)` of libarchive for the four layouts, and the GNU cpio
   manual for the `crc` sum.
 - DEB: `deb(5)`, `deb-old(5)`, `deb-control(5)` and `deb-md5sums(5)` of dpkg.

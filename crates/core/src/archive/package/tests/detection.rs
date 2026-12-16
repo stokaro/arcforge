@@ -142,7 +142,6 @@ fn the_kinds_of_ar_archive_that_are_not_read_are_named() {
     let folder = Folder::new();
     for (bytes, name) in [
         (fixture("thin.a"), "a thin ar archive"),
-        (b"<bigaf>\nanything".to_vec(), "an AIX ar archive"),
         (b"<aiaff>\nanything".to_vec(), "an old AIX ar archive"),
     ] {
         let path = folder.write("odd.a", &bytes);

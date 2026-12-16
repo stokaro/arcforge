@@ -614,11 +614,11 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 
 ### AR (`ar`)
 
-Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU and BSD archives, with any number of members of one name. Object files in a library are files; their symbols are not read.
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU, BSD and AIX big archives with duplicate names. AIX big archives with free lists need compaction first. Support for the older AIX small format (<aiaff>) is not planned because its link layout differs and there is no independently verified small-format fixture. Object files are read as files, without interpreting symbols.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | By the signature !<arch>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin and AIX archives are named and refused (#811). |
+| detect | partial |  | By the signatures !<arch> and <bigaf>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin archives are named and refused. |
 | list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
 | metadata | partial |  | Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed. |
 | read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |
@@ -633,7 +633,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU and
 | --- | --- | --- | --- |
 | content_encryption | unsupported |  | The format has no encryption. |
 | header_encryption | unsupported |  | The format has no encryption. |
-| solid_streams | unsupported |  | Members are stored one after another, each on its own. |
+| solid_streams | unsupported |  | Independent stored members, in link order for AIX big archives. |
 | volumes | unsupported |  | The format is one file. A byte split of one opens from any part as the joined file (#84). |
 | comments | unsupported |  | AR has no comments. |
 | metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners, capabilities, extended attributes and the set-ID and sticky bits are shown or named and never applied; docs/packages.md lists them. |
