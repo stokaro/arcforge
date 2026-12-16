@@ -66,6 +66,9 @@ impl ArchiveSession for Session {
             format if super::disk::is_table(format) => {
                 "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
             }
+            format if super::disk::is_volume(format) => {
+                "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."
+            }
             super::IHEX => {
                 "Each line's length and checksum and the decoded address ranges were checked on open."
             }
@@ -239,6 +242,15 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
+                    Piece::Zero(length) => {
+                        buffer.fill(0);
+                        let mut remaining = *length;
+                        while remaining != 0 {
+                            let n = remaining.min(buffer.len() as u64) as usize;
+                            output.send(&buffer[..n], 0)?;
+                            remaining -= n as u64;
+                        }
+                    }
                     Piece::Ready(data) => {
                         for bytes in data.chunks(buffer.len()) {
                             output.send(bytes, 0)?;

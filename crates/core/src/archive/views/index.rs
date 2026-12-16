@@ -101,6 +101,8 @@ impl Ranges {
 #[derive(Debug)]
 pub(super) enum Piece {
     Source(Span),
+    /// Logical bytes without backing storage, including unwritten file tails.
+    Zero(u64),
     Ready(Vec<u8>),
     /// A slice of an already checked, budgeted buffer shared by parent
     /// sections and their children. Never charge or copy it twice.
@@ -218,6 +220,18 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("index size overflow"))?;
         self.limits.decoder_memory.check(self.retained)
     }
+    /// Charge a transient buffer only while the caller owns it. Any
+    /// entries retained by the operation stay in the cumulative count.
+    pub fn with_scratch<T>(
+        &mut self,
+        n: u64,
+        f: impl FnOnce(&mut Self) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        self.retain(n)?;
+        let result = f(self);
+        self.retained -= n;
+        result
+    }
     pub(super) fn remaining_memory(&self) -> u64 {
         self.limits
             .decoder_memory
@@ -329,6 +343,7 @@ impl<'a> Index<'a> {
                     Span::whole(self.source.len()).part(span.at, span.len)?;
                     span.len
                 }
+                Piece::Zero(length) => *length,
                 Piece::Ready(bytes) => {
                     generated = generated.saturating_add(bytes.len() as u64);
                     bytes.len() as u64
@@ -375,6 +390,11 @@ impl<'a> Index<'a> {
         });
         self.entries.push(row);
         Ok(id)
+    }
+
+    /// Only IDs returned by this index can refer to an entry being built.
+    pub fn row_mut(&mut self, id: EntryId) -> &mut ArchiveEntry {
+        &mut self.entries[id as usize]
     }
 
     pub fn finish(mut self, marked: File, format: &str) -> Result<OpenedArchive, ArchiveError> {

@@ -441,6 +441,36 @@ fn inno_offers_its_payload_and_an_explicit_program_view() {
 }
 
 #[test]
+fn the_selected_fat_file_extracts_from_one_partition_by_entry_id() {
+    use std::io::Read as _;
+    let fixture = Fixture::new();
+    let disk = fixture.0.join("Journal.img");
+    let mut image = Vec::new();
+    let packed = include_bytes!("../../../../tests/fixtures/disk/journal.img.gz");
+    flate2::read::GzDecoder::new(packed.as_slice())
+        .take(3 << 20)
+        .read_to_end(&mut image)
+        .unwrap();
+    fs::write(&disk, &image).unwrap();
+    let first = success(cli("list", &disk, &["--json"]));
+    let partition = entry_id(&first, "Partition 1.img").to_string();
+    let index = success(cli("list", &disk, &["--json", "--inner", &partition]));
+    let name = "Documents/Field notes.txt";
+    let id = entry_id(&index, name).to_string();
+    let out = fixture.0.join("selection");
+    success(extract(
+        &disk,
+        &out,
+        &["--inner", &partition, "--entry", &id],
+    ));
+    let file = fs::read(out.join(name)).unwrap();
+    assert_eq!(file, b"Blue notes.\n");
+    assert_eq!(fs::read_dir(out.join("Documents")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+    assert_eq!(fs::read(&disk).unwrap(), image);
+}
+
+#[test]
 fn partition_info_and_extract_use_the_selected_slot_and_sector_size() {
     let fixture = Fixture::new();
     let disk = fixture.0.join("Notes.img");

@@ -26,6 +26,9 @@ struct Folder(PathBuf);
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod partitions;
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod filesystems;
+
 impl Folder {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!(

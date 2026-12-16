@@ -1,6 +1,9 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apple;
+mod exfat;
+mod fat;
+mod filesystem;
 mod gpt;
 mod mbr;
 
@@ -17,6 +20,12 @@ use std::sync::Arc;
 pub(in crate::archive) const PROVIDER: &str = "disk-images-rs";
 pub(super) const RAW: &str = "raw-disk";
 const RAW_LABEL: &str = "Raw disk image";
+const FAT: &str = "fat";
+const EXFAT: &str = "exfat";
+
+pub(super) fn is_volume(format: &str) -> bool {
+    matches!(format, FAT | EXFAT)
+}
 const MBR: &str = "mbr";
 const GPT: &str = "gpt";
 const APM: &str = "apm";
@@ -40,6 +49,8 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         MBR => Some("MBR partition table"),
         GPT => Some("GUID partition table"),
         APM => Some("Apple partition map"),
+        FAT => Some("FAT volume"),
+        EXFAT => Some("exFAT volume"),
         _ => None,
     }
 }
@@ -47,6 +58,12 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
 fn signature(prefix: &[u8]) -> Option<&'static str> {
     if prefix.len() < 512 {
         return None;
+    }
+    if prefix.starts_with(b"\xeb\x76\x90EXFAT   ") && prefix[510..512] == [0x55, 0xaa] {
+        return Some(EXFAT);
+    }
+    if fat::recognizes(prefix) {
+        return Some(FAT);
     }
     if prefix.starts_with(b"ER")
         && matches!(be16(prefix, 2), 512 | 2048 | 4096)
@@ -129,6 +146,8 @@ impl DiskProvider {
                 MBR => mbr::read(&mut ix, whole, &head)?,
                 GPT => gpt::read(&mut ix, whole, &head)?,
                 APM => apple::read(&mut ix, whole, &head)?,
+                FAT => fat::read(&mut ix, whole, &head)?,
+                EXFAT => exfat::read(&mut ix, whole, &head)?,
                 _ => unreachable!(),
             }
             format
@@ -147,6 +166,8 @@ impl ArchiveProvider for DiskProvider {
                 variant(GPT, "GUID partition table"),
                 variant(APM, "Apple partition map"),
                 variant(RAW, RAW_LABEL),
+                variant(FAT, "FAT volume"),
+                variant(EXFAT, "exFAT volume"),
             ],
         }
     }
