@@ -614,11 +614,11 @@ Epic #6 row: RAR generations/RAR5/new versions/solid/passwords/volumes/recovery.
 
 ### AR (`ar`)
 
-Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU, BSD and AIX big archives with duplicate names. AIX big archives with free lists need compaction first. Support for the older AIX small format (<aiaff>) is not planned because its link layout differs and there is no independently verified small-format fixture. Object files are read as files, without interpreting symbols.
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `container-rs`. Common, GNU, BSD and AIX big archives with duplicate names. GNU thin members require individually chosen sibling files of the recorded size. Directory paths, links and references to other archives are unsupported. AIX big archives with free lists need compaction first. Support for the older AIX small format (<aiaff>) is not planned because its link layout differs and there is no independently verified small-format fixture. Object files are read as files, without interpreting symbols.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | By the signatures !<arch> and <bigaf>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin archives are named and refused. |
+| detect | partial |  | By the signatures !<arch>, !<thin> and <bigaf>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. A thin archive lists its members before any files are chosen. |
 | list | partial |  | Every member in one pass, with no entry, metadata, read or time limit: opening shows how much of the file it has read and stops when canceled. Lengths, offsets, alignment and counts are checked before they are used, and a file damaged after its first member lists what comes before the damage, with a warning. |
 | metadata | partial |  | Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed. |
 | read_stream | partial |  | Preview and Hash read the member. In a compressed part, the part is decoded from its start to the member, within the preview's read and time limits; a member whose earlier data is over the automatic preview's budget waits for Load Preview. Hash gives the SHA-256 of a member the archive records no check for, marked unconfirmed. |

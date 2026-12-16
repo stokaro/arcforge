@@ -129,11 +129,8 @@ impl ArchiveSession for CompoundSession {
         }
         files
     }
-    fn has_shared_inputs(&self) -> bool {
-        self.projection
-            .as_ref()
-            .and_then(|i| i.parts.as_ref())
-            .is_some_and(|parts| !parts.files().is_empty())
+    fn shared_inputs(&self) -> Option<&crate::archive::source::Parts> {
+        self.projection.as_ref()?.parts.as_deref()
     }
     fn source_length(&self) -> Option<u64> {
         let initial = self.document.source.len();

@@ -106,7 +106,7 @@ impl SidecarReference {
 /// A file's identity, kept without holding it open, to recognize the same
 /// file again and to refuse cycles: its device and inode, or its Windows
 /// volume serial number and file ID.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FileKey {
     #[cfg(unix)]
     device: u64,
@@ -207,6 +207,14 @@ impl SidecarPolicy {
         let name = reference.native();
         self.approved.retain(|(approved, _)| approved != &name);
         self.approved.push((name, path));
+    }
+
+    pub(in crate::archive) fn chosen_path(&self, reference: &SidecarReference) -> Option<&Path> {
+        let name = reference.native();
+        self.approved
+            .iter()
+            .find(|(approved, _)| approved == &name)
+            .map(|(_, path)| path.as_path())
     }
 
     pub fn roots(&self) -> &[PathBuf] {
@@ -493,13 +501,7 @@ impl SidecarResolver {
             selectable,
             native: Box::new(request.reference.native()),
         };
-        let name = request.reference.native();
-        if let Some((_, path)) = self
-            .policy
-            .approved
-            .iter()
-            .find(|(approved, _)| approved == &name)
-        {
+        if let Some(path) = self.policy.chosen_path(&request.reference) {
             return self.open_chosen_file(request, path, budget, &deny);
         }
         let components =

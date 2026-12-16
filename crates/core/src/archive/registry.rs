@@ -446,10 +446,16 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Vec::new()
     }
 
-    /// An input may also belong to a different archive or installation.
-    /// Guard it against overwrites but never relocate the set automatically.
+    /// Pinned inputs that may belong to another archive or installation.
+    /// Use the identities from the open even if their names move later.
+    fn shared_inputs(&self) -> Option<&super::source::Parts> {
+        None
+    }
+
+    /// The archive and its shared inputs must never move automatically.
     fn has_shared_inputs(&self) -> bool {
-        false
+        self.shared_inputs()
+            .is_some_and(|parts| !parts.files().is_empty())
     }
 
     /// Retained, format-specific metadata; unknown fields stay absent.

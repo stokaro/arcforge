@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::backends::require_stream;
-use super::super::source::{ReadMeter, read_file_at};
+use super::super::source::{PartFile, ReadMeter, read_file_at};
 use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
 use super::super::tar::input::{PipeInput, ReadBudget, TarInput};
 use super::super::{ArchiveError, CancellationToken};
@@ -137,9 +137,14 @@ impl Part {
     }
 }
 
+enum InputFile {
+    Index(Arc<File>),
+    Sidecar(Arc<PartFile>),
+}
+
 /// A window of the file read from its start, counting what it reads.
 pub(super) struct WindowReader {
-    file: Arc<File>,
+    file: InputFile,
     window: Window,
     at: u64,
     read: Arc<AtomicU64>,
@@ -149,8 +154,12 @@ pub(super) struct WindowReader {
 
 impl WindowReader {
     pub(super) fn new(file: &Arc<File>, window: Window, meter: Option<&ReadMeter>) -> Self {
+        Self::from_input(InputFile::Index(Arc::clone(file)), window, meter)
+    }
+
+    fn from_input(file: InputFile, window: Window, meter: Option<&ReadMeter>) -> Self {
         Self {
-            file: Arc::clone(file),
+            file,
             window,
             at: 0,
             read: Arc::new(AtomicU64::new(0)),
@@ -165,12 +174,13 @@ impl WindowReader {
         if wanted == 0 {
             return Ok(0);
         }
-        let count = read_file_at(
-            &self.file,
-            self.window.end(),
-            self.window.start + self.at,
-            &mut buffer[..wanted],
-        )?;
+        let offset = self.window.start + self.at;
+        let count = match &self.file {
+            InputFile::Index(file) => {
+                read_file_at(file, self.window.end(), offset, &mut buffer[..wanted])
+            }
+            InputFile::Sidecar(part) => part.read_at(offset, &mut buffer[..wanted]),
+        }?;
         if count == 0 {
             // The file is shorter than when it was opened.
             return Err(ArchiveError::SourceChanged);
@@ -444,6 +454,13 @@ pub(super) enum PartInput {
 }
 
 impl PartInput {
+    /// Thin members are stored in the chosen file. Positional reads share
+    /// its counted handle and the resolver revalidates it after eviction.
+    pub(super) fn sidecar(file: &Arc<PartFile>, window: Window, budget: ReadBudget) -> Self {
+        let reader = WindowReader::from_input(InputFile::Sidecar(Arc::clone(file)), window, None);
+        Self::Stored(StoredInput { reader, budget })
+    }
+
     pub(super) fn input(&mut self) -> &mut dyn TarInput {
         match self {
             Self::Stored(input) => input,

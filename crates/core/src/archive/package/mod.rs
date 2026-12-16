@@ -15,7 +15,10 @@ use flate2::read::ZlibDecoder;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
-use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
+use super::registry::{
+    ArchiveContents, ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource,
+};
+use super::source::SidecarAccess;
 use super::stream::{DecodeBudget, read_facts};
 use super::tar::{EXTENDED_ATTRIBUTES, LINKS_AND_SPECIAL_FILES, read_codecs};
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
@@ -248,7 +251,14 @@ impl ArchiveProvider for PackageProvider {
         _password: Option<&super::ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let progress = OpenProgressSink::default();
-        open(self.packages, source, policy, limits, (cancel, &progress))
+        open(
+            self.packages,
+            source,
+            None,
+            policy,
+            limits,
+            (cancel, &progress),
+        )
     }
 
     fn open_with_progress(
@@ -260,7 +270,38 @@ impl ArchiveProvider for PackageProvider {
         _password: Option<&super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        open(self.packages, source, policy, limits, (cancel, progress))
+        open(
+            self.packages,
+            source,
+            None,
+            policy,
+            limits,
+            (cancel, progress),
+        )
+    }
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        placement: ArchivePlacement,
+        sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        match placement {
+            ArchivePlacement::Whole => open(
+                self.packages,
+                source,
+                sidecars,
+                policy,
+                limits,
+                (cancel, progress),
+            )
+            .map(Some),
+            ArchivePlacement::AfterProgram { .. } => Ok(None),
+        }
     }
 }
 
@@ -280,6 +321,7 @@ const HEAD_BYTES: u64 = 512;
 fn open(
     packages: bool,
     source: ProviderSource,
+    sidecars: Option<&SidecarAccess>,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
@@ -318,7 +360,7 @@ fn open(
         meter.clone(),
     );
     let contents = match format {
-        PackageFormat::Ar => ar::open(&opening),
+        PackageFormat::Ar => ar::open(&opening, &path, sidecars),
         PackageFormat::Cpio => cpio::open(&opening),
         PackageFormat::Xar => xar::open(&opening),
         PackageFormat::Deb => deb::open(&opening),
@@ -353,6 +395,10 @@ fn open(
         revision.update(modified.as_nanos().to_le_bytes());
     }
     revision.update(&opening.head);
+    if let Some(files) = &contents.external {
+        files.check()?;
+        files.include_in(&mut revision);
+    }
     for entry in &entries {
         revision.update(entry.local_header_offset.to_le_bytes());
         revision.update(entry.size.to_le_bytes());

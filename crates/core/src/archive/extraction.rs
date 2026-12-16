@@ -2314,7 +2314,7 @@ fn preview_selected(
                 existing.path.clone(),
                 existing.path,
                 existing.dir,
-                Some(source_identity(snapshot)?),
+                Some(ProtectedInputs::new(snapshot)?),
             )
         }
     };
@@ -2494,13 +2494,44 @@ fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
     super::source::identity_at(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
 }
 
+/// Keep the opened archive pinned. For shared files reuse the identities
+/// recorded at open, without opening a descriptor per archive member.
+struct ProtectedInputs {
+    archive: Handle,
+    shared: HashSet<super::source::FileKey>,
+}
+
+impl ProtectedInputs {
+    fn new(snapshot: &ArchiveSnapshot) -> Result<Self, ArchiveError> {
+        let shared = snapshot
+            .session
+            .shared_inputs()
+            .into_iter()
+            .flat_map(|parts| parts.files())
+            .map(|part| part.key())
+            .collect();
+        Ok(Self {
+            archive: source_identity(snapshot)?,
+            shared,
+        })
+    }
+
+    fn contains(&self, file: &Handle) -> Result<bool, ArchiveError> {
+        Ok(*file == self.archive
+            || (!self.shared.is_empty()
+                && self
+                    .shared
+                    .contains(&super::source::FileKey::of(file.as_file())?)))
+    }
+}
+
 /// Turn a replacement of the source archive, or of another name for it,
 /// into a block. A link is replaced itself, so it never counts.
 fn guard_source(
     decision: Decision,
     directory: &Dir,
     name: &str,
-    source: &Handle,
+    source: &ProtectedInputs,
 ) -> Result<Decision, ArchiveError> {
     // A file that only asks for a choice is checked too, so the choices
     // offered for it never include Replace.
@@ -2513,7 +2544,7 @@ fn guard_source(
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);
     let is_source = match directory.open_with(name, &options) {
-        Ok(file) => Handle::from_file(file.into_std())? == *source,
+        Ok(file) => source.contains(&Handle::from_file(file.into_std())?)?,
         // A file this process cannot open is not the archive it is reading.
         Err(_) => false,
     };
@@ -2628,7 +2659,7 @@ fn check_new_directory_staging(
 /// folder is created without its metadata.
 fn preflight(
     plan: &ExtractionPlan,
-    root: (&Dir, Option<&Handle>),
+    root: (&Dir, Option<&ProtectedInputs>),
     options: &ExtractionOptions,
     snapshot: &ArchiveSnapshot,
     (limits, cancel, started): (&ExtractionLimits, &CancellationToken, Instant),
@@ -3119,7 +3150,7 @@ fn extract_selected<'s>(
         Root::New(target)
     } else {
         let existing = existing.expect("an existing destination for this placement");
-        let source = source_identity(snapshot)?;
+        let source = ProtectedInputs::new(snapshot)?;
         // Execution warns about stages again where it needs them.
         let walk = preflight(
             &plan,
@@ -3198,7 +3229,7 @@ fn extract_selected<'s>(
         options,
         snapshot,
         match &root {
-            Root::Existing(_) => Some(source_identity(snapshot)?),
+            Root::Existing(_) => Some(ProtectedInputs::new(snapshot)?),
             Root::New(_) => None,
         },
         StageHomes::new(&display_root),
@@ -4086,7 +4117,7 @@ struct Placer<'a> {
     options: &'a ExtractionOptions,
     snapshot: &'a ArchiveSnapshot,
     /// The source archive's identity when writing into an existing folder.
-    source: Option<Handle>,
+    source: Option<ProtectedInputs>,
     /// Explicit folder entries by output path.
     owners: HashMap<&'a str, EntryId>,
     /// Portable keys of every planned path and of every Keep Both name.
@@ -4147,7 +4178,7 @@ impl<'a> Placer<'a> {
         plan: &'a ExtractionPlan,
         options: &'a ExtractionOptions,
         snapshot: &'a ArchiveSnapshot,
-        source: Option<Handle>,
+        source: Option<ProtectedInputs>,
         homes: StageHomes,
         pin_promised_directories: bool,
     ) -> Self {
@@ -5470,7 +5501,7 @@ fn finish_replace(
     planned: &str,
     choice: ConflictChoice,
     time: ModifiedTime,
-    source: Option<&Handle>,
+    source: Option<&ProtectedInputs>,
 ) -> Result<ReplacementOutcome, ArchiveError> {
     if let Some(existing) = probe(directory, name)? {
         let mut decision = decide(choice, false, &existing, time);

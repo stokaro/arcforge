@@ -1633,8 +1633,9 @@
       "from": "ar/gnu-long.a",
       "source": "tests/fixtures/package-corpus.txt#thin.a",
       "source_sha256": "daa0cc8711d97a2d656e27c34db7d1ae4ed326b93567ef726785d4900019b45f",
+      "mutation": [{"replace": {"from": "/0  ", "to": "/0:8", "count": 1}}],
       "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
-      "note": "A thin archive of GNU ar 2.44, which has the names of files and not their data."
+      "note": "A GNU thin member referring to a member of another library at offset 8."
     },
     {
       "id": "ar/gnu-long.a/duplicate_name",

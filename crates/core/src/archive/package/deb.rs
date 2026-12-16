@@ -113,6 +113,11 @@ pub(super) fn open(opening: &Opening<'_>) -> Result<Contents, ArchiveError> {
         }
     } else {
         let mut input = opening.open(&contents.parts[0])?;
+        if !opening.head.starts_with(ar::MAGIC) {
+            return Err(ArchiveError::InvalidArchive(
+                "a Debian package requires an ordinary ar archive".into(),
+            ));
+        }
         let listing = ar::list(opening, input.input())?;
         let mut members = listing.members.iter();
         let version = members

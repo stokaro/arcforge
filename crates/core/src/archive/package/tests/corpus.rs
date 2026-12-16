@@ -104,12 +104,25 @@ fn found(snapshot: &ArchiveSnapshot) -> Vec<Expected> {
     entries
 }
 
+fn open_fixture(folder: &Folder, fixture: &Fixture) -> Result<ArchiveSnapshot, ArchiveError> {
+    if fixture.name == "thin.a" {
+        let path = folder.write(fixture.name, &fixture.bytes);
+        let short = folder.write("short.txt", b"short\n");
+        let odd = folder.write("odd.txt", b"odd length\n\n\n");
+        return Ok(super::thin::choose(
+            &path,
+            &[("short.txt", &short), ("odd.txt", &odd)],
+        ));
+    }
+    open_bytes(folder, fixture.name, &fixture.bytes)
+}
+
 #[test]
 fn every_fixture_lists_and_reads_as_its_own_tool_does() {
     let expected = expected();
     let folder = Folder::new();
     for fixture in fixtures() {
-        let snapshot = open_bytes(&folder, fixture.name, &fixture.bytes)
+        let snapshot = open_fixture(&folder, &fixture)
             .unwrap_or_else(|error| panic!("{}: {error}", fixture.name));
         assert_eq!(
             snapshot.capabilities().format.id,
@@ -137,7 +150,7 @@ fn every_fixture_lists_and_reads_as_its_own_tool_does() {
 fn a_test_reports_what_each_format_lets_it_check() {
     let folder = Folder::new();
     for fixture in fixtures() {
-        let snapshot = open_bytes(&folder, fixture.name, &fixture.bytes).unwrap();
+        let snapshot = open_fixture(&folder, &fixture).unwrap();
         let report = test(&snapshot);
         assert!(!report.checks.is_empty(), "{}", fixture.name);
         assert_eq!(report.damaged, 0, "{}", fixture.name);

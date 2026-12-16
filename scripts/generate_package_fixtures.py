@@ -197,9 +197,11 @@ def debian(work):
     source, _ = ar_members(work, "gnu")
     ar_archive(work, "common.a", ["ar", "rcD"], ["short.txt", "odd.txt"], source, "ar")
     ar_archive(work, "gnu-long.a", ["ar", "rcU"], ["short.txt", LONG, "odd.txt"], source, "ar")
-    # A thin archive has the names alone; ArcForge names it and refuses it.
+    # GNU ar p reads the original files through the thin archive.
     run(["ar", "rcTD", "thin.a", "short.txt", "odd.txt"], cwd=source)
-    add("thin.a", "refused", os.path.join(source, "thin.a"))
+    add("thin.a", "ar", os.path.join(source, "thin.a"))
+    for name in ("odd.txt", "short.txt"):
+        expect("thin.a", "file", 0o644, run(["ar", "p", "thin.a", name], cwd=source), name)
     with open(os.path.join(source, "symbol.s"), "w") as handle:
         handle.write(".globl arcforge_symbol\narcforge_symbol:\n.byte 1\n")
     run(["as", "-o", "symbol.o", "symbol.s"], cwd=source)

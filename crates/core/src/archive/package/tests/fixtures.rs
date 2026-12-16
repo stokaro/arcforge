@@ -65,12 +65,6 @@ fn unhex(text: &str) -> Vec<u8> {
 
 /// Every file of the corpus that ArcForge reads.
 pub(super) fn fixtures() -> Vec<Fixture> {
-    let mut rows = rows();
-    rows.retain(|fixture| fixture.format != "refused");
-    rows
-}
-
-fn rows() -> Vec<Fixture> {
     CORPUS
         .lines()
         .filter(|line| !line.starts_with('#') && !line.is_empty())
@@ -86,7 +80,7 @@ fn rows() -> Vec<Fixture> {
 }
 
 pub(super) fn fixture(name: &str) -> Vec<u8> {
-    rows()
+    fixtures()
         .into_iter()
         .find(|fixture| fixture.name == name)
         .unwrap_or_else(|| panic!("no fixture {name}"))

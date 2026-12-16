@@ -289,6 +289,8 @@ pub(super) enum Section {
 /// Everything a format's reader found.
 #[derive(Debug, Default)]
 pub(super) struct Contents {
+    /// Thin AR members read from chosen files, never from the index.
+    pub external: Option<Box<super::ar::thin::Files>>,
     pub parts: Vec<Part>,
     pub sections: Vec<Section>,
     /// What Info shows for the document.

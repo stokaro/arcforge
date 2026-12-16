@@ -1703,7 +1703,7 @@ pub const RECORDS: &[FormatRecord] = &[
         CONTAINER_PROVIDER,
         &[],
         &["a"],
-        detect: "By the signatures !<arch> and <bigaf>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. Thin archives are named and refused.",
+        detect: "By the signatures !<arch>, !<thin> and <bigaf>. An archive whose first member is debian-binary opens as a DEB, with AR under Open As. A thin archive lists its members before any files are chosen.",
         metadata: "Names from the header, the GNU name table and BSD's names before the data, with which of them; modification time, owner and group IDs and permissions. The symbol table is named in Info and not listed.",
         test: "Reads every member and checks the headers. AR records no check of the data, so every member is reported unverified.",
         create: ARCHIVE_CREATE,
@@ -1711,7 +1711,7 @@ pub const RECORDS: &[FormatRecord] = &[
         streams: "Independent stored members, in link order for AIX big archives.",
         comments: "AR has no comments.",
         codecs: &[package_codec("stored", "Members are stored as they are.")],
-        boundary: "Common, GNU, BSD and AIX big archives with duplicate names. AIX big archives with free lists need compaction first. Support for the older AIX small format (<aiaff>) is not planned because its link layout differs and there is no independently verified small-format fixture. Object files are read as files, without interpreting symbols.",
+        boundary: "Common, GNU, BSD and AIX big archives with duplicate names. GNU thin members require individually chosen sibling files of the recorded size. Directory paths, links and references to other archives are unsupported. AIX big archives with free lists need compaction first. Support for the older AIX small format (<aiaff>) is not planned because its link layout differs and there is no independently verified small-format fixture. Object files are read as files, without interpreting symbols.",
     ),
     package!(
         PackageFormat::Cpio,
