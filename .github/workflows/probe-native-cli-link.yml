@@ -1,4 +1,4 @@
-name: Verify both CLI link lifecycles and the original guest service configuration
+name: Observe the selected native command before the test closes its window on Intel 26
 
 on:
   push:
@@ -17,15 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            cpu: arm64
-          - runner: macos-26
-            target: aarch64-apple-darwin
-            cpu: arm64
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            cpu: x86_64
           - runner: macos-26-intel
             target: x86_64-apple-darwin
             cpu: x86_64
@@ -129,9 +120,10 @@ jobs:
           fi
           for look in light dark; do
             output="$RUNNER_TEMP/results/$look"
-            ARCFORGE_CAPTURE_APPEARANCE="$look" "$RUNNER_TEMP/observe-cli" "$bundle" "$output" || { cat "$output/report.json"; exit 1; }
+            ARCFORGE_CAPTURE_APPEARANCE="$look" "$RUNNER_TEMP/observe-cli" "$bundle" "$output" || { cat "$output/report.json"; failed=1; continue; }
             jq -e '.cli_link_checked == true and (.failures | length == 0)' "$output/report.json"
           done
+          test "${failed:-0}" = 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

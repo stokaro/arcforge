@@ -764,7 +764,14 @@ func captureCliLink(_ archive: URL) throws {
         let (menu, how) = try openMenu("ArcForge")
         try require(lines(menu).contains(install) && lines(menu).contains(remove), "Missing or disabled CLI commands")
         if picture {
-            try highlight(title, in: menu)
+            print("Heading via " + how + ", " + lines(menu).joined(separator: "|"))
+            do {
+                try highlight(title, in: menu)
+            } catch {
+                print("Menu failure running=\(running()) foreground=\(foreground())")
+                _ = shoot("before-quit", area: display)
+                throw error
+            }
             record("selected \(title)", keys: how + ", Down, Return")
             let frame = bounds(menu) ?? display
             let area = CGRect(x: 0, y: 0, width: frame.maxX + 30, height: frame.maxY + 25)
@@ -1132,8 +1139,12 @@ func openToolbarMenu(_ name: String, _ matches: @escaping (AXUIElement) -> Bool)
 /// Move the highlight of an open menu to an item. The menu skips items that
 /// are off.
 func highlight(_ title: String, in menu: AXUIElement) throws {
-    for _ in 0..<40 {
-        if highlighted(elements(menu)).flatMap({ text($0, "AXTitle") }) == title { return }
+    for tick in 0..<40 {
+        let marker = highlighted(elements(menu)).flatMap { text($0, "AXTitle") }
+        if marker == title { return }
+        let heading = highlighted(headings()).flatMap { text($0, "AXTitle") }
+        print("Keyboard selection \(tick) \(String(describing: heading)) \(String(describing: marker)) bounds=\(String(describing: bounds(menu)))")
+        if tick == 6 { _ = shoot("down-six", area: display) }
         try press(Key.down)
     }
     throw Failure("Down did not reach \(title)")
