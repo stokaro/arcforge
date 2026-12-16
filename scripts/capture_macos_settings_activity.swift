@@ -2935,13 +2935,21 @@ func captureAppStoreHandoff() throws {
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
     try press(Key.q, .maskCommand)
     _ = try awaitState("ArcForge did not exit after closing the temporary copy") { running() ? nil : true }
-    var info = stat()
-    try require(lstat(copy.path, &info) == -1 && errno == ENOENT,
-                "The unmodified copy was not confirmed absent after ArcForge quit")
-    report["private_copy_absent_after_quit"] = true
-    try require(Data(contentsOf: archive) == original && Data(contentsOf: unsupported) == unsupportedBytes,
-                "The external application or Finder reveal changed a source")
-    report["sources_unchanged"] = true
+    // Save errno before the file-system representation is released. A
+    // missing copy, a surviving copy and a failed lookup are distinct.
+    let lookupError: Int32 = copy.withUnsafeFileSystemRepresentation { name in
+        guard let name else { return EINVAL }
+        var info = stat()
+        return lstat(name, &info) == 0 ? 0 : errno
+    }
+    let unchanged = try Data(contentsOf: archive) == original && Data(contentsOf: unsupported) == unsupportedBytes
+    report["private_copy_lookup_errno"] = lookupError
+    report["private_copy_absent_after_quit"] = lookupError == ENOENT
+    report["sources_unchanged"] = unchanged
+    try require(lookupError == ENOENT, lookupError == 0
+                ? "The unmodified copy remained after ArcForge quit"
+                : "Could not check the unmodified copy after Quit (errno \(lookupError))")
+    try require(unchanged, "The external application or Finder reveal changed a source")
 }
 
 // MARK: App Store extraction

@@ -379,12 +379,19 @@ function Drop-ExternalFile([string]$Path, [string]$Name, [IntPtr]$Target, [int]$
         $form = Wait-For 'the external WinForms drag fixture' {
             if ($source.HasExited) { throw "The drag fixture exited before showing its window. $($source.StandardError.ReadToEnd())" }
             $handle = [ArchiveMenuDesktop]::Find($source.Id, 'ArcForge file drag fixture')
-            if ($handle -ne [IntPtr]::Zero) { $handle }
+            if ($handle -ne [IntPtr]::Zero -and (Test-Path -LiteralPath $status) -and
+                'shown' -cin (Get-Content -LiteralPath $status)) { $handle }
         }
         $from = [ArchiveMenuDesktop]::Frame($form)
         $to = [ArchiveMenuDesktop]::Frame($Target)
-        [ArchiveMenuDesktop]::MoveOverProcess($source.Id,
-            $from.Left + [int]($from.Width / 2), $from.Top + [int]($from.Height * 0.7))
+        $sourceX = $from.Left + [int]($from.Width / 2)
+        $sourceY = $from.Top + [int]($from.Height * 0.7)
+        [ArchiveMenuDesktop]::MoveOverProcess($source.Id, $sourceX, $sourceY)
+        $null = Wait-For 'mouse movement on the file label' {
+            if ($source.HasExited) { throw 'The drag fixture exited before the mouse reached its label.' }
+            'over-label' -cin (Get-Content -LiteralPath $status)
+        }
+        [ArchiveMenuDesktop]::MoveOverProcess($source.Id, $sourceX, $sourceY)
         [ArchiveMenuDesktop]::Button(0x0002)
         try {
             $null = Wait-For 'the Windows file drag to begin' {

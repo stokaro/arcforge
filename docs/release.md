@@ -1314,8 +1314,15 @@ finished the Apple silicon source and package jobs in 27:56 and 35:27.
 [Windows x64](https://github.com/stokaro/arcforge/actions/runs/49149262836/job/151224044665)
 passed the MSI check and uploaded its evidence. It timed out at 90 minutes
 while saving the Rust cache, and the complete bundle set was skipped. This
-run is excluded. Both Windows jobs now have a 105-minute limit to leave
-room for cache publication.
+run is excluded. At that point both Windows jobs received a 105-minute
+limit to leave room for cache publication.
+
+The current job limits are 135 minutes for Windows and Intel macOS and
+75 minutes for unsigned Apple silicon packaging. The Rosetta job reached
+90 minutes during the [toolbar check](https://github.com/stokaro/arcforge/actions/runs/49880640649/job/153716621464)
+and again during [Quick Look](https://github.com/stokaro/arcforge/actions/runs/49890144777/job/153749587192)
+on December 16. The job limit includes the build and every desktop check.
+Individual steps still enforce their own deadlines.
 
 ## macOS Developer ID signing
 
