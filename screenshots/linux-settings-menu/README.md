@@ -51,5 +51,11 @@ Search, the side borders and the group of 12 pages remain visible.
 The desktop clock and unconfigured panel launchers belong to the test
 session. No wallpaper, panel or window content has been replaced.
 
+[The native keyboard and context menu run](https://github.com/stokaro/arcforge/actions/runs/49706222485)
+used the same application code at `7a143d844` with a diagnostic workflow
+on top. All five jobs passed. The keyboard traces include the round trip
+from Go to Help and back, through Settings only on Plasma. The separate
+Plasma menu replay also verified the source archive after all six checks.
+
 See the [desktop comparison](../../docs/reference/betterzip-6.md)
 and [keyboard commands](../../docs/commands.md).
