@@ -1,0 +1,6 @@
+{"case": "control", "study": {"tuesday": [1]}, "status": 0, "kio": ["._hidden", "Archive", "Holiday.txt", "Tuesday.txt"]}
+{"case": "duplicate", "study": {"tuesday": [1, 4]}, "status": 1, "kio": []}
+{"case": "duplicate-ascii", "study": {"tuesday": [1, 4]}, "status": 1, "kio": []}
+{"case": "percent", "study": {"file": "Valid.txt"}, "status": 0, "kio": ["Valid.txt"]}
+{"case": "native-byte", "study": {"file": "Original.txt"}, "status": 0, "kio": ["Other.txt"]}
+{"case": "replacement", "study": {"file": "Other.txt"}, "status": 0, "kio": ["Other.txt"]}

@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{Options, Result};
 
+#[path = "../../tests/support/native_capture_time.rs"]
+mod capture_time;
 #[path = "../../tests/support/many_entries.rs"]
 mod many_entries;
 mod memory;
@@ -195,8 +197,28 @@ const SCENES: &[(&str, Option<&str>)] = &[
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
-// The application reports its active scene before this outer limit.
-const PROCESS_DEADLINE: Duration = Duration::from_secs(435);
+// The observer starts its clock before AppKit initializes the app.
+const PROCESS_DEADLINE: Duration =
+    capture_time::session(SCENES.len()).saturating_add(Duration::from_secs(60));
+// A stopped event loop cannot report its own scene timeout. Allow time
+// for one scene, external observation and the acknowledgement.
+const NO_PROGRESS: Duration = Duration::from_secs(120);
+
+fn watchdog(elapsed: Duration, idle: Duration, completed: usize) -> Option<String> {
+    let (reason, limit) = if elapsed >= PROCESS_DEADLINE {
+        ("exceeded the process limit", PROCESS_DEADLINE)
+    } else if idle >= NO_PROGRESS {
+        ("made no progress", NO_PROGRESS)
+    } else {
+        return None;
+    };
+    let next = SCENES.get(completed).map_or("shutdown", |(name, _)| name);
+    Some(format!(
+        "native GUI {reason} ({} seconds) waiting for {next} after {completed}/{} scenes; inspect app.stderr.log",
+        limit.as_secs(),
+        SCENES.len()
+    ))
+}
 
 /// Scenes whose subject is a native alert: unsaved changes, a file that
 /// did not open, a test that found damage, more memory than is available,
@@ -998,13 +1020,14 @@ fn capture(
     let mut captured = Vec::new();
     let mut opened_copies = Vec::new();
     let started = Instant::now();
+    let mut last_acknowledged = started;
     loop {
-        if started.elapsed() > PROCESS_DEADLINE {
-            return Err(format!(
-                "native GUI did not finish within {} seconds; inspect app.stderr.log",
-                PROCESS_DEADLINE.as_secs()
-            )
-            .into());
+        if let Some(error) = watchdog(
+            started.elapsed(),
+            last_acknowledged.elapsed(),
+            captured.len(),
+        ) {
+            return Err(error.into());
         }
         for path in [&stdout, &stderr] {
             if fs::metadata(path)?.len() > MAX_FILE_BYTES {
@@ -1947,6 +1970,7 @@ fn capture(
                 .write(true)
                 .create_new(true)
                 .open(clients.join(format!("{scene}.continue")))?;
+            last_acknowledged = Instant::now();
         }
         if let Some(status) = child.0.try_wait()? {
             if !status.success() {
@@ -7040,6 +7064,23 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_watchdog_leaves_time_for_the_full_gallery_on_a_slow_runner() {
+        // The Intel observer took 414 s between its first and 108th
+        // acknowledged frames. Account for all remaining frames as well.
+        let projected = Duration::from_secs(414 * SCENES.len() as u64 / 107);
+        assert!(PROCESS_DEADLINE >= projected + Duration::from_secs(60));
+        assert_eq!(
+            watchdog(Duration::from_secs(435), Duration::from_secs(2), 108),
+            None
+        );
+        let stalled = watchdog(Duration::from_secs(435), NO_PROGRESS, 108).unwrap();
+        assert!(stalled.contains(SCENES[108].0));
+        assert!(stalled.contains("no progress"));
+        let shutdown = watchdog(PROCESS_DEADLINE, Duration::ZERO, SCENES.len()).unwrap();
+        assert!(shutdown.contains("process limit") && shutdown.contains("shutdown"));
+    }
 
     #[test]
     fn conversion_review_requires_loss_disclosure_and_cancel_default() {

@@ -336,7 +336,6 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File | Set Password… |  |
 | File | ZIP Write Limits… |  |
 | File | macOS Metadata in Archives… |  |
-| File | Settings… | Ctrl+, |
 | File | Cancel Operation |  |
 | File | Quit | Ctrl+Q |
 | Edit | Undo | Ctrl+Z |
@@ -351,6 +350,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Edit | Select by Filter… |  |
 | Edit | Search Archive | Ctrl+F |
 | Edit | Search in Files | Ctrl+Shift+F |
+| Edit (except Plasma) | Preferences… | Ctrl+, |
 | View | Outline | Ctrl+2 |
 | View | Full Paths | Ctrl+1 |
 | View | Flat List | Ctrl+5 |
@@ -404,6 +404,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | Go | Forward | Alt+Right |
 | Go | Open | Enter |
 | Go | Enclosing Folder | Alt+Up |
+| Settings (Plasma) | Configure ArcForge… | Ctrl+, |
 | Help | Help | F1 |
 | Help | Release Notes |  |
 | Help | License and Notices |  |

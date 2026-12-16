@@ -1,4 +1,4 @@
-//! File, Edit, View, Go, and Help menus for the Windows and portable shells.
+//! The menu bar for Windows and the portable shell.
 
 use arcforge_core::archive::UpdateMode;
 use arcforge_core::settings::ListView;
@@ -62,6 +62,35 @@ impl DesktopMenuTarget {
                 _ => Vec::new(),
             },
         }
+    }
+}
+
+/// Placement in the shared desktop menu bar. AppKit builds its own app menu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SettingsMenu {
+    File,
+    Edit,
+    Plasma,
+}
+
+impl SettingsMenu {
+    fn current() -> Self {
+        if !cfg!(target_os = "linux") {
+            Self::File
+        } else if super::kdialog::on_plasma() {
+            Self::Plasma
+        } else {
+            Self::Edit
+        }
+    }
+
+    fn item(self, state: &ToolbarState) -> MenuEntry {
+        let title = match self {
+            Self::File => "Settings…",
+            Self::Edit => "Preferences…",
+            Self::Plasma => "Configure ArcForge…",
+        };
+        action(title, state.can_open_settings, Command::OpenSettings)
     }
 }
 
@@ -240,6 +269,7 @@ fn heading_access_key(title: &str) -> egui::Key {
         "Edit" => Key::E,
         "View" => Key::V,
         "Go" => Key::G,
+        "Settings" => Key::S,
         _ => Key::H,
     }
 }
@@ -676,6 +706,14 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn desktop_menus_with_text_history(&self, edits_text: bool) -> Vec<MenuEntry> {
+        self.menus_for_session(edits_text, SettingsMenu::current())
+    }
+
+    pub(super) fn menus_for_session(
+        &self,
+        edits_text: bool,
+        settings: SettingsMenu,
+    ) -> Vec<MenuEntry> {
         let state = self.toolbar_state();
         let mut view = view(&state);
         view.extend([
@@ -704,9 +742,13 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Activity", true, Command::ShowActivity),
         ]);
-        let menus = vec![
-            submenu("File", true, self.file_menu(&state)),
-            submenu("Edit", true, self.desktop_edit_menu(&state, edits_text)),
+        let mut edit = self.desktop_edit_menu(&state, edits_text);
+        if settings == SettingsMenu::Edit {
+            edit.extend([MenuEntry::Separator, settings.item(&state)]);
+        }
+        let mut menus = vec![
+            submenu("File", true, self.file_menu(&state, settings)),
+            submenu("Edit", true, edit),
             submenu("View", true, view),
             submenu(
                 "Go",
@@ -729,8 +771,11 @@ impl ArchiveWorkspace {
                     })
                     .collect(),
             ),
-            submenu("Help", true, self.desktop_help_menu()),
         ];
+        if settings == SettingsMenu::Plasma {
+            menus.push(submenu("Settings", true, vec![settings.item(&state)]));
+        }
+        menus.push(submenu("Help", true, self.desktop_help_menu()));
         super::edition::offered(self.edition(), menus)
     }
 
@@ -1185,7 +1230,7 @@ impl ArchiveWorkspace {
         focus
     }
 
-    fn file_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {
+    fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
         let mut recent: Vec<_> = self
             .recent_archives
             .iter()
@@ -1386,8 +1431,10 @@ impl ArchiveWorkspace {
                 ),
             ]);
         }
+        if settings == SettingsMenu::File {
+            menu.push(settings.item(state));
+        }
         menu.extend([
-            action("Settings…", state.can_open_settings, Command::OpenSettings),
             MenuEntry::Separator,
             action(
                 "Cancel Operation",

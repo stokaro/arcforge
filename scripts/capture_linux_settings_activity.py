@@ -29,14 +29,15 @@ import pyatspi
 from check_wayland_archive_go import keys, walk
 from check_wayland_window_captions import capture, window_state
 from check_x11_archive_open_scroll import xdotool
+from linux_menu_bar import menu_bar
 
 ARCHIVE = "Field notes.zip"
 DAMAGED = "Damaged notes.zip"
 SHELF = "Trip archives"
 SETTINGS, ACTIVITY, COMMANDS = "ArcForge Settings", "Activity", "Find a Command"
-PAGES = ["General", "Toolbar", "Extracting", "Creating and Saving", "Opening Files", "Formats",
-         "Places", "Passwords", "Advanced"]
-MENUS = [("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go"), ("h", "Help")]
+PAGES = ["General", "Toolbar", "Columns", "Extracting", "Creating and Saving", "Opening Files", "Formats",
+         "Places", "Filters", "Presets", "Passwords", "Advanced"]
+MENUS = menu_bar(os.environ.get("XDG_CURRENT_DESKTOP", ""))
 
 
 def make_archive(path, damaged=False):

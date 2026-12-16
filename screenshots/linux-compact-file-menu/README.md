@@ -1,5 +1,7 @@
 # Reach Settings from the compact Linux File menu
 
+These captures show the former location of Settings. The [current menus](../linux-settings-menu/README.md) put it under Settings on Plasma and Edit on other Linux desktops. File still scrolls to Quit.
+
 The debug application from clean source `fb610674985ec55a3deda7a4f62015df62f58b69`
 ran on Ubuntu 24.04.5 ARM64 with GNOME Shell 46.0 and Mutter 46.2. The
 nested 1440 × 900 Wayland output used system scale 1×. ArcForge used a 900 × 660

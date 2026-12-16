@@ -3746,6 +3746,14 @@ impl ArchiveWorkspace {
             }
             Some(_) => {}
         }
+        // The Settings portal reports to the document's input hook. Immediate
+        // windows such as Settings get no system theme of their own from
+        // winit. Keep the last report as their fallback for Follow System Style.
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        if let Some(theme) = ui.ctx().system_theme() {
+            ui.ctx()
+                .options_mut(|options| options.fallback_theme = theme);
+        }
         appearance::synchronize_contrast(ui, self.system_contrast);
         if let Some(colors) = &self.native_workspace_colors {
             let width = side_pane::hairline_width(ui.ctx().pixels_per_point());

@@ -6,6 +6,8 @@ and the Explorer preview handler (#97) of epic #13. Contracts:
 [sources, detection and nesting](../architecture.md#sources-detection-and-nesting).
 What was checked, and on which systems, is in
 [native preview verification](../verification/native-previews.md).
+The [Linux host decision](linux-archive-preview.md) covers the separate
+Files and Dolphin feasibility study.
 
 ## Decision
 

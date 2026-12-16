@@ -7965,17 +7965,59 @@ fn desktop_menu_bar_opens_from_f10_and_heading_access_keys() {
     assert!(!egui::Popup::is_any_open(&context));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
-fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
+fn the_linux_settings_access_key_reaches_the_command_in_a_compact_window() {
+    use egui::{Key, Modifiers};
+
+    let (heading, title) = if crate::kdialog::on_plasma() {
+        (Key::S, "Configure ArcForge…")
+    } else {
+        (Key::E, "Preferences…")
+    };
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Nix);
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 275.0));
+    let mut render = |events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.show_desktop_menu_bar(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    render(archive_key(heading, Modifiers::ALT));
+    render(vec![]);
+    render(archive_key(Key::ArrowUp, Modifiers::NONE));
+    assert!((0..4).any(|_| {
+        painted_text_rect(&render(vec![]), title)
+            .is_some_and(|(text, clip)| screen.intersect(clip).contains_rect(text))
+    }));
+    render(archive_key(Key::Enter, Modifiers::NONE));
+    assert!(workspace.form_window_open(FormWindow::Settings));
+    assert!(!egui::Popup::is_any_open(&context));
+}
+
+#[test]
+fn compact_application_file_menu_reaches_the_last_command_with_mouse_and_keyboard() {
     use std::cell::Cell;
 
     use egui::{Event, Key, Modifiers, PointerButton};
 
     let new_archive = crate::new_archive::platform_case("New Archive…");
+    let last = if cfg!(windows) { "Exit" } else { "Quit" };
     let context = egui::Context::default();
     context.set_os(egui::os::OperatingSystem::Nix);
     configure_style(&context);
     let mut workspace = ArchiveWorkspace::new(None);
+    workspace.set_managed_windows();
     // A 900 × 660 desktop window leaves this many logical points at 2.4× app zoom.
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(375.0, 275.0));
     let remaining_wheel_delta = Cell::new(0.0);
@@ -8015,14 +8057,14 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     );
     let initial = render(&mut workspace, vec![]);
     let pointer = visible(&initial, &new_archive).expect("first File command");
-    assert!(visible(&initial, "Settings…").is_none());
+    assert!(visible(&initial, last).is_none());
 
     render(&mut workspace, vec![Event::PointerMoved(pointer)]);
     render(
         &mut workspace,
         vec![Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -600.0),
+            delta: egui::vec2(0.0, -900.0),
             phase: egui::TouchPhase::Move,
             modifiers: Modifiers::NONE,
             source: egui::MouseWheelSource::Trackpad,
@@ -8033,7 +8075,7 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
         render(&mut workspace, vec![]);
     }
     let scrolled = render(&mut workspace, vec![]);
-    let position = visible(&scrolled, "Settings…").expect("scrolling reveals Settings");
+    let position = visible(&scrolled, last).expect("scrolling reveals the final command");
     render(&mut workspace, vec![Event::PointerMoved(position)]);
     for pressed in [true, false] {
         render(
@@ -8046,10 +8088,11 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
             }],
         );
     }
-    assert!(workspace.form_window_open(FormWindow::Settings));
+    assert!(workspace.take_quit_request());
     assert!(!egui::Popup::is_any_open(&context));
 
     let mut workspace = ArchiveWorkspace::new(None);
+    workspace.set_managed_windows();
     let tap = |key| {
         [true, false]
             .into_iter()
@@ -8068,25 +8111,22 @@ fn compact_application_file_menu_reaches_settings_with_mouse_and_keyboard() {
     render(&mut workspace, tap(Key::F10));
     let reopened = render(&mut workspace, vec![]);
     assert!(visible(&reopened, &new_archive).is_some());
-    assert!(visible(&reopened, "Settings…").is_none());
+    assert!(visible(&reopened, last).is_none());
 
-    // Up from the File heading wraps to the last enabled command and reveals
-    // it: Quit, and Settings above it.
+    // Up from the File heading wraps to the last enabled command and reveals it.
     render(&mut workspace, tap(Key::ArrowUp));
-    render(&mut workspace, tap(Key::ArrowUp));
-    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), last).is_some()));
     render(&mut workspace, tap(Key::ArrowRight));
     assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Undo").is_some()));
     render(&mut workspace, tap(Key::ArrowLeft));
     render(&mut workspace, vec![]);
     let restored = render(&mut workspace, vec![]);
     assert!(visible(&restored, &new_archive).is_some());
-    assert!(visible(&restored, "Settings…").is_none());
+    assert!(visible(&restored, last).is_none());
     render(&mut workspace, tap(Key::ArrowUp));
-    render(&mut workspace, tap(Key::ArrowUp));
-    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), "Settings…").is_some()));
+    assert!((0..4).any(|_| visible(&render(&mut workspace, vec![]), last).is_some()));
     render(&mut workspace, tap(Key::Enter));
-    assert!(workspace.form_window_open(FormWindow::Settings));
+    assert!(workspace.take_quit_request());
     assert!(!egui::Popup::is_any_open(&context));
 }
 

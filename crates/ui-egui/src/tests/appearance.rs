@@ -129,6 +129,49 @@ fn a_focused_editor_has_a_border_in_the_accent_color() {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[test]
+fn settings_without_a_window_theme_follow_the_portal_and_explicit_choices() {
+    use egui::Theme::{Dark, Light};
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let child = egui::ViewportId::from_hash_of("settings");
+    for (preference, portal, expected) in [
+        (Appearance::System, None, Light),
+        (Appearance::System, Some(Dark), Dark),
+        (Appearance::Light, Some(Dark), Light),
+        (Appearance::System, Some(Dark), Dark),
+        (Appearance::System, Some(Light), Light),
+        (Appearance::Dark, Some(Light), Dark),
+    ] {
+        workspace.set_appearance(preference, &context);
+        frame(&context, &mut workspace, portal);
+        assert_eq!(context.theme(), expected);
+
+        // eframe runs immediate windows without the application's input hook.
+        let mut input = egui::RawInput {
+            viewport_id: child,
+            ..Default::default()
+        };
+        input.viewports.insert(
+            child,
+            egui::ViewportInfo {
+                parent: Some(egui::ViewportId::ROOT),
+                ..Default::default()
+            },
+        );
+        let mut dark = None;
+        let mut output = context.run_ui(input, |ui| dark = Some(ui.visuals().dark_mode));
+        output.textures_delta.clear();
+        assert_eq!(
+            dark,
+            Some(expected == Dark),
+            "{preference:?} with {portal:?}"
+        );
+    }
+}
+
 #[test]
 fn a_new_workspace_follows_the_system_appearance_as_it_changes() {
     let context = egui::Context::default();
