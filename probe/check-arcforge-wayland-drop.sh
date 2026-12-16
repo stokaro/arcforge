@@ -329,7 +329,7 @@ stop_during_write() {
     grim "$output/after-stop.png"
     cmp "$output/original-archive.zip" "$archive"
     /usr/bin/python3 - "$destination" "$filename" "$part_bytes" "$reading" "$status" "$finished" \
-        > "$output/stop-result.json" <<'PY'
+        > "$output/stop-inventory.json" <<'PY'
 from pathlib import Path
 import json
 import sys
@@ -342,6 +342,7 @@ for item in sorted(Path(destination).rglob("*")):
     size = None if item.is_dir() else item.stat().st_size
     assert size is None or size <= int(part_bytes), f"Stop left an oversized {relative}"
     kept.append({"path": relative, "size": size})
+assert "Canceled the drop" in status.split("|"), f"No confirmation of Stop: {status}"
 assert not kept, f"Nautilus received files before the drop was ready: {kept}"
 json.dump({
     "part_bytes": int(part_bytes),
@@ -372,6 +373,18 @@ PY
         "$src_line" 'wayland archive drag: finished Ok\(true\)'
     cmp "$output/original-archive.zip" "$archive"
     grim "$output/after-second-drop.png"
+    /usr/bin/python3 - "$destination" "$standalone" "$output/stop-inventory.json" > "$output/stop-result.json" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+destination, standalone, inventory = sys.argv[1:]
+arrived = sorted(str(item.relative_to(destination)) for item in Path(destination).rglob("*"))
+assert arrived == [standalone], f"Unexpected destination after the second drop: {arrived}"
+report = json.loads(Path(inventory).read_text())
+report["after_second_drop"] = arrived
+json.dump(report, sys.stdout, indent=2, ensure_ascii=False)
+PY
     printf 'stop: Stop ended the write, the ZIP is unchanged, and a second drop delivered %s\n' "$standalone"
 }
 

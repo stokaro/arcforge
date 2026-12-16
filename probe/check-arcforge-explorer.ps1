@@ -341,17 +341,10 @@ try {
         foreach ($item in $kept) { Write-Output "Kept $($item.path) $($item.size)" }
         Write-Output "Status after Esc: $($status -join ' | ')"
         Write-Output "Shell dialogs after Esc: $($dialogs -join ' | ')"
+        if ($status -cnotcontains 'Canceled the drop') { throw 'ArcForge did not confirm the stopped write.' }
         if ($kept.Count -ne 0) { throw 'Explorer received files after Esc interrupted staging.' }
         if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) { throw 'Esc changed the source archive.' }
         if ($process.HasExited) { throw "ArcForge exited with $($process.ExitCode)." }
-        [ordered]@{
-            part_bytes = $PartBytes
-            status_row_before_esc = $reading
-            status_after_esc = $status
-            shell_dialogs_after_esc = $dialogs
-            kept = $kept
-        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Output 'stop-result.json')
-
         # The workspace stays usable: a second, small drop still arrives.
         Drag-Row 'Guide.txt' 'second'
         $file = Join-Path $destination.FullName 'Guide.txt'
@@ -365,6 +358,18 @@ try {
         }
         if ((Get-FileHash -LiteralPath $archive).Hash -cne $original) { throw 'The second drop changed the source archive.' }
         Capture-Desktop (Join-Path $Output 'explorer-after-second-drop.png')
+        $arrived = @(Get-ChildItem -LiteralPath $destination.FullName -Force -ErrorAction Stop)
+        if ($arrived.Count -ne 1 -or $arrived[0].Name -cne 'Guide.txt' -or $arrived[0].PSIsContainer) {
+            throw "Unexpected destination after second drop: $($arrived.Name -join ', ')"
+        }
+        [ordered]@{
+            part_bytes = $PartBytes
+            status_row_before_esc = $reading
+            status_after_esc = $status
+            shell_dialogs_after_esc = $dialogs
+            kept = $kept
+            after_second_drop = @($arrived[0].Name)
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Output 'stop-result.json')
         Write-Output 'Esc ended the write, the ZIP is unchanged, and a second drop delivered Guide.txt.'
         return
     }

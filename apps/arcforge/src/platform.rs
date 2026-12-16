@@ -854,6 +854,20 @@ pub(crate) struct NativeShell {
 #[cfg(feature = "native-capture")]
 pub(crate) type MenuDismiss = dyn Fn() -> Box<dyn Fn() -> bool>;
 
+#[cfg(target_os = "linux")]
+fn linux_drop_files(
+    files: arcforge_ui_egui::AppCopies,
+) -> arcforge_platform_linux::wayland_drag::PreparedFiles {
+    use arcforge_platform_linux::wayland_drag::{FileListDelivery, PreparedFiles};
+    PreparedFiles {
+        paths: files.paths().to_vec(),
+        hand_off: Box::new(move |delivery| match delivery {
+            FileListDelivery::Unsent => files.hand_off(),
+            FileListDelivery::Sent => files.hand_off_published(),
+        }),
+    }
+}
+
 impl NativeShell {
     #[cfg(windows)]
     pub(crate) fn windows_caption_is_integrated(&self) -> bool {
@@ -1629,6 +1643,7 @@ impl NativeShell {
             if drag.wants_outside_drag()
                 && let Some((request, work)) = workspace.prepare_windows_archive_drag(context)
             {
+                use arcforge_ui_egui::DropOutcome;
                 let arcforge_ui_egui::WindowsArchiveDragRequest {
                     describe,
                     stage,
@@ -1711,8 +1726,9 @@ impl NativeShell {
                     move || repaint.has_requested_repaint(),
                     move |result| {
                         complete(match result {
-                            DropCompletion::Copied => Ok(true),
-                            DropCompletion::Canceled => Ok(false),
+                            DropCompletion::Copied => Ok(DropOutcome::Copied),
+                            DropCompletion::Published => Ok(DropOutcome::Published),
+                            DropCompletion::Canceled => Ok(DropOutcome::Canceled),
                             DropCompletion::Failed(error) => Err(error),
                         })
                     },
@@ -1850,9 +1866,7 @@ impl NativeShell {
         context: &eframe::egui::Context,
         window: u32,
     ) {
-        use arcforge_platform_linux::x11_drag::{
-            ArchiveDrag, Feedback, PlannedFiles, PreparedFiles, Request,
-        };
+        use arcforge_platform_linux::x11_drag::{ArchiveDrag, Feedback, PlannedFiles, Request};
         use arcforge_ui_egui::DropFeedback;
 
         let Some((request, work)) = workspace.prepare_linux_archive_drag(context) else {
@@ -1884,12 +1898,7 @@ impl NativeShell {
                     let write = planned.write;
                     PlannedFiles {
                         paths: planned.paths,
-                        write: Box::new(move || {
-                            write().map(|files| PreparedFiles {
-                                paths: files.paths().to_vec(),
-                                hand_off: Box::new(move |_| files.hand_off()),
-                            })
-                        }),
+                        write: Box::new(move || write().map(|files| files.map(linux_drop_files))),
                     }
                 })
             }),
@@ -1916,9 +1925,7 @@ impl NativeShell {
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
     ) {
-        use arcforge_platform_linux::wayland_drag::{
-            ArchiveDrag, FileListDelivery, Origin, PreparedFiles, Request,
-        };
+        use arcforge_platform_linux::wayland_drag::{ArchiveDrag, Origin, Request};
         use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
         use winit::platform::wayland::WindowExtWayland;
 
@@ -1969,15 +1976,7 @@ impl NativeShell {
                 surface: origin.surface,
                 serial: origin.serial,
             },
-            prepare: Box::new(move || {
-                prepare().map(|files| PreparedFiles {
-                    paths: files.paths().to_vec(),
-                    hand_off: Box::new(move |delivery| match delivery {
-                        FileListDelivery::Unsent => files.hand_off(),
-                        FileListDelivery::Sent => files.hand_off_published(),
-                    }),
-                })
-            }),
+            prepare: Box::new(move || prepare().map(|files| files.map(linux_drop_files))),
             canceled,
             complete,
             trace,

@@ -112,6 +112,15 @@ pub struct WindowsVirtualFile {
 type WindowsVirtualLoader =
     Box<dyn Fn() -> Result<(arcforge_core::archive::VirtualEntryFile, u64), String> + Send + Sync>;
 
+#[cfg(any(windows, target_os = "linux"))]
+pub enum DropOutcome {
+    Canceled,
+    Copied,
+    /// The receiver has paths or a stream, but has yet to confirm the copy.
+    #[cfg(windows)]
+    Published,
+}
+
 #[cfg(windows)]
 pub struct WindowsArchiveDragRequest {
     /// Describe Explorer's virtual selection without writing any files.
@@ -131,7 +140,7 @@ pub struct WindowsArchiveDragRequest {
     pub stopped: Box<dyn Fn() -> bool>,
     /// Keep a drop waiting on a native transfer visible and cancellable.
     pub writing: Box<dyn Fn()>,
-    pub complete: Box<dyn FnOnce(Result<bool, String>)>,
+    pub complete: Box<dyn FnOnce(Result<DropOutcome, String>)>,
 }
 
 /// Recovery-folder copies written for an app that takes the dragged
@@ -152,8 +161,8 @@ pub struct AppCopies {
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub struct PlannedAppCopies {
     pub paths: Vec<std::path::PathBuf>,
-    /// Write the files at `paths`. Only a drop calls it.
-    pub write: Box<dyn FnOnce() -> Result<AppCopies, String> + Send>,
+    /// Write the files at `paths`. A stopped writer leaves no files to hand off.
+    pub write: Box<dyn FnOnce() -> Result<Option<AppCopies>, String> + Send>,
 }
 
 /// A drag to another Linux client, over Wayland or X11.
@@ -263,8 +272,7 @@ struct Progress {
     /// output is written. Only its exact destination can use the review.
     #[cfg(target_os = "macos")]
     reviewed_drop_files: BTreeMap<std::path::PathBuf, ReviewedPromiseReplacement>,
-    #[cfg(target_os = "macos")]
-    drop_cancelled: bool,
+    drop_status: Option<&'static str>,
     /// Why a file URL read during the drag could not be written. Reported
     /// only if the drop went to an app: Finder may still take the promise.
     #[cfg(target_os = "macos")]
@@ -276,6 +284,37 @@ struct Progress {
     /// The cursor an X11 drag asks for while the button is held.
     #[cfg(target_os = "linux")]
     cursor: Option<egui::CursorIcon>,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl Progress {
+    fn finish_transfer(
+        &mut self,
+        result: Result<DropOutcome, String>,
+        stopped: bool,
+        mut warnings: Vec<String>,
+    ) {
+        self.drop_status = match result {
+            // A declined gesture has no write to cancel.
+            Ok(DropOutcome::Canceled) if self.writing && stopped => Some("Canceled the drop"),
+            #[cfg(windows)]
+            Ok(DropOutcome::Published) => {
+                Some("The receiving app may still be copying. Check the destination.")
+            }
+            _ => None,
+        };
+        self.writing = false;
+        self.current = None;
+        if !matches!(result, Ok(DropOutcome::Canceled)) {
+            warnings.append(&mut self.handoff_warnings);
+            self.results.push(PromiseOutcome {
+                delivery: result.map(|_| ()),
+                warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                #[cfg(windows)]
+                mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
+            });
+        }
+    }
 }
 
 struct PromiseOutcome {
@@ -669,7 +708,7 @@ impl ArchiveWorkspace {
                 cancel.cancel();
             }
             if cancel.is_cancelled() {
-                update(&mut |progress| progress.drop_cancelled = true);
+                update(&mut |progress| progress.drop_status = Some("Canceled the drop"));
                 return Ok(MacPromiseDelivery::Cancelled);
             }
             update(&mut |progress| {
@@ -719,7 +758,7 @@ impl ArchiveWorkspace {
             if let Ok(mut progress) = state.lock() {
                 progress.writing = false;
                 progress.current = None;
-                progress.drop_cancelled = cancelled;
+                progress.drop_status = cancelled.then_some("Canceled the drop");
                 progress.results.push(outcome);
             }
             repaint.request_repaint();
@@ -810,23 +849,14 @@ impl ArchiveWorkspace {
                 &warnings,
             )
         };
-        let complete = move |result: Result<bool, String>| {
+        let stopped = work.cancel.clone();
+        let complete = move |result: Result<DropOutcome, String>| {
+            let warnings = notices
+                .lock()
+                .map(|mut items| std::mem::take(&mut *items))
+                .unwrap_or_default();
             if let Ok(mut state) = finish.lock() {
-                state.writing = false;
-                state.current = None;
-                if !matches!(result, Ok(false)) {
-                    let mut items = notices
-                        .lock()
-                        .map(|items| items.clone())
-                        .unwrap_or_default();
-                    items.append(&mut state.handoff_warnings);
-                    let warning = (!items.is_empty()).then(|| items.join("\n"));
-                    state.results.push(PromiseOutcome {
-                        delivery: result.map(|_| ()),
-                        warning,
-                        mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
-                    });
-                }
+                state.finish_transfer(result, stopped.is_cancelled(), warnings);
             }
             finished.request_repaint();
         };
@@ -892,17 +922,17 @@ impl ArchiveWorkspace {
             repaint: context.clone(),
         };
         let plan = move || copies.plan();
+        let stopped = work.cancel.clone();
         let complete = move |result: Result<bool, String>| {
             if let Ok(mut state) = results.lock() {
-                state.writing = false;
-                state.current = None;
-                if !matches!(result, Ok(false)) {
-                    let warnings = std::mem::take(&mut state.handoff_warnings);
-                    state.results.push(PromiseOutcome {
-                        delivery: result.map(|_| ()),
-                        warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
-                    });
-                }
+                let outcome = result.map(|delivered| {
+                    if delivered {
+                        DropOutcome::Copied
+                    } else {
+                        DropOutcome::Canceled
+                    }
+                });
+                state.finish_transfer(outcome, stopped.is_cancelled(), Vec::new());
             }
             finished.request_repaint();
         };
@@ -1136,9 +1166,10 @@ impl ArchiveWorkspace {
                     }
                 }
             }
-            #[cfg(target_os = "macos")]
-            if std::mem::take(&mut progress.drop_cancelled) && !progress.failed {
-                self.status = "Canceled the drop".into();
+            if let Some(message) = progress.drop_status.take()
+                && !progress.failed
+            {
+                self.status = message.into();
             }
         }
         self.archive_drags.retain(|work| {
@@ -1154,7 +1185,7 @@ impl ArchiveWorkspace {
                     if !state.handed_off.is_empty() {
                         return true;
                     }
-                    state.writing || !state.results.is_empty()
+                    state.writing || state.drop_status.is_some() || !state.results.is_empty()
                 })
         });
     }
@@ -1554,7 +1585,7 @@ impl AppCopyPlan {
                     for copy in copies {
                         let _ = copy.remove();
                     }
-                    return Err(native_path::archive_error(&ArchiveError::Cancelled));
+                    return Ok(None);
                 }
                 if selection.directory {
                     let staging = staging
@@ -1566,13 +1597,21 @@ impl AppCopyPlan {
                         .create_dir(&slot)
                         .map_err(|error| error.to_string())?;
                     let path = staging.path().join(slot).join(name);
-                    let outcome =
-                        write_promise(&document, selection, &path, &cancel, &mut |current| {
+                    let report =
+                        extract_promise(&document, selection, &path, &cancel, &mut |current| {
                             if let Ok(mut state) = progress.lock() {
                                 state.current = Some(current);
                             }
                             repaint.request_repaint();
-                        })?;
+                        });
+                    let outcome = match report {
+                        Err(ArchiveError::Cancelled) => return Ok(None),
+                        Ok(report) if report.status == ExtractionStatus::Cancelled => {
+                            return Ok(None);
+                        }
+                        Err(error) => return Err(drop_error(&error)),
+                        Ok(report) => promise_outcome(report),
+                    };
                     outcome.delivery?;
                     warnings.extend(outcome.warning);
                     paths.push(path);
@@ -1580,15 +1619,18 @@ impl AppCopyPlan {
                     let (reserved, entry) = files
                         .next()
                         .expect("every selected file has a reserved copy");
-                    let copy = crate::open_file::prepare_in(
+                    let copy = match crate::open_file::prepare_in(
                         &session,
                         reserved,
                         &document.snapshot,
                         entry,
                         copy_options,
                         &cancel,
-                    )
-                    .map_err(|error| drop_error(&error))?;
+                    ) {
+                        Ok(copy) => copy,
+                        Err(ArchiveError::Cancelled) => return Ok(None),
+                        Err(error) => return Err(drop_error(&error)),
+                    };
                     paths.push(copy.path().to_owned());
                     copies.push(copy);
                 }
@@ -1600,7 +1642,7 @@ impl AppCopyPlan {
                 }
                 return Err("The dropped files were not written where they were promised.".into());
             }
-            Ok(AppCopies {
+            Ok(Some(AppCopies {
                 paths,
                 copies,
                 staging,
@@ -1608,7 +1650,7 @@ impl AppCopyPlan {
                 document,
                 progress,
                 repaint,
-            })
+            }))
         };
         Ok(PlannedAppCopies {
             paths,
@@ -1619,7 +1661,7 @@ impl AppCopyPlan {
     /// Write the copies now: the receiver is waiting for them.
     #[cfg(any(target_os = "macos", windows))]
     fn write(self) -> Result<AppCopies, String> {
-        (self.plan()?.write)()
+        (self.plan()?.write)()?.ok_or_else(|| drop_error(&ArchiveError::Cancelled))
     }
 }
 
@@ -1692,6 +1734,12 @@ impl AppCopies {
             .map_err(|_| "The workspace could not register the dropped files".to_owned())?;
         state.handed_off.extend(copies);
         state.handoff_warnings.extend(warnings);
+        #[cfg(target_os = "linux")]
+        {
+            // The receiver now controls the copy. Stop only applies to our write.
+            state.writing = false;
+            state.current = None;
+        }
         #[cfg(any(target_os = "macos", windows))]
         {
             state.to_app = true;
@@ -1824,7 +1872,7 @@ fn stage_for_explorer(
     Ok(WindowsArchiveDrop { paths, staging })
 }
 
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[cfg(windows)]
 fn write_promise(
     document: &PreparedDocument,
     selection: &Selection,
@@ -1887,13 +1935,16 @@ fn promise_outcome(report: arcforge_core::archive::ExtractionReport) -> PromiseO
         Err(drop_error(&error))
     };
     let mut warnings = report.warnings;
-    if cfg!(target_os = "macos")
-        && delivery.is_err()
-        && (report.directories_created > 0
-            || !report.outputs.is_empty()
-            || report.incomplete.is_some())
-    {
-        warnings.push("Some output remains in the drop destination.".into());
+    if cfg!(target_os = "macos") && delivery.is_err() {
+        if let Some(partial) = report.incomplete.as_ref().filter(|item| !item.replacing) {
+            let path = arcforge_core::archive::escape_display(&partial.path);
+            warnings.push(format!(
+                "Incomplete file: {}",
+                native_path::bounded_label(&path)
+            ));
+        } else if report.directories_created > 0 || !report.outputs.is_empty() {
+            warnings.push("Some output remains in the drop destination.".into());
+        }
     }
     PromiseOutcome {
         delivery,
@@ -1988,6 +2039,34 @@ mod tests {
 
         conflict.question = DropQuestion::AuthorizeOutput("/drop".into());
         assert!(alert(&conflict).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_retained_incomplete_file_is_named_after_stopping_a_finder_drop() {
+        let mut report = crate::tests::extraction_report(ExtractionStatus::Cancelled);
+        report.completed_entries.clear();
+        report.files_written = 0;
+        report.incomplete = Some(arcforge_core::archive::IncompleteExtractionEntry {
+            entry_id: 0,
+            path: "Large Payload/Part 2.bin".into(),
+            bytes_written: 16,
+            replacing: false,
+        });
+        let result = promise_outcome(report.clone());
+        assert_eq!(
+            result.warning.as_deref(),
+            Some("Incomplete file: Large Payload/Part 2.bin")
+        );
+        report.incomplete.as_mut().unwrap().replacing = true;
+        assert!(promise_outcome(report.clone()).warning.is_none());
+        report
+            .warnings
+            .push("The temporary file could not be removed.".into());
+        assert_eq!(
+            promise_outcome(report).warning.as_deref(),
+            Some("The temporary file could not be removed.")
+        );
     }
 
     #[test]

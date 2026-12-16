@@ -816,7 +816,7 @@ private func dropProgress(_ window: AXUIElement) -> (Int, Int)? {
     return nil
 }
 
-private struct Output {
+private struct Output: Equatable {
     let path: String
     let size: UInt64
     let zeros: Bool
@@ -915,7 +915,9 @@ private func inventory(_ root: URL) throws -> [Output] {
         defer { listing = again }
         return again.map(\.path) == listing.map(\.path) && again.map(\.size) == listing.map(\.size) ? true : nil
     }
-    let status = texts(window).filter { $0.localizedCaseInsensitiveContains("drop") || $0.contains("output") }
+    let status = texts(window).filter {
+        $0.localizedCaseInsensitiveContains("drop") || $0.contains("output") || $0.contains("Incomplete file:")
+    }
     print("Status after Stop: \(status)")
     let finderWindows = windows(AXUIElementCreateApplication(finder.processIdentifier)).compactMap {
         attribute($0, "AXTitle") as? String
@@ -928,6 +930,10 @@ private func inventory(_ root: URL) throws -> [Output] {
     try require(files.allSatisfy { parts.contains($0.path) }, "Unexpected part name after Stop")
     try require(files.filter { $0.size == partBytes }.count < total, "Stop allowed the whole folder through")
     try require(files.filter { $0.size < partBytes }.count <= 1, "More than one part is incomplete")
+    if let partial = files.first(where: { $0.size < partBytes }) {
+        try require(status.contains(where: { $0.contains("Incomplete file: \(partial.path)") }),
+                    "ArcForge did not name the incomplete file \(partial.path)")
+    }
     for item in listing {
         print("Kept \(item.path) \(item.size) bytes\(item.path.hasSuffix("/") ? "" : item.size == partBytes ? " (complete)" : " (partial)")")
         try require(item.path == "Large Payload/" || item.path.hasPrefix("Large Payload/"),
@@ -935,14 +941,6 @@ private func inventory(_ root: URL) throws -> [Output] {
         try require(item.zeros && item.size <= partBytes, "Stop left unexpected bytes in \(item.path)")
     }
     try require(try Data(contentsOf: archive) == source, "Stop changed the original archive")
-    let report: [String: Any] = [
-        "part_bytes": partBytes, "parts": total, "parts_finished_before_stop": before,
-        "status_after_stop": status, "finder_windows": finderWindows,
-        "kept": listing.map { ["path": $0.path, "size": $0.size, "complete": $0.size == partBytes] as [String: Any] },
-    ]
-    try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
-        .write(to: output.appendingPathComponent("stop-result.json"))
-
     // The workspace stays usable: a second, small drop still arrives.
     if NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
         _ = application.activate()
@@ -956,5 +954,18 @@ private func inventory(_ root: URL) throws -> [Output] {
     _ = finder.activate()
     RunLoop.main.run(until: Date().addingTimeInterval(0.7))
     try capture(output, "03-finder-after-second-drop")
+    let final = try inventory(target)
+    try require(final.filter { $0.path != "Guide.txt" } == listing,
+                "The stopped folder changed during the next drop")
+    try require(try Data(contentsOf: guide) == Data("guide bytes\n".utf8),
+                "The second drop did not keep the expected file")
+    let report: [String: Any] = [
+        "part_bytes": partBytes, "parts": total, "parts_finished_before_stop": before,
+        "status_after_stop": status, "finder_windows": finderWindows,
+        "after_second_drop": final.map(\.path),
+        "kept": listing.map { ["path": $0.path, "size": $0.size, "complete": $0.size == partBytes] as [String: Any] },
+    ]
+    try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        .write(to: output.appendingPathComponent("stop-result.json"))
     print("Stop ended the write, the ZIP is unchanged, and a second drop delivered Guide.txt.")
 }

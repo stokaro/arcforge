@@ -163,6 +163,8 @@ impl Drop for PreparedDrop {
 
 pub enum DropCompletion {
     Copied,
+    /// A receiver has the paths or stream, but no final copy receipt arrived.
+    Published,
     Canceled,
     Failed(String),
 }
@@ -931,17 +933,24 @@ impl Transfer {
             && let Err(error) = run_worker(self.owner, keep, &*self.cancel, &*self.wants_frame)
         {
             DropCompletion::Failed(error)
-        } else if detached {
-            DropCompletion::Canceled
         } else {
             let virtual_delivery = self.virtual_delivery.take();
+            let published = self.published.get() || matches!(virtual_delivery, Some(Ok(())));
             match (prepared, virtual_delivery) {
                 (Some(Ok(_)), _) | (_, Some(Ok(())))
-                    if outcome == DRAGDROP_S_DROP && self.negotiated == DROPEFFECT_COPY =>
+                    if !detached
+                        && outcome == DRAGDROP_S_DROP
+                        && self.negotiated == DROPEFFECT_COPY =>
                 {
                     DropCompletion::Copied
                 }
-                _ if (self.stopped)() => DropCompletion::Canceled,
+                _ if detached || (self.stopped)() => {
+                    if published {
+                        DropCompletion::Published
+                    } else {
+                        DropCompletion::Canceled
+                    }
+                }
                 (Some(Err(error)), _) | (_, Some(Err(error))) => DropCompletion::Failed(error),
                 _ if outcome.is_err() => DropCompletion::Failed(outcome.message()),
                 _ => DropCompletion::Canceled,
@@ -1566,6 +1575,37 @@ mod tests {
                 )
                 .is_some()
         );
+    }
+
+    #[test]
+    fn stopping_after_a_receiver_has_the_paths_or_contents_does_not_confirm_cancellation() {
+        for (paths, stream) in [(true, false), (false, true), (false, false)] {
+            let apartment = OleApartment::enter().unwrap();
+            let received = Rc::new(RefCell::new(None));
+            let finished = received.clone();
+            let transfer = Transfer {
+                operation: Rc::new(Cell::new(AsyncDrop::Running)),
+                prepared: Rc::new(RefCell::new(None)),
+                copied: Rc::new(Cell::new(false)),
+                published: Rc::new(Cell::new(paths)),
+                virtual_delivery: Rc::new(RefCell::new(stream.then_some(Ok(())))),
+                cancel: Rc::new(|| {}),
+                wants_frame: Rc::new(|| false),
+                stopped: Rc::new(|| true),
+                owner: null_mut(),
+                negotiated: DROPEFFECT_COPY,
+                done: Box::new(move |result| *finished.borrow_mut() = Some(result)),
+                _data: held_offer(),
+                _apartment: apartment,
+            };
+            transfer.detach();
+            let result = received.take().unwrap();
+            if paths || stream {
+                assert!(matches!(result, DropCompletion::Published));
+            } else {
+                assert!(matches!(result, DropCompletion::Canceled));
+            }
+        }
     }
 
     #[test]
