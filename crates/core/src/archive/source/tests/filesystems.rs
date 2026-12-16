@@ -1,4 +1,5 @@
 //! Independent, compressed regular test images. Only the test loader inflates them.
+mod compressed;
 mod ext;
 mod ntfs;
 use super::*;

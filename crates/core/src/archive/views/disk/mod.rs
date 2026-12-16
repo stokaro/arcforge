@@ -1,6 +1,11 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apple;
+mod cramfs;
+mod packed;
+mod unix;
+pub(super) use packed::Block;
+pub(super) const CRAMFS: &str = "cramfs";
 mod udif;
 pub(super) use udif::Image as Udif;
 pub(super) const DMG: &str = "dmg";
@@ -74,6 +79,7 @@ pub(in crate::archive) struct DiskProvider {
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
     match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
         DMG => Some("DMG (UDIF)"),
+        CRAMFS => Some("CramFS volume"),
         VDI => Some("VirtualBox disk image"),
         VHD => Some("Virtual hard disk"),
         VHDX => Some("Hyper-V disk image"),
@@ -94,6 +100,9 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn signature(prefix: &[u8]) -> Option<&'static str> {
+    if cramfs::recognizes(prefix) {
+        return Some(CRAMFS);
+    }
     if prefix.starts_with(b"encrcdsa") {
         return Some(DMG);
     }
@@ -153,7 +162,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn variant(id: &str, label: &str) -> FormatCapabilities {
-    let codecs = if id == DMG {
+    let codecs = if id == CRAMFS {
+        vec!["deflate".into()]
+    } else if id == DMG {
         vec![
             "stored".into(),
             "deflate".into(),
@@ -235,6 +246,7 @@ impl DiskProvider {
                 return ix.finish_from(origin, found);
             };
             match format {
+                CRAMFS => cramfs::read(&mut ix, whole, &head)?,
                 DMG => udif::read(&mut ix, whole, &head)?,
                 VDI => vdi::read(&mut ix, whole, &head)?,
                 VHD => vhd::read(&mut ix, whole, &head)?,
@@ -272,6 +284,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT3, "ext3 volume"),
                 variant(EXT4, "ext4 volume"),
                 variant(DMG, "DMG (UDIF)"),
+                variant(CRAMFS, "CramFS volume"),
                 variant(VDI, "VirtualBox disk image"),
                 variant(VHD, "Virtual hard disk"),
                 variant(VHDX, "Hyper-V disk image"),

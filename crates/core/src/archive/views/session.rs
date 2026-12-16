@@ -91,6 +91,9 @@ impl ArchiveSession for Session {
             super::disk::RAW => {
                 "The whole image is available as raw bytes. No partition metadata was checked."
             }
+            super::disk::CRAMFS => {
+                "Opening checks the image CRC-32 and file layout. Reading a file checks each zlib block."
+            }
             super::disk::DMG => {
                 "Reading the disk checks the data fork and the CRC-32 of each allocated region. The checks do not cover skipped sectors."
             }
@@ -145,7 +148,7 @@ impl ArchiveSession for Session {
     }
     fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
         self.item(id).is_ok_and(|item| {
-            item.size <= limits.max_preview_bytes
+            item.size.saturating_add(item.discarded) <= limits.max_preview_bytes
                 && item.input
                     <= limits
                         .max_read_bytes
@@ -238,14 +241,19 @@ impl Reader<'_> {
         let limits = &self.limits;
         if totals.entries >= limits.max_entries
             || item.size > limits.max_entry_bytes
-            || item.size > limits.max_total_bytes.saturating_sub(totals.bytes_written)
+            || item.size.saturating_add(item.discarded)
+                > limits
+                    .max_total_bytes
+                    .saturating_sub(totals.bytes_written)
+                    .saturating_sub(totals.bytes_discarded)
             || item.input > limits.max_read_bytes.saturating_sub(totals.bytes_read)
         {
             return Err(ArchiveError::LimitExceeded("object export".into()));
         }
-        if let [Piece::Udif(image)] = item.parts.as_slice() {
-            limits.decoder_memory.check(image.working_memory())?;
+        if item.workspace != 0 {
+            limits.decoder_memory.check(item.workspace)?;
         }
+        totals.bytes_discarded += item.discarded;
         totals.entries += 1;
         totals.bytes_read += item.input;
         totals.bytes_written += item.size;
@@ -279,6 +287,9 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
+                    Piece::Packed(block) => {
+                        block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
                     Piece::Udif(image) => image.copy(
                         session.source.as_ref(),
                         &self.limits,

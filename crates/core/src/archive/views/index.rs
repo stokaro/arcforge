@@ -107,6 +107,7 @@ pub(super) enum Piece {
     Source(Span),
     Disk(Arc<super::disk::Mapping>),
     Udif(Arc<super::disk::Udif>),
+    Packed(super::disk::Block),
     /// Logical bytes without backing storage, including unwritten file tails.
     Zero(u64),
     Ready(Vec<u8>),
@@ -120,6 +121,8 @@ pub(super) struct Item {
     pub details: Vec<FormatDetail>,
     pub size: u64,
     pub input: u64,
+    pub discarded: u64,
+    pub workspace: u64,
 }
 
 /// Preserve the original name bytes alongside this single, portable
@@ -361,6 +364,8 @@ impl<'a> Index<'a> {
         let mut size = 0u64;
         let mut input = 0u64;
         let mut generated = 0u64;
+        let mut discarded = 0u64;
+        let mut workspace = 0u64;
         for piece in &parts {
             let n = match piece {
                 Piece::Source(span) => {
@@ -370,7 +375,20 @@ impl<'a> Index<'a> {
                         .ok_or_else(|| bad("entry size overflow"))?;
                     span.len
                 }
+                Piece::Packed(block) => {
+                    let span = block.source;
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("compressed length overflow"))?;
+                    discarded = discarded
+                        .checked_add(block.extra())
+                        .ok_or_else(|| bad("fragment size overflow"))?;
+                    workspace = workspace.max(block.memory());
+                    block.len()
+                }
                 Piece::Udif(image) => {
+                    workspace = workspace.max(image.working_memory());
                     input = input
                         .checked_add(self.source.stored_bytes(0, image.stored))
                         .ok_or_else(|| bad("DMG input length overflow"))?;
@@ -413,7 +431,11 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("listing size overflow"))?;
         let raw = name.iter().map(|b| format!("{b:02x}")).collect();
         let mut row = entry(id, path, raw, size, false, at);
-        if input != size {
+        if parts.iter().any(|piece| matches!(piece, Piece::Packed(_))) {
+            row.container.codec = Some("deflate".into());
+            row.container.packed_size = (discarded == 0).then_some(input);
+            row.compressed_size = row.container.packed_size.unwrap_or_default();
+        } else if input != size {
             row.container.codec = None;
             row.container.packed_size = None;
             row.compressed_size = 0;
@@ -423,6 +445,8 @@ impl<'a> Index<'a> {
             details,
             size,
             input,
+            discarded,
+            workspace,
         });
         self.entries.push(row);
         Ok(id)
