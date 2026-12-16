@@ -75,7 +75,8 @@ jobs:
             launchctl print "$agent" | grep -E 'state =|last exit|successive crashes|last terminating signal|runs ='
             # Allow the next automatic relaunch on this disposable VM to log
             # the virtual Metal error. Restore the environment before the replay.
-            if launchctl getenv MTL_ERROR_MODE; then exit 1; fi
+            launchctl print "$agent" | grep -E 'successive crashes = [1-9][0-9]*'
+            test -z "$(launchctl getenv MTL_ERROR_MODE || true)"
             trap 'launchctl unsetenv MTL_ERROR_MODE' EXIT
             launchctl setenv MTL_ERROR_MODE nslog
             control 55
