@@ -1,6 +1,6 @@
 {
-  "product_source": "0afbfb12ec3cdc7bbc573e77acbd1ff152655fd4",
-  "driver_source": "04501bee414a55f00fa3fd7e6d2029e6518b7031",
+  "product_source": "96e9b72ab490d63f1256bee9fd18b30ab8ee2070",
+  "driver_source": "5f34b53d64808dda9ef0104d64bbeb6a174fa891",
   "build": {
     "command": [
       "cargo",
@@ -19,8 +19,8 @@
   "runtime": {
     "architecture": "aarch64",
     "os": "macos",
-    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.2\nBuildVersion:\t\t25G332",
-    "renderer": "production Glow backend; no offscreen or alternate renderer"
+    "os_version": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342",
+    "renderer": "eframe Metal"
   },
   "tolerances": {
     "cap_height_px": "max(1, 0.08 x native)",
@@ -178,7 +178,7 @@
       "arcforge": {
         "glyph": {
           "background_luma": 244.0,
-          "cap_height_px": 18.31,
+          "cap_height_px": 18.32,
           "cap_rows": 18,
           "edge_px": 1.0,
           "glyph_box": [

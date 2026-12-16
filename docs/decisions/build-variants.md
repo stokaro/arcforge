@@ -9,9 +9,9 @@ Status: the owner set the [four products](macos-distribution.md) on 11 December
 | Variant | Product | State | What it leaves out |
 | --- | --- | --- | --- |
 | `full` (the default) | Local builds, Windows, Linux and the paid direct download for macOS | Built | Nothing |
-| `app-store` | ArcForge in the Mac App Store, paid | Built, not yet usable: file access is [#634](https://github.com/stokaro/arcforge/issues/634) | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
+| `app-store` | ArcForge in the Mac App Store, paid | Development packages and native App Sandbox workflows verified. Signed candidate acceptance is in [#639](https://github.com/stokaro/arcforge/issues/639). | Only what Apple's rules or the sandbox forbid, see [its capabilities](../mac-app-store-capabilities.md) |
 | `free` | The macOS build on GitHub | Built | [The owner's list](macos-distribution.md#what-the-free-github-build-leaves-out), [in detail](#what-the-free-edition-has) |
-| `unpacker-free` | ArcForge Unpacker Free in the Mac App Store, free | Built, file access as for `app-store` | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker-free) |
+| `unpacker-free` | ArcForge Unpacker Free in the Mac App Store, free | Development packages and native ZIP and TAR.GZ workflows verified. Signed candidate acceptance is in [#643](https://github.com/stokaro/arcforge/issues/643). | All but opening and extracting ZIP and TAR in gzip, [in detail](../unpacker-free.md); [how](#arcforge-unpacker-free) |
 
 ## One explicit input
 
@@ -77,7 +77,7 @@ name `arcforge_variant`, because they would select a variant behind the option.
 | `channel` in `BUILD-INFO.json` | `direct-download` on macOS, `github-release` on Windows and Linux | `github-release` | `mac-app-store` | `mac-app-store` |
 | Text in each macOS executable | `arcforge-build-variant=full;` | `arcforge-build-variant=free;` | `arcforge-build-variant=app-store;` | `arcforge-build-variant=unpacker-free;` |
 | Application | ArcForge.app, `com.stokaro.arcforge` | The same | The same | ArcForge Unpacker Free.app, `com.stokaro.arcforge.unpacker`, its own icon |
-| In the bundle | The app, `arcforge-cli` beside it and inside it, the Quick Look extension | As the full one | The app with `arcforge-cli` and the extension inside it | The app alone |
+| In the bundle | The app, `arcforge-cli` beside it and inside it, the Quick Look extension | As the full one | The app and its Quick Look extension | The app alone |
 | About | Name and version | Also "Free edition" | Also "Mac App Store edition" | Name and version |
 | Signed entitlements | [Developer ID entitlements](../../release/developer-id) give the application and Quick Look extension their shared App Group. Ad-hoc development bundles use the Free entitlements. | The extension's [sandbox entitlements](../../crates/quicklook-macos/ArcForgeQuickLook.entitlements) | Exactly the files in [`release/app-store`](../../release/app-store) | The App Store application's [`ArcForgeUnpackerFree.entitlements`](../../release/app-store/ArcForgeUnpackerFree.entitlements) |
 | Folder of settings and cached files | `ArcForge` | `ArcForge` | `ArcForge`, in the container | `ArcForge Unpacker Free`, in its own container |
@@ -127,9 +127,10 @@ has no CLI and a core with two readers. A difference goes to one of these places
   ArcForge ([`no_open_in_app.rs`](../../crates/quicklook-macos/src/macos/no_open_in_app.rs)).
 - **Identity, files and signature.** `xtask/src/variant.rs`, the methods of
   `Target` and the entitlements.
-- **What only one version of macOS refuses.** Not a variant. Always Open with
-  ArcForge works in the sandbox on macOS 26 and not on macOS 15, so the App Store
-  variant keeps it.
+- **Platform permissions.** Always Open with ArcForge keeps the system consent
+  flow. If Launch Services refuses the change inside the sandbox, Formats shows
+  how to use Finder's Get Info and Change All. The [native evidence](../mac-app-store-capabilities.md#macos-integration)
+  covers the macOS 26 consent and macOS 15 denial paths.
 
 The two types with the variants are `BuildVariant` in
 `crates/core/src/build_variant.rs` and `Variant` in `xtask/src/variant.rs`. Their
@@ -160,7 +161,7 @@ side; this is how the build does it.
 | Formats through another route | Detection keeps only the ZIP readers and a TAR archive's payload, so Open As, a nested archive and a renamed file reach the same two. A TAR without gzip and a gzip file without TAR are refused with the reason. |
 | Writers | The operations that create, change, convert or recover archives begin with `capabilities::require_creating()` or `require_editing()`. `BuildVariant::CURRENT` is a constant, so in this edition each returns an error at its first line, and the compiler leaves out what follows and every function only that code calls. `crates/core/src/lib.rs` allows the dead code this leaves. |
 | Commands | `EditionFeature::Creating`, `Editing` and `Passwords` are not in the edition, and `crates/ui-egui/src/edition.rs` maps each command to one. Outside the tests the workspace asks `BuildVariant::CURRENT`, a constant again, so the guards at the start of the interface's writing paths leave their code out too. Help has Create Archives with ArcForge, which opens [the documentation](../unpacker-free.md). |
-| CLI and Quick Look extension | Not built or packaged: `Variant::has_cli_and_extension`. The CLI creates and changes archives; the extension previews formats the edition leaves out. |
+| CLI and Quick Look extension | The release target packages the application alone. `Variant::has_quick_look_extension` controls the extension. The CLI creates and changes archives, and the extension previews a wider set of formats. |
 
 `cargo xtask build --variant unpacker-free` builds the application. `test` runs
 the core's tests of the edition (`crates/core/tests/unpacker.rs`), the

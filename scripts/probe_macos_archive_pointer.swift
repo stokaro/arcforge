@@ -202,17 +202,24 @@ struct Surface {
 
 func appSurfaces() -> [Surface] { surfaces(ownedBy: application.processIdentifier) }
 
-func surfaces(ownedBy processID: pid_t) -> [Surface] {
-    let list = CGWindowListCopyWindowInfo(
+func onScreenWindows() -> [[String: Any]] {
+    CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] ?? []
-    return list.compactMap { window in
+}
+
+func windowFrame(_ window: [String: Any]) -> CGRect? {
+    guard let dictionary = window[kCGWindowBounds as String] as? [String: Any] else { return nil }
+    return CGRect(dictionaryRepresentation: dictionary as CFDictionary)
+}
+
+func surfaces(ownedBy processID: pid_t) -> [Surface] {
+    onScreenWindows().compactMap { window in
         guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber,
               owner.int32Value == processID,
               let id = window[kCGWindowNumber as String] as? NSNumber,
               let layer = window[kCGWindowLayer as String] as? NSNumber,
-              let dictionary = window[kCGWindowBounds as String] as? [String: Any],
-              let frame = CGRect(dictionaryRepresentation: dictionary as CFDictionary),
+              let frame = windowFrame(window),
               frame.width > 4, frame.height > 4 else { return nil }
         return Surface(id: id.uint32Value, frame: frame, layer: layer.intValue)
     }
@@ -233,17 +240,25 @@ func element(at point: CGPoint, ownedBy processID: pid_t) -> AXUIElement? {
     return hit
 }
 
-func titleBarBackground(in frame: CGRect) -> CGPoint? {
-    for fraction in [0.34, 0.30, 0.38, 0.27] {
-        let point = CGPoint(x: frame.minX + frame.width * fraction, y: frame.minY + 24)
-        guard let hit = element(at: point, ownedBy: application.processIdentifier),
-              let role = attribute(hit, "AXRole") as? String,
-              ["AXWindow", "AXToolbar", "AXGroup", "AXStaticText", "AXUnknown"].contains(role) else { continue }
-        var actions: CFArray?
-        _ = AXUIElementCopyActionNames(hit, &actions)
-        if !(actions as? [String] ?? []).contains(kAXPressAction as String) { return point }
+func workspaceStatusBarBackground(in frame: CGRect) -> CGPoint? {
+    let windows = onScreenWindows()
+    // The fixture uses a short archive name and an unselected list. The
+    // middle of its status bar is clear even when toolbar items move.
+    let point = CGPoint(x: frame.midX, y: frame.maxY - 12)
+    let front = windows.first { window in
+        (window[kCGWindowLayer as String] as? NSNumber)?.intValue == Int(CGWindowLevelForKey(.normalWindow))
+            && windowFrame(window)?.contains(point) == true
     }
-    return nil
+    report["focus_click_window"] = [
+        "workspace": [frame.minX, frame.minY, frame.width, frame.height],
+        "point": [point.x, point.y],
+        "owner": front?[kCGWindowOwnerName as String] as? String ?? "none",
+    ]
+    guard let front, (front[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == application.processIdentifier else { return nil }
+    guard let hit = element(at: point, ownedBy: application.processIdentifier) else { return point }
+    var actions: CFArray?
+    _ = AXUIElementCopyActionNames(hit, &actions)
+    return (actions as? [String] ?? []).contains(kAXPressAction as String) ? nil : point
 }
 
 func post(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) throws {
@@ -262,7 +277,7 @@ func postPointer(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) 
     pause(0.06)
 }
 
-func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
+func dropFile(_ file: URL, onto workspace: CGRect, in window: AXUIElement, label: String) throws {
     let journal = output.appendingPathComponent(label + "-drag-source.log")
     let source = Process()
     source.executableURL = URL(fileURLWithPath: arguments[0])
@@ -324,22 +339,31 @@ func dropFile(_ file: URL, onto workspace: CGRect, label: String) throws {
         source.isRunning ? nil : true
     }
     try require(application.isRunning, "ArcForge exited after the file drop")
+    if label == "zip", environment["ARCFORGE_PROBE_INACTIVE_AFTER_DROP"] == "1", foreground() {
+        guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+            throw Failure("Finder is unavailable for the inactive-window replay")
+        }
+        _ = finder.activate()
+        _ = try awaitState("Finder did not take focus for the inactive-window replay") {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier ? true : nil
+        }
+    }
     if foreground() {
         report[label + "_focus_after_drop"] = "already-foreground"
         return
     }
     // The source is gone and AppKit accepted the Copy. Return input focus
     // with an actual click on inert window chrome before the next gesture.
-    let titlePoint = try awaitState("The dropped archive window has no visible title-bar background") {
-        titleBarBackground(in: workspace)
+    let focusPoint = try awaitState("The dropped archive window has no visible status-bar background") {
+        bounds(window).flatMap(workspaceStatusBarBackground)
     }
-    try postPointer(.mouseMoved, at: titlePoint, button: .left)
-    try postPointer(.leftMouseDown, at: titlePoint, button: .left)
-    try postPointer(.leftMouseUp, at: titlePoint, button: .left)
-    _ = try awaitState("ArcForge did not take focus after a title-bar click") {
+    try postPointer(.mouseMoved, at: focusPoint, button: .left)
+    try postPointer(.leftMouseDown, at: focusPoint, button: .left)
+    try postPointer(.leftMouseUp, at: focusPoint, button: .left)
+    _ = try awaitState("ArcForge did not take focus after a status-bar click") {
         foreground() ? true : nil
     }
-    report[label + "_focus_after_drop"] = "title-bar-click"
+    report[label + "_focus_after_drop"] = "status-bar-click"
 }
 
 func acceptAddReview(in window: AXUIElement) throws {
@@ -485,7 +509,7 @@ do {
     workspaceFrame = frame
     report["workspace_points"] = [frame.width, frame.height]
     stage = "drop ZIP in the empty workspace"
-    try dropFile(fixture, onto: frame, label: "zip")
+    try dropFile(fixture, onto: frame, in: window, label: "zip")
     _ = try awaitState("The dropped ZIP did not open in the original window") {
         (attribute(window, "AXTitle") as? String)?.contains(fixture.lastPathComponent) == true ? true : nil
     }
@@ -628,7 +652,7 @@ do {
     let incoming = output.appendingPathComponent("Agenda 日本語.txt")
     let added = Data("Dropped from a native AppKit source.\n".utf8)
     try added.write(to: incoming, options: .withoutOverwriting)
-    try dropFile(incoming, onto: frame, label: "text")
+    try dropFile(incoming, onto: frame, in: window, label: "text")
     try acceptAddReview(in: window)
     _ = try awaitState("The dropped file did not stage") {
         namedRow(window, incoming.lastPathComponent) != nil ? true : nil

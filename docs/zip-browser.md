@@ -279,12 +279,17 @@ and the copy goes with the job. The copy reads the entry with the parent's
 decoders, so it may take the memory the user agreed to for the parent.
 The child's own open is a file's open: it takes only what the user agreed
 to for the child, so a child that needs more than is available asks,
-whatever the parent was given. A
-child that does not open gets the alert a file gets, naming the entry and
-its parent ("“fake.zip” in “outer.zip” is not an archive."), with **Open
-in Default App**, the Open As choices for an archive inside other content,
-and **Open Anyway** when a decoder needs more memory than is available:
-the parent's to copy the entry, or the child's to open it. The amount
+whatever the parent was given.
+
+When a child cannot open, the message names the entry and its parent.
+If no action is available, the workspace shows the reason inline.
+[Unpacker Free](../screenshots/unpacker-free/README.md#inside-an-unencrypted-zip)
+does this for an encrypted ZIP. **Extract Selected…** can still copy the
+ZIP itself. When there is a choice, an alert offers the applicable actions.
+These include **Open in Default App** for a file another application might
+read and Open As for an archive inside other content. **Open Anyway**
+can grant a decoder more memory to copy the entry from its parent or
+open the child. The amount
 goes with that document, so after a copy that needed it the parent's
 extraction and Forward take it too without asking. An amount agreed for
 the child goes with the child's level: Forward opens a new copy and asks
@@ -376,7 +381,7 @@ The chosen application receives the same temporary copy as Open in Default App, 
 
 ### Save changes from another application
 
-Save in the other application as usual. ArcForge waits for consecutive matching checks of the temporary copy before asking what to do. Large files can take several checks to fingerprint in the background. ArcForge then asks once for the settled version: **Do you want to update “notes.txt” in “Project.zip”?** A decrypted copy is named only by its archive: **Do you want to update a decrypted file in “locked.zip”?** Choose **Update** after the editor finishes saving. ArcForge checks that the file still contains the bytes it offered and stages it for the original entry, including after a staged rename or move. Undo and Redo work as they do for other staged changes. Use Save or Save As to write the archive. After Save, the copy belongs to the saved archive, and the next change can update it in the same way. After Save As, the copy still belongs to the original archive, so the question offers **Keep…** instead.
+Save in the other application as usual. ArcForge waits for consecutive matching checks of the temporary copy before asking what to do. Large files can take several checks to fingerprint in the background. ArcForge then asks once for the settled version: **Do you want to update “notes.txt” in “Project.zip”?** A decrypted copy is named only by its archive: **Do you want to update a decrypted file in “locked.zip”?** Choose **Update** after the editor finishes saving. ArcForge verifies the approved bytes from the same file and stages them for the original entry, including after a staged rename or move. Changes to filesystem status before Update can pass when the file identity, size, modification time, and content digest match. ArcForge discards the staged copy if the editor changes the file during that read. Undo and Redo work as they do for other staged changes. Use Save or Save As to write the archive. After Save, the copy belongs to the saved archive, and the next change can update it in the same way. After Save As, the copy still belongs to the original archive, so the question offers **Keep…** instead.
 
 **Not Now** keeps the copy and asks again after the next change. **Stop Watching** keeps the temporary copy and ends the watch. If the original document has closed, its source changed, the entry was renamed, deleted or replaced, or a different replacement is already staged, the question says that the archive cannot be updated and why. **Keep…** then writes a checked copy to a place you choose and leaves the editor file in place; neither the archive nor the edit is overwritten. The same applies to an entry inside a nested archive, which ArcForge opens read-only, and to a format ArcForge cannot rewrite. Temporary-copy recovery still applies when the archive or app closes.
 
@@ -467,6 +472,16 @@ The system hands ArcForge the native path bytes, including spaces, leading hyphe
 ### Recent archives
 
 **File > Open Recent** keeps the last 12 successfully opened archive paths across launches. When two archives have the same filename, the menu shows their paths. Use **Remove from Recents** to forget a single archive or **Clear Recent Archives** to forget the whole list. Archives with encrypted names and archives opened from a managed temporary copy, including through a link, stay out of the list.
+
+The sandboxed macOS editions can keep a security-scoped bookmark for each
+recent archive. The bookmark gives read-only access to that file. If Save
+needs write permission, the system file panel asks for the open archive.
+Operations on a different file or folder ask for access to that item when
+needed. If the bookmark cannot be used to open the archive, ArcForge asks
+for access again. Removing a recent archive also removes its bookmark.
+When a ZIP save replaces the file, ArcForge renews the recent bookmark for
+the verified output. If the recent path is a link, ArcForge keeps that entry
+when it still names the published file.
 
 ### When a file does not open
 
@@ -825,9 +840,9 @@ Windows shows the error or warning icon in alerts that report a problem, and non
 
 Open **Help** from the application menu. On macOS, AppKit adds a search field.
 
-- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build.
-- **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the installed bundle, so they work offline. A build without a bundle opens them online.
-- **Report an Issue…** opens the project's new-issue form with the ArcForge version, the operating system and the architecture filled in. Nothing else is sent; the user adds what they choose.
+- **ArcForge Help** (Command-? on macOS, **View help** or **Help** with F1 on Windows and Linux) opens this guide online, at the commit a release bundle was built from, or at `main` for a development build. **ArcForge Unpacker Free Help** opens the [unpacking guide](unpacker-free.md) for that edition.
+- **Release Notes** and **License and Notices** open [release-notes.md](release-notes.md) and `THIRD_PARTY_NOTICES.md` from the bundle when available. If either file is missing, the command opens its copy on GitHub. On a Mac, the app includes the notices. The release notes can be beside the app in the downloaded ZIP, so moving just the app may require a connection to read them.
+- **Report an Issue…** opens the project's new-issue form with the ArcForge version, edition when applicable, operating system and architecture in the URL. GitHub receives those details when the form opens. Review the report before submitting it.
 - **Copy Diagnostics** puts on the clipboard the version, the build's commit, the operating system, the renderer and display scale, the menu presentation, the providers with their formats, and the settings changed from their defaults. It never contains a path, a file or archive name, or a user or computer name; a test opens an archive with a sentinel name and checks the report.
 - **Show Settings File in Finder** (**Open settings file location** on Windows, **Show Settings File** on Linux) selects `settings.json` in Finder, Explorer, or the file manager that answers the `org.freedesktop.FileManager1` D-Bus interface, falling back to opening its folder. Before any setting is saved it shows the settings folder, or says there is nothing to show yet.
 

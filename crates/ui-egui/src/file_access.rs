@@ -75,6 +75,15 @@ impl Need {
         }
     }
 
+    /// Replace the open archive with a verified save. macOS can grant
+    /// permission for this file on its own.
+    pub fn replace_archive(path: &Path) -> Self {
+        Self {
+            need: Use::Save,
+            ..Self::read_file(path)
+        }
+    }
+
     /// The file or folder the panel asks for.
     fn asked(&self) -> &Path {
         self.folder.as_deref().unwrap_or(&self.path)
@@ -88,12 +97,16 @@ impl Need {
         AccessQuestion {
             path: self.asked().to_owned(),
             folder: self.folder.is_some(),
+            exact_file: self.folder.is_none() && self.need == Use::Save,
             message: match &self.folder {
                 Some(_) => format!(
                     "Allow ArcForge to use “{}” to {}.",
                     self.name(),
                     self.purpose
                 ),
+                None if self.need == Use::Save => {
+                    format!("Allow ArcForge to save changes to “{}”.", self.name())
+                }
                 None => format!("Allow ArcForge to open “{}”.", self.name()),
             },
             button: "Allow".into(),

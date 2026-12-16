@@ -294,31 +294,14 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
     }));
     #[cfg(target_os = "macos")]
     workspace.set_native_input_review(Box::new(|alert, parent| {
-        use arcforge_platform_macos::{InputReview, review_inputs};
-        use arcforge_ui_egui::{AlertKind, Dismiss, NativeAlertAnswer, answer_from_callback};
+        use arcforge_platform_macos::review_inputs;
+        use arcforge_ui_egui::{NativeAlertAnswer, answer_from_callback};
         answer_from_callback(|answer| {
             let window = parent.window.ok_or("the archive window is unavailable")?;
-            let actions: Vec<_> = alert
-                .actions
-                .iter()
-                .map(|action| action.label.as_ref())
-                .collect();
-            review_inputs(
-                window,
-                InputReview {
-                    heading: &alert.question,
-                    summary: &alert.detail,
-                    entries: alert.details.as_deref().unwrap_or_default(),
-                    actions: &actions,
-                    dismiss: alert.dismiss.label(),
-                    cancel_is_default: alert.loses_data && alert.dismiss == Dismiss::Cancel,
-                    warning: matches!(alert.kind, AlertKind::Warning | AlertKind::Error),
-                    close_requested: alert.close_requested,
-                },
-                move |index| {
-                    answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
-                },
-            )
+            let actions = alert_labels(&alert);
+            review_inputs(window, mac_input_review(&alert, &actions), move |index| {
+                answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
+            })
         })
     }));
     // An AppKit sheet with secure text fields, attached to the window.
@@ -425,6 +408,7 @@ fn macos_file_picker(
         let panel = AccessPanel {
             path: &question.path,
             folder: question.folder,
+            exact_file: question.exact_file,
             message: &question.message,
             button: &question.button,
             correction: &question.correction,
@@ -2840,6 +2824,26 @@ fn alert_labels(alert: &arcforge_ui_egui::NativeAlert) -> Vec<&str> {
         .collect()
 }
 
+#[cfg(target_os = "macos")]
+fn mac_input_review<'a>(
+    alert: &'a arcforge_ui_egui::NativeAlert,
+    actions: &'a [&'a str],
+) -> arcforge_platform_macos::InputReview<'a> {
+    // The presentation of the list changes. The default action must
+    // still dismiss a report, even when it also offers Next Page.
+    let shown = mac_alert(alert, actions);
+    arcforge_platform_macos::InputReview {
+        heading: shown.question,
+        summary: shown.detail,
+        entries: shown.details.unwrap_or_default(),
+        actions: shown.actions,
+        dismiss: shown.dismiss,
+        dismiss_is_default: shown.dismiss_is_default,
+        warning: shown.warning,
+        close_requested: shown.close_requested,
+    }
+}
+
 /// `alert` as the macOS shell's NSAlert shows it, with `actions` from
 /// `alert_labels`.
 #[cfg(target_os = "macos")]
@@ -3177,6 +3181,51 @@ pub(crate) fn native_options(
             eframe::Renderer::Glow
         },
         ..Default::default()
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn return_in_a_scrolling_review_uses_the_same_default_as_the_alert() {
+    use arcforge_ui_egui::{AlertAction, AlertKind, Appearance, Dismiss, NativeAlert};
+
+    for (dismiss, loses_data, action, expected) in [
+        (Dismiss::Ok, false, "Next Page", "OK"),
+        (Dismiss::Ok, false, "First Page", "OK"),
+        (Dismiss::Cancel, true, "Delete", "Cancel"),
+        (
+            Dismiss::Cancel,
+            false,
+            "Choose Destination…",
+            "Choose Destination…",
+        ),
+    ] {
+        let alert = NativeAlert {
+            question: "Review".into(),
+            detail: "Page 1 of 2".into(),
+            details: Some("notes.txt".into()),
+            actions: vec![AlertAction {
+                label: action.into(),
+                access_key: 'N',
+            }],
+            close_requested: None,
+            loses_data,
+            destructive: loses_data.then_some(0),
+            document_close: false,
+            kind: AlertKind::Information,
+            dismiss,
+            appearance: Appearance::Dark,
+        };
+        let labels = alert_labels(&alert);
+        let review = mac_input_review(&alert, &labels);
+        assert_eq!(review.entries, "notes.txt");
+        let actual = if review.dismiss_is_default {
+            review.dismiss
+        } else {
+            review.actions[0]
+        };
+        assert_eq!(actual, expected);
+        assert_eq!(actual, alert.default_label());
     }
 }
 

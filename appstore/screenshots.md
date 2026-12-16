@@ -18,9 +18,26 @@ not final App Store assets and must not be relabeled as store-build evidence.
 | 5 | Rename, undo and save a copy / Переименуйте и сохраните копию | [ZIP editing](../screenshots/zip-editing/README.md), [ZIP rename](../screenshots/zip-rename/README.md) | A staged rename with a clear edited state; verified Save As behavior in the submitted edition |
 | 6 | Open password-protected RARs / Открывайте RAR с паролем | [RAR password scenes](../screenshots/rar-support/README.md) | Native RAR password sheet with the password hidden; do not imply encrypted ZIP or 7z support |
 
+The automated rehearsal uses **Check the saved copy** / **Проверьте
+сохранённую копию** as an alternative sixth scene. It shows the native
+Test Archive result for a two-entry ZIP. Choose one sixth scene for the
+signed build and verify that exact operation.
+
 Captions are suggestions for optional surrounding artwork, not required overlays.
 Use the final application's actual UI language; Russian product-page text does
 not authorize a translated mockup of an English interface.
+
+## ArcForge Unpacker Free
+
+Use the scenes from [the free listing](free-listing.json) with the
+[Unpacker Free development gallery](../screenshots/unpacker-free/README.md) as
+the reference. Capture the free candidate browsing `Trip Photos.zip`, previewing
+`Captions.txt`, and extracting only `Route.txt` from `Field Notes.tar.gz`. The
+native replay draws both test archives from synthetic fixtures. On the final
+candidate, reproduce the selected scope, destination choice, and completion,
+then choose a frame where the scope and the result are legible. Retain the
+original capture and record the candidate source, macOS version, display scale,
+appearance, and fixture with each export.
 
 ## Repeatable capture
 
@@ -41,3 +58,47 @@ not authorize a translated mockup of an English interface.
    at an accepted size without stretching the application UI.
 
 Source: [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/).
+
+## Retina capture rehearsal
+
+Run **Mac App Store development candidates** with `capture_listing_reference`
+enabled to capture both products from the verified ARM64 packages built in that
+same workflow. Jobs use separate hosted macOS desktops and verify the bundle
+variant, source revision, signature, and App Sandbox entitlement before launch.
+
+The replay sets a neutral wallpaper on an isolated virtual display. It checks
+all four corners of each image for that background under the native window
+shadow. The original is an OS-composited PNG. The companion JPEG has the same
+2880 × 1800 pixels and no alpha channel. The workflow records both sizes, sampled
+corner colors, window geometry, backing scale, fixture, and product in
+`report.json`.
+
+The rehearsal used development packages from `e78f77dca328` and observer
+`51177c4f9` on macOS 26.7.3 (25G342) ARM64. Each edition browsed a ZIP with an
+expanded Documents folder and an image in the inspector, then opened a separate
+text preview.
+
+Paid ArcForge picked `Overview.txt` and `Palette.txt` in the system open
+panel, showed both entries in the ZIP review, and created `Design Brief.zip`
+through the system Save panel. The destination stayed empty until Save. The
+replay renamed `Overview.txt` to `Exhibition Notes.txt`, captured the edited
+state, checked Undo and Redo, and saved `Design Brief Revised.zip` through
+Save As. An independent ZIP reader verified entry names, CRCs, and payloads
+after each write. The original ZIP, sample archive, and input files kept their
+bytes. The replay captured the selected extraction options and verified
+that only `Exhibition Notes.txt` was extracted with the exact source bytes.
+It then ran Test Archive on the edited ZIP. The [result sheet](../screenshots/mac-app-store-access/README.md#test-archive-after-save-as)
+reported both entries intact. Both ZIPs were byte-identical to their
+respective states before extraction.
+
+Unpacker Free previewed `Captions.txt`, selected `Route.txt` from
+`Field Notes.tar.gz`, used the system destination panel, and captured the
+extraction options and completion. Before confirming extraction, the output
+folder was empty. Afterward, it contained only `Route.txt` with the original
+bytes. Unpacker Free preserved its ZIP and TAR.GZ. The workspace stayed at
+1440 × 900 points on a 2× display.
+[Paid ArcForge originals and exports](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16933109398) ·
+[Unpacker Free originals and exports](https://github.com/stokaro/arcforge/actions/runs/49656119867/artifacts/16934982698).
+
+Before submission, repeat the selected scenes with the signed candidates.
+The password-protected archive option remains uncaptured.

@@ -36,6 +36,8 @@ pub struct AccessQuestion {
     pub path: PathBuf,
     /// Whether `path` is a folder. One that holds it answers as well.
     pub folder: bool,
+    /// A replace grant must select the open file itself.
+    pub exact_file: bool,
     pub message: String,
     pub button: String,
     /// What the panel answers to another choice.

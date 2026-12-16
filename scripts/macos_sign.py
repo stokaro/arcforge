@@ -44,9 +44,6 @@ APP_STORE = "app-store"
 UNPACKER = "unpacker-free"
 UNPACKER_APP = "ArcForge Unpacker Free.app"
 APP_STORE_ENTITLEMENTS = SOURCE / "release/app-store"
-# The bundled CLI's identifier, below the application's, as Apple asks of a
-# tool embedded in a sandboxed app.
-APP_STORE_CLI_IDENTIFIER = "com.stokaro.arcforge.cli"
 EXTENSION = (
     f"{APPEX}/Contents/MacOS/arcforge-quicklook",
     f"{APPEX}/Contents/_CodeSignature/CodeResources",
@@ -214,12 +211,10 @@ def sign_app_store(staging):
     """Sign the App Store variant ad hoc, inside out like `sign_bundle`. The
     sandbox is in the signature, so a disposable machine can test it without
     Apple's certificate, which is for the package of the release."""
-    if (staging / PAYLOADS[2]).exists() or (staging / REPORT).exists():
+    if any((staging / path).exists() for path in (*PAYLOADS[1:], REPORT)):
         raise ValueError("this is a bundle of the full variant, not of the App Store variant")
     options = ["--force", "--options", "runtime", "--sign", "-", "--entitlements"]
     extension = APP_STORE_ENTITLEMENTS / "ArcForgeQuickLook.entitlements"
-    command("codesign", *options, APP_STORE_ENTITLEMENTS / "arcforge-cli.entitlements",
-            "--identifier", APP_STORE_CLI_IDENTIFIER, staging / PAYLOADS[1])
     command("codesign", *options, extension, staging / APPEX)
     command("codesign", *options, APP_STORE_ENTITLEMENTS / "ArcForge.entitlements", staging / APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)

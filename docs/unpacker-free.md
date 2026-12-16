@@ -12,6 +12,18 @@ applications do not replace each other and do not share settings.
 
 [Screenshots of the packaged application](../screenshots/unpacker-free/README.md)
 
+## Open, preview and extract
+
+1. Choose **File > Open…** and select a ZIP or TAR.GZ file.
+2. Select a file in the list. Choose **View > Preview Selected** to see it in
+   the Inspector. **File > Quick Look** opens a separate preview.
+3. Choose **File > Extract Selected…** or **File > Extract All…**. Choose a
+   destination folder in the macOS panel and review the extraction options.
+   If a file already exists there, check the conflict choices before continuing.
+
+**Help > ArcForge Unpacker Free Help** opens this guide.
+**Help > Create Archives with ArcForge** goes to the [comparison](#arcforge).
+
 ## What it opens
 
 - ZIP and ZIP64 archives without encryption.
@@ -51,6 +63,5 @@ how this works.
 ## ArcForge
 
 ArcForge creates and changes archives in more formats and opens encrypted ones.
-The [README](../README.md) describes it. ArcForge Unpacker Free does not unlock
-anything and does not need ArcForge; Help > Create Archives with ArcForge opens
-this page and nothing else.
+The [README](../README.md) describes the full application. Unpacker Free
+works independently. Opening this page leaves the installed edition unchanged.

@@ -389,12 +389,32 @@ public static class ArcForgeWindows
     }
 
     // The texts UI Automation reads from a window, such as a task dialog's.
-    public static List<string> Texts(IntPtr window) {
+    public static List<string> Texts(IntPtr window) => Texts(window, null);
+
+    public static List<string> Texts(IntPtr window, string exactName) {
         var texts = new List<string>();
         var root = AutomationElement.FromHandle(window);
-        foreach (AutomationElement element in root.FindAll(TreeScope.Subtree, Condition.TrueCondition)) {
-            string name = element.Current.Name;
-            if (!string.IsNullOrEmpty(name)) texts.Add(name);
+        // Ask for each name with its element. A status update can replace
+        // a row between FindAll and a separate cross-process Current.Name.
+        var request = new CacheRequest {
+            AutomationElementMode = AutomationElementMode.None,
+            TreeFilter = Automation.RawViewCondition,
+            TreeScope = TreeScope.Element
+        };
+        request.Add(AutomationElement.NameProperty);
+        using (request.Activate()) {
+            // The archive window has a live outline. For Test we only
+            // need its status, not a snapshot of every row as it changes.
+            if (!string.IsNullOrEmpty(exactName)) {
+                var wanted = new PropertyCondition(AutomationElement.NameProperty, exactName);
+                var status = root.FindFirst(TreeScope.Subtree, wanted);
+                if (status != null) texts.Add(status.Cached.Name);
+                return texts;
+            }
+            foreach (AutomationElement element in root.FindAll(TreeScope.Subtree, Condition.TrueCondition)) {
+                string name = element.Cached.Name;
+                if (!string.IsNullOrEmpty(name)) texts.Add(name);
+            }
         }
         return texts;
     }
@@ -769,15 +789,24 @@ function Assert-NotInstalled { Assert (@(Get-Installed).Count -eq 0) 'ArcForge i
 
 # --------------------------------------------------------------- registry
 $Hives = @{ user = 'HKCU:'; machine = 'HKLM:' }
+# Registration checks examine both hives before and after each MSI operation.
+# Open the key for this read only. A missing key has no values.
+function Open-RegistrationKey([string]$Key) {
+    if ($Key.StartsWith('HKCU:\')) { return [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Key.Substring(6)) }
+    if ($Key.StartsWith('HKLM:\')) { return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($Key.Substring(6)) }
+    throw "Unknown registration root: $Key"
+}
 function Get-Value([string]$Key, [string]$Name) {
-    $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    $item = Open-RegistrationKey $Key
     if ($null -eq $item) { return $null }
-    $item.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
+    try { $item.GetValue($Name, $null, 'DoNotExpandEnvironmentNames') }
+    finally { $item.Dispose() }
 }
 function Get-ValueNames([string]$Key) {
-    $item = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    $item = Open-RegistrationKey $Key
     if ($null -eq $item) { return @() }
-    @($item.GetValueNames() | Sort-Object)
+    try { @($item.GetValueNames() | Sort-Object) }
+    finally { $item.Dispose() }
 }
 
 # What decides how each extension opens, and what Open with lists. The
@@ -1135,6 +1164,26 @@ function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
         $found[$(if ($own -contains $window[1]) { 'arcforge' } else { 'others' })] += "$($window[2]) '$($window[3])' of $name ($($window[1]))"
     }
     $found
+}
+# Only for a read inside Wait-Window. Discard a stale UI Automation
+# snapshot and let the existing deadline bound the next observation.
+# Never repeat the Explorer command or accept an incomplete match.
+function Get-WindowTextSample([IntPtr]$Window, [string]$ExactName = '') {
+    try { [ArcForgeWindows]::Texts($Window, $ExactName) }
+    catch {
+        # ElementNotAvailableException can itself wrap a COM exception.
+        # GetBaseException alone would lose the UI Automation diagnosis.
+        for ($cause = $_.Exception; $cause; $cause = $cause.InnerException) {
+            if ($cause -is [System.Windows.Automation.ElementNotAvailableException] -or
+                $cause.Message -ceq 'Expecting object to be local') {
+                Write-Warning "UI Automation could not read window $Window ($($cause.GetType().Name), $($cause.HResult)). Waiting for the next sample."
+                return
+            }
+        }
+        $cause = $_.Exception.GetBaseException()
+        Write-Warning "UI Automation failed for window $Window ($($cause.GetType().FullName), $($cause.HResult))."
+        throw
+    }
 }
 function Wait-Window([int]$ProcessId, [scriptblock]$Match, [int]$Seconds = 60) {
     $deadline = (Get-Date).AddSeconds($Seconds)
@@ -1513,7 +1562,7 @@ Invoke-Check 'open-archive-through-registration' {
     Invoke-ExplorerAction $secondArchive 'Test with ArcForge'
     $expectedTest = 'Tested {0}{1}{2}: the entry is intact.' -f [char]0x201c, $secondName, [char]0x201d
     $tested = Wait-Window $process.Id {
-        $_[0] -eq $second[0] -and [ArcForgeWindows]::Texts($_[0]) -contains $expectedTest
+        $_[0] -eq $second[0] -and @(Get-WindowTextSample $_[0] -ExactName $expectedTest) -ccontains $expectedTest
     } 30
     Assert ($null -ne $tested) 'The Explorer Test action did not report a verified archive in the owning window.'
     Save-Capture $second[0] '05c-explorer-test' 'File Explorer tested the selected archive in its existing ArcForge window' -Fit
@@ -1529,7 +1578,7 @@ Invoke-Check 'open-archive-through-registration' {
     $sampleHash = (Get-FileHash -LiteralPath $Sample).Hash
     Invoke-ExplorerAction $Sample 'Compress with ArcForge'
     $compressionDialog = Wait-Window $process.Id {
-        $_[2] -eq '#32770' -and @([ArcForgeWindows]::Texts($_[0]) | Where-Object { $_ -like '*1 item selected*' }).Count -gt 0
+        $_[2] -eq '#32770' -and @(Get-WindowTextSample $_[0] | Where-Object { $_ -like '*1 item selected*' }).Count -gt 0
     } 30
     Assert ($null -ne $compressionDialog) 'The Explorer Compress action did not start New Archive with the selected file.'
     Save-Capture $compressionDialog[0] '05e-explorer-compress' 'File Explorer opened New Archive with one selected file' -Fit

@@ -1,0 +1,93 @@
+{
+  "alerts" : [
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "confirmed" : true,
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "passed" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXTextArea Details",
+        "Return: CLOSED, AXTextField "
+      ]
+    },
+    {
+      "buttons" : [
+        "Extract with Metadata"
+      ],
+      "confirmed" : true,
+      "controls" : [
+        "AXButton Extract with Metadata",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : false,
+      "passed" : true,
+      "place" : "extraction, metadata",
+      "steps" : [
+        "open: AXTextArea Details",
+        "Return: CLOSED, AXSheet alert"
+      ]
+    },
+    {
+      "buttons" : [
+        "Choose Destination…"
+      ],
+      "confirmed" : true,
+      "controls" : [
+        "AXButton Choose Destination…",
+        "AXButton Add More Inputs…",
+        "AXButton Options…",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "passed" : true,
+      "place" : "New Archive, contents",
+      "steps" : [
+        "open: AXButton Options…",
+        "2 Tabs: AXTextArea Details",
+        "Tab: AXButton Choose Destination…",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Cancel",
+        "Tab: AXTextArea Details",
+        "Return: CLOSED, AXTextField "
+      ]
+    },
+    {
+      "buttons" : [
+        "Extract with Metadata"
+      ],
+      "confirmed" : true,
+      "controls" : [
+        "AXButton Extract with Metadata",
+        "AXButton Cancel",
+        "AXTextArea Details"
+      ],
+      "keyboard_navigation" : true,
+      "passed" : true,
+      "place" : "extraction, metadata",
+      "steps" : [
+        "open: AXButton Cancel",
+        "1 Tabs: AXTextArea Details",
+        "Tab: AXButton Extract with Metadata",
+        "Shift-Tab: AXTextArea Details",
+        "Shift-Tab: AXButton Cancel",
+        "Tab: AXTextArea Details",
+        "Return: CLOSED, AXButton Copy Destination"
+      ]
+    }
+  ],
+  "driver_source" : "07226b5ca2c4fcf95dd5aad2ef0e7a5c515ea04c",
+  "package_source" : "a68279fcf905abd4c7ecbdc5fd2ee90855db0c3b",
+  "platform" : "Version 15.8.3 (Build 24H241)"
+}

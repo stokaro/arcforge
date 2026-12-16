@@ -251,6 +251,68 @@ fn a_failed_move_keeps_the_file_the_document_and_its_edits() {
     assert!(error.contains("It is where it was"), "{error}");
 }
 
+/// File and More use this same list. A machine without any of the standard
+/// folders must still offer the folder panel after just one separator (#800).
+#[test]
+fn the_move_menu_separates_only_nonempty_folder_groups() {
+    use crate::{MenuCommand, MenuEntry, Place};
+    use MoveTarget::{ChooseFolder, Favorite, Trash};
+    use WorkspaceCommand::{MoveArchive, OpenPlacesSettings};
+
+    let fixture = Fixture::new(b"entry.txt");
+    let mut workspace = opened_workspace(&fixture, &egui::Context::default());
+    workspace.favorite_places.clear();
+    let commands = |menu: Vec<MenuEntry>| {
+        menu.into_iter()
+            .map(|entry| match entry {
+                MenuEntry::Item {
+                    command: MenuCommand::Workspace(command),
+                    ..
+                } => Some(command),
+                MenuEntry::Separator => None,
+                other => panic!("unexpected move item {other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let trash = Some(MoveArchive(Trash));
+    let choose = Some(MoveArchive(ChooseFolder));
+    let settings = Some(OpenPlacesSettings);
+    assert_eq!(
+        commands(workspace.move_menu_for_places([])),
+        [trash.clone(), None, choose.clone(), settings.clone()]
+    );
+    let desktop = Place::Desktop;
+    let place = Some(MoveArchive(MoveTarget::Place(desktop)));
+    assert_eq!(
+        commands(workspace.move_menu_for_places([desktop])),
+        [
+            trash.clone(),
+            None,
+            place,
+            None,
+            choose.clone(),
+            settings.clone()
+        ]
+    );
+    workspace
+        .favorite_places
+        .push(arcforge_core::settings::FavoritePlace {
+            label: "Shelf".into(),
+            path: fixture.directory.join("Shelf"),
+        });
+    assert_eq!(
+        commands(workspace.move_menu_for_places([])),
+        [
+            trash,
+            None,
+            Some(MoveArchive(Favorite(0))),
+            None,
+            choose,
+            settings
+        ]
+    );
+}
+
 /// Settings > Places is one list: Files shows it, and the Move menu offers
 /// it as a destination (#67).
 #[test]

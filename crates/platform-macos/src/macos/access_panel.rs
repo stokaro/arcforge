@@ -17,10 +17,11 @@ use objc2_foundation::{
 };
 use raw_window_handle::RawWindowHandle;
 
-use crate::{AccessPanel, holds, is_hidden};
+use crate::{AccessPanel, is_hidden, permits_access_choice};
 
 struct Question {
     path: PathBuf,
+    exact_file: bool,
     /// What a wrong choice is told.
     correction: String,
 }
@@ -63,8 +64,10 @@ define_class!(
 
 impl AccessDelegate {
     fn accepts(&self, url: &NSURL) -> bool {
-        url.to_file_path()
-            .is_some_and(|chosen| holds(&chosen, &self.ivars().path))
+        let question = self.ivars();
+        url.to_file_path().is_some_and(|chosen| {
+            permits_access_choice(&chosen, &question.path, question.exact_file)
+        })
     }
 
     fn correction(&self) -> Retained<NSError> {
@@ -102,7 +105,7 @@ pub fn ask_access(
     panel.setMessage(Some(&NSString::from_str(request.message)));
     panel.setPrompt(Some(&NSString::from_str(request.button)));
     panel.setCanChooseFiles(!request.folder);
-    panel.setCanChooseDirectories(true);
+    panel.setCanChooseDirectories(!request.exact_file);
     panel.setAllowsMultipleSelection(false);
     panel.setCanCreateDirectories(false);
     panel.setShowsHiddenFiles(is_hidden(request.path));
@@ -118,6 +121,7 @@ pub fn ask_access(
     }
     let delegate = AccessDelegate::alloc(mtm).set_ivars(Question {
         path: request.path.to_owned(),
+        exact_file: request.exact_file,
         correction: request.correction.to_owned(),
     });
     // SAFETY: NSObject's designated initializer.

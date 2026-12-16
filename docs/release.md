@@ -41,7 +41,7 @@ cargo xtask package --target x86_64-unknown-linux-gnu
 cargo xtask verify-package --target x86_64-unknown-linux-gnu
 ```
 
-Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. It contains the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
+Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. Direct packages contain the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
 For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
@@ -240,20 +240,73 @@ application ([decision](decisions/build-variants.md)). Its ZIP goes to
 `dist-app-store/`, so it is never among the release assets in `dist/`. It
 differs from the macOS bundle described here in this:
 
-- The CLI is in the application only, at `Contents/MacOS/arcforge-cli`.
-- The application, the extension and the CLI are signed ad hoc with the
-  entitlements in [`release/app-store`](../release/app-store): the App Sandbox
-  and, for the first two, the files the user selects. The reasons are in
-  [its capabilities](mac-app-store-capabilities.md#entitlements).
-- There is no disk image, no Developer ID signature and no native evidence.
-  `verify-package --variant app-store` inspects the package and never starts
-  it: a sandboxed app creates a container in the Library of whoever runs it, and
-  the CLI starts only from the application. Packaging asks the CLI about its
-  backends before it signs it.
+- The package contains the application and its Quick Look extension.
+  Both are signed ad hoc with the entitlements in
+  [`release/app-store`](../release/app-store). The app has read-write access
+  to user-selected files and the extension has read-only access. The reasons
+  are in [its capabilities](mac-app-store-capabilities.md#entitlements).
+- `verify-package --variant app-store` checks the exact ZIP inventory, app
+  and extension architecture, signatures, and entitlements. CI runs native
+  tests separately with the sandbox and its own Library container.
 
-CI packages and checks it in the job **App Store variant macOS ARM64**, on main
-only. The package is for tests on a disposable machine. The signature with
-Apple's certificate, the store package and the upload are #636.
+CI packages and checks it in **App Store variant macOS ARM64** on main and
+pull requests labeled `ci-screenshots`. The native replay jobs each start
+from that verified package, with a separate Finder session and sandbox
+container for TextEdit, Open Recent, and Quick Look. Store distribution
+signing, packaging, and upload are tracked in #636.
+
+#### Universal App Store development candidates
+
+For a universal development package, build both architectures of one
+Store variant from the same clean source revision with the same SDK. Run
+`cargo xtask package-universal --variant app-store` in the same checkout.
+The assembler reads the Intel and Apple silicon ZIPs from `dist-app-store/`,
+joins the app and Quick Look executables, and signs the result ad hoc.
+`cargo xtask verify-package --target universal-apple-darwin --variant app-store`
+checks the resulting bundle against both inputs and verifies the entitlements
+and signatures of each architecture.
+
+The same commands with `--variant unpacker-free` use `dist-unpacker-free/`.
+The universal Unpacker package contains its own app, with the same dependency
+and executable exclusions checked for both architectures. Both Store variants
+retain the input ZIP digests in their build records. The universal ZIPs are
+development artifacts for testing the sandbox and layout. The
+**Mac App Store development candidates** workflow builds both thin ZIPs for
+each product and stores the verified universal ZIP as an Actions artifact.
+The workflow runs on relevant pull requests and can also be started manually.
+It also records the [Installer rehearsal](mac-app-store-setup.md#rehearse-the-installer-package-locally)
+for each product, using the same three input ZIPs.
+
+#### Repeat builds of the ARM64 Store packages
+
+On December 16, 2026, two jobs built each development ZIP independently
+([#61](https://github.com/stokaro/arcforge/issues/61)). In each pair, the
+ZIPs matched byte for byte, including the executables and their ad hoc
+signatures. The two checksum files also matched.
+
+| Product | Build jobs | ZIP entries | Bytes | SHA-256 of both product ZIPs |
+| --- | --- | ---: | ---: | --- |
+| ArcForge | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258522) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067257158) | 200 | 72,657,632 | `d0c63b28c6d152c0c616f441c04dd7e1b57d1a404c82ab2e2c303911f3e1018f` |
+| Unpacker Free | [CI](https://github.com/stokaro/arcforge/actions/runs/49691844594/job/153067258436) · [packaging](https://github.com/stokaro/arcforge/actions/runs/49691844549/job/153067256762) | 196 | 47,971,653 | `6ea06331fe08bd7d83656b028a8f66bc122a3bfd11cf8bd3c4f167613b974300` |
+
+All four jobs checked out the clean test merge
+`b01ca857d4ea1e9fe9be93fd9cbeae6f2ccadbc3` (same tree as
+[dbe03b353](https://github.com/stokaro/arcforge/commit/dbe03b35331e2a02490ca03c9f67176089e4e2da)).
+Each reported a Rust cache miss and compiled ArcForge in release mode.
+The build inputs included the pinned lockfile, Rust 1.100.1, Xcode 26.3
+with the macOS 26.2 SDK and the `macos-15-arm64` runner image
+`20261207.0585.1` (macOS 15.8.3, build 24H241).
+
+To repeat, run `cargo xtask package` and `cargo xtask verify-package`
+in two fresh checkouts with `--target aarch64-apple-darwin` and the same
+`--variant app-store` or `--variant unpacker-free` in both. For the hosted
+jobs, verify each Actions artifact against its own digest and unpack it to
+a separate directory. These outer ZIPs differ in timestamps and, for
+Unpacker Free, entry order. In each directory, run `shasum -a 256 -c *.zip.sha256`
+and compare the enclosed product ZIP and sidecar with their counterparts
+using `cmp`. Each product ZIP also passed its entry CRC checks. This sample
+does not measure Intel or universal builds, distribution signatures,
+timestamp services or installer packages.
 
 ### Unpacker Free variant
 
@@ -426,7 +479,7 @@ To regenerate the checked-in native assets on macOS, run
 `--llvm-rc` when LLVM is outside `PATH`. Regular builds use the
 checked-in outputs. [Apple Icon Composer](https://developer.apple.com/icon-composer/)
 
-The packager checks executable architecture and completeness before archiving, and where the host runs the target it also runs the staged CLI's backend check (below). `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
+The packager checks executable architecture and completeness before archiving. For direct packages, it runs the staged CLI's backend check when the host can execute the target. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 
 The current limits are 512 MiB for the archive or any individual file, 2 GiB for the expanded stream/content, and 10,000 entries. ZIP uses stored regular files and a classic bounded central directory; ZIP64 is outside these development-bundle limits. TAR permits regular files and bounded GNU long-name records (up to 1,200 bytes), rejecting PAX, links, and other special records before their payloads can be expanded into metadata buffers. Increasing package size or changing the writer's format requires an explicit matching verifier change.
 
