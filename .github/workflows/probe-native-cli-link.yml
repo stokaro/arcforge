@@ -1,4 +1,4 @@
-name: Verify the Intel 26 icon service before opening the app menu
+name: Check the packaged CLI through the native menu on macOS 15 and 26
 
 on:
   push:
@@ -17,6 +17,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            cpu: arm64
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            cpu: arm64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            cpu: x86_64
           - runner: macos-26-intel
             target: x86_64-apple-darwin
             cpu: x86_64
@@ -51,6 +60,7 @@ jobs:
           export ARCFORGE_CAPTURE_CLI_LINK="$RUNNER_TEMP/Field Notes.zip"
           python3 -c 'import os,zipfile; zipfile.ZipFile(os.environ["ARCFORGE_CAPTURE_CLI_LINK"], "x").writestr("Notes.txt", "Example")'
           swiftc scripts/capture_macos_settings_activity.swift -o "$RUNNER_TEMP/observe-cli"
+          if [[ "$PROCESSOR" = x86_64 && "$(sw_vers -productVersion | cut -d. -f1)" = 26 ]]; then
           # actions/runner-images#14751. Check a stock dialog with no ArcForge code.
           test "$EPHEMERAL" = github-hosted
           test "$RUNNER_ARCH" = X64
@@ -96,6 +106,7 @@ jobs:
             launchctl bootstrap "$session" "$scratch"
             control 30
             launchctl print "$agent" | grep -E 'state =|last exit|successive crashes|last terminating signal|runs ='
+          fi
           fi
           for look in light dark; do
             output="$RUNNER_TEMP/results/$look"
