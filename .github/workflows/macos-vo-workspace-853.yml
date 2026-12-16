@@ -1,0 +1,81 @@
+name: Check the VoiceOver cursor on packaged workspace controls
+on:
+  push:
+    branches: [probe/mac-vo-workspace-853]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  controls:
+    name: ${{ matrix.variant }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [free]
+        runner: [macos-15, macos-26]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      PACKAGE_COMMIT: 3fe946241d6c9dd5ef27dcb9d7143db41ebded01
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arcforge-aarch64-apple-darwin
+          github-token: ${{ github.token }}
+          run-id: 49661228156
+          path: ${{ runner.temp }}/input
+      - name: Verify the archived macOS application and signed contents
+        run: |
+          set -euo pipefail
+          bundles=("$RUNNER_TEMP/input"/*.zip)
+          test "${#bundles[@]}" -eq 1
+          (cd "$(dirname "${bundles[0]}")" && shasum -c "$(basename "${bundles[0]}").sha256")
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/bundle"
+          manifests=("$RUNNER_TEMP/bundle"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg variant "$VARIANT" --arg sha "$PACKAGE_COMMIT" '.source_commit == $sha and .source_dirty == false
+            and .target == "aarch64-apple-darwin" and .variant == $variant' "${manifests[0]}"
+          name=ArcForge
+          app="$(dirname "${manifests[0]}")/$name.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          printf 'ARCFORGE_APP=%s\n' "$app/Contents/MacOS/arcforge" >> "$GITHUB_ENV"
+      - name: Prepare the disposable hosted desktop
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = 'github-hosted'
+          out="$RUNNER_TEMP/replay"
+          mkdir -p "$out/voiceover" "$HOME/Downloads"
+          swiftc scripts/check_macos_voiceover_row.swift -o "$RUNNER_TEMP/voiceover-row"
+          swiftc scripts/capture_macos_window.swift -o "$RUNNER_TEMP/display"
+          "$RUNNER_TEMP/display" --fit-desktop > "$out/display.json"
+          npx --yes @guidepup/setup@0.30.0 setup --ci
+      - name: Check speech, navigation and focus in the archive window
+        timeout-minutes: 65
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/replay"
+          archive="$HOME/Downloads/VoiceOver rows.zip"
+          python3 -I - "$archive" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], "x") as archive:
+              for name in ("Guide.txt", "Notes.txt", "Docs/Readme.txt"):
+                  archive.writestr(zipfile.ZipInfo(name, (2026, 1, 15, 10, 30, 0)), f"{name} for VoiceOver.\n")
+          PY
+          echo "$PACKAGE_COMMIT" > "$out/package.txt"
+          "$RUNNER_TEMP/voiceover-row" "$ARCFORGE_APP" "$archive" "$out/voiceover.json" 2>&1 | tee "$out/replay.log"
+          jq -e '.status == "spoken" and .problems == []' "$out/voiceover.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: voiceover-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/replay/*.json
+            ${{ runner.temp }}/replay/package.txt
+            ${{ runner.temp }}/replay/replay.log
+          if-no-files-found: warn
+          retention-days: 7
