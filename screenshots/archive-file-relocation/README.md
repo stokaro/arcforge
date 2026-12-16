@@ -212,6 +212,29 @@ not expose the selected icon.
 · [Plasma job](https://github.com/stokaro/arcforge/actions/runs/47952458194/job/147093791536)
 · [Plasma scenario](https://github.com/stokaro/arcforge/blob/63141dff12cbfa9c33c65de5e7289b74b865e0b8/scripts/probe_wayland_archive_rename.py)
 
+## Move Archive To without destinations
+
+[Empty destination list on X11](move-to/openbox/01-no-places.png) (#800).
+The File submenu shows **Move to Trash**, one separator, **Other Folder…**
+and **Edit Places…**. The only horizontal line across the submenu interior
+is at y = 424 px. Closing the menu with Escape and quitting with Alt+F4
+left the ZIP byte-for-byte unchanged.
+
+The [Linux x64 package](https://github.com/stokaro/arcforge/actions/runs/49661228156/artifacts/16939600264)
+came from CI at `3fe946241d6c9dd5ef27dcb9d7143db41ebded01`, with the full
+edition and a clean source tree. We checked the tarball against its SHA-256
+file and read the revision from `BUILD-INFO.json`. This is the original
+1440 × 960 Xvfb desktop at 1× on Ubuntu 24.04.5, including Openbox 3.6.1
+window decorations. The client measured 1180 × 740 in the light appearance.
+
+To repeat, use a temporary home without Desktop, Documents or Downloads
+and a fresh portable profile with an empty `favorite_places` array. Create
+`Relocation.zip` with two stored entries, `Notes.txt` and `Docs/Readme.txt`.
+Open it and wait until the two rows and the archive summary appear. Press
+Alt+F, hover over **Move Archive To** and capture the screen once all three
+commands appear. The shared menu tests also cover standard folders and
+favorite places. This frame covers Linux only.
+
 ## Move Archive To a pinned or chosen folder
 
 Open the synthetic `Relocation.zip`, then use **File → Move Archive To** and
