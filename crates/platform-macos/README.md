@@ -19,6 +19,18 @@ Command+O; the toolbar follows the supplied BetterZip 6 order beginning with
 Extract. No BetterZip or Apple image assets are bundled: symbol images are requested
 from the installed operating system at runtime.
 
+## Command-line tool
+
+Only a direct-download app bundle exposes the two CLI menu items.
+`macos/cli_tool.rs` presents AppKit alerts, dispatches inspection and
+changes to a worker and sends the owned result back through the main
+`NSOperationQueue`. The main thread alone presents the next alert.
+`macos/cli_tool/link.rs` passes the bundled path and expected link identity
+as arguments to the fixed program in `link.sh`. For the system folder
+`authorize.applescript` quotes the arguments separately and uses the
+standard macOS authorization prompt. No archive path or archive data is
+part of this operation. See the [link contract](../../docs/decisions/macos-dmg.md#the-command-line-tool).
+
 ## Audited unsafe scope
 
 All unsafe code of this crate is confined to the private `macos` module. The rest

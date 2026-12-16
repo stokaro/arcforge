@@ -527,6 +527,121 @@ fn toggling_side_panes_animates_the_archive_viewport() {
 }
 
 #[test]
+fn the_three_scrolled_lists_keep_their_rows_when_each_pane_slides() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..96).map(|i| format!("Report {i:02}.txt")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(6), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.inspector_tab = 1;
+    workspace.favorites_rows = (0..40)
+        .map(|i| {
+            let name = format!("Place {i:02}");
+            files_row(
+                &fixture.directory.join(&name),
+                &name,
+                0,
+                FavoritesRowKind::Directory {
+                    expanded: false,
+                    count: None,
+                },
+            )
+        })
+        .collect();
+    let mut tick = 0;
+    let mut show = |workspace: &mut ArchiveWorkspace, events| {
+        tick += 1;
+        native_workspace_frame(&context, workspace, egui::vec2(1280.0, 406.0), tick, events)
+    };
+    let position = |output: &egui::FullOutput, label: &str| {
+        let (rect, clip) =
+            painted_text_rect(output, label).unwrap_or_else(|| panic!("missing {label}"));
+        assert!(
+            clip.contains(rect.center()),
+            "clipped {label}: {rect:?} in {clip:?}"
+        );
+        rect.center()
+    };
+    let labels = ["Place 04", "Report 05.txt", "Encrypted entries"];
+    // Let the toolbar and bottom strip settle before targeting the rows.
+    for _ in 0..3 {
+        show(&mut workspace, vec![]);
+    }
+    let mut output = show(&mut workspace, vec![]);
+    let start = labels.map(|label| position(&output, label));
+    // End each gesture and let all three scroll areas settle before
+    // comparing the same painted rows across a close and reopen.
+    let wheel = |delta, phase| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta),
+        phase,
+        source: egui::MouseWheelSource::Trackpad,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for point in start {
+        show(
+            &mut workspace,
+            vec![
+                egui::Event::PointerMoved(point),
+                wheel(0.0, egui::TouchPhase::Start),
+            ],
+        );
+        show(&mut workspace, vec![wheel(-64.0, egui::TouchPhase::Move)]);
+        show(&mut workspace, vec![wheel(0.0, egui::TouchPhase::End)]);
+    }
+    for _ in 0..10 {
+        output = show(&mut workspace, vec![]);
+    }
+    let scrolled = labels.map(|label| position(&output, label));
+    let idle = show(&mut workspace, vec![]);
+    assert_eq!(
+        scrolled,
+        labels.map(|label| position(&idle, label)),
+        "scroll has not settled"
+    );
+    for (before, after) in start.into_iter().zip(scrolled) {
+        assert!(
+            before.y > after.y + 10.0,
+            "list did not scroll: {before:?} -> {after:?}"
+        );
+    }
+    let widths = workspace.native_side_pane_widths();
+    let selected = workspace.selected_keys();
+    assert_eq!(selected, [RowKey::Entry(6)]);
+    for (index, command) in [
+        WorkspaceCommand::ToggleFavorites,
+        WorkspaceCommand::ToggleInspector,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for visible in [false, true] {
+            workspace.dispatch_command(command.clone(), &context);
+            for _ in 0..5 {
+                output = show(&mut workspace, vec![]);
+                assert_eq!(workspace.selected_keys(), selected);
+                assert_eq!(position(&output, labels[1]).y, scrolled[1].y);
+            }
+            let mut expected = widths;
+            if !visible {
+                expected[index] = 0.0;
+            }
+            assert_eq!(workspace.native_side_pane_widths(), expected);
+        }
+        assert_eq!(labels.map(|label| position(&output, label)), scrolled);
+    }
+}
+
+#[test]
 fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
     let context = egui::Context::default();
     configure_style(&context);

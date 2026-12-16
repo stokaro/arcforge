@@ -202,7 +202,9 @@ same in full screen (#781).
 
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
-The macOS path bar below the list follows a single selected item. Click a
+The macOS path bar below the list follows a single selected item. It uses
+system symbols for the archive, folders and the selected file. This lets
+the path render while the file icon service is still responding. Click a
 folder once to navigate to it, or click the archive name to go to its root.
 The mouse's Back and Forward buttons follow the same folder history as the
 navigation arrows.
@@ -1972,7 +1974,32 @@ To move files and folders into another folder, drag them onto a folder row, onto
 
 Drag unmodified archive files or folders by their names or icons into Finder on macOS, File Explorer on Windows, or a file manager on Linux, under X11 or in a native Wayland session. A successful drop copies the selection and leaves the archive unchanged. Escape cancels the held gesture, and a canceled drag leaves nothing in a folder. A copy that an app read while the pointer was over it (see below) is removed again. Finder supplies a destination for each item. When it assigns a different name to avoid a conflict, or ArcForge finds an existing item in the selection before it writes, ArcForge offers **Keep Both** or **Cancel**. Keep Both uses Finder’s available names and preserves the existing items. A dragged regular file whose original name is taken by a regular file also offers **Review Replacement…** if its name identifies just one item in the selection. Each replacement in a selection needs its own confirmation. In the App Store edition ArcForge asks for access to the destination folder when the sandbox requires it, including for Keep Both and drops without conflicts. After a separate confirmation, **Replace** changes only the reviewed file. If that file changes before publication, the drop stops. If an item has already been extracted when a conflict appears, Cancel leaves it in place. Use **Extract** to review policies for folders or selections with conflicting source names. On Windows and Linux the receiving app handles conflicts when copying the delivered files. Explorer can copy one unmarked regular file through a virtual file stream after release. ArcForge delivers folders and multi-item selections as ordinary files so Explorer asks how to handle each file conflict during a folder merge. Archives with a download mark use ordinary files so Windows can keep the mark. Explorer shortcuts and other apps can request ordinary files. During preparation, **Stop** cancels ArcForge's work. Use **Extract** for symbolic links, unsaved archive changes, password prompts, or to set a conflict policy.
 
-Drop onto an app the same way: onto its window, onto its icon in the Dock on macOS, or onto any window on Windows that takes files. The app gets a copy in the recovery folder (see [Temporary copies and recovery](#temporary-copies-and-recovery)), written as Open in Default App writes it and recorded as dragged out, so it stays when the archive closes or ArcForge quits, and a change to it is asked about. A Linux file manager that takes only a file list gets such a copy too, and copies it; the file manager's copy is the user's own file. On macOS the drag offers Finder a file promise for each item. When every item is a file whose size the archive records, none is a link, and together they hold at most 128 MB (MiB), with the files before each one in a solid archive or a compressed TAR within that too, each item also offers apps and the Dock a file URL, and ArcForge writes the copy only when a receiver reads it. Some receivers read the URL while the pointer passes over them, the Dock while it rests on an app's icon and Finder as it crosses its window, so the copy can be written before the release. When the drop goes elsewhere, is canceled, or Finder takes the promise, the copy is removed again. A later request for its URL receives no file. The Dock reads the URL and also asks for the promise, in the user's temporary folder; ArcForge refuses a promise there, so the app opens only the recorded copy. AppKit hands over a file URL synchronously, so ArcForge's window waits until the copy is written, and the wait has no Stop; the size limit keeps it short. Any other selection offers only the promise: Finder takes it and extracts with progress and Stop. An app that takes only file URLs finds nothing to open, and a drop on a Dock icon opens nothing, because ArcForge refuses the promise the Dock asks for. To give such items to an app, drag them to a folder first, or use **Extract…** and open the result. The file URL travels on a second item of the drag, so while it is offered the count next to the pointer shows two items for each file. AppKit lets only the receiver change that count. On Windows, a window other than File Explorer that takes files gets the copies when the button is released over it, and ArcForge's own window never takes the drop. The desktop counts as such a window: it copies the delivered copy, and a shortcut on it opens the copy in its app. File Explorer can also open a program or a shortcut inside its window. For a selection of regular files within the same 128 MiB limit, Explorer receives private copies on release with supported archived metadata. When it opens an app with them, ArcForge records and watches them. When Explorer reports a folder copy, ArcForge removes the private copies and leaves the files in their destination. Folders, larger selections, and files that can run as programs use temporary staging for drops into Explorer folders. To open those items in another app, drag directly to its window or extract the items first.
+Drop onto an app the same way: onto its window, onto its icon in the Dock on macOS, or onto any window on Windows that takes files. The app gets a copy in the recovery folder (see [Temporary copies and recovery](#temporary-copies-and-recovery)), written as Open in Default App writes it and recorded as dragged out, so it stays when the archive closes or ArcForge quits, and a change to it is asked about. A Linux file manager that takes only a file list gets such a copy too, and copies it; the file manager's copy is the user's own file.
+
+On macOS, each item offers Finder a file promise. Files can also go to an
+app or the Dock if they have known sizes, contain no links and total at most
+128 MiB. The work to reach each file in a solid archive or compressed TAR
+counts toward that limit.
+
+For up to 32 small files, ArcForge starts preparing copies in the background
+as you drag inside the window. Selecting rows or browsing with the arrow keys
+does no extra extraction. If the copies are ready when the pointer leaves
+the window, each file has one item in the drag. Finder can take the promise
+and an app can use the copy. A quick drag, an encrypted entry, a solid stream
+or a larger selection can still show two items per file. In that case the
+second item supplies the file URL on demand. The count includes both offers
+even though the app receives only one copy per file.
+
+A receiver can read an on-demand URL during hover. AppKit waits for the
+copy at that point and offers no Stop button for the read. Canceling the
+drag, moving inside the archive or dropping into Finder removes the unused
+app copies. The Dock can also request a promise directly in the system
+temporary folder. ArcForge declines that request so the app opens just
+one document. For folders and selections outside the app limit, drag into
+a Finder folder or use **Extract…** first. Finder extraction has progress
+and **Stop**.
+
+On Windows, a window other than File Explorer that takes files gets the copies when the button is released over it, and ArcForge's own window never takes the drop. The desktop counts as such a window: it copies the delivered copy, and a shortcut on it opens the copy in its app. File Explorer can also open a program or a shortcut inside its window. For a selection of regular files within the same 128 MiB limit, Explorer receives private copies on release with supported archived metadata. When it opens an app with them, ArcForge records and watches them. When Explorer reports a folder copy, ArcForge removes the private copies and leaves the files in their destination. Folders, larger selections, and files that can run as programs use temporary staging for drops into Explorer folders. To open those items in another app, drag directly to its window or extract the items first.
 
 On macOS, use the app window or its Dock icon to open a dragged file. A drop onto an app icon inside a Finder window can extract the entry next to the app. You can also drop the entry into a Finder folder first and then open the extracted file.
 

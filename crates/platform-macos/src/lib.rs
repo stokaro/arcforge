@@ -1050,6 +1050,8 @@ pub struct Edition<'a> {
     /// The application's name, which the menus use: About, Hide, Quit and
     /// Help.
     pub application: &'a str,
+    /// Only direct-download bundles may install a link outside the app.
+    pub command_line_tool: bool,
     pub offers: &'a dyn Fn(&Command) -> bool,
 }
 
@@ -1058,6 +1060,7 @@ impl Default for Edition<'_> {
         Self {
             name: None,
             application: "ArcForge",
+            command_line_tool: true,
             offers: &|_| true,
         }
     }

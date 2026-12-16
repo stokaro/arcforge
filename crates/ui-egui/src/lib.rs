@@ -851,7 +851,8 @@ pub struct ArchiveWorkspace {
     transfers: file_transfer::Transfers,
     /// The collapsed folder a drag rests on, which opens after a delay.
     spring: Option<moving::Spring>,
-    /// A drop released while the list was updating, applied when it is ready.
+    /// Document windows can share an egui context and generation numbers.
+    drag_owner: Arc<()>,
     /// A drop waiting for the list, and whether it copies.
     pending_drop: Option<(Arc<moving::MovePayload>, String, bool)>,
     contents_view_generation: u64,
@@ -1339,6 +1340,8 @@ pub struct ArchiveWorkspace {
     request: u64,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     native_archive_drag_attached: bool,
+    #[cfg(target_os = "macos")]
+    drag_file_urls: moving::outbound::file_urls::DragFileUrls,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     archive_drags: Vec<ArchiveDragWork>,
     current: Option<Ticket>,
@@ -1407,6 +1410,7 @@ impl ArchiveWorkspace {
             clipboard: None,
             transfers: file_transfer::Transfers::default(),
             spring: None,
+            drag_owner: Arc::new(()),
             pending_drop: None,
             contents_view_generation: 0,
             visible_rows: 0..0,
@@ -1748,6 +1752,8 @@ impl ArchiveWorkspace {
             request: 0,
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             native_archive_drag_attached: false,
+            #[cfg(target_os = "macos")]
+            drag_file_urls: Default::default(),
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             archive_drags: Vec::new(),
             current: None,
@@ -5001,6 +5007,8 @@ impl ArchiveWorkspace {
             self.error = Some("Document generation limit reached; restart the application.".into());
             return false;
         };
+        #[cfg(target_os = "macos")]
+        self.drag_file_urls.withdraw();
         self.generation = next;
         self.request = 0;
         true

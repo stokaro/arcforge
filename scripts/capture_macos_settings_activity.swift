@@ -31,6 +31,8 @@
 // app-store-nested, app-store-denied-save, app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
+// Set ARCFORGE_CAPTURE_RUNNING_ACTIVITY to the ZIP from check_running_activity.py
+// for a separate run which uses Stop on the selected test.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
 
 import AppKit
@@ -396,20 +398,25 @@ func audit(_ window: AXUIElement) -> [String: Any] {
 
 // MARK: Starting and stopping
 
-func start(_ archive: URL?) throws {
+func start(_ archive: URL?, from source: URL = bundle, overriding overrides: [String: String] = [:]) throws {
     application = Process()
-    application.executableURL = bundle.appendingPathComponent("Contents/MacOS/arcforge")
+    application.executableURL = source.appendingPathComponent("Contents/MacOS/arcforge")
     application.arguments = archive.map { [$0.path] } ?? []
     application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { _, new in new }
+        .merging(overrides) { _, new in new }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
     try application.run()
     arcforge = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(arcforge, 2)
+    // A directly launched process can show an inactive Untitled window
+    // before its first draw. Activate the window before waiting for the
+    // archive title, and still require the exact document to appear.
+    _ = try awaitState("ArcForge did not create its window", timeout: 60) { archiveWindow() }
+    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not show \(archive?.lastPathComponent ?? "the empty workspace")", timeout: 60) {
         guard let archive else { return archiveWindow().map { _ in true } }
         return archiveWindow().flatMap { text($0, "AXTitle") }?.contains(archive.lastPathComponent) == true ? true : nil
     }
-    NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not become active") { foreground() ? true : nil }
     pause(1)
 }
@@ -624,6 +631,267 @@ func captureSettings() throws {
     record("left the search", keys: "Escape")
     if formWindow("ArcForgeSettings") == nil { _ = try openSettings() }
     try closeForm("ArcForgeSettings", archive: photos)
+}
+
+/// Check both entrances to View against the actual archive row. The same
+/// row should stay selected and reclaim the panel's space at each endpoint.
+func capturePaneCommands(_ archive: URL) throws {
+    func notes() -> AXUIElement? {
+        guard let window = archiveWindow() else { return nil }
+        return descendants(window).first { node in
+            role(node) == "AXRow" && ["AXTitle", "AXDescription", "AXValue"].contains {
+                let name = text(node, $0) ?? ""
+                return name == "Notes.txt" || name.hasPrefix("Notes.txt, ")
+            }
+        }
+    }
+    func click(_ point: CGPoint) throws {
+        var hit: AXUIElement?
+        var owner: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == processIdentifier() else {
+            throw Failure("ArcForge does not own the pane replay's click target")
+        }
+        for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)
+                else { throw Failure("Could not make a pointer event") }
+            event.post(tap: .cghidEventTap)
+            pause(0.08)
+        }
+    }
+    func view(_ title: String, image: String? = nil) throws {
+        let view = try openMenu("View")
+        try highlight(title, in: view.menu)
+        if let image {
+            try require(shoot(image, area: display), "No View menu image")
+        }
+        try press(Key.enter)
+        record("View > \(title)", keys: view.how + ", Down, Return")
+    }
+    func toolbar(_ pane: String) throws {
+        let names = [pane, "Show \(pane)", "Hide \(pane)", "Toggle \(pane)"].map { $0.lowercased() }
+        let button = try awaitState("No \(pane) control in the toolbar") {
+            toolbarItem { node in
+                ["AXButton", "AXCheckBox", "AXToggleButton", "AXRadioButton"].contains(role(node))
+                    && ["AXTitle", "AXDescription", "AXLabel", "AXHelp", "AXIdentifier"].contains {
+                        names.contains((text(node, $0) ?? "").lowercased())
+                    }
+            }.flatMap(bounds)
+        }
+        try click(CGPoint(x: button.midX, y: button.midY))
+        record("toggled \(pane)", keys: "Quartz toolbar click")
+    }
+    func row(_ step: String, selection: Bool = true) throws -> CGRect {
+        pause(0.65)
+        let rect = try awaitState("Missing archive row after \(step)") { notes().flatMap(bounds) }
+        let selected = notes().flatMap { text($0, "AXSelected") } == "1"
+        record(step, keys: "AXRow", ["left": rect.minX, "right": rect.maxX, "selected": selected])
+        try require(!selection || selected, "The selection was lost after \(step)")
+        return rect
+    }
+    func restored(_ frame: CGRect, _ expected: CGRect) throws {
+        try require(abs(frame.minX - expected.minX) <= 1 && abs(frame.maxX - expected.maxX) <= 1,
+                    "Expected the original archive edges \(expected), found \(frame)")
+    }
+    try start(archive)
+    let before = try row("launch", selection: false)
+    try click(CGPoint(x: before.minX + 64, y: before.midY))
+    let open = try row("select Notes.txt")
+    report["pane_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
+    try view("Hide Sidebar", image: "01-hide-sidebar")
+    let left = try row("close Sidebar from View")
+    try require(left.minX < open.minX - 60 && abs(left.maxX - open.maxX) <= 1, "The sidebar did not release its width")
+    try press(11, .maskCommand)
+    try restored(row("reopen Sidebar with Command-B"), open)
+    try toolbar("Sidebar")
+    try restored(row("close Sidebar in the toolbar"), left)
+    try view("Show Sidebar")
+    try restored(row("reopen Sidebar from View"), open)
+    try view("Hide Inspector")
+    let right = try row("close Inspector from View")
+    try require(right.maxX > open.maxX + 60 && abs(right.minX - open.minX) <= 1, "The inspector did not release its width")
+    try press(34, .maskCommand)
+    try restored(row("reopen Inspector with Command-I"), open)
+    try press(34, .maskCommand)
+    try restored(row("close Inspector with Command-I"), right)
+    try view("Show Inspector", image: "02-show-inspector")
+    try restored(row("reopen Inspector from View"), open)
+    try toolbar("Inspector")
+    try restored(row("close Inspector in the toolbar"), right)
+    try toolbar("Inspector")
+    try restored(row("reopen Inspector in the toolbar"), open)
+    try press(11, .maskCommand)
+    try restored(row("close Sidebar before quit"), left)
+    try press(34, .maskCommand)
+    let wide = try row("close Inspector before quit")
+    try require(abs(wide.minX - left.minX) <= 1 && abs(wide.maxX - right.maxX) <= 1, "Both panes should be hidden")
+    quit()
+    try start(archive)
+    try restored(row("restore hidden panes on restart", selection: false), wide)
+    try require(shoot("03-restart", area: display), "No restart image")
+    try toolbar("Sidebar")
+    try restored(row("restore Sidebar after restart", selection: false), right)
+    try press(34, .maskCommand)
+    try restored(row("restore Inspector after restart", selection: false), open)
+    try require(shoot("04-restored", area: display), "No restored window image")
+    quit()
+    report["pane_commands_checked"] = true
+}
+
+/// Exercise the bundled CLI in a disposable account directory. Never ask
+/// for administrator privileges or change the runner's own login files.
+func captureCliLink(_ archive: URL) throws {
+    let files = FileManager.default
+    let account = output.appendingPathComponent("Account", isDirectory: true)
+    try files.createDirectory(at: account, withIntermediateDirectories: false)
+    let bin = account.appendingPathComponent(".local/bin", isDirectory: true)
+    let link = bin.appendingPathComponent("arcforge-cli")
+    let original = account.appendingPathComponent("ArcForge.app")
+    let moved = account.appendingPathComponent("Editor's ArcForge.app")
+    try files.copyItem(at: bundle, to: original)
+    let environment = ["HOME": account.path, "PATH": "/usr/bin:/bin"]
+    let install = "Install Command-Line Tool…", remove = "Remove Command-Line Tool…"
+
+    func alert(_ action: String, _ detail: String) throws -> AXUIElement {
+        try awaitState("No alert for \(action) with \(detail)") {
+            elements(arcforge, "AXWindows").first { window in
+                buttons(window).contains(action) && texts(window).joined(separator: " ").contains(detail)
+            }
+        }
+    }
+
+    func choose(_ title: String, picture: Bool = false) throws {
+        let (menu, how) = try openMenu("ArcForge")
+        try require(lines(menu).contains(install) && lines(menu).contains(remove), "Missing or disabled CLI commands")
+        if picture {
+            try highlight(title, in: menu)
+            record("selected \(title)", keys: how + ", Down, Return")
+            let frame = bounds(menu) ?? display
+            let area = CGRect(x: 0, y: 0, width: frame.maxX + 30, height: frame.maxY + 25)
+            try require(shoot("01-command-menu", area: area), "Could not capture the ArcForge menu")
+            try press(Key.enter)
+        } else {
+            // After a modal alert, a reopened menu can receive Down before
+            // the highlight is observable. Invoke the enabled item by name.
+            guard let item = elements(menu).first(where: {
+                text($0, "AXTitle") == title && text($0, "AXEnabled") == "1"
+            }) else { throw Failure("No enabled command for \(title)") }
+            AXUIElementSetMessagingTimeout(item, 1)
+            AXUIElementPerformAction(item, "AXPress" as CFString)
+            record("selected \(title)", keys: how + ", AXPress")
+        }
+        let question = try alert("Only for Me", "/usr/local/bin")
+        try require(buttons(question).contains("All Users…") && buttons(question).contains("Cancel"),
+                    "No system or cancel option")
+        if picture { try shoot("02-location", window: question) }
+        try pressButton("Only for Me", in: question)
+    }
+
+    func checkUserLink(_ window: AXUIElement) throws {
+        let detail = texts(window).joined(separator: " ")
+        try require(detail.contains("~/.local/bin/arcforge-cli") && !detail.contains(account.path),
+                    "The alert should name the user link without expanding the account path")
+    }
+
+    func reportAndClose(_ expected: String, picture: String? = nil) throws {
+        let result = try alert("OK", expected)
+        try checkUserLink(result)
+        if let picture { try shoot(picture, window: result) }
+        try pressButton("OK", in: result)
+    }
+
+    func checkShell(_ app: URL) throws {
+        let target = try files.destinationOfSymbolicLink(atPath: link.path)
+        let cli = app.appendingPathComponent("Contents/MacOS/arcforge-cli").resolvingSymlinksInPath()
+        try require(target == cli.path, "The link does not name this app's CLI")
+        let path = "PATH=\(bin.path):/usr/bin:/bin"
+        let version = run("/usr/bin/env", ["-i", "HOME=\(account.path)", path, "/bin/zsh", "-f", "-c", "arcforge-cli --version"])
+        let direct = run(cli.path, ["--version"])
+        try require(version.status == 0 && direct.status == 0 && !version.output.isEmpty && direct.output == version.output,
+                    "The fresh shell did not run the bundled tool")
+        record("ran arcforge-cli --version from a fresh zsh", keys: "", ["version": version.output])
+    }
+
+    try start(archive, from: original, overriding: environment)
+    defer { quit() }
+    let first = try awaitState("The document window disappeared") { archiveWindow() }
+    try shoot("00-path-bar", window: first)
+    try choose(install, picture: true)
+    try reportAndClose("isn’t on ArcForge’s PATH", picture: "03-installed")
+    try checkShell(original)
+    try choose(install)
+    try reportAndClose("already installed")
+    quit()
+
+    try files.moveItem(at: original, to: moved)
+    try start(archive, from: moved, overriding: environment)
+    try choose(install)
+    let repair = try alert("Repair Link", "missing or unusable")
+    try checkUserLink(repair)
+    try shoot("04-repair", window: repair)
+    try pressButton("Repair Link", in: repair)
+    try reportAndClose("link was repaired")
+    try checkShell(moved)
+
+    try choose(remove)
+    let confirm = try alert("Remove", "current copy")
+    try checkUserLink(confirm)
+    try shoot("05-remove", window: confirm)
+    try pressButton("Cancel", in: confirm)
+    try checkShell(moved)
+    try choose(remove)
+    try pressButton("Remove", in: alert("Remove", "current copy"))
+    try reportAndClose("link was removed")
+    let remaining = try files.contentsOfDirectory(atPath: bin.path)
+    try require(remaining.isEmpty, "Removal left a link or working directory")
+    let manual = Data("a manually installed file".utf8)
+    try manual.write(to: link, options: .withoutOverwriting)
+    try choose(install)
+    try reportAndClose("couldn’t change", picture: "06-conflict")
+    let after = try Data(contentsOf: link)
+    try require(after == manual, "A manual installation changed")
+    report["cli_link_checked"] = true
+}
+
+func captureRunningTest(_ archive: URL) throws {
+    let source = try Data(contentsOf: archive)
+    try start(archive)
+    defer { quit() }
+    try require(operations() == 0, "The portable log was not empty")
+    try press(Key.t, .maskCommand)
+    pause(0.35)
+    try press(Key.zero, [.maskCommand, .maskAlternate])
+    let window = try awaitState("Option-Command-0 did not show Activity") { formWindow("ArcForgeActivity") }
+
+    func observe(_ name: String, running: Bool) throws {
+        _ = try select(archive.lastPathComponent, in: window, table: "row.1", maximum: 6)
+        func state() -> [String]? {
+            guard let list = node("row.1", in: window), let row = selected(list).first,
+                  let stop = descendants(window).first(where: { role($0) == "AXButton" && label($0) == "Stop" }),
+                  text(stop, "AXEnabled") == (running ? "1" : "0") else { return nil }
+            let values = cells(row)
+            guard values.contains(archive.lastPathComponent),
+                  values.contains(where: { $0.contains("was canceled.") }) == !running else { return nil }
+            return values
+        }
+        let row = try awaitState("Unexpected selection or Stop state in \(name)", timeout: 4) { state() }
+        record(name, keys: "Down", ["selected": row, "stop_enabled": running])
+        try shoot(name, window: window)
+        try require(state() != nil && operations() == (running ? 0 : 1), "Activity changed during \(name)")
+    }
+
+    try observe("01-activity-running", running: true)
+    try pressButton("Stop", in: window)
+    try finish("The stopped test", from: 0, answering: false)
+    try observe("02-activity-canceled", running: false)
+    try closeForm("ArcForgeActivity", archive: archive)
+    quit()
+    let unchanged = try Data(contentsOf: archive) == source
+    try require(application.terminationStatus == 0 && unchanged, "The archive changed or ArcForge did not exit normally")
+    let helper = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("check_running_activity.py")
+    let result = run("/usr/bin/python3", ["-I", helper.path, "verify", archive.path, log.path])
+    try require(result.status == 0, "Unexpected activity log: \(result.output)")
+    report["checked_canceled_test"] = true
 }
 
 func captureActivity() throws {
@@ -4571,6 +4839,30 @@ let settings = futureSettings
     : #"{"appearance":"system","window":{"width":1180,"height":760}}"#
 let originalSettings = Data(settings.utf8)
 try originalSettings.write(to: settingsFile)
+if let path = environment["ARCFORGE_CAPTURE_PANE_COMMANDS"] {
+    stage("View, keyboard and toolbar pane commands") {
+        try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
+        try capturePaneCommands(URL(fileURLWithPath: path))
+    }
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
+if let path = environment["ARCFORGE_CAPTURE_CLI_LINK"] {
+    stage("install, repair and remove the CLI from the app menu") {
+        try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
+        try captureCliLink(URL(fileURLWithPath: path))
+    }
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
+if let path = environment["ARCFORGE_CAPTURE_RUNNING_ACTIVITY"] {
+    stage("running test in Activity") {
+        try setDark(environment["ARCFORGE_CAPTURE_APPEARANCE"] == "dark")
+        try captureRunningTest(URL(fileURLWithPath: path))
+    }
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
 stage("system appearance") { try setDark(false) }
 stage("archives") { try makeArchives() }
 if futureSettings {

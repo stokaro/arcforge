@@ -49,6 +49,7 @@ use crate::{
 mod access_panel;
 mod alert;
 mod bookmark;
+mod cli_tool;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;
@@ -469,6 +470,8 @@ enum Action {
     NewWindow,
     BrowseImagesFullScreen,
     HelpDesktopSetup,
+    InstallCli,
+    RemoveCli,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -687,6 +690,8 @@ impl Action {
             109 => Self::NewWindow,
             110 => Self::BrowseImagesFullScreen,
             111 => Self::HelpDesktopSetup,
+            112 => Self::InstallCli,
+            113 => Self::RemoveCli,
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -702,6 +707,7 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
+            Self::InstallCli | Self::RemoveCli => cli_tool::available(),
             Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
             // Windows of their own, which a running task does not block.
             Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
@@ -922,6 +928,8 @@ impl Action {
             Self::RenameArchive => Command::MoveArchive(MoveItem::Rename),
             Self::EditPlaces => Command::EditPlaces,
             Self::Unavailable
+            | Self::InstallCli
+            | Self::RemoveCli
             | Self::IconsOnly
             | Self::IconsAndLabels
             | Self::TextOnly
@@ -971,6 +979,7 @@ struct TargetIvars {
     /// The application's name in its menus, ArcForge or ArcForge Unpacker
     /// Free.
     application: String,
+    command_line_tool: bool,
     /// The tags of the actions that the edition does not have.
     left_out: Vec<isize>,
     /// A context menu waiting to open outside winit's event handler, with
@@ -1632,6 +1641,7 @@ impl ShellTarget {
             register_items: Cell::new(true),
             edition: edition.name.map(str::to_owned),
             application: edition.application.to_owned(),
+            command_line_tool: edition.command_line_tool,
             left_out,
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
@@ -1768,6 +1778,18 @@ impl ShellTarget {
                 }
                 _ => {}
             }
+        }
+        if matches!(action, Action::InstallCli | Action::RemoveCli) {
+            if self.ivars().command_line_tool {
+                let task = if matches!(action, Action::InstallCli) {
+                    cli_tool::Task::Install
+                } else {
+                    cli_tool::Task::Remove
+                };
+                let appearance = self.ivars().state.borrow().appearance;
+                cli_tool::choose(task, appearance);
+            }
+            return;
         }
         if matches!(action, Action::Favorites) {
             // ArcForge owns one pane transition; the semantic AppKit split
@@ -2257,6 +2279,29 @@ fn show_about_panel(mtm: MainThreadMarker, edition: &str) {
     }
 }
 
+enum PathIcon {
+    Archive,
+    Folder,
+    File,
+}
+
+impl PathIcon {
+    fn image(self) -> Option<Retained<NSImage>> {
+        // The standard file images can block the main thread on the
+        // same IconServices request as the file icon worker. These
+        // components describe positions in an archive, not disk paths.
+        let symbol = match self {
+            Self::Archive => "doc.zipper",
+            Self::Folder => "folder",
+            Self::File => "doc",
+        };
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(symbol),
+            None,
+        )
+    }
+}
+
 fn configure_item(item: &NSToolbarItem, title: &str, symbol: &str, action: Action) {
     let title = NSString::from_str(title);
     item.setLabel(&title);
@@ -2729,6 +2774,21 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     }
     application.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&application, "Settings…", ",", Action::Settings);
+    if target.ivars().command_line_tool {
+        application.addItem(&NSMenuItem::separatorItem(mtm));
+        target.add_menu_item(
+            &application,
+            "Install Command-Line Tool…",
+            "",
+            Action::InstallCli,
+        );
+        target.add_menu_item(
+            &application,
+            "Remove Command-Line Tool…",
+            "",
+            Action::RemoveCli,
+        );
+    }
     application.addItem(&NSMenuItem::separatorItem(mtm));
     add_standard(&application, &format!("Hide {name}"), "h", sel!(hide:), mtm);
     let hide_others = add_standard(
@@ -4223,10 +4283,10 @@ impl NativeShell {
         unsafe {
             let class = objc2::runtime::AnyClass::get(c"NSPathControlItem")
                 .expect("NSPathControlItem is available on macOS 11+");
-            let part = |title: &str, image_name: &str| {
+            let part = |title: &str, icon: PathIcon| {
                 let item: Retained<AnyObject> = msg_send![class, new];
                 let _: () = msg_send![&*item, setTitle: &*NSString::from_str(title)];
-                let image = NSImage::imageNamed(&NSString::from_str(image_name));
+                let image = icon.image();
                 let _: () = msg_send![&*item, setImage: image.as_deref()];
                 item
             };
@@ -4237,15 +4297,15 @@ impl NativeShell {
                     part(
                         title,
                         if index == 0 {
-                            "NSMultipleDocuments"
+                            PathIcon::Archive
                         } else {
-                            "NSFolder"
+                            PathIcon::Folder
                         },
                     )
                 })
                 .collect();
             if let Some(file) = &file {
-                items.push(part(file, "NSMultipleDocuments"));
+                items.push(part(file, PathIcon::File));
             }
             let items = NSArray::from_retained_slice(&items);
             let _: () = msg_send![&*self.archive_path, setPathItems: &*items];
@@ -5742,6 +5802,14 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn path_bar_uses_template_symbols_instead_of_waiting_for_file_icons() {
+        for part in [PathIcon::Archive, PathIcon::Folder, PathIcon::File] {
+            let image = part.image().expect("a path symbol is available");
+            assert!(image.isTemplate(), "{:?} is a file icon", image.name());
+        }
+    }
 
     fn association_error(domain: &str, code: isize, below: Option<&NSError>) -> Retained<NSError> {
         let domain = NSString::from_str(domain);

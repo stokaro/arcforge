@@ -118,6 +118,62 @@ fn copy_of(session: &Arc<Session>, snapshot: &ArchiveSnapshot, entry: u64) -> Te
 }
 
 #[test]
+fn speculative_copy_budgets_source_reads_output_and_decoder_memory() {
+    use crate::archive::DecoderMemory;
+    use std::time::{Duration, Instant};
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let options = CopyOptions {
+        prepare_until: Some(Instant::now() + Duration::from_secs(2)),
+        ..CopyOptions::default()
+    };
+    let stream = options.limits(&snapshot, 0).unwrap().stream;
+    assert!(matches!(
+        stream.decoder_memory,
+        DecoderMemory::Background(_)
+    ));
+    assert_eq!(stream.max_entry_bytes, 8);
+    assert_eq!(stream.max_total_bytes, 8);
+    assert_eq!(
+        stream.max_read_bytes,
+        snapshot.entries[0].recorded_packed_size().unwrap() + 1024 * 1024
+    );
+    assert!(stream.operation_timeout <= Duration::from_secs(2));
+    let explicit = CopyOptions::default().limits(&snapshot, 0).unwrap().stream;
+    assert_eq!(explicit.max_read_bytes, u64::MAX);
+    assert_eq!(explicit.operation_timeout, Duration::MAX);
+}
+
+#[test]
+fn speculative_copy_stops_at_its_deadline_before_admitting_a_path() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let cancel = CancellationToken::new();
+    let expired = CopyOptions {
+        prepare_until: Some(std::time::Instant::now()),
+        ..CopyOptions::default()
+    };
+    let before = fs::read_dir(session.path()).unwrap().count();
+    let planned = session.planned_copy(&session.reserve(), &snapshot, 0, expired, &cancel, |_| {
+        Ok(())
+    });
+    assert!(matches!(planned, Err(ArchiveError::LimitExceeded(_))));
+    let result = session.copy_entry_in(session.reserve(), &snapshot, 0, expired, &cancel, |_| {
+        panic!("an expired background request cannot reach the name check")
+    });
+    assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
+    assert_eq!(fs::read_dir(session.path()).unwrap().count(), before);
+    let requested = copy_of(&session, &snapshot, 0);
+    assert_eq!(fs::read(requested.path()).unwrap(), b"original");
+}
+
+#[test]
 fn a_reserved_copy_and_folder_are_written_where_they_were_planned_and_not_before() {
     let scratch = Scratch::new();
     let archive = scratch.0.join("notes.zip");
@@ -133,7 +189,9 @@ fn a_reserved_copy_and_folder_are_written_where_they_were_planned_and_not_before
     let file = session.reserve();
     let folder = session.reserve();
     let planned = session
-        .planned_copy(&file, &snapshot, 0, &cancel, |_| Ok(()))
+        .planned_copy(&file, &snapshot, 0, CopyOptions::default(), &cancel, |_| {
+            Ok(())
+        })
         .unwrap();
     let planned_folder = session.planned_folder(&folder);
     assert!(planned.starts_with(session.path()));
@@ -171,9 +229,14 @@ fn a_reserved_copy_and_folder_are_written_where_they_were_planned_and_not_before
     assert_eq!(made.path(), planned_folder);
 
     // The check refuses before a path is given out.
-    let refused = session.planned_copy(&session.reserve(), &snapshot, 0, &cancel, |_| {
-        Err(ArchiveError::Unsupported("no".into()))
-    });
+    let refused = session.planned_copy(
+        &session.reserve(),
+        &snapshot,
+        0,
+        CopyOptions::default(),
+        &cancel,
+        |_| Err(ArchiveError::Unsupported("no".into())),
+    );
     assert!(matches!(refused, Err(ArchiveError::Unsupported(_))));
 }
 

@@ -13,6 +13,7 @@ use super::Test;
 pub(crate) const TESTS: &[Test] = &[
     ("every_command_is_in_the_menu_bar", every_command),
     ("no_two_items_share_a_shortcut", shortcuts),
+    ("command_line_tool", command_line_tool),
     ("commands_document_lists_the_menu_bar", document),
     ("the_move_menu_lists_the_folders_the_user_added", places),
     ("the_preset_menus_list_the_saved_presets", presets),
@@ -45,6 +46,29 @@ fn every_command(_: MainThreadMarker) {
     assert_eq!(
         without, IN_THE_MOVE_MENU,
         "tags of commands without an item"
+    );
+}
+
+fn command_line_tool(_: MainThreadMarker) {
+    let (items, _) = menu_bar_items(Edition::default()).unwrap();
+    let commands = items
+        .iter()
+        .filter(|[menu, title, _]| menu == "ArcForge" && title.contains("Command-Line Tool"))
+        .map(|[_, title, _]| title.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        commands,
+        ["Install Command-Line Tool…", "Remove Command-Line Tool…"]
+    );
+    let (store, _) = menu_bar_items(Edition {
+        command_line_tool: false,
+        ..Edition::default()
+    })
+    .unwrap();
+    assert!(
+        store
+            .iter()
+            .all(|[_, title, _]| !title.contains("Command-Line Tool"))
     );
 }
 
@@ -123,6 +147,7 @@ fn left_out_commands(_: MainThreadMarker) {
 fn unpacker(_: MainThreadMarker) {
     let edition = Edition {
         application: "ArcForge Unpacker Free",
+        command_line_tool: false,
         ..Edition::default()
     };
     let (items, _) = menu_bar_items(edition).unwrap();

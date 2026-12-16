@@ -333,6 +333,18 @@ fn validate_windows_open_with(
     Ok(())
 }
 
+fn menu_dimensions(scene: &str, report: &Value, png: &Path) -> Result<[u32; 2]> {
+    if report["status"] != "captured" {
+        let reason = report["reason"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("the helper did not confirm the capture");
+        return Err(format!("{scene}: native menu unavailable: {reason}").into());
+    }
+    png_dimensions_at_least(png, MENU_MINIMUM)
+        .map_err(|error| format!("{scene}: invalid native menu image: {error}").into())
+}
+
 /// Capture the scene's open native menu, or None where the menu is drawn in
 /// the client image.
 pub(super) fn capture(
@@ -382,7 +394,7 @@ pub(super) fn capture(
     command.current_dir(root);
     logged_command(&mut command, directory, &stem, Duration::from_secs(35))?;
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
-    let dimensions = png_dimensions_at_least(&png, MENU_MINIMUM)?;
+    let dimensions = menu_dimensions(scene.scene, &report, &png)?;
     validate_report(&report, app_pid, os, &items, dimensions)?;
     if open_with {
         let parent = report["window_id"]
@@ -643,6 +655,29 @@ mod tests {
         let mut unknown = report.clone();
         unknown["capture_mode"] = json!("client-area");
         assert!(validate_report(&unknown, 7, "windows", &items(), [200, 300]).is_err());
+    }
+
+    #[test]
+    fn an_unavailable_menu_reports_the_scene_and_helper_failure_without_opening_a_png() {
+        let scene = "11-entry-context-menu";
+        let reason = "screencapture exceeded ten seconds";
+        let report = json!({"status":"unavailable","reason":reason});
+        let message = menu_dimensions(scene, &report, Path::new(""))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.contains(scene) && message.contains(reason),
+            "{message}"
+        );
+        // A report alone never replaces the image.
+        let captured = json!({"status":"captured"});
+        let missing = menu_dimensions(scene, &captured, Path::new(""))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            missing.contains(scene) && missing.contains("image"),
+            "{missing}"
+        );
     }
 
     #[test]

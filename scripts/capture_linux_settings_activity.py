@@ -12,6 +12,8 @@ last step of the first start moves the archive with File > Move Archive To.
 Beside each frame, replay.json has what AT-SPI says about the window: its
 controls with their roles, names and descriptions, and the focused element.
 Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
+Set ARCFORGE_CAPTURE_RUNNING_ACTIVITY to the ZIP made by check_running_activity.py
+for a separate run which uses Stop on the selected test.
 """
 
 import hashlib
@@ -181,7 +183,7 @@ def run(application, output, source):
     def start(archive, log):
         nonlocal process
         process = subprocess.Popen([str(application), str(output / archive)], env=env, stdout=log, stderr=log)
-        focused(f"{archive} — ArcForge")
+        focused(f"{Path(archive).name} — ArcForge")
         time.sleep(1.5)
 
     def stop():
@@ -202,8 +204,72 @@ def run(application, output, source):
         expect(f"{entries} operations in the log", lambda: log_length() >= entries)
         time.sleep(1.0)
 
+    def running_activity(archive, log):
+        from check_running_activity import verify
+        from check_wayland_archive_go import snapshot
+
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        report["fixture_sha256"] = digest
+        start(archive, log)
+        keys("ctrl+t")
+        time.sleep(0.35)
+        keys("ctrl+j")
+        focused(ACTIVITY)
+        expect("Activity list", lambda: controls(ACTIVITY))
+
+        def focus(name):
+            for _ in range(16):
+                seen = controls(ACTIVITY)
+                if any(c.get("focused") and c["role"] != "frame" and c["name"] == name for c in seen):
+                    return
+                keys("Tab")
+                time.sleep(0.12)
+            raise AssertionError(f"Tab did not reach {name} in Activity")
+
+        def selected(canceled):
+            seen = controls(ACTIVITY)
+            row = next((c for c in seen if c.get("selected") and archive.name in c["name"]), None)
+            button = next((c for c in seen if c["name"] == "Stop"), None)
+            if (row and button and button.get("disabled", False) == canceled
+                    and ("was canceled." in row["name"]) == canceled):
+                return seen
+            return None
+
+        def observe(name, canceled):
+            focus("Activity")
+            keys("Home")
+            report["frames"][name] = {"window": ACTIVITY}
+            seen = expect(name, lambda: selected(canceled), timeout=3)
+            report["frames"][name]["controls"] = seen or controls(ACTIVITY)
+            if not seen:
+                raise AssertionError(f"Wrong selection or Stop state in {name}")
+            # Progress changes from frame to frame. Bracket one snapshot
+            # with two observations of the selected job and the button.
+            time.sleep(0.25)
+            snapshot(output / f"{name}.png")
+            if not selected(canceled) or log_length() != int(canceled):
+                raise AssertionError(f"Activity changed during {name}")
+
+        observe("01-activity-running", False)
+        focus("Stop")
+        keys("space")
+        if not expect("canceled test in the log", lambda: log_length() == 1):
+            raise AssertionError("Stop did not end the test")
+        observe("02-activity-canceled", True)
+        keys("Escape")
+        focused(f"{archive.name} — ArcForge")
+        stop()
+        verify(archive, portable / "activity.jsonl")
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != digest or report["exits"] != [0]:
+            raise AssertionError("The test changed the archive or ArcForge did not exit cleanly")
+        report["checked_canceled_test"] = True
+        report["status"] = "failed" if findings else "passed"
+        return 1 if findings else 0
+
     try:
         with trace.open("xb") as log:
+            if running := os.environ.get("ARCFORGE_CAPTURE_RUNNING_ACTIVITY"):
+                return running_activity(Path(running).resolve(), log)
             start(ARCHIVE, log)
             if future_settings:
                 notice = "A newer ArcForge wrote these settings. Changes last until you quit."

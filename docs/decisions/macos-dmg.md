@@ -20,7 +20,7 @@ install, upgrade and uninstall routes users follow are in
 | Architectures | One image per architecture, matching the per-architecture ZIPs, and since #570 a universal image for users who do not know their Mac's processor |
 | Minimum macOS | 11.0 on both architectures, published in both Info.plist files and enforced as the linker's deployment target |
 | File types | ArcForge declares every type it previews as a document type at rank `Alternate`, so it is offered in Open With where macOS allows it and never displaces another app's default |
-| CLI on macOS | Inside the app at `Contents/MacOS/arcforge-cli`; users link it into a folder on `PATH` themselves, as documented. No in-app installer yet |
+| CLI on macOS | Standalone CLI inside the app with optional per-user and system links in the application menu |
 | Unsigned status | Said by the image's file name, volume name and window, and checked by the evidence |
 | Gatekeeper | The free download and development images are opened with Open Anyway in System Settings, after every download, update included; the install check goes through it up to the administrator prompt |
 
@@ -195,28 +195,32 @@ setup diagnostics stay there.
 
 ## The command-line tool
 
-The CLI ships inside the app, `ArcForge.app/Contents/MacOS/arcforge-cli`, a
-standalone executable: it needs neither the app running nor anything on
-`PATH`. Installing it is one link, which the user makes:
+BetterZip's [menu command](https://macitbetter.com/library/betterzip/docs/command-line-helper/)
+links a script in `/usr/local/bin` that sends commands to the app through
+AppleScript. ArcForge uses the same discoverable menu location but links
+the standalone CLI. Jobs need no open window or automation permission.
+The direct app also offers a per-user destination, explicit repair and
+removal. Neither installing the app nor launching it changes a link.
+See [installation and removal](../install-macos.md#use-the-command-line-tool).
 
-```sh
-mkdir -p ~/.local/bin
-ln -s /Applications/ArcForge.app/Contents/MacOS/arcforge-cli ~/.local/bin/arcforge-cli
-```
+For #660 the direct app shows native questions in the application menu
+and keeps filesystem work off the main thread. The user chooses
+`~/.local/bin` or `/usr/local/bin`. The latter requires an app in
+`/Applications` and system authorization for each requested change.
+ArcForge asks macOS to run a fixed link operation. It never receives an
+administrator password. Location checks, the link receipt and the CLI
+are checked again after approval. A cancellation ends the operation.
 
-or, for all users, `sudo ln -s … /usr/local/bin/arcforge-cli`. The link
-follows upgrades because it names the path, not the file. The install check
-runs the CLI through such a link with nothing else on `PATH`.
-
-BetterZip offers "Install Command-Line Tool…" in its app menu, which links a
-script into `/usr/local/bin`, asking for an administrator password when
-needed; its script hands each job to the running app over AppleScript
-([BetterZip documentation](https://macitbetter.com/library/betterzip/docs/command-line-helper/)).
-ArcForge's CLI is better as a tool: it runs headless and without the app.
-An in-app menu item would match BetterZip's convenience; it needs a native
-menu item, an authorization prompt for `/usr/local/bin` and an uninstall
-item, and is left for a follow-up issue. The installer never writes to
-system locations on its own.
+The receipt is an extended attribute on the symbolic link that records
+its inode and birth time. It distinguishes links created here from
+manual links, including a manual link to the same executable. A file
+system without support for that attribute cannot complete an install.
+A link follows upgrades at the same path. A stale target or another
+installed copy requires a separate confirmation. On repair the previous
+link is moved aside until placement succeeds. If another program takes
+the name during repair, the old link stays in the private working folder
+and the competing entry is left alone. There is no post-uninstall hook
+when Finder moves the app to the Trash.
 
 ## Unsigned development images
 
@@ -283,6 +287,6 @@ edition's release image is named and captioned is not decided yet.
 | --- | --- | --- |
 | Download | ZIP of the app | Disk image with the drag-to-install window, universal or per architecture |
 | Minimum macOS | 13.5 | 11.0 |
-| Command-line tool | Menu item links a script that drives the app | Standalone executable in the app; documented link |
+| Command-line tool | Menu item links a script that drives the app | Standalone executable with install, repair and removal in the app menu |
 | Open With | Offered for its archive types | Offered for declared archive types wherever macOS allows it, at a rank that leaves defaults alone |
 | Signing | Developer ID, notarized | Free download and development images: ad hoc, never notarized, opened with Open Anyway; paid direct download: Developer ID and notarized (#61) |
