@@ -41,7 +41,7 @@ pub(super) fn choose(task: Task, appearance: Appearance) {
                 Some(1) => Scope::System,
                 _ => return,
             };
-            work(appearance, move || prepare(task, scope));
+            work(appearance, scope, move || prepare(task, scope));
         },
     );
 }
@@ -54,6 +54,9 @@ enum Reply {
 
 fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
     let link = Link::new(scope)?;
+    if task == Task::Install {
+        link.check_source()?;
+    }
     let state = link.inspect()?;
     let (id, description) = match state {
         State::Missing if task == Task::Install => return apply(&link, &Change::Install),
@@ -69,7 +72,7 @@ fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
         State::Current(id) => (id, "This link points to the current copy of ArcForge."),
         State::Stale(id) => (
             id,
-            "This link points to a copy of ArcForge that is no longer there.",
+            "This link points to a missing or unusable command-line tool.",
         ),
         State::Other(id) => (id, "This link points to another copy of ArcForge."),
     };
@@ -108,7 +111,11 @@ fn installed(link: &Link, title: &'static str) -> Reply {
     Reply::Report(title, detail)
 }
 
-fn work(appearance: Appearance, job: impl FnOnce() -> Result<Reply, Problem> + Send + 'static) {
+fn work(
+    appearance: Appearance,
+    scope: Scope,
+    job: impl FnOnce() -> Result<Reply, Problem> + Send + 'static,
+) {
     if WORKING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -118,7 +125,7 @@ fn work(appearance: Appearance, job: impl FnOnce() -> Result<Reply, Problem> + S
             let answer = job();
             let finish = RcBlock::new(move || {
                 WORKING.store(false, Ordering::Release);
-                present(appearance, answer.clone());
+                present(appearance, scope, answer.clone());
             });
             // SAFETY: The queue copies the block. It captures only owned,
             // Send data. Only the main queue calls it and touches AppKit.
@@ -126,11 +133,11 @@ fn work(appearance: Appearance, job: impl FnOnce() -> Result<Reply, Problem> + S
         });
     if started.is_err() {
         WORKING.store(false, Ordering::Release);
-        present(appearance, Err(Problem::Failed));
+        present(appearance, scope, Err(Problem::Failed));
     }
 }
 
-fn present(appearance: Appearance, result: Result<Reply, Problem>) {
+fn present(appearance: Appearance, scope: Scope, result: Result<Reply, Problem>) {
     let (title, detail) = match result {
         Ok(Reply::Confirm(link, change, reason)) => {
             let removing = matches!(change, Change::Remove(_));
@@ -147,7 +154,7 @@ fn present(appearance: Appearance, result: Result<Reply, Problem>) {
                 removing,
                 move |answer| {
                     if answer == Some(0) {
-                        work(appearance, move || apply(&link, &change));
+                        work(appearance, link.scope, move || apply(&link, &change));
                     }
                 },
             );
@@ -157,10 +164,10 @@ fn present(appearance: Appearance, result: Result<Reply, Problem>) {
         Err(problem) => {
             let detail = match problem {
                 Problem::Conflict => {
-                    "An existing file or link was not created by ArcForge, or it changed. Check the destination in Finder before trying again."
+                    "ArcForge didn’t create the existing file or link, or it changed. Check it in Finder before trying again."
                 }
                 Problem::Folder => {
-                    "The destination must be a folder, not a link. Check the folder and its permissions."
+                    "Choose a location with a real folder. Check the folder and its permissions."
                 }
                 Problem::Transient => {
                     "Move ArcForge to Applications, open it there, then install the tool."
@@ -174,9 +181,13 @@ fn present(appearance: Appearance, result: Result<Reply, Problem>) {
                 }
                 Problem::Canceled => return,
             };
+            let destination = match scope {
+                Scope::User => "~/.local/bin/arcforge-cli",
+                Scope::System => "/usr/local/bin/arcforge-cli",
+            };
             (
                 "ArcForge couldn’t change the command-line link.",
-                detail.to_owned(),
+                format!("{destination}\n\n{detail}"),
             )
         }
     };

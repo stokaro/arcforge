@@ -91,23 +91,28 @@ impl Link {
         }
     }
 
+    pub fn check_source(&self) -> Result<(), Problem> {
+        if self
+            .source
+            .iter()
+            .any(|part| part == "AppTranslocation" || part == ".Trash")
+        {
+            return Err(Problem::Transient);
+        }
+        if self.scope == Scope::System && !self.source.starts_with("/Applications") {
+            return Err(Problem::NotInApplications);
+        }
+        if !fs::symlink_metadata(&self.source)
+            .is_ok_and(|info| info.is_file() && info.permissions().mode() & 0o111 != 0)
+        {
+            return Err(Problem::NoTool);
+        }
+        Ok(())
+    }
+
     pub fn apply(&self, change: &Change) -> Result<(), Problem> {
         if !matches!(change, Change::Remove(_)) {
-            if self
-                .source
-                .iter()
-                .any(|part| part == "AppTranslocation" || part == ".Trash")
-            {
-                return Err(Problem::Transient);
-            }
-            if self.scope == Scope::System && !self.source.starts_with("/Applications") {
-                return Err(Problem::NotInApplications);
-            }
-            if !fs::symlink_metadata(&self.source)
-                .is_ok_and(|info| info.is_file() && info.permissions().mode() & 0o111 != 0)
-            {
-                return Err(Problem::NoTool);
-            }
+            self.check_source()?;
         }
         let (action, expected) = match change {
             Change::Install => ("install", ""),
@@ -150,6 +155,7 @@ fn parse_answer(output: &str) -> Result<String, Problem> {
         "canceled" => Err(Problem::Canceled),
         "conflict" => Err(Problem::Conflict),
         "folder" => Err(Problem::Folder),
+        "no-tool" => Err(Problem::NoTool),
         "" => Err(Problem::Failed),
         result => Ok(result.into()),
     }
