@@ -14,7 +14,7 @@ use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSBezelStyle, NSBorderType, NSButton, NSButtonType,
     NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont,
-    NSModalPanelRunLoopMode, NSScrollView, NSTextView, NSView, NSWindow,
+    NSModalPanelRunLoopMode, NSScrollView, NSSelectionDirection, NSTextView, NSView, NSWindow,
 };
 use objc2_foundation::{
     MainThreadMarker, NSDefaultRunLoopMode, NSObject, NSObjectProtocol, NSPoint, NSRect, NSRunLoop,
@@ -204,9 +204,49 @@ define_class!(
     }
 );
 
+define_class!(
+    // SAFETY: NSScrollView supports subclassing and the main thread owns it.
+    #[unsafe(super = NSScrollView)]
+    #[thread_kind = MainThreadOnly]
+    struct ReviewScroll;
+
+    impl ReviewScroll {
+        // SAFETY: This override matches NSResponder's BOOL result.
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            let scroll: &NSView = self;
+            // On macOS 26, stepping back into this loop skips the list and
+            // jumps straight to Cancel. Earlier loops have an intermediate
+            // clip view: overriding that path would trap Shift-Tab instead.
+            if let Some(window) = self.window()
+                && window.keyViewSelectionDirection() == NSSelectionDirection::SelectingPrevious
+                && let Some(text) = self.documentView()
+                // SAFETY: The sheet owns the key views during this transition.
+                && unsafe { text.previousValidKeyView() }.as_deref()
+                    .is_some_and(|view| std::ptr::eq(view, scroll))
+                && text.acceptsFirstResponder()
+            {
+                window.makeFirstResponder(Some(&text))
+            } else {
+                // SAFETY: NSScrollView handles every other focus change.
+                unsafe { msg_send![super(self), becomeFirstResponder] }
+            }
+        }
+    }
+);
+
 /// Scrolling text in a review accepts focus for selection and copying.
 /// AppKit can otherwise consume Return and, on macOS 26, Tab (#765).
-pub(super) fn review_text(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSTextView> {
+pub(super) fn review_views(
+    mtm: MainThreadMarker,
+    frame: NSRect,
+) -> (Retained<NSScrollView>, Retained<NSTextView>) {
+    let allocated = ReviewScroll::alloc(mtm).set_ivars(());
+    // SAFETY: NSScrollView initializes the view. There is no additional state.
+    let scroll: Retained<ReviewScroll> =
+        unsafe { msg_send![super(allocated), initWithFrame: frame] };
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
     let allocated = ReviewText::alloc(mtm).set_ivars(());
     // SAFETY: NSTextView initializes a default text system for this frame.
     let text: Retained<ReviewText> = unsafe { msg_send![super(allocated), initWithFrame: frame] };
@@ -214,7 +254,7 @@ pub(super) fn review_text(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSTe
     text.setSelectable(true);
     text.setVerticallyResizable(true);
     text.setHorizontallyResizable(false);
-    Retained::into_super(text)
+    (Retained::into_super(scroll), Retained::into_super(text))
 }
 
 /// The Details disclosure of an alert (#504): a disclosure triangle titled
@@ -310,15 +350,9 @@ fn details_accessory(
     title.setTitle(&NSString::from_str("Details"));
     title.setFont(Some(&small));
     title.setAlignment(objc2_app_kit::NSTextAlignment::Left);
-    let scroll = NSScrollView::initWithFrame(
-        NSScrollView::alloc(mtm),
-        frame(0.0, 0.0, DETAILS_WIDTH, text_height),
-    );
-    scroll.setHasVerticalScroller(true);
-    scroll.setAutohidesScrollers(true);
+    let (scroll, text) = review_views(mtm, frame(0.0, 0.0, DETAILS_WIDTH, text_height));
     scroll.setBorderType(NSBorderType::BezelBorder);
     scroll.setHidden(true);
-    let text = review_text(mtm, frame(0.0, 0.0, DETAILS_WIDTH, text_height));
     text.setMaxSize(NSSize::new(DETAILS_WIDTH, 1_000_000.0));
     text.setTextContainerInset(NSSize::new(3.0, DETAILS_GAP / 2.0));
     text.setFont(Some(&small));
