@@ -19,7 +19,8 @@ const maxBytes = 1 << 20;
 const Item = GObject.registerClass(class ArcForgeItem extends GObject.Object {});
 
 function notice(title, description, icon = 'dialog-information-symbolic') {
-    return new Adw.StatusPage({title, description, icon_name: icon});
+    // Sushi can start at 340 × 294. Keep the reason visible below the title.
+    return new Adw.StatusPage({title, description, icon_name: icon, css_classes: ['compact']});
 }
 
 function failure(reason) {
