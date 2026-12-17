@@ -128,7 +128,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native filename review on macOS](macos-filename-review/README.md) | AppKit encoding and UTF-8 conversion sheets, a blocked path conflict, and a focused archive outline |
 | [System file icons on macOS](macos-finder-icons/README.md) | System artwork for files and folders, including the folder icon for a directory with subfolders |
 | [ZIP Save in place](zip-save-transaction/README.md) | Save replacing the opened archive and the source-changed conflict with Reopen on macOS 26, Windows and Linux |
-| [ZIP file access in the Mac App Store variant](mac-app-store-access/README.md) | Native recovery alert after denied publication and successful Extract Beside on macOS 15 and 26 |
+| [ZIP file access in the Mac App Store variant](mac-app-store-access/README.md) | Native recovery after denied publication, Extract Beside and reviewed permissions on macOS 15 and 26 |
 | [ZIP Save review expiration](zip-save-review/README.md) | Native Save review expiry on macOS, Windows, and Linux, plus a successful in-place Save retry on Linux |
 | [Archive comment](zip-archive-comment/README.md) | The comment editor in Archive Info with a typed draft on macOS 26, Windows and Linux |
 | [Move items between folders](zip-move-entries/README.md) | A held drag onto a folder row and the staged result on macOS 26, Windows and Linux |
@@ -171,7 +171,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compress one file without a ZIP](stream-creation/README.md) | XZ chosen in the save panel (#502), XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
 | [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Native Add and New Archive reviews for macOS, Windows, and Linux, plus the Linux Save refusal after a disk permission change |
 | [ZIP write limits](zip-write-limits/README.md) | No Limits as the default in the ZIP Write Limits dialog and the Add review on macOS 26, Windows and Linux, earlier Linux large-file write scenes, and complete UTC modification labels on macOS, Windows, and Linux |
-| [Extraction metadata review](extraction-metadata/README.md) | Linux libadwaita choice, per-entry preview, and applied results. macOS and Windows captures pending |
+| [Extraction metadata review](extraction-metadata/README.md) | Linux libadwaita choice, per-entry preview and applied results. [macOS permission review and results](mac-app-store-access/README.md#reviewed-extraction-permissions). Windows capture pending |
 | [Why a file did not open](zip-open-failure/README.md) | The native alert for an incomplete download with Scan for Entries: the AppKit sheet on macOS 26, the TaskDialog on Windows and the libadwaita message dialog with Details on Linux |
 | [Test an archive](archive-test/README.md) | The native alert for a damaged entry after Test Archive, with OK as the default and Select Damaged Entries: the AppKit sheet on macOS 26, the TaskDialog with the error icon on Windows and the libadwaita message dialog with Details on Linux |
 | [Two operations at once](queued-operations/README.md) | An extraction in the background and a test of the same archive running beside the window, with **2 Operations…** in the status bar (#46) |
