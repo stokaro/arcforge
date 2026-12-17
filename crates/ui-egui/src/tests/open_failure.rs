@@ -79,8 +79,64 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
             include_bytes!("../../../../tests/fixtures/firmware/sparse.ihex").as_slice(),
             Some("offset two\n"),
         ),
+        (
+            Scene::GptPartition,
+            "Field disk.img",
+            include_bytes!("../../../../tests/fixtures/disk/gpt-4096.img").as_slice(),
+            None,
+        ),
+        (
+            Scene::QcowNested,
+            "Station.qcow2",
+            include_bytes!("../../../../tests/fixtures/disk/qcow2-v3.img.gz").as_slice(),
+            Some("Blue notes.\n"),
+        ),
+        (
+            Scene::DmgNested,
+            "Field Notes.dmg",
+            include_bytes!("../../../../tests/fixtures/disk/udzo.dmg").as_slice(),
+            Some("Blue notes.\n"),
+        ),
+        (
+            Scene::ExfatFile,
+            "Cards.exfat",
+            include_bytes!("../../../../tests/fixtures/disk/exfat.img.gz").as_slice(),
+            Some("A blue card.\n"),
+        ),
+        (
+            Scene::NtfsFile,
+            "Field notes.ntfs",
+            include_bytes!("../../../../tests/fixtures/disk/ntfs.img.gz").as_slice(),
+            Some("Blue notes.\n"),
+        ),
+        (
+            Scene::ExtFile,
+            "Archive.ext4",
+            include_bytes!("../../../../tests/fixtures/disk/ext4-1024.img.gz").as_slice(),
+            Some("Blue notes.\n"),
+        ),
+        (
+            Scene::SquashFile,
+            "Samples.sqfs",
+            include_bytes!("../../../../tests/fixtures/disk/fragment.sqfs").as_slice(),
+            Some("Blue notes.\n"),
+        ),
+        (
+            Scene::CramFile,
+            "Guides.cramfs",
+            include_bytes!("../../../../tests/fixtures/disk/big.cramfs").as_slice(),
+            Some("Read the field notes.\n"),
+        ),
     ] {
-        fs::write(folder.join(name), bytes).unwrap();
+        if matches!(
+            scene,
+            Scene::QcowNested | Scene::ExfatFile | Scene::NtfsFile | Scene::ExtFile
+        ) {
+            let mut output = fs::File::create(folder.join(name)).unwrap();
+            std::io::copy(&mut flate2::read::GzDecoder::new(bytes), &mut output).unwrap();
+        } else {
+            fs::write(folder.join(name), bytes).unwrap();
+        }
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             frame += 1;
@@ -100,6 +156,30 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
                     panic!("unexpected scene {scene:?}")
                 };
                 assert_eq!(view.archive_name, name);
+                let nested = matches!(scene, Scene::QcowNested | Scene::DmgNested);
+                assert_eq!(workspace.levels.depth(), if nested { 2 } else { 0 });
+                assert_eq!(view.enclosing_entries.len(), workspace.levels.depth());
+                if nested {
+                    let outer = if scene == Scene::QcowNested {
+                        "qcow2"
+                    } else {
+                        "dmg"
+                    };
+                    assert_eq!(view.enclosing_entries[0], [outer, "Logical disk.img"]);
+                    assert_eq!(view.enclosing_entries[1], ["mbr", "Partition 1.img"]);
+                    assert_eq!(view.format, "fat");
+                    assert_eq!(workspace.levels.outer()[1].child.name, "Partition 1.img");
+                }
+                if scene == Scene::GptPartition {
+                    assert_eq!(view.inspector_tab, 1);
+                    assert_eq!(view.selected_entry, "Partition 2 - Files.img");
+                    assert_eq!(view.selected_size, Some(32_768));
+                } else if matches!(
+                    view.format.as_str(),
+                    "fat" | "exfat" | "ntfs" | "ext4" | "squashfs" | "cramfs"
+                ) {
+                    assert_eq!(view.selected_size, Some(expected.unwrap().len() as u64));
+                }
                 assert_eq!(view.preview.as_deref(), expected);
                 assert!(!view.picker_pending);
                 assert_eq!(
@@ -891,6 +971,41 @@ fn inno_opens_as_files_and_can_switch_to_the_enclosing_program() {
     );
     finish_job(&mut workspace);
     assert_eq!(current_interpretation(&workspace), "pe@0");
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes.as_slice());
+}
+
+#[test]
+fn the_disk_outline_tells_a_named_partition_from_the_complete_image() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"nested.txt");
+    let bytes = include_bytes!("../../../../tests/fixtures/disk/gpt-4096.img");
+    fs::write(&fixture.path, bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(current_interpretation(&workspace), "gpt@0");
+    assert!(arcforge_core::archive::support::opens_extension("img"));
+    let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+    let partition = &snapshot.entries[1];
+    assert_eq!(partition.name.display, "Partition 2 - Files.img");
+    assert_eq!(partition.size, 8 * 4096);
+    let properties = arcforge_core::archive::entry_properties(snapshot, partition);
+    assert!(
+        properties
+            .format_details
+            .iter()
+            .any(|d| d.label == "Byte offset" && d.value == "204800")
+    );
+    for (after, count) in [("raw-disk@0", 1), ("gpt@0", 2)] {
+        assert!(workspace.toolbar_state().can_open_as);
+        workspace.dispatch_command(
+            WorkspaceCommand::OpenAsInterpretation(after.into()),
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert_eq!(current_interpretation(&workspace), after);
+        let doc = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(doc.entries.len(), count);
+        assert!(!doc.capabilities().format.write);
+    }
     assert_eq!(fs::read(&fixture.path).unwrap(), bytes.as_slice());
 }
 

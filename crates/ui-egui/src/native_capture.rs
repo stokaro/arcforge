@@ -330,6 +330,14 @@ pub enum Scene {
     ApplePackageFile,
     UefiSection,
     HexAddressRange,
+    GptPartition,
+    QcowNested,
+    DmgNested,
+    ExfatFile,
+    NtfsFile,
+    ExtFile,
+    SquashFile,
+    CramFile,
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
@@ -477,6 +485,14 @@ impl Scene {
         Self::ApplePackageFile,
         Self::UefiSection,
         Self::HexAddressRange,
+        Self::GptPartition,
+        Self::QcowNested,
+        Self::DmgNested,
+        Self::ExfatFile,
+        Self::NtfsFile,
+        Self::ExtFile,
+        Self::SquashFile,
+        Self::CramFile,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
@@ -573,6 +589,14 @@ impl Scene {
             Self::ApplePackageFile => "139-apple-package-file",
             Self::UefiSection => "140-uefi-section",
             Self::HexAddressRange => "141-hex-address-range",
+            Self::GptPartition => "142-gpt-partition",
+            Self::QcowNested => "143-qcow-inside",
+            Self::DmgNested => "144-dmg-inside",
+            Self::ExfatFile => "145-exfat-file",
+            Self::NtfsFile => "146-ntfs-file",
+            Self::ExtFile => "147-ext4-file",
+            Self::SquashFile => "148-squash-file",
+            Self::CramFile => "149-cram-file",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
@@ -2185,7 +2209,15 @@ impl ArchiveWorkspace {
             | Scene::AppleArchiveFile
             | Scene::ApplePackageFile
             | Scene::UefiSection
-            | Scene::HexAddressRange => {
+            | Scene::HexAddressRange
+            | Scene::GptPartition
+            | Scene::QcowNested
+            | Scene::DmgNested
+            | Scene::ExfatFile
+            | Scene::NtfsFile
+            | Scene::ExtFile
+            | Scene::SquashFile
+            | Scene::CramFile => {
                 return self.prepare_compound_capture(scene, context, saved_copy);
             }
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),

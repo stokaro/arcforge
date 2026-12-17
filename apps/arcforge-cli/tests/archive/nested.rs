@@ -441,6 +441,137 @@ fn inno_offers_its_payload_and_an_explicit_program_view() {
 }
 
 #[test]
+fn the_virtual_disk_exports_one_file_through_both_inner_selections() {
+    use std::io::Read as _;
+    let mut image = Vec::new();
+    let packed = include_bytes!("../../../../tests/fixtures/disk/qcow2-v3.img.gz");
+    flate2::read::GzDecoder::new(packed.as_slice())
+        .take(3 << 20)
+        .read_to_end(&mut image)
+        .unwrap();
+    export_guest_file("Work.qcow2", &image, "qcow2@0");
+}
+
+#[test]
+fn the_dmg_exports_one_file_through_both_inner_selections() {
+    export_guest_file(
+        "Work.dmg",
+        include_bytes!("../../../../tests/fixtures/disk/ulfo.dmg"),
+        "dmg@0",
+    );
+}
+
+fn export_guest_file(filename: &str, image: &[u8], outer: &str) {
+    let fixture = Fixture::new();
+    let disk = fixture.0.join(filename);
+    fs::write(&disk, image).unwrap();
+    let first = success(cli("list", &disk, &["--json"]));
+    let logical = entry_id(&first, "Logical disk.img").to_string();
+    let mbr = success(cli("list", &disk, &["--json", "--inner", &logical]));
+    let partition = entry_id(&mbr, "Partition 1.img").to_string();
+    let index = success(cli(
+        "list",
+        &disk,
+        &["--json", "--inner", &logical, "--inner", &partition],
+    ));
+    let name = "Documents/Field notes.txt";
+    let id = entry_id(&index, name).to_string();
+    let out = fixture.0.join("selection");
+    success(extract(
+        &disk,
+        &out,
+        &["--inner", &logical, "--inner", &partition, "--entry", &id],
+    ));
+    let file = fs::read(out.join(name)).unwrap();
+    assert_eq!(file, b"Blue notes.\n");
+    assert_eq!(fs::read_dir(out.join("Documents")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+    let info = success(cli(
+        "info",
+        &disk,
+        &["--json", "--inner", &logical, "--inner", &partition],
+    ));
+    let layers = info["data"]["location"]["layers"].as_array().unwrap();
+    assert_eq!(layers.len(), 3);
+    for (layer, kind) in layers.iter().zip([outer, "mbr@0", "fat@0"]) {
+        assert_eq!(layer["interpretation"]["id"], kind);
+    }
+    assert_eq!(fs::read(&disk).unwrap(), image);
+}
+
+#[test]
+fn the_selected_fat_file_extracts_from_one_partition_by_entry_id() {
+    use std::io::Read as _;
+    let fixture = Fixture::new();
+    let disk = fixture.0.join("Journal.img");
+    let mut image = Vec::new();
+    let packed = include_bytes!("../../../../tests/fixtures/disk/journal.img.gz");
+    flate2::read::GzDecoder::new(packed.as_slice())
+        .take(3 << 20)
+        .read_to_end(&mut image)
+        .unwrap();
+    fs::write(&disk, &image).unwrap();
+    let first = success(cli("list", &disk, &["--json"]));
+    let partition = entry_id(&first, "Partition 1.img").to_string();
+    let index = success(cli("list", &disk, &["--json", "--inner", &partition]));
+    let name = "Documents/Field notes.txt";
+    let id = entry_id(&index, name).to_string();
+    let out = fixture.0.join("selection");
+    success(extract(
+        &disk,
+        &out,
+        &["--inner", &partition, "--entry", &id],
+    ));
+    let file = fs::read(out.join(name)).unwrap();
+    assert_eq!(file, b"Blue notes.\n");
+    assert_eq!(fs::read_dir(out.join("Documents")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+    assert_eq!(fs::read(&disk).unwrap(), image);
+}
+
+#[test]
+fn partition_info_and_extract_use_the_selected_slot_and_sector_size() {
+    let fixture = Fixture::new();
+    let disk = fixture.0.join("Notes.img");
+    let bytes = include_bytes!("../../../../tests/fixtures/disk/gpt-4096.img");
+    fs::write(&disk, bytes).unwrap();
+    let listing = success(cli("list", &disk, &["--json"]));
+    let name = "Partition 2 - Files.img";
+    let id = entry_id(&listing, name).to_string();
+    let info = success(cli("info", &disk, &["--entry", &id, "--json"]));
+    let details = info["data"]["entry_properties"][0]["format_details"]
+        .as_array()
+        .unwrap();
+    for (key, value) in [
+        ("Partition", "2"),
+        ("Byte offset", "204800"),
+        ("Sector size", "4096"),
+        ("Length", "32768"),
+    ] {
+        assert!(
+            details
+                .iter()
+                .any(|row| row["label"] == key && row["value"] == value),
+            "{details:?}"
+        );
+    }
+    let out = fixture.0.join("selected");
+    success(cli(
+        "extract",
+        &disk,
+        &["--json", "--entry", &id, "--output", out.to_str().unwrap()],
+    ));
+    assert_eq!(
+        fs::read(out.join(name)).unwrap(),
+        &bytes[50 * 4096..58 * 4096]
+    );
+    assert_eq!(fs::read_dir(out).unwrap().count(), 1);
+    let raw = success(cli("list", &disk, &["--json", "--open-as", "raw-disk"]));
+    entry_id(&raw, "Disk image.bin");
+    assert_eq!(fs::read(&disk).unwrap(), bytes.as_slice());
+}
+
+#[test]
 fn firmware_exports_keep_the_address_or_section_identity() {
     let fixture = Fixture::new();
     for (kind, input, path, payload) in [

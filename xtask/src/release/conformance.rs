@@ -579,6 +579,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "cab-rs" => "cab-rs",
         "compound-rs" => "compound-rs",
         "object-views-rs" => "object-views-rs",
+        "disk-images-rs" => "disk-images-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -727,7 +728,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
     for fixture in fixtures.iter().filter(|row| {
         matches!(
             row["provider"].as_str(),
-            Some("compound-rs" | "object-views-rs")
+            Some("compound-rs" | "object-views-rs" | "disk-images-rs")
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {
         let source = fixture["source"]
@@ -749,6 +750,99 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/object-views/linux.bin" => {
                 include_bytes!("../../../tests/fixtures/object-views/linux.bin")
             }
+            "tests/fixtures/disk/fat12.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/fat12.img.gz")
+            }
+            "tests/fixtures/disk/fat16.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/fat16.img.gz")
+            }
+            "tests/fixtures/disk/fat32.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/fat32.img.gz")
+            }
+            "tests/fixtures/disk/exfat.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/exfat.img.gz")
+            }
+            "tests/fixtures/disk/ntfs.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ntfs.img.gz")
+            }
+            "tests/fixtures/disk/ext2-1024.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ext2-1024.img.gz")
+            }
+            "tests/fixtures/disk/ext3-1024.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ext3-1024.img.gz")
+            }
+            "tests/fixtures/disk/ext4-1024.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz")
+            }
+            "tests/fixtures/disk/vdi-dynamic.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vdi-dynamic.img.gz")
+            }
+            "tests/fixtures/disk/vdi-fixed.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vdi-fixed.img.gz")
+            }
+            "tests/fixtures/disk/vhd-dynamic.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhd-dynamic.img.gz")
+            }
+            "tests/fixtures/disk/vhd-fixed.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhd-fixed.img.gz")
+            }
+            "tests/fixtures/disk/qcow-v1.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/qcow-v1.img.gz")
+            }
+            "tests/fixtures/disk/qcow2-v2.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/qcow2-v2.img.gz")
+            }
+            "tests/fixtures/disk/qcow2-v3.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/qcow2-v3.img.gz")
+            }
+            "tests/fixtures/disk/vmdk-sparse.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vmdk-sparse.img.gz")
+            }
+            "tests/fixtures/disk/vhdx-dynamic.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhdx-dynamic.img.gz")
+            }
+            "tests/fixtures/disk/vhdx-fixed.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/vhdx-fixed.img.gz")
+            }
+            "tests/fixtures/disk/udro.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/udro.dmg")
+            }
+            "tests/fixtures/disk/udzo.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/udzo.dmg")
+            }
+            "tests/fixtures/disk/udbz.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/udbz.dmg")
+            }
+            "tests/fixtures/disk/ulfo.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/ulfo.dmg")
+            }
+            "tests/fixtures/disk/ulmo.dmg" => {
+                include_bytes!("../../../tests/fixtures/disk/ulmo.dmg")
+            }
+            "tests/fixtures/disk/little.cramfs" => {
+                include_bytes!("../../../tests/fixtures/disk/little.cramfs")
+            }
+            "tests/fixtures/disk/big.cramfs" => {
+                include_bytes!("../../../tests/fixtures/disk/big.cramfs")
+            }
+            "tests/fixtures/disk/fragment.sqfs" => {
+                include_bytes!("../../../tests/fixtures/disk/fragment.sqfs")
+            }
+            "tests/fixtures/disk/stored.sqfs" => {
+                include_bytes!("../../../tests/fixtures/disk/stored.sqfs")
+            }
+            "tests/fixtures/disk/export.sqfs" => {
+                include_bytes!("../../../tests/fixtures/disk/export.sqfs")
+            }
+            "tests/fixtures/disk/mbr-extended.img" => {
+                include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
+            }
+            "tests/fixtures/disk/gpt-512.img" => {
+                include_bytes!("../../../tests/fixtures/disk/gpt-512.img")
+            }
+            "tests/fixtures/disk/apple.img" => {
+                include_bytes!("../../../tests/fixtures/disk/apple.img")
+            }
             "tests/fixtures/firmware/notes.ihex" => {
                 include_bytes!("../../../tests/fixtures/firmware/notes.ihex")
             }
@@ -766,7 +860,20 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             }
             _ => return Err(format!("unregistered file-backed fixture {source}").into()),
         };
-        references.push(manifest_reference(fixture, source, bytes.to_vec())?);
+        let input = if source.ends_with(".img.gz#disk") {
+            use std::io::Read;
+            let mut disk = Vec::new();
+            flate2::read::GzDecoder::new(bytes)
+                .take((64 << 20) + 1)
+                .read_to_end(&mut disk)?;
+            if disk.len() > 64 << 20 {
+                return Err(format!("{source} exceeds the disk fixture limit").into());
+            }
+            disk
+        } else {
+            bytes.to_vec()
+        };
+        references.push(manifest_reference(fixture, source, input)?);
     }
     // Each packaged read uses the same bytes and creator as the manifest.
     for reference in &mut references {
@@ -834,7 +941,19 @@ impl Planned {
     }
 }
 
-pub(crate) fn plan() -> Result<Vec<Planned>> {
+/// Every input to the plan is compiled into xtask. Keep only the cases
+/// and their digests after computing them once, so validating multiple
+/// targets does not repeatedly inflate entire file system images.
+fn plan() -> Result<&'static [Planned]> {
+    static PLAN: std::sync::OnceLock<std::result::Result<Vec<Planned>, String>> =
+        std::sync::OnceLock::new();
+    match PLAN.get_or_init(|| build_plan().map_err(|error| error.to_string())) {
+        Ok(cases) => Ok(cases),
+        Err(message) => Err(message.clone().into()),
+    }
+}
+
+fn build_plan() -> Result<Vec<Planned>> {
     let mut cases = Vec::new();
     for reference in references()? {
         let input = reference.input_sha256();
@@ -1588,7 +1707,7 @@ pub(crate) fn validate(section: &Value, target: &str) -> Result<()> {
         )
         .into());
     }
-    for (case, plan) in cases.iter().zip(&planned) {
+    for (case, plan) in cases.iter().zip(planned) {
         let hash = case["stdout_sha256"].as_str().unwrap_or("");
         if case["id"] != plan.id
             || case["case_sha256"] != plan.case_sha256()

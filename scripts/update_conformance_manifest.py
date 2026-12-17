@@ -15,6 +15,11 @@ SHA-256.
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
+  mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
+  fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
+  vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
+  dmg       hdiutil and diskutil round trips to the partitioned FAT disk
+  squashfs, cramfs  files verified by unsquashfs and fsck.cramfs
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -40,6 +45,7 @@ import argparse
 import base64
 import bz2
 import difflib
+import gzip
 import hashlib
 import io
 import json
@@ -75,6 +81,12 @@ def hex_bytes(text):
 def source_bytes(source):
     path, _, member = source.partition("#")
     file = ROOT / path
+    if member == "disk" and path.endswith(".img.gz"):
+        with gzip.open(file, "rb") as stream:
+            data = stream.read((64 << 20) + 1)
+        if len(data) > 64 << 20:
+            raise ValueError(f"{file} exceeds the disk fixture limit")
+        return data
     if path.endswith(".hex"):
         text = file.read_text()
         if not member:
@@ -512,6 +524,89 @@ def read_object(fixture, data, scratch):
     return reader, raw + exports
 
 
+def read_dmg(fixture):
+    """The generator compares DiskImages' export with these original sectors."""
+    with gzip.open(ROOT / "tests/fixtures/disk/journal.img.gz", "rb") as source:
+        disk = source.read(8 << 20)
+    assert len(disk) == (2048 + 2880 + 8) * 512
+    tool = "diskutil" if fixture["id"] in ("dmg/ulfo", "dmg/ulmo") else "hdiutil"
+    return {"name": tool, "version": "macOS 27.2.1"}, [
+        entry("Logical disk.img", "file", disk[:-8 * 512])
+    ]
+
+
+def read_virtual_disk():
+    """Rebuild the guest independently of the block allocation tables."""
+    with gzip.open(ROOT / "tests/fixtures/disk/journal.img.gz", "rb") as source:
+        disk = source.read(8 << 20)
+    assert len(disk) == (2048 + 2880 + 8) * 512
+    disk = disk.ljust((8 << 20) - 512, b"\0") + bytes(range(256)) * 2
+    return {"name": "qemu-img", "version": "11.0.3"}, [entry("Logical disk.img", "file", disk)]
+
+
+def read_filesystem(fixture):
+    """The generators check payloads with independent readers before compression."""
+    files = []
+    def add(path, data=None):
+        files.append(entry(path, "directory" if data is None else "file", data))
+
+    note = b"Blue notes.\n"
+    palette = bytes(range(256))
+    family = fixture["format"]
+    if family in ("squashfs", "cramfs"):
+        add("Guide.txt", b"Read the field notes.\n")
+        add("Notes")
+        add("Notes/Blue.txt", note)
+        add("Notes/Empty", b"")
+        add("Notes/Samples.bin", b"Lake" * 1024 + bytes(4096)
+            + hashlib.shake_256(b"sample").digest(4096) + b"Last page.\n")
+        if family == "cramfs":
+            return {"name": "fsck.cramfs", "version": "2.42.2"}, files
+        return {"name": "unsquashfs", "version": "4.7.5"}, files
+    if family == "fat":
+        add("Documents")
+        add("Empty")
+        add("BLANK.BIN", b"")
+        add("Documents/Field notes.txt", note)
+        add("Documents/Palette.bin", palette * 5)
+        return {"name": "7-Zip", "version": "26.02"}, files
+    if family == "exfat":
+        add("Notes.txt", note)
+        add("Blocks.bin", b"A" * 4096 + b"B" * 528)
+        add("Cards")
+        add("Cards/Card.txt", b"A blue card.\n")
+    elif family == "ntfs":
+        add("Field notes.txt", note)
+        add("Palette.bin", palette * 49)
+    else:
+        assert family in ("ext2", "ext3", "ext4")
+        add("lost+found")
+        add("Cards")
+        add("Palette.bin", palette * 97)
+        add("Sparse", b"header" + bytes(18426) + b"tail")
+        add("Unused")
+        add("Cards/Field notes.txt", note)
+    return {"name": "icat", "version": "4.14.0"}, files
+
+
+def read_partitions(fixture, data):
+    """Use the generator's fixed geometry, independently of any table fields."""
+    family = fixture["format"]
+    if family == "raw-disk":
+        return {"name": "whole input", "version": "1"}, [entry("Disk image.bin", "file", data)]
+    reader, version, ranges = {
+        "mbr": ("sfdisk", "2.42.2", [("1", 1, 8), ("5", 17, 16), ("6", 90, 40)]),
+        "gpt": ("sfdisk", "2.42.2", [("1 - North", 40, 8), ("2 - Files", 50, 8)]),
+        "apm": ("mmls", "4.14.0", [("2 - Archive", 64, 36), ("3 - Data", 100, 60)]),
+    }[family]
+    rows = []
+    for label, start, count in ranges:
+        contents = data[start * 512:(start + count) * 512]
+        assert len(contents) == count * 512
+        rows.append(entry(f"Partition {label}.img", "file", contents))
+    return {"name": reader, "version": version}, rows
+
+
 def read_firmware(fixture, data, scratch):
     """Compare the two small generated samples to an independent extraction.
     Never flatten the sparse Intel HEX example into a 4 GiB output.
@@ -730,6 +825,14 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "dmg":
+        reader, entries = read_dmg(fixture)
+    elif format_id in ("vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"):
+        reader, entries = read_virtual_disk()
+    elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "cramfs", "squashfs"):
+        reader, entries = read_filesystem(fixture)
+    elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
+        reader, entries = read_partitions(fixture, data)
     elif format_id in ("ihex", "uefi"):
         reader, entries = read_firmware(fixture, data, scratch)
     elif format_id == "aar":

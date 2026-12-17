@@ -183,6 +183,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Editor copy verification timeout](editor-release-timeout/README.md) | The native quit warning when checking a temporary editor copy runs out of time, on macOS 26, Windows and Linux |
 | [RAR volume sets](volume-sets/README.md) | Info for a six-volume RAR set opened from its last volume, and the missing-volume alert with Choose File…, on macOS 26, Windows and Linux x64 and ARM64 |
 | [RAR recovery data](rar-recovery/README.md) | The New Archive steps for a recovery record and recovery volumes, the check before rebuilding a missing volume, and the Repair Archive result, on macOS 26, Windows and Linux |
+| [Disk images and file systems](disk-images/README.md) | GPT partition details, FAT inside QCOW2 and DMG, and files on exFAT, NTFS, ext4, SquashFS and CramFS on three desktops |
 | [File previews in installers and archives](file-views/README.md) | A converted bitmap, NSIS and Inno Setup files, Apple Archive and package members, a UEFI section and an Intel HEX range on three desktops |
 | [Compound streams and installer files](compound-files/README.md) | Raw CFB stream, a file in an embedded MSI cabinet, and a missing external cabinet on three desktops |
 | [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26, Windows, and Linux |

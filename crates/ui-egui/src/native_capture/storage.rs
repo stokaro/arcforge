@@ -29,6 +29,8 @@ pub struct ReadyCompound {
     pub selection_count: usize,
     pub inspector_tab: u8,
     pub preview: Option<String>,
+    pub enclosing_entries: Vec<[String; 2]>,
+    pub selected_size: Option<u64>,
     pub image_size: Option<[usize; 2]>,
     pub missing: Option<String>,
     pub picker_pending: bool,
@@ -112,17 +114,53 @@ impl ArchiveWorkspace {
             Scene::ApplePackageFile => ("Swatches.pkg", "Example/Documents/Notes.txt"),
             Scene::UefiSection => ("Records.fv", "Files/001/Sections/001/Decoded/001/Data.bin"),
             Scene::HexAddressRange => ("Addresses.hex", "Data/0xFFFFFE00.bin"),
+            Scene::GptPartition => ("Field disk.img", "Partition 2 - Files.img"),
+            Scene::QcowNested => ("Station.qcow2", "Documents/Field notes.txt"),
+            Scene::DmgNested => ("Field Notes.dmg", "Documents/Field notes.txt"),
+            Scene::ExfatFile => ("Cards.exfat", "Cards/Card.txt"),
+            Scene::NtfsFile => ("Field notes.ntfs", "Field notes.txt"),
+            Scene::ExtFile => ("Archive.ext4", "Cards/Field notes.txt"),
+            Scene::SquashFile => ("Samples.sqfs", "Notes/Blue.txt"),
+            Scene::CramFile => ("Guides.cramfs", "Guide.txt"),
             _ => return Err(format!("{} is not a compound scene", scene.name())),
         };
         let fixture = saved_copy.with_file_name(STORAGE_FOLDER).join(archive);
-        let Some(document) = self
-            .document
-            .clone()
-            .filter(|doc| doc.snapshot.path() == fixture)
-        else {
+        if self
+            .outermost_document()
+            .is_none_or(|doc| doc.snapshot.path() != fixture)
+        {
             return self.open_storage_fixture(&fixture, context);
-        };
+        }
         self.capture_open_failure_requested = false;
+        let document = self.document.clone().ok_or("no current file view")?;
+        // Use the row menu's Open as Archive command for both layers.
+        // Do not open a second, pre-extracted copy of the FAT volume.
+        let layers: &[&str] = match scene {
+            Scene::QcowNested | Scene::DmgNested => &["Logical disk.img", "Partition 1.img"],
+            _ => &[],
+        };
+        let depth = self.levels.depth();
+        if depth > layers.len() {
+            return Err(format!("unexpected nesting depth {depth} in {archive}"));
+        }
+        if let Some(inner) = layers.get(depth) {
+            let id = document
+                .snapshot
+                .entries
+                .iter()
+                .find(|row| row.name.display == *inner)
+                .ok_or_else(|| format!("{archive} lacks {inner}"))?
+                .id;
+            if self.selected != Some(id) || self.selection_count() != 1 {
+                self.reveal_entry(id, context);
+            } else if self.nested_opening.is_none() && self.capture_row_center(inner).is_some() {
+                self.open_entry_as_archive(id, context);
+                if self.nested_opening.is_none() {
+                    return Err(format!("could not open {inner} in {archive}"));
+                }
+            }
+            return Ok(None);
+        }
         if self.view_mode != ViewMode::Outline || !self.query.is_empty() || self.folder.is_some() {
             return Err(format!("{} requires the unfiltered Outline", scene.name()));
         }
@@ -130,8 +168,9 @@ impl ArchiveWorkspace {
             self.show_inspector = true;
             return Ok(None);
         }
-        if self.inspector_tab != 0 {
-            self.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), context);
+        let tab = u8::from(scene == Scene::GptPartition);
+        if self.inspector_tab != tab {
+            self.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), context);
             return Ok(None);
         }
         let entry = document
@@ -161,6 +200,7 @@ impl ArchiveWorkspace {
         };
         let mut image_size = None;
         let preview = match &self.preview {
+            _ if scene == Scene::GptPartition => None,
             Some(loaded)
                 if loaded.preview.entry_id == entry.id && scene == Scene::ResourceBitmap =>
             {
@@ -201,6 +241,19 @@ impl ArchiveWorkspace {
             selection_count: self.selection_count(),
             inspector_tab: self.inspector_tab,
             preview,
+            enclosing_entries: document
+                .snapshot
+                .location
+                .iter()
+                .flat_map(|location| location.layers.windows(2))
+                .filter_map(|layers| {
+                    layers[1]
+                        .entry
+                        .as_ref()
+                        .map(|child| [layers[0].format.clone(), child.name.clone()])
+                })
+                .collect(),
+            selected_size: entry.container.size,
             image_size,
             missing,
             picker_pending: self.native_picker_pending(),

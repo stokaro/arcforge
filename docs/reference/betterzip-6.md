@@ -1562,6 +1562,17 @@ Keep the timestamp allowance if more rows exist outside the sample.
 The [seven file previews](../../screenshots/file-views/README.md) show
 these cases on macOS, Windows and Linux.
 
+### Partition names
+
+In the [first disk captures](https://github.com/stokaro/arcforge/actions/runs/49919187240),
+both names in the GPT outline fit on macOS. Windows and Linux cut off the
+end of each name while leaving much of **Modified** empty. Even when the
+table fits, let **Name** use the spare space if every row lacks a date.
+Keep **Modified** visible and sortable. This applies to automatic widths
+with the standard columns. A manual width stays as the user set it.
+The [disk image gallery](../../screenshots/disk-images/README.md) shows
+both full names at the same window sizes, including the 960-point Windows client.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.

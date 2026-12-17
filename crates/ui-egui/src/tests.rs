@@ -2564,6 +2564,40 @@ fn compact_outline_keeps_short_names_readable_with_both_panes_open() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
+fn an_undated_table_uses_the_spare_date_space_for_the_partition_names() {
+    let fixture = Fixture::new(b"partitions");
+    fs::write(
+        &fixture.path,
+        include_bytes!("../../../tests/fixtures/disk/gpt-4096.img"),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    for (frame, width) in [(1, 1280.0), (3, 1170.0)] {
+        let size = egui::vec2(width, 800.0);
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        let (heading, _) = painted_text_rect(&output, "Name").unwrap();
+        let (date, _) = painted_text_rect(&output, "Modified").unwrap();
+        for name in ["Partition 1 - North.img", "Partition 2 - Files.img"] {
+            let (text, clip) = painted_text_rect(&output, name)
+                .filter(|(rect, _)| {
+                    rect.left() >= heading.left()
+                        && rect.left() < date.left()
+                        && rect.top() > heading.bottom()
+                })
+                .unwrap_or_else(|| {
+                    panic!("{name} should fit before the empty date column at {width} points")
+                });
+            assert!(text.right() <= clip.right() && text.right() < date.left());
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
 fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
     let fixture = Fixture::new(b"package");
     fs::write(

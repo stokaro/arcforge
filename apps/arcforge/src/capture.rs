@@ -2130,6 +2130,8 @@ fn scene_metadata(
             value["native_picker_pending"] = json!(view.picker_pending);
             value["document_dirty"] = json!(view.dirty);
             value["preview_image_size"] = json!(view.image_size);
+            value["enclosing_entries"] = json!(view.enclosing_entries);
+            value["selected_size"] = json!(view.selected_size);
             value["compound"] = json!({
                 "format":view.format,
                 "inspector_tab":view.inspector_tab,
@@ -2677,6 +2679,8 @@ mod tests {
             inspector_tab: 0,
             format: "msi".into(),
             missing: Some("notes.cab".into()),
+            selected_size: None,
+            enclosing_entries: vec![],
             preview: None,
             image_size: None,
             picker_pending: false,

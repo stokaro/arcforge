@@ -1,9 +1,9 @@
 //! Opening a source through detection, and an entry of an open archive as
 //! an archive of its own (#53).
 //!
-//! Every open runs under a [`TraversalBudget`] the caller owns. A nested
-//! open decodes the one selected entry into a [`Spool`] within that budget
-//! and opens the spool; it never unpacks the rest of the enclosing archive.
+//! Each open uses the caller's [`TraversalBudget`]. Nested opens read a
+//! validated partition in place when possible, or decode the selected
+//! entry into a [`Spool`]. They never unpack the entire parent archive.
 //! A layer inside another archive, or after a program, is read-only:
 //! saving it back through the enclosing archive is #54.
 
@@ -96,7 +96,7 @@ impl<'a> OpenRequest<'a> {
         }
     }
 
-    fn spool_limit(&self) -> u64 {
+    pub(in crate::archive) fn spool_limit(&self) -> u64 {
         self.spool_limit
             .unwrap_or(u64::MAX)
             .min(self.budget.remaining_temp())
@@ -892,6 +892,24 @@ pub(in crate::archive) fn open_detected(
                 .cloned()
         })
         .flatten();
+    // Resolve raw choices after detection. An ID and its human-readable
+    // label must open the same reader and retain the same alternatives.
+    let explicit = if explicit.is_none() && chosen.confidence == Confidence::Explicit {
+        let provider = registry
+            .provider(&chosen.provider)
+            .ok_or_else(unrecognized)?;
+        let view = provider
+            .adapter
+            .raw_view()
+            .filter(|v| v.format == chosen.format)
+            .ok_or_else(unrecognized)?;
+        Some(RegisteredProvider {
+            adapter: (view.reader)(),
+            descriptor: provider.descriptor.clone(),
+        })
+    } else {
+        explicit
+    };
     let reader = |item: &Interpretation| {
         explicit
             .as_ref()
@@ -1079,6 +1097,28 @@ fn open_interpretation(
                 {
                     open_set(provider, source, request)?
                 }
+                None if whole
+                    && provider.adapter.reads_mapped()
+                    && source.image_origin().is_some() =>
+                {
+                    let granted = budget.provider_limits(request.limits)?;
+                    let meter = ReadMeter::for_listing(budget);
+                    let result = provider.adapter.open_mapped(
+                        Arc::clone(source),
+                        &meter,
+                        &granted,
+                        budget.cancellation(),
+                        &request.progress,
+                    );
+                    charge_attempt(
+                        budget,
+                        &granted,
+                        source.len(),
+                        Some(&meter),
+                        result.as_ref().ok(),
+                    )?;
+                    result?
+                }
                 None if whole && provider.adapter.reads_lent() && source.lent() => {
                     open_lent(provider, source, request)?
                 }
@@ -1111,11 +1151,28 @@ fn open_interpretation(
                         request,
                     )?
                 }
-                _ => {
+                host => {
                     // The provider reads only whole files: copy the bytes
                     // it needs into a private file first.
                     // The copy of a split's parts takes their latest time,
                     // so its archive keeps its revision while they stay.
+                    let mut mark_warning = None;
+                    let mut copy = |budget: &TraversalBudget, limit| {
+                        let mut writer =
+                            SpoolWriter::create(budget, name, Some(chosen.length), limit)?
+                                .with_progress(&request.progress);
+                        if joined > 1 {
+                            writer = writer.with_modified(source.joined_modified());
+                        } else if let Some(host) = &host {
+                            // A partition may open in place and then require a
+                            // private file for its contents (such as a TAR).
+                            let mark = super::super::DownloadMark::read(&host.file, &host.path)?;
+                            mark_warning = keep_download_mark(mark, &writer);
+                        } else if let Some(origin) = source.image_origin() {
+                            mark_warning = keep_download_mark(origin.mark()?, &writer);
+                        }
+                        spool_window(source, chosen, budget, writer)
+                    };
                     let spool = if joined > 1 && request.default_limits {
                         // Joining a split is work the user started by
                         // opening it. Like extraction, the copy is not held
@@ -1131,41 +1188,14 @@ fn open_interpretation(
                             },
                             budget.cancellation(),
                         );
-                        let spool = spool_window(
-                            source,
-                            chosen,
-                            name,
-                            &copying,
-                            request.spool_limit.unwrap_or(u64::MAX),
-                            &request.progress,
-                            source.joined_modified(),
-                        )?;
+                        let spool = copy(&copying, request.spool_limit.unwrap_or(u64::MAX))?;
                         uncharged = copying.usage().read_bytes;
                         spool
-                    } else if joined > 1 {
-                        // Limits the caller set, as a script does, hold the
-                        // copy too.
-                        spool_window(
-                            source,
-                            chosen,
-                            name,
-                            budget,
-                            request.spool_limit(),
-                            &request.progress,
-                            source.joined_modified(),
-                        )?
                     } else {
-                        spool_window(
-                            source,
-                            chosen,
-                            name,
-                            budget,
-                            request.spool_limit(),
-                            &request.progress,
-                            None,
-                        )?
+                        copy(budget, request.spool_limit())?
                     };
-                    let opened = open_copy(&spool)?;
+                    let mut opened = open_copy(&spool)?;
+                    opened.contents.warnings.extend(mark_warning);
                     origin = Some(spool);
                     opened
                 }
@@ -1173,7 +1203,9 @@ fn open_interpretation(
         }
     };
     budget.check()?;
-    budget.charge_metadata(retained_metadata(&opened.contents))?;
+    budget.charge_metadata(
+        retained_metadata(&opened.contents).saturating_add(opened.session.map_bytes()),
+    )?;
     let format = provider
         .descriptor
         .variants
@@ -1191,6 +1223,10 @@ fn open_interpretation(
     let nested_copy_capabilities = (parent.is_some()
         && saveable
         && !source.lent()
+        && !matches!(
+            source.identity().layers.last(),
+            Some(SourceLayer::Slice { .. } | SourceLayer::LogicalDisk { .. })
+        )
         && capabilities.provider == "zip-rs"
         && capabilities.supports(crate::archive::ArchiveCapability::SaveCopy))
     .then(|| {
@@ -1319,7 +1355,7 @@ fn open_window(
 ) -> Result<OpenedArchive, ArchiveError> {
     let budget = request.budget;
     let granted = budget.provider_limits(request.limits)?;
-    let meter = ReadMeter::default();
+    let meter = ReadMeter::for_listing(budget);
     let attempt = provider.adapter.open_window(
         ProviderSource::new(path, file),
         window,
@@ -1375,15 +1411,9 @@ fn copy_lent(
         },
         request.budget.cancellation(),
     );
-    let spool = spool_window(
-        source,
-        chosen,
-        name,
-        &copying,
-        request.lent_copy,
-        &request.progress,
-        None,
-    )?;
+    let writer = SpoolWriter::create(&copying, name, Some(chosen.length), request.lent_copy)?
+        .with_progress(&request.progress);
+    let spool = spool_window(source, chosen, &copying, writer)?;
     Ok((spool, copying.usage().read_bytes))
 }
 
@@ -1462,7 +1492,8 @@ fn open_whole(
 ) -> Result<OpenedArchive, ArchiveError> {
     let budget = request.budget;
     let granted = budget.provider_limits(request.limits)?;
-    let source = ProviderSource::new(path, file);
+    let mut source = ProviderSource::new(path, file);
+    source.meter = ReadMeter::for_listing(budget);
     let meter = source.meter.clone();
     let attempt = provider
         .adapter
@@ -1509,26 +1540,19 @@ fn charge_attempt(
     budget.charge_read(read)
 }
 
-/// Copy the interpretation's bytes out of `source` into a private file of
-/// at most `limit` bytes, under `budget`, reporting to `progress`; the copy
-/// gets `modified` as its time when it is given.
+/// Copy only the chosen range. The caller set the writer's budget, time
+/// and download mark before the first byte was written.
 fn spool_window(
     source: &Arc<dyn ReadSource>,
     chosen: &Interpretation,
-    name: &str,
     budget: &TraversalBudget,
-    limit: u64,
-    progress: &OpenProgressSink,
-    modified: Option<std::time::SystemTime>,
+    mut writer: SpoolWriter,
 ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
     let slice: Arc<dyn ReadSource> = Arc::new(SourceSlice::new(
         Arc::clone(source),
         chosen.offset,
         chosen.length,
     )?);
-    let mut writer = SpoolWriter::create(budget, name, Some(chosen.length), limit)?
-        .with_progress(progress)
-        .with_modified(modified);
     let mut cursor = SourceCursor::new(Arc::clone(&slice), budget);
     let _memory = budget.reserve_memory(super::READ_CHUNK as u64)?;
     std::io::copy(&mut cursor, &mut writer)?;
@@ -1618,44 +1642,6 @@ fn open_nested_with(
         Some(origin) => Arc::clone(&origin.source),
         None => Arc::new(HostFile::open_selected(parent.path())?),
     };
-    // Determine available temporary space before the reservation. The
-    // stream's output limit includes the space reserved for this copy.
-    let limit = request.spool_limit();
-    let expected = record.container.size;
-    let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
-    // The parent's decoders copy the entry, with the memory the request
-    // gives them; the child's own open below takes `request.limits`.
-    let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
-    let limits = budget.stream_limits(limit, copy_memory);
-    let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
-    let warning = keep_download_mark(stream.as_ref(), &writer);
-    // The stream reports the bytes written of the declared size, and apart
-    // from them what it decodes only to reach the entry: the members before
-    // it in a solid block or a compressed TAR, which can take far longer
-    // than the copy itself.
-    let mut copying = |at: StreamProgress| {
-        request.progress.report(
-            OpenProgress::bytes(OpenPhase::Copying, at.entry_bytes_written, expected)
-                .decoded(at.bytes_discarded, None),
-        );
-    };
-    let copied = stream
-        .preflight_entries(&mut std::iter::once(entry))
-        .and_then(|()| stream.copy_entry(entry, &mut writer, &mut copying));
-    // What the stream read, and decoded only to reach the entry, counts
-    // whether or not the copy and the stream's last check succeed.
-    let used = stream.totals();
-    let finished = match copied {
-        Ok(_) => stream.finish(),
-        Err(error) => Err(error),
-    };
-    let read = finished
-        .as_ref()
-        .map_or(used.bytes_read, |totals| totals.bytes_read);
-    budget.charge_read(read)?;
-    budget.charge_decoded(used.bytes_discarded)?;
-    finished?;
-    backing.check_unchanged()?;
     let base = backing.identity().clone();
     let identity = base.with(SourceLayer::Entry {
         snapshot: parent.id.clone(),
@@ -1665,15 +1651,83 @@ fn open_nested_with(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
-    let spool = writer.finish(identity, Some(backing))?;
-    // Cycle protection: an entry whose bytes are an archive it is inside
-    // would open inside itself forever.
-    if base.repeats_copy(spool.len(), spool.crc32()) {
-        return Err(ArchiveError::InvalidArchive(format!(
-            "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
-        )));
-    }
-    let spool: Arc<dyn ReadSource> = Arc::new(spool);
+    let (child_source, warning): (Arc<dyn ReadSource>, _) = if let Some(mapped) = parent
+        .session
+        .mapped_entry(entry, &backing, &identity, request)?
+    {
+        if record.container.size != Some(mapped.len()) || mapped.image_origin().is_none() {
+            return Err(ArchiveError::InvalidArchive(
+                "invalid logical disk source".into(),
+            ));
+        }
+        mapped.check_unchanged()?;
+        (mapped, None)
+    } else if let Some(window) = parent.session.entry_window(entry)? {
+        // Only a checked, direct extent qualifies. The provider reads it
+        // through a bounded window, or the usual copy step in
+        // open_interpretation supplies a file containing just these bytes.
+        if record.container.size != Some(window.len()) || window.len() >= backing.len() {
+            return Err(ArchiveError::InvalidArchive(
+                "invalid nested source window".into(),
+            ));
+        }
+        let mut slice = SourceSlice::new(backing, window.start(), window.len())?;
+        slice.identity = identity.with(SourceLayer::Slice {
+            offset: window.start(),
+            length: window.len(),
+        });
+        slice.check_unchanged()?;
+        (Arc::new(slice), None)
+    } else {
+        // Determine available temporary space before the reservation. The
+        // stream's output limit includes the space reserved for this copy.
+        let limit = request.spool_limit();
+        let expected = record.container.size;
+        let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
+        let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
+        // The parent's decoders copy the entry, with the memory the request
+        // gives them; the child's own open below takes `request.limits`.
+        let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
+        let limits = budget.stream_limits(limit, copy_memory);
+        let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
+        let warning = keep_download_mark(stream.download_mark().ok().flatten(), &writer);
+        // The stream reports the bytes written of the declared size, and apart
+        // from them what it decodes only to reach the entry: the members before
+        // it in a solid block or a compressed TAR, which can take far longer
+        // than the copy itself.
+        let mut copying = |at: StreamProgress| {
+            request.progress.report(
+                OpenProgress::bytes(OpenPhase::Copying, at.entry_bytes_written, expected)
+                    .decoded(at.bytes_discarded, None),
+            );
+        };
+        let copied = stream
+            .preflight_entries(&mut std::iter::once(entry))
+            .and_then(|()| stream.copy_entry(entry, &mut writer, &mut copying));
+        // What the stream read, and decoded only to reach the entry, counts
+        // whether or not the copy and the stream's last check succeed.
+        let used = stream.totals();
+        let finished = match copied {
+            Ok(_) => stream.finish(),
+            Err(error) => Err(error),
+        };
+        let read = finished
+            .as_ref()
+            .map_or(used.bytes_read, |totals| totals.bytes_read);
+        budget.charge_read(read)?;
+        budget.charge_decoded(used.bytes_discarded)?;
+        finished?;
+        backing.check_unchanged()?;
+        let spool = writer.finish(identity, Some(backing))?;
+        // Cycle protection: an entry whose bytes are an archive it is inside
+        // would open inside itself forever.
+        if base.repeats_copy(spool.len(), spool.crc32()) {
+            return Err(ArchiveError::InvalidArchive(format!(
+                "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
+            )));
+        }
+        (Arc::new(spool), warning)
+    };
     let layer = LayerEntry {
         entry_id: entry,
         name: name.clone(),
@@ -1684,7 +1738,7 @@ fn open_nested_with(
     };
     let opened = open_detected(
         registry,
-        Arc::clone(&spool),
+        Arc::clone(&child_source),
         &name,
         parent.path(),
         Some(Parent {
@@ -1696,14 +1750,14 @@ fn open_nested_with(
     let mut child = match opened {
         Ok(child) => child,
         Err(error) => {
-            // The copy is still here: classify it before it is removed.
+            // Classify the child while its bytes are still available.
             if !matches!(error, ArchiveError::Cancelled) {
-                *diagnosis = Some(super::super::diagnose_source(spool.as_ref(), &error));
+                *diagnosis = Some(super::super::diagnose_source(child_source.as_ref(), &error));
             }
             return Err(error);
         }
     };
-    drop(spool);
+    drop(child_source);
     if let Some(warning) = warning {
         child.warnings.push(warning);
     }
@@ -1724,10 +1778,10 @@ fn enclosing_read(parent: &ArchiveSnapshot) -> u64 {
 /// internet" mark, so files extracted from the child carry it too. A
 /// warning when it cannot be kept.
 fn keep_download_mark(
-    stream: &dyn super::super::EntryStream,
+    mark: Option<super::super::DownloadMark>,
     writer: &SpoolWriter,
 ) -> Option<String> {
-    let mark = stream.download_mark().ok()??;
+    let mark = mark?;
     let kept = writer.mark(&mark).unwrap_or(false);
     (!kept).then(|| {
         "The download mark of the enclosing file could not be kept on the private copy; files extracted from this archive will not carry it.".to_owned()

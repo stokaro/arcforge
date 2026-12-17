@@ -274,18 +274,23 @@ fn block_bytes(
     time(budget)?;
     let mut output = vec![0; size as usize];
     if frame == Frame::Lzfse {
-        envelope(&bytes, size)?;
-        let n = ferrosys_lzfse::decompress_lzfse(&bytes, &mut output)
-            .map_err(|_| damaged("invalid LZFSE or LZVN block"))?;
-        if n != output.len() {
-            return Err(damaged("wrong LZFSE output size"));
-        }
+        lzfse_block(&bytes, &mut output)?;
     } else {
         lz4(&bytes, &mut output, budget)?;
     }
     for bytes in output.chunks(64 * 1024) {
         time(budget)?;
         sink.write_all(bytes).map_err(read_failure)?;
+    }
+    Ok(())
+}
+
+pub(in crate::archive) fn lzfse_block(bytes: &[u8], output: &mut [u8]) -> Result<(), Failure> {
+    envelope(bytes, output.len() as u64)?;
+    let n = ferrosys_lzfse::decompress_lzfse(bytes, output)
+        .map_err(|_| damaged("invalid LZFSE or LZVN block"))?;
+    if n != output.len() {
+        return Err(damaged("wrong LZFSE output size"));
     }
     Ok(())
 }

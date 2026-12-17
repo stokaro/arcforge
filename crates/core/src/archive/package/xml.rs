@@ -19,7 +19,7 @@ const MAX_DEPTH: usize = 1024;
 /// a signature take a few kilobytes.
 const MAX_TEXT: usize = 4 * 1024 * 1024;
 
-pub(super) struct Attributes(Vec<(String, String)>);
+pub(in crate::archive) struct Attributes(Vec<(String, String)>);
 
 impl Attributes {
     pub(super) fn get(&self, name: &str) -> Option<&str> {
@@ -30,7 +30,7 @@ impl Attributes {
     }
 }
 
-pub(super) enum Step<'a> {
+pub(in crate::archive) enum Step<'a> {
     Open(&'a str, Attributes),
     /// The end of an element, with the text directly in it.
     Close(&'a str, &'a str),
@@ -41,7 +41,20 @@ fn invalid(what: &str, reason: impl std::fmt::Display) -> ArchiveError {
 }
 
 /// Read the document in `input`, which errors call `what`.
-pub(super) fn read(
+pub(in crate::archive) fn read(
+    input: impl Read,
+    what: &str,
+    visit: &mut dyn FnMut(Step<'_>) -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    read_preserving_text(input, what, &mut |step| match step {
+        Step::Close(name, text) => visit(Step::Close(name, text.trim())),
+        open => visit(open),
+    })
+}
+
+/// A plist key can start or end with whitespace. Let the caller decide
+/// where to discard indentation and where to keep text exactly.
+pub(in crate::archive) fn read_preserving_text(
     input: impl Read,
     what: &str,
     visit: &mut dyn FnMut(Step<'_>) -> Result<(), ArchiveError>,
@@ -89,7 +102,7 @@ pub(super) fn read(
                 let (name, text) = open
                     .pop()
                     .ok_or_else(|| invalid(what, "an element ends that did not start"))?;
-                visit(Step::Close(&name, text.trim()))?;
+                visit(Step::Close(&name, &text))?;
             }
             Event::Text(text) => {
                 add(

@@ -54,7 +54,7 @@ const PROGRAM_SCAN_MEMORY: u64 = 8 << 20;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
-    /// The caller explicitly selected a format without a detectable header.
+    /// A headerless format or raw view that requires an explicit choice.
     Explicit,
     /// The format's signature at the start of the source.
     Signature,
@@ -139,7 +139,10 @@ impl Interpretation {
         match self.confidence {
             Confidence::Explicit => label.to_owned(),
             #[cfg(not(arcforge_variant = "unpacker-free"))]
-            Confidence::Signature if self.provider == super::super::views::PROVIDER => {
+            Confidence::Signature
+                if self.provider == super::super::views::PROVIDER
+                    || self.provider == super::super::views::disk::PROVIDER =>
+            {
                 label.to_owned()
             }
             Confidence::Contents if self.offset != 0 => label.to_owned(),
@@ -269,38 +272,58 @@ pub(in crate::archive) fn detect_with_progress(
     cursor.read_exact(&mut prefix)?;
     let mut interpretations = Vec::new();
     let mut prefer_embedded = false;
+    let mut first_chunk = false;
     for provider in registry.providers() {
-        let extra = if let Some(probe) = provider.adapter.signature_at(&prefix)
-            && (1..=PROBE_BYTES).contains(&probe.length)
-            && probe.offset <= length
-            && probe.length as u64 <= length - probe.offset
+        let mut extra = None;
+        // Read a nearby signature while the first block is still in the
+        // host's read-ahead cache. A recognized wrapper at the end of the
+        // file still takes precedence over its guest's file system.
+        for probe in [
+            provider.adapter.signature_at(&prefix),
+            provider.adapter.trailer_signature(length),
+        ]
+        .into_iter()
+        .flatten()
         {
+            if !(1..=PROBE_BYTES).contains(&probe.length)
+                || probe.offset > length
+                || probe.length as u64 > length - probe.offset
+            {
+                continue;
+            }
             let mut buffer = [0u8; PROBE_BYTES];
             let bytes = &mut buffer[..probe.length];
             read_at(&mut cursor, probe.offset, bytes)?;
-            (probe.matches)(bytes)
-        } else {
-            false
-        };
-        if extra || provider.adapter.recognizes(&prefix) {
+            extra = (probe.identify)(bytes).or(extra);
+        }
+        first_chunk |= extra.is_some_and(|id| provider.adapter.embeds_first_stream(id));
+        if extra.is_some() || provider.adapter.recognizes(&prefix) {
             prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);
             interpretations.push(whole(
                 provider,
-                name,
-                &prefix,
+                extra.map_or_else(
+                    || provider.format_of(name, &prefix),
+                    |id| provider.named(id.into()),
+                ),
                 length,
                 Confidence::Signature,
-                "its signature at the start of the file",
+                if extra.is_some() {
+                    "a signature in the file header or trailer"
+                } else {
+                    "its signature at the start of the file"
+                },
             ));
         }
+    }
+    if first_chunk {
+        interpretations.retain(|i| i.provider != super::super::stream::STREAM_PROVIDER);
     }
     if interpretations.is_empty() {
         for provider in registry.providers() {
             if provider.adapter.recognizes_name(name, &prefix) {
                 interpretations.push(whole(
                     provider,
-                    name,
-                    &prefix,
+                    provider.format_of(name, &prefix),
                     length,
                     Confidence::Name,
                     "its name, as the format has no signature",
@@ -390,6 +413,38 @@ pub(in crate::archive) fn detect_with_progress(
         (0, 0, 1) if program.is_some() => position(Confidence::Structure),
         _ => None,
     };
+    // Add whole-image views only for a provider that actually recognized
+    // this input. They cannot affect the default or hide one another.
+    for provider in registry.providers() {
+        let Some(view) = provider.adapter.raw_view() else {
+            continue;
+        };
+        if !interpretations
+            .iter()
+            .any(|i| i.provider == provider.descriptor.id && i.confidence == Confidence::Signature)
+        {
+            continue;
+        }
+        let Some(format) = provider
+            .descriptor
+            .variants
+            .iter()
+            .find(|f| f.id == view.format)
+        else {
+            continue;
+        };
+        interpretations.push(Interpretation {
+            id: format!("{}@0", format.id),
+            format: format.id.clone(),
+            label: format.label.clone(),
+            provider: provider.descriptor.id.clone(),
+            offset: 0,
+            length,
+            confidence: Confidence::Explicit,
+            evidence: view.evidence.into(),
+            route: Route::Window,
+        });
+    }
     budget.check()?;
     Ok(Detection {
         length,
@@ -416,13 +471,11 @@ fn allowed_in_the_unpacker(found: &Interpretation) -> bool {
 
 fn whole(
     provider: &super::super::registry::RegisteredProvider,
-    name: &str,
-    prefix: &[u8],
+    (format, label): (String, String),
     length: u64,
     confidence: Confidence,
     evidence: &str,
 ) -> Interpretation {
-    let (format, label) = provider.format_of(name, prefix);
     Interpretation {
         id: format!("{format}@0"),
         format,
@@ -487,8 +540,7 @@ fn payloads(
     let evidence = format!("the first block its {} stream decodes to", outer.label);
     interpretations.push(whole(
         inner,
-        name,
-        &decoded,
+        inner.format_of(name, &decoded),
         length,
         Confidence::Payload,
         &evidence,
@@ -530,8 +582,7 @@ fn packages(
         )? {
             found.push(whole(
                 provider,
-                name,
-                prefix,
+                provider.format_of(name, prefix),
                 length,
                 Confidence::Contents,
                 evidence,
@@ -565,7 +616,10 @@ fn programs(
         let host = host?;
         // A provider searches a whole file; a window of one is read as
         // the file it is only when it is the whole file.
-        if host.window.start() != 0 || host.window.len() != length {
+        if host.window.start() != 0
+            || host.window.len() != length
+            || host.file.metadata()?.len() != length
+        {
             continue;
         }
         let _memory = budget.reserve_memory(PROGRAM_SCAN_MEMORY.min(length))?;

@@ -15,7 +15,7 @@ use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
-use crate::archive::views::PROVIDER as OBJECT_PROVIDER;
+use crate::archive::views::{PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER};
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -236,6 +236,19 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: CAB_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
+    },
+    ProviderRecord {
+        id: DISK_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "crc32fast",
+            version: "1.5.6",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: checked disk signatures and an explicit raw disk view",
     },
     ProviderRecord {
         id: OBJECT_PROVIDER,
@@ -1206,6 +1219,257 @@ const fn package_codec(id: &'static str, note: &'static str) -> CodecRecord {
         evidence: None,
         pending: &[],
         note,
+    }
+}
+
+const PARTITION_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Inspect supported table headers. Raw disk is an explicit choice on a recognized image.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "List only the data partitions, or one complete disk in the raw view.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Record the original slot, sector size, type and byte range for each partition.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read and hash bytes inside the selected range.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Copy a range to a regular file. Do not mount or write the disk.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Each entry is an original byte range.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check geometry and both GPT tables. No data checksums are implied.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const DISK_RANGES: &[CodecRecord] = &[package_codec(
+    "stored",
+    "Exact ranges in the table or disk view.",
+)];
+
+const fn partition(
+    id: &'static str,
+    label: &'static str,
+    extensions: &'static [&'static str],
+    boundary: &'static str,
+) -> FormatRecord {
+    FormatRecord {
+        id,
+        label,
+        matrix_row: MATRIX_ROWS[24],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions,
+        provider: Some(DISK_PROVIDER),
+        operations: PARTITION_OPERATIONS,
+        features: OBJECT_FEATURES,
+        codecs: DISK_RANGES,
+        pending: &[],
+        boundary,
+    }
+}
+
+const IMAGE_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Inspect the header and, for VHD, the final sector.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show a single logical disk after validating the block map.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show logical length and allocated data bytes.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the mapped sectors and return zeros for holes.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Export the disk bytes or open them as a partition table or filesystem.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "The entry already represents the guest disk.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check block references. The format does not supply a checksum for the whole guest.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const fn image(
+    id: &'static str,
+    label: &'static str,
+    extensions: &'static [&'static str],
+    boundary: &'static str,
+) -> FormatRecord {
+    FormatRecord {
+        matrix_row: MATRIX_ROWS[25],
+        operations: IMAGE_OPERATIONS,
+        ..partition(id, label, extensions, boundary)
+    }
+}
+
+const VOLUME_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read boot data or a superblock inside the selected window.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "List ordinary files and directories on a supported volume.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Report the entry location, logical length, file attributes and modification time where available.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Follow allocated ranges and produce zeros for logical holes within the output limit.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common extraction plan. Keep device nodes and privileged modes off the host.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file contents.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Validate referenced metadata and allocation. File contents have no independent checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the volume header inside a file or partition.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read directories and inode references without mounting the volume.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show modes and ownership as information. Keep special records visible.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Decode the selected file and account for shared fragments.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file bytes.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check table and block ranges and zlib checksums. Stored SquashFS data has no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
+    "stored",
+    "File data from a volume, including logical zeros where supported.",
+)];
+
+const fn volume(
+    id: &'static str,
+    label: &'static str,
+    row: usize,
+    extensions: &'static [&'static str],
+    boundary: &'static str,
+) -> FormatRecord {
+    FormatRecord {
+        matrix_row: MATRIX_ROWS[row],
+        operations: VOLUME_OPERATIONS,
+        codecs: VOLUME_RANGES,
+        ..partition(id, label, extensions, boundary)
     }
 }
 
@@ -2578,37 +2842,171 @@ pub const RECORDS: &[FormatRecord] = &[
         &[106],
         "One task per wrapper, track layout or chunk format; no generic 7-Zip assumption.",
     ),
-    pending(
-        "partition-tables",
-        "MBR, GPT and Apple partition maps",
-        24,
-        &["mbr", "gpt", "apm"],
-        &[115],
-        "Checked source slices, overlaps and sector sizes.",
+    partition(
+        "mbr",
+        "MBR partition table",
+        &[],
+        "512-byte sectors. Primary partitions and one linked extended table. See [Disk images](disk-images.md).",
+    ),
+    partition(
+        "gpt",
+        "GUID partition table",
+        &[],
+        "Protective MBR, matching GPT copies, checksums and 512-byte or 4 KiB sectors. No hybrid layouts.",
+    ),
+    partition(
+        "apm",
+        "Apple partition map",
+        &[],
+        "Big-endian driver descriptor, an initial self-description and ASCII names. Free space stays out of the list.",
+    ),
+    partition(
+        "raw-disk",
+        "Raw disk image",
+        &["img"],
+        "Choose the original disk explicitly to export its full byte range.",
+    ),
+    image(
+        "vdi",
+        "VirtualBox disk image",
+        &["vdi"],
+        "Standalone VDI 1.1 fixed and dynamic base disks without per-block headers. See [Disk images](disk-images.md).",
+    ),
+    image(
+        "vhd",
+        "Virtual hard disk",
+        &["vhd"],
+        "Standalone VHD 1.0 fixed or dynamic. Sector bitmaps determine which bytes belong to the guest.",
+    ),
+    image(
+        "vhdx",
+        "Hyper-V disk image",
+        &["vhdx"],
+        "Clean standalone VHDX version 1, fixed or dynamic, with 512-byte or 4 KiB logical sectors. No log replay.",
+    ),
+    image(
+        "vmdk",
+        "VMware disk image",
+        &["vmdk"],
+        "Single file, monolithicSparse version 1, redundant grain tables and uncompressed data. No external extent or parent.",
+    ),
+    image(
+        "qcow",
+        "QCOW disk image",
+        &["qcow"],
+        "QEMU version 1 disks with uncompressed clusters and no backing file.",
+    ),
+    image(
+        "qcow2",
+        "QCOW2 disk image",
+        &["qcow2"],
+        "Standalone version 2 or 3 with standard uncompressed clusters, 16-bit reference counts and no snapshots.",
     ),
     pending(
-        "virtual-disks",
-        "Virtual disk images",
+        "xva",
+        "Xen virtual appliance",
         25,
-        &["vdi", "vmdk", "vhd", "vhdx", "qcow", "qcow2", "xva"],
-        &[107],
-        "Sparse, differencing and backing extents go through an authorized resolver.",
+        &["xva"],
+        &[6],
+        "The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending.",
     ),
-    pending(
-        "dmg",
-        "DMG (UDIF)",
-        26,
-        &["udif"],
-        &[116],
-        "Reading the outer image is separate from its filesystem and from release DMG creation.",
-    ),
-    pending(
-        "pc-filesystems",
-        "FAT, NTFS and ext filesystem images",
+    FormatRecord {
+        matrix_row: MATRIX_ROWS[26],
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                DISK_PROVIDER,
+                "Inspect the UDIF trailer before considering a stream at offset zero.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                DISK_PROVIDER,
+                "Show one logical disk after checking the data fork and resource ranges.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                DISK_PROVIDER,
+                "Show encoding, stored bytes and logical size.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                DISK_PROVIDER,
+                "Decode one bounded chunk at a time. Return zeros for skipped sectors.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                DISK_PROVIDER,
+                "Export the disk or open its partition table or file system.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "Open As can expose the original image bytes separately.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                DISK_PROVIDER,
+                "Check block maps, the data fork and allocated sectors by CRC-32. No signature check.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        codecs: &[
+            package_codec("stored", "UDRO and literal chunks."),
+            package_codec("deflate", "UDZO with zlib streams."),
+            package_codec("bzip2", "UDBZ chunks."),
+            package_codec("lzfse", "ULFO with LZFSE v2, LZVN or literal blocks."),
+            package_codec("lzma2", "ULMO with XZ streams."),
+        ],
+        ..partition(
+            "dmg",
+            "DMG (UDIF)",
+            &["dmg", "udif"],
+            "Read single-segment UDIF v4 with XML block maps and CRC-32. No encrypted, multi-part or legacy resource forks. The [file system](disk-images.md) has its own support limits.",
+        )
+    },
+    volume(
+        "fat",
+        "FAT volume",
         27,
-        &["fat", "ntfs", "ext2", "ext3", "ext4"],
-        &[108],
-        "Per feature and read-only; no inference from a name.",
+        &["fat"],
+        "FAT12, FAT16 and FAT32 with checked cluster chains and long names. See [Disk images](disk-images.md).",
+    ),
+    volume(
+        "ntfs",
+        "NTFS volume",
+        27,
+        &["ntfs"],
+        "NTFS 3.1 with index roots and blocks, resident data and ordinary or sparse runs. No alternate streams, compression or reparse points.",
+    ),
+    volume(
+        "ext2",
+        "ext2 volume",
+        27,
+        &["ext2"],
+        "Clean volumes with directory file types and ordinary or sparse indirect maps.",
+    ),
+    volume(
+        "ext3",
+        "ext3 volume",
+        27,
+        &["ext3"],
+        "Clean volumes with an internal journal. ArcForge never replays the journal.",
+    ),
+    volume(
+        "ext4",
+        "ext4 volume",
+        27,
+        &["ext4"],
+        "Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.",
     ),
     pending(
         "apple-filesystems",
@@ -2618,21 +3016,43 @@ pub const RECORDS: &[FormatRecord] = &[
         &[117],
         "Forks, snapshots, encryption and compression are explicit.",
     ),
-    pending(
-        "squashfs",
-        "SquashFS and CramFS images",
-        29,
-        &["cramfs"],
-        &[118],
-        "Bounded inode, fragment and compressor subsets.",
-    ),
-    pending(
+    FormatRecord {
+        codecs: &[package_codec(
+            "deflate",
+            "Independent zlib blocks with 4 KiB pages.",
+        )],
+        operations: COMPRESSED_VOLUME_OPERATIONS,
+        ..volume(
+            "cramfs",
+            "CramFS volume",
+            29,
+            &["cramfs"],
+            "CramFS v2 in either byte order with sorted directories and standard pointers. Opening verifies the image CRC-32. No hole flags, boot padding or alternate page sizes.",
+        )
+    },
+    FormatRecord {
+        codecs: &[
+            package_codec("stored", "Uncompressed blocks and logical zeros."),
+            package_codec(
+                "deflate",
+                "SquashFS gzip compression, including shared fragments.",
+            ),
+        ],
+        operations: COMPRESSED_VOLUME_OPERATIONS,
+        ..volume(
+            "squashfs",
+            "SquashFS volume",
+            29,
+            &["sqfs", "squashfs"],
+            "Little-endian SquashFS 4.0 with zlib or stored blocks, without extended attributes or custom compressor options. See [Disk images](disk-images.md).",
+        )
+    },
+    volume(
         "exfat",
-        "exFAT images",
+        "exFAT volume",
         30,
-        &[],
-        &[108],
-        "Verified separately; no inferred 7-Zip coverage.",
+        &["exfat"],
+        "exFAT 1.0, single FAT, allocation bitmap, file sets, valid data length and contiguous or chained files.",
     ),
     FormatRecord {
         id: "ihex",
