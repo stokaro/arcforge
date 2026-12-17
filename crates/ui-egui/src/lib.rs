@@ -852,6 +852,11 @@ pub struct ArchiveWorkspace {
     /// The paths of the items selected when a Direct Mode save started,
     /// under their new names, to select again in the saved archive.
     direct_reselect: Vec<String>,
+    /// The folder shown and the folders open when a Direct Mode save
+    /// started, to show again in the saved archive.
+    direct_view: Option<(Option<String>, BTreeSet<String>)>,
+    /// The next frame lists the saved archive in that view again.
+    direct_refilter: bool,
     /// Test and the chosen presets under the drop area of an empty window.
     drop_bar: drop_bar::DropBar,
     /// The files Collect Mode gathered, while it is on.
@@ -1439,6 +1444,8 @@ impl ArchiveWorkspace {
             direct_mode: false,
             direct_save_due: false,
             direct_reselect: Vec::new(),
+            direct_view: None,
+            direct_refilter: false,
             drop_bar: drop_bar::DropBar::default(),
             collection: None,
             pending_text_history: None,
@@ -4951,6 +4958,7 @@ impl ArchiveWorkspace {
             Err(error) if saving => {
                 // The selection may change before Save is chosen again.
                 self.direct_reselect.clear();
+                self.direct_view = None;
                 if error == ArchiveError::SourceChanged {
                     self.source_changed = true;
                 }

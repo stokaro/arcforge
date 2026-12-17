@@ -87,6 +87,8 @@ impl ArchiveWorkspace {
         self.direct_mode = false;
         self.direct_save_due = false;
         self.direct_reselect.clear();
+        self.direct_view = None;
+        self.direct_refilter = false;
     }
 
     /// The paths of the selected items as the list shows them, staged
@@ -108,19 +110,35 @@ impl ArchiveWorkspace {
     /// were selected when it started, as a file manager keeps a renamed
     /// item selected. A normal Save starts with no selection. One item is
     /// selected, shown and previewed on the next frame, as a reveal is.
+    /// A save lists the archive it wrote from the top with every folder
+    /// closed; in Direct Mode, which saves after each change, the list
+    /// shows the folder the user was in again, with the same folders open.
     pub(super) fn reselect_after_direct_save(&mut self) {
+        let view = self.direct_view.take();
         // An archive can hold several entries with one path; as many are
         // selected again as were selected.
         let mut paths: HashMap<String, usize> = HashMap::new();
         for path in std::mem::take(&mut self.direct_reselect) {
             *paths.entry(path).or_default() += 1;
         }
-        if paths.is_empty() || !self.direct_mode {
+        if !self.direct_mode {
             return;
         }
         let Some(document) = self.document.clone() else {
             return;
         };
+        if let Some((folder, expanded)) = view {
+            let folder =
+                folder.filter(|folder| document.folders.iter().any(|known| known == folder));
+            if folder.is_some() || !expanded.is_empty() {
+                self.folder = folder;
+                self.expanded_folders = expanded;
+                self.direct_refilter = true;
+            }
+        }
+        if paths.is_empty() {
+            return;
+        }
         // Folders are listed by path, files by entry.
         let mut keys: Vec<RowKey> = document
             .folders
@@ -196,6 +214,10 @@ impl ArchiveWorkspace {
         }
         self.direct_save_due = false;
         self.direct_reselect = self.selected_paths();
+        self.direct_view = Some((
+            self.applied_folder.clone(),
+            self.applied_expanded_folders.clone(),
+        ));
         self.start_save(SaveDestination::ReplaceSource, context);
     }
 }

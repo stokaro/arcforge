@@ -205,6 +205,61 @@ fn the_selection_stays_on_the_changed_items_after_a_direct_save() {
     assert_eq!(workspace.selection_count(), 0);
 }
 
+/// A file in a folder: the save keeps the folder open, and the renamed
+/// file is selected again inside it.
+#[test]
+fn a_renamed_file_in_a_folder_stays_selected_after_a_direct_save() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Documents/", b""),
+            (b"Documents/notes.md", b"# Notes\n"),
+            (b"README.txt", b"read me"),
+        ]),
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    turn_on(&mut workspace, &context);
+    workspace.expanded_folders.insert("Documents/".into());
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    let entries = &workspace.document.as_ref().unwrap().snapshot.entries;
+    let index = entries
+        .iter()
+        .position(|entry| entry.name.display == "Documents/notes.md")
+        .unwrap();
+    let notes = entries[index].id;
+    select_entry(&mut workspace, index);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Entry(notes),
+            name: "plan.md".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.service_direct_save(&context);
+    finish_job(&mut workspace);
+    assert!(names_on_disk(&fixture).contains(&"Documents/plan.md".to_owned()));
+    // One frame lists the folder again, the next selects the file in it.
+    workspace.finish_reveal(&context);
+    finish_job(&mut workspace);
+    workspace.finish_reveal(&context);
+    let document = workspace.document.clone().unwrap();
+    assert_eq!(
+        workspace
+            .selected
+            .and_then(|id| document.entry(id))
+            .map(|entry| entry.name.display.as_str()),
+        Some("Documents/plan.md")
+    );
+    assert!(workspace.expanded_folders.contains("Documents/"));
+}
+
 /// A Direct Mode save that fails keeps the change staged; the selection it
 /// would have restored is dropped, since the user may select something else
 /// before choosing Save again. Two entries with one path: as many are
