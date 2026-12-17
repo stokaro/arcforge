@@ -74,30 +74,33 @@ pub fn shared_paths(
 mod tests {
     use super::*;
 
+    /// An absolute path on the system that runs the tests; `/f` is not one
+    /// on Windows, where the shared logic is tested too.
+    fn absolute(relative: &str) -> PathBuf {
+        std::env::temp_dir().join(relative)
+    }
+
     #[test]
     fn a_share_passes_each_local_file_once_in_order() {
         let paths = shared_paths([
-            Some(PathBuf::from("/Users/a/report.pdf")),
+            Some(absolute("a/report.pdf")),
             None,
-            Some(PathBuf::from("/Users/a/Photos")),
-            Some(PathBuf::from("/Users/a/report.pdf")),
+            Some(absolute("a/Photos")),
+            Some(absolute("a/report.pdf")),
             Some(PathBuf::from("relative.txt")),
         ]);
         assert_eq!(
             paths,
-            Ok(vec![
-                PathBuf::from("/Users/a/report.pdf"),
-                PathBuf::from("/Users/a/Photos")
-            ])
+            Ok(vec![absolute("a/report.pdf"), absolute("a/Photos")])
         );
     }
 
     #[test]
     fn a_share_without_files_or_with_too_many_passes_nothing() {
         assert_eq!(shared_paths([None, None]), Err(Refused::NoFiles));
-        let many = (0..=MAX_ITEMS).map(|index| Some(PathBuf::from(format!("/f/{index}"))));
+        let many = (0..=MAX_ITEMS).map(|index| Some(absolute(&format!("f/{index}"))));
         assert_eq!(shared_paths(many), Err(Refused::TooMany));
-        let exactly = (0..MAX_ITEMS).map(|index| Some(PathBuf::from(format!("/f/{index}"))));
+        let exactly = (0..MAX_ITEMS).map(|index| Some(absolute(&format!("f/{index}"))));
         assert_eq!(
             shared_paths(exactly).map(|paths| paths.len()),
             Ok(MAX_ITEMS)
