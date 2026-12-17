@@ -660,9 +660,10 @@ pub(crate) fn apply(
 }
 
 /// The start of an AppleDouble member laid out as copyfile writes it: the
-/// header, the Finder info and, with attributes, the ATTR header and its
-/// entries. The attribute values follow in order, then the resource fork,
-/// so that a file system image can append them from its own extents.
+/// header, the Finder info, then the ATTR header and its entries, which
+/// copyfile writes even for no attributes. The attribute values follow in
+/// order, then the resource fork, so that a file system image can append
+/// them from its own extents.
 pub(crate) fn layout(
     finder_info: [u8; 32],
     attributes: &[(&str, u64)],
@@ -683,11 +684,7 @@ pub(crate) fn layout(
         .ok_or("attribute values too long")?;
     let narrow = |n: u64| u32::try_from(n).map_err(|_| "AppleDouble member over 4 GiB");
     let attributes_end = narrow(data_start as u64 + data_length)?;
-    let finder_end = if attributes.is_empty() {
-        narrow((finder_start + FINDER_INFO_BYTES) as u64)?
-    } else {
-        attributes_end
-    };
+    let finder_end = attributes_end;
     let fork_end = narrow(u64::from(finder_end) + resource_fork)?;
     for (id, start, end) in [
         (FINDER_INFO, finder_start as u32, finder_end),
@@ -698,39 +695,37 @@ pub(crate) fn layout(
         data.extend_from_slice(&(end - start).to_be_bytes());
     }
     data.extend_from_slice(&finder_info);
-    if !attributes.is_empty() {
-        if attributes.len() > usize::from(u16::MAX)
-            || attributes
-                .iter()
-                .any(|(name, _)| name.is_empty() || name.len() > MAX_NAME_BYTES)
-        {
-            return Err("unsupported attribute names");
-        }
-        data.extend_from_slice(&[0; ATTR_PAD]);
-        data.extend_from_slice(ATTR_MAGIC);
-        data.extend_from_slice(&0_u32.to_be_bytes());
-        data.extend_from_slice(&attributes_end.to_be_bytes());
-        data.extend_from_slice(&(data_start as u32).to_be_bytes());
-        data.extend_from_slice(&narrow(data_length)?.to_be_bytes());
-        data.extend_from_slice(&[0; 12]);
-        data.extend_from_slice(&0_u16.to_be_bytes());
-        data.extend_from_slice(&(attributes.len() as u16).to_be_bytes());
-        let mut value_at = data_start as u64;
-        for (name, value) in attributes {
-            let entry_start = data.len();
-            data.extend_from_slice(&narrow(value_at)?.to_be_bytes());
-            data.extend_from_slice(&narrow(*value)?.to_be_bytes());
-            data.extend_from_slice(&0_u16.to_be_bytes());
-            data.push((name.len() + 1) as u8);
-            data.extend_from_slice(name.as_bytes());
-            data.push(0);
-            while !(data.len() - entry_start).is_multiple_of(4) {
-                data.push(0);
-            }
-            value_at += value;
-        }
-        debug_assert_eq!(data.len(), data_start);
+    if attributes.len() > usize::from(u16::MAX)
+        || attributes
+            .iter()
+            .any(|(name, _)| name.is_empty() || name.len() > MAX_NAME_BYTES)
+    {
+        return Err("unsupported attribute names");
     }
+    data.extend_from_slice(&[0; ATTR_PAD]);
+    data.extend_from_slice(ATTR_MAGIC);
+    data.extend_from_slice(&0_u32.to_be_bytes());
+    data.extend_from_slice(&attributes_end.to_be_bytes());
+    data.extend_from_slice(&(data_start as u32).to_be_bytes());
+    data.extend_from_slice(&narrow(data_length)?.to_be_bytes());
+    data.extend_from_slice(&[0; 12]);
+    data.extend_from_slice(&0_u16.to_be_bytes());
+    data.extend_from_slice(&(attributes.len() as u16).to_be_bytes());
+    let mut value_at = data_start as u64;
+    for (name, value) in attributes {
+        let entry_start = data.len();
+        data.extend_from_slice(&narrow(value_at)?.to_be_bytes());
+        data.extend_from_slice(&narrow(*value)?.to_be_bytes());
+        data.extend_from_slice(&0_u16.to_be_bytes());
+        data.push((name.len() + 1) as u8);
+        data.extend_from_slice(name.as_bytes());
+        data.push(0);
+        while !(data.len() - entry_start).is_multiple_of(4) {
+            data.push(0);
+        }
+        value_at += value;
+    }
+    debug_assert_eq!(data.len(), data_start);
     Ok(data)
 }
 
