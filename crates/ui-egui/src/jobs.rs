@@ -29,6 +29,7 @@ use arcforge_core::archive::{
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
     validate_archive_comment,
 };
+use arcforge_core::formatted::FormattedKind;
 
 use super::RowKey;
 use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
@@ -1074,6 +1075,8 @@ pub(super) struct PreparedPreview {
     pub preview: EntryPreviewPayload,
     pub text_rows: Option<PreviewText>,
     pub syntax_rows: Vec<Vec<super::preview_syntax::Span>>,
+    /// The Rendered view of an HTML or Markdown entry (#330).
+    pub formatted: Option<Arc<arcforge_core::formatted::FormattedDocument>>,
     pub image: Option<Arc<egui::ColorImage>>,
     pub pdf: bool,
     #[cfg(target_os = "macos")]
@@ -1117,10 +1120,21 @@ impl PreparedPreview {
             _ => Vec::new(),
         };
         check_cancel(cancel)?;
+        // The Rendered view reads the same bytes as the Text view. A byte
+        // order mark is not part of the document.
+        let formatted = match (name.and_then(FormattedKind::for_name), text) {
+            (Some(kind), Some(text)) => Some(Arc::new(arcforge_core::formatted::parse(
+                kind,
+                text.strip_prefix('\u{feff}').unwrap_or(text),
+                cancel,
+            )?)),
+            _ => None,
+        };
         Ok(Self {
             preview,
             text_rows,
             syntax_rows,
+            formatted,
             image,
             pdf,
             #[cfg(target_os = "macos")]

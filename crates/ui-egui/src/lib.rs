@@ -73,6 +73,7 @@ mod portable_cleanup;
 mod post_actions;
 mod preferences;
 mod preset_use;
+mod preview_formatted;
 mod preview_image;
 mod preview_image_view;
 mod preview_pdf;
@@ -1324,6 +1325,8 @@ pub struct ArchiveWorkspace {
     preview_show_image: bool,
     preview_hex: bool,
     preview_pages: [usize; 2],
+    /// Block heights of the Rendered view in the inspector and the window.
+    preview_formatted_layouts: [preview_formatted::Layout; 2],
     policy: FilenamePolicy,
     query: String,
     folder: Option<String>,
@@ -1736,6 +1739,7 @@ impl ArchiveWorkspace {
             preview_show_image: false,
             preview_hex: false,
             preview_pages: [0; 2],
+            preview_formatted_layouts: Default::default(),
             policy: FilenamePolicy::default(),
             query: String::new(),
             folder: None,
@@ -4725,8 +4729,8 @@ impl ArchiveWorkspace {
                         .filter(|pending| pending.ticket == reply.ticket)
                         .and_then(|pending| pending.show_hex_after_refresh);
                     self.preview_hex = raw_refresh.unwrap_or(false) || preview.text_rows.is_none();
-                    self.preview_show_image =
-                        raw_refresh.is_none() && (preview.pdf || preview.image.is_some());
+                    self.preview_show_image = raw_refresh.is_none()
+                        && (preview.pdf || preview.image.is_some() || preview.formatted.is_some());
                     self.preview_texture = None;
                     self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
@@ -12707,9 +12711,16 @@ impl ArchiveWorkspace {
             Some("PDF")
         } else if preview.image.is_some() {
             Some("Image")
+        } else if preview.formatted.is_some() {
+            Some("Rendered")
         } else {
             None
         };
+        // The inspector's File tab shows an image or text without a choice;
+        // an HTML or Markdown document there can still switch between its
+        // Rendered and Text views. Hex has its own tab.
+        let formatted_choice =
+            display == PreviewDisplay::ImageOrText && preview.formatted.is_some();
         #[cfg(target_os = "macos")]
         let visual = if window
             && preview.rich_text
@@ -12725,7 +12736,7 @@ impl ArchiveWorkspace {
             self.preview_all_text_selected = false;
             self.preview_hex_copy = None;
         }
-        if switchable {
+        if switchable || formatted_choice {
             ui.horizontal_wrapped(|ui| {
                 if let Some(label) = visual
                     && ui
@@ -12745,12 +12756,13 @@ impl ArchiveWorkspace {
                     self.preview_show_image = false;
                     self.preview_hex = false;
                 }
-                if ui
-                    .selectable_label(
-                        !(visual.is_some() && self.preview_show_image) && self.preview_hex,
-                        "Hex",
-                    )
-                    .clicked()
+                if switchable
+                    && ui
+                        .selectable_label(
+                            !(visual.is_some() && self.preview_show_image) && self.preview_hex,
+                            "Hex",
+                        )
+                        .clicked()
                 {
                     self.preview_show_image = false;
                     self.preview_hex = true;
@@ -12775,13 +12787,19 @@ impl ArchiveWorkspace {
             PreviewDisplay::Switchable | PreviewDisplay::Window => {
                 visual.is_some() && self.preview_show_image
             }
-            PreviewDisplay::ImageOrText => preview.pdf || preview.image.is_some(),
+            PreviewDisplay::ImageOrText => {
+                preview.pdf
+                    || preview.image.is_some()
+                    || (formatted_choice && self.preview_show_image)
+            }
             PreviewDisplay::Hex => false,
         };
         let show_hex = display == PreviewDisplay::Hex || (switchable && self.preview_hex);
+        let rendered =
+            show_image && !preview.pdf && preview.image.is_none() && preview.formatted.is_some();
         if window {
             let forwarded_copy = std::mem::take(&mut self.preview_copy_requested);
-            if show_image {
+            if show_image && !rendered {
                 self.preview_all_text_selected = false;
             } else {
                 if ui
@@ -12814,6 +12832,8 @@ impl ArchiveWorkspace {
                             self.preview_hex_copy =
                                 PendingHexCopy::start(Arc::clone(bytes), ui.ctx());
                         }
+                    } else if rendered && let Some(document) = &preview.formatted {
+                        ui.ctx().copy_text(document.plain_text());
                     } else {
                         ui.ctx()
                             .copy_text(preview.preview.text().unwrap_or_default().to_owned());
@@ -12863,6 +12883,26 @@ impl ArchiveWorkspace {
                     EmbeddedQuickLookRequest::Release
                 },
             );
+        }
+        if rendered && let Some(document) = &preview.formatted {
+            ui.label(
+                egui::RichText::new(preview_summary(&preview.preview))
+                    .small()
+                    .color(quiet_color(ui)),
+            );
+            let style = ui.style().clone();
+            if let Some(always_visible) = pane_scroller {
+                side_pane::macos_pane_scroll_style(ui, always_visible);
+            }
+            preview_formatted::show(
+                ui,
+                ("formatted-preview", preview.preview.entry_id, window),
+                document,
+                &mut self.preview_formatted_layouts[usize::from(window)],
+                window && self.preview_all_text_selected,
+            );
+            ui.set_style(style);
+            return;
         }
         if show_image && preview.pdf {
             if self.pdf_preview.is_none() {
