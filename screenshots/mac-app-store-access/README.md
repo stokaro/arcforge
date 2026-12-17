@@ -109,6 +109,27 @@ workspace and the second shows the 1,024 × 681 point window with its title bar.
 The fixture and input sequence are in `captureAppStoreEditor` in
 [`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift).
 
+## Finder Services
+
+The Intel scene `finder-services` of the [candidate run](https://github.com/stokaro/arcforge/actions/runs/49968143487)
+ran [the Finder replay](../../scripts/check_macos_finder_services.swift) on the
+universal ad hoc App Store package from `c48724c62` (#635), with the observer from
+the same commit, on macOS 15.8.3 x86_64. The frames are original 1,920 × 1,080
+desktop PNGs at 1×, including the menu bar and Dock, in light appearance. The
+fixture is `-Finder café 日本.zip` with one entry, `-First Finder file.txt`, made
+by the replay with `/usr/bin/zip`.
+
+| Scene | Capture |
+| --- | --- |
+| Finder's Services menu offers Compress, Extract and Test with ArcForge for the ZIP | [Services menu](macos-15-intel/30-01-finder-archive-services.png) |
+| Test starts the sandboxed app, which reads the ZIP that Finder handed over without asking for it and verifies its entry | [Test result](macos-15-intel/30-02-finder-test-result.png) |
+| Extract asks for a destination; the replay cancels | [Destination panel](macos-15-intel/30-03-finder-extract-destination.png) |
+| Compress shows both selected text files in New Archive; the replay cancels | [New Archive](macos-15-intel/30-04-finder-compress-selection.png) |
+| Help > Desktop Setup reports the Finder Services of the bundle | [Desktop Setup](macos-15-intel/30-05-desktop-setup.png) |
+
+The replay checked that the ZIP and its default application were unchanged
+afterward, and that Finder offered no archive command for the two text files.
+
 ## Recent archives
 
 The [native Open Recent replay](https://github.com/stokaro/arcforge/actions/runs/49522264230/artifacts/16869919958)
