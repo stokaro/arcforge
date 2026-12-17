@@ -368,6 +368,17 @@ try {
             $null = Wait-For 'the small drop after Esc' {
                 try { [IO.File]::ReadAllText($file) -ceq $payload } catch { $false }
             }
+            # Explorer can publish the bytes before updating its file list.
+            # Do not capture an empty destination or an active progress row.
+            $items = [System.Windows.Automation.PropertyCondition]::new(
+                $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+            $null = Wait-For 'Guide in the destination window and the end of the second drag' {
+                if (Read-Texts | Where-Object { $_ -eq 'Esc to stop' }) { return }
+                $automation::FromHandle($explorer).FindAll(
+                    [System.Windows.Automation.TreeScope]::Descendants, $items) |
+                    Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -cin 'Guide', 'Guide.txt' } |
+                    Select-Object -First 1
+            }
         } catch {
             Capture-Desktop (Join-Path $Output 'explorer-second-drop-failed.png')
             throw
