@@ -60,9 +60,14 @@ impl Session {
         {
             return Err(ArchiveError::SourceChanged);
         }
+        let window = self
+            .stamp
+            .size
+            .checked_sub(self.start)
+            .ok_or(ArchiveError::SourceChanged)?;
         let mut reader = BudgetReader::windowed(
             file,
-            SourceWindow::new(0, self.stamp.size)?,
+            SourceWindow::new(self.start, window)?,
             meter,
             limits,
             cancel,
@@ -377,13 +382,21 @@ impl ArchiveSession for Session {
             .and_then(|(index, _)| self.archive.stream_map.file_block_index[index])
             .and_then(|block| self.blocks[block].decoder.as_ref().ok())
             .and_then(|decoder| decoder.filter);
-        let mut details = vec![
+        let mut details = Vec::new();
+        if self.start != 0 {
+            details.push(FormatDetail::new("Self-extracting", "Yes".into()));
+            details.push(FormatDetail::new(
+                "Archive starts at",
+                format!("byte {}", super::super::source::group_digits(self.start)),
+            ));
+        }
+        details.extend([
             FormatDetail::new(
                 "Solid",
                 if self.archive.is_solid { "Yes" } else { "No" }.into(),
             ),
             FormatDetail::new("Compression blocks", self.blocks.len().to_string()),
-        ];
+        ]);
         if let Some(filter) = filter {
             details.push(FormatDetail::new("Filter", filter.name().into()));
         }

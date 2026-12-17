@@ -883,6 +883,7 @@ fn write_stream(
             post_commit_warnings: warning.into_iter().collect(),
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
+            self_extracting: None,
         },
         metadata_policy: STREAM_CREATE_POLICY,
         snapshot,

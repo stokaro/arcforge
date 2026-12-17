@@ -234,6 +234,8 @@ pub(crate) fn probe(
 fn purpose(relative: &str) -> &'static str {
     if relative.ends_with("arcforge-alert-gtk") {
         "the GTK alert helper ArcForge starts beside its executable on Linux"
+    } else if relative.ends_with("arcforge-sfx.exe") {
+        "the program that starts the self-extracting archives ArcForge creates"
     } else if relative.ends_with("arcforge_preview.dll") {
         "the Explorer preview handler"
     } else if relative.ends_with(crate::package::quicklook::EXECUTABLE) {
@@ -249,7 +251,7 @@ fn purpose(relative: &str) -> &'static str {
 pub(crate) fn components(target: &Target) -> Vec<String> {
     let mut components: Vec<String> = target.cli.iter().cloned().collect();
     components.push(target.gui.clone());
-    components.extend(target.helpers().iter().map(|helper| (*helper).to_owned()));
+    components.extend(target.helpers().iter().map(|helper| helper.file.to_owned()));
     components.extend(
         target
             .libraries()

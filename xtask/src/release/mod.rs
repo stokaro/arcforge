@@ -13,6 +13,7 @@ pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
 pub(crate) mod rpm;
+mod self_extracting;
 pub(crate) mod store_installer;
 pub(crate) mod universal;
 pub(crate) mod unpack;
@@ -259,7 +260,12 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         )?;
     }
     if let Some(output) = &options.sevenz_write_evidence {
-        verify_sevenz_write(&directory.0, &std::path::absolute(output)?, &package)?;
+        verify_sevenz_write(
+            &directory.0,
+            target,
+            &std::path::absolute(output)?,
+            &package,
+        )?;
     }
     if let Some(output) = &options.conformance_evidence {
         conformance::read_independently(
@@ -389,7 +395,15 @@ fn sevenz_reference_program() -> PathBuf {
     })
 }
 
-fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Result<()> {
+/// 7-Zip reads the 7z the unpacked CLI wrote, and on Windows a
+/// self-extracting one runs, extracts what it holds, and 7-Zip lists and
+/// tests it (#120).
+fn verify_sevenz_write(
+    directory: &Path,
+    target: &Target,
+    output: &Path,
+    package: &Value,
+) -> Result<()> {
     let source = directory.join(SMOKE_CREATED_SEVENZ);
     let archive_bytes = read_small(&source, SMOKE_SEVENZ_MAX_BYTES)?;
     let reader = sevenz_reference_program();
@@ -412,6 +426,7 @@ fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Resu
     if read_small(&source, archive_bytes.len() as u64)? != archive_bytes {
         return Err("the independent 7-Zip reader changed the archive".into());
     }
+    let self_extracting = self_extracting::verify(directory, target)?;
     fs::create_dir(output)?;
     fs::write(output.join(SMOKE_CREATED_SEVENZ), &archive_bytes)?;
     let file = std::fs::OpenOptions::new()
@@ -427,6 +442,7 @@ fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Resu
         "reader_command": { "program": program, "arguments": arguments },
         "created_archive": SMOKE_CREATED_SEVENZ,
             "checks": checks,
+            "self_extracting": self_extracting,
         }),
     )?;
     Ok(())
@@ -656,7 +672,7 @@ fn inspect_package(
         crate::package::verify_packaged_binary(&directory.0.join(relative), target)?;
     }
     for helper in target.helpers() {
-        crate::package::verify_packaged_binary(&directory.0.join(helper), target)?;
+        crate::package::verify_packaged_binary(&directory.0.join(helper.file), target)?;
     }
     for library in target.libraries() {
         crate::package::verify_library(
@@ -768,7 +784,7 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     ]
     .into_iter()
     .chain(target.cli.as_deref())
-    .chain(target.helpers().iter().copied())
+    .chain(target.helpers().iter().map(|helper| helper.file))
     .chain(target.libraries().iter().map(|library| library.file))
     .map(str::to_owned)
     .collect();
@@ -987,8 +1003,9 @@ fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
 /// and refuse the request with its usage (exit 2), not fail to start.
 fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
     for helper in target.helpers() {
+        let (file, helper) = (helper.file, helper.package);
         let rebuild = target.rebuild();
-        let output = Command::new(directory.join(helper))
+        let output = Command::new(directory.join(file))
             .current_dir(directory)
             .stdin(Stdio::null())
             .output()

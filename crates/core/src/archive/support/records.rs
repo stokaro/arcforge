@@ -2189,9 +2189,11 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "7z",
         label: "7z",
         matrix_row: MATRIX_ROWS[3],
-        further_matrix_rows: &[],
+        // A self-extracting 7z for Windows is a 7z after ArcForge's own
+        // program (#120); 7z volumes are numbered byte splits.
+        further_matrix_rows: &[MATRIX_ROWS[4]],
         // CB7 comics are 7z files.
-        aliases: &["cb7"],
+        aliases: &["cb7", "7z sfx"],
         extensions: &["7z"],
         provider: Some(SEVENZ_PROVIDER),
         operations: &[
@@ -2199,7 +2201,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it.",
+                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. A 7z after a Windows program, as in a self-extracting archive, is found within 64 KiB of the end of the program's image when its start header and next header match their CRCs; the program stays the file's default view and the archive is a choice of Open As (`--open-as 7z@OFFSET`). The 7z signature alone never counts.",
             ),
             offered(
                 O::List,
@@ -2211,7 +2213,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes.",
+                "Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes. Info shows where the archive of a self-extracting 7z starts.",
             ),
             with_evidence(
                 offered(
@@ -2240,7 +2242,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     O::Create,
                     S::Partial,
                     SEVENZ_PROVIDER,
-                    "Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
+                    "Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. On Windows it also creates self-extracting archives: ArcForge's own console program, then the 7z, in a .exe, without a password, checked as the program will read it before it is published (#120).",
                 ),
                 &SEVENZ_EVIDENCE,
             ),
@@ -2249,7 +2251,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     O::Rewrite,
                     S::Partial,
                     SEVENZ_PROVIDER,
-                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
+                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place; a 7z after a program opens read-only, as a save would leave the program out. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
                 ),
                 &SEVENZ_EVIDENCE,
             ),
@@ -2287,7 +2289,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::Volumes,
                 S::Unsupported,
                 &[],
-                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes (see the 7z-volumes-sfx record).",
+                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes.",
             ),
             feature(
                 F::Comments,
@@ -2312,14 +2314,6 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.",
     },
-    pending(
-        "7z-volumes-sfx",
-        "Writing 7z volumes and self-extracting archives",
-        4,
-        &["7z.001", "7z sfx"],
-        &[120],
-        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled.",
-    ),
     tar!(
         TarVariant::Ustar,
         // CBT comics are TAR files.

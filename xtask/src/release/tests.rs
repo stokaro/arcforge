@@ -148,7 +148,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         .iter()
         .chain([&target.gui])
         .map(String::as_str)
-        .chain(target.helpers().iter().copied())
+        .chain(target.helpers().iter().map(|helper| helper.file))
     {
         let destination = staging.0.join(relative);
         fs::create_dir_all(destination.parent().unwrap())?;
@@ -682,6 +682,62 @@ fn build_metadata_names_each_distribution_channel() -> Result<()> {
     Ok(())
 }
 
+/// Each Windows bundle carries the program that starts the self-extracting
+/// archives ArcForge creates (#120), built in a Cargo run of its own so no
+/// feature of another package reaches it: the inventory requires it, and a
+/// copy for the other CPU or a GUI program is refused.
+#[test]
+fn windows_bundles_carry_the_self_extracting_program() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    for target in manifest
+        .targets
+        .iter()
+        .filter(|target| target.target.contains("windows"))
+    {
+        assert_eq!(
+            target.helpers(),
+            [manifest::Helper {
+                package: "arcforge-sfx",
+                file: "arcforge-sfx.exe",
+                alone: true,
+            }]
+        );
+        assert!(super::backends::components(target).contains(&"arcforge-sfx.exe".to_owned()));
+        let directory = Directory::new()?;
+        let root = directory.0.join("source");
+        let dist = directory.0.join("dist");
+        fixture_root(&root)?;
+        let expected = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &expected)?;
+        let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
+        let program = unpacked.0.join("arcforge-sfx.exe");
+        let bytes = fs::read(&program)?;
+        assert!(crate::package::verify_binary(&program, &target.target).is_ok());
+        fs::remove_file(&program)?;
+        assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
+        // A GUI program in its place is refused: it would open no console.
+        let mut gui = bytes.clone();
+        gui[156..158].copy_from_slice(&2_u16.to_le_bytes());
+        fs::write(&program, gui)?;
+        assert!(crate::package::verify_binary(&program, &target.target).is_err());
+        fs::write(&program, bytes)?;
+        assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_ok());
+    }
+    for target in manifest
+        .targets
+        .iter()
+        .filter(|target| !target.target.contains("windows"))
+    {
+        assert!(
+            target
+                .helpers()
+                .iter()
+                .all(|helper| helper.package != "arcforge-sfx")
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     let manifest = Manifest::load(&crate::workspace_root()?)?;
@@ -694,7 +750,14 @@ fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     bundle_fixture(&root, &dist, target, &expected)?;
     let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
     // The Linux bundle carries the GTK alert helper next to the GUI.
-    assert_eq!(target.helpers(), ["arcforge-alert-gtk"]);
+    assert_eq!(
+        target
+            .helpers()
+            .iter()
+            .map(|helper| helper.file)
+            .collect::<Vec<_>>(),
+        ["arcforge-alert-gtk"]
+    );
     let helper = unpacked.0.join("arcforge-alert-gtk");
     let bytes = fs::read(&helper)?;
     fs::remove_file(&helper)?;

@@ -1,0 +1,28 @@
+[package]
+name = "arcforge-sfx"
+description = "The program at the start of a self-extracting 7z archive that ArcForge creates for Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "arcforge-sfx"
+path = "src/main.rs"
+
+# The program is copied into every self-extracting archive, so it decodes
+# only what ArcForge writes into one: Copy, LZMA, LZMA2 and the BCJ filters,
+# without AES, PPMd, BZip2 or Deflate. `cargo xtask package` builds it by
+# itself, so no feature another crate enables reaches it.
+[dependencies]
+sevenz-rust2.workspace = true
+crc32fast.workspace = true
+
+[dev-dependencies]
+# Tests write their archives; the program itself writes none.
+sevenz-rust2 = { workspace = true, features = ["compress"] }
+tempfile = "=3.27.0"
+
+[lints]
+workspace = true

@@ -75,7 +75,8 @@ enum Step {
     StreamLevel(StreamFormat, u32),
     /// RAR 5 or RAR 4.
     RarFormat,
-    SevenZipCompression,
+    /// LZMA2 or Store, for a self-extracting 7z or not.
+    SevenZipCompression(bool),
     /// A RAR format's levels, a page from this offset.
     RarLevel(RarVersion, u8),
     /// Whether a compressed RAR archive is solid.
@@ -266,6 +267,10 @@ pub(super) struct NewArchive {
     /// compiled one, outside a test.
     #[cfg(test)]
     edition: BuildVariant,
+    /// The save panel offers a self-extracting 7z (#120): ArcForge for
+    /// Windows, outside a test.
+    #[cfg(test)]
+    self_extracting_host: bool,
     write_profile: ZipWriteProfile,
     step: Step,
     sources: Vec<PathBuf>,
@@ -377,6 +382,8 @@ pub(super) enum PanelFormat {
     Zip,
     Cab,
     SevenZip,
+    /// A 7z after ArcForge's program for Windows, in a .exe (#120).
+    SevenZipSfx,
     Rar,
     Tar(Option<StreamFormat>),
     /// One file compressed on its own, without an archive.
@@ -388,6 +395,7 @@ impl PanelFormat {
         match format {
             CreateFormat::Zip => Self::Zip,
             CreateFormat::Cab => Self::Cab,
+            CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => Self::SevenZipSfx,
             CreateFormat::SevenZip(_) => Self::SevenZip,
             CreateFormat::Rar(_) => Self::Rar,
             CreateFormat::Tar(tar) => Self::Tar(tar.compression.map(|options| options.format)),
@@ -403,6 +411,7 @@ impl PanelFormat {
             Self::Zip => "ZIP archive".into(),
             Self::Cab => "CAB archive".into(),
             Self::SevenZip => "7z archive".into(),
+            Self::SevenZipSfx => "Self-extracting 7z archive".into(),
             Self::Rar => "RAR archive".into(),
             Self::Tar(None) => "TAR archive".into(),
             Self::Tar(Some(format)) => format!("TAR archive with {}", format.name()),
@@ -414,7 +423,7 @@ impl PanelFormat {
     /// TARs, or one file on its own.
     const fn group(self) -> u8 {
         match self {
-            Self::Zip | Self::SevenZip | Self::Rar | Self::Cab => 0,
+            Self::Zip | Self::SevenZip | Self::SevenZipSfx | Self::Rar | Self::Cab => 0,
             Self::Tar(_) => 1,
             Self::Stream(_) => 2,
         }
@@ -426,6 +435,7 @@ impl PanelFormat {
             Self::Zip => "zip",
             Self::Cab => "cab",
             Self::SevenZip => "7z",
+            Self::SevenZipSfx => "exe",
             Self::Rar => "rar",
             Self::Tar(compression) => TarWriteOptions {
                 variant: TarVariant::Pax,
@@ -446,6 +456,10 @@ impl PanelFormat {
             Self::SevenZip => {
                 CreateFormat::SevenZip(SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL))
             }
+            Self::SevenZipSfx => CreateFormat::SevenZip(SevenZipWriteOptions {
+                self_extracting: true,
+                ..SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL)
+            }),
             Self::Rar => CreateFormat::Rar(RarWriteOptions::default()),
             Self::Tar(compression) => CreateFormat::Tar(TarWriteOptions {
                 variant: TarVariant::Pax,
@@ -574,6 +588,16 @@ impl NewArchive {
         return self.edition;
         #[cfg(not(test))]
         BuildVariant::CURRENT
+    }
+
+    /// Whether this build writes self-extracting 7z archives, so the save
+    /// panel offers them.
+    #[inline(always)]
+    fn writes_self_extracting(&self) -> bool {
+        #[cfg(test)]
+        return self.self_extracting_host;
+        #[cfg(not(test))]
+        arcforge_core::archive::WRITES_SELF_EXTRACTING
     }
 
     pub(super) fn write_profile(&self) -> ZipWriteProfile {
@@ -740,7 +764,12 @@ impl NewArchive {
         }
         let format = self.options.format;
         let destination = platform_case("Choose Destination…");
-        if !format.encrypts() {
+        if format.self_extracting() {
+            let no_password = platform_case("No Password");
+            Some(format!(
+                "A self-extracting archive cannot have a password: the program that unpacks it does not decrypt. Choose 7z archive in {destination}, or {no_password} in Options…."
+            ))
+        } else if !format.encrypts() {
             let no_password = platform_case("No Password");
             let formats = password_formats();
             Some(if self.separate {
@@ -839,7 +868,14 @@ impl NewArchive {
                     "RAR archive"
                 },
             ),
-            CreateFormat::SevenZip(sevenz) => (sevenz.summary(), "7z archive"),
+            CreateFormat::SevenZip(sevenz) => (
+                sevenz.summary(),
+                if sevenz.self_extracting {
+                    "self-extracting archive"
+                } else {
+                    "7z archive"
+                },
+            ),
             CreateFormat::Cab => ("Store".into(), "CAB archive"),
             CreateFormat::Tar(tar) => (
                 tar.compression.map_or_else(
@@ -968,7 +1004,8 @@ fn first_step(format: PanelFormat) -> Option<Step> {
     match format {
         PanelFormat::Zip => Some(Step::Compression),
         PanelFormat::Cab => None,
-        PanelFormat::SevenZip => Some(Step::SevenZipCompression),
+        PanelFormat::SevenZip => Some(Step::SevenZipCompression(false)),
+        PanelFormat::SevenZipSfx => Some(Step::SevenZipCompression(true)),
         PanelFormat::Rar => Some(Step::RarFormat),
         PanelFormat::Tar(compression) => Some(Step::TarFormat(compression)),
         PanelFormat::Stream(format) => {
@@ -983,15 +1020,15 @@ fn first_step(format: PanelFormat) -> Option<Step> {
     }
 }
 
-/// The types of New Archive's save panel: ZIP, 7z and RAR, the TARs, and
-/// for one file the single-file formats.
-fn panel_formats(single_file: bool) -> Vec<PanelFormat> {
-    let mut formats = vec![
-        PanelFormat::Zip,
-        PanelFormat::SevenZip,
-        PanelFormat::Rar,
-        PanelFormat::Cab,
-    ];
+/// The types of New Archive's save panel: ZIP, 7z, with `self_extracting`
+/// a self-extracting 7z, and RAR, the TARs, and for one file the
+/// single-file formats.
+fn panel_formats(single_file: bool, self_extracting: bool) -> Vec<PanelFormat> {
+    let mut formats = vec![PanelFormat::Zip, PanelFormat::SevenZip];
+    if self_extracting {
+        formats.push(PanelFormat::SevenZipSfx);
+    }
+    formats.extend([PanelFormat::Rar, PanelFormat::Cab]);
     formats.extend(TAR_COMPRESSION.into_iter().map(PanelFormat::Tar));
     if single_file {
         formats.extend(STREAM_FORMATS.into_iter().map(PanelFormat::Stream));
@@ -1039,7 +1076,8 @@ impl NewArchive {
     /// The types the save panel offers for the reviewed plan: ZIP, 7z, RAR
     /// and the TARs, and for one file the single-file formats as well.
     pub(super) fn panel_formats(&self) -> Vec<PanelFormat> {
-        let mut formats = panel_formats(self.single_file().is_some());
+        let mut formats =
+            panel_formats(self.single_file().is_some(), self.writes_self_extracting());
         formats.retain(|format| self.edition().creates(format.default_format()));
         formats
     }
@@ -1057,7 +1095,7 @@ impl NewArchive {
             // The suffix of any type is replaced, also of a single-file
             // format the panel no longer offers once more inputs are added.
             Some(path) => {
-                let every = panel_formats(true);
+                let every = panel_formats(true, self.writes_self_extracting());
                 let name = path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
@@ -1096,6 +1134,7 @@ impl NewArchive {
             CreateFormat::Cab => "CAB archive",
             CreateFormat::Stream(stream) => stream.format.name(),
             CreateFormat::Rar(_) => "RAR archive",
+            CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => "self-extracting archive",
             CreateFormat::SevenZip(_) => "7z archive",
             CreateFormat::Tar(_) => "TAR archive",
         }
@@ -1312,6 +1351,9 @@ impl NewArchive {
                         CreateFormat::Cab => "Review New CAB Archive",
                         CreateFormat::Stream(_) => "Review New Compressed File",
                         CreateFormat::Rar(_) => "Review New RAR Archive",
+                        CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => {
+                            "Review New Self-Extracting Archive"
+                        }
                         CreateFormat::SevenZip(_) => "Review New 7z Archive",
                         CreateFormat::Tar(_) => "Review New TAR Archive",
                     }
@@ -1340,6 +1382,9 @@ impl NewArchive {
                     CreateFormat::Cab => "CAB Options",
                     CreateFormat::Stream(_) => "Compression Options",
                     CreateFormat::Rar(_) => "RAR Options",
+                    CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => {
+                        "Self-Extracting Archive Options"
+                    }
                     CreateFormat::SevenZip(_) => "7z Options",
                     CreateFormat::Tar(_) => "TAR Options",
                 };
@@ -1420,14 +1465,20 @@ impl NewArchive {
                 };
                 (question, stream_level_detail(format), actions)
             }
-            Step::SevenZipCompression => (
-                "7z Compression",
-                "LZMA2 compresses each file separately. Store copies files at their original size.".into(),
-                vec![
-                    ("LZMA2", 'L', Choice::SevenZipLevel(SEVENZ_DEFAULT_LEVEL)),
-                    ("Store", 'S', Choice::SevenZipLevel(0)),
-                ],
-            ),
+            Step::SevenZipCompression(self_extracting) => {
+                let mut detail = "LZMA2 compresses each file separately. Store copies files at their original size.".to_owned();
+                if self_extracting {
+                    detail.push_str(" The archive is a program for Windows: run, it extracts its files into a new folder beside itself, and it has no password.");
+                }
+                (
+                    "7z Compression",
+                    detail,
+                    vec![
+                        ("LZMA2", 'L', Choice::SevenZipLevel(SEVENZ_DEFAULT_LEVEL, self_extracting)),
+                        ("Store", 'S', Choice::SevenZipLevel(0, self_extracting)),
+                    ],
+                )
+            }
             Step::RarFormat => (
                 "RAR Format",
                 "RAR 5 compresses better and checks files with a stronger checksum. RAR 5 and later, 7-Zip and current archive managers read it. Choose RAR 4 for older readers.".into(),
@@ -1729,7 +1780,9 @@ enum Choice {
     Size(CreateCompression, ZipSizeMode),
     StreamLevels(StreamFormat, u32),
     StreamLevel(StreamFormat, u32),
-    SevenZipLevel(u8),
+    /// LZMA2 at this level, or Store at 0, for a self-extracting archive
+    /// or not.
+    SevenZipLevel(u8, bool),
     RarVersion(RarVersion),
     RarLevels(RarVersion, u8),
     RarLevel(RarVersion, u8),
@@ -2301,7 +2354,7 @@ impl ArchiveWorkspace {
                     | Step::Level(_)
                     | Step::Size(_)
                     | Step::StreamLevel(..)
-                    | Step::SevenZipCompression
+                    | Step::SevenZipCompression(_)
                     | Step::RarFormat
                     | Step::RarLevel(..)
                     | Step::RarSolid(..)
@@ -2415,11 +2468,14 @@ impl ArchiveWorkspace {
                 creation.problem = None;
                 creation.step = Step::Review;
             }
-            Choice::SevenZipLevel(level) => {
+            Choice::SevenZipLevel(level, self_extracting) => {
                 // A preset's solid blocks stay.
                 let solid = creation.sevenz().is_some_and(|sevenz| sevenz.solid);
-                creation.options.format =
-                    CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
+                creation.options.format = CreateFormat::SevenZip(SevenZipWriteOptions {
+                    level,
+                    solid,
+                    self_extracting,
+                });
                 creation.problem = None;
                 creation.step = Step::Review;
             }
@@ -4742,6 +4798,92 @@ mod tests {
         );
     }
 
+    /// ArcForge for Windows offers a self-extracting 7z after 7z in the
+    /// save panel, and a typed `.exe` chooses it (#120). Its compression
+    /// question says what the archive is, its review has no Password…, and
+    /// a wanted password is refused with the reason and No Password. Other
+    /// hosts do not offer it.
+    #[test]
+    fn windows_offers_a_self_extracting_7z_without_a_password() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"notes, notes, notes").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let typed = folder.path().join("Notes.exe");
+        let creation = workspace.new_archive.as_mut().unwrap();
+        assert!(!creation.panel_formats().contains(&PanelFormat::SevenZipSfx));
+        creation.self_extracting_host = true;
+        assert_eq!(
+            creation.panel_formats()[..4],
+            [
+                PanelFormat::Zip,
+                PanelFormat::SevenZip,
+                PanelFormat::SevenZipSfx,
+                PanelFormat::Rar
+            ]
+        );
+        let offered = &creation.destination_request().3.formats[2];
+        assert_eq!(
+            (offered.name.as_str(), offered.extension.as_str()),
+            ("Self-extracting 7z archive", "exe")
+        );
+
+        choose_destination(&mut workspace, &context);
+        save_as_type(&mut workspace, typed.clone(), PanelFormat::Zip, &context);
+        let question = shown(&workspace);
+        assert_eq!(question.question, platform_case("7z Compression"));
+        assert!(
+            question.detail.contains("a program for Windows"),
+            "{}",
+            question.detail
+        );
+        choose(&mut workspace, &context, "LZMA2");
+        finish_job(&mut workspace);
+        let creation = workspace.new_archive.as_mut().unwrap();
+        assert!(creation.options.format.self_extracting());
+        assert_eq!(
+            PanelFormat::of(creation.options.format),
+            PanelFormat::SevenZipSfx
+        );
+        assert!(
+            creation
+                .option_items(false)
+                .iter()
+                .all(|(label, ..)| *label != "Password…")
+        );
+
+        creation.wanted_password = PasswordPolicy::Ask;
+        let problem = creation.password_problem().unwrap();
+        assert!(
+            problem.starts_with("A self-extracting archive cannot have a password"),
+            "{problem}"
+        );
+        assert!(
+            creation
+                .option_items(false)
+                .iter()
+                .any(|(label, ..)| *label == "No Password")
+        );
+
+        // The test runs without the program beside it, as a damaged
+        // installation would: the check before the save panel refuses with
+        // the reason, and nothing is written.
+        creation.wanted_password = PasswordPolicy::None;
+        choose(&mut workspace, &context, "Choose Destination…");
+        finish_job(&mut workspace);
+        assert_eq!(workspace.native_picker_request.take(), None);
+        let problem = workspace
+            .new_archive
+            .as_ref()
+            .and_then(|creation| creation.problem.clone())
+            .or_else(|| workspace.error.clone())
+            .unwrap_or_default();
+        assert!(problem.contains("self-extracting archive"), "{problem}");
+        assert!(!typed.exists());
+    }
+
     /// rfd's chooser, the fallback where no platform panel offers the
     /// types, does not report the filter; the name's suffix chooses the
     /// type, with the same questions and review as a platform panel.
@@ -4804,7 +4946,8 @@ mod tests {
         plan(&mut workspace, &context, vec![source]);
         let mut steps = vec![
             Step::Compression,
-            Step::SevenZipCompression,
+            Step::SevenZipCompression(false),
+            Step::SevenZipCompression(true),
             Step::RarFormat,
             Step::RarSolid(RarVersion::Rar4, 3),
             Step::PasswordChoice,

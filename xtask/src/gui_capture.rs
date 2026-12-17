@@ -4069,13 +4069,25 @@ pub(super) fn validate_new_archive_panel(value: &Value) -> Result<()> {
             .iter()
             .any(|format| format["name"] == name && format["extension"] == extension)
     };
+    // Only ArcForge for Windows carries the program a self-extracting 7z
+    // starts with, so only its panel offers one, after 7z (#120).
+    let windows = value["os"] == "windows";
+    let sfx_at = formats
+        .iter()
+        .position(|format| format["name"] == "Self-extracting 7z archive");
+    let sfx = if windows {
+        sfx_at == Some(2) && offered("Self-extracting 7z archive", "exe")
+    } else {
+        sfx_at.is_none()
+    };
     if value["native_picker_pending"] != true
         || value["native_picker_title"] != case_of(value, "Create Archive")
         || !value["new_archive_review"].is_null()
         || !value["workspace_error"].is_null()
         || panel["name"] != "Agenda.txt.zip"
         || panel["selected"] != 0
-        || formats.len() != 19
+        || formats.len() != 19 + usize::from(windows)
+        || !sfx
         || formats.first() != Some(&json!({"name": "ZIP archive", "extension": "zip"}))
         || !offered("7z archive", "7z")
         || !offered("RAR archive", "rar")
@@ -7835,13 +7847,34 @@ mod tests {
             *invalid.pointer_mut(pointer).unwrap() = wrong;
             assert!(validate_new_archive_panel(&invalid).is_err(), "{pointer}");
         }
+        // Only the Mac and Linux panels lack the self-extracting 7z.
+        let mut offering = panel.clone();
+        offering["new_archive_panel"]["formats"]
+            .as_array_mut()
+            .unwrap()
+            .insert(
+                2,
+                json!({"name": "Self-extracting 7z archive", "extension": "exe"}),
+            );
+        assert!(validate_new_archive_panel(&offering).is_err());
         // Windows writes the panel's title in sentence case; the observer
-        // checks the dialog itself there.
+        // checks the dialog itself there. Its panel offers the
+        // self-extracting 7z after 7z (#120).
         panel["os"] = json!("windows");
         panel["staged_path"] = json!("Agenda.txt");
-        assert!(validate_new_archive_panel(&panel).is_err());
         panel["native_picker_title"] = json!("Create archive");
-        assert!(validate_new_archive_panel(&panel).is_ok());
+        assert!(validate_new_archive_panel(&panel).is_err());
+        offering["os"] = json!("windows");
+        offering["staged_path"] = json!("Agenda.txt");
+        assert!(validate_new_archive_panel(&offering).is_err());
+        offering["native_picker_title"] = json!("Create archive");
+        assert!(validate_new_archive_panel(&offering).is_ok());
+        let formats = offering["new_archive_panel"]["formats"]
+            .as_array_mut()
+            .unwrap();
+        let sfx = formats.remove(2);
+        formats.push(sfx);
+        assert!(validate_new_archive_panel(&offering).is_err());
     }
 
     /// Scenes 57, 66 and 67: Compression Options offers the ZIP's methods

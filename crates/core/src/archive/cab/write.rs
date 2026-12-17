@@ -19,12 +19,11 @@ use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
     CreatePhase, CreateProgress, CreateReport, CreatedArchive, FilenamePolicy, InputAction,
-    MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
-    MetadataRuleGroup, MetadataScope, NewArchiveInputs, OpenProgressSink, StagedInput,
-    StreamLimits,
+    NewArchiveInputs, OpenProgressSink, StagedInput, StreamLimits,
 };
 use super::checksum::block_checksum;
 use super::format::{BLOCK_SIZE, NAME_IS_UTF8, SIGNATURE};
+use super::policy::CAB_CREATE_POLICY;
 use super::{CabProvider, bytes, read_cabinet};
 
 /// CFHEADER and a single CFFOLDER.
@@ -34,26 +33,6 @@ const BLOCK_HEADER_BYTES: u64 = 8;
 const MAX_NAME_BYTES: usize = 255;
 const MAX_FOLDER_BYTES: u64 = u16::MAX as u64 * BLOCK_SIZE as u64;
 const MAX_CABINET_BYTES: u64 = i32::MAX as u64;
-
-pub const CAB_CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
-    MetadataOperation::Create,
-    "Writes a single CAB with stored files. Paths imply their parent folders. Empty folders cannot be included.",
-    &[MetadataRuleGroup {
-        scope: MetadataScope::DiskInputs,
-        rules: &[
-            MetadataRule {
-                field: MetadataField::ModificationTime,
-                action: MetadataAction::Transform,
-                description: "Representable modification times are written in local MS-DOS time with two-second precision.",
-            },
-            MetadataRule {
-                field: MetadataField::Permissions,
-                action: MetadataAction::Drop,
-                description: "The cabinet does not carry disk permissions.",
-            },
-        ],
-    }],
-);
 
 struct Member<'a> {
     name: &'a str,
@@ -434,6 +413,7 @@ fn write_cabinet(
             post_commit_warnings: warnings,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
+            self_extracting: None,
         },
         snapshot,
         metadata_policy: CAB_CREATE_POLICY,

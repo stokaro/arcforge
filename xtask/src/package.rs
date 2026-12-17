@@ -56,8 +56,8 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     if delivery.cli.is_some() {
         build.args(["-p", "arcforge-cli"]);
     }
-    for helper in delivery.helpers() {
-        build.args(["-p", helper]);
+    for helper in delivery.helpers().iter().filter(|helper| !helper.alone) {
+        build.args(["-p", helper.package]);
     }
     for library in delivery.libraries() {
         build.args(["-p", library.package]);
@@ -74,6 +74,15 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         .variant
         .configure(root, Some(&target), &mut build)?;
     crate::run(&mut build)?;
+    for helper in delivery.helpers().iter().filter(|helper| helper.alone) {
+        let mut alone = crate::cargo(root);
+        alone.args(["build", "--locked", "--release", "--target", &target]);
+        alone.args(["-p", helper.package]);
+        delivery
+            .variant
+            .configure(root, Some(&target), &mut alone)?;
+        crate::run(&mut alone)?;
+    }
 
     let metadata = crate::metadata(root, true)?;
     let target_dir = PathBuf::from(
@@ -110,9 +119,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         copy_file(&source, &staging.join(destination))?;
     }
     for helper in delivery.helpers() {
-        let source = binary_dir.join(format!("{helper}{suffix}"));
+        let source = binary_dir.join(helper.file);
         verify_packaged_binary(&source, delivery)?;
-        copy_file(&source, &staging.join(format!("{helper}{suffix}")))?;
+        copy_file(&source, &staging.join(helper.file))?;
     }
     for library in delivery.libraries() {
         let source = binary_dir.join(library.file);
@@ -557,6 +566,7 @@ pub(crate) fn mode(path: &Path) -> u32 {
                 | "arcforge-cli"
                 | "arcforge.exe"
                 | "arcforge-cli.exe"
+                | "arcforge-sfx.exe"
                 | "arcforge-alert-gtk"
                 | "arcforge-quicklook"
         )
@@ -1199,8 +1209,10 @@ pub(crate) fn image_fixture(arm: bool, exports: &[&str], imports: &[&str], dll: 
 
 fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Result<bool> {
     let subsystem = match path.file_name().and_then(|name| name.to_str()) {
-        Some("arcforge.exe") => 2_u16,     // IMAGE_SUBSYSTEM_WINDOWS_GUI
-        Some("arcforge-cli.exe") => 3_u16, // IMAGE_SUBSYSTEM_WINDOWS_CUI
+        Some("arcforge.exe") => 2_u16, // IMAGE_SUBSYSTEM_WINDOWS_GUI
+        // IMAGE_SUBSYSTEM_WINDOWS_CUI: the self-extracting program runs in
+        // a console window too.
+        Some("arcforge-cli.exe" | "arcforge-sfx.exe") => 3_u16,
         _ => return Ok(true),
     };
     // The PE signature and COFF file header precede the optional header.

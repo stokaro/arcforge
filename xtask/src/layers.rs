@@ -28,7 +28,9 @@ struct Graph {
 
 fn layer(name: &str) -> Option<i8> {
     match name {
-        "arcforge-form" | "arcforge-platform-fs" | "arcforge-save-name" => Some(-1),
+        "arcforge-form" | "arcforge-platform-fs" | "arcforge-save-name" | "arcforge-sfx" => {
+            Some(-1)
+        }
         "arcforge-core" => Some(0),
         "arcforge-ui-egui"
         | "arcforge-platform-macos"
@@ -45,7 +47,7 @@ fn layer(name: &str) -> Option<i8> {
 }
 
 fn headless(name: &str) -> bool {
-    matches!(name, "arcforge-core" | "arcforge-cli")
+    matches!(name, "arcforge-core" | "arcforge-cli" | "arcforge-sfx")
 }
 
 fn is_ui(name: &str) -> bool {

@@ -90,6 +90,9 @@ Usage: arcforge-cli <command> [arguments]
                              Create a 7z archive, LZMA2 or stored, with solid blocks of
                              up to 256 MiB when asked, and encrypted with AES-256 when a
                              password is given
+  create [PATH...] --output EXE --format 7z --self-extracting [--level N] [--solid]
+                             On Windows, create a self-extracting 7z: a program that
+                             extracts the archive after it into a new folder beside it
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
@@ -263,6 +266,8 @@ Options:
                              and several times slower
   --solid                    create: compress RAR files as one stream, or 7z files in
                              solid blocks
+  --self-extracting          create: put the 7z after ArcForge's program for Windows,
+                             in a .exe; no password
   --volume-size SIZE         create: write a RAR volume set whose volumes hold at
                              most SIZE bytes (k, m, g as rar -v; KiB, MiB, GiB)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion

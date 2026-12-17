@@ -31,6 +31,8 @@ tempfile = "=3.27.0"
 flate2.workspace = true
 # Checks the digests `hash` prints on every system, not only where mc needs it.
 sha2.workspace = true
+# Builds a stand-in for the self-extracting program on Windows (#120).
+arcforge-sfx.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))'.dev-dependencies]
 rustix = { workspace = true, features = ["pty"] }

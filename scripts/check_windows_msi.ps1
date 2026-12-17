@@ -1461,8 +1461,11 @@ Invoke-Check 'per-user-install' {
     if (-not $NoDesktop) { Save-ProgramsAndFeatures '02-programs-and-features' }
     $gui = Get-Machine (Join-Path $UserPrograms 'arcforge.exe')
     $cli = Get-Machine (Join-Path $UserPrograms 'arcforge-cli.exe')
-    Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), arcforge-cli.exe $($cli.subsystem)."
-    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; opens_in_arcforge = $decided }
+    # The program ArcForge copies into each self-extracting 7z it creates (#120).
+    $sfx = Get-Machine (Join-Path $UserPrograms 'arcforge-sfx.exe')
+    Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3 -and $sfx.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), arcforge-cli.exe $($cli.subsystem), arcforge-sfx.exe $($sfx.subsystem)."
+    Assert ($sfx.machine -eq $gui.machine) "arcforge-sfx.exe is for $($sfx.machine), ArcForge for $($gui.machine)."
+    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; arcforge_sfx = $sfx; opens_in_arcforge = $decided }
 }
 
 Invoke-Check 'open-with-lists-arcforge' {
