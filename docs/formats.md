@@ -1590,6 +1590,36 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Checked extent
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
 
+### HFS volume (`hfs`)
+
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Mac OS Standard volumes of Mac OS 8 and earlier: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the master directory block inside a file or partition. |
+| list | partial |  | Read the catalog without mounting. Show Mac OS Roman names as stored, with a slash as a colon. |
+| metadata | partial |  | Show local modification times, type and creator codes and the locked flag. Keep resource forks and Finder info in a `._name` AppleDouble member beside the item. |
+| read_stream | partial |  | Follow extents and overflow extents. |
+| raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and Finder info. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Check B-tree nodes and counts, folder valences, the volume's file and folder counts and extent allocation. File contents have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
 ### HFS+ volume (`hfsplus`)
 
 Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Clean or journaled HFS+ with an empty journal, overflow extents, hard links, Apple file compression and Mac metadata as AppleDouble. Folder hard links stay visible, unfollowed. See [Disk images](disk-images.md).
@@ -1885,7 +1915,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | ISO-9660 and UDF images (`iso9660`) | ISO-9660/Joliet/Rock Ridge/UDF | iso, joliet, rock ridge, udf | #106 | Extensions and revisions are explicit; ISO writing needs its own decision record. |
 | NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
-| Classic HFS volume (`classic-hfs`) | HFS/HFS+/APFS | hfs standard, mac os standard | #117 | The HFS of Mac OS 8 and earlier, with MacRoman names, forks and Finder info. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |

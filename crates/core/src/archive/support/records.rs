@@ -1501,6 +1501,54 @@ const APPLE_VOLUME_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
 
+const HFS_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the master directory block inside a file or partition.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the catalog without mounting. Show Mac OS Roman names as stored, with a slash as a colon.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show local modification times, type and creator codes and the locked flag. Keep resource forks and Finder info in a `._name` AppleDouble member beside the item.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Follow extents and overflow extents.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and Finder info.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file contents.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check B-tree nodes and counts, folder valences, the volume's file and folder counts and extent allocation. File contents have no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
 const APPLE_CODECS: &[CodecRecord] = &[
     package_codec(
         "stored",
@@ -3069,13 +3117,23 @@ pub const RECORDS: &[FormatRecord] = &[
         "Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.",
     ),
     FormatRecord {
+        operations: HFS_OPERATIONS,
+        ..volume(
+            "hfs",
+            "HFS volume",
+            28,
+            &["hfs"],
+            "Mac OS Standard volumes of Mac OS 8 and earlier: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).",
+        )
+    },
+    FormatRecord {
         operations: APPLE_VOLUME_OPERATIONS,
         codecs: APPLE_CODECS,
         ..volume(
             "hfsplus",
             "HFS+ volume",
             28,
-            &["hfs", "hfsplus"],
+            &["hfsplus"],
             "Clean or journaled HFS+ with an empty journal, overflow extents, hard links, Apple file compression and Mac metadata as AppleDouble. Folder hard links stay visible, unfollowed. See [Disk images](disk-images.md).",
         )
     },
@@ -3101,14 +3159,6 @@ pub const RECORDS: &[FormatRecord] = &[
             "The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are counted and only the current files are shown. No Fusion containers. See [Disk images](disk-images.md).",
         )
     },
-    pending(
-        "classic-hfs",
-        "Classic HFS volume",
-        28,
-        &["hfs standard", "mac os standard"],
-        &[117],
-        "The HFS of Mac OS 8 and earlier, with MacRoman names, forks and Finder info.",
-    ),
     FormatRecord {
         codecs: &[package_codec(
             "deflate",

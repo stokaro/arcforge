@@ -2,6 +2,7 @@
 mod apple;
 mod compressed;
 mod ext;
+mod hfs;
 mod ntfs;
 use super::*;
 use std::io::Read as _;

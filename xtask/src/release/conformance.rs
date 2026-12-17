@@ -774,8 +774,14 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/disk/ext4-1024.img.gz#disk" => {
                 include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz")
             }
+            "tests/fixtures/disk/hfs.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/hfs.img.gz")
+            }
             "tests/fixtures/disk/hfsplus.img.gz#disk" => {
                 include_bytes!("../../../tests/fixtures/disk/hfsplus.img.gz")
+            }
+            "tests/fixtures/disk/hfs-wrapper.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/hfs-wrapper.img.gz")
             }
             "tests/fixtures/disk/hfsx.img.gz#disk" => {
                 include_bytes!("../../../tests/fixtures/disk/hfsx.img.gz")

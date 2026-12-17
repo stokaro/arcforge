@@ -1579,6 +1579,48 @@
       "test": "unverified"
     },
     {
+      "id": "hfs/hfsutils",
+      "provider": "disk-images-rs",
+      "format": "hfs",
+      "source": "tests/fixtures/disk/hfs.img.gz#disk",
+      "name": "hfs.img",
+      "creator": {"name": "hfsutils", "version": "3.2.6-15", "generator": "research/disk-fixtures/hfs.py"},
+      "input_sha256": "741a3889814c6972d0ce27adc7219389e5d0c0ebe7eada7cec67059bab0b727a",
+      "expected_by": {"name": "hfsutils and machfs", "version": "3.2.6-15, 1.3"},
+      "entries": [
+        {"id": 0, "path": "Big", "kind": "file", "size": 18000, "sha256": "35e78f95c5aee0feb6792cd83ffb407aaa32e03145a285f3301e97ee89e80f68"},
+        {"id": 1, "path": "._Big", "kind": "file", "size": 120, "sha256": "11781e8d060668e911e7b04dec4f51d376c5f91ad44cd7fa1cc409d593a98d4f"},
+        {"id": 2, "path": "Blank", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "._Blank", "kind": "file", "size": 120, "sha256": "11781e8d060668e911e7b04dec4f51d376c5f91ad44cd7fa1cc409d593a98d4f"},
+        {"id": 4, "path": "Café Notes", "kind": "file", "size": 16, "sha256": "688dff885140e983eb0878560d6b12331fa3264f1029feb0e446d2ae720f4a02"},
+        {"id": 5, "path": "._Café Notes", "kind": "file", "size": 120, "sha256": "11781e8d060668e911e7b04dec4f51d376c5f91ad44cd7fa1cc409d593a98d4f"},
+        {"id": 6, "path": "Docs", "kind": "directory"},
+        {"id": 7, "path": "Read Me", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 8, "path": "._Read Me", "kind": "file", "size": 820, "sha256": "48d6e48f358ab20bfa9e220f2a87f864a38ade3eb1f5458bbc4e60053f2863ee"},
+        {"id": 9, "path": "π Day", "kind": "file", "size": 8, "sha256": "fb81eaa0ba08ad22867f425d4eb33c0534e2233f2babe3120832fa2de1748ae5"},
+        {"id": 10, "path": "._π Day", "kind": "file", "size": 120, "sha256": "11781e8d060668e911e7b04dec4f51d376c5f91ad44cd7fa1cc409d593a98d4f"},
+        {"id": 11, "path": "Docs/Deep", "kind": "directory"},
+        {"id": 12, "path": "Docs/Empty", "kind": "directory"},
+        {"id": 13, "path": "Docs/Palette.bin", "kind": "file", "size": 1280, "sha256": "d414b085826eb06778483ba35564dc849e643359f69ed9747878ba6e54985bed"},
+        {"id": 14, "path": "Docs/._Palette.bin", "kind": "file", "size": 120, "sha256": "e1d6fbe08a99ac7d44398be9e2c6f8544f8b0412a4dbd3dbd39b8b0011eff2de"},
+        {"id": 15, "path": "Docs/Deep/Note", "kind": "file", "size": 6, "sha256": "90a12eaae3d7c866b48b8c433dccb7cfd862cf5d911a87b444a4eabc59265d0e"},
+        {"id": 16, "path": "Docs/Deep/._Note", "kind": "file", "size": 120, "sha256": "11781e8d060668e911e7b04dec4f51d376c5f91ad44cd7fa1cc409d593a98d4f"}
+      ],
+      "test": "unverified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "._Big", "describes": "Big"},
+          {"member": "._Blank", "describes": "Blank"},
+          {"member": "._Café Notes", "describes": "Café Notes"},
+          {"member": "._Read Me", "describes": "Read Me"},
+          {"member": "._π Day", "describes": "π Day"},
+          {"member": "Docs/._Palette.bin", "describes": "Docs/Palette.bin"},
+          {"member": "Docs/Deep/._Note", "describes": "Docs/Deep/Note"}
+        ]
+      }
+    },
+    {
       "id": "hfsplus/hdiutil",
       "provider": "disk-images-rs",
       "format": "hfsplus",
@@ -1586,6 +1628,35 @@
       "name": "hfsplus.img",
       "creator": {"name": "hdiutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/apple.py"},
       "input_sha256": "5b4d7d6bd6c29c9f115bb85f81d42e519d5918075f0b982fca66227926a5b973",
+      "expected_by": {"name": "macOS", "version": "27.2.1"},
+      "entries": [
+        {"id": 0, "path": "Café.txt", "kind": "file", "size": 5, "sha256": "d3fec17a10ee737186ce01b3274dc72ad5cb85678c75619299b6faf883103dca"},
+        {"id": 1, "path": "Compressed", "kind": "directory"},
+        {"id": 2, "path": "Docs", "kind": "directory"},
+        {"id": 3, "path": "._Docs", "kind": "file", "size": 152, "sha256": "449bfff41d07de0132293d1f5831efd2d7260a33c59c757ff3b9ac1237db6ea5"},
+        {"id": 4, "path": "Empty", "kind": "directory"},
+        {"id": 5, "path": "Link to Guide", "kind": "symlink"},
+        {"id": 6, "path": "Notes.txt", "kind": "file", "size": 16, "sha256": "f5db00973e3f34bbb2875dfb95bfc5f3d09b2a5eecf29b01b893ebaf469461f2"},
+        {"id": 7, "path": "._Notes.txt", "kind": "file", "size": 176, "sha256": "f651b3709388da5a644fcd9f2a30e9fef14b85ee9c8cf0212da97e25ca795015"},
+        {"id": 8, "path": "Palette.bin", "kind": "file", "size": 12544, "sha256": "6992e1401d776263df73ac88cad06e66a5f4874af7cfd6b45061d905accfa32f"},
+        {"id": 9, "path": "Scattered.bin", "kind": "file", "size": 163840, "sha256": "73b274fe536c4d1bb2d97fd586e6d50591acf3dcc5d66465fe096eb71f61afd3"},
+        {"id": 10, "path": "Compressed/Large.txt", "kind": "file", "size": 337499, "sha256": "ffaf59691450f22526d7103c256934451bba595c1f7353100c7e1b2ed8d1d735"},
+        {"id": 11, "path": "Compressed/Small.txt", "kind": "file", "size": 338, "sha256": "d82a705622f7caa737623bfe47bdfd6a4ede167f915416f61c59d71290d02c03"},
+        {"id": 12, "path": "Compressed/Zeros.bin", "kind": "file", "size": 300000, "sha256": "886715e4051e827f4fe215df3053af3f85ad0d352db2c829c7487af6d78efe30"},
+        {"id": 13, "path": "Docs/Guide link.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 14, "path": "Docs/Guide.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
+      ],
+      "test": "unverified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Docs", "describes": "Docs"}, {"member": "._Notes.txt", "describes": "Notes.txt"}]}
+    },
+    {
+      "id": "hfsplus/hfs-wrapper",
+      "provider": "disk-images-rs",
+      "format": "hfsplus",
+      "source": "tests/fixtures/disk/hfs-wrapper.img.gz#disk",
+      "name": "hfs-wrapper.img",
+      "creator": {"name": "hfsutils", "version": "3.2.6-15", "generator": "research/disk-fixtures/hfs.py"},
+      "input_sha256": "d8a578b825a8c5b4021cd7fce75c9dfaf8bfe93521665a37685440700762c492",
       "expected_by": {"name": "macOS", "version": "27.2.1"},
       "entries": [
         {"id": 0, "path": "Café.txt", "kind": "file", "size": 5, "sha256": "d3fec17a10ee737186ce01b3274dc72ad5cb85678c75619299b6faf883103dca"},

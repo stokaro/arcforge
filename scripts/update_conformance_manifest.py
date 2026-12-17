@@ -21,7 +21,9 @@ SHA-256.
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
   squashfs, cramfs  files verified by unsquashfs and fsck.cramfs
   hfsplus, hfsx, apfs  what macOS reported from the mounted volume, and the
-                  AppleDouble files ditto wrote for its metadata
+                  AppleDouble files ditto wrote for its metadata; the same
+                  for the HFS+ sample inside an HFS wrapper
+  hfs             forks and Finder info that hfsutils and machfs both read
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -599,7 +601,13 @@ def read_apple(fixture, data):
     catalog order of these samples."""
     report = json.loads((ROOT / "tests/fixtures/disk/apple-filesystems.json").read_text())
     image = report["images"][fixture["format"]]
-    assert image["image_sha256"] == sha256(data), fixture["id"]
+    if fixture["id"] == "hfsplus/hfs-wrapper":
+        # The HFS+ sample, byte for byte, inside an HFS wrapper.
+        wrapper = json.loads((ROOT / "tests/fixtures/disk/hfs-standard.json").read_text())["wrapper"]
+        assert wrapper["sha256"] == sha256(data), fixture["id"]
+        assert wrapper["inner_sha256"] == image["image_sha256"], fixture["id"]
+    else:
+        assert image["image_sha256"] == sha256(data), fixture["id"]
     found, metadata = image["entries"], image["apple_double"]
     folders = {"": []}
     for path in sorted(found):
@@ -623,6 +631,40 @@ def read_apple(fixture, data):
             if item["kind"] == "directory":
                 queue.append(path)
     return {"name": "macOS", "version": report["macos"]}, entries
+
+
+def read_hfs(fixture, data):
+    """hfsutils and machfs each read every item of the HFS sample, and the
+    generator keeps what both report. Folders come in breadth-first order
+    and items in catalog order, as hls lists them. The AppleDouble member
+    for a file's Finder info and resource fork follows it, in the layout
+    ditto writes."""
+    report = json.loads((ROOT / "tests/fixtures/disk/hfs-standard.json").read_text())
+    image = report["images"]["hfs.img"]
+    assert image["sha256"] == sha256(data), fixture["id"]
+    folders = {"": []}
+    for item in image["entries"]:
+        folders.setdefault(item["path"].rpartition("/")[0], []).append(item)
+        if item["kind"] == "directory":
+            folders.setdefault(item["path"], [])
+    entries, queue = [], [""]
+    while queue:
+        for item in folders[queue.pop(0)]:
+            path = item["path"]
+            row = {"path": path, "kind": item["kind"]}
+            if item["kind"] == "file":
+                row.update(size=item["size"], sha256=item["sha256"])
+            entries.append(row)
+            if "apple_double_sha256" in item:
+                parent, _, name = path.rpartition("/")
+                entries.append({
+                    "path": f"{parent}/._{name}" if parent else f"._{name}", "kind": "file",
+                    "size": item["apple_double_size"], "sha256": item["apple_double_sha256"],
+                })
+            if item["kind"] == "directory":
+                queue.append(path)
+    tools = report["tools"]
+    return {"name": "hfsutils and machfs", "version": f"{tools['hfsutils']}, {tools['machfs']}"}, entries
 
 
 def read_partitions(fixture, data):
@@ -871,6 +913,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_partitions(fixture, data)
     elif format_id in ("hfsplus", "hfsx", "apfs"):
         reader, entries = read_apple(fixture, data)
+    elif format_id == "hfs":
+        reader, entries = read_hfs(fixture, data)
     elif format_id in ("ihex", "uefi"):
         reader, entries = read_firmware(fixture, data, scratch)
     elif format_id == "aar":

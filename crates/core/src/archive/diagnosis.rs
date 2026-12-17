@@ -541,6 +541,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "ext2 volume" => "ext2",
         "ext3 volume" => "ext3",
         "ext4 volume" => "ext4",
+        "HFS volume" => "hfs",
         "HFS+ volume" => "hfsplus",
         "HFSX volume" => "hfsx",
         "APFS container" => "apfs",
@@ -1086,8 +1087,8 @@ mod tests {
                 "ihex" => "Intel HEX records",
                 "uefi" => "UEFI firmware files",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
-                | "ext4" | "hfsplus" | "hfsx" | "apfs" | "vdi" | "vhd" | "vhdx" | "vmdk"
-                | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs" => "disk images",
+                | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "vdi" | "vhd" | "vhdx"
+                | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs" => "disk images",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

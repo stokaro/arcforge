@@ -63,11 +63,12 @@ const EXT4: &str = "ext4";
 pub(super) fn is_volume(format: &str) -> bool {
     matches!(
         format,
-        FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4 | hfs::HFSPLUS | hfs::HFSX | apfs::APFS
+        FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4 | hfs::HFS | hfs::HFSPLUS | hfs::HFSX | apfs::APFS
     )
 }
 
-/// A file system identified by its superblock 1024 bytes in: ext or HFS+.
+/// A file system identified by its superblock 1024 bytes in: ext, HFS or
+/// HFS+.
 fn superblock(s: &[u8]) -> Option<&'static str> {
     ext::identify(s).or_else(|| hfs::identify(s))
 }
@@ -109,6 +110,7 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         EXT2 => Some("ext2 volume"),
         EXT3 => Some("ext3 volume"),
         EXT4 => Some("ext4 volume"),
+        hfs::HFS => Some("HFS volume"),
         hfs::HFSPLUS => Some("HFS+ volume"),
         hfs::HFSX => Some("HFSX volume"),
         apfs::APFS => Some("APFS container"),
@@ -323,6 +325,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT2, "ext2 volume"),
                 variant(EXT3, "ext3 volume"),
                 variant(EXT4, "ext4 volume"),
+                variant(hfs::HFS, "HFS volume"),
                 variant(hfs::HFSPLUS, "HFS+ volume"),
                 variant(hfs::HFSX, "HFSX volume"),
                 variant(apfs::APFS, "APFS container"),
@@ -371,7 +374,8 @@ impl ArchiveProvider for DiskProvider {
     fn signature_at(&self, prefix: &[u8]) -> Option<SignatureProbe> {
         (prefix.len() == 512 && signature(prefix).is_none()).then_some(SignatureProbe {
             offset: 1024,
-            length: 104,
+            // Up to the HFS wrapper's embedded volume signature and extent.
+            length: 130,
             identify: superblock,
         })
     }

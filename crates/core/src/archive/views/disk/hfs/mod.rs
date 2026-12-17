@@ -4,8 +4,10 @@
 //! data fork; its resource fork, Finder info and extended attributes become
 //! an AppleDouble member `._name` beside it, as macOS writes one on a file
 //! system without them, so extraction applies or keeps them as chosen.
+//! HFS volumes, and HFS+ volumes inside an HFS wrapper, are in `classic`.
 mod btree;
 mod catalog;
+mod classic;
 
 use super::super::index::{Index, Span, bad};
 use super::mac::{Fork, Run, Value};
@@ -16,6 +18,7 @@ use std::collections::BTreeMap;
 
 pub(super) const HFSPLUS: &str = "hfsplus";
 pub(super) const HFSX: &str = "hfsx";
+pub(super) use classic::HFS;
 
 /// Seconds from 1904-01-01 to 1970-01-01, both UTC.
 const EPOCH: u64 = 2_082_844_800;
@@ -25,8 +28,12 @@ const ATTRIBUTES_FILE: u32 = 8;
 const DATA: u8 = 0;
 const RESOURCE: u8 = 0xff;
 
-/// The volume header, 1024 bytes into the volume.
+/// The volume header, 1024 bytes into the volume. An HFS wrapper around
+/// an HFS+ volume is identified as HFS+ when `s` reaches its fields.
 pub(super) fn identify(s: &[u8]) -> Option<&'static str> {
+    if s.starts_with(b"BD") {
+        return classic::identify(s);
+    }
     if s.len() < 48 {
         return None;
     }
@@ -49,21 +56,33 @@ fn unix_time(date: u64) -> Option<u32> {
 
 pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<&'static str, ArchiveError> {
     let header = ix.read(image.part(1024, 512)?)?;
-    let format = identify(&header).ok_or_else(|| bad("missing HFS+ volume header"))?;
-    let volume = Volume::read(ix, image, &header)?;
-    let extents = Overflow::read(ix, &volume, &header)?;
+    if header.starts_with(b"BD") {
+        return classic::read(ix, image, &header);
+    }
+    read_plus(ix, image, &header)
+}
+
+fn read_plus(ix: &mut Index<'_>, image: Span, header: &[u8]) -> Result<&'static str, ArchiveError> {
+    let format = match &header[..2] {
+        b"H+" | b"HX" => identify(header),
+        _ => None,
+    }
+    .ok_or_else(|| bad("missing HFS+ volume header"))?;
+    let volume = Volume::read(ix, image, header)?;
+    let extents = Overflow::read(ix, &volume, header)?;
     let catalog = Tree::open(
         ix,
         volume.fork(&header[272..352], CATALOG_FILE, DATA, &extents)?,
+        false,
     )?;
     if format == HFSX && catalog.compare != 0xbc && catalog.compare != 0xcf {
         return Err(bad("unknown HFSX catalog name order"));
     }
-    let attributes = if be32(&header, 352 + 12) == 0 {
+    let attributes = if be32(header, 352 + 12) == 0 {
         Attributes::default()
     } else {
         let fork = volume.fork(&header[352..432], ATTRIBUTES_FILE, DATA, &extents)?;
-        let tree = Tree::open(ix, fork)?;
+        let tree = Tree::open(ix, fork, false)?;
         Attributes::read(ix, &volume, tree)?
     };
     ix.fact(
@@ -75,12 +94,15 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<&'static str, Arch
         },
     );
     ix.fact("Block size", volume.block.to_string());
-    let journaled = be32(&header, 4) & (1 << 13) != 0;
+    let journaled = be32(header, 4) & (1 << 13) != 0;
     catalog::publish(ix, journaled, &volume, &extents, &catalog, &attributes)?;
     Ok(format)
 }
 
 pub(super) struct Volume {
+    /// "HFS" or "HFS+", for messages.
+    name: &'static str,
+    /// The allocation blocks.
     image: Span,
     block: u64,
     blocks: u64,
@@ -111,6 +133,7 @@ impl Volume {
             ));
         }
         let mut volume = Self {
+            name: "HFS+",
             image,
             block,
             blocks,
@@ -148,6 +171,10 @@ impl Volume {
         })
     }
 
+    fn bad(&self, what: &str) -> ArchiveError {
+        bad(&format!("{} {what}", self.name))
+    }
+
     /// A fork from its 80-byte record, with its overflow extents.
     pub(super) fn fork(
         &self,
@@ -156,53 +183,66 @@ impl Volume {
         kind: u8,
         overflow: &Overflow,
     ) -> Result<Fork, ArchiveError> {
-        let size = be64(record, 0);
-        let total = be32(record, 12);
+        let (size, total) = (be64(record, 0), be32(record, 12));
+        self.mapped(size, total, &record[16..80], file, kind, overflow)
+    }
+
+    /// A fork of `size` bytes in `total` blocks, from the first extent
+    /// record and those in the overflow file. HFS+ extents are 8 bytes, HFS
+    /// extents 4.
+    fn mapped(
+        &self,
+        size: u64,
+        total: u64,
+        first: &[u8],
+        file: u32,
+        kind: u8,
+        overflow: &Overflow,
+    ) -> Result<Fork, ArchiveError> {
         let mut runs = Vec::new();
         let mut have = 0;
-        let mut inline = record[16..80].as_chunks::<8>().0.iter();
-        self.extents(&mut inline, &mut runs, &mut have, total)?;
+        self.extents(first, &mut runs, &mut have, total)?;
         while have < total {
             let more = overflow
                 .0
                 .get(&(kind, file, have as u32))
-                .ok_or_else(|| bad("missing HFS+ extents overflow record"))?;
+                .ok_or_else(|| self.bad("fork without its extents overflow record"))?;
             let before = have;
-            self.extents(
-                &mut more.as_chunks::<8>().0.iter(),
-                &mut runs,
-                &mut have,
-                total,
-            )?;
+            self.extents(more, &mut runs, &mut have, total)?;
             if have == before {
-                return Err(bad("empty HFS+ extents overflow record"));
+                return Err(self.bad("extents overflow record is empty"));
             }
         }
         if size > total * self.block {
-            return Err(bad("HFS+ fork larger than its blocks"));
+            return Err(self.bad("fork larger than its blocks"));
         }
         Fork::new(size, runs.into_iter().map(Run::Data).collect())
     }
 
-    fn extents<'a>(
+    fn extents(
         &self,
-        list: &mut impl Iterator<Item = &'a [u8; 8]>,
+        list: &[u8],
         runs: &mut Vec<Span>,
         have: &mut u64,
         total: u64,
     ) -> Result<(), ArchiveError> {
+        let wide = self.name != classic::NAME;
         let mut ended = false;
-        for extent in list {
-            let (start, count) = (be32(extent, 0), be32(extent, 4));
+        for extent in list.chunks_exact(if wide { 8 } else { 4 }) {
+            let (start, count) = if wide {
+                (be32(extent, 0), be32(extent, 4))
+            } else {
+                (be16(extent, 0), be16(extent, 2))
+            };
             if count == 0 {
                 ended = true;
                 continue;
             }
             if ended || *have + count > total {
-                return Err(bad("HFS+ extents disagree with the block count"));
+                return Err(self.bad("extents disagree with the block count"));
             }
             if start + count > self.blocks || !self.allocated(start, count) {
-                return Err(bad("HFS+ extent in unallocated or missing blocks"));
+                return Err(self.bad("extent in unallocated or missing blocks"));
             }
             runs.push(self.image.table(start * self.block, count, self.block)?);
             *have += count;
@@ -251,7 +291,7 @@ impl Overflow {
             return Ok(Self::default());
         }
         let fork = volume.fork(&h[192..272], EXTENTS_FILE, DATA, &Self::default())?;
-        let tree = Tree::open(ix, fork)?;
+        let tree = Tree::open(ix, fork, false)?;
         let mut map = BTreeMap::new();
         tree.leaves(ix, |ix, key, data, _| {
             if key.len() < 10 || data.len() < 64 {

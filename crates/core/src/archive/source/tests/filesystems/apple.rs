@@ -10,6 +10,10 @@ const APFS: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/apf
 /// The first 7 MiB of a 1.5 GiB container; the rest is zeros.
 const VOLUMES: &[u8] =
     include_bytes!("../../../../../../../tests/fixtures/disk/apfs-volumes.img.gz");
+/// The HFS+ sample inside an HFS wrapper, which 7-Zip reads as the bare
+/// volume; see tests/fixtures/disk/hfs-standard.json.
+const WRAPPED: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/disk/hfs-wrapper.img.gz");
 const NFD: &str = "Caf\u{65}\u{301}.txt";
 const NFC: &str = "Caf\u{e9}.txt";
 
@@ -125,6 +129,26 @@ fn hfs_plus_and_hfsx_list_links_forks_compression_and_overflow_extents() {
             "{details:?}"
         );
     }
+}
+
+#[test]
+fn an_hfs_plus_volume_in_an_hfs_wrapper_opens_as_the_volume() {
+    let dir = Folder::new();
+    let file = dir.write("Wrapped.img", &image(WRAPPED));
+    assert!(
+        detect_file(&file, &budget())
+            .unwrap()
+            .find("hfsplus")
+            .is_ok()
+    );
+    let doc = open(&file, &budget(), None).unwrap();
+    verify(&doc, "hfsplus", NFD);
+    let details = doc.session.metadata_properties(None).format_details;
+    assert!(details.iter().any(|d| d.label == "Wrapper"), "{details:?}");
+    // A wrapper whose embedded extent misses the HFS+ volume header.
+    let mut moved = image(WRAPPED);
+    moved[1024 + 127] ^= 1;
+    invalid(&moved, "hfs+ volume");
 }
 
 #[test]
