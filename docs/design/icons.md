@@ -276,7 +276,10 @@ Requirements:
 
 Continue in the same chat with "four more, different from all before", or
 "more in the spirit of number 2", until there are candidates worth refining.
-Judge the shapes; colors can change later.
+To see how the favorites would look finished, ask: "show these as finished,
+modern app icons on a rounded-square tile, with soft depth and a light glassy
+material, in the same 2 x 2 grid". Judge the shapes first; colors and
+material can change later.
 
 ### M2. Refine a mark
 
