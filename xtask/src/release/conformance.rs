@@ -1195,13 +1195,11 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                 .map(|entries| {
                     listed = entries;
                     if !reference.unextracted.is_empty() {
-                        file_ids = listed
-                            .iter()
-                            .filter(|(_, name)| {
-                                matches!(reference.tree.get(*name), Some(Member::File { .. }))
-                            })
-                            .map(|(id, _)| id.to_string())
-                            .collect();
+                        file_ids = selected_without_links(
+                            &listed,
+                            &reference.tree,
+                            &reference.unextracted,
+                        );
                     }
                 }),
                 "test" => check_test(&value, &listed, reference.check),
@@ -1335,6 +1333,32 @@ fn write_disk_inputs(work: &Path) -> Result<()> {
 
 fn normalized(name: &str) -> &str {
     name.strip_suffix('/').unwrap_or(name)
+}
+
+/// The entries to extract from an archive that has links or special files:
+/// its regular files, and the folders that hold nothing, which the expected
+/// tree has too and no file brings along. A folder with a link in it would
+/// bring the link, so it is left to its files.
+fn selected_without_links(
+    listed: &BTreeMap<u64, String>,
+    tree: &Tree,
+    unextracted: &BTreeMap<String, &'static str>,
+) -> Vec<String> {
+    listed
+        .iter()
+        .filter(|(_, name)| match tree.get(*name) {
+            Some(Member::File { .. }) => true,
+            Some(Member::Directory) => {
+                let inside = format!("{name}/");
+                !tree
+                    .keys()
+                    .chain(unextracted.keys())
+                    .any(|other| other.starts_with(&inside))
+            }
+            None => false,
+        })
+        .map(|(id, _)| id.to_string())
+        .collect()
 }
 
 fn check_listing(
@@ -2189,4 +2213,45 @@ pub(crate) fn passing_core_report(target: &str, commit: &str) -> Result<(Value, 
         "cases": cases,
     });
     Ok((report, manifest))
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    /// The ISO 9660 fixture with Rock Ridge has a link and an empty folder:
+    /// the empty folder is extracted too, and a folder with the link in it
+    /// is left to its files.
+    #[test]
+    fn an_archive_with_links_extracts_its_files_and_its_empty_folders() {
+        let file = || Member::File {
+            size: 1,
+            sha256: String::new(),
+        };
+        let tree: Tree = [
+            ("Docs".to_owned(), Member::Directory),
+            ("Docs/Guide.txt".to_owned(), file()),
+            ("Empty".to_owned(), Member::Directory),
+            ("Links".to_owned(), Member::Directory),
+            ("README.txt".to_owned(), file()),
+        ]
+        .into();
+        let unextracted = BTreeMap::from([("Links/to-readme".to_owned(), "symlink")]);
+        let listed: BTreeMap<u64, String> = [
+            "Docs",
+            "Docs/Guide.txt",
+            "Empty",
+            "Links",
+            "Links/to-readme",
+            "README.txt",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(id, name)| (id as u64, name.to_owned()))
+        .collect();
+        assert_eq!(
+            selected_without_links(&listed, &tree, &unextracted),
+            ["1", "2", "5"]
+        );
+    }
 }
