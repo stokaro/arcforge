@@ -5,8 +5,8 @@
   "package_count": 574,
   "files": {
     ".gitattributes": "cacad3911317e2ea150609bfabd03a4ed000f11c0aab271860a5e0b730988776",
-    "Cargo.lock": "892d75f2d5708b700b17640037e77279ca8c1a627804afee840f52706d17d09d",
-    "Cargo.toml": "29d0fae7297a1ce5651ac614e0f8046ed74501efb997bc3b3eb5d3067f4dc2b1",
+    "Cargo.lock": "993a6af2d1415c32c56b5cd48a97bf4ccf9d5c5e5d6a367b2aa00534ed698624",
+    "Cargo.toml": "c5ac110616b5f470950f9f737b3f7f0ab8fd396097d7f6645f98b039ab91d145",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "c1f3ed34fa9af7d58c644874227971df3174fdaa8ec2cddc0fdd0ef39f7a80b8",
     "apps/arcforge/Cargo.toml": "874c55dfba07a18c5dd977a6b2b47fd73dd5311de04146ddcef2c53f1ba9b8b7",
@@ -21,6 +21,7 @@
     "crates/preview-windows/Cargo.toml": "4f49cef2c78cb6762cf5f79c87f87d401e0ebe29e02e361ee4d57c7685a225df",
     "crates/quicklook-macos/Cargo.toml": "16405861d50dac95ee9e0e6c5972807871eb7e39c289f39087a2a0e93ae59e29",
     "crates/save-name/Cargo.toml": "9e56f815ae642be1f8be03d8be8e156ea4b2b9b20f1087265153bbc692bd4f77",
+    "crates/spotlight-macos/Cargo.toml": "5d00cb7dc81bdefe8ed01a14f2b0376668ad04c2fe15cd92a6169e99c22a8a9a",
     "crates/ui-egui/Cargo.toml": "ed0793e4ce2469687d02fa172415a12bcb4558839582f4cbdc9ef6125282c347",
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
     "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",

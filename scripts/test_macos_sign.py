@@ -339,6 +339,20 @@ class SigningTests(unittest.TestCase):
         self.assertIn(macos_sign.APPEX_ENTITLEMENTS, signing[1])
         self.assertNotIn("--entitlements", signing[2])
 
+    def test_the_spotlight_importer_is_signed_before_the_app_without_entitlements(self):
+        importer = self.staging / macos_sign.IMPORTER_EXECUTABLE
+        importer.parent.mkdir(parents=True)
+        importer.write_bytes(b"library")
+        with patch.object(macos_sign, "command") as command, patch.object(macos_sign, "verify_extension"):
+            macos_sign.sign_bundle(self.staging, "-")
+        signing = [args for args, _ in command.call_args_list if "--sign" in args]
+        self.assertEqual([args[-1] for args in signing[2:]], [self.staging / macos_sign.IMPORTER, self.staging / macos_sign.APP])
+        self.assertNotIn("--entitlements", signing[2])
+        self.assertIn(("codesign", "--verify", "--strict", "--verbose=2", self.staging / macos_sign.IMPORTER),
+                      [args for args, _ in command.call_args_list])
+        with self.assertRaisesRegex(ValueError, "not of the App Store variant"):
+            macos_sign.sign_app_store(self.staging)
+
     def test_the_unpacker_is_signed_alone_in_the_sandbox(self):
         signed = []
 

@@ -435,6 +435,27 @@ registration.
 A declaration is never taken as activation: that macOS chose ArcForge's
 extension for a file comes only from the Quick Look host.
 
+### Spotlight importer
+
+The direct-download variants, full and free, also contain the Spotlight
+importer (#104) at
+`ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter`, bundle ID
+`com.stokaro.arcforge.spotlight`. Its executable, `ArcForgeSpotlight`, is the
+`arcforge-spotlight-macos` library, a CFPlugIn whose install name names no
+build folder. The packager writes its Info.plist: the factory and importer
+type of the CFPlugIn contract, the archive types it claims (those ArcForge
+opens, without the six macOS's own importer indexes) and the types the
+application imports. Spotlight does not load it from there; the user copies
+it to `~/Library/Spotlight` from the ArcForge menu
+([decision](decisions/spotlight-importer.md)). Signing seals it after the
+Quick Look extension and before the application, without entitlements and
+with hardened runtime. `verify-package` compares its Info.plist with the
+contract and checks the library's architectures, deployment target and the
+factory it exports; the deep signature check of the application covers it. The App Store variants
+have no importer, and signing them refuses a bundle that has one.
+`scripts/macos_spotlight_check.py` checks a packaged app against real
+Spotlight searches.
+
 ### Application icon
 
 The macOS bundle declares the `ArcForge` catalog icon and its

@@ -30,6 +30,11 @@ APP = "ArcForge.app"
 # The Quick Look extension is signed with its own entitlements after the
 # bundled CLI and before the app that contains it.
 APPEX = f"{APP}/Contents/PlugIns/ArcForgeQuickLook.appex"
+# The Spotlight importer of the direct-download variants (#104): a CFPlugIn
+# that Spotlight's own process loads, signed without entitlements before
+# the app. The user copies it to ~/Library/Spotlight from the ArcForge menu.
+IMPORTER = f"{APP}/Contents/PlugIns/ArcForgeSpotlight.mdimporter"
+IMPORTER_EXECUTABLE = f"{IMPORTER}/Contents/MacOS/ArcForgeSpotlight"
 SOURCE = Path(__file__).resolve().parent.parent
 APPEX_ENTITLEMENTS = SOURCE / "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
 DEVELOPER_APP_ENTITLEMENTS = SOURCE / "release/developer-id/ArcForge.entitlements"
@@ -184,9 +189,10 @@ def verify_entitlements(bundle, executable, entitlements, label):
 
 def sign_bundle(staging, identity, keychain=None):
     """Sign inside out: the bundled CLI, the Quick Look extension with its
-    entitlements, then the app, which signs its main executable. The
-    standalone CLI is a copy of the signed bundled one. Identity "-" signs
-    ad hoc, without a keychain or timestamp, to check this path."""
+    entitlements, the Spotlight importer when the bundle has one, then the
+    app, which signs its main executable. The standalone CLI is a copy of
+    the signed bundled one. Identity "-" signs ad hoc, without a keychain or
+    timestamp, to check this path."""
     options = ["--force", "--options", "runtime"]
     developer_id = identity != "-"
     if developer_id:
@@ -200,9 +206,13 @@ def sign_bundle(staging, identity, keychain=None):
     extension = DEVELOPER_APPEX_ENTITLEMENTS if developer_id else APPEX_ENTITLEMENTS
     app_options = ["--entitlements", DEVELOPER_APP_ENTITLEMENTS] if developer_id else []
     command("codesign", *options, "--entitlements", extension, "--sign", identity, staging / APPEX)
+    if (staging / IMPORTER).exists():
+        command("codesign", *options, "--sign", identity, staging / IMPORTER)
     command("codesign", *options, *app_options, "--sign", identity, staging / APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
     verify_extension(staging, extension)
+    if (staging / IMPORTER).exists():
+        command("codesign", "--verify", "--strict", "--verbose=2", staging / IMPORTER)
     if developer_id:
         verify_entitlements(staging / APP, staging / PAYLOADS[0], DEVELOPER_APP_ENTITLEMENTS, "ArcForge")
 
@@ -211,7 +221,7 @@ def sign_app_store(staging):
     """Sign the App Store variant ad hoc, inside out like `sign_bundle`. The
     sandbox is in the signature, so a disposable machine can test it without
     Apple's certificate, which is for the package of the release."""
-    if any((staging / path).exists() for path in (*PAYLOADS[1:], REPORT)):
+    if any((staging / path).exists() for path in (*PAYLOADS[1:], IMPORTER, REPORT)):
         raise ValueError("this is a bundle of the full variant, not of the App Store variant")
     options = ["--force", "--options", "runtime", "--sign", "-", "--entitlements"]
     extension = APP_STORE_ENTITLEMENTS / "ArcForgeQuickLook.entitlements"
@@ -239,7 +249,8 @@ def verify(staging):
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
     verify_extension(staging, DEVELOPER_APPEX_ENTITLEMENTS)
     verify_entitlements(staging / APP, staging / PAYLOADS[0], DEVELOPER_APP_ENTITLEMENTS, "ArcForge")
-    for relative in (*PAYLOADS, EXTENSION[0]):
+    importer = (IMPORTER_EXECUTABLE,) if (staging / IMPORTER).exists() else ()
+    for relative in (*PAYLOADS, EXTENSION[0], *importer):
         command("codesign", "--verify", "--strict", "--verbose=2", staging / relative)
         verify_identity(staging / relative)
     command("xcrun", "stapler", "validate", staging / APP)
@@ -410,8 +421,9 @@ def zip_round_trip(staging, directory):
     restored = directory / "restored"
     with zipfile.ZipFile(archive_path) as archive:
         archive.extractall(restored)
-    for relative in (*PAYLOADS, EXTENSION[0]):
-        (restored / relative).chmod(0o755)
+    for relative in (*PAYLOADS, EXTENSION[0], IMPORTER_EXECUTABLE):
+        if (restored / relative).exists():
+            (restored / relative).chmod(0o755)
     return restored
 
 

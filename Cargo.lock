@@ -454,6 +454,14 @@ name = "arcforge-save-name"
 version = "0.1.0-dev"
 
 [[package]]
+name = "arcforge-spotlight-macos"
+version = "0.1.0-dev"
+dependencies = [
+ "arcforge-core",
+ "tempfile",
+]
+
+[[package]]
 name = "arcforge-ui-egui"
 version = "0.1.0-dev"
 dependencies = [

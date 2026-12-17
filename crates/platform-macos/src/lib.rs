@@ -1061,6 +1061,9 @@ pub struct Edition<'a> {
     pub application: &'a str,
     /// Only direct-download bundles may install a link outside the app.
     pub command_line_tool: bool,
+    /// Only direct-download bundles carry the Spotlight importer, which the
+    /// user installs in `~/Library/Spotlight` from the ArcForge menu.
+    pub spotlight_importer: bool,
     pub offers: &'a dyn Fn(&Command) -> bool,
 }
 
@@ -1070,6 +1073,7 @@ impl Default for Edition<'_> {
             name: None,
             application: "ArcForge",
             command_line_tool: true,
+            spotlight_importer: true,
             offers: &|_| true,
         }
     }

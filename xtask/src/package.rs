@@ -17,6 +17,7 @@ pub(crate) mod explorer_preview;
 pub(crate) mod macho;
 pub(crate) mod msi;
 pub(crate) mod quicklook;
+pub(crate) mod spotlight;
 #[cfg(test)]
 mod tests;
 pub(crate) mod universal;
@@ -65,6 +66,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     if target.contains("apple") {
         if delivery.variant.has_quick_look_extension() {
             build.args(["-p", quicklook::PACKAGE]);
+        }
+        if delivery.variant.has_spotlight_importer() {
+            build.args(["-p", spotlight::PACKAGE]);
         }
         // The published minimum is the one the linker records, so the
         // check below can hold every executable to it.
@@ -137,6 +141,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         )?;
         if delivery.variant.has_quick_look_extension() {
             quicklook::stage(&binary_dir, &staging, delivery)?;
+        }
+        if delivery.variant.has_spotlight_importer() {
+            spotlight::stage(&binary_dir, &staging, delivery)?;
         }
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {

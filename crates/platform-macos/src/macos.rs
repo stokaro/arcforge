@@ -62,6 +62,7 @@ pub(crate) mod open_documents;
 mod open_path;
 mod outbound_drag;
 mod password;
+mod spotlight;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
 pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
@@ -476,6 +477,8 @@ enum Action {
     Collect,
     CollectionArchive,
     ClearCollection,
+    InstallSpotlight,
+    RemoveSpotlight,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -700,6 +703,8 @@ impl Action {
             115 => Self::Collect,
             116 => Self::CollectionArchive,
             117 => Self::ClearCollection,
+            118 => Self::InstallSpotlight,
+            119 => Self::RemoveSpotlight,
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -716,6 +721,7 @@ impl Action {
         match self {
             Self::Unavailable => false,
             Self::InstallCli | Self::RemoveCli => cli_tool::available(),
+            Self::InstallSpotlight | Self::RemoveSpotlight => spotlight::available(),
             Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
             // Windows of their own, which a running task does not block.
             Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
@@ -946,6 +952,8 @@ impl Action {
             Self::Unavailable
             | Self::InstallCli
             | Self::RemoveCli
+            | Self::InstallSpotlight
+            | Self::RemoveSpotlight
             | Self::IconsOnly
             | Self::IconsAndLabels
             | Self::TextOnly
@@ -996,6 +1004,9 @@ struct TargetIvars {
     /// Free.
     application: String,
     command_line_tool: bool,
+    /// Whether the edition carries the Spotlight importer the user can
+    /// install (#104).
+    spotlight_importer: bool,
     /// The tags of the actions that the edition does not have.
     left_out: Vec<isize>,
     /// A context menu waiting to open outside winit's event handler, with
@@ -1677,6 +1688,7 @@ impl ShellTarget {
             edition: edition.name.map(str::to_owned),
             application: edition.application.to_owned(),
             command_line_tool: edition.command_line_tool,
+            spotlight_importer: edition.spotlight_importer,
             left_out,
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
@@ -1684,6 +1696,10 @@ impl ShellTarget {
             tracking_menu: RefCell::new(None),
             menu_dismiss: RefCell::new(None),
         });
+        if edition.spotlight_importer {
+            // An installed importer follows the app's updates.
+            spotlight::refresh();
+        }
         // SAFETY: NSObject.init has this exact signature; ivars are initialized
         // before the superclass initializer can expose the object to AppKit.
         unsafe { msg_send![super(allocated), init] }
@@ -1824,6 +1840,18 @@ impl ShellTarget {
                 };
                 let appearance = self.ivars().state.borrow().appearance;
                 cli_tool::choose(task, appearance);
+            }
+            return;
+        }
+        if matches!(action, Action::InstallSpotlight | Action::RemoveSpotlight) {
+            if self.ivars().spotlight_importer {
+                let task = if matches!(action, Action::InstallSpotlight) {
+                    spotlight::Task::Install
+                } else {
+                    spotlight::Task::Remove
+                };
+                let appearance = self.ivars().state.borrow().appearance;
+                spotlight::choose(task, appearance);
             }
             return;
         }
@@ -2888,6 +2916,23 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
             "Remove Command-Line Tool…",
             "",
             Action::RemoveCli,
+        );
+    }
+    if target.ivars().spotlight_importer {
+        if !target.ivars().command_line_tool {
+            application.addItem(&NSMenuItem::separatorItem(mtm));
+        }
+        target.add_menu_item(
+            &application,
+            "Install Spotlight Importer…",
+            "",
+            Action::InstallSpotlight,
+        );
+        target.add_menu_item(
+            &application,
+            "Remove Spotlight Importer…",
+            "",
+            Action::RemoveSpotlight,
         );
     }
     application.addItem(&NSMenuItem::separatorItem(mtm));

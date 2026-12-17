@@ -27,6 +27,8 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | ArcForge | Settings… | Command-Comma |
 | ArcForge | Install Command-Line Tool… |  |
 | ArcForge | Remove Command-Line Tool… |  |
+| ArcForge | Install Spotlight Importer… |  |
+| ArcForge | Remove Spotlight Importer… |  |
 | ArcForge | Hide ArcForge | Command-H |
 | ArcForge | Hide Others | Option-Command-H |
 | ArcForge | Show All |  |

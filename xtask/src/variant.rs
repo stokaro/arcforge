@@ -123,6 +123,13 @@ impl Variant {
         self != Self::UnpackerFree
     }
 
+    /// Whether the macOS application carries the Spotlight importer the
+    /// user can install (#104). A sandboxed app cannot write to
+    /// `~/Library/Spotlight`, so only the direct-download variants do.
+    pub(crate) fn has_spotlight_importer(self) -> bool {
+        !self.sandboxed()
+    }
+
     /// The Cargo commands of `operation` (`build`, `test` or `clippy`), each
     /// as its arguments before and after `--`; `None` for the whole
     /// workspace. ArcForge Unpacker Free compiles the application and the

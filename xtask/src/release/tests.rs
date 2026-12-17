@@ -70,8 +70,14 @@ fn fixture_root(path: &Path) -> Result<()> {
 }
 
 fn mac_fixture_code(name: &str, cpu: u32, variant: Variant) -> String {
+    // The Spotlight importer's library names the factory it exports.
+    let factory = if name == crate::package::spotlight::EXECUTABLE {
+        "_MetadataImporterPluginFactory;"
+    } else {
+        ""
+    };
     format!(
-        "{name} for {cpu:#x};arcforge-build-variant={};",
+        "{name} for {cpu:#x};arcforge-build-variant={};{factory}",
         variant.name()
     )
 }
@@ -205,11 +211,28 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             staging.0.join(application.contents("Info.plist")),
             crate::package::macos_bundle_info_plist(target.variant, target.minimum_macos()?),
         )?;
-        for relative in crate::package::quicklook::bundle_files(target.variant) {
+        for relative in crate::package::quicklook::bundle_files(target.variant)
+            .into_iter()
+            .chain(crate::package::spotlight::bundle_files(target.variant))
+        {
             let destination = staging.0.join(relative);
             fs::create_dir_all(destination.parent().unwrap())?;
             fs::write(&destination, b"fixture signature")?;
         }
+    }
+    if target.target.contains("apple") && target.variant.has_spotlight_importer() {
+        let contents = staging
+            .0
+            .join(crate::package::spotlight::BUNDLE)
+            .join("Contents");
+        fs::write(
+            contents.join("Info.plist"),
+            crate::package::spotlight::info_plist(target.minimum_macos()?),
+        )?;
+        let library = contents
+            .join("MacOS")
+            .join(crate::package::spotlight::EXECUTABLE);
+        fs::write(&library, variant_executable(target, &library))?;
     }
     if target.target.contains("apple") && target.variant.has_quick_look_extension() {
         let extension = staging.0.join(crate::package::quicklook::APPEX);
@@ -2387,9 +2410,9 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
     )?;
 
     let records = universal::compare(&merged, &parts)?;
-    // Two slices each of the app, its CLI, the standalone CLI and the
-    // Quick Look extension.
-    assert_eq!(records.len(), 8);
+    // Two slices each of the app, its CLI, the standalone CLI, the Quick
+    // Look extension and the Spotlight importer.
+    assert_eq!(records.len(), 10);
     assert_eq!(records[0]["file"], GUI);
     assert_eq!(records[0]["architecture"], "x86_64");
     assert_eq!(records[1]["architecture"], "arm64");

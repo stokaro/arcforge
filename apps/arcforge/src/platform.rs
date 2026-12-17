@@ -1069,6 +1069,8 @@ impl NativeShell {
                         application: workspace.edition().application_name(),
                         command_line_tool: workspace.edition().installs_command_line_tool()
                             && arcforge_platform_macos::own_bundle().is_some(),
+                        spotlight_importer: workspace.edition().installs_command_line_tool()
+                            && arcforge_platform_macos::own_bundle().is_some(),
                         offers: &|command| offers(workspace, command),
                     };
                     let viewport = context.viewport_id();

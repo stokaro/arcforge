@@ -1,0 +1,33 @@
+[package]
+name = "arcforge-spotlight-macos"
+description = "ArcForge Spotlight importer: the names inside archives for Spotlight on macOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
+repository.workspace = true
+
+# The importer binary inside ArcForgeSpotlight.mdimporter: a CFPlugIn that
+# Spotlight's mdworker loads. The rlib is for the tests.
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+arcforge-core.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+# The private macos module is the only native FFI boundary. It documents and
+# locally permits the CoreFoundation calls of the CFPlugIn contract; portable
+# code denies unsafe code. See README.md.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+# As in the workspace's lints, which this crate cannot inherit.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

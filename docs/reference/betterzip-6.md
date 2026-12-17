@@ -1701,6 +1701,13 @@ does both jobs and a drop beside the tiles still opens the archive. Test is
 always the first tile. Collect Mode gathers into a list that New Archive
 then reviews, so nothing is written before the user sees the plan. [Decision](../decisions/drop-bar.md)
 
+**Spotlight importer (#104).** BetterZip 6 keeps its importer in
+`BetterZip.app/Contents/Library/Spotlight`, so Spotlight uses it once the app
+is opened. macOS's own importer already indexes the names inside ZIP and TAR
+archives. ArcForge's importer covers the other formats, reads only names, and
+is installed and removed from the ArcForge menu, because #104 asks for an
+explicit choice. [Decision](../decisions/spotlight-importer.md)
+
 **Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
 the Windows and Linux capture showed the trailing toolbar controls clipped.
 The compact layout keeps both pane toggles, Extract, Save, Search, and the
