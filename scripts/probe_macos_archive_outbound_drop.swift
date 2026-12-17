@@ -884,36 +884,35 @@ private func inventory(_ root: URL) throws -> [Output] {
     }
     try drag(from)
     try authorize()
-    let total: Int
+    let found: (Int, Int, CGPoint)
     // Each distinct reading of the status row, to tell a drop that ran
     // past the window from one that never showed its progress.
     var seen = [String]()
     do {
         // Stop once a part is complete and the next one is still written.
-        total = try wait("ArcForge did not show the drop writing its second part", timeout: 60) {
+        // Find the button in the same poll and press it at once: a release
+        // build finishes a part in about a second, less than a capture takes.
+        found = try wait("ArcForge did not show the drop writing its second part", timeout: 60) {
             let progress = dropProgress(window)
             if let (done, total) = progress, seen.last != "\(done) of \(total)" {
                 seen.append("\(done) of \(total)")
             }
-            guard let (done, total) = progress, total == 4, (1..<total).contains(done)
-            else { return nil as (Int, Int)? }
-            return (done, total)
-        }.1
+            guard let (done, total) = progress, total == 4, (1..<total).contains(done),
+                  let stop = button(window, "Stop"), let frame = bounds(stop)
+            else { return nil as (Int, Int, CGPoint)? }
+            let press = CGPoint(x: frame.midX, y: frame.midY)
+            return hit(press, owner: application.processIdentifier) ? (done, total, press) : nil
+        }
     } catch {
         try? capture(output, "01-stop-not-reached")
         let kept = (try? inventory(target))?.map { "\($0.path) \($0.size)" } ?? []
         throw Failure("\(error). Progress seen: \(seen). Texts: \(texts(window)). Destination: \(kept)")
     }
-    try capture(output, "01-arcforge-writing-dropped-items")
-    let stop = try wait("The status row had no Stop button") { button(window, "Stop") }
-    guard let frame = bounds(stop) else { throw Failure("The Stop button had no frame") }
-    let press = CGPoint(x: frame.midX, y: frame.midY)
-    try require(hit(press, owner: application.processIdentifier), "The Stop button was covered")
-    guard let (before, count) = dropProgress(window), count == total, (1..<total).contains(before)
-    else { throw Failure("The last part finished before Stop could be pressed") }
+    let (before, total, press) = found
     try post(.leftMouseDown, press)
     try post(.leftMouseUp, press)
     print("Pressed Stop at \(press) while the status row read \(before) of \(total)")
+    try capture(output, "01-arcforge-stop-pressed")
     do {
         _ = try wait("The drop did not end after Stop", timeout: 30) {
             dropProgress(window) == nil && button(window, "Stop") == nil ? true : nil
