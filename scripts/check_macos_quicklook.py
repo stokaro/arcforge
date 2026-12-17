@@ -27,7 +27,10 @@ developer Mac. The script
    started once more, and both attempts are recorded;
 6. closes a preview and opens another, and with --automation also moves
    to the next file inside one panel, reading the panel's title from its
-   capture with text recognition, and presses Space on a file in Finder;
+   capture with text recognition, and presses Space on a file in Finder.
+   The right arrow key is pressed again, up to three times, while the
+   panel stays on the first file, and each press records which process
+   was in front;
 7. with --open-in-app and --automation, clicks Open in ArcForge in
    Finder's panel with a posted mouse event, found by text recognition in
    a capture of the panel and in its accessibility tree: on a ZIP while
@@ -594,21 +597,30 @@ def quick_look(
                 helper, viewer.pid, png.with_name(f"{png.stem}-before-key.png"),
             )
             # The key goes to the frontmost process, which a panel started
-            # from a script is not; bring qlmanage forward first.
-            pressed = run(
-                "osascript",
-                "-e", "tell application \"System Events\"",
-                "-e", f"set frontmost of (first process whose unix id is {viewer.pid}) to true",
-                "-e", "delay 0.5",
-                "-e", "key code 124",
-                "-e", "end tell",
-                check=False, timeout=30,
-            )
-            result["next_key"] = (
-                {"status": "pressed"} if pressed.returncode == 0
-                else {"status": "unavailable", "reason": pressed.stderr.strip()}
-            )
-            if pressed.returncode == 0:
+            # from a script is not; bring qlmanage forward first. On a CI
+            # runner another process can still be in front when the key is
+            # sent, so a key that left the panel on the first file is sent
+            # again, up to three times, and each press records the process
+            # in front. A preview that swallows the key keeps the panel
+            # where it is however often it is pressed, so the check still
+            # fails then.
+            presses = []
+            for _ in range(3):
+                pressed = run(
+                    "osascript",
+                    "-e", "tell application \"System Events\"",
+                    "-e", f"set frontmost of (first process whose unix id is {viewer.pid}) to true",
+                    "-e", "delay 0.5",
+                    "-e", "set frontPid to unix id of first process whose frontmost is true",
+                    "-e", "key code 124",
+                    "-e", "end tell",
+                    "-e", "return frontPid",
+                    check=False, timeout=30,
+                )
+                if pressed.returncode != 0:
+                    break
+                front = pressed.stdout.strip()
+                presses.append({"front_pid": front, "front_is_panel": front == str(viewer.pid)})
                 # Quick Look prepares the next file before the panel moves
                 # to it, so a second log line does not show the move; the
                 # panel's title does.
@@ -616,6 +628,12 @@ def quick_look(
                     helper, viewer.pid, png.with_name(f"{png.stem}-after-key.png"),
                     paths[-1].name, options.timeout,
                 )
+                if result["titles"].get("shows") or result["titles"].get("status") != "observed":
+                    break
+            result["next_key"] = (
+                {"status": "pressed", "presses": presses} if presses
+                else {"status": "unavailable", "reason": pressed.stderr.strip()}
+            )
         # Let the outline draw before the capture.
         time.sleep(options.settle)
         result["capture"] = capture(png, helper, viewer.pid)

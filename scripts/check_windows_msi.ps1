@@ -680,6 +680,9 @@ $Previewed = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\SystemF
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
 # The rows of the ExplorerPreview feature, and the rest.
 $PreviewRows = @($Owned | Where-Object { $_[4] -like 'ExplorerPreview*' })
+# The preview components of the extensions another program previewed
+# before the check; set once the handlers are read, below.
+$ForeignPreviews = @()
 $OtherRows = @($Owned | Where-Object { $_[4] -notlike 'ExplorerPreview*' })
 
 $os = Get-CimInstance Win32_OperatingSystem
@@ -907,6 +910,9 @@ function Resolve-Data([string]$Value, [string]$Folder) {
 function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
     $present = @(); $missing = @(); $wrong = @()
     foreach ($row in $Expected) {
+        # The installer leaves such an extension to its handler, so neither
+        # of its rows is written, and a key there belongs to that program.
+        if ($ForeignPreviews -contains $row[4]) { continue }
         $key = "$($Hives[$Hive])\$($row[1])"
         $name = if ($null -eq $row[2]) { '' } else { $row[2] }
         $actual = Get-Value $key $name
@@ -933,6 +939,10 @@ function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
 function Assert-Registered([string]$Hive, [string]$Folder) {
     $state = Get-OwnedState $Hive $Folder
     Assert ($state.missing.Count -eq 0) "Missing $Hive registrations: $($state.missing -join '; ')"
+    # A per-machine installation gives way to the machine's handler only.
+    $held = if ($Hive -eq 'machine') { $ForeignMachine } else { $Foreign }
+    $taken = @($held | Where-Object { (Get-Handler $Hive $_) -eq $PreviewClass })
+    Assert ($taken.Count -eq 0) "The $Hive installation took the preview of $($taken -join ', ') from another program."
     Assert ($state.wrong.Count -eq 0) "Wrong $Hive registrations: $($state.wrong -join '; ')"
     $other = if ($Hive -eq 'user') { 'machine' } else { 'user' }
     $leak = Get-OwnedState $other $null
@@ -1363,6 +1373,18 @@ Invoke-Check 'competing-default-handler' {
 
 $PreviewsBefore = Get-Previews
 Save-Json $PreviewsBefore 'previews-before.json'
+# Windows previews some types itself, such as .mht and .mhtml. The installer
+# and regsvr32 leave an extension that the user or the machine previews with
+# another handler to it, so the checks expect no registration of ArcForge
+# for those.
+function Test-Foreign([string]$Hive, [string]$Extension) {
+    $handler = Get-Handler $Hive $Extension
+    [bool]($handler -and $handler -ne $PreviewClass)
+}
+$ForeignMachine = @($Previewed | Where-Object { Test-Foreign 'machine' $_ })
+$Foreign = @($Previewed | Where-Object { (Test-Foreign 'user' $_) -or (Test-Foreign 'machine' $_) })
+$ForeignPreviews = @($Foreign | ForEach-Object { 'ExplorerPreview_' + $_.Substring(1).ToLowerInvariant() })
+$Report.foreign_previews = $Foreign
 
 # The unpacked ZIP is the portable mode: it works from any folder and
 # registers nothing. Only ArcForge's settings go to the user's profile.
@@ -1670,7 +1692,8 @@ Invoke-Check 'explorer-preview-matches-regsvr32' {
         Assert ($state.missing.Count -eq 0 -and $state.wrong.Count -eq 0) "regsvr32 and the installer differ: $($state.missing + $state.wrong -join '; ')"
         $written = @(Get-ChildItem -LiteralPath 'HKCU:\Software\Classes\SystemFileAssociations' |
             Where-Object { (Get-Handler 'user' $_.PSChildName) -eq $PreviewClass } | ForEach-Object { $_.PSChildName } | Sort-Object)
-        Assert (($written -join ' ') -eq ($Previewed -join ' ')) "regsvr32 registers $($written -join ' '), the installer $($Previewed -join ' ')."
+        $ours = @($Previewed | Where-Object { $Foreign -notcontains $_ })
+        Assert (($written -join ' ') -eq ($ours -join ' ')) "regsvr32 registers $($written -join ' '), the installer $($ours -join ' ')."
     } finally {
         $unregister = (Start-Process -FilePath $regsvr32 -ArgumentList "/u /s `"$library`"" -Wait -PassThru).ExitCode
     }
@@ -1734,7 +1757,7 @@ Invoke-Check 'other-preview-handlers-kept' {
         foreach ($extension in $Previewed) {
             $handler = Get-Handler $Hive $extension
             $ours = $handler -eq $PreviewClass
-            if ($Not -contains $extension) { Assert (-not $ours) "$Stage registered $extension beside another handler." }
+            if ($Not -contains $extension -or $Foreign -contains $extension) { Assert (-not $ours) "$Stage registered $extension beside another handler." }
             else { Assert $ours "$Stage left $extension with '$handler'." }
         }
     }
