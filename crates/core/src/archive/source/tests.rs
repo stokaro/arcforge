@@ -29,6 +29,8 @@ mod partitions;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod filesystems;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod mail;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod udif;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod virtual_disks;

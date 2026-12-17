@@ -149,6 +149,12 @@ impl ArchiveSession for Session {
             super::UEFI => {
                 "Opening checks volume and file headers and each file checksum when present. Publisher signatures are not verified."
             }
+            super::mail::TNEF => {
+                "Opening checks the length and checksum of every attribute. Attachments carry no checksum of their own."
+            }
+            super::mail::EML | super::mail::MHT | super::mail::MBOX => {
+                "Opening finds every part and the size it decodes to; reading checks that each part still decodes to that size. MIME has no checksums, and S/MIME or PGP signatures are not checked."
+            }
             _ => {
                 "The file layout and read lengths are checked. Program signatures and payload authenticity are not verified."
             }
@@ -326,6 +332,46 @@ impl Reader<'_> {
                 match piece {
                     Piece::Packed(block) => {
                         block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
+                    Piece::Transfer(transfer) => {
+                        let discarded = self.totals.bytes_discarded;
+                        let mut decoder = transfer.encoding.decoder();
+                        let mut decoded = 0_u64;
+                        let mut failure = None;
+                        // Write decoded bytes until the part's size is passed
+                        // or the output fails.
+                        let mut send = |bytes: &[u8], output: &mut Output<'_>| {
+                            if failure.is_some() {
+                                return;
+                            }
+                            decoded += bytes.len() as u64;
+                            if decoded > transfer.decoded {
+                                failure = Some(bad("an encoded part decodes past its size"));
+                            } else if let Err(error) = output.send(bytes, discarded) {
+                                failure = Some(error);
+                            }
+                        };
+                        let span = transfer.source;
+                        let mut at = span.at;
+                        while at < span.end() {
+                            output.check()?;
+                            let len = (span.end() - at).min(buffer.len() as u64) as usize;
+                            let n = session.source.read_at(at, &mut buffer[..len])?;
+                            if n == 0 {
+                                return Err(bad("short object read"));
+                            }
+                            self.totals.bytes_read += session.source.stored_bytes(at, n as u64);
+                            decoder.feed(&buffer[..n], &mut |bytes| send(bytes, &mut output));
+                            at += n as u64;
+                        }
+                        decoder.finish(&mut |bytes| send(bytes, &mut output));
+                        drop(send);
+                        if let Some(error) = failure {
+                            return Err(error);
+                        }
+                        if decoded != transfer.decoded {
+                            return Err(bad("an encoded part decodes to another size"));
+                        }
                     }
                     Piece::Udif(image) => image.copy(
                         session.source.as_ref(),

@@ -1171,6 +1171,79 @@
       "test": "unverified"
     },
     {
+      "id": "eml/python",
+      "provider": "mail-rs",
+      "format": "eml",
+      "source": "tests/fixtures/mail/unicode.eml",
+      "name": "unicode.eml",
+      "creator": {"name": "CPython email", "version": "3.13.5", "generator": "scripts/generate_mail_fixtures.py"},
+      "input_sha256": "d5d8baa72e8f39ddbf529d3af1093d6b5dd753b8dba18f47ceb7ec0994bd2bce",
+      "expected_by": {"name": "CPython email", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "Message.txt", "kind": "file", "size": 960, "sha256": "168c4e29cd98e89bba048aace9125f285530d9048e706d0e7ff5c74904809c71"},
+        {"id": 1, "path": "Message.html", "kind": "file", "size": 37, "sha256": "45d2ca81758edfd56400b2aa75a23c88cb82a3fff3e62def00e044e452d5805c"},
+        {"id": 2, "path": "Отчёт.pdf", "kind": "file", "size": 5000, "sha256": "8d014ee2028a71ef0bf344c646483f03a68709800b938b3adca3fcc2fa26ccf5"},
+        {"id": 3, "path": "image.png", "kind": "file", "size": 3008, "sha256": "b158927718bee7fbfc5f9be3e8be94eaf10de5f635f8c9b6b2365a9df6702b7f"},
+        {"id": 4, "path": "image (2).png", "kind": "file", "size": 3008, "sha256": "65e7ff74a6cf69d7f4cc72c69e40961b0aff1684cdb260f07d8c1a1f6a195962"},
+        {"id": 5, "path": "IMAGE (3).PNG", "kind": "file", "size": 700, "sha256": "da50ab10eb988f829474c4db9929c51130a16d9013f01ab927a5d28f9e0cd17f"},
+        {"id": 6, "path": "Пример.txt", "kind": "file", "size": 900, "sha256": "09c6d7e6f362799dedce0ab94cab2d0ab56b2674eb778ad2ac81f5f6284db3e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mht/python",
+      "provider": "mail-rs",
+      "format": "mht",
+      "source": "tests/fixtures/mail/page.mht",
+      "name": "page.mht",
+      "creator": {"name": "CPython email", "version": "3.13.5", "generator": "scripts/generate_mail_fixtures.py"},
+      "input_sha256": "921471e5e835241c6c7abbb28e4f26746666d7f53a9db671fcea7e62ec41b54e",
+      "expected_by": {"name": "CPython email", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "page.html", "kind": "file", "size": 665, "sha256": "2ff1b41f0cf85d3117abc72a6a540354e0250e1e1678952dad4113b45aba7c48"},
+        {"id": 1, "path": "logo one.png", "kind": "file", "size": 3008, "sha256": "cb3612597e60a4878560567f6f17a023b71a41c71eb709f588f8b9f9269adc70"},
+        {"id": 2, "path": "style.css", "kind": "file", "size": 23, "sha256": "494f4abfd7ce18ad9e8dd56cf78eb438cb5806119c8d52e2da7bc00d8b456562"},
+        {"id": 3, "path": "Page (2).html", "kind": "file", "size": 13, "sha256": "7ff4e379a5efd40f0997b3a3d484e0478cb19bdd95c856e0b0f95156a00e2a01"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mbox/python",
+      "provider": "mail-rs",
+      "format": "mbox",
+      "source": "tests/fixtures/mail/mailbox.mbox",
+      "name": "mailbox.mbox",
+      "creator": {"name": "CPython mailbox", "version": "3.13.5", "generator": "scripts/generate_mail_fixtures.py"},
+      "input_sha256": "5b34f9f6a61a44037e06c02f341e7afd01bf4a0e4d7e492b72869fcce20a7f7b",
+      "expected_by": {"name": "CPython mailbox and email", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "0001 First.eml", "kind": "file", "size": 234, "sha256": "1cf2911863325735ca841d7a05aca0a2a12b57a30d77189b2df492f006ba6786"},
+        {"id": 1, "path": "0001 First/Message.txt", "kind": "file", "size": 65, "sha256": "5234474877f1b0c294de6b1e20593f343ceb875b8f49f0f40950f13225bce4e1"},
+        {"id": 2, "path": "0002 Second — with a file.eml", "kind": "file", "size": 3932, "sha256": "21bbd990110566dfaa6ff0fe96e6ef121351011229343b474ac84127ef5a0ec8"},
+        {"id": 3, "path": "0002 Second — with a file/Message.txt", "kind": "file", "size": 14, "sha256": "e25377b5d4dc9611f8731b6fa858015803006d4edc9e86442319c622ec4a2790"},
+        {"id": 4, "path": "0002 Second — with a file/report.pdf", "kind": "file", "size": 2500, "sha256": "0333e0f761c3b367272d5fdaeef79d38593bd2836a3c5bfbeeb5bd6fa6b0e272"},
+        {"id": 5, "path": "0003.eml", "kind": "file", "size": 165, "sha256": "bd3fcfb916704f30dfeab728526494219ef1e5e27c77e1f6cd2e08eb0ef4c901"},
+        {"id": 6, "path": "0003/Message.txt", "kind": "file", "size": 12, "sha256": "d466ece2e48b60023283778518cf2af18edc60f12f80cb947ce9d30a336d9f76"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "tnef/tnef",
+      "provider": "mail-rs",
+      "format": "tnef",
+      "source": "tests/fixtures/mail/winmail.dat",
+      "name": "winmail.dat",
+      "creator": {"name": "scripts/generate_mail_fixtures.py", "version": "MS-OXTNEF 2.1.3", "generator": "scripts/generate_mail_fixtures.py"},
+      "input_sha256": "2142db2cdcc65f8b6036a3087004ea9b30e2dcd3bc175c746af9e454eef700e3",
+      "expected_by": {"name": "tnef", "version": "1.4.18"},
+      "entries": [
+        {"id": 0, "path": "Message.txt", "kind": "file", "size": 36, "sha256": "541364ce5329039eee66530444b5daa7bdc91bab66e2b97a3eaba8b9c8ea0b1d"},
+        {"id": 1, "path": "Quarterly report – final.txt", "kind": "file", "size": 720, "sha256": "0507361f8b6a562be4a18e7c8371079f9dd6e8d3e31a94200d27cacfe06ab166"},
+        {"id": 2, "path": "logo.png", "kind": "file", "size": 3008, "sha256": "70a7c8f96b1210968fe0530af189be7d4c165e0b0529e80178f5eb5e5c7db9bf"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "cab/stored",
       "provider": "cab-rs",
       "format": "cab",
@@ -2913,6 +2986,87 @@
       "mutation": [{"drop_first": 100}],
       "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
       "note": "Only a second split file is present."
+    },
+    {
+      "id": "tnef/tnef/truncated",
+      "category": "truncated",
+      "from": "tnef/tnef",
+      "mutation": [{"truncate": 20}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The stream ends inside its first attribute."
+    },
+    {
+      "id": "tnef/tnef/corrupt_header",
+      "category": "corrupt_header",
+      "from": "tnef/tnef",
+      "mutation": [{"set": {"offset": 11, "hex": "f0ffffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The first attribute claims more bytes than the stream has."
+    },
+    {
+      "id": "eml/python/path_traversal",
+      "category": "path_traversal",
+      "from": "eml/python",
+      "mutation": [{"replace": {"from": "image.png", "to": "../im.png", "count": 2}}],
+      "expect": {
+        "operation": "raw_extract",
+        "contained": true,
+        "written": {
+          "Message.txt": "Message.txt",
+          "Message.html": "Message.html",
+          "Отчёт.pdf": "Отчёт.pdf",
+          "Пример.txt": "Пример.txt",
+          "im.png": "image.png",
+          "im (2).png": "image (2).png",
+          "IMAGE.PNG": "IMAGE (3).PNG"
+        }
+      },
+      "note": "A folder in an attachment name is dropped; the last segment is the name."
+    },
+    {
+      "id": "eml/python/oversized_entry",
+      "category": "oversized_entry",
+      "from": "eml/python",
+      "max_entry_bytes": 16,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "The first part decodes to more than the output budget."
+    },
+    {
+      "id": "eml/python/unsupported_method",
+      "category": "unsupported_method",
+      "from": "eml/python",
+      "mutation": [{"replace": {"from": "8bit", "to": "x-zz", "count": 1}}],
+      "expect": {"operation": "list", "contained": true, "listed": 7},
+      "note": "A part in a transfer encoding nobody decodes stays as stored, with a warning."
+    },
+    {
+      "id": "eml/python/duplicate_name",
+      "category": "duplicate_name",
+      "from": "eml/python",
+      "mutation": [{"replace": {"from": "IMAGE.PNG", "to": "image.png", "count": 1}}],
+      "expect": {
+        "operation": "raw_extract",
+        "contained": true,
+        "written": {
+          "Message.txt": "Message.txt",
+          "Message.html": "Message.html",
+          "Отчёт.pdf": "Отчёт.pdf",
+          "Пример.txt": "Пример.txt",
+          "image.png": "image.png",
+          "image (2).png": "image (2).png",
+          "image (3).png": "IMAGE (3).PNG"
+        }
+      },
+      "note": "Three attachments named image.png are numbered, not overwritten."
+    },
+    {
+      "id": "eml/python/missing_volume",
+      "category": "missing_volume",
+      "from": "eml/python",
+      "name": "unicode.eml.002",
+      "mutation": [{"drop_first": 100}],
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "Only the second byte split is present."
     }
   ],
   "not_applicable": [
@@ -2940,7 +3094,8 @@
       "category": "path_traversal",
       "reason": "No file paths are read. Each resource label becomes one escaped component. Unit tests cover separators, device names and long labels."
     },
-    {"provider": "disk-images-rs", "category": "wrong_password", "reason": "Partition maps and the whole disk view have no password operation."}
+    {"provider": "disk-images-rs", "category": "wrong_password", "reason": "Partition maps and the whole disk view have no password operation."},
+    {"provider": "mail-rs", "category": "wrong_password", "reason": "Mail has no password. S/MIME and PGP parts are listed as they are stored."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

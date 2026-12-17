@@ -30,6 +30,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `disk-images-rs` | 0.1.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.1.0-dev | native Rust | bundled | `lzma-rust2 0.26.0` (std, xz) | all six release targets | registered: object headers, Intel HEX lines and UEFI file or volume headers |
+| `mail-rs` | 0.1.0-dev | native Rust | bundled | `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
@@ -2081,6 +2082,135 @@ Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams,
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Regular and mini-sector streams. |
 
+### Email message (`eml`)
+
+Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mime, rfc822, message. RFC 5322 and MIME messages with nested multiparts and attached messages, up to 32 levels. No remote content is fetched. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
+### MHTML web archive (`mht`)
+
+Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Pages saved as multipart/related. Parts are named by their Content-Location; links are kept as details and never followed. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
+### Mailbox (`mbox`)
+
+Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mboxrd: a message starts at a From line after a blank line, or at one with a sender, a weekday and a time. Escaped >From lines stay as stored. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
+### TNEF winmail.dat (`tnef`)
+
+Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums, and the attachment MAPI properties for names, types and IDs. The compressed RTF body is not decoded. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Attachment data, attached Outlook messages as TNEF streams, and the plain text body. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -2096,10 +2226,8 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Wise, Setup Factory, CreateInstall, Gentee and VISE (`legacy-installers`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | wise, setup factory, createinstall, gentee, vise | #105 | Per-family research and implementation follow-ups; a Windows worker is not portable parity. |
 | Install4j installer (`install4j`) | Install4j |  | #105 | Overlay tables with ZIP and LZMA composition, not a magic-only scan. |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
-| MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |
-| TNEF (winmail.dat) (`tnef`) | TBB/TNEF-winmail.dat | winmail.dat | #109 | Attachments keep their message identity. |
 | PDF resources (`pdf`) | PDF attachments/annotations/scripts/metadata/images/media |  | #111 | Embedded files, encoded streams and decoded exports are separate representations. |
 | PDB, MSF and MSFZ (`pdb`) | PDB/MSF/MSFZ | msf, msfz | #111 | Source paths are not reconstruction; MSFZ is separate. |
 | SWF and FLV (`swf`) | SWF/compressed SWF/FLV | flv | #111 | Decompression is not every asset export; ActionScript never runs. |
@@ -2112,7 +2240,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-88 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+90 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

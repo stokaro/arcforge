@@ -1,0 +1,39 @@
+From: kim@example.org
+Subject: Broken
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+preamble
+--b1
+Content-Type: text/plain
+
+first part
+--b1
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="garbage.bin"
+
+c92P2+zHd3OC2pYwL82D * eaGdyy8Yck0kF4nP47GiCpj7ZfZzp72dpiifA9SHEA8JMOE9mQfHdlNw
+l9cyhDujS38BqRV1p0do * /43+7tcVtUFQwjqDSQcRkMQbZhvYSmIR9QTYrwA2Ne3pDXhg+rVlaxKQ
+oTLHrEVWFk9VA/Zowuwe * Ij+0GQIPd8x8La6PMHKCMPy7xCFrpGIdZWv9NgBF3fj5zZdN/+IFNS9k
+/tqapJMZCv0lNnFCAsWc * VNRLYhITFzWVoj4DmV5fn3Qg9ZZ71ZMi3WIuoCdP6DrRnD+5MCi9ofCN
+Mq/zY+F7mhRrDBobCYP2 * QT29tGRBa9LnmH1LhSztuPoRIDp6j6fanZ0SRzbq6jS/BBFEaXI/Dwst
+SF6HkvkhF1wj5HP7VKi7 * sIWV8iOXCOwEeelbs0/2CAWZohN7EbtPUSL/EhNzi168C+bvvLy0Icv2
+6ldaFa955hPf22rxygfd * f5IDn6lhYZUDmxIUF6Md/kHharpUY++8sZR1cHbWihWEwIMHT5kWewU6
+9bIcf8edqOt8QeUCXk0k * rZwzhCvA51eo7nF/5D1TZ6pAMqJuzc7B6jPhNmI4letRNSIif1nW5dkK
+thDz+kbSKxxzeEbsNtRp * YaCFfqxQt9bX+59zUhPUCEffmwqttUeSWk+mypAEpCJndDAGxNREPMck
+ywz7oR1yG6GJp6POXvUT * rzIz0nlBLbYCwXiItgktOUXHWIqy8oWAnf/BKGTZyrPnORZp7uS4YyFz
+dDKg4+gBYIyRp+GAy9Hx * V3ZTpvs0Gbjd0cyk7Lcf
+--b1
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: x-uuencode
+Content-Disposition: attachment; filename="encoded.uue"
+
+begin 644 a
+#86)C
+`
+end
+--b1
+Content-Type: text/plain
+
+the last part has no closing boundary

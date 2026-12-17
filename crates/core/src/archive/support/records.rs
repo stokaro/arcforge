@@ -15,7 +15,9 @@ use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
-use crate::archive::views::{PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER};
+use crate::archive::views::{
+    PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER, mail::PROVIDER as MAIL_PROVIDER,
+};
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -262,6 +264,26 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: object headers, Intel HEX lines and UEFI file or volume headers",
+    },
+    ProviderRecord {
+        id: MAIL_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[
+            Dependency {
+                name: "encoding_rs",
+                version: "0.8.44",
+                features: &[],
+            },
+            Dependency {
+                name: "jiff",
+                version: "1.0.3",
+                features: &[],
+            },
+        ],
+        targets: SIX_TARGETS,
+        entry_point: "registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name",
     },
     ProviderRecord {
         id: COMPOUND_PROVIDER,
@@ -1759,6 +1781,102 @@ const FIRMWARE_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const MAIL_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        MAIL_PROVIDER,
+        "A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Write each part's decoded bytes and each attached message as stored.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Parts are exported as their transfer encoding decodes them; no other conversion.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const MAIL_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "S/MIME and PGP parts are listed as stored; nothing is decrypted.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "Mail has no header password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each part is read on its own.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the part names and data. The message date shows in the listing but is not written to the files.",
+    ),
+];
+
+const MIME_CODECS: &[CodecRecord] = &[
+    package_codec(
+        "stored",
+        "7bit, 8bit and binary parts, and attached messages, as stored.",
+    ),
+    package_codec(
+        "base64",
+        "Characters outside the alphabet are skipped, as RFC 2045 says.",
+    ),
+    package_codec(
+        "quoted-printable",
+        "Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored.",
+    ),
+    package_codec(
+        "x-uuencode",
+        "The lines between begin and end, as Python's email package reads them.",
+    ),
 ];
 
 const OBJECT_FEATURES: &[FeatureRecord] = &[
@@ -3509,14 +3627,48 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).",
     },
-    pending(
-        "mime",
-        "MIME messages and mailboxes",
-        33,
-        &["eml", "mht", "mbox"],
-        &[109],
-        "Nested messages and ID or location preservation; no remote content is fetched.",
-    ),
+    FormatRecord {
+        id: "eml",
+        label: "Email message",
+        matrix_row: MATRIX_ROWS[33],
+        further_matrix_rows: &[],
+        aliases: &["mime", "rfc822", "message"],
+        extensions: &["eml"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "RFC 5322 and MIME messages with nested multiparts and attached messages, up to 32 levels. No remote content is fetched. See [Mail](mail.md).",
+    },
+    FormatRecord {
+        id: "mht",
+        label: "MHTML web archive",
+        matrix_row: MATRIX_ROWS[33],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["mht", "mhtml"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "Pages saved as multipart/related. Parts are named by their Content-Location; links are kept as details and never followed. See [Mail](mail.md).",
+    },
+    FormatRecord {
+        id: "mbox",
+        label: "Mailbox",
+        matrix_row: MATRIX_ROWS[33],
+        further_matrix_rows: &[],
+        aliases: &["mailbox"],
+        extensions: &["mbox", "mbx"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "mboxo and mboxrd: a message starts at a From line after a blank line, or at one with a sender, a weekday and a time. Escaped >From lines stay as stored. See [Mail](mail.md).",
+    },
     pending(
         "pst",
         "PST and OST mailboxes",
@@ -3533,14 +3685,23 @@ pub const RECORDS: &[FormatRecord] = &[
         &[110],
         "Distinct from MBox.",
     ),
-    pending(
-        "tnef",
-        "TNEF (winmail.dat)",
-        35,
-        &["winmail.dat"],
-        &[109],
-        "Attachments keep their message identity.",
-    ),
+    FormatRecord {
+        id: "tnef",
+        label: "TNEF winmail.dat",
+        matrix_row: MATRIX_ROWS[35],
+        further_matrix_rows: &[],
+        aliases: &["winmail.dat", "ms-tnef"],
+        extensions: &["tnef"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: &[package_codec(
+            "stored",
+            "Attachment data, attached Outlook messages as TNEF streams, and the plain text body.",
+        )],
+        pending: &[],
+        boundary: "Message and attachment attributes with their checksums, and the attachment MAPI properties for names, types and IDs. The compressed RTF body is not decoded. See [Mail](mail.md).",
+    },
     pending(
         "pdf",
         "PDF resources",

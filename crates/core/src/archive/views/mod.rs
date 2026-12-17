@@ -5,6 +5,7 @@ mod firmware;
 mod ihex;
 mod image;
 mod index;
+pub(in crate::archive) mod mail;
 mod objects;
 mod resources;
 mod session;
@@ -109,6 +110,9 @@ pub(super) fn pe_header(header: &[u8]) -> bool {
 
 pub(super) fn signature(bytes: &[u8]) -> Option<&'static str> {
     if let Some(label) = disk::table_label(bytes) {
+        return Some(label);
+    }
+    if let Some(label) = mail::label(bytes) {
         return Some(label);
     }
     ObjectProvider.recognizes(bytes).then(|| {

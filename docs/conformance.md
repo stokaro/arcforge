@@ -105,6 +105,8 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | nsis | 7-Zip extracts the three files, and Python checks the envelope CRC32 and decodes the header with LZMA |
 | streams, including explicit raw Deflate and LZMA2 | the payload table of the corpus the row comes from |
 | zip-recovered | the entries of the fixture it is cut from |
+| eml, mht, mbox | CPython `email` and `mailbox` decode the parts; the script names them by the rules in [Mail](mail.md) |
+| tnef | what Debian's `tnef` 1.4.18 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/mail/manifest.txt` |
 
 Install `msitools`, `cabextract` and `innoextract` alongside 7-Zip and UnRAR before running the check.
 

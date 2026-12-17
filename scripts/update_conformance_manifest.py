@@ -35,6 +35,10 @@ SHA-256.
                   script, held to the digests of the files that the format's own
                   tool extracted, in the corpus the fixture comes from
   zip-recovered   the entries of the fixture it is cut from
+  eml, mht, mbox  CPython email and mailbox, with ArcForge's part names
+                  applied to what they parse
+  tnef            what Debian's tnef extracted, recorded with the fixture's
+                  SHA-256 in tests/fixtures/mail/manifest.txt
 
 Everything else in the manifest is written by hand and kept as it is.
 
@@ -49,6 +53,11 @@ in the stream-interop job.
 
 import argparse
 import base64
+import email
+import email.header
+import email.policy
+import mailbox
+import urllib.parse
 import bz2
 import difflib
 import gzip
@@ -790,6 +799,124 @@ def read_firmware(fixture, data, scratch):
     return reader, rows
 
 
+MAIL_EXTENSIONS = {
+    "text/plain": "txt", "text/html": "html", "text/css": "css", "image/png": "png",
+    "application/pdf": "pdf", "application/octet-stream": "bin",
+}
+
+
+def mail_name(raw):
+    """A part's name as one safe component, as ArcForge makes it."""
+    base = re.split(r"[/\\]", raw)[-1]
+    clean = "".join("_" if ord(c) < 32 or 0x7F <= ord(c) <= 0x9F or c in '<>:"|?*' else c
+                    for c in base)
+    clean = clean.strip().rstrip(". ")
+    assert len(clean.encode()) <= 200, raw
+    return clean if clean.strip(".") else None
+
+
+class MailNames:
+    """Paths numbered `name (2).ext` when they repeat, ignoring case."""
+
+    def __init__(self):
+        self.used = set()
+
+    def unique(self, folder, name):
+        stem, dot, ext = name.rpartition(".")
+        if not stem:
+            stem, dot, ext = name, "", ""
+        copy = 1
+        while True:
+            candidate = name if copy == 1 else f"{stem} ({copy}){dot}{ext}"
+            path = f"{folder}/{candidate}" if folder else candidate
+            if path.lower() not in self.used:
+                self.used.add(path.lower())
+                return path
+            copy += 1
+
+
+def mail_parts(message, folder, names, mht, entries, prefix="", body=True):
+    """Each leaf part of `message` as an entry, numbered as IMAP numbers
+    them. The fixtures have no attached messages."""
+    def child(i):
+        return f"{prefix}.{i}" if prefix else str(i)
+
+    assert message.get_content_maintype() != "message", "no attached messages here"
+    if message.is_multipart():
+        for i, part in enumerate(message.get_payload(), 1):
+            mail_parts(part, folder, names, mht, entries, child(i), False)
+        return
+    number = child(1) if body else prefix
+    kind = message.get_content_type()
+    stored = message.get_filename()
+    name = mail_name(stored) if stored else None
+    location = message.get("Content-Location")
+    if not name and mht and location:
+        path = re.split(r"[?#]", location)[0]
+        if not path.endswith("/"):
+            if "://" in path:
+                rest = path.split("://", 1)[1]
+                path = rest.split("/", 1)[1] if "/" in rest else ""
+            segment = path.rsplit("/", 1)[-1]
+            name = mail_name(urllib.parse.unquote_to_bytes(segment).decode("utf-8"))
+    if not name:
+        extension = MAIL_EXTENSIONS[kind]
+        if message.get_content_disposition() != "attachment" and kind in ("text/plain", "text/html"):
+            name = f"{'Page' if mht else 'Message'}.{extension}"
+        else:
+            name = f"Part {number}.{extension}"
+    entries.append(entry(names.unique(folder, name), "file", message.get_payload(decode=True) or b""))
+
+
+def read_mail(fixture, data, scratch):
+    format_id = fixture["format"]
+    tool = {"name": "CPython email", "version": sys.version.split()[0]}
+    names, entries = MailNames(), []
+    if format_id in ("eml", "mht"):
+        message = email.message_from_bytes(data, policy=email.policy.compat32)
+        mail_parts(message, "", names, format_id == "mht", entries)
+        return tool, entries
+    if format_id == "mbox":
+        path = scratch / fixture["name"]
+        path.write_bytes(data)
+        box = mailbox.mbox(path, create=False)
+        keys = box.keys()
+        width = max(4, len(str(len(keys))))
+        for number, key in enumerate(keys, 1):
+            raw = box.get_bytes(key)
+            message = email.message_from_bytes(raw, policy=email.policy.compat32)
+            stem = f"{number:0{width}d}"
+            if message["Subject"]:
+                subject = str(email.header.make_header(email.header.decode_header(message["Subject"])))
+                subject = mail_name(subject)
+                if subject:
+                    cut = subject.encode()[:80].decode("utf-8", "ignore").rstrip(". ")
+                    stem += f" {cut}"
+            names.used.add(stem.lower())
+            entries.append(entry(names.unique("", f"{stem}.eml"), "file", raw))
+            mail_parts(message, stem, names, False, entries)
+        box.close()
+        return {"name": "CPython mailbox and email", "version": sys.version.split()[0]}, entries
+    # tnef: what the reference program extracted when the fixture was made.
+    lines = (ROOT / "tests/fixtures/mail/manifest.txt").read_text(encoding="utf-8").splitlines()
+    recorded = [line.split() for line in lines if line.startswith("# file ")]
+    assert ["#", "file", fixture["name"], sha256(data)] in recorded, fixture["id"]
+    version = next(line.split()[-1] for line in lines if line.startswith("# tool tnef:"))
+    # The attachments in stream order, as tnef -t lists them.
+    listing = next(line for line in lines if line.startswith("# tnef -t: "))
+    order = [item.split("\t")[0].strip() for item in listing[len("# tnef -t: "):].split(" | ")]
+    for line in lines:
+        fields = line.split(" ")
+        if fields[0] == fixture["name"] and fields[1] == "tnef":
+            name = bytes.fromhex(fields[4]).decode()
+            # tnef saves the plain text body as message.txt.
+            path = "Message.txt" if name == "message.txt" else name
+            entries.append({"path": path, "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
+    # ArcForge lists the body before the attachments.
+    entries.sort(key=lambda item: -1 if item["path"] == "Message.txt" else order.index(item["path"]))
+    return {"name": "tnef", "version": version}, entries
+
+
 def read_aar(data):
     """Walk only the uncompressed aa fixture, checking SHA-256 against its actual data."""
     rows, at = [], 0
@@ -988,6 +1115,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_hfs(fixture, data)
     elif format_id in ("ihex", "uefi"):
         reader, entries = read_firmware(fixture, data, scratch)
+    elif format_id in ("eml", "mht", "mbox", "tnef"):
+        reader, entries = read_mail(fixture, data, scratch)
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

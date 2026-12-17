@@ -1,0 +1,124 @@
+Content-Type: multipart/mixed; boundary="===============4593613966433920680=="
+MIME-Version: 1.0
+From: erin@example.org
+To: frank@example.org
+Subject: Nested
+Date: Wed, 04 Dec 2024 12:00:00 +0000
+
+--===============4593613966433920680==
+Content-Type: text/plain; charset="utf-8"
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+
+MDAwIG91dGVyIGxpbmUgd2l0aCB0cmFpbGluZyB3b3JkcyBhbmQgYSBjYWbDqQowMDEgb3V0ZXIg
+bGluZSB3aXRoIHRyYWlsaW5nIHdvcmRzIGFuZCBhIGNhZsOpCjAwMiBvdXRlciBsaW5lIHdpdGgg
+dHJhaWxpbmcgd29yZHMgYW5kIGEgY2Fmw6kKMDAzIG91dGVyIGxpbmUgd2l0aCB0cmFpbGluZyB3
+b3JkcyBhbmQgYSBjYWbDqQo=
+
+--===============4593613966433920680==
+Content-Type: message/rfc822
+MIME-Version: 1.0
+
+From: carol@example.org
+To: dave@example.org
+Subject: Forwarded: plans
+Date: Mon, 02 Dec 2024 08:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============0532778106869993594=="
+
+--===============0532778106869993594==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+000 inner line with trailing words and a caf=C3=A9
+001 inner line with trailing words and a caf=C3=A9
+002 inner line with trailing words and a caf=C3=A9
+003 inner line with trailing words and a caf=C3=A9
+004 inner line with trailing words and a caf=C3=A9
+005 inner line with trailing words and a caf=C3=A9
+
+--===============0532778106869993594==
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="plans.zip"
+MIME-Version: 1.0
+
+y5LSFHzDQgkAJamWePfCvF9RxQVFfc0yut9p6YmKrhgxkI2zzrpDqc2crxbYbFX9F1zMaM5AcbMY
+wTKzostKGPMLlucz06fpXHzu1egxg5Ol+LLkzoD56geiXD6abk1blh4WgOGthjIdm6lET7gyYXs5
+I5g11d3gsoUDMMcrBKVVjuernp5OX2CHY0ogrf99DS9smL//ZRj7cD7O+hbkmqve43JyyNRhyxOE
+bXhNtNFo8BUxv65Ec3y4yPcsBAWJH0CWzVwwQYBzVO2EQftp7eFrnHxEmnmoen0kuGB/TqLOd1Jd
+qCn46eyeYLGaRFGlZfl8usso79NKjwGfc/YOLgecxpEcrrdeXPvwf9qWD+sxJ/JEnQNszsjM0IZ9
+E3g7GV5c9iWuoD6bUSQJoKsYthoLpXp2ueYRoQezjSCd1ewVKZ6h6UPo1uSnc3+xBcqjI9HxMOjv
+cHrHcHKORnq2lBDUzEr6XUlc8AgVgNtGR0b3eW5x7F8IthU/0JqjPYm+CL0sVl4IDfP+vcPA8zWz
+blfiEyi7rR1mjCJ2vn6jEyASWYX6By+GtSYvSL0mgZHZY8s58TiykLfpIGuwKcFR/j2PkgHJzpFi
+MMJT2mGGcAJl2P+HjdmpIrc7pYvOvl9Fqi/4JiqwoCJiEw8DCnjCDx2mtooZrF6YCA+KOcloOcOQ
+sOzzSxd4E7mS3Q8r5KlwHvUcs/stDK/rB8DXrf66bKa1SUFxOzPQ26fHicmlNkeXA0GGyru++f74
+td+vVMaEF5WYpQhcXbAdOfLDB1zrsfJXb6/V+A1YIwcCVhF8AHbUQxatl51FOiEga4suPvqpYvuY
+bZCEoNR67UVAI0zjCDHCchrOLZMb8u3PAIMpHiaXZHl83N6HxLGKz8t4N9ek5mMnxet13unaAlZq
+QFEiSV6W2q1cOQHHTi0VaJ+exDvtpBYxYWkgwOnp1iWF7fQMhYbG93zrXeL+VNe2l2PeRaapzPcR
+QiEKHJaanLj9J9GBgR3IsMPH9xYW+tWqwR83WVYo+brR6j4s9y85oCDcer3tdZ8cuZ0idPjNMpJf
+uyX4VaBD6RFGwAAP4acHev6hdFEPAkbkuBli759WGrzV218k1cElXqrDeL5nyQTyiOPWJhr8cl8D
+5P7x+CCtjXpDEnoeZrQyy4v9+dwrcFRBzYrGWEuLsOJFc4774rfEC4C/P6n8n/gAhuDRfo6JQSvY
+CVID2zWSTTAnRw5Fuk2z++FfN7W6K5gAF9Dg01uTL1kueuyjOHli44yfWx+nuxb4bg2V5J40m3BE
+OKP7+A57qaSA1oZAhUSj+FxMyW2/Xhj+w4tq5aQp8EcPpoFR0an7gQ4UqhwPcG6IFy2vQ1oAEES3
+T1hjZ5e02tW3E70dSM1+crpB5E89xAPrDcaDit9hJzjIS6Sm3b7mAxtDy/Yijx4HZkF9NhG6RsMs
+4yInGdoGyzeYU+Rr5rF5nJJ8c1L2nXQxzC2IHDir0iNkOZZad5DFpUaX1pjaMZHpObwGaD5l+5O/
+HuukCOdQXc1/pUD/6G9gTVyGtpZflecOaaOWLk5Klqp4PRp145MpXZNtrfZ3zFMSdG7/fAPb4hub
+EHtv
+
+--===============0532778106869993594==
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="notes.txt"
+MIME-Version: 1.0
+
+UvImZaYMEtKJGF2VDuiBNgkWb2sRPReNbA/TkB/yOaGglfIPk5VlDPk4C47bIkprJIoekk6P0K4u
+GpSSozBfGIy2EJAPnjR/rohtxlB3lex0XEw/yy6yxz4Uk0yGfuBXunJJm/oSHoNrKsFXJu59awr2
+qxPDjpLK4NFQV7FZmH+UzHQR1xfxRXmyqhAPu7NPpZP+rtJySLdi46tYBfB2WiucHX4PN8RJIb0/
+ZWTq338UKnJmjEfiI9Fu3YxHtGr8W67iYfU7JhUtJjuoOwN81JYuQ0gBJWuIXpyQUfMgsNuD856n
+rb0NdObex/PfrsyPZGVmZBp7omYPMBH8NXApHFeZDRoAkSaJGfJdnQYS3zWdYCaiQPRYml15Hx3Z
+fP76d3p7TxUkGr9XvUN6
+
+--===============0532778106869993594==--
+
+--===============4593613966433920680==
+Content-Type: multipart/digest;
+ boundary="===============2099781542623310165=="
+MIME-Version: 1.0
+
+--===============2099781542623310165==
+
+Subject: Digest one
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+first digest message
+
+--===============2099781542623310165==
+
+Subject: Digest two
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+second digest message
+
+--===============2099781542623310165==--
+
+--===============4593613966433920680==
+Content-Type: application/octet-stream
+MIME-Version: 1.0
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="notes.txt"
+
+Ol72YCAxtAsVIz/P/4E1ZqQHdXx0Y36SMeXUZxZ8O8IFs0SFaHnm6WG5HalCGP3QEGKe1GAbqQ5W
+PLAWf+emhOY1lM4kmxCK8gl9szEl8tyUdLqV4XFJjlva4G0iKMOZGIiwULNb86TXfoCfMk8mW4dI
+gqgSzufbgemzizhYPugDS1c4RAhsQWBM1bTkaiyoZR0q7qna+QYz+cQpTB0Dy8NhV9YrkW/nOyNo
+kHJoahSWEUm3GAgVqRvDhYZcJ87vgXy1JvqaEDAE6SNXYqiSHr5MWVP3XQCl1X81D+CeCOL33sLO
+/dGULC1W+G5xHhUzmjl/z3nKJ2EfG5S4c6UguHCDuRe37XiQZNFcdDkNMgxyHBs2uQG1mZzoBadd
+1G6HF/r3v8GZgNG0kTOAOlKGYr6FpTIBSpxL6BS+Uu3o+2c5oUsUjGv6vl7O8b3ZUoRNoNT1W8jl
+S6bYGzJ8XmD1ldjrTzRKZZxi1+uvhu+wulvSrZqVXKxtMn3Sh4HWFEQpEX+73UX9a8cdn9TTRvxK
+Rg==
+
+--===============4593613966433920680==--
