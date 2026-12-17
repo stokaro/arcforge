@@ -1,0 +1,265 @@
+{
+  "macos": "27.2.1",
+  "images": {
+    "hfsplus": {
+      "image_sha256": "73ac2a8e792d2cd6489dbc325aa6315029800c297a65b0e13cf783ecf8591922",
+      "entries": {
+        "Café.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 5,
+          "sha256": "d3fec17a10ee737186ce01b3274dc72ad5cb85678c75619299b6faf883103dca"
+        },
+        "Compressed": {
+          "links": 5,
+          "kind": "directory"
+        },
+        "Compressed/Large.txt": {
+          "links": 1,
+          "compressed": true,
+          "kind": "file",
+          "size": 337499,
+          "sha256": "ffaf59691450f22526d7103c256934451bba595c1f7353100c7e1b2ed8d1d735"
+        },
+        "Compressed/Small.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 338,
+          "sha256": "d82a705622f7caa737623bfe47bdfd6a4ede167f915416f61c59d71290d02c03"
+        },
+        "Compressed/Zeros.bin": {
+          "links": 1,
+          "compressed": true,
+          "kind": "file",
+          "size": 300000,
+          "sha256": "886715e4051e827f4fe215df3053af3f85ad0d352db2c829c7487af6d78efe30"
+        },
+        "Docs": {
+          "links": 4,
+          "kind": "directory",
+          "attributes": {
+            "com.example.tag": "626C7565"
+          }
+        },
+        "Docs/Guide link.txt": {
+          "links": 2,
+          "kind": "file",
+          "size": 12,
+          "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+        },
+        "Docs/Guide.txt": {
+          "links": 2,
+          "kind": "file",
+          "size": 12,
+          "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+        },
+        "Empty": {
+          "links": 2,
+          "kind": "directory"
+        },
+        "Link to Guide": {
+          "links": 1,
+          "kind": "symlink",
+          "target": "Docs/Guide.txt"
+        },
+        "Notes.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 16,
+          "sha256": "f5db00973e3f34bbb2875dfb95bfc5f3d09b2a5eecf29b01b893ebaf469461f2",
+          "resource_fork": "3df6a96496fb6e753e9ede406af22e93d88b97deb5e32c5b9747be9512f9672c",
+          "attributes": {
+            "com.apple.FinderInfo": "5445585474747874000000000000000000000000000000000000000000000000",
+            "com.example.note": "68656C6C6F"
+          }
+        },
+        "Palette.bin": {
+          "links": 1,
+          "kind": "file",
+          "size": 12544,
+          "sha256": "6992e1401d776263df73ac88cad06e66a5f4874af7cfd6b45061d905accfa32f"
+        },
+        "Scattered.bin": {
+          "links": 1,
+          "kind": "file",
+          "size": 163840,
+          "sha256": "73b274fe536c4d1bb2d97fd586e6d50591acf3dcc5d66465fe096eb71f61afd3"
+        }
+      }
+    },
+    "hfsx": {
+      "image_sha256": "0724339729fa217ebca1894c199865146e110390bf32589a0667ca47611729c6",
+      "entries": {
+        "Café.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 5,
+          "sha256": "d3fec17a10ee737186ce01b3274dc72ad5cb85678c75619299b6faf883103dca"
+        },
+        "Compressed": {
+          "links": 2,
+          "kind": "directory"
+        },
+        "Compressed/Large.txt": {
+          "links": 1,
+          "compressed": true,
+          "kind": "file",
+          "size": 337499,
+          "sha256": "ffaf59691450f22526d7103c256934451bba595c1f7353100c7e1b2ed8d1d735"
+        },
+        "Compressed/Small.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 338,
+          "sha256": "d82a705622f7caa737623bfe47bdfd6a4ede167f915416f61c59d71290d02c03"
+        },
+        "Compressed/Zeros.bin": {
+          "links": 1,
+          "compressed": true,
+          "kind": "file",
+          "size": 300000,
+          "sha256": "886715e4051e827f4fe215df3053af3f85ad0d352db2c829c7487af6d78efe30"
+        },
+        "Docs": {
+          "links": 2,
+          "kind": "directory",
+          "attributes": {
+            "com.example.tag": "626C7565"
+          }
+        },
+        "Docs/Guide link.txt": {
+          "links": 2,
+          "kind": "file",
+          "size": 12,
+          "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+        },
+        "Docs/Guide.txt": {
+          "links": 2,
+          "kind": "file",
+          "size": 12,
+          "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+        },
+        "Empty": {
+          "links": 2,
+          "kind": "directory"
+        },
+        "Link to Guide": {
+          "links": 1,
+          "kind": "symlink",
+          "target": "Docs/Guide.txt"
+        },
+        "Notes.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 16,
+          "sha256": "f5db00973e3f34bbb2875dfb95bfc5f3d09b2a5eecf29b01b893ebaf469461f2",
+          "resource_fork": "3df6a96496fb6e753e9ede406af22e93d88b97deb5e32c5b9747be9512f9672c",
+          "attributes": {
+            "com.apple.FinderInfo": "5445585474747874000000000000000000000000000000000000000000000000",
+            "com.example.note": "68656C6C6F"
+          }
+        },
+        "Palette.bin": {
+          "links": 1,
+          "kind": "file",
+          "size": 12544,
+          "sha256": "6992e1401d776263df73ac88cad06e66a5f4874af7cfd6b45061d905accfa32f"
+        },
+        "Scattered.bin": {
+          "links": 1,
+          "kind": "file",
+          "size": 163840,
+          "sha256": "73b274fe536c4d1bb2d97fd586e6d50591acf3dcc5d66465fe096eb71f61afd3"
+        }
+      }
+    },
+    "apfs": {
+      "image_sha256": "fa8d0de59cff4e99e71596a0fe627fd23b550f59d4253e2d5857dbbd16a8eb62",
+      "entries": {
+        "Café.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 5,
+          "sha256": "d3fec17a10ee737186ce01b3274dc72ad5cb85678c75619299b6faf883103dca"
+        },
+        "Compressed": {
+          "links": 5,
+          "kind": "directory"
+        },
+        "Compressed/Large.txt": {
+          "links": 1,
+          "compressed": true,
+          "kind": "file",
+          "size": 337499,
+          "sha256": "ffaf59691450f22526d7103c256934451bba595c1f7353100c7e1b2ed8d1d735",
+          "resource_fork": "cd2929b3230c46863e393174ac2a778f10e5c8513cb74826520a503d09b08e17"
+        },
+        "Compressed/Small.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 338,
+          "sha256": "d82a705622f7caa737623bfe47bdfd6a4ede167f915416f61c59d71290d02c03"
+        },
+        "Compressed/Zeros.bin": {
+          "links": 1,
+          "compressed": true,
+          "kind": "file",
+          "size": 300000,
+          "sha256": "886715e4051e827f4fe215df3053af3f85ad0d352db2c829c7487af6d78efe30",
+          "resource_fork": "a3b2c6457a5236d2d5e8e77f9401398a007833af5c7c95192500779c7f791b8e"
+        },
+        "Docs": {
+          "links": 4,
+          "kind": "directory",
+          "attributes": {
+            "com.example.tag": "626C7565"
+          }
+        },
+        "Docs/Guide link.txt": {
+          "links": 2,
+          "kind": "file",
+          "size": 12,
+          "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+        },
+        "Docs/Guide.txt": {
+          "links": 2,
+          "kind": "file",
+          "size": 12,
+          "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+        },
+        "Empty": {
+          "links": 2,
+          "kind": "directory"
+        },
+        "Link to Guide": {
+          "links": 1,
+          "kind": "symlink",
+          "target": "Docs/Guide.txt"
+        },
+        "Notes.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 16,
+          "sha256": "f5db00973e3f34bbb2875dfb95bfc5f3d09b2a5eecf29b01b893ebaf469461f2",
+          "resource_fork": "3df6a96496fb6e753e9ede406af22e93d88b97deb5e32c5b9747be9512f9672c",
+          "attributes": {
+            "com.apple.FinderInfo": "5445585474747874000000000000000000000000000000000000000000000000",
+            "com.example.note": "68656C6C6F"
+          }
+        },
+        "Palette.bin": {
+          "links": 1,
+          "kind": "file",
+          "size": 12544,
+          "sha256": "6992e1401d776263df73ac88cad06e66a5f4874af7cfd6b45061d905accfa32f"
+        },
+        "Scattered.bin": {
+          "links": 1,
+          "kind": "file",
+          "size": 163840,
+          "sha256": "73b274fe536c4d1bb2d97fd586e6d50591acf3dcc5d66465fe096eb71f61afd3"
+        }
+      }
+    }
+  }
+}

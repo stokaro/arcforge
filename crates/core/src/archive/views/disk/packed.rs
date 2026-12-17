@@ -12,9 +12,34 @@ use std::time::Instant;
 pub(super) const WORKSPACE: u64 = 1 << 20;
 const MAX: u64 = 1 << 20;
 
+/// How a block is compressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::archive::views) enum Codec {
+    /// A zlib stream (SquashFS, CramFS).
+    Zlib,
+    /// A chunk of Apple file compression (decmpfs) with zlib: a first byte
+    /// whose low four bits are all set marks the rest as stored.
+    AppleZlib,
+    /// A decmpfs chunk with LZVN: a first byte of 6 marks the rest as stored.
+    AppleLzvn,
+    /// A decmpfs chunk that is an LZFSE stream.
+    AppleLzfse,
+}
+
+impl Codec {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Zlib | Self::AppleZlib => "deflate",
+            Self::AppleLzvn => "lzvn",
+            Self::AppleLzfse => "lzfse",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(in crate::archive::views) struct Block {
     pub source: Span,
+    pub codec: Codec,
     decoded: u32,
     start: u32,
     size: u32,
@@ -22,6 +47,15 @@ pub(in crate::archive::views) struct Block {
 
 impl Block {
     pub fn new(source: Span, decoded: u64, start: u64, size: u64) -> Result<Self, ArchiveError> {
+        Self::coded(Codec::Zlib, source, decoded, start, size)
+    }
+    pub fn coded(
+        codec: Codec,
+        source: Span,
+        decoded: u64,
+        start: u64,
+        size: u64,
+    ) -> Result<Self, ArchiveError> {
         if decoded > MAX
             || source.len == 0
             || source.len > MAX
@@ -33,6 +67,7 @@ impl Block {
         }
         Ok(Self {
             source,
+            codec,
             decoded: decoded as u32,
             start: start as u32,
             size: size as u32,
@@ -46,6 +81,52 @@ impl Block {
     }
     pub fn memory(&self) -> u64 {
         self.source.len + u64::from(self.decoded) + WORKSPACE
+    }
+
+    fn decode(
+        &self,
+        bytes: &[u8],
+        decoded: &mut Vec<u8>,
+        out: &Output<'_>,
+    ) -> Result<(), ArchiveError> {
+        let length = self.decoded as usize;
+        let stored = match (self.codec, bytes.first()) {
+            (Codec::AppleZlib, Some(b)) => b & 0x0f == 0x0f,
+            (Codec::AppleLzvn, Some(&b)) => b == 6,
+            _ => false,
+        };
+        if stored {
+            if bytes.len() - 1 != length {
+                return Err(bad("wrong stored chunk length"));
+            }
+            decoded.extend_from_slice(&bytes[1..]);
+            return Ok(());
+        }
+        match self.codec {
+            Codec::Zlib | Codec::AppleZlib => inflate(
+                bytes,
+                decoded,
+                length as u64,
+                u64::MAX,
+                out.cancel,
+                out.deadline,
+            ),
+            Codec::AppleLzvn | Codec::AppleLzfse => {
+                if let Some(reason) = backends::codec_failure_here("lzfse") {
+                    return Err(ArchiveError::ProviderUnavailable {
+                        provider: super::PROVIDER.into(),
+                        reason,
+                    });
+                }
+                decoded.resize(length, 0);
+                if self.codec == Codec::AppleLzfse {
+                    crate::archive::package::lzfse_block(bytes, decoded)?;
+                } else if ferrosys_lzfse::decompress_lzvn(bytes, decoded).ok() != Some(length) {
+                    return Err(bad("invalid LZVN chunk"));
+                }
+                Ok(())
+            }
+        }
     }
 
     pub fn copy(
@@ -70,15 +151,7 @@ impl Block {
         }
         let mut decoded = Vec::with_capacity(self.decoded as usize);
         let before = *out.written;
-        let result = inflate(
-            &bytes,
-            &mut decoded,
-            u64::from(self.decoded),
-            u64::MAX,
-            out.cancel,
-            out.deadline,
-        )
-        .and_then(|()| {
+        let result = self.decode(&bytes, &mut decoded, out).and_then(|()| {
             if decoded.len() != self.decoded as usize {
                 return Err(bad("wrong file block length"));
             }

@@ -23,6 +23,7 @@ mod ext;
 mod fat;
 mod filesystem;
 mod gpt;
+mod hfs;
 mod mbr;
 mod ntfs;
 
@@ -58,7 +59,15 @@ const EXT3: &str = "ext3";
 const EXT4: &str = "ext4";
 
 pub(super) fn is_volume(format: &str) -> bool {
-    matches!(format, FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4)
+    matches!(
+        format,
+        FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4 | hfs::HFSPLUS | hfs::HFSX
+    )
+}
+
+/// A file system identified by its superblock 1024 bytes in: ext or HFS+.
+fn superblock(s: &[u8]) -> Option<&'static str> {
+    ext::identify(s).or_else(|| hfs::identify(s))
 }
 const MBR: &str = "mbr";
 const GPT: &str = "gpt";
@@ -79,7 +88,7 @@ pub(in crate::archive) struct DiskProvider {
 }
 
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
-    match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
+    match signature(prefix).or_else(|| superblock(prefix.get(1024..)?))? {
         DMG => Some("DMG (UDIF)"),
         CRAMFS => Some("CramFS volume"),
         SQUASHFS => Some("SquashFS volume"),
@@ -98,6 +107,8 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         EXT2 => Some("ext2 volume"),
         EXT3 => Some("ext3 volume"),
         EXT4 => Some("ext4 volume"),
+        hfs::HFSPLUS => Some("HFS+ volume"),
+        hfs::HFSX => Some("HFSX volume"),
         _ => None,
     }
 }
@@ -250,7 +261,12 @@ impl DiskProvider {
                 None
             };
             let Some(format) = trailer.or_else(|| signature(&head)) else {
-                let found = ext::read(&mut ix, whole)?;
+                let probe = ix.read(whole.part(1024, 512.min(whole.len.saturating_sub(1024)))?)?;
+                let found = if hfs::identify(&probe).is_some() {
+                    hfs::read(&mut ix, whole)?
+                } else {
+                    ext::read(&mut ix, whole)?
+                };
                 return ix.finish_from(origin, found);
             };
             match format {
@@ -298,6 +314,8 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT2, "ext2 volume"),
                 variant(EXT3, "ext3 volume"),
                 variant(EXT4, "ext4 volume"),
+                variant(hfs::HFSPLUS, "HFS+ volume"),
+                variant(hfs::HFSX, "HFSX volume"),
                 variant(DMG, "DMG (UDIF)"),
                 variant(CRAMFS, "CramFS volume"),
                 variant(SQUASHFS, "SquashFS volume"),
@@ -344,7 +362,7 @@ impl ArchiveProvider for DiskProvider {
         (prefix.len() == 512 && signature(prefix).is_none()).then_some(SignatureProbe {
             offset: 1024,
             length: 104,
-            identify: ext::identify,
+            identify: superblock,
         })
     }
     fn raw_view(&self) -> Option<RawView> {

@@ -494,8 +494,11 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("listing size overflow"))?;
         let raw = name.iter().map(|b| format!("{b:02x}")).collect();
         let mut row = entry(id, path, raw, size, false, at);
-        if parts.iter().any(|piece| matches!(piece, Piece::Packed(_))) {
-            row.container.codec = Some("deflate".into());
+        if let Some(block) = parts.iter().find_map(|piece| match piece {
+            Piece::Packed(block) => Some(block),
+            _ => None,
+        }) {
+            row.container.codec = Some(block.codec.name().into());
             row.container.packed_size = (discarded == 0).then_some(input);
             row.compressed_size = row.container.packed_size.unwrap_or_default();
         } else if input != size {
