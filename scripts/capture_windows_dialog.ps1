@@ -20,6 +20,8 @@ With -Kind extraction-progress, capture the identified native progress bar
 and invoke Cancel extraction, or the background button with -ContinueInBackground.
 With -MacMetadata the alert is macOS Metadata in Archives with Leave Out active,
 whose buttons must be Leave out|Keep as ._ files|Cancel; the helper cancels it.
+With -TurnOnDirectMode the alert asks before Direct Mode turns on, with
+Turn On and Cancel; the helper chooses Turn On.
 
 Pixels come from the interactive desktop or the verified HWND's PrintWindow
 rendering, including its native frame. The actual source is recorded explicitly.
@@ -54,6 +56,7 @@ param(
     [switch]$MacMetadata,
     [switch]$ConfirmExtraction,
     [switch]$ContinueInBackground,
+    [switch]$TurnOnDirectMode,
     [uint64]$ExpectedWindow,
     [uint64]$ExpectedOwner
 )
@@ -207,6 +210,14 @@ try {
             throw 'Extract requires the owned ArcForge confirmation with its exact controls.'
         }
         $ActionLabel = 'Extract'
+    }
+    if ($TurnOnDirectMode) {
+        if ($Kind -ne 'message-box' -or $Title -cne 'ArcForge' -or $Buttons -cne 'Turn On|Cancel' -or
+            $ActionLabel -or $WaitForExpiry -or $PasswordPrompt -or $CreationAction -or $MemoryAction -or
+            $WriteLimits -or $MacMetadata -or $ExtractionReport -or $ContinueInBackground) {
+            throw 'Direct Mode requires the owned ArcForge alert with Turn On and Cancel.'
+        }
+        $ActionLabel = 'Turn On'
     }
     if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($CapturePath))) {
         throw 'The output directory must already exist.'

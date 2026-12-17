@@ -159,6 +159,14 @@ impl ArchiveWorkspace {
         self.collection.is_some()
     }
 
+    /// The collected items, in the order they were copied.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn collected_items(&self) -> &[PathBuf] {
+        self.collection
+            .as_ref()
+            .map_or(&[], |collection| collection.items.as_slice())
+    }
+
     pub(super) fn toggle_collect(&mut self) {
         if self.collection.is_some() {
             self.stop_collecting();

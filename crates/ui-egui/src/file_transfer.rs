@@ -243,7 +243,7 @@ impl ArchiveWorkspace {
 
     /// One clipboard request, repeated while another process holds the
     /// clipboard open.
-    fn with_file_clipboard<T>(
+    pub(super) fn with_file_clipboard<T>(
         &mut self,
         mut request: impl FnMut(&mut dyn FileClipboard) -> Result<T, ClipboardError>,
     ) -> Option<Result<T, ClipboardError>> {

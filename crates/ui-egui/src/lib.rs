@@ -1194,6 +1194,9 @@ pub struct ArchiveWorkspace {
     capture_copy_edit: Option<native_capture::CopyEdit>,
     #[cfg(feature = "native-capture")]
     capture_editor_copy: Option<native_capture::EditorCaptureCopy>,
+    /// Scene 153 has put its two files on the system clipboard.
+    #[cfg(feature = "native-capture")]
+    capture_collect_copied: bool,
     #[cfg(feature = "native-capture")]
     capture_crashed_session: Option<String>,
     /// Scene 75 has opened the RAR it edits.
@@ -1671,6 +1674,8 @@ impl ArchiveWorkspace {
             capture_copy_edit: None,
             #[cfg(feature = "native-capture")]
             capture_editor_copy: None,
+            #[cfg(feature = "native-capture")]
+            capture_collect_copied: false,
             #[cfg(feature = "native-capture")]
             capture_crashed_session: None,
             #[cfg(feature = "native-capture")]
