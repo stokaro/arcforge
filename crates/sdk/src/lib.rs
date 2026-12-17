@@ -45,3 +45,21 @@ pub use limits::Limits;
 
 /// The version of ArcForge this library was built from.
 pub const VERSION: &str = arcforge_core::VERSION;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Programs share archives and jobs between threads: an archive
+    /// serves several reading calls at once, and a job is canceled from
+    /// another thread than the one that runs it.
+    #[test]
+    fn archives_and_jobs_cross_threads() {
+        fn shared<T: Send + Sync>() {}
+        shared::<Archive>();
+        shared::<Job>();
+        shared::<CancelHandle>();
+        shared::<Error>();
+        shared::<CapabilityReport>();
+    }
+}
