@@ -387,6 +387,7 @@ pub(in crate::archive) fn create_guarded(
     let (contents, mut session, metadata_reads) = open_source(
         ProviderSource::new(stage.path(), stage.open_file()?),
         Some(&stage),
+        0,
         &archive_limits,
         cancel,
         encryption.map(|encryption| &encryption.password),

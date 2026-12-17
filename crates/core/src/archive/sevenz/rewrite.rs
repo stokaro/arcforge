@@ -164,6 +164,9 @@ impl Session {
     /// Why a save cannot keep everything this archive's header holds, or
     /// `None`.
     pub(super) fn edit_blocker(&self) -> Option<String> {
+        if self.start != 0 {
+            return Some("it follows a program, and ArcForge does not rewrite programs".into());
+        }
         let mut kinds = BTreeSet::new();
         for &id in &self.archive.skipped_properties {
             kinds.insert(match id {
@@ -806,6 +809,7 @@ fn save_planned(
             ..ProviderSource::new(plan.target.path.clone(), staged)
         },
         Some(&staging),
+        0,
         &ArchiveLimits {
             decoder_memory: budget.memory(),
             ..ArchiveLimits::user_started()

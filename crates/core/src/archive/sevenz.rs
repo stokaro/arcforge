@@ -3,6 +3,7 @@
 
 mod create;
 mod options;
+mod program;
 mod rewrite;
 mod stream;
 
@@ -27,7 +28,8 @@ use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, Coder, Encoder
 use sha2::{Digest, Sha256};
 
 use super::provider::{BudgetReader, StagingZip};
-use super::source::SourceWindow;
+use super::registry::{ArchivePlacement, ProgramArchive, ProgramSearch};
+use super::source::{SidecarAccess, SourceWindow};
 use super::{
     ArchiveCapability, ArchiveContents, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     ArchiveProvider, CancellationToken, DecoderMemory, EntryChecksum, EntryFacts, EntryId,
@@ -126,6 +128,96 @@ impl ArchiveProvider for SevenZipProvider {
         prefix.starts_with(b"7z\xbc\xaf\x27\x1c")
     }
 
+    /// A self-extracting 7z is a Windows program with the archive after
+    /// its image (#120).
+    fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
+        prefix.starts_with(b"MZ")
+    }
+
+    /// The same search [`Self::open_after_program`] makes, for detection:
+    /// the program's headers, then at most 64 KiB after its image, and the
+    /// headers of each candidate.
+    fn locate_after_program(
+        &self,
+        file: &File,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        let mut search = program::Search::new(file, limits, cancel, progress)?;
+        let found = search.locate()?;
+        Ok(ProgramSearch {
+            bytes_read: search.read,
+            archive: found.map_or(ProgramArchive::None, ProgramArchive::At),
+        })
+    }
+
+    fn open_after_program(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        let progress = OpenProgressSink::default();
+        self.open_after_program_with_progress(source, policy, limits, cancel, password, &progress)
+    }
+
+    fn open_after_program_with_progress(
+        &self,
+        source: ProviderSource,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        let mut search = program::Search::new(&source.file, limits, cancel, progress)?;
+        let found = search.locate();
+        source.meter.add(search.read);
+        let Some(start) = found? else {
+            return Ok(None);
+        };
+        self.open_at(source, start, limits, cancel, password, progress)
+            .map(Some)
+    }
+
+    /// Where detection found the archive after a program, the open starts
+    /// there, once its headers check out again, and does not search the
+    /// program again.
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        placement: ArchivePlacement,
+        _sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        match placement {
+            ArchivePlacement::Whole => self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some),
+            ArchivePlacement::AfterProgram { start: Some(start) } => {
+                let mut search = program::Search::new(&source.file, limits, cancel, progress)?;
+                let checked = search.checks_out(start);
+                source.meter.add(search.read);
+                if !checked? {
+                    return Err(ArchiveError::SourceChanged);
+                }
+                self.open_at(source, start, limits, cancel, password, progress)
+                    .map(Some)
+            }
+            ArchivePlacement::AfterProgram { start: None } => self
+                .open_after_program_with_progress(
+                    source, policy, limits, cancel, password, progress,
+                ),
+        }
+    }
+
     fn meters_reads(&self) -> bool {
         true
     }
@@ -151,8 +243,24 @@ impl ArchiveProvider for SevenZipProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_at(source, 0, limits, cancel, password, progress)
+    }
+}
+
+impl SevenZipProvider {
+    /// Open the archive that starts at byte `start` of the source: 0, or
+    /// where it follows a program.
+    fn open_at(
+        &self,
+        source: ProviderSource,
+        start: u64,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
         let (mut contents, session, _) =
-            open_source(source, None, limits, cancel, password, progress)?;
+            open_source(source, None, start, limits, cancel, password, progress)?;
         if let Some(reason) = session.edit_blocker() {
             contents
                 .warnings
@@ -200,13 +308,16 @@ impl Binding<'_> {
     }
 }
 
-/// Read the archive's header and build its listing. `progress` receives
-/// the header bytes read, then the entries listed; cancellation is checked
-/// between reads and between entries. `password` opens encrypted headers,
-/// and the session keeps it for encrypted entries.
+/// Read the header of the archive that starts at byte `start` of the
+/// source and build its listing. `progress` receives the header bytes
+/// read, then the entries listed; cancellation is checked between reads
+/// and between entries. `password` opens encrypted headers, and the session
+/// keeps it for encrypted entries.
+#[allow(clippy::too_many_arguments)] // The source, where the archive starts in it, and the open's terms.
 fn open_source(
     source: ProviderSource,
     stage: Option<&StagingZip<'_>>,
+    start: u64,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
     password: Option<&ArchivePassword>,
@@ -217,9 +328,13 @@ fn open_source(
     let identity = Handle::from_file(file.try_clone()?)?;
     // Every header read is added to the source's meter as it is made, so
     // a failed attempt is charged what it read.
+    let window = stamp
+        .size
+        .checked_sub(start)
+        .ok_or_else(|| invalid("the archive starts past the end of the file"))?;
     let mut reader = BudgetReader::windowed(
         file,
-        SourceWindow::new(0, stamp.size)?,
+        SourceWindow::new(start, window)?,
         Some(meter),
         limits,
         cancel,
@@ -283,6 +398,7 @@ fn open_source(
             archive,
             blocks,
             path,
+            start,
             identity,
             stamp,
             limits: limits.clone(),
@@ -1147,6 +1263,10 @@ struct Session {
     archive: Archive,
     blocks: Vec<BlockLayout>,
     path: PathBuf,
+    /// Where the archive starts in its file: after the program of a
+    /// self-extracting archive, else 0. Every offset of the archive counts
+    /// from it.
+    start: u64,
     identity: Handle,
     stamp: SourceStamp,
     limits: ArchiveLimits,
