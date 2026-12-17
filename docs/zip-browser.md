@@ -1262,7 +1262,10 @@ The archive type is chosen in the Save panel (#502): the Format pop-up on
 macOS, the file type list on Windows and the file filters on Linux. It offers
 ZIP, 7z, RAR, TAR, and TAR with gzip, XZ, Zstandard, bzip2, lzip, Brotli or
 zlib, and, when the plan is exactly one file, the same seven formats as a
-single-file stream. Changing the type changes the suffix in the name field.
+single-file stream. ArcForge for Windows also lists **Self-extracting 7z
+archive** (`.exe`) after 7z: a program that extracts its files when run
+([self-extracting 7z](sevenz.md#self-extracting-archives-for-windows)).
+Changing the type changes the suffix in the name field.
 Saving with the reviewed type writes the archive. Saving with another type
 asks for that type's method and level first, each in a short native alert
 with the default first and at most three buttons besides Cancel (Other

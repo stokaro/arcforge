@@ -53,6 +53,16 @@ with the program's provenance known and an ordinary 7z never presented as one.
   bytes, where the program finds the archive, and that every block uses a
   method the program decodes. Only the Windows package carries the program,
   so other hosts refuse with that reason.
+- **New Archive.** The choice is a type in the native save panel,
+  **Self-extracting 7z archive** (`.exe`), after 7z, and only in ArcForge
+  for Windows. 7-Zip's Add to Archive window and WinRAR's offer a "Create
+  SFX archive" check box beside the archive name instead; ArcForge has no
+  window of its own for that, and a drawn check box is what the platform
+  rule forbids. The panel's type list already chooses the format (#502),
+  sets the `.exe` suffix the program needs, and a typed `Name.exe` chooses
+  it as the list does. LZMA2 or Store follows as for a 7z. The review
+  offers no Password… for it, and a password chosen earlier is refused with
+  the reason and No Password, as for a type without passwords.
 - **Detection.** The 7z provider looks for an archive only after a Windows
   program's image, as its PE headers say, and at most 64 KiB past it, which
   covers ArcForge's layout, 7-Zip's and a short configuration block before

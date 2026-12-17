@@ -87,7 +87,7 @@ replacement data from being published without the archive's password.
 
 ## Self-extracting archives for Windows
 
-A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z archive** (`.exe`) as the type in New Archive's save panel, then LZMA2 or Store as for a 7z, or run
+A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z archive** (`.exe`) as the type in New Archive's save panel, or type a name ending in `.exe` there, then LZMA2 or Store as for a 7z; the review offers no Password… for it, and the panel on macOS and Linux does not list the type. Or run
 
 ```sh
 arcforge-cli create --format 7z --self-extracting --output Photos.exe -- Photos

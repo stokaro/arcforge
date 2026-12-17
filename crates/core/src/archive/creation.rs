@@ -106,18 +106,24 @@ impl CreateFormat {
         })
     }
 
-    /// Whether a new archive in this format can have a password.
+    /// Whether a new archive in this format can have a password. A
+    /// self-extracting 7z cannot: its program does not decrypt.
     pub fn encrypts(self) -> bool {
-        self.capabilities()
-            .is_some_and(|format| !format.write_encryption.is_empty())
+        !self.self_extracting()
+            && self
+                .capabilities()
+                .is_some_and(|format| !format.write_encryption.is_empty())
+    }
+
+    /// Whether this is a self-extracting 7z for Windows (#120).
+    pub const fn self_extracting(self) -> bool {
+        matches!(self, Self::SevenZip(options) if options.self_extracting)
     }
 
     /// Why a new archive in this format cannot have a password, or, with
     /// `names`, one that hides the names of its entries too.
     pub fn encryption_problem(self, names: bool) -> Option<String> {
-        if let Self::SevenZip(options) = self
-            && options.self_extracting
-        {
+        if self.self_extracting() {
             Some(
                 "a self-extracting archive cannot have a password: the program that unpacks it does not decrypt"
                     .into(),
@@ -273,6 +279,12 @@ pub struct CreateReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub self_extracting: Option<Box<SelfExtractingReport>>,
 }
+
+/// Whether this build writes self-extracting 7z archives: only ArcForge
+/// for Windows carries the program they start with (#120). Elsewhere New
+/// Archive does not offer them and the CLI refuses with the reason.
+pub const WRITES_SELF_EXTRACTING: bool =
+    cfg!(all(windows, not(arcforge_variant = "unpacker-free")));
 
 /// The program a new self-extracting archive starts with.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
