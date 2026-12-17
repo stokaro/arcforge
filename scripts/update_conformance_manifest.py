@@ -20,6 +20,8 @@ SHA-256.
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
   squashfs, cramfs  files verified by unsquashfs and fsck.cramfs
+  hfsplus, hfsx, apfs  what macOS reported from the mounted volume, and the
+                  AppleDouble files ditto wrote for its metadata
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -589,6 +591,40 @@ def read_filesystem(fixture):
     return {"name": "icat", "version": "4.14.0"}, files
 
 
+def read_apple(fixture, data):
+    """The generator mounts each volume read-only on macOS and records what it
+    holds: files, folders and links as macOS reads them, and the AppleDouble
+    file ditto writes for each item's Mac metadata, beside the item. Folders
+    come in breadth-first order and names in code point order, which is the
+    catalog order of these samples."""
+    report = json.loads((ROOT / "tests/fixtures/disk/apple-filesystems.json").read_text())
+    image = report["images"][fixture["format"]]
+    assert image["image_sha256"] == sha256(data), fixture["id"]
+    found, metadata = image["entries"], image["apple_double"]
+    folders = {"": []}
+    for path in sorted(found):
+        parent = path.rpartition("/")[0]
+        folders.setdefault(parent, []).append(path)
+        if found[path]["kind"] == "directory":
+            folders.setdefault(path, [])
+    entries, queue = [], [""]
+    while queue:
+        folder = queue.pop(0)
+        for path in folders[folder]:
+            item = found[path]
+            row = {"path": path, "kind": item["kind"]}
+            if item["kind"] == "file":
+                row.update(size=item["size"], sha256=item["sha256"])
+            entries.append(row)
+            parent, _, name = path.rpartition("/")
+            double = f"{parent}/._{name}" if parent else f"._{name}"
+            if double in metadata:
+                entries.append({"path": double, "kind": "file", **metadata[double]})
+            if item["kind"] == "directory":
+                queue.append(path)
+    return {"name": "macOS", "version": report["macos"]}, entries
+
+
 def read_partitions(fixture, data):
     """Use the generator's fixed geometry, independently of any table fields."""
     family = fixture["format"]
@@ -833,6 +869,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_filesystem(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
+    elif format_id in ("hfsplus", "hfsx", "apfs"):
+        reader, entries = read_apple(fixture, data)
     elif format_id in ("ihex", "uefi"):
         reader, entries = read_firmware(fixture, data, scratch)
     elif format_id == "aar":

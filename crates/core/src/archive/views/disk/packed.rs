@@ -30,8 +30,8 @@ impl Codec {
     pub fn name(self) -> &'static str {
         match self {
             Self::Zlib | Self::AppleZlib => "deflate",
-            Self::AppleLzvn => "lzvn",
-            Self::AppleLzfse => "lzfse",
+            // The LZFSE backend decodes both, as for Apple Archive.
+            Self::AppleLzvn | Self::AppleLzfse => "lzfse",
         }
     }
 }

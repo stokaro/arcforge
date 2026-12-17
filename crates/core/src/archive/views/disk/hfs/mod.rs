@@ -7,7 +7,8 @@
 mod btree;
 mod catalog;
 
-use super::super::index::{Index, Piece, Span, bad};
+use super::super::index::{Index, Span, bad};
+use super::mac::{Fork, Run, Value};
 use super::{be16, be32, be64};
 use crate::archive::ArchiveError;
 use btree::Tree;
@@ -180,7 +181,7 @@ impl Volume {
         if size > total * self.block {
             return Err(bad("HFS+ fork larger than its blocks"));
         }
-        Ok(Fork { size, runs })
+        Fork::new(size, runs.into_iter().map(Run::Data).collect())
     }
 
     fn extents<'a>(
@@ -239,52 +240,6 @@ fn journal(ix: &mut Index<'_>, image: Span, block: u64, info: u64) -> Result<(),
     Ok(())
 }
 
-/// A fork's blocks in order. The last may be partly used.
-#[derive(Clone, Debug, Default)]
-pub(super) struct Fork {
-    pub size: u64,
-    runs: Vec<Span>,
-}
-
-impl Fork {
-    /// The image spans that hold bytes `start..start + len` of the fork.
-    pub fn spans(&self, start: u64, len: u64) -> Result<Vec<Span>, ArchiveError> {
-        if start.checked_add(len).is_none_or(|end| end > self.size) {
-            return Err(bad("range outside its HFS+ fork"));
-        }
-        let mut out = Vec::new();
-        let (mut skip, mut left) = (start, len);
-        for run in &self.runs {
-            if left == 0 {
-                break;
-            }
-            if skip >= run.len {
-                skip -= run.len;
-                continue;
-            }
-            let n = (run.len - skip).min(left);
-            out.push(run.part(skip, n)?);
-            left -= n;
-            skip = 0;
-        }
-        Ok(out)
-    }
-    pub fn pieces(&self) -> Result<Vec<Piece>, ArchiveError> {
-        Ok(self
-            .spans(0, self.size)?
-            .into_iter()
-            .map(Piece::Source)
-            .collect())
-    }
-    fn read(&self, ix: &mut Index<'_>, start: u64, len: u64) -> Result<Vec<u8>, ArchiveError> {
-        let mut data = Vec::new();
-        for span in self.spans(start, len)? {
-            data.extend_from_slice(&ix.read(span)?);
-        }
-        Ok(data)
-    }
-}
-
 /// Extents beyond the eight in a fork record, by fork type, file ID and
 /// the first block they map.
 #[derive(Default)]
@@ -310,22 +265,6 @@ impl Overflow {
             Ok(())
         })?;
         Ok(Self(map))
-    }
-}
-
-/// An extended attribute's value, kept in the attributes file, with the
-/// image spans that hold it there, or in a fork of its own.
-pub(super) enum Value {
-    Inline(Vec<u8>, Vec<Span>),
-    Fork(Fork),
-}
-
-impl Value {
-    fn len(&self) -> u64 {
-        match self {
-            Self::Inline(bytes, _) => bytes.len() as u64,
-            Self::Fork(fork) => fork.size,
-        }
     }
 }
 

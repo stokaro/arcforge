@@ -1,11 +1,14 @@
 """Generate HFS+, HFSX and APFS samples with macOS hdiutil and read them back mounted.
 
-Run on macOS. The images have no partition map. Each is created from one
+Run on macOS. The images have no partition map. Another image holds an
+APFS container with two plain volumes and an encrypted one, and two
+compressed DMGs hold a partitioned APFS or HFS+ disk. Each is created from one
 source folder with a hard link, a symbolic link, a resource fork, Finder
 info, extended attributes and an NFC name, then attached read-write to add
 a fragmented file whose extents do not fit its catalog record and files
 with HFS+ file compression, and finally
-attached read-only so that macOS itself reports what every file holds.
+attached read-only so that macOS itself reports what every file holds and
+ditto writes the AppleDouble file of each item's Mac metadata.
 """
 
 import argparse
@@ -14,8 +17,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import tempfile
+import zipfile
 
 STAMP = 1768566600  # 2026-01-16 12:30:00 UTC
 FINDER_INFO = bytes.fromhex("5445585474747874") + bytes(24)  # TEXT, ttxt
@@ -129,6 +134,23 @@ def walk(mount):
     return found
 
 
+def sequestered(mount, work, kind):
+    """The AppleDouble files that ditto writes for the volume's metadata,
+    by the path of the item each describes."""
+    archive = work / f"{kind}-metadata.zip"
+    run("ditto", "-c", "-k", "--sequesterRsrc", ".", archive, cwd=mount)
+    found = {}
+    with zipfile.ZipFile(archive) as z:
+        for info in z.infolist():
+            parent, _, name = info.filename.rpartition("/")
+            if not parent.startswith("__MACOSX") or not name.startswith("._"):
+                continue
+            path = "/".join(filter(None, [parent[len("__MACOSX/"):], name]))
+            data = z.read(info)
+            found[path] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    return found
+
+
 def build(kind, folder, work):
     image = work / f"{kind}.dmg"
     run("hdiutil", "create", "-quiet", "-fs", SYSTEMS[kind], "-volname", "Field Kit",
@@ -146,13 +168,77 @@ def build(kind, folder, work):
         "-mountpoint", mount, image)
     try:
         found = walk(mount)
+        metadata = sequestered(mount, work, kind)
     finally:
         run("hdiutil", "detach", "-quiet", mount)
     assert found["Scattered.bin"]["sha256"] == hashlib.sha256(scattered).hexdigest()
     assert found["Docs/Guide link.txt"]["links"] == 2
     data = image.read_bytes()
     (folder / f"{kind}.img.gz").write_bytes(gzip.compress(data, mtime=0))
-    return {"image_sha256": hashlib.sha256(data).hexdigest(), "entries": found}
+    return {"image_sha256": hashlib.sha256(data).hexdigest(), "entries": found,
+            "apple_double": metadata}
+
+
+def dmgs(folder, work):
+    """Compressed DMGs as hdiutil create writes them from a folder: a GUID
+    partition map with one APFS or HFS+ partition."""
+    src = work / "dmg-src"
+    src.mkdir()
+    (src / "Guide.txt").write_bytes(b"Blue notes.\n")
+    os.utime(src / "Guide.txt", (STAMP, STAMP))
+    found = {}
+    for name, system, style in (("apfs", "APFS", "ULFO"), ("hfsplus", "HFS+", "UDZO")):
+        image = folder / f"{name}.dmg"
+        run("hdiutil", "create", "-quiet", "-fs", system, "-volname", "Kit", "-srcfolder", src,
+            "-format", style, image)
+        run("hdiutil", "verify", "-quiet", image)
+        found[f"{name}.dmg"] = {"sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+                                "format": style, "file_system": system}
+    return found
+
+
+def volumes(folder, work):
+    """A container with two plain volumes and an encrypted one. APFS allows
+    one volume for each 512 MiB of container, so the image is 1.5 GiB; it
+    is stored as its first bytes, and the rest must be zeros."""
+    src = work / "first-src"
+    src.mkdir()
+    (src / "One.txt").write_bytes(b"First volume.\n")
+    os.utime(src / "One.txt", (STAMP, STAMP))
+    image = work / "volumes.dmg"
+    run("hdiutil", "create", "-quiet", "-fs", "APFS", "-volname", "First", "-layout", "NONE",
+        "-format", "UDRW", "-size", "1536m", "-srcfolder", src, image)
+    attached = plistlib.loads(run("hdiutil", "attach", "-plist", "-nobrowse", "-noautoopen",
+                                  "-nomount", image, capture_output=True).stdout)
+    entities = attached["system-entities"]
+    container = next(e["dev-entry"] for e in entities
+                     if e.get("content-hint") == "EF57347C-0000-11AA-AA11-00306543ECAC")
+    disk = min((e["dev-entry"] for e in entities), key=len)
+    try:
+        # Only root may choose where diskutil mounts a volume.
+        run("diskutil", "apfs", "addVolume", container, "APFS", "Second", "-nomount",
+            stdout=subprocess.DEVNULL)
+        listing = plistlib.loads(run("diskutil", "apfs", "list", "-plist", container,
+                                     capture_output=True).stdout)
+        device = next(v["DeviceIdentifier"] for v in listing["Containers"][0]["Volumes"]
+                      if v["Name"] == "Second")
+        run("diskutil", "mount", "-mountOptions", "nobrowse", device, stdout=subprocess.DEVNULL)
+        info = plistlib.loads(run("diskutil", "info", "-plist", device,
+                                  capture_output=True).stdout)
+        second = Path(info["MountPoint"])
+        (second / "One.txt").write_bytes(b"Second volume.\n")
+        os.utime(second / "One.txt", (STAMP, STAMP))
+        run("diskutil", "unmount", device, stdout=subprocess.DEVNULL)
+        run("diskutil", "apfs", "addVolume", container, "APFS", "Secret", "-passphrase",
+            "field-kit-test", "-nomount", stdout=subprocess.DEVNULL)
+    finally:
+        run("hdiutil", "detach", "-quiet", disk)
+    data = image.read_bytes()
+    end = len(data.rstrip(b"\0"))
+    head = data[: (end + (1 << 20) - 1) // (1 << 20) * (1 << 20)]
+    (folder / "apfs-volumes.img.gz").write_bytes(gzip.compress(head, mtime=0))
+    return {"image_sha256": hashlib.sha256(data).hexdigest(), "length": len(data),
+            "stored": len(head), "volumes": ["First", "Second", "Secret"]}
 
 
 if __name__ == "__main__":
@@ -166,5 +252,7 @@ if __name__ == "__main__":
         source(work / "src")
         version = run("sw_vers", "-productVersion", capture_output=True, text=True).stdout
         report = {"macos": version.strip(), "images": {k: build(k, folder, work) for k in SYSTEMS}}
+        report["images"]["apfs-volumes"] = volumes(folder, work)
+        report["dmgs"] = dmgs(folder, work)
     (folder / "apple-filesystems.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps(report, indent=2, ensure_ascii=False))

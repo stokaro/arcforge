@@ -2,7 +2,7 @@
   "macos": "27.2.1",
   "images": {
     "hfsplus": {
-      "image_sha256": "73ac2a8e792d2cd6489dbc325aa6315029800c297a65b0e13cf783ecf8591922",
+      "image_sha256": "5b4d7d6bd6c29c9f115bb85f81d42e519d5918075f0b982fca66227926a5b973",
       "entries": {
         "Café.txt": {
           "links": 1,
@@ -85,10 +85,20 @@
           "size": 163840,
           "sha256": "73b274fe536c4d1bb2d97fd586e6d50591acf3dcc5d66465fe096eb71f61afd3"
         }
+      },
+      "apple_double": {
+        "._Docs": {
+          "size": 152,
+          "sha256": "449bfff41d07de0132293d1f5831efd2d7260a33c59c757ff3b9ac1237db6ea5"
+        },
+        "._Notes.txt": {
+          "size": 176,
+          "sha256": "f651b3709388da5a644fcd9f2a30e9fef14b85ee9c8cf0212da97e25ca795015"
+        }
       }
     },
     "hfsx": {
-      "image_sha256": "0724339729fa217ebca1894c199865146e110390bf32589a0667ca47611729c6",
+      "image_sha256": "8d9d0a9a12100256d4a2f769831dc4f4a8749b4483ead0e54bb5354d8d90fd5f",
       "entries": {
         "Café.txt": {
           "links": 1,
@@ -171,10 +181,20 @@
           "size": 163840,
           "sha256": "73b274fe536c4d1bb2d97fd586e6d50591acf3dcc5d66465fe096eb71f61afd3"
         }
+      },
+      "apple_double": {
+        "._Docs": {
+          "size": 152,
+          "sha256": "449bfff41d07de0132293d1f5831efd2d7260a33c59c757ff3b9ac1237db6ea5"
+        },
+        "._Notes.txt": {
+          "size": 176,
+          "sha256": "f651b3709388da5a644fcd9f2a30e9fef14b85ee9c8cf0212da97e25ca795015"
+        }
       }
     },
     "apfs": {
-      "image_sha256": "fa8d0de59cff4e99e71596a0fe627fd23b550f59d4253e2d5857dbbd16a8eb62",
+      "image_sha256": "9b37d1a6d51d6563ca70679bb7cf10c68b35a31564639697e06e4f02bab0c9eb",
       "entries": {
         "Café.txt": {
           "links": 1,
@@ -259,7 +279,39 @@
           "size": 163840,
           "sha256": "73b274fe536c4d1bb2d97fd586e6d50591acf3dcc5d66465fe096eb71f61afd3"
         }
+      },
+      "apple_double": {
+        "._Notes.txt": {
+          "size": 176,
+          "sha256": "f651b3709388da5a644fcd9f2a30e9fef14b85ee9c8cf0212da97e25ca795015"
+        },
+        "._Docs": {
+          "size": 152,
+          "sha256": "449bfff41d07de0132293d1f5831efd2d7260a33c59c757ff3b9ac1237db6ea5"
+        }
       }
+    },
+    "apfs-volumes": {
+      "image_sha256": "12b2715f4a3cbed075d45abd73d1f5b48e15f8046743ba4099059ccb3f65751b",
+      "length": 1610612736,
+      "stored": 7340032,
+      "volumes": [
+        "First",
+        "Second",
+        "Secret"
+      ]
+    }
+  },
+  "dmgs": {
+    "apfs.dmg": {
+      "sha256": "56d0133dc1d7cba48600ced07ab945aa63867eeb212d3bd52b661221a9c32a5d",
+      "format": "ULFO",
+      "file_system": "APFS"
+    },
+    "hfsplus.dmg": {
+      "sha256": "d03500bad12ca1e32aa2b824e838d1b8423fe71e36df2abd9f90616b4a6618bd",
+      "format": "UDZO",
+      "file_system": "HFS+"
     }
   }
 }

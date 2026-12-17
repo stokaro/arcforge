@@ -2,20 +2,18 @@
 //! folder and name; every record must be reached from the root folder or
 //! from the private folder that holds the files behind hard links, and each
 //! folder's valence must match the records found inside it.
-use super::super::super::index::{Index, Piece, Span, bad};
-use super::super::filesystem;
-use super::super::packed::{Block, Codec};
+use super::super::super::index::{Index, bad};
 use super::super::unix::Inode;
+use super::super::{filesystem, mac};
 use super::btree::Tree;
-use super::{Attributes, Overflow, RESOURCE, Value, Volume, be16, be32, unix_time};
-use crate::archive::{ArchiveError, EntryKind, FormatDetail, apple_double};
+use super::{Attributes, Overflow, RESOURCE, Volume, be16, be32, unix_time};
+use crate::archive::{ArchiveError, EntryKind, FormatDetail};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 const ROOT_PARENT: u32 = 1;
 const ROOT: u32 = 2;
 const PRIVATE_FILES: &str = "\0\0\0\0HFS+ Private Data";
 const PRIVATE_FOLDERS: &str = ".HFS+ Private Directory Data\r";
-const COMPRESSED: u8 = 0x20;
 
 struct Record {
     parent: u32,
@@ -38,6 +36,9 @@ impl Record {
             (0, false) => 0o100644,
             _ => mode,
         }
+    }
+    fn compressed(&self) -> bool {
+        u32::from(self.data[41]) & mac::COMPRESSED != 0
     }
     fn file_type(&self) -> (&[u8], &[u8]) {
         (&self.data[48..52], &self.data[52..56])
@@ -254,145 +255,18 @@ impl Catalog<'_> {
             ix.row_mut(id).kind = EntryKind::Special;
             return Ok(());
         }
-        let pieces = if node.data[41] & COMPRESSED != 0 {
-            self.decompressed(ix, path, node)?
+        let pieces = if node.compressed() {
+            let resource =
+                self.volume
+                    .fork(&node.data[168..248], node.id(), RESOURCE, self.overflow)?;
+            mac::decompressed(ix, path, self.attributes.of(node.id()), Some(&resource))?
         } else {
             self.volume
                 .fork(&node.data[88..168], node.id(), super::DATA, self.overflow)?
                 .pieces()?
         };
-        let at = pieces.iter().find_map(|piece| match piece {
-            Piece::Source(span) => Some(span.at),
-            Piece::Packed(block) => Some(block.source.at),
-            _ => None,
-        });
-        Self::inode(node).publish(ix, path.to_owned(), &link.raw, at.unwrap_or(0), pieces)
-    }
-
-    /// A file with Apple file compression: its `com.apple.decmpfs`
-    /// attribute names the method and size and holds small data; larger
-    /// data is in 64 KiB chunks in the resource fork.
-    fn decompressed(
-        &self,
-        ix: &mut Index<'_>,
-        path: &str,
-        node: &Record,
-    ) -> Result<Vec<Piece>, ArchiveError> {
-        const CHUNK: u64 = 1 << 16;
-        let (header, place) = match self
-            .attributes
-            .of(node.id())
-            .iter()
-            .find(|(name, _)| name == "com.apple.decmpfs")
-        {
-            Some((_, Value::Inline(bytes, place))) => (bytes.as_slice(), place.as_slice()),
-            _ => return Err(bad("HFS+ compressed file without its decmpfs attribute")),
-        };
-        if header.len() < 16 || &header[..4] != b"fpmc" {
-            return Err(bad("invalid decmpfs header"));
-        }
-        let method = u32::from_le_bytes(header[4..8].try_into().expect("four bytes"));
-        let size = u64::from_le_bytes(header[8..16].try_into().expect("eight bytes"));
-        let codec = match method {
-            3 | 4 => Codec::AppleZlib,
-            7 | 8 => Codec::AppleLzvn,
-            11 | 12 => Codec::AppleLzfse,
-            _ => {
-                return Err(ArchiveError::Unsupported(format!(
-                    "{path} uses Apple file compression type {method}, which ArcForge does not read."
-                )));
-            }
-        };
-        if size == 0 {
-            return Ok(Vec::new());
-        }
-        let block = |span: Span, decoded: u64| {
-            Block::coded(codec, span, decoded, 0, decoded).map(Piece::Packed)
-        };
-        if matches!(method, 3 | 7 | 11) {
-            // The data follows the header in the attribute.
-            let data = &header[16..];
-            let spans = cut(place, 16, data.len() as u64)?;
-            let stored = match codec {
-                Codec::AppleZlib => data.first().is_some_and(|b| b & 0x0f == 0x0f),
-                Codec::AppleLzvn => data.first() == Some(&6),
-                _ => false,
-            };
-            if stored {
-                if data.len() as u64 - 1 != size {
-                    return Err(bad("wrong decmpfs stored length"));
-                }
-                return Ok(cut(&spans, 1, size)?
-                    .into_iter()
-                    .map(Piece::Source)
-                    .collect());
-            }
-            return match spans.as_slice() {
-                [span] if size <= CHUNK * 16 => Ok(vec![block(*span, size)?]),
-                _ => Err(ArchiveError::Unsupported(format!(
-                    "{path} keeps its compressed data in an unusual place, which ArcForge does not read."
-                ))),
-            };
-        }
-        let fork = self
-            .volume
-            .fork(&node.data[168..248], node.id(), RESOURCE, self.overflow)?;
-        let count = size.div_ceil(CHUNK);
-        ix.check_count(0)?;
-        let chunks: Vec<(u64, u64)> = if method == 4 {
-            // A resource map: chunk offsets count from 4 bytes past the
-            // start of its data.
-            let head = fork.read(ix, 0, 16)?;
-            let base = be32(&head, 0) + 4;
-            let table = fork.read(ix, base, 4 + 8 * count)?;
-            if u64::from(u32::from_le_bytes(
-                table[..4].try_into().expect("four bytes"),
-            )) != count
-            {
-                return Err(bad("decmpfs chunk count disagrees with the size"));
-            }
-            table[4..]
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .map(|e| {
-                    let at = u32::from_le_bytes(e[..4].try_into().expect("four bytes"));
-                    let len = u32::from_le_bytes(e[4..].try_into().expect("four bytes"));
-                    (base + u64::from(at), u64::from(len))
-                })
-                .collect()
-        } else {
-            let table = fork.read(ix, 0, 4 * (count + 1))?;
-            let offsets: Vec<u64> = table
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|e| u64::from(u32::from_le_bytes(*e)))
-                .collect();
-            if offsets[0] != 4 * (count + 1) {
-                return Err(bad("invalid decmpfs chunk table"));
-            }
-            offsets
-                .windows(2)
-                .map(|pair| (pair[0], pair[1].saturating_sub(pair[0])))
-                .collect()
-        };
-        let mut pieces = Vec::with_capacity(chunks.len());
-        for (i, (at, len)) in chunks.into_iter().enumerate() {
-            let decoded = (size - i as u64 * CHUNK).min(CHUNK);
-            if len == 0 {
-                return Err(bad("empty decmpfs chunk"));
-            }
-            match fork.spans(at, len)?.as_slice() {
-                [span] => pieces.push(block(*span, decoded)?),
-                _ => {
-                    return Err(ArchiveError::Unsupported(format!(
-                        "{path} has a compressed chunk split across two extents, which ArcForge does not read yet."
-                    )));
-                }
-            }
-        }
-        Ok(pieces)
+        let at = mac::first_byte(&pieces);
+        Self::inode(node).publish(ix, path.to_owned(), &link.raw, at, pieces)
     }
 
     /// The AppleDouble member `._name` in `parent` for what macOS keeps
@@ -405,8 +279,7 @@ impl Catalog<'_> {
         i: usize,
     ) -> Result<(), ArchiveError> {
         let record = &self.records[i];
-        let finder_info = record.finder_info();
-        let compressed = !record.folder() && record.data[41] & COMPRESSED != 0;
+        let compressed = !record.folder() && record.compressed();
         // A compressed file's resource fork holds its data, not a fork.
         let fork = if record.folder() || compressed {
             None
@@ -415,79 +288,17 @@ impl Catalog<'_> {
                 self.volume
                     .fork(&record.data[168..248], record.id(), RESOURCE, self.overflow)?,
             )
-        }
-        .filter(|fork| fork.size > 0);
-        let kept: Vec<&(String, Value)> = self
-            .attributes
-            .of(record.id())
-            .iter()
-            .filter(|(name, _)| {
-                name != "com.apple.decmpfs"
-                    && name != apple_double::FINDER_INFO_NAME
-                    && name != apple_double::RESOURCE_FORK_NAME
-                    && !name.starts_with("com.apple.system.")
-            })
-            .collect();
-        if finder_info == [0; 32] && fork.is_none() && kept.is_empty() {
-            return Ok(());
-        }
-        let sizes: Vec<(&str, u64)> = kept.iter().map(|(n, v)| (n.as_str(), v.len())).collect();
-        let size = fork.as_ref().map_or(0, |f| f.size);
-        let header = apple_double::layout(finder_info, &sizes, size).map_err(bad)?;
-        let mut pieces = vec![Piece::Ready(header)];
-        for (_, value) in &kept {
-            match value {
-                Value::Inline(bytes, _) => pieces.push(Piece::Ready(bytes.clone())),
-                Value::Fork(fork) => pieces.extend(fork.pieces()?),
-            }
-        }
-        if let Some(fork) = &fork {
-            pieces.extend(fork.pieces()?);
-        }
-        let mut holds = Vec::new();
-        if finder_info != [0; 32] {
-            holds.push("Finder info".to_owned());
-        }
-        if size > 0 {
-            holds.push(format!("a {size}-byte resource fork"));
-        }
-        if !kept.is_empty() {
-            holds.push(format!("{} extended attributes", kept.len()));
-        }
-        let path = filesystem::unix_path(parent, &format!("._{name}"))?;
-        ix.add(
-            path,
+        };
+        mac::metadata(
+            ix,
+            parent,
+            name,
             &record.raw,
-            0,
-            pieces,
-            vec![FormatDetail::new(
-                "Mac metadata",
-                format!("The {} of {name}, as AppleDouble.", holds.join(", ")),
-            )],
-        )?;
-        Ok(())
+            mac::Extras {
+                finder_info: record.finder_info(),
+                resource: fork.as_ref(),
+                attributes: self.attributes.of(record.id()),
+            },
+        )
     }
-}
-
-/// The part `start..start + len` of the bytes that `spans` hold in order.
-fn cut(spans: &[Span], start: u64, len: u64) -> Result<Vec<Span>, ArchiveError> {
-    let mut out = Vec::new();
-    let (mut skip, mut left) = (start, len);
-    for span in spans {
-        if left == 0 {
-            break;
-        }
-        if skip >= span.len {
-            skip -= span.len;
-            continue;
-        }
-        let n = (span.len - skip).min(left);
-        out.push(span.part(skip, n)?);
-        left -= n;
-        skip = 0;
-    }
-    if left != 0 {
-        return Err(bad("range outside its HFS+ attribute"));
-    }
-    Ok(out)
 }

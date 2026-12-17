@@ -1,10 +1,17 @@
-//! HFS+ and HFSX samples that macOS hdiutil made, with the files macOS
-//! reported from the mounted volumes in tests/fixtures/disk/apple-filesystems.json.
+//! HFS+, HFSX and APFS samples that macOS hdiutil made, with the files
+//! macOS reported from the mounted volumes in
+//! tests/fixtures/disk/apple-filesystems.json.
 use super::*;
 use crate::archive::{EntryKind, apple_double};
 
 const HFSPLUS: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/hfsplus.img.gz");
 const HFSX: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/hfsx.img.gz");
+const APFS: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/apfs.img.gz");
+/// The first 7 MiB of a 1.5 GiB container; the rest is zeros.
+const VOLUMES: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/disk/apfs-volumes.img.gz");
+const NFD: &str = "Caf\u{65}\u{301}.txt";
+const NFC: &str = "Caf\u{e9}.txt";
 
 fn be16(b: &[u8], at: usize) -> usize {
     u16::from_be_bytes([b[at], b[at + 1]]).into()
@@ -30,7 +37,8 @@ fn words(count: usize) -> Vec<u8> {
     text
 }
 
-fn verify(doc: &ArchiveSnapshot, format: &str) {
+/// HFS+ stores names decomposed; APFS keeps them as written.
+fn verify(doc: &ArchiveSnapshot, format: &str, cafe: &str) {
     assert_eq!(doc.capabilities().format.id, format);
     assert!(!doc.capabilities().format.write);
     let names: Vec<&str> = doc
@@ -41,7 +49,7 @@ fn verify(doc: &ArchiveSnapshot, format: &str) {
     assert_eq!(
         names,
         [
-            "Caf\u{65}\u{301}.txt",
+            cafe,
             "Compressed",
             "Docs",
             "._Docs",
@@ -63,7 +71,7 @@ fn verify(doc: &ArchiveSnapshot, format: &str) {
     assert_eq!(read("Docs/Guide.txt"), b"Blue notes.\n");
     assert_eq!(read("Docs/Guide link.txt"), b"Blue notes.\n");
     assert_eq!(read("Notes.txt"), b"Resource notes.\n");
-    assert_eq!(read("Caf\u{65}\u{301}.txt"), b"Cafe\n");
+    assert_eq!(read(cafe), b"Cafe\n");
     assert_eq!(
         read("Palette.bin"),
         (0u8..=255).cycle().take(12544).collect::<Vec<_>>()
@@ -80,7 +88,7 @@ fn verify(doc: &ArchiveSnapshot, format: &str) {
     assert_eq!(read("Compressed/Zeros.bin"), vec![0; 300000]);
     assert_eq!(read("Compressed/Small.txt"), words(60));
     let large = doc.entry(entry(doc, "Compressed/Large.txt")).unwrap();
-    assert_eq!(large.container.codec.as_deref(), Some("lzvn"));
+    assert_eq!(large.container.codec.as_deref(), Some("lzfse"));
     let link = doc.entry(entry(doc, "Link to Guide")).unwrap();
     assert_eq!(link.kind, EntryKind::Symlink);
     assert_eq!(read("Link to Guide"), b"Docs/Guide.txt");
@@ -110,7 +118,7 @@ fn hfs_plus_and_hfsx_list_links_forks_compression_and_overflow_extents() {
         let dir = Folder::new();
         let file = dir.write("Field Kit", &image(sample));
         let doc = open(&file, &budget(), None).unwrap();
-        verify(&doc, format);
+        verify(&doc, format, NFD);
         let details = doc.session.metadata_properties(None).format_details;
         assert!(
             details.iter().any(|d| d.value == "Field Kit"),
@@ -208,4 +216,167 @@ fn hfs_plus_needs_a_clean_volume_and_an_empty_journal() {
     let end = journal + 16;
     pending[end] ^= 1;
     unsupported(&pending, "journal transactions");
+}
+
+fn le32(b: &[u8], at: usize) -> usize {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize
+}
+
+/// Store an APFS object's Fletcher-64 checksum after a change.
+fn seal(object: &mut [u8]) {
+    const M: u64 = 0xffff_ffff;
+    let (mut a, mut b) = (0u64, 0u64);
+    for word in object[8..].as_chunks::<4>().0 {
+        a = (a + u64::from(u32::from_le_bytes(*word))) % M;
+        b = (b + a) % M;
+    }
+    let low = M - (a + b) % M;
+    let high = M - (a + low) % M;
+    object[..8].copy_from_slice(&((high << 32) | low).to_le_bytes());
+}
+
+/// The offsets of the 4 KiB objects of `kind` and `subtype`.
+fn objects(b: &[u8], kind: usize, subtype: usize) -> Vec<usize> {
+    (0..b.len() / 4096)
+        .map(|i| i * 4096)
+        .filter(|&at| {
+            le32(b, at + 24) & 0xffff == kind
+                && le32(b, at + 28) == subtype
+                && b[at..at + 8] != [0; 8]
+        })
+        .collect()
+}
+
+#[test]
+fn apfs_lists_links_forks_compression_and_names_as_written() {
+    let dir = Folder::new();
+    let file = dir.write("Field Kit", &image(APFS));
+    let doc = open(&file, &budget(), None).unwrap();
+    verify(&doc, "apfs", NFC);
+    let details = doc.session.metadata_properties(None).format_details;
+    for value in ["APFS", "Field Kit", "Case-insensitive"] {
+        assert!(
+            details.iter().any(|d| d.value == value),
+            "{value}: {details:?}"
+        );
+    }
+    let notes = entry(&doc, "Notes.txt");
+    let mut changed = image(APFS);
+    let at = changed
+        .windows(16)
+        .position(|w| w == b"Resource notes.\n")
+        .unwrap();
+    changed[at] = b'r';
+    replace(&file, &changed);
+    assert!(matches!(
+        read_entry(&doc, notes),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
+#[test]
+fn an_apfs_container_shows_each_volume_and_names_the_encrypted_one() {
+    let dir = Folder::new();
+    let file = dir.write("Volumes", &image(VOLUMES));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(1536 << 20)
+        .unwrap();
+    let doc = open(&file, &budget(), None).unwrap();
+    let names: Vec<&str> = doc
+        .entries
+        .iter()
+        .map(|e| e.name.display.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "First",
+            "First/One.txt",
+            "Second",
+            "Second/One.txt",
+            "Secret"
+        ]
+    );
+    let read = |path| read_entry(&doc, entry(&doc, path)).unwrap();
+    assert_eq!(read("First/One.txt"), b"First volume.\n");
+    assert_eq!(read("Second/One.txt"), b"Second volume.\n");
+    let secret = doc.entry(entry(&doc, "Secret")).unwrap();
+    assert_eq!(secret.kind, EntryKind::Special);
+    let details = doc.session.metadata_properties(Some(entry(&doc, "Secret")));
+    assert!(
+        details
+            .format_details
+            .iter()
+            .any(|d| d.value.contains("encrypted")),
+        "{details:?}"
+    );
+}
+
+/// A copy of `original` with `change` made to every object of `kind` and
+/// `subtype`, old copies too, resealed when `reseal` is set.
+fn changed(
+    original: &[u8],
+    kind: usize,
+    subtype: usize,
+    reseal: bool,
+    change: impl Fn(&mut [u8]),
+) -> Vec<u8> {
+    let mut b = original.to_vec();
+    for at in objects(original, kind, subtype) {
+        change(&mut b[at..at + 4096]);
+        if reseal {
+            seal(&mut b[at..at + 4096]);
+        }
+    }
+    b
+}
+
+#[test]
+fn apfs_refuses_damaged_objects_and_trees() {
+    let original = image(APFS);
+    let tree = 0x0e;
+    invalid(
+        &changed(&original, 2, tree, false, |o| o[100] ^= 1),
+        "checksum",
+    );
+    // The root keeps the record and node counts of the whole tree.
+    invalid(
+        &changed(&original, 2, tree, true, |o| o[4096 - 40 + 24] ^= 1),
+        "counts",
+    );
+    // A root node claims to be one level higher than it is.
+    invalid(&changed(&original, 2, tree, true, |o| o[34] ^= 1), "level");
+    // The object maps' node size must be the block size.
+    invalid(
+        &changed(&original, 2, 0x0b, true, |o| o[4096 - 40 + 5] ^= 1),
+        "node size",
+    );
+}
+
+#[test]
+fn apfs_refuses_encryption_and_fusion_rather_than_listing_part() {
+    let unsupported = |data: &[u8], reason: &str| {
+        let f = Folder::new();
+        let path = f.write("volume", data);
+        match open(&path, &budget(), None) {
+            Err(ArchiveError::Unsupported(message)) => {
+                assert!(message.contains(reason), "{message}: wanted {reason}")
+            }
+            other => panic!(
+                "expected {reason}, got {:?}",
+                other.map(|d| d.entries.len())
+            ),
+        }
+    };
+    let original = image(APFS);
+    // Without the unencrypted flag a single volume is refused whole.
+    unsupported(
+        &changed(&original, 0x0d, 0, true, |o| o[264] &= !1),
+        "encrypted",
+    );
+    // NX_INCOMPAT_FUSION in every container superblock.
+    unsupported(&changed(&original, 1, 0, true, |o| o[65] |= 1), "Fusion");
 }

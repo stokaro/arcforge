@@ -1,5 +1,6 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
+mod apfs;
 mod apple;
 mod cramfs;
 mod squashfs;
@@ -24,6 +25,7 @@ mod fat;
 mod filesystem;
 mod gpt;
 mod hfs;
+mod mac;
 mod mbr;
 mod ntfs;
 
@@ -61,7 +63,7 @@ const EXT4: &str = "ext4";
 pub(super) fn is_volume(format: &str) -> bool {
     matches!(
         format,
-        FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4 | hfs::HFSPLUS | hfs::HFSX
+        FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4 | hfs::HFSPLUS | hfs::HFSX | apfs::APFS
     )
 }
 
@@ -109,6 +111,7 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         EXT4 => Some("ext4 volume"),
         hfs::HFSPLUS => Some("HFS+ volume"),
         hfs::HFSX => Some("HFSX volume"),
+        apfs::APFS => Some("APFS container"),
         _ => None,
     }
 }
@@ -122,6 +125,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     }
     if prefix.starts_with(b"encrcdsa") {
         return Some(DMG);
+    }
+    if apfs::identify(prefix) {
+        return Some(apfs::APFS);
     }
     if prefix.len() >= 8 && prefix.starts_with(b"QFI\xfb") {
         return Some(if be32(prefix, 4) == 1 { QCOW } else { QCOW2 });
@@ -183,6 +189,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         vec!["stored".into(), "deflate".into()]
     } else if id == CRAMFS {
         vec!["deflate".into()]
+    } else if matches!(id, hfs::HFSPLUS | hfs::HFSX | apfs::APFS) {
+        vec!["stored".into(), "deflate".into(), "lzfse".into()]
     } else if id == DMG {
         vec![
             "stored".into(),
@@ -290,6 +298,7 @@ impl DiskProvider {
                 FAT => fat::read(&mut ix, whole, &head)?,
                 EXFAT => exfat::read(&mut ix, whole, &head)?,
                 NTFS => ntfs::read(&mut ix, whole, &head)?,
+                apfs::APFS => apfs::read(&mut ix, whole)?,
                 _ => unreachable!(),
             }
             format
@@ -316,6 +325,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT4, "ext4 volume"),
                 variant(hfs::HFSPLUS, "HFS+ volume"),
                 variant(hfs::HFSX, "HFSX volume"),
+                variant(apfs::APFS, "APFS container"),
                 variant(DMG, "DMG (UDIF)"),
                 variant(CRAMFS, "CramFS volume"),
                 variant(SQUASHFS, "SquashFS volume"),

@@ -1453,6 +1453,66 @@ const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
+const APPLE_VOLUME_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the HFS+ volume header or the APFS container superblock inside a file or partition.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the catalog or the file-system tree without mounting. Show hard links as the file behind them, and each APFS volume of several as a folder.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show modes, ownership and modification times. Keep resource forks, Finder info and extended attributes in a `._name` AppleDouble member beside the item.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Follow extents, overflow extents and holes, and decode Apple file compression.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file contents.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check B-tree nodes and counts, extent allocation, APFS object checksums and link counts. File contents have no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const APPLE_CODECS: &[CodecRecord] = &[
+    package_codec(
+        "stored",
+        "File data in extents, and zeros for the holes of an APFS file.",
+    ),
+    package_codec(
+        "deflate",
+        "Apple file compression with zlib, in the attribute or in resource fork chunks.",
+    ),
+    package_codec("lzfse", "Apple file compression with LZVN or LZFSE."),
+];
+
 const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
     "stored",
     "File data from a volume, including logical zeros where supported.",
@@ -3008,13 +3068,46 @@ pub const RECORDS: &[FormatRecord] = &[
         &["ext4"],
         "Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.",
     ),
+    FormatRecord {
+        operations: APPLE_VOLUME_OPERATIONS,
+        codecs: APPLE_CODECS,
+        ..volume(
+            "hfsplus",
+            "HFS+ volume",
+            28,
+            &["hfs", "hfsplus"],
+            "Clean or journaled HFS+ with an empty journal, overflow extents, hard links, Apple file compression and Mac metadata as AppleDouble. Folder hard links stay visible, unfollowed. See [Disk images](disk-images.md).",
+        )
+    },
+    FormatRecord {
+        operations: APPLE_VOLUME_OPERATIONS,
+        codecs: APPLE_CODECS,
+        ..volume(
+            "hfsx",
+            "HFSX volume",
+            28,
+            &["hfsx"],
+            "Case-sensitive HFS+, read as HFS+.",
+        )
+    },
+    FormatRecord {
+        operations: APPLE_VOLUME_OPERATIONS,
+        codecs: APPLE_CODECS,
+        ..volume(
+            "apfs",
+            "APFS container",
+            28,
+            &["apfs"],
+            "The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are counted and only the current files are shown. No Fusion containers. See [Disk images](disk-images.md).",
+        )
+    },
     pending(
-        "apple-filesystems",
-        "HFS, HFS+ and APFS images",
+        "classic-hfs",
+        "Classic HFS volume",
         28,
-        &["hfs", "hfs+", "apfs"],
+        &["hfs standard", "mac os standard"],
         &[117],
-        "Forks, snapshots, encryption and compression are explicit.",
+        "The HFS of Mac OS 8 and earlier, with MacRoman names, forks and Finder info.",
     ),
     FormatRecord {
         codecs: &[package_codec(

@@ -26,7 +26,41 @@ struct Transfer<'a> {
     logical: Hasher,
 }
 
+/// The CRC-32 state of `len` zero bytes, a multiple of 512, without
+/// hashing them one by one.
+fn zeros(len: u64) -> Hasher {
+    let mut out = Hasher::new();
+    let mut unit = Hasher::new();
+    unit.update(&[0; 512]);
+    let mut sectors = len / 512;
+    while sectors > 0 {
+        if sectors & 1 == 1 {
+            out.combine(&unit);
+        }
+        let twice = unit.clone();
+        unit.combine(&twice);
+        sectors >>= 1;
+    }
+    out
+}
+
 impl Transfer<'_> {
+    fn send_zeros(
+        &mut self,
+        mut left: u64,
+        buf: &mut [u8; BUFFER],
+        send: &mut impl FnMut(&[u8]) -> Result<(), ArchiveError>,
+    ) -> Result<(), ArchiveError> {
+        buf.fill(0);
+        while left != 0 {
+            self.check()?;
+            let n = left.min(BUFFER as u64);
+            send(&buf[..n as usize])?;
+            left -= n;
+        }
+        Ok(())
+    }
+
     fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
@@ -137,16 +171,16 @@ impl Transfer<'_> {
                         self.pending -= chunk.len() as u64;
                     }
                 }
-                Run::Skip(mut left) if !compact => {
-                    buf.fill(0);
-                    while left != 0 {
-                        self.check()?;
-                        let n = left.min(BUFFER as u64);
-                        send(&buf[..n as usize])?;
-                        left -= n;
+                Run::Skip(left, true) => {
+                    self.logical.combine(&zeros(left));
+                    if !compact {
+                        self.send_zeros(left, &mut buf, &mut send)?;
                     }
                 }
-                Run::Skip(_) => {}
+                Run::Skip(left, false) if !compact => {
+                    self.send_zeros(left, &mut buf, &mut send)?;
+                }
+                Run::Skip(..) => {}
                 Run::End(crc) => {
                     if std::mem::take(&mut self.logical).finalize() != crc {
                         return Err(bad("DMG block checksum mismatch"));
@@ -154,7 +188,8 @@ impl Transfer<'_> {
                 }
             }
         }
-        if std::mem::take(&mut self.physical).finalize() != image.checksum {
+        let physical = std::mem::take(&mut self.physical).finalize();
+        if image.checksum.is_some_and(|crc| crc != physical) {
             return Err(bad("DMG data fork checksum mismatch"));
         }
         self.check()?;

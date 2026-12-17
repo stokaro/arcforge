@@ -109,6 +109,12 @@ impl ArchiveSession for Session {
             format if super::disk::is_table(format) => {
                 "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
             }
+            "hfsplus" | "hfsx" => {
+                "Opening checks the B-tree nodes and counts, folder valences and that every extent is in allocated blocks. HFS+ keeps no checksum for file contents; reading a compressed file checks each chunk."
+            }
+            "apfs" => {
+                "Opening checks the checksum, type and level of every metadata object, the B-tree counts and each inode's links. APFS keeps no checksum for file contents; reading a compressed file checks each chunk."
+            }
             format if super::disk::is_volume(format) => {
                 "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."
             }
