@@ -9,7 +9,8 @@ use super::super::{filesystem, mac};
 use super::btree::Tree;
 use super::{DATA, EPOCH, Overflow, RESOURCE, Volume, be16, be32};
 use crate::archive::{ArchiveError, FormatDetail, ModifiedTime};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 pub(in super::super) const HFS: &str = "hfs";
 /// The volume's name in messages.
@@ -19,6 +20,8 @@ const ROOT_PARENT: u32 = 1;
 const ROOT: u32 = 2;
 const EXTENTS_FILE: u32 = 3;
 const CATALOG_FILE: u32 = 4;
+/// Catalog node IDs below this one belong to the volume's own files.
+const FIRST_USER_ID: u32 = 16;
 const SECTOR: u64 = 512;
 
 /// The master directory block, 1024 bytes into the volume.
@@ -80,14 +83,16 @@ pub(super) fn read(
     if at + bytes > first {
         return Err(bad("HFS volume bitmap overlaps the allocation blocks"));
     }
-    ix.retain(bytes)?;
+    ix.retain(2 * bytes)?;
     let bitmap = ix.read(image.part(at, bytes)?)?;
     let volume = Volume {
         name: NAME,
         image: area,
         block,
         blocks,
+        claimed: RefCell::new(vec![0; bitmap.len()]),
         bitmap,
+        owners: RefCell::default(),
     };
     let extents = overflow(ix, &volume, m)?;
     let size = be32(m, 146);
@@ -261,10 +266,18 @@ fn publish(
     })?;
     let mut children: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
     let mut folders = HashMap::new();
+    let mut ids = HashSet::new();
     for (i, record) in records.iter().enumerate() {
         children.entry(record.parent).or_default().push(i);
-        if record.folder() && folders.insert(record.id(), i).is_some() {
-            return Err(bad("repeated HFS folder ID"));
+        let id = record.id();
+        if id < FIRST_USER_ID && !(record.folder() && id == ROOT) {
+            return Err(bad("HFS catalog record with a reserved ID"));
+        }
+        if !ids.insert(id) {
+            return Err(bad("repeated HFS catalog node ID"));
+        }
+        if record.folder() {
+            folders.insert(id, i);
         }
     }
     let root = match children.get(&ROOT_PARENT).map(Vec::as_slice) {
@@ -279,6 +292,7 @@ fn publish(
     };
     catalog.metadata(ix, "", ".", root)?;
     let (mut reached, mut files, mut subfolders) = (1, 0u64, 0u64);
+    let mut visited = HashSet::from([ROOT]);
     let mut queue = VecDeque::from([(ROOT, String::new())]);
     while let Some((id, path)) = queue.pop_front() {
         ix.check()?;
@@ -297,6 +311,9 @@ fn publish(
             let record = &records[i];
             let child = filesystem::unix_path(&path, &record.name)?;
             if record.folder() {
+                if !visited.insert(record.id()) {
+                    return Err(bad("HFS folder reached twice"));
+                }
                 subfolders += 1;
                 catalog.folder(ix, &child, record)?;
                 queue.push_back((record.id(), child));

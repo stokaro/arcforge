@@ -435,6 +435,7 @@ python3 research/disk-fixtures/hfs.py hfs-check --hfsplus tests/fixtures/disk/hf
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apple:: source::tests::filesystems::hfs::
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::udif::dmgs_that_hdiutil_creates
 arcforge-cli list tests/fixtures/disk/apfs.dmg --inner 0 --inner 0
+```
 
 ## Optical images (#106)
 

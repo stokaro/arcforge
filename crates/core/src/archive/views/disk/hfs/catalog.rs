@@ -8,10 +8,12 @@ use super::super::{filesystem, mac};
 use super::btree::Tree;
 use super::{Attributes, Overflow, RESOURCE, Volume, be16, be32, unix_time};
 use crate::archive::{ArchiveError, EntryKind, FormatDetail};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 const ROOT_PARENT: u32 = 1;
 const ROOT: u32 = 2;
+/// Catalog node IDs below this one belong to the volume's own files.
+const FIRST_USER_ID: u32 = 16;
 const PRIVATE_FILES: &str = "\0\0\0\0HFS+ Private Data";
 const PRIVATE_FOLDERS: &str = ".HFS+ Private Directory Data\r";
 
@@ -108,10 +110,18 @@ pub(super) fn publish(
     })?;
     let mut children: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
     let mut folders = HashMap::new();
+    let mut ids = HashSet::new();
     for (i, record) in records.iter().enumerate() {
         children.entry(record.parent).or_default().push(i);
-        if record.folder() && folders.insert(record.id(), i).is_some() {
-            return Err(bad("repeated HFS+ folder ID"));
+        let id = record.id();
+        if id < FIRST_USER_ID && !(record.folder() && id == ROOT) {
+            return Err(bad("HFS+ catalog record with a reserved ID"));
+        }
+        if !ids.insert(id) {
+            return Err(bad("repeated HFS+ catalog node ID"));
+        }
+        if record.folder() {
+            folders.insert(id, i);
         }
     }
     let root = match children.get(&ROOT_PARENT).map(Vec::as_slice) {
@@ -157,6 +167,7 @@ pub(super) fn publish(
         attributes,
     };
     catalog.metadata(ix, "", ".", root)?;
+    let mut visited = HashSet::from([ROOT]);
     let mut queue = VecDeque::from([(ROOT, String::new())]);
     while let Some((id, path)) = queue.pop_front() {
         let inside = children.get(&id).map_or(&[][..], Vec::as_slice);
@@ -181,6 +192,9 @@ pub(super) fn publish(
             let record = &records[i];
             let child = filesystem::unix_path(&path, &record.name)?;
             if record.folder() {
+                if !visited.insert(record.id()) {
+                    return Err(bad("HFS+ folder reached twice"));
+                }
                 catalog.folder(ix, &child, record)?;
                 catalog.metadata(ix, &path, &record.name, i)?;
                 queue.push_back((record.id(), child));

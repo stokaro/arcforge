@@ -195,6 +195,19 @@ impl Layout {
     }
 }
 
+/// The record of root-level file `name` in the HFS sample: its key is the
+/// key length, a reserved byte, the parent ID and the name, padded to an
+/// even size.
+fn file_record(b: &[u8], name: &[u8]) -> usize {
+    let mut pattern = 2u32.to_be_bytes().to_vec();
+    pattern.push(name.len() as u8);
+    pattern.extend_from_slice(name);
+    let key = b.windows(pattern.len()).position(|w| w == pattern).unwrap() - 2;
+    let record = key + ((1 + usize::from(b[key]) + 1) & !1);
+    assert_eq!(b[record], 2, "a file record follows its key");
+    record
+}
+
 #[test]
 fn hfs_refuses_damaged_trees_extents_and_counts() {
     let original = image(HFS);
@@ -229,6 +242,23 @@ fn hfs_refuses_damaged_trees_extents_and_counts() {
         b[offset] ^= change;
         invalid(&b, reason);
     }
+    // Docs takes ID 1, the root's parent, and holds one item: the root
+    // folder would be inside it again.
+    let mut cycle = original.clone();
+    cycle[folder + 4..folder + 6].copy_from_slice(&1u16.to_be_bytes());
+    cycle[folder + 6..folder + 10].copy_from_slice(&1u32.to_be_bytes());
+    invalid(&cycle, "reserved id");
+    // Blank's data fork names the blocks of Read Me's.
+    let mut shared = original.clone();
+    let (read_me, blank) = (
+        file_record(&original, b"Read Me"),
+        file_record(&original, b"Blank"),
+    );
+    for range in [26..34, 74..86] {
+        let fork = original[read_me + range.start..read_me + range.end].to_vec();
+        shared[blank + range.start..blank + range.end].copy_from_slice(&fork);
+    }
+    invalid(&shared, "share");
     let mut dirty = original.clone();
     dirty[1024 + 10] &= !1; // The volume was not unmounted cleanly.
     let f = Folder::new();

@@ -87,6 +87,9 @@ fn xfields(b: &[u8]) -> Result<Vec<(u8, &[u8])>, ArchiveError> {
     if b.is_empty() {
         return Ok(Vec::new());
     }
+    if b.len() < 4 {
+        return Err(bad("short APFS extended fields"));
+    }
     let count = le16(b, 0) as usize;
     let mut at = 4 + 4 * count;
     if b.len() < at {
@@ -167,12 +170,16 @@ fn collect(ix: &mut Index<'_>, c: &Container, volume: &Volume) -> Result<Records
                     }
                 }
                 DIR_REC => {
-                    let (len, at) = if hashed {
-                        (le32(key, 8) as usize & 0x3ff, 12)
+                    let at = if hashed { 12 } else { 10 };
+                    if key.len() < at || value.len() < 18 {
+                        return Err(bad("invalid APFS directory entry"));
+                    }
+                    let len = if hashed {
+                        le32(key, 8) as usize & 0x3ff
                     } else {
-                        (le16(key, 8) as usize, 10)
+                        le16(key, 8) as usize
                     };
-                    if key.len() != at + len || value.len() < 18 {
+                    if key.len() != at + len {
                         return Err(bad("invalid APFS directory entry"));
                     }
                     let (raw, text) = name(&key[at..], len)?;
@@ -249,7 +256,9 @@ fn stream(
         } else {
             Run::Data(c.blocks(start, len / c.block)?)
         });
-        have = logical + len;
+        have = logical
+            .checked_add(len)
+            .ok_or_else(|| bad("APFS file extent past the largest offset"))?;
     }
     if have < size {
         if !sparse {

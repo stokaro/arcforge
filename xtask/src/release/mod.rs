@@ -1388,7 +1388,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 11
+                || value["data"]["archive_provider_count"] != 12
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1419,7 +1419,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "nsis",
                         "inno",
                         "cab",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "eml", "mht", "mbox", "tnef", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1544,11 +1544,17 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][9]["write"] != false
                 || value["data"]["providers"][9]["encrypted_content"] != false
-                || value["data"]["providers"][10]["name"] != "disk-images-rs"
+                // Saved mail and mailboxes are read only (#109).
+                || value["data"]["providers"][10]["name"] != "mail-rs"
                 || value["data"]["providers"][10]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][10]["write"] != false
-                || value["data"]["providers"][10]["encrypted_content"] != false)
+                || value["data"]["providers"][10]["encrypted_content"] != false
+                || value["data"]["providers"][11]["name"] != "disk-images-rs"
+                || value["data"]["providers"][11]["operations"]
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][11]["write"] != false
+                || value["data"]["providers"][11]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

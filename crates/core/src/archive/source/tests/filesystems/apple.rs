@@ -211,6 +211,36 @@ fn hfs_plus_refuses_damaged_trees_allocation_and_counts() {
         b[offset] ^= change;
         invalid(&b, reason);
     }
+    // Docs takes ID 1, the root's parent, and holds one item: the root
+    // folder would be inside it again.
+    let mut cycle = original.clone();
+    cycle[record + 4..record + 8].copy_from_slice(&1u32.to_be_bytes());
+    cycle[record + 8..record + 12].copy_from_slice(&1u32.to_be_bytes());
+    invalid(&cycle, "reserved id");
+    // Notes.txt's data fork names the blocks of Palette.bin's.
+    let mut shared = original.clone();
+    let (palette, notes) = (
+        plus_file(&original, "Palette.bin"),
+        plus_file(&original, "Notes.txt"),
+    );
+    let fork = original[palette + 88..palette + 168].to_vec();
+    shared[notes + 88..notes + 168].copy_from_slice(&fork);
+    invalid(&shared, "share");
+}
+
+/// The record of root-level file `name` in an HFS+ sample: the key that
+/// names it in the root folder, and not the thread that repeats the name,
+/// is followed by a file record.
+fn plus_file(b: &[u8], name: &str) -> usize {
+    let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let mut key = 2u32.to_be_bytes().to_vec();
+    key.extend_from_slice(&((units.len() / 2) as u16).to_be_bytes());
+    key.extend_from_slice(&units);
+    (0..b.len() - key.len())
+        .filter(|&at| b[at..at + key.len()] == key[..])
+        .map(|at| at + key.len())
+        .find(|&record| be16(b, record) == 2)
+        .unwrap()
 }
 
 #[test]
@@ -378,6 +408,51 @@ fn apfs_refuses_damaged_objects_and_trees() {
         &changed(&original, 2, 0x0b, true, |o| o[4096 - 40 + 5] ^= 1),
         "node size",
     );
+    // A directory entry's key too short for its name length, and an inode
+    // with one byte of extended fields.
+    invalid(&first_record(&original, DIR_REC, 2, 8), "directory entry");
+    invalid(&first_record(&original, INODE, 6, 93), "extended fields");
+}
+
+const INODE: u64 = 3;
+const DIR_REC: u64 = 9;
+
+/// A copy of `original` whose file-system leaf nodes give the first record
+/// of `kind` another key length (`field` 2) or value length (`field` 6) in
+/// their table of contents.
+fn first_record(original: &[u8], kind: u64, field: usize, length: u16) -> Vec<u8> {
+    let mut b = original.to_vec();
+    let mut patched = 0;
+    // Root nodes and the nodes below them.
+    for at in [2, 3]
+        .into_iter()
+        .flat_map(|object| objects(original, object, 0x0e))
+    {
+        let o = &mut b[at..at + 4096];
+        let flags = be16le(o, 32);
+        // Only leaves of entries of any size hold file-system records.
+        if flags & 2 == 0 || flags & 4 != 0 {
+            continue;
+        }
+        let toc = 56 + be16le(o, 40);
+        let keys = toc + be16le(o, 42);
+        for n in 0..le32(o, 36) {
+            let entry = toc + 8 * n;
+            let key = keys + be16le(o, entry);
+            if u64::from_le_bytes(o[key..key + 8].try_into().unwrap()) >> 60 == kind {
+                o[entry + field..entry + field + 2].copy_from_slice(&length.to_le_bytes());
+                seal(o);
+                patched += 1;
+                break;
+            }
+        }
+    }
+    assert!(patched > 0, "no record of kind {kind}");
+    b
+}
+
+fn be16le(b: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([b[at], b[at + 1]]).into()
 }
 
 #[test]

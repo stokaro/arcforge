@@ -54,16 +54,22 @@ const EXCLUDED_MODULES: [(&str, &str); 7] = [
     ("hayro_syntax", "crypto::rc4"),
 ];
 
-/// The archive ciphers that the paid Mac App Store page names: encrypted
-/// ZIP, 7z and RAR archives open and are made with a password. The RAR and
-/// 7z readers carry their AES code, and WinZip AES needs `aes` and `hmac`.
-/// The page and the export questionnaire rest on this, so the package must
-/// have their code.
-const STORE_KEEPS: [&str; 4] = ["rars", "sevenz-rust2", "aes", "hmac"];
-
-/// The ZIP cipher modules of the paid Mac App Store build: WinZip AES and
-/// the legacy cipher, which an encrypted ZIP may use.
-const STORE_KEEPS_MODULES: [(&str, &str); 2] = [("zip", "aes"), ("zip", "zipcrypto")];
+/// The cipher modules of the archive formats that the paid Mac App Store
+/// page names: encrypted ZIP, 7z and RAR archives open and are made with a
+/// password. The page and the export questionnaire rest on this, so the
+/// package must have their code. Each is a module that only the cipher
+/// feature compiles: the RAR 5 and RAR 3 ciphers of `rars` (its
+/// `encryption` feature), 7zAES of `sevenz-rust2` (`aes256`), and WinZip
+/// AES and the legacy cipher of `zip`. A crate name alone would match any
+/// reader code of the crate, and `aes` and `hmac` are linked by other
+/// crates too.
+const STORE_KEEPS: [(&str, &str); 5] = [
+    ("rars", "crypto::rar50::implementation"),
+    ("rars", "crypto::rar30::implementation"),
+    ("sevenz-rust2", "encryption::aes"),
+    ("zip", "aes"),
+    ("zip", "zipcrypto"),
+];
 
 pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
     if target.variant == Variant::AppStore {
@@ -101,17 +107,12 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
 }
 
 /// Fails unless `executable`, the paid Mac App Store application, has the
-/// code of every cipher in [`STORE_KEEPS`] and [`STORE_KEEPS_MODULES`].
+/// code of every cipher module in [`STORE_KEEPS`].
 fn check_store_ciphers(executable: &[u8], name: &str) -> Result<()> {
-    let found = code_of(executable, &STORE_KEEPS, &STORE_KEEPS_MODULES);
+    let found = code_of(executable, &[], &STORE_KEEPS);
     let missing: Vec<String> = STORE_KEEPS
         .iter()
-        .map(|name| (*name).to_owned())
-        .chain(
-            STORE_KEEPS_MODULES
-                .iter()
-                .map(|(krate, module)| format!("{krate}::{module}")),
-        )
+        .map(|(krate, module)| format!("{krate}::{module}"))
         .filter(|name| !found.contains(name))
         .collect();
     if missing.is_empty() {
@@ -259,15 +260,53 @@ mod tests {
 
     #[test]
     fn the_store_build_must_keep_the_ciphers_its_page_names() {
-        let every = b"_RNvCsA_4rars5crypt _RNvCsA_12sevenz_rust23aes _RNvCsA_3aes4soft \
-            _RNvCsA_4hmac3new _RNvNtCsA_3zip3aes6Reader _RNvNtCsA_3zip9zipcrypto7decrypt";
-        check_store_ciphers(every, "ArcForge").expect("every cipher is there");
-        let without_zip_aes = String::from_utf8_lossy(every).replace("3zip3aes", "3zip4read");
-        let error = check_store_ciphers(without_zip_aes.as_bytes(), "ArcForge")
-            .expect_err("ZIP AES is missing")
+        // Symbols as the App Store build has them: legacy and v0 mangling.
+        let ciphers = [
+            (
+                "rars::crypto::rar50::implementation",
+                "_ZN4rars6crypto5rar5014implementation4keys",
+            ),
+            (
+                "rars::crypto::rar30::implementation",
+                "_RNvNtNtNtCsA_4rars6crypto5rar3014implementation3key",
+            ),
+            (
+                "sevenz-rust2::encryption::aes",
+                "_RNvNtNtCsA_12sevenz_rust210encryption3aes3new",
+            ),
+            ("zip::aes", "_RNvNtCsA_3zip3aes6Reader"),
+            ("zip::zipcrypto", "_RNvNtCsA_3zip9zipcrypto7decrypt"),
+        ];
+        // Reader code of the same crates, and the AES and HMAC crates that
+        // others link, are not their ciphers.
+        let readers = "_RNvNtCsA_4rars6header4read _RNvNtCsA_12sevenz_rust26reader4open \
+            _RNvCsA_3aes4soft _RNvCsA_4hmac3new _RNvNtCsA_4rars6crypto5rar13decrypt";
+        let every = ciphers
+            .iter()
+            .map(|(_, symbol)| *symbol)
+            .chain([readers])
+            .collect::<Vec<_>>()
+            .join(" ");
+        check_store_ciphers(every.as_bytes(), "ArcForge").expect("every cipher is there");
+        let error = check_store_ciphers(readers.as_bytes(), "ArcForge")
+            .expect_err("no cipher is there")
             .to_string();
-        assert!(error.contains("zip::aes"), "{error}");
-        assert!(!error.contains("rars"), "{error}");
+        for (module, _) in ciphers {
+            assert!(error.contains(module), "{module}: {error}");
+        }
+        for (missing, left_out) in ciphers {
+            let without = every.replace(left_out, "");
+            let error = check_store_ciphers(without.as_bytes(), "ArcForge")
+                .expect_err(missing)
+                .to_string();
+            for (module, _) in ciphers {
+                assert_eq!(
+                    error.contains(module),
+                    module == missing,
+                    "{module}: {error}"
+                );
+            }
+        }
     }
 
     /// The workspace's own graph: the unpacker links none of the excluded

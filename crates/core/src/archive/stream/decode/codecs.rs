@@ -475,7 +475,11 @@ fn zstd_read_error(error: &io::Error) -> StreamFailure {
 /// either way.
 ///
 /// The decoder is new for each frame, so an earlier frame's buffer is
-/// freed first. It is reset on a copy of the header before the reset that
+/// freed first. A decoder that was given the chosen dictionary is kept for
+/// the frames after it instead, and the second value says so: the
+/// dictionary is parsed once for the stream, and each frame that names it
+/// starts from a copy of its content. That decoder keeps the largest window
+/// a frame had, which the same limit allowed. It is reset on a copy of the header before the reset that
 /// starts the frame: ruzstd then reserves the whole window at once, where
 /// a first reset would grow it by doubling, holding the old and the new
 /// buffer while it copies.
@@ -483,27 +487,36 @@ fn zstd_start(
     input: &mut Input<'_>,
     budget: &DecodeBudget<'_>,
     dictionary: Option<&ZstdDictionary>,
-) -> Result<ruzstd::decoding::FrameDecoder, StreamFailure> {
-    let mut decoder = ruzstd::decoding::FrameDecoder::new();
+    kept: Option<ruzstd::decoding::FrameDecoder>,
+) -> Result<(ruzstd::decoding::FrameDecoder, bool), StreamFailure> {
     let frame = ZstdFrame::parse(input.peek(ZstdFrame::MAX_LENGTH)?);
     // The chosen dictionary, for a frame that names it. A frame naming
     // another one fails as needing it.
-    let dictionary = dictionary.filter(|dictionary| {
+    let named = dictionary.filter(|dictionary| {
         frame.is_some_and(|frame| frame.dictionary_id == Some(dictionary.id()))
     });
-    if let Some(dictionary) = dictionary {
-        let parsed = ruzstd::decoding::Dictionary::decode_dict(dictionary.bytes())
-            .map_err(|error| StreamFailure::damaged(error.to_string()))?;
-        decoder
-            .add_dict(parsed)
-            .map_err(|error| StreamFailure::damaged(error.to_string()))?;
-    }
+    let holds = kept.is_some() || named.is_some();
+    let mut decoder = match kept {
+        Some(decoder) => decoder,
+        None => {
+            let mut decoder = ruzstd::decoding::FrameDecoder::new();
+            if let Some(dictionary) = named {
+                let parsed = ruzstd::decoding::Dictionary::decode_dict(dictionary.bytes())
+                    .map_err(|error| StreamFailure::damaged(error.to_string()))?;
+                decoder
+                    .add_dict(parsed)
+                    .map_err(|error| StreamFailure::damaged(error.to_string()))?;
+            }
+            decoder
+        }
+    };
+    let held = dictionary.filter(|_| holds);
     let reset = match frame {
         Some(frame) => {
             budget.take(
                 frame
                     .memory()
-                    .saturating_add(dictionary.map_or(0, ZstdDictionary::memory)),
+                    .saturating_add(held.map_or(0, ZstdDictionary::memory)),
             )?;
             decoder.set_max_window_size(frame.window_kept());
             let rewrite =
@@ -530,7 +543,7 @@ fn zstd_start(
         }
     };
     reset
-        .map(|()| decoder)
+        .map(|()| (decoder, holds))
         .map_err(|error| input.take_stop().unwrap_or_else(|| zstd_error(&error)))
 }
 
@@ -542,6 +555,7 @@ fn zstd(
     let mut frames = 0;
     let mut checked = true;
     let mut first = true;
+    let mut kept = None;
     loop {
         let offset = input.position;
         let head = input.peek(4)?.to_vec();
@@ -592,7 +606,7 @@ fn zstd(
             .get(4)
             .is_some_and(|&descriptor| descriptor >> 6 != 0 || descriptor & 0x20 != 0);
         let frame_start = output.written;
-        let mut decoder = zstd_start(input, &output.budget, dictionary)?;
+        let (mut decoder, holds) = zstd_start(input, &output.budget, dictionary, kept.take())?;
         let mut chunk = vec![0; CHUNK];
         loop {
             if !decoder.is_finished()
@@ -632,6 +646,9 @@ fn zstd(
             return Err(StreamFailure::CheckMismatch {
                 check: "Zstandard frame content size",
             });
+        }
+        if holds {
+            kept = Some(decoder);
         }
         frames += 1;
     }

@@ -374,9 +374,9 @@ impl StreamProvider {
 fn first_dictionary_id(head: &[u8]) -> Option<u32> {
     let mut at = 0_usize;
     loop {
-        let magic = u32::from_le_bytes(head.get(at..at + 4)?.try_into().ok()?);
+        let magic = u32::from_le_bytes(head.get(at..at.checked_add(4)?)?.try_into().ok()?);
         if (0x184d_2a50..=0x184d_2a5f).contains(&magic) {
-            let length = u32::from_le_bytes(head.get(at + 4..at + 8)?.try_into().ok()?);
+            let length = u32::from_le_bytes(head.get(at + 4..at.checked_add(8)?)?.try_into().ok()?);
             at = at
                 .checked_add(8)?
                 .checked_add(usize::try_from(length).ok()?)?;

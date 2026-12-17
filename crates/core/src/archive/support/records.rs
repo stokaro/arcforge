@@ -1480,53 +1480,61 @@ const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
-const APPLE_VOLUME_OPERATIONS: &[OperationRecord] = &[
-    offered(
-        O::Detect,
-        S::Partial,
-        DISK_PROVIDER,
-        "Read the HFS+ volume header or the APFS container superblock inside a file or partition.",
-    ),
-    offered(
-        O::List,
-        S::Partial,
-        DISK_PROVIDER,
-        "Read the catalog or the file-system tree without mounting. Show hard links as the file behind them, and each APFS volume of several as a folder.",
-    ),
-    offered(
-        O::Metadata,
-        S::Partial,
-        DISK_PROVIDER,
-        "Show modes, ownership and modification times. Keep resource forks, Finder info and extended attributes in a `._name` AppleDouble member beside the item.",
-    ),
-    offered(
-        O::ReadStream,
-        S::Partial,
-        DISK_PROVIDER,
-        "Follow extents, overflow extents and holes, and decode Apple file compression.",
-    ),
-    offered(
-        O::RawExtract,
-        S::Partial,
-        DISK_PROVIDER,
-        "Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes.",
-    ),
-    not_offered(
-        O::TransformedExport,
-        S::Unsupported,
-        &[],
-        "Read the original file contents.",
-    ),
-    offered(
-        O::Test,
-        S::Partial,
-        DISK_PROVIDER,
-        "Check B-tree nodes and counts, extent allocation, APFS object checksums and link counts. File contents have no checksum.",
-    ),
-    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
-    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
-    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
-];
+/// The operations on an HFS+ or APFS volume, with what Test checks.
+const fn apple_volume_operations(test: &'static str) -> [OperationRecord; 10] {
+    [
+        offered(
+            O::Detect,
+            S::Partial,
+            DISK_PROVIDER,
+            "Read the HFS+ volume header or the APFS container superblock inside a file or partition.",
+        ),
+        offered(
+            O::List,
+            S::Partial,
+            DISK_PROVIDER,
+            "Read the catalog or the file-system tree without mounting. Show hard links as the file behind them, and each APFS volume of several as a folder.",
+        ),
+        offered(
+            O::Metadata,
+            S::Partial,
+            DISK_PROVIDER,
+            "Show modes, ownership and modification times. Keep resource forks, Finder info and extended attributes in a `._name` AppleDouble member beside the item.",
+        ),
+        offered(
+            O::ReadStream,
+            S::Partial,
+            DISK_PROVIDER,
+            "Follow extents, overflow extents and holes, and decode Apple file compression.",
+        ),
+        offered(
+            O::RawExtract,
+            S::Partial,
+            DISK_PROVIDER,
+            "Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes.",
+        ),
+        not_offered(
+            O::TransformedExport,
+            S::Unsupported,
+            &[],
+            "Read the original file contents.",
+        ),
+        offered(O::Test, S::Partial, DISK_PROVIDER, test),
+        not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+        not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+        not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+    ]
+}
+
+const APPLE_VOLUME_OPERATIONS: &[OperationRecord] = &apple_volume_operations(
+    "Check B-tree nodes and counts, link counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum.",
+);
+
+/// APFS has no allocation bitmap that ArcForge reads, and clones share
+/// extents, so Test checks its objects rather than its extents.
+const APFS_OPERATIONS: &[OperationRecord] = &apple_volume_operations(
+    "Check object checksums, B-tree nodes and counts, and link counts. Extent allocation is not checked, and file contents have no checksum.",
+);
 
 const OPTICAL_OPERATIONS: &[OperationRecord] = &[
     offered(
@@ -1617,7 +1625,7 @@ const HFS_OPERATIONS: &[OperationRecord] = &[
         O::Test,
         S::Partial,
         DISK_PROVIDER,
-        "Check B-tree nodes and counts, folder valences, the volume's file and folder counts and extent allocation. File contents have no checksum.",
+        "Check B-tree nodes and counts, folder valences, the volume's file and folder counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum.",
     ),
     not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
@@ -1905,6 +1913,37 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps.",
+    ),
+];
+
+/// What extraction keeps from an Apple volume: on macOS the AppleDouble
+/// member becomes the item's own metadata.
+const APPLE_VOLUME_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "Opaque bytes only.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No header password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Independent file ranges.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps.",
     ),
 ];
 
@@ -3422,16 +3461,18 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     FormatRecord {
         operations: HFS_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
         ..volume(
             "hfs",
             "HFS volume",
             28,
             &["hfs"],
-            "Mac OS Standard volumes of Mac OS 8 and earlier: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).",
+            "Mac OS Standard volumes, the format before HFS+ that later systems still wrote: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).",
         )
     },
     FormatRecord {
         operations: APPLE_VOLUME_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
         codecs: APPLE_CODECS,
         ..volume(
             "hfsplus",
@@ -3443,6 +3484,7 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     FormatRecord {
         operations: APPLE_VOLUME_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
         codecs: APPLE_CODECS,
         ..volume(
             "hfsx",
@@ -3453,7 +3495,8 @@ pub const RECORDS: &[FormatRecord] = &[
         )
     },
     FormatRecord {
-        operations: APPLE_VOLUME_OPERATIONS,
+        operations: APFS_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
         codecs: APPLE_CODECS,
         ..volume(
             "apfs",

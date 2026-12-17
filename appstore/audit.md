@@ -72,7 +72,10 @@ need individual attention when comparing the graphs with the notices.
 
 On December 17, 2026 the same command at `0cdaf54a5` counted these normal
 packages, ARM64 / Intel: 307 / 311 for paid ArcForge, 124 / 125 for its Quick
-Look extension and 261 / 265 for ArcForge Unpacker Free. The licenses Cargo
+Look extension and 261 / 265 for ArcForge Unpacker Free. At `2cee1052b`
+(#862) it counts 308 / 312 and 125 / 126: the Zstandard encoder
+`zstd-codec` 0.10.2 (Apache-2.0) is the one package added, and it is not
+in ArcForge Unpacker Free, whose counts stay 261 / 265. The licenses Cargo
 records for them, apart from MIT, Apache-2.0, BSD, ISC, Zlib, Unicode and
 their alternatives, are:
 
@@ -108,7 +111,7 @@ covers the separate app for unencrypted ZIP and TAR.GZ archives.
 | Create ZIP, 7z, TAR and RAR | [New Archive contract](../docs/zip-browser.md#creating-an-archive), [creation UI](../crates/ui-egui/src/new_archive.rs) | Create, reopen and independently inspect representative archives |
 | Preview files and inspect properties | [Archive views](../screenshots/archive-views/README.md), [workspace](../screenshots/desktop-workspace/README.md) | Verify the actual retained preview route and temporary storage in MAS |
 | Rename, undo/redo and save a ZIP copy | [ZIP editing](../docs/zip-browser.md#staged-editing-save-and-save-as) | Exercise Save As and cancellation through native panels |
-| Open encrypted ZIP, 7z and RAR archives and protect new ones with a password | [Encryption inventory](#encryption-inventory); `cargo xtask package --variant app-store` fails unless the executable has the code of the RAR and 7z readers, AES, HMAC, WinZip AES and the legacy ZIP cipher ([check](../xtask/src/release/exclusions.rs)) | Exercise content and header encryption of each format and optional Keychain persistence |
+| Open encrypted ZIP, 7z and RAR archives and protect new ones with a password | [Encryption inventory](#encryption-inventory); `cargo xtask package --variant app-store` fails unless the executable has the code of the RAR 5 and RAR 3 ciphers of `rars`, 7zAES of `sevenz-rust2`, WinZip AES and the legacy ZIP cipher, each a module only its cipher feature compiles ([check](../xtask/src/release/exclusions.rs)) | Exercise content and header encryption of each format and optional Keychain persistence |
 
 The listing does not advertise complete support for every archive variant,
 Finder extensions, external CLI installation, downloadable
@@ -199,7 +202,7 @@ user reaches.
 | RAR 1.3, 1.5 and 2.0 | Decrypt only | The RAR ciphers of those versions, which no standards body adopted; their algorithms are public in the UnRAR source | `rars` fork, read path only |
 | ZIP | Decrypt | WinZip AES, AE-1 and AE-2, 128, 192 and 256-bit keys, CTR mode; PBKDF2-HMAC-SHA-1 with 1,000 iterations; HMAC-SHA-1 authentication. Traditional PKWARE encryption (ZipCrypto), published in PKWARE's APPNOTE | `zip` crate with `aes-crypto` ([ZIP contract](../docs/zip-browser.md#creating-and-saving-with-a-password)) |
 | ZIP | Encrypt new archives and saves | WinZip AES-256, AE-2; file contents only, names stay visible. ZipCrypto is never written | `zip` crate |
-| 7z | Decrypt and encrypt, contents and headers | 7zAES: AES-256 (CBC); key from 2^19 rounds of SHA-256 over salt and password; random IV for each block | `sevenz-rust2` with `aes256` ([7z contract](../docs/sevenz.md#methods-filters-and-encryption)) |
+| 7z | Decrypt and encrypt, contents and headers | 7zAES: AES-256 (CBC); key from 2^19 rounds of SHA-256 over salt and password, or, when reading an archive that sets the round count to 63, the salt and password themselves as the key with no derivation. ArcForge writes a random IV for each block and one random salt for each archive ([create](../crates/core/src/archive/sevenz/create.rs)) | `sevenz-rust2` with `aes256` ([7z contract](../docs/sevenz.md#methods-filters-and-encryption)) |
 | PDF preview of an entry | Decrypt only, with the empty user password | RC4 (40 to 128 bits), AES-128 and AES-256 (CBC) of the PDF standard; MD5, SHA-256, SHA-384 and SHA-512 for its keys. A PDF that needs a user password is not opened: ArcForge never asks for one | `hayro-syntax`, vendored ([preview](../crates/ui-egui/src/preview_pdf.rs)) |
 | Remembered passwords | Stored by macOS | The login keychain through Security.framework; ArcForge implements no cipher for it | [keychain](../crates/platform-fs/src/macos/keychain.rs) |
 | Integrity checks and checksums | No secrecy | CRC-32 and RAR 5's BLAKE2sp verify entries as they are read; the Inspector computes CRC-32 or SHA-256 checksums on request | core and the Inspector |

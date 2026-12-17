@@ -1776,7 +1776,7 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Checked extent
 
 ### HFS volume (`hfs`)
 
-Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Mac OS Standard volumes of Mac OS 8 and earlier: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Mac OS Standard volumes, the format before HFS+ that later systems still wrote: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1786,7 +1786,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Mac OS Standard volumes 
 | read_stream | partial |  | Follow extents and overflow extents. |
 | raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and Finder info. |
 | transformed_export | unsupported |  | Read the original file contents. |
-| test | partial |  | Check B-tree nodes and counts, folder valences, the volume's file and folder counts and extent allocation. File contents have no checksum. |
+| test | partial |  | Check B-tree nodes and counts, folder valences, the volume's file and folder counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
@@ -1798,7 +1798,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Mac OS Standard volumes 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1816,7 +1816,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Clean or journaled HFS+ 
 | read_stream | partial |  | Follow extents, overflow extents and holes, and decode Apple file compression. |
 | raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes. |
 | transformed_export | unsupported |  | Read the original file contents. |
-| test | partial |  | Check B-tree nodes and counts, extent allocation, APFS object checksums and link counts. File contents have no checksum. |
+| test | partial |  | Check B-tree nodes and counts, link counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
@@ -1828,7 +1828,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Clean or journaled HFS+ 
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1848,7 +1848,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Case-sensitive HFS+, rea
 | read_stream | partial |  | Follow extents, overflow extents and holes, and decode Apple file compression. |
 | raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes. |
 | transformed_export | unsupported |  | Read the original file contents. |
-| test | partial |  | Check B-tree nodes and counts, extent allocation, APFS object checksums and link counts. File contents have no checksum. |
+| test | partial |  | Check B-tree nodes and counts, link counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
@@ -1860,7 +1860,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Case-sensitive HFS+, rea
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
@@ -1880,7 +1880,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. The newest checkpoint of
 | read_stream | partial |  | Follow extents, overflow extents and holes, and decode Apple file compression. |
 | raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes. |
 | transformed_export | unsupported |  | Read the original file contents. |
-| test | partial |  | Check B-tree nodes and counts, extent allocation, APFS object checksums and link counts. File contents have no checksum. |
+| test | partial |  | Check object checksums, B-tree nodes and counts, and link counts. Extent allocation is not checked, and file contents have no checksum. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
@@ -1892,7 +1892,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. The newest checkpoint of
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |

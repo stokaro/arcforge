@@ -2667,6 +2667,86 @@ fn a_zstd_frame_decodes_with_its_dictionary_and_fails_without_it() {
 }
 
 #[test]
+fn zstd_frames_share_the_chosen_dictionary_within_the_memory_limit() {
+    let corpus = corpus();
+    let (dictionaries, id) = dictionaries();
+    let frame = dictionaries.get("zstd/with-dictionary.zst").bytes.clone();
+    let dictionary =
+        ZstdDictionary::check(dictionaries.get("zstd/dictionary.dict").bytes.clone(), id).unwrap();
+    let cancel = CancellationToken::new();
+    let decode = |input: &[u8], memory: DecoderMemory| {
+        let mut sink = Vec::new();
+        decode_with(
+            StreamFormat::Zstd,
+            &mut &input[..],
+            &mut sink,
+            &DecodeBudget {
+                memory,
+                ..budget(&cancel)
+            },
+            None,
+            Some(&dictionary),
+            &mut |_| {},
+        )
+        .map(|decoded| (decoded, sink))
+    };
+    // Three frames that name the dictionary: one parse serves them all.
+    let (decoded, sink) = decode(&frame.repeat(3), DecoderMemory::Available).unwrap();
+    assert!(decoded.checked);
+    let (size, hash) = corpus.payloads["text"];
+    assert_eq!(sink.len() as u64, 3 * size);
+    for part in sink.chunks(size as usize) {
+        assert_eq!(hex(&Sha256::digest(part)), hash);
+    }
+    // A later frame that names another dictionary needs that one.
+    let descriptor = frame[4];
+    assert_ne!(descriptor & 3, 0, "the frame has a dictionary ID field");
+    let field = 5 + usize::from(descriptor & 0x20 == 0);
+    let mut other = frame.clone();
+    other[field] ^= 1;
+    let named = ZstdFrame::parse(&other).unwrap().dictionary_id.unwrap();
+    assert_ne!(named, id);
+    assert!(matches!(
+        decode(&[frame.clone(), other].concat(), DecoderMemory::Available),
+        Err(StreamFailure::NeedsDictionary { id: Some(asked) }) if asked == named
+    ));
+    // The parsed dictionary and the copy a frame starts from count against
+    // the limit with the frame's window.
+    let needed = ZstdFrame::parse(&frame).unwrap().memory() + dictionary.memory();
+    assert!(matches!(
+        decode(&frame, DecoderMemory::Allowed(needed - 1)),
+        Err(StreamFailure::Memory { needed: asked, .. }) if asked == needed
+    ));
+    assert!(decode(&frame, DecoderMemory::Allowed(needed)).is_ok());
+}
+
+#[test]
+fn a_chosen_zstd_dictionary_over_32_mib_is_refused_unread() {
+    let (dictionaries, id) = dictionaries();
+    let folder = Folder::new();
+    let path = folder.write(
+        "notes.txt.zst",
+        &dictionaries.get("zstd/with-dictionary.zst").bytes,
+    );
+    let large = folder.write(
+        "large.dict",
+        &vec![0; ZstdDictionary::MAX_BYTES as usize + 1],
+    );
+    match open_with_dictionary(&path, id, Some(&large)) {
+        Err(ArchiveError::SidecarDenied {
+            reason, selectable, ..
+        }) => {
+            assert!(selectable, "another file can be chosen");
+            assert!(
+                reason.ends_with("is larger than the 32 MiB a dictionary may have"),
+                "{reason}"
+            );
+        }
+        other => panic!("{:?}", other.map(|snapshot| snapshot.entries.len())),
+    }
+}
+
+#[test]
 fn a_zstd_file_naming_a_dictionary_asks_for_it_and_reads_with_the_one_chosen() {
     let corpus = corpus();
     let (dictionaries, id) = dictionaries();

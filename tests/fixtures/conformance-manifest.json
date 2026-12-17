@@ -1659,7 +1659,7 @@
       "name": "hfs.img",
       "creator": {"name": "hfsutils", "version": "3.2.6-15", "generator": "research/disk-fixtures/hfs.py"},
       "input_sha256": "741a3889814c6972d0ce27adc7219389e5d0c0ebe7eada7cec67059bab0b727a",
-      "expected_by": {"name": "hfsutils and machfs", "version": "3.2.6-15, 1.3"},
+      "expected_by": {"name": "hfsutils and machfs; AppleDouble members built by the generator", "version": "3.2.6-15, 1.3"},
       "entries": [
         {"id": 0, "path": "Big", "kind": "file", "size": 18000, "sha256": "35e78f95c5aee0feb6792cd83ffb407aaa32e03145a285f3301e97ee89e80f68"},
         {"id": 1, "path": "._Big", "kind": "file", "size": 120, "sha256": "11781e8d060668e911e7b04dec4f51d376c5f91ad44cd7fa1cc409d593a98d4f"},

@@ -648,8 +648,10 @@ def read_hfs(fixture, data):
     """hfsutils and machfs each read every item of the HFS sample, and the
     generator keeps what both report. Folders come in breadth-first order
     and items in catalog order, as hls lists them. The AppleDouble member
-    for a file's Finder info and resource fork follows it, in the layout
-    ditto writes."""
+    for a file's Finder info and resource fork follows it: the generator
+    (research/disk-fixtures/hfs.py) builds it from what the readers report,
+    in the layout ditto writes, with the extended Finder info left zero, as
+    HFS keeps none. No tool on Debian writes it."""
     report = json.loads((ROOT / "tests/fixtures/disk/hfs-standard.json").read_text())
     image = report["images"]["hfs.img"]
     assert image["sha256"] == sha256(data), fixture["id"]
@@ -675,7 +677,8 @@ def read_hfs(fixture, data):
             if item["kind"] == "directory":
                 queue.append(path)
     tools = report["tools"]
-    return {"name": "hfsutils and machfs", "version": f"{tools['hfsutils']}, {tools['machfs']}"}, entries
+    name = "hfsutils and machfs; AppleDouble members built by the generator"
+    return {"name": name, "version": f"{tools['hfsutils']}, {tools['machfs']}"}, entries
 
 
 def read_optical(fixture):

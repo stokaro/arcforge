@@ -14,7 +14,8 @@ use super::mac::{Fork, Run, Value};
 use super::{be16, be32, be64};
 use crate::archive::ArchiveError;
 use btree::Tree;
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
 
 pub(super) const HFSPLUS: &str = "hfsplus";
 pub(super) const HFSX: &str = "hfsx";
@@ -27,6 +28,9 @@ const CATALOG_FILE: u32 = 4;
 const ATTRIBUTES_FILE: u32 = 8;
 const DATA: u8 = 0;
 const RESOURCE: u8 = 0xff;
+/// The fork kind of an extended attribute's value, which HFS+ keeps in the
+/// attributes file rather than in the extents overflow file.
+const ATTRIBUTE: u8 = 1;
 
 /// The volume header, 1024 bytes into the volume. An HFS wrapper around
 /// an HFS+ volume is identified as HFS+ when `s` reaches its fields.
@@ -108,6 +112,12 @@ pub(super) struct Volume {
     blocks: u64,
     /// The allocation file: one bit for each block, set when it is in use.
     bitmap: Vec<u8>,
+    /// The blocks a fork was found in so far, one bit each: two forks
+    /// never share a block.
+    claimed: RefCell<Vec<u8>>,
+    /// The forks mapped so far, by fork kind and owner. The file behind a
+    /// hard link is mapped again for each link, and claims its blocks once.
+    owners: RefCell<HashSet<(u8, u32)>>,
 }
 
 impl Volume {
@@ -138,6 +148,8 @@ impl Volume {
             block,
             blocks,
             bitmap: Vec::new(),
+            claimed: RefCell::default(),
+            owners: RefCell::default(),
         };
         // The allocation file has no overflow extents in practice; one
         // that needs them is refused rather than trusted half read.
@@ -146,18 +158,45 @@ impl Volume {
         if fork.size < bytes {
             return Err(bad("HFS+ allocation file shorter than the volume"));
         }
-        ix.retain(bytes)?;
+        ix.retain(2 * bytes)?;
         let mut bitmap = Vec::new();
         for span in fork.spans(0, bytes)? {
             bitmap.extend_from_slice(&ix.read(span)?);
         }
+        volume.claimed = RefCell::new(vec![0; bitmap.len()]);
         volume.bitmap = bitmap;
-        // The volume header and its copy near the end are in use.
-        let last = (image.len - 1024) / block;
-        if !volume.allocated(1024 / block, 1) || !volume.allocated(last, 1) {
-            return Err(bad("HFS+ volume header block not allocated"));
+        // The allocation file's own blocks, now that they can be claimed.
+        volume.fork(&h[112..192], 6, DATA, &Overflow::default())?;
+        // The volume header and its copy near the end are in use, and in no
+        // fork.
+        let last = image
+            .len
+            .checked_sub(1024)
+            .ok_or_else(|| bad("HFS+ volume shorter than its header"))?
+            / block;
+        for header in [1024 / block, last] {
+            if !volume.allocated(header, 1) {
+                return Err(bad("HFS+ volume header block not allocated"));
+            }
+            volume.claim(header, 1)?;
         }
         Ok(volume)
+    }
+
+    /// Record that blocks `start..start + count` belong to one fork.
+    fn claim(&self, start: u64, count: u64) -> Result<(), ArchiveError> {
+        let mut claimed = self.claimed.borrow_mut();
+        for n in start..start + count {
+            let (byte, bit) = ((n / 8) as usize, 0x80 >> (n % 8));
+            let slot = claimed
+                .get_mut(byte)
+                .ok_or_else(|| self.bad("extent in unallocated or missing blocks"))?;
+            if *slot & bit != 0 {
+                return Err(self.bad("forks share allocation blocks"));
+            }
+            *slot |= bit;
+        }
+        Ok(())
     }
 
     fn allocated(&self, start: u64, count: u64) -> bool {
@@ -201,14 +240,17 @@ impl Volume {
     ) -> Result<Fork, ArchiveError> {
         let mut runs = Vec::new();
         let mut have = 0;
-        self.extents(first, &mut runs, &mut have, total)?;
+        // The allocation file is mapped once before its bitmap is read, and
+        // claims its blocks when it is mapped again.
+        let claim = !self.bitmap.is_empty() && self.owners.borrow_mut().insert((kind, file));
+        self.extents(first, &mut runs, &mut have, total, claim)?;
         while have < total {
             let more = overflow
                 .0
                 .get(&(kind, file, have as u32))
                 .ok_or_else(|| self.bad("fork without its extents overflow record"))?;
             let before = have;
-            self.extents(more, &mut runs, &mut have, total)?;
+            self.extents(more, &mut runs, &mut have, total, claim)?;
             if have == before {
                 return Err(self.bad("extents overflow record is empty"));
             }
@@ -225,6 +267,7 @@ impl Volume {
         runs: &mut Vec<Span>,
         have: &mut u64,
         total: u64,
+        claim: bool,
     ) -> Result<(), ArchiveError> {
         let wide = self.name != classic::NAME;
         let mut ended = false;
@@ -243,6 +286,9 @@ impl Volume {
             }
             if start + count > self.blocks || !self.allocated(start, count) {
                 return Err(self.bad("extent in unallocated or missing blocks"));
+            }
+            if claim {
+                self.claim(start, count)?;
             }
             runs.push(self.image.table(start * self.block, count, self.block)?);
             *have += count;
@@ -355,7 +401,9 @@ impl Attributes {
             }
             Ok(())
         })?;
-        for (file, name, record) in forks {
+        for (n, (file, name, record)) in forks.into_iter().enumerate() {
+            // Each attribute fork owns its blocks: `owner` numbers them.
+            let owner = u32::try_from(n).map_err(|_| bad("too many HFS+ attribute forks"))?;
             let mut extra = Overflow::default();
             let keys: Vec<_> = more
                 .range((file, name.clone(), 0)..=(file, name.clone(), u32::MAX))
@@ -363,9 +411,9 @@ impl Attributes {
                 .collect();
             for key in keys {
                 let extents = more.remove(&key).expect("listed key");
-                extra.0.insert((DATA, file, key.2), extents);
+                extra.0.insert((ATTRIBUTE, owner, key.2), extents);
             }
-            let fork = volume.fork(&record, file, DATA, &extra)?;
+            let fork = volume.fork(&record, owner, ATTRIBUTE, &extra)?;
             found
                 .entry(file)
                 .or_default()
