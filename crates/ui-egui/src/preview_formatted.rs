@@ -19,6 +19,11 @@ const LIST_INDENT: f32 = 18.0;
 const QUOTE_INDENT: f32 = 14.0;
 /// Room for a list marker, wide enough for "999."
 const MARKER_WIDTH: f32 = 26.0;
+/// egui draws italics by slanting the glyphs, whose tops move right by a
+/// quarter of their height, about 0.2 em, over the space after them.
+/// Upright text after italic text starts this much later, as an italic
+/// correction does in typesetting.
+const ITALIC_CORRECTION: f32 = 0.15;
 
 /// Block heights measured at one width and text size.
 #[derive(Default)]
@@ -260,6 +265,7 @@ fn job(
     let mut job = LayoutJob::default();
     let mut ranges = Vec::with_capacity(runs.len());
     let mut characters = 0;
+    let mut after_italic = false;
     let visuals = ui.visuals();
     for run in runs {
         let mut format = TextFormat::simple(font.clone(), visuals.text_color());
@@ -284,7 +290,13 @@ fn job(
             format.color = visuals.hyperlink_color;
             format.underline = egui::Stroke::new(1.0, visuals.hyperlink_color);
         }
-        job.append(&run.text, 0.0, format);
+        let correction = if after_italic && !format.italics {
+            ITALIC_CORRECTION * font.size
+        } else {
+            0.0
+        };
+        after_italic = format.italics;
+        job.append(&run.text, correction, format);
         let length = run.text.chars().count();
         ranges.push(characters..characters + length);
         characters += length;
@@ -339,5 +351,49 @@ fn paint_with_targets(
     }
     if let Some(target) = hovered {
         response.on_hover_text_at_pointer(target);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arcforge_core::formatted::{Run, Style};
+
+    fn run(text: &str, italic: bool) -> Run {
+        Run {
+            text: text.into(),
+            style: Style {
+                italic,
+                ..Style::default()
+            },
+            link: None,
+        }
+    }
+
+    /// egui slants italic glyphs by moving their tops right, over the
+    /// space that follows; upright text after italic text keeps a normal
+    /// gap ("*battery* and" read as "batteryand").
+    #[test]
+    fn upright_text_after_italic_text_keeps_its_space() {
+        let context = egui::Context::default();
+        let mut spaces = Vec::new();
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            for runs in [
+                vec![run("battery", true), run(" and", false)],
+                vec![run("battery", false), run(" and", false)],
+                vec![run("battery", true), run(" and", true)],
+                vec![run("battery", false), run(" and", true)],
+            ] {
+                let (job, _) = super::job(ui, &runs, egui::FontId::proportional(13.0), false);
+                // egui joins sections of one format.
+                spaces.push(
+                    job.sections
+                        .get(1)
+                        .map_or(0.0, |section| section.leading_space),
+                );
+            }
+        });
+        output.textures_delta.clear();
+        assert!(spaces[0] >= 13.0 * 0.1, "{spaces:?}");
+        assert_eq!(spaces[1..], [0.0, 0.0, 0.0]);
     }
 }
