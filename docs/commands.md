@@ -191,6 +191,10 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File › Move archive to | Edit places… |  |
 | File | Save | Ctrl+S |
 | File | Save as… | Ctrl+Shift+S |
+| File | Collect copied files |  |
+| File | New archive from collection… |  |
+| File | Clear collection |  |
+| File | Direct mode |  |
 | File | Convert archive… |  |
 | File › Extract | Extract selected… |  |
 | File › Extract | Extract all… |  |
