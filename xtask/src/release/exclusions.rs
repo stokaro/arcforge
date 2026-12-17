@@ -2,7 +2,8 @@
 //! switch (#643): the RAR and 7-Zip readers, the codecs that only they and
 //! the writers use, and the ciphers of archives and PDF files. This check reads the
 //! application's dependency graph and its packaged executable and fails on
-//! any of them. Other variants have them all.
+//! any of them. Other variants have them all, and the paid Mac App Store
+//! build is checked for the ciphers its store page names (#637, #638).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -52,7 +53,21 @@ const EXCLUDED_MODULES: [(&str, &str); 7] = [
     ("hayro_syntax", "crypto::rc4"),
 ];
 
+/// The archive ciphers that the paid Mac App Store page names: encrypted
+/// ZIP, 7z and RAR archives open and are made with a password. The RAR and
+/// 7z readers carry their AES code, and WinZip AES needs `aes` and `hmac`.
+/// The page and the export questionnaire rest on this, so the package must
+/// have their code.
+const STORE_KEEPS: [&str; 4] = ["rars", "sevenz-rust2", "aes", "hmac"];
+
+/// The ZIP cipher modules of the paid Mac App Store build: WinZip AES and
+/// the legacy cipher, which an encrypted ZIP may use.
+const STORE_KEEPS_MODULES: [(&str, &str); 2] = [("zip", "aes"), ("zip", "zipcrypto")];
+
 pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
+    if target.variant == Variant::AppStore {
+        return check_store_ciphers(&fs::read(bundle.join(&target.gui))?, &target.gui);
+    }
     if target.variant != Variant::UnpackerFree {
         return Ok(());
     }
@@ -82,6 +97,31 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
         .into());
     }
     Ok(())
+}
+
+/// Fails unless `executable`, the paid Mac App Store application, has the
+/// code of every cipher in [`STORE_KEEPS`] and [`STORE_KEEPS_MODULES`].
+fn check_store_ciphers(executable: &[u8], name: &str) -> Result<()> {
+    let found = code_of(executable, &STORE_KEEPS, &STORE_KEEPS_MODULES);
+    let missing: Vec<String> = STORE_KEEPS
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(
+            STORE_KEEPS_MODULES
+                .iter()
+                .map(|(krate, module)| format!("{krate}::{module}")),
+        )
+        .filter(|name| !found.contains(name))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} has no code of {}, which the Mac App Store page and appstore/audit.md say it has",
+            missing.join(", ")
+        )
+        .into())
+    }
 }
 
 /// The packages the application links for `target` in its variant: the
@@ -128,13 +168,19 @@ fn dependency_graph(root: &Path, variant: Variant, triple: &str) -> Result<BTree
 /// in Rust's v0 scheme, `ZN4rars` in the legacy one. A crate whose code was
 /// all inlined still names its source files in panic messages.
 fn excluded_code(executable: &[u8]) -> Vec<String> {
+    code_of(executable, &EXCLUDED, &EXCLUDED_MODULES)
+}
+
+/// Which of the crates `names` and the modules `modules` have code in
+/// `executable`, as [`excluded_code`] finds it.
+fn code_of(executable: &[u8], names: &[&str], modules: &[(&str, &str)]) -> Vec<String> {
     let contains = |needle: &[u8]| executable.windows(needle.len()).any(|part| part == needle);
     let identifier = |name: &str| {
         let name = name.replace('-', "_");
         format!("{}{name}", name.len())
     };
     let mut found = Vec::new();
-    for name in EXCLUDED {
+    for &name in names {
         let mangled = identifier(if name == "md-5" { "md5" } else { name });
         let needles = [
             format!("_{mangled}"),
@@ -145,7 +191,7 @@ fn excluded_code(executable: &[u8]) -> Vec<String> {
             found.push(name.to_owned());
         }
     }
-    for (krate, module) in EXCLUDED_MODULES {
+    for &(krate, module) in modules {
         let path = std::iter::once(krate)
             .chain(module.split("::"))
             .map(identifier)
@@ -208,6 +254,19 @@ mod tests {
                 String::from_utf8_lossy(bytes)
             );
         }
+    }
+
+    #[test]
+    fn the_store_build_must_keep_the_ciphers_its_page_names() {
+        let every = b"_RNvCsA_4rars5crypt _RNvCsA_12sevenz_rust23aes _RNvCsA_3aes4soft \
+            _RNvCsA_4hmac3new _RNvNtCsA_3zip3aes6Reader _RNvNtCsA_3zip9zipcrypto7decrypt";
+        check_store_ciphers(every, "ArcForge").expect("every cipher is there");
+        let without_zip_aes = String::from_utf8_lossy(every).replace("3zip3aes", "3zip4read");
+        let error = check_store_ciphers(without_zip_aes.as_bytes(), "ArcForge")
+            .expect_err("ZIP AES is missing")
+            .to_string();
+        assert!(error.contains("zip::aes"), "{error}");
+        assert!(!error.contains("rars"), "{error}");
     }
 
     /// The workspace's own graph: the unpacker links none of the excluded

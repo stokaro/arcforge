@@ -68,6 +68,29 @@ need individual attention when comparing the graphs with the notices.
   files and the `option-ext` source archive matched the source tree byte for
   byte. Check the installed **Help > License and Notices** route before release.
 
+### The graphs at main after #858
+
+On December 17, 2026 the same command at `0cdaf54a5` counted these normal
+packages, ARM64 / Intel: 307 / 311 for paid ArcForge, 124 / 125 for its Quick
+Look extension and 261 / 265 for ArcForge Unpacker Free. The licenses Cargo
+records for them, apart from MIT, Apache-2.0, BSD, ISC, Zlib, Unicode and
+their alternatives, are:
+
+| Package | License | In | Notices |
+| --- | --- | --- | --- |
+| `option-ext 0.2.0` | MPL-2.0 | both apps | Source archive and license in the bundle, as above |
+| `self_cell 1.3.0` | Apache-2.0 or GPL-2.0-only | both apps | Apache-2.0 selected |
+| `epaint_default_fonts 0.37.0` | code MIT or Apache-2.0; fonts OFL-1.1 and Ubuntu Font Licence 1.0 | both apps | Both font licenses in [the dependency notices](../licenses/dependencies.md) and [font metadata](../licenses/fonts/README.md) |
+| `libbz2-rs-sys 0.2.7` | bzip2-1.0.6 | paid app and Quick Look | Its license text in the dependency notices |
+| `arcforge-platform-macos`, `arcforge-quicklook-macos` | PolyForm Strict 1.0.0 | paid app, Quick Look; the platform crate in both apps | ArcForge's own code ([licensing](../docs/decisions/licensing.md)) |
+
+No GPL-only, LGPL-only or AGPL package is in any of the six graphs.
+`cargo xtask notices` fails when `Cargo.lock` has changed since cargo-about
+generated the bundle notices, so a new package cannot ship without its
+license text. None of the six graphs has a network client, TLS or socket
+package: no `reqwest`, `ureq`, `hyper`, `h2`, `curl`, `native-tls`, `rustls`,
+`openssl`, `socket2`, `mio`, `tokio`, `quinn`, `tungstenite` or `sentry`.
+
 Neither package contained a `.xcprivacy` file. Comparing normalized package
 and dynamic library names with [Apple's third-party SDK list](https://developer.apple.com/support/third-party-SDK-requirements/)
 on December 16 found no direct name matches. Check for renamed or repackaged
@@ -85,10 +108,10 @@ covers the separate app for unencrypted ZIP and TAR.GZ archives.
 | Create ZIP, 7z, TAR and RAR | [New Archive contract](../docs/zip-browser.md#creating-an-archive), [creation UI](../crates/ui-egui/src/new_archive.rs) | Create, reopen and independently inspect representative archives |
 | Preview files and inspect properties | [Archive views](../screenshots/archive-views/README.md), [workspace](../screenshots/desktop-workspace/README.md) | Verify the actual retained preview route and temporary storage in MAS |
 | Rename, undo/redo and save a ZIP copy | [ZIP editing](../docs/zip-browser.md#staged-editing-save-and-save-as) | Exercise Save As and cancellation through native panels |
-| Open password-protected RARs | [RAR provider](../crates/core/src/archive/rar/mod.rs), [password contract](../docs/zip-browser.md#encrypted-rar-archives) | Exercise content/header encryption and optional Keychain persistence |
+| Open encrypted ZIP, 7z and RAR archives and protect new ones with a password | [Encryption inventory](#encryption-inventory); `cargo xtask package --variant app-store` fails unless the executable has the code of the RAR and 7z readers, AES, HMAC, WinZip AES and the legacy ZIP cipher ([check](../xtask/src/release/exclusions.rs)) | Exercise content and header encryption of each format and optional Keychain persistence |
 
 The listing does not advertise complete support for every archive variant,
-encrypted ZIP/7z, Finder extensions, external CLI installation, downloadable
+Finder extensions, external CLI installation, downloadable
 plugins, a self-updater or a translated Russian application interface. The store
 build must establish any such claim independently. Existing direct-edition
 functionality is not to be removed to simplify this review.
@@ -115,6 +138,34 @@ notices use `docs/release-notes.md` and `THIRD_PARTY_NOTICES.md` respectively.
 Issue reports open `github.com/stokaro/arcforge/issues/new` with prefilled
 text. The packages inspected above predate the change to Unpacker Free Help.
 
+### Proposed App Privacy answers
+
+For both apps the proposal is **Data Not Collected**. The owner gives the
+answer in App Store Connect after checking the signed candidate (#640). It
+rests on these facts of the source at `0cdaf54a5`:
+
+- Neither store app nor the Quick Look extension has the network client or
+  server entitlement, so App Sandbox refuses their connections. No graph has a
+  network, TLS or socket package (above), and there is no analytics,
+  advertising, crash-reporting or other third-party SDK.
+- Apple defines collecting as transmitting data off the device so that the
+  developer or its third-party partners can access it for longer than it takes
+  to serve the request. Partners are analytics tools, advertising networks,
+  SDKs and other vendors whose code is in the app. The apps transmit nothing
+  themselves.
+- **Report an Issue** opens github.com in the user's browser. The address
+  carries the app version, edition, macOS version and CPU architecture, and the
+  browser sends it. A report exists only if the user signs in and submits it on
+  GitHub. If the owner counts that as collection by the developer, the data
+  type is Other Diagnostic Data. It looks like it meets all four criteria for
+  optional disclosure: it is not used for tracking, advertising or other
+  purposes; it is infrequent, optional and not the app's primary function; and
+  the user enters it, sees it next to their account name on GitHub's form and
+  submits it each time.
+- **Copy Diagnostics** writes to the clipboard and sends nothing.
+- Crash reports that macOS sends when the user turns on **Share with app
+  developers** come from Apple, not from the app.
+
 Do not publish **Data Not Collected** merely because core archive work is local.
 Answer Apple's definitions using the final build and its integrated partners.
 Source: [Apple app privacy details](https://developer.apple.com/app-store/app-privacy-details/).
@@ -130,19 +181,67 @@ Source: [Privacy manifest files](https://developer.apple.com/documentation/bundl
 
 ## Encryption inventory
 
-The paid app and Quick Look normal graphs both include `aes`, `cbc`, `hmac`,
-`pbkdf2`, `md-5`, `sha1` and `sha2`. The Unpacker Free graphs included only
-`sha2` of those seven packages. Check [the exclusions](../xtask/src/release/exclusions.rs)
-and the actual binaries again on the final candidate. The presence of a
-library alone does not establish that an operation is available to the user.
+Inventory of 17 December 2026 at `0cdaf54a5` (main after #858), by reading the
+code paths each product reaches. It is the input for the questionnaire and
+not a classification. The paid app and Quick Look graphs both contain `aes`,
+`cbc`, `hmac`, `pbkdf2`, `md-5`, `sha1` and `sha2`; the Unpacker Free graph
+contains `sha2` alone of those
+([exclusions](../xtask/src/release/exclusions.rs)). A library in a graph does
+not by itself make an operation available, so each row names the operation a
+user reaches.
 
-| Implementation | Evidence at the reviewed source | Classification input |
-| --- | --- | --- |
-| RAR encryption/decryption | `cipher_name` in [RAR provider](../crates/core/src/archive/rar/mod.rs) identifies AES-256, AES-128 and RAR 1.3, 1.5 and 2.0 legacy ciphers | Inventory actual supported read/write paths, purposes and key sizes; do not describe the binary as using only Apple-provided encryption |
-| Rust crypto dependencies | [Cargo.lock](../Cargo.lock) pins `rars` with `aes`, `hmac`, `sha1` and `sha2` dependencies | Review the compiled features and implementation supplied by the pinned fork |
-| ZIP | [The paid build](../crates/core/Cargo.toml) enables `aes-crypto`. Its [ZIP contract](../docs/zip-browser.md#creating-and-saving-with-a-password) covers WinZip AES reads (128, 192 and 256 bits), legacy ZipCrypto reads and new AES-256 AE-2 encryption of file contents. | Confirm each operation on the signed build. Filenames remain visible. |
-| 7z | The same build enables `sevenz-rust2` with `aes256`. The [7z contract](../docs/sevenz.md#methods-filters-and-encryption) covers AES-256 for content and encrypted headers. | Check ordinary and encrypted names separately. |
-| Password persistence | macOS credential-store integration | Record separately from archive payload encryption |
+### Paid ArcForge
+
+| Format or use | Operation | Algorithm, key size, key derivation | Implementation |
+| --- | --- | --- | --- |
+| RAR 5 | Decrypt files and headers; encrypt new archives and saves | AES-256 (CBC); key from PBKDF2-HMAC-SHA-256 with the archive's salt and iteration count; password check value | `rars` fork ([RAR provider](../crates/core/src/archive/rar/mod.rs), [create](../crates/core/src/archive/rar/create.rs)) |
+| RAR 2.9 to 4 | Decrypt files and headers; encrypt new archives and saves | AES-128 (CBC); key from iterated SHA-1 over the password and salt | `rars` fork |
+| RAR 1.3, 1.5 and 2.0 | Decrypt only | The RAR ciphers of those versions, which no standards body adopted; their algorithms are public in the UnRAR source | `rars` fork, read path only |
+| ZIP | Decrypt | WinZip AES, AE-1 and AE-2, 128, 192 and 256-bit keys, CTR mode; PBKDF2-HMAC-SHA-1 with 1,000 iterations; HMAC-SHA-1 authentication. Traditional PKWARE encryption (ZipCrypto), published in PKWARE's APPNOTE | `zip` crate with `aes-crypto` ([ZIP contract](../docs/zip-browser.md#creating-and-saving-with-a-password)) |
+| ZIP | Encrypt new archives and saves | WinZip AES-256, AE-2; file contents only, names stay visible. ZipCrypto is never written | `zip` crate |
+| 7z | Decrypt and encrypt, contents and headers | 7zAES: AES-256 (CBC); key from 2^19 rounds of SHA-256 over salt and password; random IV for each block | `sevenz-rust2` with `aes256` ([7z contract](../docs/sevenz.md#methods-filters-and-encryption)) |
+| PDF preview of an entry | Decrypt only, with the empty user password | RC4 (40 to 128 bits), AES-128 and AES-256 (CBC) of the PDF standard; MD5, SHA-256, SHA-384 and SHA-512 for its keys. A PDF that needs a user password is not opened: ArcForge never asks for one | `hayro-syntax`, vendored ([preview](../crates/ui-egui/src/preview_pdf.rs)) |
+| Remembered passwords | Stored by macOS | The login keychain through Security.framework; ArcForge implements no cipher for it | [keychain](../crates/platform-fs/src/macos/keychain.rs) |
+| Integrity checks and checksums | No secrecy | CRC-32 and RAR 5's BLAKE2sp verify entries as they are read; the Inspector computes CRC-32 or SHA-256 checksums on request | core and the Inspector |
+
+There is no network code and no network entitlement, so none of this protects
+communication. Encryption protects the files a user stores in an archive.
+
+### Quick Look extension of the paid app
+
+It links the same archive core but never asks for a password: an encrypted
+archive or entry is listed with a lock, or the preview says that the archive
+is encrypted. It decrypts nothing a user can reach, and it has no PDF preview.
+
+### ArcForge Unpacker Free
+
+No cipher is compiled in. An encrypted ZIP and an encrypted PDF are refused
+([what it leaves out](../docs/unpacker-free.md#what-it-leaves-out)), and the
+`aes`, `cbc`, `hmac`, `pbkdf2`, `md-5` and `sha1` packages are absent from its
+graph. It uses SHA-256 for checksums and CRC-32 for integrity checks only.
+
+### Inputs for the questionnaire
+
+These are facts for whoever answers in App Store Connect, not answers.
+
+- The paid app implements standard encryption itself (AES in RAR, ZIP and 7z)
+  in addition to what macOS provides, for files that the user stores. Apple's
+  overview counts standard algorithms, the system's crypto and proprietary
+  algorithms among the uses that need a determination.
+- It also decrypts proprietary ciphers: RAR 1.3 to 2.0 and ZipCrypto. Apple's
+  overview quotes the US definition of non-standard cryptography as
+  "proprietary or unpublished cryptographic functionality ... not adopted or
+  approved by a duly recognized international standards body ... and haven't
+  otherwise been published". Both are published, but neither was adopted by a
+  standards body; ArcForge only decrypts them.
+- France controls encryption apps, with secure storage among the main items
+  ([Apple's overview](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/), read 17 December 2026).
+  Archive encryption stores files securely, so the paid app's distribution in
+  France needs its own answer.
+- Unpacker Free contains no encryption beyond hashing and the system's own
+  services, which is the input for its separate questionnaire.
+- The direct and GitHub editions have the same encryption as the paid app;
+  distribution outside the App Store does not settle their export obligations.
 
 Use this inventory for App Store Connect's encryption questionnaire and determine
 whether requested documents are needed for the selected territories, including

@@ -61,8 +61,9 @@ menu to see which instructions apply.
 No. Reading, creation, editing and encryption support depend on the format and
 variant. The application enables the operations supported by the opened archive.
 See the [format table](https://github.com/stokaro/arcforge/blob/main/docs/formats.md)
-for the development version. Your installed version may differ. Password
-support for RAR does not imply password support for ZIP or 7z.
+for the development version. Your installed version may differ. ArcForge
+opens and creates encrypted ZIP, 7z and RAR archives; Unpacker Free opens no
+encrypted archive.
 
 ### How do I update the application?
 
