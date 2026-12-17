@@ -434,9 +434,9 @@ exit_code is the same). A reader that closes standard output early, such as head
 does not change the status.
 A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
-(--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
-(provider not available on this computer) is reserved for providers that can
-report it. 14: the password is wrong; in a format without a password check, such as
+(--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13:
+the program the format needs is not available, such as libarchive's bsdtar for
+LHA (ARCFORGE_BSDTAR names another). 14: the password is wrong; in a format without a password check, such as
 RAR 4, the decrypted data failed its checksum, which damage would also cause. 15:
 the archive or an entry needs a password and none was given. 16: the file can be
 read in more than one way; choose one with --open-as, or with --inner ID=. 17: a file

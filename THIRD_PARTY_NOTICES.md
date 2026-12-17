@@ -228,6 +228,18 @@ rars repository's legacy fixtures (Apache-2.0). The archives it commits under
 `research/rars-eval/corpus/reference` were made by RAR 7.23 from data the
 harness generates.
 
+## libarchive LHA test archives
+
+The LHA tests read seven archives from libarchive's test suite, uudecoded
+and otherwise unchanged, at commit `313aa1fa10b657de791e3202c168a6c833bc3543`
+(tag `v3.7.4`), in
+[`tests/fixtures/libarchive-lha`](tests/fixtures/libarchive-lha/README.md).
+They are under libarchive's **BSD-2-Clause** license; the test sources that
+use them carry "Copyright (c) 2008, 2010 Michihiro NAKAJIMA" and "Copyright
+(c) 2011 Michihiro NAKAJIMA", and the README there gives the full license
+text. ArcForge runs the system's libarchive `bsdtar` to read LHA; it does
+not ship or link libarchive.
+
 ## Midnight Commander compatibility host
 
 The optional [Midnight Commander compatibility patch](integrations/midnight-commander/host/README.md)

@@ -23,7 +23,7 @@ mod interpreter;
 mod outputs;
 pub(in crate::archive) mod path;
 mod plan;
-mod process_tree;
+pub(in crate::archive) mod process_tree;
 mod program;
 mod relocate;
 mod report;

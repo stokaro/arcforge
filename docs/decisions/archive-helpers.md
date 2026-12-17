@@ -1,0 +1,151 @@
+# Decision: read LHA through libarchive's bsdtar
+
+Status: decided and implemented for LHA and LZH, 2026-12-17
+([#76](https://github.com/stokaro/arcforge/issues/76)).
+Contracts: [format support](../formats.md),
+[snapshots and background results](../architecture.md#document-generations-and-background-results),
+[large files](../architecture.md#large-files-and-checked-offsets).
+
+## What a helper is for
+
+ArcForge reads its formats with its own Rust providers. A helper program
+covers a format that has no native provider yet and that a common tool
+already reads well. The first one is LHA (`.lzh`, `.lha`): old, still met in
+Japanese and Amiga software, and read by libarchive on every system
+ArcForge supports. ARJ stays pending (#113).
+
+A helper never becomes a dependency of anything else. ZIP and every native
+format open without it. Where the program is missing, LHA is "unavailable
+here" with the reason and what to install (exit code 13 in the CLI), and
+the file itself is not judged.
+
+## Backends compared
+
+| | libarchive `bsdtar` | 7-Zip `7zz`/`7z` (full) | 7-Zip `7za`/`7zr` (reduced) |
+| --- | --- | --- | --- |
+| LHA | Reads `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-`, header levels 0 to 3 | Reads LZH | Not included: `7zr` reads 7z and LZMA only, `7za` the common formats without LZH |
+| Where it is | Part of macOS (`/usr/bin/bsdtar`) and Windows 10 1803 and later (`System32\tar.exe`); `libarchive-tools` (Debian, Ubuntu), `bsdtar` (Fedora), `libarchive` (Arch) | Installed by the user, under several names and versions | Installed by the user |
+| Listing | Converts to a PAX TAR: entry boundaries, raw name bytes (`hdrcharset=BINARY`), link targets, modes, owners and times | `l -slt` text; 26.06 writes a newline in a name as `_`, so names are lossy | Same as the full build |
+| Selecting one entry | Not needed: one pass gives every member | By name or wildcard only, no index | Same |
+| License | BSD-2-Clause, not linked or shipped | LGPL with unRAR and BSD parts, not shipped | Same |
+
+libarchive was chosen: it is already on the two desktop systems most users
+have, its TAR output is a structured format ArcForge reads with its own
+tested TAR provider, and it keeps every name exactly. 7-Zip's text listing
+loses names and cannot address an entry by its index, so a name that
+looks like an option or a wildcard could not be selected safely.
+Neither program is linked into ArcForge or shipped with it.
+
+## How an archive is read
+
+1. **Find the program.** A fixed place for each system, never `PATH`:
+   `/usr/bin/bsdtar` on macOS, `%SystemRoot%\System32\tar.exe` on Windows,
+   `/usr/bin`, `/usr/local/bin` or `/bin` on Linux and the BSDs.
+   `ARCFORGE_BSDTAR` may name another one by its full path.
+2. **Check it once** while its path, size and modification time stay the
+   same: `--version` must name libarchive 3.5.2 or later. Then a level-0
+   LHA archive that ArcForge builds itself must come back as the expected
+   PAX TAR, and extracting the same archive to standard output must give
+   its bytes unchanged. That last check catches a program that writes its
+   output in text mode.
+3. **Convert.** `bsdtar -c -P -f - --format pax @-` reads the archive on
+   standard input and writes a PAX TAR to standard output. The archive's
+   bytes reach the program only through the pipe: no file name, and no
+   option from the archive, is ever on its command line. ArcForge reads
+   the stream as it passes to a private copy. It checks every header
+   checksum, the size each member takes and the end marker, and computes
+   the SHA-256 of the regular files' data in member order.
+4. **Check.** Creating a TAR does not test the data: a member whose data
+   fails its CRC-16 converts with exit status 0 and other bytes. So
+   `bsdtar -x -O -P -f -` extracts every file of the same archive to
+   standard output. libarchive checks each CRC-16 there, and the bytes
+   must equal the converted files' data, by length and SHA-256.
+5. **Open the copy** with the TAR reader. The listing, preview, hash and
+   extraction use the shared TAR and placement code. The snapshot is
+   read-only and shows LHA facts that ArcForge reads from the member
+   headers itself: method, compressed size and header level. It also shows
+   which program read the archive. It leaves out the copy's own TAR facts.
+
+Either run fails the open when its exit status is not 0 or it reports
+anything on standard error other than a name it could not convert, which
+it keeps as raw bytes. A method libarchive does not decode, such as
+`-lh1-`, is `Unsupported`. Damage is `InvalidArchive`.
+
+## Limits and process control
+
+- Each run is a new process group on Unix and a job object with
+  kill-on-close and no window on Windows. Cancellation, the traversal's
+  deadline, an output limit or an output pipe still open 500 ms after the
+  program ends kill the whole tree, children included.
+- The environment is empty apart from `LC_ALL=C` (and `SystemRoot` and
+  `windir` on Windows); the working folder is the program's own.
+- The copy is written under the open's temporary-disk limit and its free
+  space reserve. The extraction pass may write at most the copy's data
+  plus one byte. The last 16 KiB of standard error are kept, and the
+  check runs are bounded to 64 KiB.
+- Pipe threads own only their own pipe ends. The run waits in 20 ms steps
+  that check cancellation and the deadline.
+- LHA has no encryption, so no password ever reaches the program.
+
+## Editions
+
+The Mac App Store edition reads LHA too. It runs only macOS's own
+`/usr/bin/bsdtar` and ignores `ARCFORGE_BSDTAR`, so it runs no program the
+user installed and nothing it downloaded. Unpacker Free, which reads only
+ZIP and `.tar.gz`, does not include the helper.
+
+The App Sandbox allows this. A child process inherits the parent's
+sandbox, and the helper gives `bsdtar` nothing but its standard input and
+output: it opens no file, and the archive reaches it through the pipe.
+Evidence, macOS 27.2.1 arm64 with bsdtar 3.5.3 (libarchive 3.7.4): a probe
+signed ad hoc with `com.apple.security.app-sandbox` and
+`com.apple.security.files.user-selected.read-only`, whose `HOME` was its
+container, started `/usr/bin/bsdtar` with `posix_spawn` and the two
+argument lists the helper uses. Both runs exited with status 0 and
+nothing on standard error; the PAX TAR had 10,240 bytes and the extracted
+data the 138 bytes of `test_read_format_lha_lh6.lzh`.
+
+App Review guideline 2.5.2 says an app may not "download, install, or
+execute code which introduces or changes features or functionality of the
+app". It is aimed at code an app fetches or installs; `/usr/bin/bsdtar`
+is part of macOS, signed by Apple and the same on every Mac. A reviewer
+may still read the rule more widely, so this is a review risk, not a
+settled answer. If review objects, the fallback is to leave LHA out of
+that edition with an `is_sandboxed()` check in `helper/program.rs`, as an
+earlier version of this change did. The App Store build has not run LHA in a
+real sandboxed bundle yet; that is a task in #6 for the next App Store
+acceptance run.
+
+## Known limits
+
+- Names follow libarchive's conversion: from code page 932 for an archive
+  made on MS-DOS or Windows. On macOS and Linux other names stay as their
+  bytes. On Windows, `tar.exe` converts them through the system code page.
+  ArcForge cannot read a name again in another encoding.
+- Test is not offered: opening already extracts every member and checks
+  its CRC-16. A second libarchive pass for Test is a task in #6.
+- A self-extracting LHA program is not recognized.
+- Quick Look and File Explorer's preview pane do not show LHA: a preview
+  writes no private copy and runs no other program. The Windows package
+  leaves `.lzh` and `.lha` out of the preview handler and offers ArcForge
+  in Open with for them. On macOS, `.lzh` has no system type, and the app
+  declares the same types for Open With as Quick Look previews, so Finder
+  does not list ArcForge in Open With for it yet; File > Open and dragging
+  the file onto the window open it. Both are tasks in #6.
+- Two members with one name collide on extraction, as in other formats
+  with no rule for replacement.
+
+## Evidence
+
+- `crates/core/src/archive/helper/tests.rs` opens the libarchive LHA
+  fixtures (levels 0 to 3, `-lh5-` to `-lh7-`, code page 932 names; see
+  `tests/fixtures/libarchive-lha/README.md`) and compares names, sizes and
+  data. It also covers damaged data, headers and truncation, the TAR
+  reading, the program checks with stand-in programs, and runs that flood
+  their output, hang, are canceled or leave a child holding the output.
+- The conformance manifest runs `lha/header0.lzh` through detection,
+  listing, metadata, reading and extraction. Its negative cases cover
+  truncation, a damaged header, `../` and duplicate names with valid
+  header checksums, an entry limit and `-lh1-`.
+- CI sets `ARCFORGE_REQUIRE_BSDTAR=1` and runs the helper tests on all six
+  release targets with the system's program.

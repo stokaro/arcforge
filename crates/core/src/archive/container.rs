@@ -51,6 +51,11 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
         "brotli" => "Brotli",
         "lzw" => "LZW",
         "ppmd" => "PPMd",
+        // LHA's methods (#76), as LHA names them.
+        "lh0" => "-lh0- (stored)",
+        "lh5" => "-lh5-",
+        "lh6" => "-lh6-",
+        "lh7" => "-lh7-",
         // Microsoft Cabinet's own methods (#86).
         "mszip" => "MSZIP",
         "lzx" => "LZX",

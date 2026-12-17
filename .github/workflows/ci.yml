@@ -171,6 +171,8 @@ jobs:
       RUST_BACKTRACE: "1"
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      # The LHA tests run the system's bsdtar and fail here without it (#76).
+      ARCFORGE_REQUIRE_BSDTAR: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,6 +239,10 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
       TARGET: ${{ matrix.target }}
+      # The LHA tests run bsdtar, which macOS and Windows include and the
+      # Linux legs install with the reference readers, and fail here
+      # without it (#76).
+      ARCFORGE_REQUIRE_BSDTAR: "1"
       # The x86_64 macOS leg cross-compiles with the Apple silicon toolchain.
       RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}
       # The macOS package without a Developer ID is the free edition (#784).
@@ -369,6 +375,13 @@ jobs:
           esac
           "$unrar" | head -n 3 || true
           echo "ARCFORGE_UNRAR=$unrar" >> "$GITHUB_ENV"
+      # LHA is read through the system's bsdtar (#76): tar.exe on Windows,
+      # /usr/bin/bsdtar on macOS and on Linux. The step names the program
+      # each leg ran.
+      - name: LHA tests through the system's bsdtar
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then "$SYSTEMROOT/System32/tar.exe" --version; else /usr/bin/bsdtar --version; fi
+          cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::helper
       - name: RAR tests against official UnRAR
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar

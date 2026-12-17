@@ -611,11 +611,13 @@ pub fn provider_record(id: &str) -> Option<&'static ProviderRecord> {
 /// Whether a file with this extension opens in this build: a format record
 /// claims the extension, case ignored, and a provider present here lists
 /// it. The Files sidebar shows such files. Opening still goes by content.
+/// An optional provider counts as present until a check found it missing,
+/// since the sidebar asks while it draws.
 pub fn opens_extension(extension: &str) -> bool {
     let availability = |id: &str| {
         provider_record(id).map_or_else(
             || ProviderAvailability::Missing(format!("{id} has no provider record")),
-            ProviderRecord::availability,
+            ProviderRecord::known_availability,
         )
     };
     RECORDS.iter().any(|record| {
@@ -627,6 +629,17 @@ pub fn opens_extension(extension: &str) -> bool {
                 .operation(SupportOperation::List)
                 .is_some_and(|operation| effective_status(operation, availability).0.offered())
     })
+}
+
+/// Whether a preview host, such as Quick Look or File Explorer's preview
+/// pane, reads this format: its provider is part of ArcForge. A preview
+/// writes no private copy and runs no other program, so a format read
+/// through an optional helper is left to the application.
+pub fn read_by_preview_hosts(record: &FormatRecord) -> bool {
+    record
+        .provider
+        .and_then(provider_record)
+        .is_some_and(|provider| provider.distribution == Distribution::Bundled)
 }
 
 /// [`opens_extension`] for a whole file name. A build that opens a gzip
@@ -657,11 +670,26 @@ pub enum ProviderAvailability {
 }
 
 /// Probe for an optional provider. Returns why it is missing, or `None`
-/// when it is present. No optional provider ships yet; #76 adds the first.
+/// when it is present.
 pub type ProviderProbe = fn(&ProviderRecord) -> Option<String>;
 
-fn no_optional_probe(record: &ProviderRecord) -> Option<String> {
+/// Check an optional provider here: the libarchive helper (#76) runs its
+/// program's checks, once while the program stays the same.
+fn optional_probe(record: &ProviderRecord) -> Option<String> {
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    if record.id == super::helper::PROVIDER {
+        return super::helper::missing_reason();
+    }
     Some(format!("{} is not installed", record.id))
+}
+
+/// [`optional_probe`] without running anything: what is known already.
+fn known_probe(record: &ProviderRecord) -> Option<String> {
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    if record.id == super::helper::PROVIDER {
+        return super::helper::known_missing_reason();
+    }
+    optional_probe(record)
 }
 
 fn current_target() -> Option<&'static str> {
@@ -690,7 +718,13 @@ impl FormatRecord {
 
 impl ProviderRecord {
     pub fn availability(&self) -> ProviderAvailability {
-        self.availability_with(no_optional_probe, current_target())
+        self.availability_with(optional_probe, current_target())
+    }
+
+    /// [`Self::availability`] as far as it is known without running an
+    /// optional provider's checks, for callers that must not wait.
+    pub fn known_availability(&self) -> ProviderAvailability {
+        self.availability_with(known_probe, current_target())
     }
 
     pub fn availability_with(
@@ -996,8 +1030,8 @@ pub fn unavailable_reason_with(
     let mut reason = match entry {
         Some(item) if item.status.offered() => match effective_status(item, &availability) {
             (SupportStatus::Unavailable, Some(missing)) => format!(
-                "{what} for {label} needs {}, which is not available on this computer: {missing}.",
-                item.provider.unwrap_or("a provider")
+                "{what} for {label} is not available on this computer. {}",
+                super::diagnosis::sentence(&missing)
             ),
             // The record's operation is broader than this capability.
             _ => format!("{what} is not offered for {label}."),

@@ -1170,7 +1170,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 10 | `test`, `hash` or `check-volumes` found an entry or volume damaged, or a digest that differs; the report is on stdout |
 | 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
-| 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
+| 13 | The format's provider is not available on this computer: an LHA archive where libarchive's `bsdtar` is missing, too old or fails its check. The message names the program and what to install. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
 | 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
 | 16 | The file can be read in more than one way, or holds an archive that does not start it; choose with `--open-as`, or with `--inner ID=` for an inner archive (`interpretation_required`). |

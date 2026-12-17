@@ -12,7 +12,7 @@
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 
-pub(super) struct Running {
+pub(in crate::archive) struct Running {
     pub child: Child,
     #[cfg(windows)]
     job: arcforge_platform_fs::ProcessJob,
@@ -39,6 +39,17 @@ impl Running {
             let _ = self.child.kill();
         }
         let _ = self.child.wait();
+    }
+
+    /// The program's exit status once it ended. What it left running stays
+    /// in the job, so that [`Self::end_left`], or dropping this, ends it.
+    pub fn exited(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.child.try_wait()
+    }
+
+    /// End what the program left running after it ended.
+    pub fn end_left(&mut self) {
+        let _ = self.job.end();
     }
 }
 
@@ -120,6 +131,30 @@ impl Running {
             .ok()
             .and_then(rustix::process::Pid::from_raw)
             .ok_or_else(|| io::Error::other("the program has no process ID"))
+    }
+
+    /// The program's exit status once it ended. What it left running in
+    /// its group goes on until [`Self::end_left`].
+    pub fn exited(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.ended()
+    }
+
+    /// End what the program left running after it ended: the processes
+    /// still in its group, and their children.
+    pub fn end_left(&mut self) {
+        use rustix::process::Signal;
+        let Ok(leader) = self.leader() else {
+            return;
+        };
+        let mut tree = Tree::of(leader);
+        for _ in 0..10 {
+            tree.signal(Signal::KILL);
+            tree.look();
+            if !tree.any_alive() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     /// Whether the program ended, without reaping it.

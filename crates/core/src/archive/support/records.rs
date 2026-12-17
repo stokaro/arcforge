@@ -10,6 +10,7 @@ use super::{
 };
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::helper::PROVIDER as HELPER_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -327,6 +328,21 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         ],
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are the 7z signature",
+    },
+    ProviderRecord {
+        id: HELPER_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::Worker,
+        distribution: Distribution::Optional,
+        // The program itself is libarchive's bsdtar 3.5.2 or later, found
+        // at run time; this crate hashes what it writes.
+        dependencies: &[Dependency {
+            name: "sha2",
+            version: "0.10.9",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first bytes are an LHA member header; libarchive's bsdtar 3.5.2 or later, found at run time, writes the members as a PAX TAR",
     },
 ];
 
@@ -1887,6 +1903,40 @@ const MIME_CODECS: &[CodecRecord] = &[
     ),
 ];
 
+const LHA_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "LHA has no encryption.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "LHA has no encryption.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each member is compressed on its own.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "libarchive does not report the comments some LHA headers carry.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -2802,13 +2852,83 @@ pub const RECORDS: &[FormatRecord] = &[
         &[87],
         "Per-image, per-codec and preservation evidence.",
     ),
+    FormatRecord {
+        id: "lha",
+        label: "LHA archive",
+        matrix_row: MATRIX_ROWS[11],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["lzh", "lha"],
+        provider: Some(HELPER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                HELPER_PROVIDER,
+                "An LHA member header at the start of the file, as libarchive checks it: a method between dashes, header levels 0 to 3, and the header checksum of levels 0 and 1. A self-extracting LHA program is not recognized.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                HELPER_PROVIDER,
+                "libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux and through the system code page on Windows.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                HELPER_PROVIDER,
+                "Names, sizes, times, modes, owners and link targets as libarchive reports them. The LHA header's own fields, such as its level and CRC-16, are not shown, and names cannot be read again in another encoding.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                HELPER_PROVIDER,
+                "Preview and hash from the private copy, whose data libarchive checked against each member's CRC-16 when the archive opened.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                HELPER_PROVIDER,
+                "Files, folders and symbolic links from the checked copy, through the shared placement, link and collision policy.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "LHA stores each member's bytes; there is no other representation to export.",
+            ),
+            not_offered(
+                O::Test,
+                S::Unsupported,
+                &[],
+                "Opening already tests every member: libarchive extracts each one and checks its CRC-16, and the archive opens only when every check passes and the data agrees with the copy.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(
+                O::Repair,
+                S::Unsupported,
+                &[],
+                "A damaged LHA archive does not open.",
+            ),
+        ],
+        features: LHA_FEATURES,
+        codecs: &[
+            package_codec("lh0", "Stored."),
+            package_codec("lh5", "LZHUFF with an 8 KiB window, decoded by libarchive."),
+            package_codec("lh6", "LZHUFF with a 32 KiB window, decoded by libarchive."),
+            package_codec("lh7", "LZHUFF with a 64 KiB window, decoded by libarchive."),
+        ],
+        pending: &[],
+        boundary: "LHA and LZH archives read through libarchive's bsdtar, found at run time; see [archive helpers](decisions/archive-helpers.md). Without the program the format is unavailable; the Mac App Store edition runs only macOS's own /usr/bin/bsdtar. ARJ is a separate pending record (#113).",
+    },
     pending(
-        "lha",
-        "LHA and ARJ",
+        "arj",
+        "ARJ",
         11,
-        &["lzh", "arj"],
+        &["arj"],
         &[113],
-        "Research needs production follow-ups; the family stays pending until then.",
+        "Research needs production follow-ups; the format stays pending until then.",
     ),
     pending(
         "chm",
