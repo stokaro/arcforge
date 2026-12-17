@@ -5836,7 +5836,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/stokaro/winit?rev=081b92fceb706d173281f8488f537de16d11c7c1#081b92fceb706d173281f8488f537de16d11c7c1"
+source = "git+https://github.com/stokaro/winit?rev=1f0270bd2e29a1ba7234e227b04625d6c566b1a2#1f0270bd2e29a1ba7234e227b04625d6c566b1a2"
 dependencies = [
  "ahash",
  "android-activity",

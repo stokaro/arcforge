@@ -1693,6 +1693,14 @@ same operation. Destination checks and pending reviews still need their own
 controls. Closing the workspace window keeps ArcForge's existing Stop and
 wait behavior.
 
+**Drop Bar and Collect Mode (#103).** BetterZip starts with an empty
+document or its Drop Bar, a separate window of preset targets, and its
+Collect mode takes items copied in Finder. ArcForge keeps the tiles
+in the window without an archive, under its own drop area, so one window
+does both jobs and a drop beside the tiles still opens the archive. Test is
+always the first tile. Collect Mode gathers into a list that New Archive
+then reviews, so nothing is written before the user sees the plan. [Decision](../decisions/drop-bar.md)
+
 **Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
 the Windows and Linux capture showed the trailing toolbar controls clipped.
 The compact layout keeps both pane toggles, Extract, Save, Search, and the

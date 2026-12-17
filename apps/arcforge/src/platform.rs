@@ -1604,7 +1604,12 @@ impl NativeShell {
                 let startup_controls = workspace
                     .native_startup_controls()
                     .map(|place| place.map(overlay_bounds));
-                shell.update_startup_controls(startup_controls, state.can_open);
+                let enabled = if state.collecting {
+                    [state.can_toggle_collect, state.can_create_from_collection]
+                } else {
+                    [state.can_open, state.can_open]
+                };
+                shell.update_startup_controls(startup_controls, enabled, state.collecting);
                 let pane_widths = workspace
                     .native_side_pane_widths()
                     .map(|width| f64::from(width * zoom));
@@ -2750,6 +2755,9 @@ fn workspace_command(
         Native::OpenArchivePathLevel(_) => return None,
         Native::ToggleStagedChanges => Workspace::ToggleStagedChanges,
         Native::ToggleDirectMode => Workspace::ToggleDirectMode,
+        Native::ToggleCollectMode => Workspace::ToggleCollectMode,
+        Native::NewArchiveFromCollection => Workspace::NewArchiveFromCollection,
+        Native::ClearCollection => Workspace::ClearCollection,
         Native::GoBack => Workspace::GoBack,
         Native::GoForward => Workspace::GoForward,
         Native::OpenSelectedFolder => Workspace::OpenSelectedFolder,
@@ -2988,6 +2996,10 @@ fn native_state(
         showing_changes: state.showing_changes,
         can_toggle_direct_mode: state.can_toggle_direct_mode,
         direct_mode: state.direct_mode,
+        can_toggle_collect: state.can_toggle_collect,
+        collecting: state.collecting,
+        can_create_from_collection: state.can_create_from_collection,
+        can_clear_collection: state.can_clear_collection,
         search_query: state.search_query,
         appearance: mac_appearance(state.appearance),
         hidden_files_visible: state.hidden_files_visible,
@@ -3318,6 +3330,9 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
             "SynchronizeFolder",
             "SelectByFilter",
             "EditPresets",
+            "ToggleCollectMode",
+            "NewArchiveFromCollection",
+            "ClearCollection",
         ]
     } else if cfg!(arcforge_variant = "unpacker-free") {
         &[
@@ -3354,6 +3369,9 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
             "ForgetAllRememberedPasswords",
             "SelectByFilter",
             "EditPresets",
+            "ToggleCollectMode",
+            "NewArchiveFromCollection",
+            "ClearCollection",
         ]
     } else {
         &[]

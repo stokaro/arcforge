@@ -377,6 +377,13 @@ impl ArchiveWorkspace {
             .filter(move |(_, preset)| preset.kind() == kind)
     }
 
+    /// Where the preset with `id` is among the presets of `kind` a menu
+    /// offers: what [`PresetChoice::Listed`] takes.
+    pub(super) fn listed_preset_index(&self, kind: PresetKind, id: &str) -> Option<usize> {
+        self.listed_presets(kind)
+            .position(|(item, _)| item.id == id)
+    }
+
     /// The presets a menu offers for `kind`: none in an edition without
     /// them, which leaves the saved ones and the default as they are.
     pub(super) fn preset_menu(&self, kind: PresetKind) -> PresetMenu {

@@ -786,6 +786,11 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn delete_selection(&mut self, context: &egui::Context) {
+        // Delete takes collected items out of the collection (#103).
+        if self.collecting() {
+            self.remove_from_collection();
+            return;
+        }
         if !self.has(arcforge_core::EditionFeature::Editing) {
             return;
         }

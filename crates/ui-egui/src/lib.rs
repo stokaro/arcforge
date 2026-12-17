@@ -10,12 +10,14 @@ mod appearance;
 mod apple_double_view;
 mod archive_password;
 mod changes;
+mod collect;
 mod columns;
 mod comment;
 mod conversion;
 mod credentials;
 mod disk_drop;
 mod display;
+mod drop_bar;
 mod edition;
 mod edits;
 mod entry_views;
@@ -372,6 +374,13 @@ pub enum WorkspaceCommand {
     /// File > Direct Mode: save each edit at once, or stage edits again
     /// (#102).
     ToggleDirectMode,
+    /// File > Collect Copied Files: gather the files copied in other
+    /// applications for a new archive, or stop (#103).
+    ToggleCollectMode,
+    /// File > New Archive from Collection…
+    NewArchiveFromCollection,
+    /// File > Clear Collection: remove every collected item.
+    ClearCollection,
     GoBack,
     GoForward,
     OpenSelectedFolder,
@@ -512,6 +521,12 @@ pub struct ToolbarState {
     pub can_toggle_direct_mode: bool,
     /// Direct Mode is on: each edit is saved at once.
     pub direct_mode: bool,
+    /// File > Collect Copied Files can turn on or off now (#103).
+    pub can_toggle_collect: bool,
+    /// Collect Mode is on.
+    pub collecting: bool,
+    pub can_create_from_collection: bool,
+    pub can_clear_collection: bool,
     pub search_query: String,
     pub appearance: Appearance,
     pub hidden_files_visible: bool,
@@ -834,6 +849,10 @@ pub struct ArchiveWorkspace {
     direct_mode: bool,
     /// An edit was staged in Direct Mode and waits for its save.
     direct_save_due: bool,
+    /// Test and the chosen presets under the drop area of an empty window.
+    drop_bar: drop_bar::DropBar,
+    /// The files Collect Mode gathered, while it is on.
+    collection: Option<collect::Collection>,
     pending_text_history: Option<desktop_menu::PendingTextHistory>,
     inline_rename_ime_discard: bool,
     /// The name an edit job is staging from the inline editor; the editor
@@ -1413,6 +1432,8 @@ impl ArchiveWorkspace {
             inline_rename: None,
             direct_mode: false,
             direct_save_due: false,
+            drop_bar: drop_bar::DropBar::default(),
+            collection: None,
             pending_text_history: None,
             inline_rename_ime_discard: false,
             rename_in_flight: None,
@@ -1846,11 +1867,16 @@ impl ArchiveWorkspace {
             ),
             subtitle: if self.direct_mode {
                 direct_mode::ACTIVE.into()
+            } else if let Some(collecting) = self.collect_indicator() {
+                collecting
             } else {
                 self.chain_subtitle()
             },
             dirty,
-            can_delete: ready && supports(ArchiveCapability::Delete) && self.selection_count() > 0,
+            can_delete: (ready
+                && supports(ArchiveCapability::Delete)
+                && self.selection_count() > 0)
+                || self.can_remove_from_collection(),
             can_rename: ready
                 && supports(ArchiveCapability::Rename)
                 && self.rename_selection_available(),
@@ -2004,6 +2030,10 @@ impl ArchiveWorkspace {
             showing_changes: self.show_changes,
             can_toggle_direct_mode: self.can_toggle_direct_mode(),
             direct_mode: self.direct_mode,
+            can_toggle_collect: self.can_toggle_collect(),
+            collecting: self.collecting(),
+            can_create_from_collection: self.can_create_from_collection(),
+            can_clear_collection: self.can_clear_collection(),
             search_query: self.query.clone(),
             appearance: self.appearance,
             hidden_files_visible: self.show_hidden_files,
@@ -3081,6 +3111,9 @@ impl ArchiveWorkspace {
                 self.filter(context);
             }
             WorkspaceCommand::ToggleDirectMode => self.toggle_direct_mode(context),
+            WorkspaceCommand::ToggleCollectMode => self.toggle_collect(),
+            WorkspaceCommand::NewArchiveFromCollection => self.create_from_collection(context),
+            WorkspaceCommand::ClearCollection => self.clear_collection(),
             WorkspaceCommand::GoBack if self.toolbar_state().can_go_back => {
                 self.step_history(true, context)
             }
@@ -3281,6 +3314,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
         self.service_finder_drop_conflict(parent, context);
         self.service_document_choice(parent, context);
@@ -3851,10 +3885,12 @@ impl ArchiveWorkspace {
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
         self.service_direct_save(ui.ctx());
+        self.service_collect(ui.ctx());
         if let Some(path) = self.initial_path.take() {
             self.open_routed_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
+        self.track_drop_bar_pointer(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
             self.receive_files(
@@ -3865,6 +3901,7 @@ impl ArchiveWorkspace {
                 file_transfer::Arrival::Drop,
                 ui.ctx(),
             );
+            self.forget_drop_bar_pointer();
         } else {
             self.resume_disk_drop(ui.ctx());
         }
@@ -8210,7 +8247,23 @@ impl ArchiveWorkspace {
             return;
         }
         let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;
-        let content_height = if native_startup { 270.0 } else { 235.0 };
+        if self.collection.is_some() && self.current.is_none() {
+            self.drop_bar_hidden();
+            self.collection_view(ui, native_startup);
+            return;
+        }
+        let mut content_height = if native_startup { 270.0 } else { 235.0 };
+        // The Drop Bar goes under the buttons where the window has room for
+        // all of it; a drop then lands on the window's own area.
+        let drop_bar_height = drop_bar::height(self.drop_bar_targets().len(), ui.available_width());
+        let show_drop_bar = self.current.is_none()
+            && drop_bar_height > 0.0
+            && ui.available_height() >= content_height + drop_bar_height;
+        if show_drop_bar {
+            content_height += drop_bar_height;
+        } else {
+            self.drop_bar_hidden();
+        }
         let compact_startup = ui.available_height() < content_height;
         let minimum_top = if compact_startup { 8.0 } else { 24.0 };
         ui.add_space(((ui.available_height() - content_height) / 2.0).max(minimum_top));
@@ -8245,7 +8298,8 @@ impl ArchiveWorkspace {
             };
             let size = ui.available_width().min(drop_size);
             let (target, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-            let highlight = ui.input(|input| !input.raw.hovered_files.is_empty());
+            let hovering = ui.input(|input| !input.raw.hovered_files.is_empty());
+            let highlight = hovering && !self.drag_over_drop_bar();
             let color = if highlight {
                 workspace_selection_color(ui)
             } else {
@@ -8323,6 +8377,10 @@ impl ArchiveWorkspace {
                     .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::NewArchive, ui.ctx());
+            }
+            if show_drop_bar {
+                ui.add_space(drop_bar::GAP);
+                self.drop_bar(ui, hovering);
             }
         });
     }
@@ -8527,9 +8585,32 @@ impl ArchiveWorkspace {
                             }
                         });
                     }
+                    let modes = self.offers(&WorkspaceCommand::ToggleCollectMode)
+                        || self.offers(&WorkspaceCommand::ToggleDirectMode);
                     if full && !compact {
-                        toolbar_group(ui, true, |ui| {
-                            toolbar_icon(ui, LineIcon::Collect, "Collect — planned", false, false);
+                        toolbar_group(ui, modes, |ui| {
+                            if self.offers(&WorkspaceCommand::ToggleCollectMode) {
+                                let state = self.toolbar_state();
+                                let label = if state.collecting {
+                                    "Collect Mode is on: copied files are collected"
+                                } else {
+                                    "Collect copied files for a new archive"
+                                };
+                                if toolbar_icon(
+                                    ui,
+                                    LineIcon::Collect,
+                                    label,
+                                    state.can_toggle_collect,
+                                    state.collecting,
+                                )
+                                .clicked()
+                                {
+                                    self.dispatch_command(
+                                        WorkspaceCommand::ToggleCollectMode,
+                                        ui.ctx(),
+                                    );
+                                }
+                            }
                             if self.offers(&WorkspaceCommand::ToggleDirectMode) {
                                 let state = self.toolbar_state();
                                 let label = if state.direct_mode {
@@ -8997,7 +9078,22 @@ impl ArchiveWorkspace {
         }
         ui.separator();
         // Test Archive and Add files… are real items elsewhere in the menus.
-        disabled_action(ui, "Collect");
+        if self.offers(&WorkspaceCommand::ToggleCollectMode) {
+            let state = self.toolbar_state();
+            let mut collecting = state.collecting;
+            let response = ui.add_enabled(
+                state.can_toggle_collect,
+                egui::Checkbox::new(&mut collecting, "Collect Copied Files"),
+            );
+            let response = match self.collect_unavailable() {
+                Some(reason) => response.on_disabled_hover_text(reason),
+                None => response,
+            };
+            if response.clicked() {
+                self.dispatch_command(WorkspaceCommand::ToggleCollectMode, ui.ctx());
+                ui.close();
+            }
+        }
         if self.offers(&WorkspaceCommand::ToggleDirectMode) {
             let state = self.toolbar_state();
             let mut direct = state.direct_mode;
@@ -9200,6 +9296,15 @@ impl ArchiveWorkspace {
             }
             items += 1;
         };
+        // macOS says so in the window's subtitle (#103).
+        if let Some(collecting) = self.collect_indicator()
+            && !cfg!(target_os = "macos")
+        {
+            separate(ui);
+            ui.add(egui::Label::new(
+                egui::RichText::new(collecting).small().strong(),
+            ));
+        }
         // macOS says so in the window's subtitle (#102).
         if self.direct_mode && !cfg!(target_os = "macos") {
             separate(ui);

@@ -44,6 +44,9 @@ pub(super) struct SystemOpen {
 pub enum ArchiveFileAction {
     Extract,
     Test,
+    /// Extract everything with a preset: an archive dropped on a preset in
+    /// the Drop Bar (#103).
+    ExtractWith(super::PresetChoice),
 }
 
 pub(super) enum PendingFileAction {
@@ -419,7 +422,9 @@ impl ArchiveWorkspace {
     fn run_file_manager_action(&mut self, action: ArchiveFileAction, context: &egui::Context) {
         let state = self.toolbar_state();
         let command = match action {
-            ArchiveFileAction::Extract if self.has_unsaved_changes() => {
+            ArchiveFileAction::Extract | ArchiveFileAction::ExtractWith(_)
+                if self.has_unsaved_changes() =>
+            {
                 self.error = Some("Save or discard your staged changes before extracting the archive selected in the file manager.".into());
                 return;
             }
@@ -427,6 +432,9 @@ impl ArchiveWorkspace {
                 super::WorkspaceCommand::ExtractAll
             }
             ArchiveFileAction::Test if state.can_test => super::WorkspaceCommand::TestArchive,
+            ArchiveFileAction::ExtractWith(choice) if state.can_extract_all => {
+                super::WorkspaceCommand::ExtractWith(choice)
+            }
             _ => {
                 self.error = Some("The file manager action is unavailable for this archive right now. Finish any open dialog or running operation and try the command in the File menu.".into());
                 return;

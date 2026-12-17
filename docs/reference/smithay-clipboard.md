@@ -40,8 +40,8 @@ release through `[patch.crates-io]`.
 
 1. [`src/drag.rs`](../../vendor/smithay-clipboard/src/drag.rs) is new. It
    holds the handler an application sets with `set_file_drop_handler`, the
-   events it gets (`Entered`, `Hovered`, `Left`, `Dropped`, each with the
-   address of the surface's `wl_surface` proxy), and the decoder of a
+   events it gets (`Entered`, `Hovered`, `Moved`, `Left`, `Dropped`, each
+   with the address of the surface's `wl_surface` proxy), and the decoder of a
    `text/uri-list`, which keeps the local `file:` URIs. The decoder is
    public so that the tests in `apps/arcforge/src/wayland_drop.rs` cover it;
    this crate is not a workspace member, and its own tests would not run.
@@ -52,7 +52,9 @@ release through `[patch.crates-io]`.
    only as a copy, so the source never deletes the files, and gives the files
    to the handler when they are dropped. A list with no local file, a list
    over 16 MiB and a failed read are refused. Without a handler, drags are
-   left alone, as in the release.
+   left alone, as in the release. While it has a drag, it reports where the
+   drag is over the surface (`Moved`), from the enter and motion events, so
+   the application can tell which of its drop targets is under the files.
 3. [`src/lib.rs`](../../vendor/smithay-clipboard/src/lib.rs) exports the
    `drag` module, and `Clipboard::new` gives a display's existing worker
    thread to every later clipboard of that display. The last clipboard to

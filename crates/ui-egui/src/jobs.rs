@@ -1414,6 +1414,12 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         hash_entry: Option<EntryId>,
     },
+    /// Open and test an archive no window has open: one dropped on Test in
+    /// the Drop Bar (#103). Nothing is written, and an archive that needs a
+    /// password ends with that error rather than a question.
+    TestFile {
+        path: PathBuf,
+    },
     /// Check or rebuild a RAR volume set from its recovery volumes, or
     /// repair a RAR from its recovery record (#83).
     Recovery(super::recovery::RecoveryTask),
@@ -1506,6 +1512,7 @@ impl Task {
                 paths.extend(after.iter().flat_map(FollowUp::paths));
             }
             Self::Recovery(task) => paths.extend(task.paths()),
+            Self::TestFile { path } => paths.push(path),
             // Their files are the document's, or in ArcForge's own folders.
             Self::PlanCleanup { .. }
             | Self::Filenames(_)
@@ -2327,6 +2334,7 @@ impl Worker {
                 | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
                 | Task::Integrity { .. }
+                | Task::TestFile { .. }
                 | Task::Recovery(_)
         ) || matches!(
             &request.task,
@@ -2730,6 +2738,35 @@ pub(super) fn execute(
             return task
                 .execute(&request.cancel, progress)
                 .map(Completed::Filenames);
+        }
+        Task::TestFile { path } => {
+            let snapshot = arcforge_core::archive::open_archive_with_progress(
+                path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::user_started(),
+                &request.cancel,
+                None,
+                &open_progress(progress),
+            )?;
+            let total_bytes = snapshot.uncompressed_size;
+            return test_archive(
+                &snapshot,
+                &std::collections::BTreeSet::new(),
+                IntegrityMode::Test,
+                &StreamLimits::user_started(),
+                &request.cancel,
+                &mut |step| {
+                    progress(JobProgress::Extraction(ExtractionProgress {
+                        phase: ExtractionPhase::Extracting,
+                        completed_entries: step.entries_done as u64,
+                        total_entries: step.entries_total as u64,
+                        bytes_written: step.bytes_done,
+                        total_bytes,
+                        current_entry: None,
+                    }));
+                },
+            )
+            .map(|report| Completed::Tested(Box::new(report)));
         }
         // A rebuild or a repair publishes its files before it answers, so
         // a late cancellation still delivers what it wrote.

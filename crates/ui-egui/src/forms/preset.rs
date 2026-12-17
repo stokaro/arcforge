@@ -70,6 +70,7 @@ mod key {
     pub const SOURCES: u16 = 44;
     pub const REVEAL: u16 = 45;
     pub const NOTIFY: u16 = 46;
+    pub const DROP_BAR: u16 = 47;
 }
 
 /// The buttons of the programs.
@@ -501,6 +502,18 @@ impl ArchiveWorkspace {
         kind: PresetKind,
     ) -> Vec<Line> {
         let default = self.stored.default_preset_id(kind) == Some(item.id.as_str());
+        let in_drop_bar = self.stored.in_drop_bar(&item.id);
+        let drop_bar_detail = state.refused(key::DROP_BAR).map_or_else(
+            || match kind {
+                PresetKind::Create => {
+                    "Files and folders dropped on it in a window without an archive go into a new archive with this preset."
+                }
+                PresetKind::Extract => {
+                    "An archive dropped on it in a window without an archive opens and is extracted with this preset."
+                }
+            },
+            |(_, reason)| reason,
+        );
         let refused = state.refused(key::NAME);
         let (label, detail) = match kind {
             PresetKind::Create => (
@@ -528,6 +541,13 @@ impl ArchiveWorkspace {
             )
             .into(),
             row(key::DEFAULT, label, detail, Control::Toggle(default)).into(),
+            row(
+                key::DROP_BAR,
+                "Show in the Drop Bar",
+                drop_bar_detail,
+                Control::Toggle(in_drop_bar),
+            )
+            .into(),
         ]
     }
 
@@ -988,6 +1008,29 @@ impl ArchiveWorkspace {
                         return;
                     };
                     self.change_presets(PresetChange::Default(kind, on.then_some(id)), context);
+                }
+                key::DROP_BAR => {
+                    let Some(id) = self.edited_preset().map(|item| item.id.clone()) else {
+                        return;
+                    };
+                    if on
+                        && !self.stored.in_drop_bar(&id)
+                        && self.stored.drop_bar_presets().len()
+                            >= arcforge_core::settings::DROP_BAR_LIMIT
+                    {
+                        if let Some(state) = &mut self.forms.preset {
+                            state.refused = Some((
+                                key::DROP_BAR,
+                                String::new(),
+                                arcforge_core::settings::saved::SavedError::DropBarFull.to_string(),
+                            ));
+                        }
+                        return;
+                    }
+                    if let Some(state) = &mut self.forms.preset {
+                        state.refused = None;
+                    }
+                    self.change_presets(PresetChange::DropBar(id, on), context);
                 }
                 key::REVEAL => self.change_plan(|plan| plan.reveal = on, context),
                 key::NOTIFY => self.change_plan(|plan| plan.notify = on, context),

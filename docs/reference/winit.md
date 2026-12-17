@@ -9,8 +9,8 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `081b92fceb706d173281f8488f537de16d11c7c1` |
-| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/081b92fceb706d173281f8488f537de16d11c7c1/LICENSE)) |
+| Pinned commit | `1f0270bd2e29a1ba7234e227b04625d6c566b1a2` |
+| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/1f0270bd2e29a1ba7234e227b04625d6c566b1a2/LICENSE)) |
 
 ## Modifications
 
@@ -67,6 +67,23 @@ The root `Cargo.toml` replaces the crates.io release through
    notification ([#50](https://github.com/stokaro/arcforge/issues/50)).
    Wayland receives an activation request for that window's surface.
    X11 completes the startup notification for the chosen window.
+8. `src/platform_impl/macos/window_delegate.rs`,
+   `src/platform_impl/windows/drop_handler.rs` and
+   `src/platform_impl/linux/x11/event_processor.rs`: while files are dragged
+   over a window, its drop target reports the drag position as
+   `CursorMoved`, and `CursorLeft` when the drag leaves without a drop. The
+   system holds the pointer during a drag, so the window otherwise learns
+   where the files are only after the drop. ArcForge's Drop Bar needs the
+   position to tell which of its targets the files are over
+   ([#103](https://github.com/stokaro/arcforge/issues/103)). macOS adds
+   `draggingUpdated:` to the window delegate and converts
+   `draggingLocation` to the view; Windows converts the `DragOver` point
+   with `ScreenToClient`; X11 translates the root coordinates of
+   `XdndPosition` to the window. winit 0.31 has a `DragMoved` event for
+   this; 0.30 has no event with a position, and `CursorMoved` keeps the
+   0.30 event set. Wayland drops go through ArcForge's copy of
+   smithay-clipboard, which reports the position itself
+   ([smithay-clipboard record](smithay-clipboard.md)).
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
 release. Drop the patch when an upstream release supplies the required input,

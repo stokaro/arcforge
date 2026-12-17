@@ -1318,6 +1318,23 @@ impl ArchiveWorkspace {
             action("Save", state.can_save || state.can_save_as, Command::Save),
             action("Save As…", state.can_save_as, Command::SaveAs),
             marked(
+                "Collect Copied Files",
+                state.can_toggle_collect,
+                state.collecting,
+                false,
+                Command::ToggleCollectMode,
+            ),
+            action(
+                "New Archive from Collection…",
+                state.can_create_from_collection,
+                Command::NewArchiveFromCollection,
+            ),
+            action(
+                "Clear Collection",
+                state.can_clear_collection,
+                Command::ClearCollection,
+            ),
+            marked(
                 "Direct Mode",
                 state.can_toggle_direct_mode,
                 state.direct_mode,

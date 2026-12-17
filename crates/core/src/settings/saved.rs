@@ -77,6 +77,8 @@ pub enum SavedError {
     TooMany,
     /// The item is gone, such as one removed in another window.
     NotFound,
+    /// The Drop Bar shows as many presets as it can.
+    DropBarFull,
 }
 
 impl fmt::Display for SavedError {
@@ -90,6 +92,11 @@ impl fmt::Display for SavedError {
                 "No more than {MAX_SAVED_ITEMS} can be saved. Remove one first."
             ),
             Self::NotFound => f.write_str("It was removed."),
+            Self::DropBarFull => write!(
+                f,
+                "The Drop Bar has room for {} presets. Take one out first.",
+                super::presets::DROP_BAR_LIMIT
+            ),
         }
     }
 }

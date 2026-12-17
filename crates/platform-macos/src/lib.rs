@@ -993,6 +993,13 @@ pub enum Command {
     ToggleStagedChanges,
     /// File > Direct Mode (#102).
     ToggleDirectMode,
+    /// File > Collect Copied Files (#103).
+    ToggleCollectMode,
+    /// File > New Archive from Collection…, and the window's Create
+    /// Archive… button while it collects.
+    NewArchiveFromCollection,
+    /// File > Clear Collection.
+    ClearCollection,
     GoBack,
     GoForward,
     OpenSelectedFolder,
@@ -1251,6 +1258,13 @@ pub struct State {
     /// Direct Mode is on: File > Direct Mode is checked and its toolbar
     /// segment selected.
     pub direct_mode: bool,
+    pub can_toggle_collect: bool,
+    /// Collect Mode is on: File > Collect Copied Files is checked, its
+    /// toolbar segment selected, and the window's second button creates the
+    /// archive of the collection.
+    pub collecting: bool,
+    pub can_create_from_collection: bool,
+    pub can_clear_collection: bool,
     pub search_query: String,
     pub appearance: Appearance,
     pub hidden_files_visible: bool,
@@ -1361,6 +1375,10 @@ impl Default for State {
             showing_changes: false,
             can_toggle_direct_mode: false,
             direct_mode: false,
+            can_toggle_collect: false,
+            collecting: false,
+            can_create_from_collection: false,
+            can_clear_collection: false,
             search_query: String::new(),
             appearance: Appearance::System,
             hidden_files_visible: false,

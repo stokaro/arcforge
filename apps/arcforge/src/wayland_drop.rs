@@ -24,6 +24,11 @@ pub(crate) struct WaylandDrops(Arc<Mutex<Drops>>);
 struct Drops {
     hovered: Vec<PathBuf>,
     dropped: Vec<PathBuf>,
+    /// Where the drag was last over the window, in surface coordinates,
+    /// not yet given to egui.
+    position: Option<(f64, f64)>,
+    /// The drag left after it moved over the window: egui's pointer is gone.
+    gone: bool,
 }
 
 impl WaylandDrops {
@@ -39,8 +44,15 @@ impl WaylandDrops {
                 drops.hovered = paths;
                 true
             }
+            FileDrag::Moved { surface, x, y } if surface == window => {
+                drops.position = Some((x, y));
+                drops.gone = false;
+                true
+            }
             FileDrag::Left { surface } if surface == window => {
                 drops.hovered.clear();
+                drops.position = None;
+                drops.gone = true;
                 true
             }
             FileDrag::Dropped { surface, paths } if surface == window => {
@@ -48,17 +60,32 @@ impl WaylandDrops {
                 drops.dropped.extend(paths);
                 true
             }
-            FileDrag::Hovered { .. } | FileDrag::Left { .. } | FileDrag::Dropped { .. } => false,
+            FileDrag::Hovered { .. }
+            | FileDrag::Moved { .. }
+            | FileDrag::Left { .. }
+            | FileDrag::Dropped { .. } => false,
         }
     }
 
     /// Give egui the files over the window and those dropped since the last
-    /// frame.
-    pub(crate) fn feed_input(&self, input: &mut egui::RawInput) {
+    /// frame, and where the drag is, as winit reports it on the other
+    /// systems. `zoom` is the window's zoom factor: surface coordinates are
+    /// logical pixels, and egui's points are those divided by the zoom.
+    pub(crate) fn feed_input(&self, input: &mut egui::RawInput, zoom: f32) {
         let mut drops = self
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((x, y)) = drops.position.take() {
+            let zoom = if zoom > 0.0 { zoom } else { 1.0 };
+            input.events.push(egui::Event::PointerMoved(egui::pos2(
+                x as f32 / zoom,
+                y as f32 / zoom,
+            )));
+        }
+        if std::mem::take(&mut drops.gone) {
+            input.events.push(egui::Event::PointerGone);
+        }
         if !drops.hovered.is_empty() {
             input.hovered_files = drops
                 .hovered
@@ -164,6 +191,7 @@ impl WaylandDropTargets {
         let surface = match &event {
             FileDrag::Entered { surface }
             | FileDrag::Hovered { surface, .. }
+            | FileDrag::Moved { surface, .. }
             | FileDrag::Left { surface }
             | FileDrag::Dropped { surface, .. } => *surface,
         };
@@ -216,9 +244,9 @@ mod tests {
             Some(child_id)
         );
         let mut input = egui::RawInput::default();
-        root.feed_input(&mut input);
+        root.feed_input(&mut input, 1.0);
         assert!(input.dropped_files.is_empty());
-        child.feed_input(&mut input);
+        child.feed_input(&mut input, 1.0);
         assert_eq!(input.dropped_files.len(), 1);
         assert_eq!(input.dropped_files[0].path(), Path::new("/child.zip"));
     }
@@ -235,7 +263,7 @@ mod tests {
             }
         ));
         let mut input = egui::RawInput::default();
-        drops.feed_input(&mut input);
+        drops.feed_input(&mut input, 1.0);
         let hovered: Vec<_> = input
             .hovered_files
             .iter()
@@ -252,12 +280,12 @@ mod tests {
             }
         ));
         let mut input = egui::RawInput::default();
-        drops.feed_input(&mut input);
+        drops.feed_input(&mut input, 1.0);
         assert!(input.hovered_files.is_empty());
         let dropped: Vec<_> = input.dropped_files.iter().map(|file| file.path()).collect();
         assert_eq!(dropped, [Path::new("/a.txt"), Path::new("/b")]);
         let mut again = egui::RawInput::default();
-        drops.feed_input(&mut again);
+        drops.feed_input(&mut again, 1.0);
         assert!(again.dropped_files.is_empty());
     }
 
@@ -281,8 +309,45 @@ mod tests {
         );
         drops.apply(7, FileDrag::Left { surface: 7 });
         let mut input = egui::RawInput::default();
-        drops.feed_input(&mut input);
+        drops.feed_input(&mut input, 1.0);
         assert!(input.hovered_files.is_empty() && input.dropped_files.is_empty());
+        assert_eq!(*drops.0.lock().unwrap(), Drops::default());
+    }
+
+    #[test]
+    fn the_drag_position_moves_the_pointer_until_the_drag_leaves() {
+        let drops = WaylandDrops::default();
+        assert!(!drops.apply(
+            7,
+            FileDrag::Moved {
+                surface: 9,
+                x: 1.0,
+                y: 2.0
+            }
+        ));
+        assert!(drops.apply(
+            7,
+            FileDrag::Moved {
+                surface: 7,
+                x: 30.0,
+                y: 50.0
+            }
+        ));
+        let mut input = egui::RawInput::default();
+        drops.feed_input(&mut input, 2.0);
+        assert_eq!(
+            input.events,
+            [egui::Event::PointerMoved(egui::pos2(15.0, 25.0))]
+        );
+        // Each position is given once.
+        let mut again = egui::RawInput::default();
+        drops.feed_input(&mut again, 2.0);
+        assert!(again.events.is_empty());
+
+        drops.apply(7, FileDrag::Left { surface: 7 });
+        let mut left = egui::RawInput::default();
+        drops.feed_input(&mut left, 2.0);
+        assert_eq!(left.events, [egui::Event::PointerGone]);
         assert_eq!(*drops.0.lock().unwrap(), Drops::default());
     }
 

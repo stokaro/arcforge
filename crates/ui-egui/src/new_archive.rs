@@ -300,7 +300,7 @@ pub(super) struct NewArchive {
     /// alert offers ZIP Write Limits… in place of Review Contents….
     limits_refused: bool,
     /// The saved preset this archive started with (#48).
-    preset: Option<Used<CreatePreset>>,
+    pub(super) preset: Option<Used<CreatePreset>>,
     /// Where the password of this archive comes from: the preset says it,
     /// or the user typed one. Only No Password takes it away.
     wanted_password: PasswordPolicy,
@@ -312,6 +312,9 @@ pub(super) struct NewArchive {
     nothing_after: bool,
     /// What follows the archive that is being written (#64).
     after: Option<FollowUp>,
+    /// The archive is made of what Collect Mode gathered (#103): writing
+    /// it ends the mode.
+    pub(super) from_collection: bool,
 }
 
 /// The formats one file can be compressed as on its own, the most widely
@@ -2998,6 +3001,10 @@ impl ArchiveWorkspace {
     ) -> (arcforge_core::jobs::JobOutcome, bool) {
         use super::jobs::Completed;
         use arcforge_core::jobs::JobOutcome;
+        let from_collection = self
+            .new_archive
+            .as_ref()
+            .is_some_and(|creation| creation.from_collection);
         let outcome = match &result {
             Ok(_) => JobOutcome::Completed,
             Err(ArchiveError::Cancelled) => JobOutcome::Canceled,
@@ -3021,6 +3028,9 @@ impl ArchiveWorkspace {
             Ok(Completed::CreatedBatch(batch)) => {
                 self.hold_creation_actions();
                 self.creation_batch_finished(batch);
+                if from_collection {
+                    self.collection_written();
+                }
             }
             Ok(Completed::Created {
                 report,
@@ -3030,6 +3040,9 @@ impl ArchiveWorkspace {
             }) => {
                 self.hold_creation_actions();
                 self.creation_finished(report, &path, mode, view);
+                if from_collection {
+                    self.collection_written();
+                }
             }
             Ok(_) => {}
             Err(ArchiveError::Cancelled) => self.cancel_new_archive(),

@@ -225,6 +225,13 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The files on the clipboard: `None` without a file clipboard.
+    pub(super) fn read_clipboard_files(
+        &mut self,
+    ) -> Option<Result<Option<Vec<PathBuf>>, ClipboardError>> {
+        self.with_file_clipboard(|clipboard| clipboard.read_files())
+    }
+
     /// Why other applications cannot get files from this window, if so.
     pub(super) fn file_clipboard_missing(&self) -> Option<&'static str> {
         match &self.transfers.clipboard {
