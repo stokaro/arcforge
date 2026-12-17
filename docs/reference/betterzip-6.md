@@ -1708,6 +1708,12 @@ archives. ArcForge's importer covers the other formats, reads only names, and
 is installed and removed from the ArcForge menu, because #104 asks for an
 explicit choice. [Decision](../decisions/spotlight-importer.md)
 
+**Share extension (#645).** BetterZip 6 ships a Sharing extension, off by
+default. ArcForge's extension hands the shared files to New Archive through
+the Compress with ArcForge service, so the review, format, folder, progress
+and Stop are the window's own and nothing is written by the extension.
+[Decision](../decisions/share-extension.md)
+
 **Compact archive controls (#314).** At a 900-point window and 2× UI zoom,
 the Windows and Linux capture showed the trailing toolbar controls clipped.
 The compact layout keeps both pane toggles, Extract, Save, Search, and the

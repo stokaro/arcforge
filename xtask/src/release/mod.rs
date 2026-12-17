@@ -712,6 +712,9 @@ fn inspect_package(
         if target.variant.has_spotlight_importer() {
             crate::package::spotlight::inspect(&directory.0, target)?;
         }
+        if target.variant.has_share_extension() {
+            crate::package::share::inspect(&directory.0, target)?;
+        }
     }
     Ok((directory, digest))
 }
@@ -790,6 +793,7 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         }
         expected.extend(crate::package::quicklook::bundle_files(target.variant));
         expected.extend(crate::package::spotlight::bundle_files(target.variant));
+        expected.extend(crate::package::share::bundle_files(target.variant));
         for relative in [
             "LICENSE",
             "NOTICE",

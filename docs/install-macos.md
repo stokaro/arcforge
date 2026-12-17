@@ -151,6 +151,21 @@ and until it is done, a search can still find them. The free and paid
 downloads have the importer; the App Store editions do not. Details are in
 the [importer's README](../crates/spotlight-macos/README.md).
 
+## Make an archive from the Share menu
+
+Select files or folders in Finder, or share a file from another app, and
+choose **Share → ArcForge**. ArcForge opens New Archive with them, as
+**Compress with ArcForge** in Finder's Services menu does: choose the name,
+format and folder, and ArcForge writes the archive with progress and Stop.
+The shared files are not changed.
+
+macOS adds ArcForge to its sharing extensions the first time ArcForge is
+opened, and leaves it off. Turn it on in **System Settings → General → Login
+Items & Extensions → Sharing**, or with **Edit Extensions…** at the bottom of
+the Share menu, and off the same way. The free and paid
+downloads have it; the App Store editions do not yet. Details are in the
+[extension's README](../crates/share-macos/README.md).
+
 ## Use the command-line tool
 
 The app contains a standalone tool at
@@ -250,6 +265,7 @@ remove them:
 | Saved archive passwords | Keychain Access, items named `org.stokaro.arcforge.archive-password` |
 | A remaining CLI link | `~/.local/bin/arcforge-cli` or `/usr/local/bin/arcforge-cli` |
 | The Spotlight importer, if you installed it | `~/Library/Spotlight/ArcForgeSpotlight.mdimporter` |
+| The Share extension's sandbox folder | `~/Library/Containers/com.stokaro.arcforge.share` |
 
 To remove everything:
 

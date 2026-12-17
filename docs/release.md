@@ -456,6 +456,25 @@ have no importer, and signing them refuses a bundle that has one.
 `scripts/macos_spotlight_check.py` checks a packaged app against real
 Spotlight searches.
 
+### Share extension
+
+The direct-download variants also contain the Share extension (#645) at
+`ArcForge.app/Contents/PlugIns/ArcForgeShare.appex`, bundle ID
+`com.stokaro.arcforge.share`, principal class `ArcForgeShareViewController`.
+Its executable, `arcforge-share`, is built from `arcforge-share-macos`. The
+packager writes its Info.plist: the `com.apple.share-services` extension
+point, an activation rule that offers it for items with a file URL, the
+display name ArcForge and the SDK that built it. Signing seals it after the
+Spotlight importer and before the application, with hardened runtime and the
+one entitlement in
+[`ArcForgeShare.entitlements`](../crates/share-macos/ArcForgeShare.entitlements),
+the App Sandbox, in every signature. `verify-package` compares its Info.plist
+with the contract and checks the executable's architectures and deployment
+target; the signature check compares its entitlements with the committed
+file. The App Store variants have no Share extension, and signing them
+refuses a bundle that has one
+([decision](decisions/share-extension.md)).
+
 ### Application icon
 
 The macOS bundle declares the `ArcForge` catalog icon and its

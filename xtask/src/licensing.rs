@@ -17,11 +17,12 @@ pub(crate) const POLYFORM_STRICT: &str = "LicenseRef-PolyForm-Strict-1.0.0";
 /// The text of that license, which every package carries.
 pub(crate) const POLYFORM_STRICT_TEXT: &str = "licenses/PolyForm-Strict-1.0.0.txt";
 /// The crates under it.
-const NATIVE: [&str; 5] = [
+const NATIVE: [&str; 6] = [
     "arcforge-platform-macos",
     "arcforge-platform-windows",
     "arcforge-preview-windows",
     "arcforge-quicklook-macos",
+    "arcforge-share-macos",
     "arcforge-spotlight-macos",
 ];
 /// The desktop program starts the shell of its platform.

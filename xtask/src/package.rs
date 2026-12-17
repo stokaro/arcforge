@@ -17,6 +17,7 @@ pub(crate) mod explorer_preview;
 pub(crate) mod macho;
 pub(crate) mod msi;
 pub(crate) mod quicklook;
+pub(crate) mod share;
 pub(crate) mod spotlight;
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         }
         if delivery.variant.has_spotlight_importer() {
             build.args(["-p", spotlight::PACKAGE]);
+        }
+        if delivery.variant.has_share_extension() {
+            build.args(["-p", share::PACKAGE]);
         }
         // The published minimum is the one the linker records, so the
         // check below can hold every executable to it.
@@ -144,6 +148,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         }
         if delivery.variant.has_spotlight_importer() {
             spotlight::stage(&binary_dir, &staging, delivery)?;
+        }
+        if delivery.variant.has_share_extension() {
+            share::stage(&binary_dir, &staging, delivery)?;
         }
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
@@ -566,6 +573,7 @@ pub(crate) fn mode(path: &Path) -> u32 {
                 | "arcforge-cli.exe"
                 | "arcforge-alert-gtk"
                 | "arcforge-quicklook"
+                | "arcforge-share"
         )
     ) {
         0o755

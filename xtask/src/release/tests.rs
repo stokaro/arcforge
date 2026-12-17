@@ -214,6 +214,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         for relative in crate::package::quicklook::bundle_files(target.variant)
             .into_iter()
             .chain(crate::package::spotlight::bundle_files(target.variant))
+            .chain(crate::package::share::bundle_files(target.variant))
         {
             let destination = staging.0.join(relative);
             fs::create_dir_all(destination.parent().unwrap())?;
@@ -233,6 +234,20 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             .join("MacOS")
             .join(crate::package::spotlight::EXECUTABLE);
         fs::write(&library, variant_executable(target, &library))?;
+    }
+    if target.target.contains("apple") && target.variant.has_share_extension() {
+        let extension = staging.0.join(crate::package::share::APPEX);
+        fs::write(
+            extension.join("Contents/Info.plist"),
+            crate::package::share::info_plist(&fixture_sdk(), target.minimum_macos()?),
+        )?;
+        let executable_path = extension
+            .join("Contents/MacOS")
+            .join(crate::package::share::EXECUTABLE);
+        fs::write(
+            &executable_path,
+            variant_executable(target, &executable_path),
+        )?;
     }
     if target.target.contains("apple") && target.variant.has_quick_look_extension() {
         let extension = staging.0.join(crate::package::quicklook::APPEX);
@@ -2411,8 +2426,8 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
 
     let records = universal::compare(&merged, &parts)?;
     // Two slices each of the app, its CLI, the standalone CLI, the Quick
-    // Look extension and the Spotlight importer.
-    assert_eq!(records.len(), 10);
+    // Look extension, the Spotlight importer and the Share extension.
+    assert_eq!(records.len(), 12);
     assert_eq!(records[0]["file"], GUI);
     assert_eq!(records[0]["architecture"], "x86_64");
     assert_eq!(records[1]["architecture"], "arm64");

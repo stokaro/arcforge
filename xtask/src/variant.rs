@@ -130,6 +130,13 @@ impl Variant {
         !self.sandboxed()
     }
 
+    /// Whether the macOS application carries the Share extension (#645).
+    /// The App Store edition's would need that edition's signing checked
+    /// first (#640), so only the direct-download variants do.
+    pub(crate) fn has_share_extension(self) -> bool {
+        !self.sandboxed()
+    }
+
     /// The Cargo commands of `operation` (`build`, `test` or `clippy`), each
     /// as its arguments before and after `--`; `None` for the whole
     /// workspace. ArcForge Unpacker Free compiles the application and the

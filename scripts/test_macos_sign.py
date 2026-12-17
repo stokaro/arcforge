@@ -353,6 +353,22 @@ class SigningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not of the App Store variant"):
             macos_sign.sign_app_store(self.staging)
 
+    def test_the_share_extension_is_signed_sandboxed_before_the_app(self):
+        share = self.staging / macos_sign.SHARE_EXECUTABLE
+        share.parent.mkdir(parents=True)
+        share.write_bytes(b"extension")
+        with patch.object(macos_sign, "command") as command, \
+                patch.object(macos_sign, "verify_extension"), \
+                patch.object(macos_sign, "verify_entitlements") as entitlements:
+            macos_sign.sign_bundle(self.staging, "-")
+        signing = [args for args, _ in command.call_args_list if "--sign" in args]
+        self.assertEqual([args[-1] for args in signing[2:]], [self.staging / macos_sign.SHARE, self.staging / macos_sign.APP])
+        self.assertIn(macos_sign.SHARE_ENTITLEMENTS, signing[2])
+        entitlements.assert_called_once_with(self.staging / macos_sign.SHARE, share,
+                                             macos_sign.SHARE_ENTITLEMENTS, "the Share extension")
+        with self.assertRaisesRegex(ValueError, "not of the App Store variant"):
+            macos_sign.sign_app_store(self.staging)
+
     def test_the_unpacker_is_signed_alone_in_the_sandbox(self):
         signed = []
 
