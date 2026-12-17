@@ -1,0 +1,84 @@
+name: Verify the two extraction choices in App Sandbox
+on:
+  push:
+    branches: [probe/p2-extraction-permissions]
+permissions:
+  contents: read
+
+jobs:
+  native-permissions:
+    name: Archive permissions on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      PACKAGE_COMMIT: ${{ github.sha }}
+      TARGET: aarch64-apple-darwin
+      RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --target "$TARGET"
+      - name: Select the AppKit toolbar SDK for macOS packages
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: macos-app-store
+          save-if: false
+      - name: Package the App Store variant
+        run: cargo xtask package --target "$TARGET" --variant app-store
+      - name: Verify the package, its entitlements and its variant
+        run: cargo xtask verify-package --target "$TARGET" --variant app-store
+      - name: Unpack the verified App Store development package for native tests
+        run: |
+          set -euo pipefail
+          bundles=(dist-app-store/*.zip)
+          test "${#bundles[@]}" -eq 1
+          ditto -x -k "${bundles[0]}" "$RUNNER_TEMP/arcforge-mas-package"
+          manifests=("$RUNNER_TEMP/arcforge-mas-package"/*/BUILD-INFO.json)
+          test "${#manifests[@]}" -eq 1
+          jq -e --arg sha "$PACKAGE_COMMIT" \
+            '.source_commit == $sha and .source_dirty == false and .target == "aarch64-apple-darwin" and .variant == "app-store"' \
+            "${manifests[0]}"
+          app="$(dirname "${manifests[0]}")/ArcForge.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          printf 'ARCFORGE_MAS_CI_APP=%s\n' "$app" >> "$GITHUB_ENV"
+      - name: Cancel and complete sandboxed extraction through the native folder panel
+        run: |
+          set -euo pipefail
+          codesign --display --entitlements - --xml "$ARCFORGE_MAS_CI_APP" > "$RUNNER_TEMP/mas-extraction-entitlements.plist"
+          plutil -convert json -o - "$RUNNER_TEMP/mas-extraction-entitlements.plist" | jq -e '
+            ."com.apple.security.app-sandbox" == true
+            and ."com.apple.security.files.user-selected.read-write" == true
+            and ."com.apple.security.files.user-selected.executable" == true'
+          output="$RUNNER_TEMP/arcforge-mas-extraction"
+          xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-extraction
+          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+            and .source_commit == $sha and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
+            and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
+            and .default_extract_nonexecutable and .reviewed_mode == "755"
+            and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: extraction-permissions-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/arcforge-mas-extraction/*.png
+            ${{ runner.temp }}/arcforge-mas-extraction/report.json
+            ${{ runner.temp }}/mas-extraction-entitlements.plist
+            ${{ runner.temp }}/arcforge-mas-package/*/BUILD-INFO.json
+          retention-days: 7
+          if-no-files-found: error
