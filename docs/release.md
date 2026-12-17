@@ -1455,7 +1455,7 @@ reports what the free edition does.
 | --- | --- | --- | --- |
 | Linux | `lib/libarcforge.so.0`, soname `libarcforge.so.0`; `lib/libarcforge.so` is a linker script that names it | `lib/libarcforge.a` | `lib/pkgconfig/arcforge.pc` |
 | macOS | `lib/libarcforge.0.dylib`, install name `@rpath/libarcforge.0.dylib` | `lib/libarcforge.a` | `ArcForge.xcframework` with the static library and a module map |
-| Windows | `bin/libarcforge.dll` with the import library `lib/libarcforge.lib` | `lib/libarcforge_static.lib` | |
+| Windows | `bin/libarcforge.dll` with the import library `lib/libarcforge.lib` | `lib/libarcforge_static.lib` | `lib/windows.0.52.0.lib`, which the static library needs, from the locked `windows_*_msvc` crate |
 
 Every package also holds `include/arcforge.h`, the guide as `README.md`,
 `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/`, `DEPENDENCIES.json`

@@ -64,7 +64,7 @@ A library package holds `include/arcforge.h` and the libraries for one target:
 | --- | --- | --- | --- |
 | Linux | `lib/libarcforge.so.0` (soname `libarcforge.so.0`) and `lib/libarcforge.so`, a linker script that names it | `lib/libarcforge.a` | `lib/pkgconfig/arcforge.pc` |
 | macOS | `lib/libarcforge.0.dylib` (install name `@rpath/libarcforge.0.dylib`) | `lib/libarcforge.a` | `ArcForge.xcframework`, with a Clang module for Swift |
-| Windows | `bin/libarcforge.dll` with its import library `lib/libarcforge.lib` | `lib/libarcforge_static.lib` | |
+| Windows | `bin/libarcforge.dll` with its import library `lib/libarcforge.lib` | `lib/libarcforge_static.lib` | `lib/windows.0.52.0.lib`, for the static library |
 
 The package holds no symbolic links. On Linux, `-larcforge` finds the linker
 script, which links `libarcforge.so.0`. On macOS, link the dylib by its path, or
@@ -81,9 +81,11 @@ cc app.c -Iarcforge/include arcforge/lib/libarcforge.0.dylib -Wl,-rpath,arcforge
 A program that links the static library also links what Rust's standard library
 and the archive code need: `Libs.private` in `arcforge.pc` on Linux;
 `-framework Security -framework CoreFoundation -framework Foundation -lobjc
--liconv` on macOS; `kernel32.lib advapi32.lib ntdll.lib userenv.lib ws2_32.lib
-dbghelp.lib bcrypt.lib` on Windows. The Windows libraries use the static C
-runtime (`/MT`).
+-liconv` on macOS; `windows.0.52.0.lib kernel32.lib ntdll.lib userenv.lib
+ws2_32.lib dbghelp.lib synchronization.lib` on Windows, with `/LIBPATH` set to
+the package's `lib` folder. `windows.0.52.0.lib` is the import library of the
+`windows-targets` crate that a dependency uses; no Windows SDK has it, so the
+package carries it. The Windows libraries use the static C runtime (`/MT`).
 
 ```c
 arcforge_job *job = arcforge_job_new();

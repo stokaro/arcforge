@@ -280,7 +280,8 @@ fn c_program(
             .arg(format!("/Fo{}\\", folder.display()))
             .arg(format!("/Fe{}", program.display()))
             .arg(&source)
-            .arg("/link");
+            .arg("/link")
+            .arg(format!("/LIBPATH:{}", lib.display()));
         match linkage {
             Linkage::Static => {
                 command.arg(lib.join("libarcforge_static.lib"));

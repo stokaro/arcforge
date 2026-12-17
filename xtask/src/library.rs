@@ -83,19 +83,25 @@ pub(crate) fn binaries(target: &str) -> &'static [(&'static str, &'static str)] 
     }
 }
 
+/// The import library of the `windows-targets` 0.52 crates, which
+/// `cap-std` reaches through `windows-sys` 0.59. Its functions are linked by
+/// this name, which no Windows SDK has, so the package carries the file.
+pub(crate) const WINDOWS_IMPORT_LIBRARY: &str = "windows.0.52.0.lib";
+
 /// What a program links besides the static library, as rustc's
 /// `--print native-static-libs` reports it. `verify-library` links the C
 /// program statically with exactly these, so a new requirement fails there.
+/// The static C runtime, `libcmt`, is the default of a `/MT` program.
 pub(crate) fn static_libraries(target: &str) -> &'static [&'static str] {
     if target.contains("windows") {
         &[
+            WINDOWS_IMPORT_LIBRARY,
             "kernel32.lib",
-            "advapi32.lib",
             "ntdll.lib",
             "userenv.lib",
             "ws2_32.lib",
             "dbghelp.lib",
-            "bcrypt.lib",
+            "synchronization.lib",
         ]
     } else if target.contains("apple") {
         &[
@@ -146,7 +152,41 @@ pub(crate) fn required_files(target: &str) -> Vec<String> {
     if target.contains("apple") {
         files.push(format!("{XCFRAMEWORK}/Info.plist"));
     }
+    if target.contains("windows") {
+        files.push(format!("lib/{WINDOWS_IMPORT_LIBRARY}"));
+    }
     files
+}
+
+/// The import library [`WINDOWS_IMPORT_LIBRARY`] of `target`, from the
+/// `windows_*_msvc` crate in the locked dependency graph.
+fn windows_import_library(root: &Path, target: &str) -> Result<std::path::PathBuf> {
+    let crate_name = if target.starts_with("aarch64") {
+        "windows_aarch64_msvc"
+    } else {
+        "windows_x86_64_msvc"
+    };
+    let metadata = crate::metadata(root, true)?;
+    let mut found = Vec::new();
+    for package in metadata["packages"].as_array().into_iter().flatten() {
+        if package["name"] != crate_name {
+            continue;
+        }
+        let manifest = package["manifest_path"]
+            .as_str()
+            .ok_or("cargo metadata gave a package without a manifest path")?;
+        let candidate = Path::new(manifest)
+            .with_file_name("lib")
+            .join(WINDOWS_IMPORT_LIBRARY);
+        if candidate.is_file() {
+            found.push(candidate);
+        }
+    }
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err(format!("no {crate_name} package holds lib/{WINDOWS_IMPORT_LIBRARY}").into()),
+        _ => Err(format!("several {crate_name} packages hold {WINDOWS_IMPORT_LIBRARY}").into()),
+    }
 }
 
 /// The functions the header declares: each identifier that a `(` follows,
@@ -237,6 +277,10 @@ pub(crate) fn package(
         let exports = exports(&fs::read_to_string(root.join(HEADER))?);
         let exports: Vec<&str> = exports.iter().map(String::as_str).collect();
         crate::package::verify_library(&shared, target, &exports)?;
+        crate::package::copy_file(
+            &windows_import_library(root, target)?,
+            &staging.join("lib").join(WINDOWS_IMPORT_LIBRARY),
+        )?;
     }
     crate::package::copy_file(&root.join(HEADER), &staging.join("include/arcforge.h"))?;
     crate::package::copy_file(&root.join("docs/library.md"), &staging.join("README.md"))?;
