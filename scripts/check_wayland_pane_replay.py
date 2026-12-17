@@ -73,7 +73,8 @@ def ocr(image, region=None, psm="11"):
     png = io.BytesIO()
     image.save(png, "PNG")
     result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", psm, "tsv"], input=png.getvalue(),
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=20)
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=20,
+                            env=dict(os.environ, OMP_THREAD_LIMIT="1"))
     words = []
     ox, oy = (region[0], region[1]) if region else (0, 0)
     for row in result.stdout.decode().splitlines():
@@ -495,24 +496,30 @@ def marquee(app, desktop, archive_hash, archive, report, output):
             time.sleep(0.12)
             desktop.glide(press, inside)
             time.sleep(0.35)
-            inside_count = selected_count(read()[1])
+            inside_image = desktop.frame()
             desktop.glide(inside, outside)
             time.sleep(2.5)
-            held_image, held_words = read()
-            held_image.save(output / f"marquee-{direction}-held-outside.png")
-            held_count = selected_count(held_words)
+            held_image = desktop.frame()
             desktop.button(False)
             held = False
         finally:
             if held:
                 desktop.button(False)
         time.sleep(0.5)
-        released_image, released_words = read()
-        released_image.save(output / f"marquee-{direction}-released-outside.png")
-        released_entries = list_entries(released_image, released_words, s)
-        released_count = selected_count(released_words)
+        released_image = desktop.frame()
         time.sleep(0.8)
         later = desktop.frame()
+        app.alive()
+        # OCR can take longer than the gesture on a loaded runner. It must
+        # neither prolong autoscroll nor shift the post-release samples.
+        inside_image.save(output / f"marquee-{direction}-inside.png")
+        held_image.save(output / f"marquee-{direction}-held-outside.png")
+        released_image.save(output / f"marquee-{direction}-released-outside.png")
+        inside_count = selected_count(ocr(inside_image))
+        held_count = selected_count(ocr(held_image))
+        released_words = ocr(released_image)
+        released_entries = list_entries(released_image, released_words, s)
+        released_count = selected_count(released_words)
         stable = released_image.crop(crop).tobytes() == later.crop(crop).tobytes()
         wire = app.protocol()[offset:]
         release = RELEASE.search(wire)
