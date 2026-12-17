@@ -26,6 +26,18 @@ pub(crate) struct Library {
     pub exports: &'static [&'static str],
 }
 
+/// An executable a bundle carries beside the GUI: its Cargo package, its
+/// file name, and whether it is built in a Cargo run of its own.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Helper {
+    pub package: &'static str,
+    pub file: &'static str,
+    /// No feature another package of the bundle enables reaches it: the
+    /// self-extracting program is copied into the archives users make, and
+    /// carries the licenses of exactly the code its own features include.
+    pub alone: bool,
+}
+
 /// One architecture of the universal bundle.
 #[derive(Clone, Debug)]
 pub(crate) struct Slice {
@@ -165,10 +177,22 @@ impl Target {
     }
 
     /// Executables installed next to the GUI: on Linux, the GTK alert
-    /// helper (#172), which ArcForge finds beside its own executable.
-    pub fn helpers(&self) -> &'static [&'static str] {
+    /// helper (#172), which ArcForge finds beside its own executable; on
+    /// Windows, the program that starts a self-extracting 7z archive
+    /// (#120), which ArcForge copies into each one it creates.
+    pub fn helpers(&self) -> &'static [Helper] {
         if self.target.contains("linux") {
-            &["arcforge-alert-gtk"]
+            &[Helper {
+                package: "arcforge-alert-gtk",
+                file: "arcforge-alert-gtk",
+                alone: false,
+            }]
+        } else if self.target.contains("windows") {
+            &[Helper {
+                package: "arcforge-sfx",
+                file: "arcforge-sfx.exe",
+                alone: true,
+            }]
         } else {
             &[]
         }

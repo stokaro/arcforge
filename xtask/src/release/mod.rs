@@ -656,7 +656,7 @@ fn inspect_package(
         crate::package::verify_packaged_binary(&directory.0.join(relative), target)?;
     }
     for helper in target.helpers() {
-        crate::package::verify_packaged_binary(&directory.0.join(helper), target)?;
+        crate::package::verify_packaged_binary(&directory.0.join(helper.file), target)?;
     }
     for library in target.libraries() {
         crate::package::verify_library(
@@ -768,7 +768,7 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     ]
     .into_iter()
     .chain(target.cli.as_deref())
-    .chain(target.helpers().iter().copied())
+    .chain(target.helpers().iter().map(|helper| helper.file))
     .chain(target.libraries().iter().map(|library| library.file))
     .map(str::to_owned)
     .collect();
@@ -987,8 +987,9 @@ fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
 /// and refuse the request with its usage (exit 2), not fail to start.
 fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
     for helper in target.helpers() {
+        let (file, helper) = (helper.file, helper.package);
         let rebuild = target.rebuild();
-        let output = Command::new(directory.join(helper))
+        let output = Command::new(directory.join(file))
             .current_dir(directory)
             .stdin(Stdio::null())
             .output()
