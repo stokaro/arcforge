@@ -18,18 +18,17 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
-use crate::wayland_drag::FileListDelivery;
 pub use crate::wayland_drag::PreparedFiles;
+use crate::wayland_drag::{FileListDelivery, PrepareFiles};
 
 /// The paths of a drag, named before anything is written.
 pub struct PlannedFiles {
     pub paths: Vec<PathBuf>,
     /// Write the files at `paths`; called only after a drop.
-    pub write: Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>,
+    pub write: PrepareFiles,
 }
 
 type Plan = Box<dyn FnOnce() -> Result<PlannedFiles, String> + Send>;
-type Write = Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>;
 
 /// The XDND version ArcForge speaks.
 const VERSION: u32 = 5;
@@ -188,7 +187,7 @@ fn run(
 
 struct Drag {
     plan: Option<Plan>,
-    write: Option<Write>,
+    write: Option<PrepareFiles>,
     /// The planned paths as a `text/uri-list`.
     list: Option<Vec<u8>>,
     /// Why the paths could not be planned.
@@ -375,7 +374,9 @@ impl Drag {
             return Ok(false);
         }
         let write = self.write.take().expect("a planned drag can be written");
-        let files = write()?;
+        let Some(files) = write()? else {
+            return Ok(false);
+        };
         if canceled() {
             return Ok(false);
         }
@@ -927,6 +928,7 @@ mod tests {
     struct Files {
         plan_fails: bool,
         write_fails: bool,
+        stopped: bool,
     }
 
     struct Outcome {
@@ -949,16 +951,19 @@ mod tests {
                     paths: vec![PathBuf::from("/private/copy/Guide café.txt")],
                     write: Box::new(move || {
                         log.lock().unwrap().push("write".into());
+                        if files.stopped {
+                            return Ok(None);
+                        }
                         if files.write_fails {
                             return Err("No space left on device".into());
                         }
-                        Ok(PreparedFiles {
+                        Ok(Some(PreparedFiles {
                             paths: vec![PathBuf::from("/private/copy/Guide café.txt")],
                             hand_off: Box::new(move |_| {
                                 log.lock().unwrap().push("record".into());
                                 Ok(())
                             }),
-                        })
+                        }))
                     }),
                 })
             }),
@@ -1161,6 +1166,34 @@ mod tests {
             "{events:?}"
         );
         assert_eq!(events.last().map(String::as_str), Some("leave to 7"));
+    }
+
+    #[test]
+    fn stop_during_the_x11_write_leaves_without_an_error_or_a_drop() {
+        let mut fake = Fake {
+            accepts: vec![FILES.window],
+            ..Fake::default()
+        };
+        fake.held(1, Some(FILES))
+            .arriving(Incoming::Data(ASKED))
+            .released(Some(FILES));
+        let outcome = drive(
+            &mut fake,
+            None,
+            Files {
+                stopped: true,
+                ..Files::default()
+            },
+        );
+        let events = fake.events();
+        assert!(events.iter().any(|event| event == "write"));
+        assert!(
+            !events
+                .iter()
+                .any(|event| event == "record" || event == "drop to 7")
+        );
+        assert_eq!(events.last().map(String::as_str), Some("leave to 7"));
+        assert_eq!(outcome.result, Ok(false));
     }
 
     #[test]

@@ -1106,6 +1106,189 @@ Epic #6 row: Inno Setup. Provider: `package-rs`. File-only installers made with 
 | lzma | partial | unsupported |  | LZMA without filters, independent or solid. |
 | lzma2 | partial | unsupported |  | LZMA2 with an 8 MiB dictionary, independent or solid. |
 
+### ISO 9660 image (`iso9660`)
+
+Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: joliet, rock ridge. ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files and El Torito boot images are not listed. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the volume descriptors from byte 32768, also behind a hybrid image's partition table. |
+| list | partial |  | Read one directory tree without mounting the image. |
+| metadata | partial |  | Show recorded modes, owners and modification times as information. |
+| read_stream | partial |  | Follow file extents, logical zeros and zisofs blocks. |
+| raw_extract | partial |  | Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone. |
+| transformed_export | unsupported |  | Read the original file bytes. |
+| test | partial |  | Check descriptor tags, CRCs and extent ranges. File contents have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File extents read in place. |
+| deflate | partial | unsupported |  | zisofs blocks recorded by Rock Ridge ZF entries. |
+
+### UDF image (`udf`)
+
+Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. UDF 1.02 to 2.60 on type 1 partitions and the UDF 2.50 metadata partition, with short and long allocation descriptors, embedded data and symbolic links. No virtual (VAT) or sparable partitions, ICB strategy 4096 or extended allocation descriptors. A bridge disc opens its UDF tree. See [Disk images](disk-images.md#optical-images-106).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the volume descriptors from byte 32768, also behind a hybrid image's partition table. |
+| list | partial |  | Read one directory tree without mounting the image. |
+| metadata | partial |  | Show recorded modes, owners and modification times as information. |
+| read_stream | partial |  | Follow file extents, logical zeros and zisofs blocks. |
+| raw_extract | partial |  | Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone. |
+| transformed_export | unsupported |  | Read the original file bytes. |
+| test | partial |  | Check descriptor tags, CRCs and extent ranges. File contents have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### CUE sheet (`cue`)
+
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. BINARY and MOTOROLA files with AUDIO, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. No CD+G tracks or WAVE, AIFF and MP3 files. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the NRG footer, the MDS or ISZ signature, or the commands of a CUE sheet. |
+| list | partial |  | List one file per track: a data track as its 2048-byte sectors, a Mode 2 Form 2 track as its 2324-byte sectors, audio as WAV or AIFF. |
+| metadata | partial |  | Show each track's mode, start sector on the disc, sector count, pregap and file. |
+| read_stream | partial |  | Read sectors in place without their headers and subchannel bytes. Decode ISZ one chunk at a time. |
+| raw_extract | partial |  | Export a track file or open a data track as its file system. |
+| transformed_export | unsupported |  | A track file already holds the track's user data. |
+| test | partial |  | Check the sync, address and EDC of raw data sectors and the zlib or bzip2 checks of ISZ chunks. Audio and 2048-byte sectors have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | partial |  | The files the sheet or descriptor names, resolved beside it and read as one source. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Track sectors read in place. |
+
+### Nero image (`nrg`)
+
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. Nero 5.5 and later (NER5) and older (NERO) images, disc at once or track at once, with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the NRG footer, the MDS or ISZ signature, or the commands of a CUE sheet. |
+| list | partial |  | List one file per track: a data track as its 2048-byte sectors, a Mode 2 Form 2 track as its 2324-byte sectors, audio as WAV or AIFF. |
+| metadata | partial |  | Show each track's mode, start sector on the disc, sector count, pregap and file. |
+| read_stream | partial |  | Read sectors in place without their headers and subchannel bytes. Decode ISZ one chunk at a time. |
+| raw_extract | partial |  | Export a track file or open a data track as its file system. |
+| transformed_export | unsupported |  | A track file already holds the track's user data. |
+| test | partial |  | Check the sync, address and EDC of raw data sectors and the zlib or bzip2 checks of ISZ chunks. Audio and 2048-byte sectors have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Track sectors read in place. |
+
+### Alcohol 120% image (`mds`)
+
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 descriptors with one MDF, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX) or split MDF files. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the NRG footer, the MDS or ISZ signature, or the commands of a CUE sheet. |
+| list | partial |  | List one file per track: a data track as its 2048-byte sectors, a Mode 2 Form 2 track as its 2324-byte sectors, audio as WAV or AIFF. |
+| metadata | partial |  | Show each track's mode, start sector on the disc, sector count, pregap and file. |
+| read_stream | partial |  | Read sectors in place without their headers and subchannel bytes. Decode ISZ one chunk at a time. |
+| raw_extract | partial |  | Export a track file or open a data track as its file system. |
+| transformed_export | unsupported |  | A track file already holds the track's user data. |
+| test | partial |  | Check the sync, address and EDC of raw data sectors and the zlib or bzip2 checks of ISZ chunks. Audio and 2048-byte sectors have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | partial |  | The files the sheet or descriptor names, resolved beside it and read as one source. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Track sectors read in place. |
+
+### ISZ image (`isz`)
+
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. No encrypted images or images split into segments. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the NRG footer, the MDS or ISZ signature, or the commands of a CUE sheet. |
+| list | partial |  | List one file per track: a data track as its 2048-byte sectors, a Mode 2 Form 2 track as its 2324-byte sectors, audio as WAV or AIFF. |
+| metadata | partial |  | Show each track's mode, start sector on the disc, sector count, pregap and file. |
+| read_stream | partial |  | Read sectors in place without their headers and subchannel bytes. Decode ISZ one chunk at a time. |
+| raw_extract | partial |  | Export a track file or open a data track as its file system. |
+| transformed_export | unsupported |  | A track file already holds the track's user data. |
+| test | partial |  | Check the sync, address and EDC of raw data sectors and the zlib or bzip2 checks of ISZ chunks. Audio and 2048-byte sectors have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Stored chunks and zero chunks. |
+| deflate | partial | unsupported |  | zlib chunks. |
+| bzip2 | partial | unsupported |  | bzip2 chunks, whose stream signature UltraISO overwrites. |
+
 ### MBR partition table (`mbr`)
 
 Epic #6 row: MBR/GPT/Apple Partition Map. Provider: `disk-images-rs`. 512-byte sectors. Primary partitions and one linked extended table. See [Disk images](disk-images.md).
@@ -1912,8 +2095,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr | #105 | Independent layouts, helpers and versions; portable gaps stay recorded. |
 | Wise, Setup Factory, CreateInstall, Gentee and VISE (`legacy-installers`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | wise, setup factory, createinstall, gentee, vise | #105 | Per-family research and implementation follow-ups; a Windows worker is not portable parity. |
 | Install4j installer (`install4j`) | Install4j |  | #105 | Overlay tables with ZIP and LZMA composition, not a magic-only scan. |
-| ISO-9660 and UDF images (`iso9660`) | ISO-9660/Joliet/Rock Ridge/UDF | iso, joliet, rock ridge, udf | #106 | Extensions and revisions are explicit; ISO writing needs its own decision record. |
-| NRG, CUE/BIN, MDF/MDS and ISZ images (`optical-wrappers`) | NRG/CUE-BIN/MDF-MDS/ISZ | nrg, cue, bin, mdf, mds, isz | #106 | One task per wrapper, track layout or chunk format; no generic 7-Zip assumption. |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
 | MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
@@ -1931,7 +2112,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-84 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+88 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

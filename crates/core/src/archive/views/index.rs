@@ -234,6 +234,11 @@ impl<'a> Index<'a> {
         self.source.logical_sector()
     }
 
+    /// The disc sector where the source starts, for a track of a CD image.
+    pub(super) fn disc_sector(&self) -> Option<u64> {
+        self.source.disc_sector()
+    }
+
     pub fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         if self.started.elapsed() >= self.limits.operation_timeout {

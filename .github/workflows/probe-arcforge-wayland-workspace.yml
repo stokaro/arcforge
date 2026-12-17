@@ -111,6 +111,13 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
             bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
             "$RUNNER_TEMP/arcforge-wayland/directory" directory | tee "$RUNNER_TEMP/arcforge-wayland/directory.txt"
+      - name: Stop a large folder drop while Nautilus waits for it
+        if: always() && hashFiles('target/debug/arcforge') != ''
+        run: |
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x850x24' \
+            bash probe/check-arcforge-wayland-drop.sh "$GITHUB_WORKSPACE/target/debug/arcforge" \
+            "$RUNNER_TEMP/arcforge-wayland/stop" stop | tee "$RUNNER_TEMP/arcforge-wayland/stop.txt"
       - name: Copy a folder and a separately selected file together to Nautilus
         if: always() && hashFiles('target/debug/arcforge') != ''
         run: |
@@ -159,6 +166,10 @@ jobs:
             ${{ runner.temp }}/arcforge-wayland/directory/*.log
             ${{ runner.temp }}/arcforge-wayland/directory/*.png
             ${{ runner.temp }}/arcforge-wayland/directory/layout.json
+            ${{ runner.temp }}/arcforge-wayland/stop/*.log
+            ${{ runner.temp }}/arcforge-wayland/stop/*.png
+            ${{ runner.temp }}/arcforge-wayland/stop/layout.json
+            ${{ runner.temp }}/arcforge-wayland/stop/stop-result.json
             ${{ runner.temp }}/arcforge-wayland/mixed/*.log
             ${{ runner.temp }}/arcforge-wayland/mixed/*.png
             ${{ runner.temp }}/arcforge-wayland/mixed/layout.json

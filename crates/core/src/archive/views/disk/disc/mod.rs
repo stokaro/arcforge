@@ -1,0 +1,471 @@
+//! Disc images that keep tracks: a CUE sheet with BINARY or MOTOROLA files, Nero NRG,
+//! Alcohol MDS with its MDF, and UltraISO ISZ. Each track is one file: a
+//! data track as the 2048-byte sectors its file system reads, a Mode 2
+//! Form 2 track (Video CD, CD-i) as its 2324-byte sectors, an audio track
+//! as WAV, or as AIFF when its samples are big-endian. Raw sectors are
+//! checked as they are read: sync, header address and mode, the Mode 2
+//! subheaders and the EDC. Subchannel bytes after a sector are skipped.
+//!
+//! A CUE sheet and an MDS descriptor name the files that hold the sectors.
+//! They are resolved beside the selected file under the open's sidecar
+//! policy and read as one source with it, so a change to any of them ends
+//! the document.
+pub(super) mod cue;
+pub(super) mod isz;
+pub(super) mod mds;
+pub(super) mod nrg;
+mod sector;
+
+use super::super::super::registry::{OpenedArchive, ProviderSource};
+use super::super::super::source::{
+    ImageOrigin, JoinedSource, PartFile, Parts, ReadSource, SidecarAccess, SidecarKind,
+    SidecarReference,
+};
+use super::super::index::{Index, Piece, Ranges, Span, bad};
+use super::image::{Mapping, Stride};
+use crate::archive::{
+    ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, OpenProgressSink,
+};
+use std::sync::Arc;
+
+pub(in crate::archive::views) const CUE: &str = "cue";
+pub(in crate::archive::views) const NRG: &str = "nrg";
+pub(in crate::archive::views) const MDS: &str = "mds";
+pub(in crate::archive::views) const ISZ: &str = "isz";
+
+/// A disc holds tracks 1 to 99.
+const MAX_TRACK: u32 = 99;
+/// The user bytes of a data sector, as a file system reads them.
+const USER: u64 = 2048;
+/// A CUE sheet or MDS descriptor is text or a few tables.
+const MAX_DESCRIPTOR: u64 = 1 << 20;
+
+/// Whether `format` is read from files beside the selected one.
+pub(in crate::archive::views) fn is_set(format: &str) -> bool {
+    matches!(format, CUE | MDS)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Layout {
+    /// 2048 user bytes a sector: Mode 1 or Mode 2 Form 1 without headers.
+    Cooked,
+    /// 2324 user bytes a sector: Mode 2 Form 2 without headers.
+    Form2Cooked,
+    /// 2352-byte Mode 1 sectors.
+    Mode1,
+    /// 2352-byte Mode 2 sectors. The track's first sector sets the form
+    /// its file reads.
+    Mode2,
+    /// 2336-byte Mode 2 sectors without sync and header.
+    Mode2Bare,
+    /// 2352-byte frames of 16-bit stereo PCM at 44.1 kHz, little-endian.
+    Audio,
+    /// The same frames with big-endian samples, as a CUE sheet's MOTOROLA
+    /// file holds them.
+    AudioBigEndian,
+}
+
+/// The P-W subchannel bytes that may follow each 2352-byte sector.
+pub(super) const SUBCHANNEL: u64 = 96;
+/// The bytes of one CD frame, raw sector or audio.
+const FRAME: u64 = 2352;
+/// The user bytes of a Mode 2 Form 2 sector.
+const FORM2_USER: u64 = 2324;
+
+impl Layout {
+    pub fn pitch(self) -> u64 {
+        match self {
+            Self::Cooked => USER,
+            Self::Form2Cooked => FORM2_USER,
+            Self::Mode2Bare => 2336,
+            Self::Mode1 | Self::Mode2 | Self::Audio | Self::AudioBigEndian => FRAME,
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Cooked => "Data, 2048-byte sectors",
+            Self::Form2Cooked => "Mode 2 Form 2, 2324-byte sectors",
+            Self::Mode1 => "Mode 1, 2352-byte sectors",
+            Self::Mode2 => "Mode 2, 2352-byte sectors",
+            Self::Mode2Bare => "Mode 2, 2336-byte sectors",
+            Self::Audio => "Audio, 2352-byte frames",
+            Self::AudioBigEndian => "Audio, 2352-byte big-endian frames",
+        }
+    }
+    /// Whether a sector of this layout is a whole 2352-byte frame, which
+    /// subchannel bytes may follow.
+    fn framed(self) -> bool {
+        self.pitch() == FRAME
+    }
+}
+
+/// One track as an image records it: where its sectors start in the
+/// opened source and how many it has after its pregap.
+pub(super) struct Track {
+    pub number: u32,
+    pub layout: Layout,
+    /// Whether 96 subchannel bytes follow each stored sector.
+    pub subchannel: bool,
+    /// The disc sector of index 1, which a file system on the track
+    /// counts from.
+    pub lba: u64,
+    pub at: u64,
+    pub sectors: u64,
+    /// Sectors between the pregap start and index 1, which belong to no file.
+    pub pregap: u64,
+    /// The file that holds the track, when it is not the selected one.
+    pub file: Option<String>,
+}
+
+impl Track {
+    /// The stored bytes of one sector.
+    pub fn pitch(&self) -> u64 {
+        pitch(self.layout, self.subchannel)
+    }
+}
+
+/// The stored bytes of one sector of `layout`, with `subchannel` bytes.
+pub(super) fn pitch(layout: Layout, subchannel: bool) -> u64 {
+    layout.pitch() + if subchannel { SUBCHANNEL } else { 0 }
+}
+
+/// List `tracks`, which must be in order and must not overlap.
+pub(super) fn publish(
+    ix: &mut Index<'_>,
+    whole: Span,
+    tracks: Vec<Track>,
+) -> Result<(), ArchiveError> {
+    if tracks.is_empty() {
+        return Err(bad("disc image without tracks"));
+    }
+    let mut claimed = Ranges::default();
+    let mut last = 0;
+    for t in &tracks {
+        if t.number <= last || t.number > MAX_TRACK {
+            return Err(bad("track numbers out of order"));
+        }
+        last = t.number;
+        if t.sectors == 0 {
+            return Err(bad(&format!("track {} has no sectors", t.number)));
+        }
+        if t.subchannel && !t.layout.framed() {
+            return Err(bad(&format!(
+                "track {} has subchannel data without frames",
+                t.number
+            )));
+        }
+        claimed.add(whole.table(t.at, t.sectors, t.pitch())?)?;
+    }
+    ix.fact("Tracks", tracks.len().to_string());
+    for t in tracks {
+        add(ix, whole, t)?;
+    }
+    Ok(())
+}
+
+fn add(ix: &mut Index<'_>, whole: Span, t: Track) -> Result<(), ArchiveError> {
+    ix.check()?;
+    let pitch = t.pitch();
+    let span = whole.table(t.at, t.sectors, pitch)?;
+    let mode = if t.subchannel {
+        format!("{}, with 96 subchannel bytes", t.layout.label())
+    } else {
+        t.layout.label().into()
+    };
+    let mut details = vec![
+        FormatDetail::new("Track", t.number.to_string()),
+        FormatDetail::new("Track mode", mode),
+        FormatDetail::new("Sectors", t.sectors.to_string()),
+        FormatDetail::new("Start sector", t.lba.to_string()),
+        FormatDetail::new("Stored bytes", span.len.to_string()),
+    ];
+    if t.pregap != 0 {
+        details.push(FormatDetail::new("Pregap sectors", t.pregap.to_string()));
+    }
+    if let Some(file) = &t.file {
+        details.push(FormatDetail::new("Image file", file.clone()));
+    }
+    let name = |extension| format!("Track {:02}.{extension}", t.number);
+    let parts =
+        match t.layout {
+            Layout::Audio | Layout::AudioBigEndian => {
+                let len = t
+                    .sectors
+                    .checked_mul(FRAME)
+                    .ok_or_else(|| bad("audio track size overflow"))?;
+                let body = if t.subchannel {
+                    // Each frame is followed by subchannel bytes that are not
+                    // part of the sound.
+                    let mut map = Mapping::strided(Stride {
+                        pitch,
+                        offset: 0,
+                        unit: FRAME,
+                        seed: 0,
+                        check: sector::none,
+                    })?;
+                    map.sectors(ix, span.at, t.sectors)?;
+                    Piece::Disk(Arc::new(map))
+                } else {
+                    Piece::Source(span)
+                };
+                let (header, extension) = if t.layout == Layout::Audio {
+                    (wav(len)?, "wav")
+                } else {
+                    (aiff(len)?, "aiff")
+                };
+                ix.add(
+                    name(extension),
+                    b"",
+                    span.at,
+                    vec![Piece::Ready(header), body],
+                    details,
+                )?;
+                return Ok(());
+            }
+            Layout::Form2Cooked => {
+                ix.add(
+                    name("dat"),
+                    b"",
+                    span.at,
+                    vec![Piece::Source(span)],
+                    details,
+                )?;
+                return Ok(());
+            }
+            Layout::Cooked => {
+                let mut map = Mapping::with_sector(USER);
+                map.data(ix, span)?;
+                map.on_disc(t.lba);
+                (map, "iso")
+            }
+            raw => {
+                // A raw track must start with a sector of its mode. Its first
+                // address is what every later sector's header continues, and
+                // its form is the form of the file.
+                let head = ix.read(span.part(0, raw.pitch())?)?;
+                let seed = match raw {
+                    Layout::Mode2Bare => 0,
+                    _ => sector::address(&head).ok_or_else(|| {
+                        bad(&format!(
+                            "track {} has no address in its first sector",
+                            t.number
+                        ))
+                    })?,
+                };
+                let form2 = match raw {
+                    Layout::Mode2 => sector::is_form2(&head[16..]),
+                    Layout::Mode2Bare => sector::is_form2(&head),
+                    _ => false,
+                };
+                let (stride, layout) = stride(raw, form2, pitch, seed);
+                for index in [0, t.sectors - 1] {
+                    let sector = ix.read(span.part(index * pitch, pitch)?)?;
+                    layout(&sector, index, seed).map_err(|error| match error {
+                        ArchiveError::InvalidArchive(reason) => ArchiveError::InvalidArchive(
+                            format!("{reason} (track {}, {})", t.number, raw.label()),
+                        ),
+                        other => other,
+                    })?;
+                }
+                if form2 {
+                    details.push(FormatDetail::new(
+                        "Sector form",
+                        "Mode 2 Form 2, 2324 user bytes".into(),
+                    ));
+                }
+                let mut map = Mapping::strided(stride)?;
+                map.sectors(ix, span.at, t.sectors)?;
+                if !form2 {
+                    map.on_disc(t.lba);
+                }
+                (map, if form2 { "dat" } else { "iso" })
+            }
+        };
+    let (map, extension) = parts;
+    ix.add(
+        name(extension),
+        b"",
+        span.at,
+        vec![Piece::Disk(Arc::new(map))],
+        details,
+    )?;
+    Ok(())
+}
+
+/// How reading takes the user bytes out of a stored raw sector of `pitch`
+/// bytes, and what opening checks of a track's first and last sector.
+fn stride(layout: Layout, form2: bool, pitch: u64, seed: u32) -> (Stride, sector::Check) {
+    let (offset, unit, check, open): (u64, u64, sector::Check, sector::Check) =
+        match (layout, form2) {
+            (Layout::Mode2, false) => (24, USER, sector::mode2, sector::mode2_layout),
+            (Layout::Mode2, true) => (24, FORM2_USER, sector::mode2_form2, sector::mode2_layout),
+            (Layout::Mode2Bare, false) => (8, USER, sector::mode2_bare, sector::mode2_bare_layout),
+            (Layout::Mode2Bare, true) => (
+                8,
+                FORM2_USER,
+                sector::mode2_bare_form2,
+                sector::mode2_bare_layout,
+            ),
+            _ => (16, USER, sector::mode1, sector::mode1),
+        };
+    let stride = Stride {
+        pitch,
+        offset,
+        unit,
+        seed,
+        check,
+    };
+    (stride, open)
+}
+
+/// A WAV header for `len` bytes of CD audio.
+fn wav(len: u64) -> Result<Vec<u8>, ArchiveError> {
+    let data = u32::try_from(len)
+        .ok()
+        .filter(|n| *n <= u32::MAX - 36)
+        .ok_or_else(|| ArchiveError::Unsupported("An audio track over 4 GiB.".into()))?;
+    let mut header = Vec::with_capacity(44);
+    header.extend_from_slice(b"RIFF");
+    header.extend_from_slice(&(36 + data).to_le_bytes());
+    header.extend_from_slice(b"WAVEfmt ");
+    header.extend_from_slice(&16u32.to_le_bytes());
+    header.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    header.extend_from_slice(&2u16.to_le_bytes()); // stereo
+    header.extend_from_slice(&44_100u32.to_le_bytes());
+    header.extend_from_slice(&176_400u32.to_le_bytes());
+    header.extend_from_slice(&4u16.to_le_bytes());
+    header.extend_from_slice(&16u16.to_le_bytes());
+    header.extend_from_slice(b"data");
+    header.extend_from_slice(&data.to_le_bytes());
+    Ok(header)
+}
+
+/// An AIFF header for `len` bytes of big-endian CD audio.
+fn aiff(len: u64) -> Result<Vec<u8>, ArchiveError> {
+    let data = u32::try_from(len)
+        .ok()
+        .filter(|n| *n <= u32::MAX - 46)
+        .ok_or_else(|| ArchiveError::Unsupported("An audio track over 4 GiB.".into()))?;
+    let mut header = Vec::with_capacity(54);
+    header.extend_from_slice(b"FORM");
+    header.extend_from_slice(&(46 + data).to_be_bytes());
+    header.extend_from_slice(b"AIFFCOMM");
+    header.extend_from_slice(&18u32.to_be_bytes());
+    header.extend_from_slice(&2u16.to_be_bytes()); // stereo
+    header.extend_from_slice(&(data / 4).to_be_bytes()); // sample frames
+    header.extend_from_slice(&16u16.to_be_bytes());
+    // 44100 as an 80-bit extended float: exponent 16383 + 15.
+    header.extend_from_slice(&[0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0]);
+    header.extend_from_slice(b"SSND");
+    header.extend_from_slice(&(8 + data).to_be_bytes());
+    header.extend_from_slice(&[0; 8]); // offset and block size
+    Ok(header)
+}
+
+/// What a CUE sheet or an MDS descriptor names: the files that hold its
+/// tracks, each resolved beside it.
+pub(super) struct Named {
+    pub reference: SidecarReference,
+    pub display: String,
+}
+
+/// Open a CUE sheet or an MDS descriptor with the files it names.
+pub(in crate::archive::views) fn open_set(
+    source: ProviderSource,
+    format: &'static str,
+    sidecars: Option<&SidecarAccess>,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<OpenedArchive, ArchiveError> {
+    let kind = if format == CUE {
+        "A CUE sheet"
+    } else {
+        "An MDS file"
+    };
+    let Some(access) = sidecars else {
+        return Err(ArchiveError::Unsupported(format!(
+            "{kind} names the files that hold its tracks. Open it from its own folder, not from inside another file."
+        )));
+    };
+    let ProviderSource { path, file, meter } = source;
+    let marked = file.try_clone()?;
+    // The index meters every read, so the parts count into a private counter.
+    let parts = Parts::new(Arc::clone(&access.resolver), Arc::default(), &access.budget);
+    let selected = parts.push_selected(&path, file)?;
+    let length = selected.len();
+    if length > MAX_DESCRIPTOR.min(limits.max_metadata_bytes) {
+        return Err(bad(&format!("{kind} longer than 1 MiB")));
+    }
+    let text = whole_part(&selected, length, cancel)?;
+    meter.add(length);
+    let named = match format {
+        CUE => cue::files(&text)?,
+        _ => mds::files(&text, &path)?,
+    };
+    let mut files = Vec::with_capacity(named.len());
+    for name in &named {
+        cancel.check()?;
+        access.budget.check()?;
+        let file = parts.resolve(
+            SidecarKind::Extent,
+            name.reference.clone(),
+            &[access.selected],
+            &access.budget,
+        )?;
+        files.push(file);
+    }
+    let joined = Arc::new(JoinedSource::new(Arc::clone(&parts))?);
+    let whole = Span::whole(joined.len());
+    let mut ix = Index::from_source(joined, path.clone(), meter, limits, cancel, progress);
+    // Read the descriptor again through the index, so the listing's
+    // revision covers it.
+    if ix.read(Span::whole(length))? != text {
+        return Err(ArchiveError::SourceChanged);
+    }
+    let mut start = length;
+    let mut placed = Vec::with_capacity(files.len());
+    for (file, name) in files.iter().zip(&named) {
+        placed.push(Placed {
+            at: start,
+            len: file.len(),
+            name: name.display.clone(),
+        });
+        start += file.len();
+    }
+    let tracks = match format {
+        CUE => {
+            ix.fact("Disc format", "CUE sheet with BINARY files");
+            cue::tracks(&text, &placed, &mut ix.warnings)?
+        }
+        _ => mds::tracks(&mut ix, &text, &placed)?,
+    };
+    publish(&mut ix, whole, tracks)?;
+    let origin = Arc::new(ImageOrigin { path, file: marked });
+    ix.finish_from(origin, format)
+}
+
+/// Where one named file starts in the joined source.
+pub(super) struct Placed {
+    pub at: u64,
+    pub len: u64,
+    pub name: String,
+}
+
+fn whole_part(
+    file: &Arc<PartFile>,
+    length: u64,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, ArchiveError> {
+    let mut bytes = vec![0; length as usize];
+    let mut at = 0;
+    while at < bytes.len() {
+        cancel.check()?;
+        let n = file.read_at(at as u64, &mut bytes[at..])?;
+        if n == 0 {
+            return Err(ArchiveError::SourceChanged);
+        }
+        at += n;
+    }
+    Ok(bytes)
+}

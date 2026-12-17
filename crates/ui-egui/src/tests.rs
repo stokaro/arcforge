@@ -6228,7 +6228,7 @@ fn a_test_past_the_memory_available_asks_in_the_memory_alert() {
     );
 }
 
-fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
+pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
     ExtractionReport {
         destination: "new-output".into(),
         destination_created: true,

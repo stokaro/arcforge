@@ -5,6 +5,8 @@ For the disk inside a virtual machine image, see [Virtual disks](#virtual-disks-
 For Linux compressed images, see [Compressed file systems](#compressed-file-systems-118).
 For Apple disk images, see [DMG images](#dmg-images-116), and for the
 volumes inside them, [Apple file systems](#apple-file-systems-117).
+For CD, DVD and Blu-ray images, see [Optical images](#optical-images-106).
+For CUE/BIN, NRG, MDS/MDF and ISZ images, see [Disc images with tracks](#disc-images-with-tracks-106).
 
 Open a regular image file in ArcForge. The table view shows data partitions
 as files. Select one to see its partition number, type, logical sector size,
@@ -433,4 +435,149 @@ python3 research/disk-fixtures/hfs.py hfs-check --hfsplus tests/fixtures/disk/hf
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apple:: source::tests::filesystems::hfs::
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::udif::dmgs_that_hdiutil_creates
 arcforge-cli list tests/fixtures/disk/apfs.dmg --inner 0 --inner 0
+
+## Optical images (#106)
+
+Open an `.iso` file, or another file that holds an ISO 9660 or UDF
+volume, to see the files on the disc. ArcForge reads the volume
+descriptors at byte 32,768 itself. It does not mount the image and needs
+no administrator rights. A hybrid image that also starts with an MBR, GPT
+or Apple partition map opens its file system first; choose the partition
+table in **Open As** to see the partitions instead.
+
+| Volume | Read | Not read |
+| --- | --- | --- |
+| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. El Torito boot images are not listed. |
+| UDF | Revisions 1.02, 1.50, 2.01, 2.50 and 2.60 with 512 to 4096 byte blocks. Type 1 partitions and the 2.50 metadata partition with its mirror. Short, long and embedded allocation descriptors, continuation extents, unrecorded extents as zeros, symbolic links, hidden files and Unicode names. | Virtual (VAT) and sparable partitions, ICB strategy 4096, extended allocation descriptors and named streams. |
+
+ArcForge picks one directory tree, in this order: Rock Ridge when the
+root has its `SP` entry and a root child has an `NM` name, then Joliet,
+then the ISO 9660:1999 tree, then the plain names. The inspector names
+the tree in **Names** and lists the extensions found. A UDF bridge disc
+has both an ISO 9660 and a UDF tree; ArcForge opens the UDF tree. The
+genisoimage UDF tree records a symbolic link as an empty file, and
+ArcForge shows that file as written.
+
+Opening checks the descriptor tags, their checksums and CRCs, the
+descriptor locations and every extent against the image length. A
+directory that leads back to one already listed is refused. Listing is
+iterative, and each name and path counts toward the metadata budget, so
+deep trees end at that limit instead of exhausting the stack. ISO 9660
+has no data checksums. UDF checks only its descriptors. A zisofs block
+must decode to its declared length. Modes, owners and times are
+information; extraction uses the common link policy, skips devices,
+sockets and FIFOs, and leaves privileged modes alone.
+
+ECMA-119 (ISO 9660), ECMA-167 and the OSTA
+[UDF 2.60 specification](http://www.osta.org/specs/pdf/udf260.pdf)
+describe the layouts. ISO creation stays unavailable until a writer has
+its own decision record.
+
+### Reproduce the optical checks
+
+The [generator](../research/optical-fixtures/optical.py) writes one tree
+with several tools. In Debian trixie, xorriso 1.5.6 writes plain ISO 9660,
+Rock Ridge with Joliet, a relocated deep directory and zisofs files, and
+genisoimage 1.1.11 writes the UDF 1.02 bridge image. On macOS, `hdiutil
+makehybrid` writes Joliet and UDF 1.02 and 1.50 images, and `newfs_udf`
+formats UDF 2.01, 2.50 and 2.60 volumes that the system driver fills
+through a temporary mount. The checks then read every image with another
+reader and compare paths and bytes: bsdtar 3.7.4 for ISO 9660,
+[libudfread](https://code.videolan.org/videolan/libudfread) 1.1.2 for
+UDF 1.02 to 2.01 (through the small [lister](../research/optical-fixtures/udfls.c)),
+and a read-only macOS mount for UDF 2.50 and 2.60, whose metadata
+partition libudfread cannot read.
+
+```sh
+# Debian trixie with xorriso, genisoimage, libarchive-tools and libudfread-dev
+python3 research/optical-fixtures/optical.py linux optical-out
+# macOS
+python3 research/optical-fixtures/optical.py macos optical-out
+python3 research/optical-fixtures/optical.py mounted optical-out
+# Debian again
+python3 research/optical-fixtures/optical.py check optical-out
+python3 research/optical-fixtures/optical.py pack optical-out
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::optical::
+gunzip -c tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz > rock-ridge.iso
+arcforge-cli list rock-ridge.iso --json
+arcforge-cli extract rock-ridge.iso --entry 7 --output selected
+```
+
+genisoimage writes the current time into its descriptors, so the bridge
+image differs from run to run; the other images follow the tree.
+
+## Disc images with tracks (#106)
+
+Open a `.cue` sheet, an `.nrg` Nero image, an `.mds` Alcohol 120%
+descriptor or an `.isz` UltraISO image to see the tracks of the disc. Each
+track is one file. A data track, `Track 01.iso`, holds the track's
+2048-byte user sectors and opens as its ISO 9660 or UDF file system. A
+track of Mode 2 Form 2 sectors, as on a Video CD, is `Track NN.dat` with
+2324 bytes a sector. An audio track is a WAV file, or AIFF when the image
+stores big-endian samples. An ISZ image holds one track, `Image.iso`. The
+[decision record](decisions/disc-tracks.md) explains this choice.
+
+| Image | Read | Not read |
+| --- | --- | --- |
+| CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | `CDG` tracks. Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
+| NRG | Nero 5.5 and later (`NER5`) and older (`NERO`) images, disc at once (`DAOX`, `DAOI`) and track at once (`ETN2`, `ETNF`), with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes, and several sessions. | |
+| MDS | Version 1 descriptors with one MDF, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). Data split over several MDF files. |
+| ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. | Encrypted images and images split into segments. |
+
+The CUE sheet or MDS descriptor names its files; ArcForge looks for each
+one beside the selected file only, under the same rules as the volumes of
+a multi-part archive, and reads them as one source. A name with a folder,
+a link or a device name is refused. Changing any of the files ends the
+document.
+
+The inspector shows each track's number, mode, sector count, stored bytes,
+pregap and **Start sector**, the disc sector of its index 1. A file
+system on a disc counts sectors from the start of the disc, and ArcForge
+counts it from the track's start sector. A file system written in a later
+session also lists files of the earlier sessions, which lie in other
+tracks; ArcForge leaves those out of the track's listing and says how many
+it skipped. Video CD items stored as Form 2 sectors inside the data track
+are skipped the same way.
+
+Opening checks the track layout: track numbers, modes and sector sizes,
+and that every track lies inside its file. Reading a raw data track checks
+each sector's sync pattern, address and mode, the two Mode 2 subheaders and
+its EDC; a Form 2 sector may leave its EDC zero. A damaged sector fails
+the read and names its number. Audio and 2048-byte sectors carry no
+checks. Reading an ISZ image checks each zlib chunk's Adler-32 and each
+bzip2 chunk's CRCs. ECMA-130 describes the CD sector layouts.
+
+### Reproduce the disc image checks
+
+The [wrapper generator](../research/optical-fixtures/wrappers.py) writes
+every image itself, around the ISO 9660 images from the optical
+generator: `optical-plain.iso` from genisoimage, `optical-hdiutil-joliet.iso`
+and, for the second session of `mds-sessions`, an image that xorriso 1.5.6
+writes with `-C 0,11596 -M optical-plain.iso`. It encodes sectors as
+ECMA-130 describes, and its output is the same on macOS and Debian. The
+checks run in Debian trixie: libmirage 3.2.10 (through its GObject
+bindings) must return each track's bytes and disc sector and pass its own
+sector check on every raw sector, and bchunk, nrg2iso, mdf2iso, libcdio's
+cd-read and isoinfo read the images they support.
+
+The fixtures cover a CUE sheet with a raw Mode 1 track and an audio track
+with its stored pregap, one split over two files, `MODE1/2048`,
+`MODE2/2336`, and a `MOTOROLA` file with a `CDI/2352` Form 2 track (half
+its sectors without EDC) and big-endian audio; NRG disc at once with
+stored pregaps, with subchannel bytes, and track at once; MDS with a CD
+session, with two sessions and with a DVD track; ISZ with zlib and with
+bzip2 chunks. NRG images with several sessions or 2336-byte tracks, and
+MDS CD tracks of 2048 or 2324 bytes, use the same code as the covered
+layouts but have no fixture of their own.
+
+```sh
+# Debian trixie with gir1.2-mirage-3.2, python3-gi, bchunk, nrg2iso, mdf2iso,
+# libcdio-utils, genisoimage and xorriso
+python3 research/optical-fixtures/wrappers.py session2 optical-plain.iso optical-session2.iso
+python3 research/optical-fixtures/wrappers.py write optical-plain.iso optical-hdiutil-joliet.iso optical-session2.iso wrap-out
+python3 research/optical-fixtures/wrappers.py check wrap-out
+python3 research/optical-fixtures/wrappers.py pack wrap-out
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::discs::
+arcforge-cli list wrap-out/cue-mode1.cue --json
+arcforge-cli list wrap-out/mds-sessions.mds --inner 1 --json
 ```

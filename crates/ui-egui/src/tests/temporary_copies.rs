@@ -2574,11 +2574,91 @@ fn filename_choices_inside_an_encrypted_archive_are_not_remembered() {
 
 /// Hold a native drag of the archive's first row, as dragging the row out
 /// of the window does.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn drag_first_row(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     workspace.set_native_archive_drag_attached(true);
     let payload = workspace.drag_payload(&RowKey::Entry(0), 0).unwrap();
     egui::DragAndDrop::set_payload(context, payload);
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn a_stopped_write_reports_cancellation_but_a_refused_gesture_keeps_the_status() {
+    for started in [false, true] {
+        let fixture = Fixture::new(b"notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        #[cfg(windows)]
+        let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+        #[cfg(target_os = "linux")]
+        let (request, work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        workspace.status = "Ready".into();
+        if started {
+            #[cfg(windows)]
+            (request.writing)();
+            #[cfg(target_os = "linux")]
+            let _copies = ((request.plan)().unwrap().write)().unwrap().unwrap();
+            assert!(workspace.archive_drag_writing());
+            assert!(workspace.stop_archive_drag());
+        }
+        #[cfg(windows)]
+        (request.complete)(Ok(crate::DropOutcome::Canceled));
+        #[cfg(target_os = "linux")]
+        (request.complete)(Ok(false));
+        workspace.update_archive_drag();
+        assert!(!workspace.archive_drag_writing());
+        assert_eq!(
+            workspace.status,
+            if started {
+                "Canceled the drop"
+            } else {
+                "Ready"
+            }
+        );
+        assert!(workspace.error.is_none());
+        assert!(workspace.temporary.copies().is_empty());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_file_manager_controls_the_copy_after_handoff() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let copies = ((request.plan)().unwrap().write)().unwrap().unwrap();
+    assert!(workspace.can_stop_archive_drag());
+    copies.hand_off().unwrap();
+    assert!(!workspace.can_stop_archive_drag());
+    assert!(!workspace.archive_drag_writing());
+    (request.complete)(Ok(true));
+    workspace.update_archive_drag();
+    assert_eq!(workspace.status, "Extracted to the drop destination");
+    assert_eq!(workspace.temporary.copies().len(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn stopping_the_linux_writer_before_the_first_copy_is_not_a_write_error() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let planned = (request.plan)().unwrap();
+    workspace.cancel_pending_archive_drags();
+    let result = (planned.write)();
+    assert!(
+        matches!(result, Ok(None)),
+        "user cancellation was returned as a writer failure"
+    );
+    assert!(!planned.paths[0].exists());
 }
 
 /// Edit a copy as its app would, and give the update question its turn.
@@ -3369,6 +3449,27 @@ fn explorer_published_copy_survives_failure_to_record_the_handoff() {
 
 #[cfg(windows)]
 #[test]
+fn stopping_a_published_transfer_does_not_claim_to_have_canceled_the_receiver() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    (request.writing)();
+    assert!(workspace.stop_archive_drag());
+    (request.complete)(Ok(crate::DropOutcome::Published));
+    workspace.update_archive_drag();
+    assert_eq!(
+        workspace.status,
+        "The receiving app may still be copying. Check the destination."
+    );
+    assert!(workspace.error.is_none());
+    assert!(!workspace.can_stop_archive_drag());
+}
+
+#[cfg(windows)]
+#[test]
 fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();
@@ -3381,7 +3482,7 @@ fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
     let path = copies.paths()[0].clone();
     assert_eq!(path.file_name().unwrap(), "notes.txt");
     copies.hand_off().unwrap();
-    (request.complete)(Ok(true));
+    (request.complete)(Ok(crate::DropOutcome::Copied));
     workspace.update_archive_drag();
     assert_eq!(workspace.status, "Gave the dropped items to the app");
     assert_eq!(workspace.temporary.copies().len(), 1);

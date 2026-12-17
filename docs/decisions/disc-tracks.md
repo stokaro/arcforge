@@ -1,0 +1,95 @@
+# Decision: disc images with tracks
+
+Status: decided in [#106](https://github.com/stokaro/arcforge/issues/106),
+17 December 2026. Contract: [disc images with
+tracks](../disk-images.md#disc-images-with-tracks-106). Variants that are
+not read stay pending in [#6](https://github.com/stokaro/arcforge/issues/6).
+
+A CUE sheet, a Nero NRG image, an Alcohol MDS descriptor with its MDF and an
+UltraISO ISZ image all store a disc as tracks of sectors. A track may hold
+2048-byte data sectors, raw 2352-byte sectors with headers and error
+correction, Mode 2 Form 2 sectors of 2324 user bytes, or audio, and some
+images add 96 subchannel bytes after each sector. File systems on the disc
+count sectors from the start of the disc, not from the start of a file.
+This record says how ArcForge maps the stored bytes to the files it shows.
+
+## Decisions
+
+1. **One file per track.** A data track is a file of its 2048-byte user
+   sectors, named `Track NN.iso`, which opens as its ISO 9660 or UDF file
+   system. A track of Mode 2 Form 2 sectors (Video CD, CD-i) is a file of
+   its 2324-byte sectors, `Track NN.dat`. An audio track is a WAV file, or
+   an AIFF file when its samples are big-endian, as a CUE sheet's MOTOROLA
+   file stores them; the header is generated, the samples are the stored
+   bytes. Headers, error correction and subchannel bytes are not part of
+   any file. An ISZ image holds one track, `Image.iso`. The alternative,
+   one image of the whole disc, cannot hold audio and data sectors of
+   different sizes in one sector space, and a user who opens a game or
+   music disc expects its tracks.
+2. **The stored layout, not the extension, decides.** A raw track's first
+   sector sets its form; every sector read is then checked for its sync
+   pattern, its address and mode, the two copies of a Mode 2 subheader and
+   its EDC. A Form 2 sector may leave its EDC zero, as ECMA-130 allows. A
+   Form 2 sector inside a Form 1 track fails the read with an Unsupported
+   error instead of returning wrong bytes.
+3. **Every track records its disc sector.** The inspector shows the
+   disc sector of each track's index 1 as **Start sector**. A data track
+   lends it to the file system reader, which subtracts it from every
+   absolute sector number. A file system written in a later session lists
+   files of earlier sessions where they are, in other tracks; such a file
+   is not in the track's file, so it is left out and the listing warns how
+   many were skipped. The same applies to the Mode 2 Form 2 items a Video
+   CD lists in its data track. Reading those files would need a disc view
+   across tracks and sector forms; that is pending in #6.
+4. **Where the disc starts.** NRG and MDS images record each track's
+   sector. A CUE sheet records offsets in its files, so ArcForge counts the
+   disc from the first track's index 1, which the Red Book places at
+   sector 0, and adds each PREGAP, POSTGAP and stored pregap. libmirage, the
+   reader the fixtures are checked against, counts from the first stored
+   frame instead: for a sheet whose first index 1 is at 00:01:00 of its
+   file, libmirage puts track 1 at sector 75 and ArcForge at sector 0. A
+   file system on such a disc counts from the Red Book position, so
+   ArcForge keeps it. The generated fixtures start with index 1 at 00:00:00,
+   where both agree.
+5. **Sidecars are resolved, not trusted.** A CUE sheet and an MDS
+   descriptor name the files that hold the sectors. ArcForge resolves each
+   name beside the selected file under the open's sidecar policy (no
+   folders, links or device names) and reads them as one source with it,
+   so a change to any of them ends the document. An NRG or ISZ file is
+   read alone.
+6. **No ISO writing.** BetterZip's homepage lists ISO among the formats
+   BetterZip creates ("BetterZip creates archives in ZIP, DMG, TAR, TGZ,
+   TBZ, TXZ, TZ, Zstandard, Brotli, 7-Zip, XAR, ISO", [macitbetter.com](https://macitbetter.com/)),
+   while its [supported formats page](https://macitbetter.com/library/betterzip/docs/supported-formats/)
+   names ISO only among the formats it can "open and extract" (both read
+   17 December 2026). #1 asked to resolve that as a reference question.
+   Since the direction update of 29 November 2026, BetterZip is a source of
+   ideas, not a requirement, so the disagreement creates no obligation.
+   ArcForge offers no ISO, CUE, NRG, MDS or ISZ creation. A writer, with
+   bootable images and the choice of file systems, needs its own decision
+   and issue.
+
+## Variants that stay pending
+
+Each is refused with a message that names it, and stays pending in #6:
+
+- MDS version 2 descriptors (DAEMON Tools MDX), which are encrypted.
+- Encrypted ISZ images, and ISZ images split into segments (`.i01`, `.partNN.isz`).
+- MDS descriptors whose data is split over several MDF files.
+- CD+G tracks in CUE sheets: libmirage 3.2.10 reads a CDG track in
+  2352-byte frames and returns subcode bytes as audio, so no independent
+  reader confirms the 2448-byte layout.
+- CUE sheets that name WAVE, AIFF or MP3 files: they describe an audio rip,
+  not a disc image.
+- Files of a disc that lie outside the opened track (decision 3).
+
+## Evidence
+
+[wrappers.py](../../research/optical-fixtures/wrappers.py) writes every
+fixture around the ISO 9660 images of the [optical
+fixtures](../disk-images.md#reproduce-the-optical-checks), with sectors
+encoded as ECMA-130 describes. ArcForge's reader shares no code with it.
+libmirage 3.2.10 reads each image back: its track bytes and disc sectors
+must match, and its own sector check passes on every raw sector. bchunk,
+nrg2iso, mdf2iso and libcdio's cd-read convert the simplest images, and
+isoinfo reads the second session's file system at its disc sector.

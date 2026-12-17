@@ -1080,6 +1080,25 @@ fn open_interpretation(
                 None => None,
             };
             match host {
+                // A CUE sheet or an MDS descriptor selected by itself reads
+                // the files it names beside it.
+                Some(host)
+                    if parent.is_none()
+                        && whole
+                        && provider.adapter.needs_sidecars(&chosen.format)
+                        && host.window.start() == 0
+                        && host.window.len() == host.file.metadata()?.len() =>
+                {
+                    let whole_length = host.window.len();
+                    held = host.slot;
+                    let sidecars = sidecar_access(&host.file, selected, request)?;
+                    open_whole(
+                        provider,
+                        (host.path, host.file, whole_length),
+                        Some(&sidecars),
+                        request,
+                    )?
+                }
                 Some(host) if provider.adapter.reads_windows() => {
                     let window = host.window.narrow(chosen.offset, chosen.length)?;
                     held = host.slot;

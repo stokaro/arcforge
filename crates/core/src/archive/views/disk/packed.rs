@@ -10,6 +10,8 @@ use crate::archive::{
 use std::time::Instant;
 
 pub(super) const WORKSPACE: u64 = 1 << 20;
+/// What a bzip2 decoder of 900 kB blocks holds, as for DMG images.
+const BZIP2_WORKSPACE: u64 = 6 << 20;
 const MAX: u64 = 1 << 20;
 
 /// How a block is compressed.
@@ -24,6 +26,9 @@ pub(in crate::archive::views) enum Codec {
     AppleLzvn,
     /// A decmpfs chunk that is an LZFSE stream.
     AppleLzfse,
+    /// An ISZ bzip2 chunk, a bzip2 stream whose "BZh" signature was
+    /// overwritten.
+    IszBzip2,
 }
 
 impl Codec {
@@ -32,6 +37,7 @@ impl Codec {
             Self::Zlib | Self::AppleZlib => "deflate",
             // The LZFSE backend decodes both, as for Apple Archive.
             Self::AppleLzvn | Self::AppleLzfse => "lzfse",
+            Self::IszBzip2 => "bzip2",
         }
     }
 }
@@ -73,6 +79,16 @@ impl Block {
             size: size as u32,
         })
     }
+    /// The same block of an ISZ bzip2 chunk.
+    pub fn isz_bzip2(self) -> Result<Self, ArchiveError> {
+        if self.source.len < 4 {
+            return Err(bad("short bzip2 chunk"));
+        }
+        Ok(Self {
+            codec: Codec::IszBzip2,
+            ..self
+        })
+    }
     pub fn len(&self) -> u64 {
         self.size.into()
     }
@@ -80,12 +96,17 @@ impl Block {
         u64::from(self.decoded - self.size)
     }
     pub fn memory(&self) -> u64 {
-        self.source.len + u64::from(self.decoded) + WORKSPACE
+        let workspace = if self.codec == Codec::IszBzip2 {
+            BZIP2_WORKSPACE
+        } else {
+            WORKSPACE
+        };
+        self.source.len + u64::from(self.decoded) + workspace
     }
 
     fn decode(
         &self,
-        bytes: &[u8],
+        bytes: &mut [u8],
         decoded: &mut Vec<u8>,
         out: &Output<'_>,
     ) -> Result<(), ArchiveError> {
@@ -111,6 +132,20 @@ impl Block {
                 out.cancel,
                 out.deadline,
             ),
+            Codec::IszBzip2 => {
+                // UltraISO overwrites the signature; libmirage restores it.
+                bytes[..3].copy_from_slice(b"BZh");
+                unpack(
+                    StreamFormat::Bzip2,
+                    BZIP2_WORKSPACE,
+                    bytes,
+                    decoded,
+                    length as u64,
+                    u64::MAX,
+                    out.cancel,
+                    out.deadline,
+                )
+            }
             Codec::AppleLzvn | Codec::AppleLzfse => {
                 if let Some(reason) = backends::codec_failure_here("lzfse") {
                     return Err(ArchiveError::ProviderUnavailable {
@@ -151,7 +186,7 @@ impl Block {
         }
         let mut decoded = Vec::with_capacity(self.decoded as usize);
         let before = *out.written;
-        let result = self.decode(&bytes, &mut decoded, out).and_then(|()| {
+        let result = self.decode(&mut bytes, &mut decoded, out).and_then(|()| {
             if decoded.len() != self.decoded as usize {
                 return Err(bad("wrong file block length"));
             }
@@ -177,7 +212,30 @@ pub(super) fn inflate(
     cancel: &CancellationToken,
     deadline: Option<Instant>,
 ) -> Result<(), ArchiveError> {
-    backends::require_stream(StreamFormat::Zlib)?;
+    unpack(
+        StreamFormat::Zlib,
+        WORKSPACE,
+        bytes,
+        output,
+        block_limit,
+        allowance,
+        cancel,
+        deadline,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn unpack(
+    format: StreamFormat,
+    workspace: u64,
+    bytes: &[u8],
+    output: &mut Vec<u8>,
+    block_limit: u64,
+    allowance: u64,
+    cancel: &CancellationToken,
+    deadline: Option<Instant>,
+) -> Result<(), ArchiveError> {
+    backends::require_stream(format)?;
     let limits = DecodeBudget {
         max_input: bytes.len() as u64,
         input_limit: "file block input",
@@ -192,16 +250,10 @@ pub(super) fn inflate(
         time_limit: "file block decode time",
         cancel,
         deadline,
-        memory: DecoderMemory::Allowed(WORKSPACE),
+        memory: DecoderMemory::Allowed(workspace),
         recorded_size: Some(block_limit),
     };
-    let decoded = decode(
-        StreamFormat::Zlib,
-        &mut &bytes[..],
-        output,
-        &limits,
-        &mut |_| {},
-    )?;
+    let decoded = decode(format, &mut &bytes[..], output, &limits, &mut |_| {})?;
     if decoded.input_bytes != bytes.len() as u64 || decoded.members != 1 {
         return Err(bad("invalid compressed block boundary"));
     }

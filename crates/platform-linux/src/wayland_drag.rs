@@ -38,10 +38,13 @@ pub struct PreparedFiles {
     pub hand_off: HandOff,
 }
 
+/// A stopped writer returns `Ok(None)`. A failed writer retains its error.
+pub type PrepareFiles = Box<dyn FnOnce() -> Result<Option<PreparedFiles>, String> + Send>;
+
 pub struct Request {
     pub trace: bool,
     pub origin: Origin,
-    pub prepare: Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>,
+    pub prepare: PrepareFiles,
     pub canceled: Box<dyn Fn() -> bool + Send>,
     pub complete: Box<dyn FnOnce(Result<bool, String>) + Send>,
     /// Write the files for a receiver that asks for the list during
@@ -167,7 +170,7 @@ fn deliver(
 /// otherwise when the result is dropped.
 fn run_offer(
     offer: &mut Offer,
-    prepare: Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send>,
+    prepare: PrepareFiles,
     mut early: bool,
     canceled: &dyn Fn() -> bool,
     mut dispatch_pending: impl FnMut(&mut Offer) -> Result<(), String>,
@@ -201,7 +204,12 @@ fn run_offer(
                 return Err(error);
             }
             if let Some(prepare) = prepare.take() {
-                staged = Some(prepare());
+                staged = Some(match prepare() {
+                    Ok(Some(files)) => Ok(files),
+                    Ok(None) => return Ok(false),
+                    Err(error) if dropped => return Err(error),
+                    Err(error) => Err(error),
+                });
                 // Extraction can take long enough for the compositor to cancel.
                 // Dispatch again while the staged files still clean up on drop.
                 continue;
@@ -253,7 +261,9 @@ fn run_offer(
         }
         std::thread::sleep(Duration::from_millis(12));
     }
-    Ok(false)
+    // Once a receiver has the list and the files have been handed off,
+    // a late local Stop cannot retract them. A hover read alone is reversible.
+    Ok(delivered && pending.is_none())
 }
 
 fn write_payload(fd: OwnedFd, bytes: &[u8]) -> std::io::Result<()> {
@@ -362,10 +372,10 @@ mod tests {
             &mut offer,
             Box::new(move || {
                 preparing.store(true, Ordering::Relaxed);
-                Ok(PreparedFiles {
+                Ok(Some(PreparedFiles {
                     paths: vec![PathBuf::from("/private/Extracted")],
                     hand_off: Box::new(|_| panic!("a canceled offer retained the staged files")),
-                })
+                }))
             }),
             false,
             &|| false,
@@ -434,7 +444,7 @@ mod tests {
         }
     }
 
-    fn prepare(scene: &Scene) -> Box<dyn FnOnce() -> Result<PreparedFiles, String> + Send> {
+    fn prepare(scene: &Scene) -> PrepareFiles {
         let prepared = Arc::clone(&scene.prepared);
         let copies = Copies {
             handed: Arc::clone(&scene.handed),
@@ -442,14 +452,14 @@ mod tests {
         };
         Box::new(move || {
             prepared.store(true, Ordering::Relaxed);
-            Ok(PreparedFiles {
+            Ok(Some(PreparedFiles {
                 paths: vec![PathBuf::from("/private/copy-1/entry/Notes.txt")],
                 hand_off: Box::new(move |_| {
                     copies.handed.store(true, Ordering::Relaxed);
                     drop(copies);
                     Ok(())
                 }),
-            })
+            }))
         })
     }
 
@@ -471,6 +481,51 @@ mod tests {
         let mut text = String::new();
         let _ = reader.read_to_string(&mut text);
         text
+    }
+
+    #[test]
+    fn stop_after_the_list_was_delivered_cannot_undo_the_handoff() {
+        let mut scene = asked_during_motion();
+        scene.offer.released = true;
+        scene.offer.accepts_uri = true;
+        scene.offer.copy_action = true;
+        let files = prepare(&scene);
+        let handed = scene.handed.clone();
+        let result = run_offer(
+            &mut scene.offer,
+            files,
+            false,
+            &|| handed.load(Ordering::Relaxed),
+            |_| Ok(()),
+        );
+        assert_eq!(
+            received(&mut scene.reader),
+            "file:///private/copy-1/entry/Notes.txt\r\n"
+        );
+        assert_eq!(result, Ok(true));
+        assert!(!scene.removed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn stop_during_a_failed_write_does_not_hide_the_failure() {
+        let mut scene = asked_during_motion();
+        scene.offer.released = true;
+        scene.offer.accepts_uri = true;
+        scene.offer.copy_action = true;
+        let stopped = Arc::new(AtomicBool::new(false));
+        let flag = stopped.clone();
+        let write = Box::new(move || {
+            flag.store(true, Ordering::Relaxed);
+            Err("No space left on device".to_owned())
+        });
+        let result = run_offer(
+            &mut scene.offer,
+            write,
+            false,
+            &|| stopped.load(Ordering::Relaxed),
+            |_| Ok(()),
+        );
+        assert_eq!(result, Err("No space left on device".to_owned()));
     }
 
     // Thunar on Wayland asks during motion and refuses the drop until it has
@@ -526,7 +581,7 @@ mod tests {
             let result = run_offer(
                 &mut offer,
                 Box::new(move || {
-                    Ok(PreparedFiles {
+                    Ok(Some(PreparedFiles {
                         paths: vec![PathBuf::from("/private/copy/Notes.txt")],
                         hand_off: Box::new(move |delivery| {
                             if matches!(delivery, FileListDelivery::Sent) {
@@ -535,7 +590,7 @@ mod tests {
                             drop(copies);
                             Err("Could not write the recovery record".into())
                         }),
-                    })
+                    }))
                 }),
                 true,
                 &|| false,

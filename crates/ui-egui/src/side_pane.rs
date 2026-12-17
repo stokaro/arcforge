@@ -326,6 +326,75 @@ pub(super) fn capture_width_id() -> egui::Id {
     egui::Id::unique("arcforge capture inspector width")
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PaneLimits {
+    initial: f32,
+    minimum: f32,
+    maximum: f32,
+    resting_max: f32,
+}
+
+impl PaneLimits {
+    pub(super) fn width(self, remembered: f32) -> f32 {
+        let width = if remembered > 0.0 {
+            remembered
+        } else {
+            self.initial
+        };
+        width.clamp(self.minimum, self.resting_max)
+    }
+}
+
+/// Reserve the document first. Files can use space the inspector doesn't
+/// need, up to half the window. Compute both stops from full pane widths,
+/// so a toggle or a reversal mid-slide never moves the opposite divider.
+pub(super) fn pane_limits(ui: &Ui, files_width: f32, inspector_width: f32) -> [PaneLimits; 2] {
+    let workspace = ui.available_width();
+    let archive = MIN_ARCHIVE_WIDTH.min(workspace * (2.0 / 3.0));
+    let budget = (workspace - archive).min(workspace * 0.80);
+    // Keep the inspector's existing maximum and the 3:5 split when both
+    // preferred widths cannot fit. Only lend Files the unused part.
+    let inspector_max = budget * (5.0 / 8.0);
+    let mut inspector = PaneLimits {
+        initial: 0.33 * workspace,
+        minimum: 280.0_f32.min(inspector_max),
+        maximum: inspector_max,
+        resting_max: inspector_max,
+    };
+    let files_max = (budget - inspector.width(inspector_width)).min(workspace * 0.5);
+    // A window resize can squeeze Files below its saved width. Shrinking
+    // the inspector must then give the space back to the document, so that
+    // reversing the same drag still works. Keep the resting edge in place
+    // until the window changes size or Files itself is resized.
+    let id = ui.scope_id().with("constrained files width");
+    let resting_max = ui.data_mut(|data| {
+        let previous = data.get_temp::<(f32, f32, f32)>(id);
+        let limit = match previous {
+            Some((window, preferred, stop)) if window == workspace && preferred == files_width => {
+                stop.min(files_max)
+            }
+            _ => files_max,
+        };
+        if files_width > limit {
+            data.insert_temp(id, (workspace, files_width, limit));
+        } else if previous.is_some() {
+            data.remove::<(f32, f32, f32)>(id);
+        }
+        limit
+    });
+    let files = PaneLimits {
+        initial: 0.18 * workspace,
+        minimum: 160.0_f32.min(files_max),
+        maximum: files_max,
+        resting_max,
+    };
+    inspector.maximum = inspector_max
+        .min(budget - files.width(files_width))
+        .max(inspector.minimum);
+    inspector.resting_max = inspector.maximum;
+    [files, inspector]
+}
+
 impl SidePane {
     fn name(self) -> &'static str {
         match self {
@@ -368,29 +437,6 @@ impl SidePane {
         progress * progress * (3.0 - 2.0 * progress)
     }
 
-    pub(super) fn width(self, workspace_width: f32, remembered: f32) -> f32 {
-        let (initial, minimum, maximum) = self.widths(workspace_width);
-        let width = if remembered > 0.0 {
-            remembered
-        } else {
-            initial
-        };
-        width.clamp(minimum, maximum)
-    }
-
-    fn widths(self, workspace_width: f32) -> (f32, f32, f32) {
-        let (initial, minimum, share) = match self {
-            Self::Favorites => (0.18, 160.0_f32, 0.30),
-            Self::Inspector => (0.33, 280.0_f32, 0.50),
-        };
-        // Both resize handles share the workspace width. Keep their shares
-        // independent of the slide fractions so a reversal keeps its width.
-        let archive_width = MIN_ARCHIVE_WIDTH.min(workspace_width * (2.0 / 3.0));
-        let pane_budget = (workspace_width - archive_width).min(workspace_width * 0.80);
-        let maximum = pane_budget * (share / 0.80);
-        (initial * workspace_width, minimum.min(maximum), maximum)
-    }
-
     fn collapsed_drag_id(self, ui: &Ui) -> egui::Id {
         ui.scope_id().with((self.name(), "collapsed drag"))
     }
@@ -415,7 +461,7 @@ impl SidePane {
         }
     }
 
-    fn width_when_dragging_back(self, ui: &Ui, workspace_width: f32) -> Option<f32> {
+    fn width_when_dragging_back(self, ui: &Ui, limits: PaneLimits) -> Option<f32> {
         let drag_id = self.collapsed_drag_id(ui);
         let handle = ui.data(|data| data.get_temp::<egui::Id>(drag_id))?;
         let (focused, held, released, pointer) = ui.input(|input| {
@@ -444,7 +490,9 @@ impl SidePane {
                     Self::Favorites => pointer.x - outer.left(),
                     Self::Inspector => outer.right() - pointer.x,
                 };
-                let (_, minimum, maximum) = self.widths(workspace_width);
+                let PaneLimits {
+                    minimum, maximum, ..
+                } = limits;
                 (distance >= Self::collapse_threshold(minimum))
                     .then(|| distance.clamp(minimum, maximum))
             });
@@ -462,7 +510,7 @@ impl SidePane {
     pub(super) fn show(
         self,
         ui: &mut Ui,
-        workspace_width: f32,
+        limits: PaneLimits,
         remembered: f32,
         fraction: f32,
         frame: Frame,
@@ -478,7 +526,7 @@ impl SidePane {
                 data.get_temp::<u64>(self.collapsed_drag_id(ui).with("show command frame"))
             }) == Some(ui.ctx().cumulative_frame_nr());
         let resumed = if fraction == 0.0 {
-            self.width_when_dragging_back(ui, workspace_width)
+            self.width_when_dragging_back(ui, limits)
         } else {
             None
         };
@@ -494,11 +542,20 @@ impl SidePane {
         };
         if fraction == 0.0 {
             ui.skip_ahead_auto_ids(1);
-            return (remembered, None);
+            // Settings persist both sizes together, even if a pane has
+            // never been shown since launch.
+            let width = if remembered > 0.0 {
+                remembered
+            } else {
+                limits.width(remembered)
+            };
+            return (width, None);
         }
 
         let scope = ui.scope_id().with((name, "contents"));
-        let (_, minimum, maximum) = self.widths(workspace_width);
+        let PaneLimits {
+            minimum, maximum, ..
+        } = limits;
         // A native capture sets the inspector's width as a drag to it would.
         #[cfg(feature = "native-capture")]
         if matches!(self, Self::Inspector)
@@ -519,9 +576,14 @@ impl SidePane {
         } else {
             remembered
         };
-        let full_width = self
-            .width(workspace_width, remembered)
-            .min(ui.available_width());
+        let full_width = limits.width(remembered).min(ui.available_width());
+        // Seed the resting edge without restricting the range available
+        // to the pointer or an accessibility resize action.
+        let rest = limits.resting_max;
+        let seed_edge = fraction == 1.0 && rest < maximum && remembered > rest;
+        if seed_edge {
+            Self::remember_width(ui, panel_id, ui.available_rect_before_wrap(), rest);
+        }
         let visible_width = fraction * full_width;
         let hidden_width = full_width - visible_width;
         // Draw the resting separator ourselves below. egui's standard panel
@@ -635,7 +697,7 @@ impl SidePane {
         }
         let width = response.response.rect.width();
         let at_temporary_cap =
-            preferred > maximum && width >= maximum - 1.0 / ui.ctx().pixels_per_point();
+            preferred > rest && (width - rest).abs() <= 1.0 / ui.ctx().pixels_per_point();
         let remembered = if !expanded || at_temporary_cap {
             preferred
         } else {
@@ -643,7 +705,8 @@ impl SidePane {
         };
         let resumed_while_held =
             resumed.is_some() && ui.input(|input| input.pointer.primary_down());
-        if !expanded || at_temporary_cap || resumed_while_held {
+        let seeded_while_held = seed_edge && ui.ctx().is_being_dragged(resize_handle);
+        if !expanded || at_temporary_cap || resumed_while_held || seeded_while_held {
             // egui keeps the starting width until mouse-up. A temporary seed
             // for reopening while held must preserve it too, in case the
             // pointer collapses the pane again before releasing.

@@ -73,7 +73,8 @@ def ocr(image, region=None, psm="11"):
     png = io.BytesIO()
     image.save(png, "PNG")
     result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", psm, "tsv"], input=png.getvalue(),
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=20)
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=20,
+                            env=dict(os.environ, OMP_THREAD_LIMIT="1"))
     words = []
     ox, oy = (region[0], region[1]) if region else (0, 0)
     for row in result.stdout.decode().splitlines():
@@ -164,7 +165,7 @@ class Dividers:
         def matches(x, color):
             return all(max(abs(a - b) for a, b in zip(pixels[x - offset, r], color)) <= 3 for r in self.rows)
 
-        files = next((x for x in range(self.left + s, self.left + 330 * s)
+        files = next((x for x in range(self.left + s, self.left + CLIENT[0] * s // 2 + 1)
                       if matches(x, self.files_color)), None)
         inspector = next((x for x in range(self.right - 460 * s, self.right - s)
                           if matches(x, self.inspector_color)), None)
@@ -346,7 +347,7 @@ def held_divider(app, desktop, dividers, points, report, output):
     # hold the divider 60 points below the measured band.
     y = dividers.y + 60 * s
     plans = (
-        (0, dividers.files0, lambda d: dividers.left + d * s, (190, 60, 200, 60)),
+        (0, dividers.files0, lambda d: dividers.left + d * s, (190, 60, 440, 60)),
         (1, dividers.inspector0, lambda d: dividers.right - d * s, (300, 60, 320, 60)),
     )
     for index, grab, at, (narrow, closed, reopened, closed_again) in plans:
@@ -460,7 +461,11 @@ def marquee(app, desktop, archive_hash, archive, report, output):
 
     image, words, menu = wait_for("the archive outline", loaded)
     image.save(output / "marquee-open.png")
-    entries = visible_entries(words)
+    entries = list_entries(image, words, s)
+    # Choose the gesture from the unselected outline. After the first drag,
+    # white-on-blue names can leave only two readable rows. The viewport
+    # stays put even though scrolling changes which files occupy those rows.
+    anchors = sorted(entries.values(), key=lambda word: word["y"])
     first, last = min(entries), max(entries)
     visible = last - first + 1
     # The menu bar sits just below the window caption. Release above it,
@@ -477,11 +482,10 @@ def marquee(app, desktop, archive_hash, archive, report, output):
     def drag(direction):
         image, words = read()
         shown = list_entries(image, words, s)
-        rows = sorted(shown)
-        start = shown[rows[1]] if direction == "down" else shown[rows[-2]]
-        middle_row = shown[rows[len(rows) // 2]]
-        press = (start["x"] + start["w"] + 90 * s, start["y"] + start["h"] // 2)
-        inside = (press[0] + 20 * s, middle_row["y"] + middle_row["h"] // 2)
+        assert shown, f"No visible entry before the {direction} drag"
+        start = anchors[1] if direction == "down" else anchors[-2]
+        press = (start["x"] + start["w"] + 90 * s, center(start)[1])
+        inside = (press[0] + 20 * s, center(anchors[len(anchors) // 2])[1])
         outside = (inside[0], below if direction == "down" else above)
         offset = len(app.protocol())
         desktop.move(press)
@@ -492,24 +496,30 @@ def marquee(app, desktop, archive_hash, archive, report, output):
             time.sleep(0.12)
             desktop.glide(press, inside)
             time.sleep(0.35)
-            inside_count = selected_count(read()[1])
+            inside_image = desktop.frame()
             desktop.glide(inside, outside)
             time.sleep(2.5)
-            held_image, held_words = read()
-            held_image.save(output / f"marquee-{direction}-held-outside.png")
-            held_count = selected_count(held_words)
+            held_image = desktop.frame()
             desktop.button(False)
             held = False
         finally:
             if held:
                 desktop.button(False)
         time.sleep(0.5)
-        released_image, released_words = read()
-        released_image.save(output / f"marquee-{direction}-released-outside.png")
-        released_entries = list_entries(released_image, released_words, s)
-        released_count = selected_count(released_words)
+        released_image = desktop.frame()
         time.sleep(0.8)
         later = desktop.frame()
+        app.alive()
+        # OCR can take longer than the gesture on a loaded runner. It must
+        # neither prolong autoscroll nor shift the post-release samples.
+        inside_image.save(output / f"marquee-{direction}-inside.png")
+        held_image.save(output / f"marquee-{direction}-held-outside.png")
+        released_image.save(output / f"marquee-{direction}-released-outside.png")
+        inside_count = selected_count(ocr(inside_image))
+        held_count = selected_count(ocr(held_image))
+        released_words = ocr(released_image)
+        released_entries = list_entries(released_image, released_words, s)
+        released_count = selected_count(released_words)
         stable = released_image.crop(crop).tobytes() == later.crop(crop).tobytes()
         wire = app.protocol()[offset:]
         release = RELEASE.search(wire)
@@ -518,7 +528,7 @@ def marquee(app, desktop, archive_hash, archive, report, output):
         record = {"direction": direction, "press": press, "inside_point": inside, "release_point": outside,
                   "selected_inside": inside_count, "selected_while_held_outside": held_count,
                   "selected_after_release": released_count,
-                  "first_visible_before": rows[0], "first_visible_after_release": min(released_entries or [-1]),
+                  "first_visible_before": min(shown), "first_visible_after_release": min(released_entries or [-1]),
                   "client_unchanged_800ms_after_release": stable,
                   "wayland_release_seen": bool(release), "last_surface_motion_before_release": motions[-1] if motions else None}
         print(f"marquee {direction}: {record}", flush=True)
@@ -526,10 +536,10 @@ def marquee(app, desktop, archive_hash, archive, report, output):
         assert release and release_y is not None, f"No Wayland release after the {direction} drag"
         if direction == "down":
             assert surface_height and release_y > surface_height, (release_y, surface_height)
-            assert record["first_visible_after_release"] > rows[0], record
+            assert record["first_visible_after_release"] > min(shown), record
         else:
             assert release_y < 0, release_y
-            assert 0 <= record["first_visible_after_release"] < rows[0], record
+            assert 0 <= record["first_visible_after_release"] < min(shown), record
         assert stable, f"Selection or scrolling changed after the {direction} release"
         assert released_count >= held_count > inside_count > 2 and released_count > inside_count + 3, record
 

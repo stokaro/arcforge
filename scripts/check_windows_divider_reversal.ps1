@@ -206,7 +206,7 @@ public sealed class ArcForgeDividers
             int y = 0;
             while (y < MotionSampleHeight && bitmap.GetPixel(x, row + y).ToArgb() == dividerColor) y++;
             if (y < MotionSampleHeight) continue;
-            if (x < bitmap.Width / 3) widths[0] = x;
+            if (x <= bitmap.Width / 2) widths[0] = x;
             if (x > bitmap.Width / 2 && widths[1] == 0) widths[1] = bitmap.Width - x - 1;
         }
         return widths;
@@ -294,7 +294,7 @@ public sealed class ArcForgeDividers
                     Move(past, true);
                     Check(name + "-closed-while-held", w => w[1 - pane] == other && w[pane] == 0, past);
                     Capture(pane == 0 ? "02-files-closed-while-held" : "03-inspector-closed-while-held");
-                    int expectedReversed = Scale(pane == 0 ? 195 : 319);
+                    int expectedReversed = Scale(pane == 0 ? 320 : 319);
                     var reversed = new Point(pane == 0 ? frame.Left + expectedReversed : frame.Right - expectedReversed, y);
                     Move(reversed, true);
                     Check(name + "-reversed-while-held", w => w[1 - pane] == other && Math.Abs(w[pane] - expectedReversed) <= 3, reversed);

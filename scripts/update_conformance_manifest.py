@@ -24,6 +24,8 @@ SHA-256.
                   AppleDouble files ditto wrote for its metadata; the same
                   for the HFS+ sample inside an HFS wrapper
   hfs             forks and Finder info that hfsutils and machfs both read
+  iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
+  cue, nrg, mds, isz  generator tracks, each read back by libmirage
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -85,7 +87,7 @@ def hex_bytes(text):
 def source_bytes(source):
     path, _, member = source.partition("#")
     file = ROOT / path
-    if member == "disk" and path.endswith(".img.gz"):
+    if member == "disk" and path.endswith(".gz"):
         with gzip.open(file, "rb") as stream:
             data = stream.read((64 << 20) + 1)
         if len(data) > 64 << 20:
@@ -667,6 +669,71 @@ def read_hfs(fixture, data):
     return {"name": "hfsutils and machfs", "version": f"{tools['hfsutils']}, {tools['machfs']}"}, entries
 
 
+def read_optical(fixture):
+    """research/optical-fixtures/optical.py checked each tree before compression.
+
+    ArcForge lists one folder after another in the order the image records
+    them: ISO 9660 sorts by its own identifiers, and macOS writes UDF in the
+    order it read the source folder. isoinfo, libudfread and the macOS UDF
+    driver list the same order.
+    """
+    samples = b"Lake" * 1024 + hashlib.shake_256(b"sample").digest(5000)
+    files = {
+        "README.txt": b"ArcForge optical input\n",
+        "Docs/Guide.txt": b"A file one folder down.\n",
+        "Blank.txt": b"",
+        "Привет.txt": "Не только ASCII.\n".encode(),
+        "Data/Samples.bin": samples,
+        "A/B/C/D/E/F/G/H/I/deep.txt": b"Nine levels down.\n",
+        "A rather long file name for Joliet and UDF.txt": b"Long.\n",
+    }
+    long_name = "A rather long file name for Joliet and UDF.txt"
+    if fixture["format"] == "iso9660":
+        root = ["A", long_name, "Blank.txt", "Data", "Docs", "Empty", "Link", "README.txt", "Привет.txt"]
+    else:
+        root = ["Blank.txt", "Empty", long_name, "Привет.txt", "Docs", "A", "Link", "README.txt", "Data"]
+    children = {"": root, "Data": ["Samples.bin"], "Docs": ["Guide.txt"], "Empty": []}
+    deep = "ABCDEFGHI"
+    for n in range(1, 9):
+        children["/".join(deep[:n])] = [deep[n]]
+    children["/".join(deep)] = ["deep.txt"]
+    entries, queue = [], [""]
+    while queue:
+        folder = queue.pop(0)
+        for name in children[folder]:
+            path = f"{folder}/{name}" if folder else name
+            if path == "Link":
+                entries.append(entry(path, "symlink"))
+            elif path in children:
+                entries.append(entry(path, "directory"))
+                queue.append(path)
+            else:
+                entries.append(entry(path, "file", files[path]))
+    readers = {
+        "iso9660": {"name": "bsdtar", "version": "3.7.4"},
+        "udf/hdiutil-1.50": {"name": "libudfread", "version": "1.1.2"},
+        "udf/newfs-2.50": {"name": "macOS UDF driver", "version": "macOS 27.2"},
+    }
+    return readers.get(fixture["id"]) or readers[fixture["format"]], entries
+
+
+def read_disc(fixture):
+    """research/optical-fixtures/wrappers.py wrapped the optical images in
+    tracks, and libmirage read each track back as the image it holds
+    before the files were compressed. ArcForge names track N `Track NN.iso`
+    and an ISZ image's one track `Image.iso`."""
+    disk = ROOT / "tests" / "fixtures" / "disk"
+    image = lambda name: source_bytes(f"{(disk / name).relative_to(ROOT)}#disk")
+    tracks = {
+        "cue/mode2-2336": [("Track 01.iso", "optical-plain.iso.gz")],
+        "nrg/track-at-once": [("Track 01.iso", "optical-plain.iso.gz")],
+        "mds/two-sessions": [("Track 01.iso", "optical-plain.iso.gz"), ("Track 02.iso", "optical-session2.iso.gz")],
+        "isz/zlib": [("Image.iso", "optical-hdiutil-joliet.iso.gz")],
+    }[fixture["id"]]
+    entries = [entry(name, "file", image(source)) for name, source in tracks]
+    return {"name": "libmirage", "version": "3.2.10"}, entries
+
+
 def read_partitions(fixture, data):
     """Use the generator's fixed geometry, independently of any table fields."""
     family = fixture["format"]
@@ -909,6 +976,10 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_virtual_disk()
     elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "cramfs", "squashfs"):
         reader, entries = read_filesystem(fixture)
+    elif format_id in ("iso9660", "udf"):
+        reader, entries = read_optical(fixture)
+    elif format_id in ("cue", "nrg", "mds", "isz"):
+        reader, entries = read_disc(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
     elif format_id in ("hfsplus", "hfsx", "apfs"):
@@ -996,6 +1067,8 @@ def main():
             scratch.mkdir()
             data, reader, entries = expectations(fixture, manifest, scratch)
             fixture["input_sha256"] = sha256(data)
+            for sidecar in fixture.get("sidecars", []):
+                sidecar["sha256"] = sha256(source_bytes(sidecar["source"]))
             known = fixture["expected_by"]
             if not (arguments.check and known["name"] == reader["name"]):
                 fixture["expected_by"] = reader
