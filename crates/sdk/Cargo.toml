@@ -1,0 +1,22 @@
+[package]
+name = "arcforge-sdk"
+description = "ArcForge archive operations for other programs: list, test, extract, create and edit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Not on crates.io: the core depends on a Git revision of rars and on
+# patched crates of this workspace. See docs/library.md.
+publish = false
+
+[dependencies]
+arcforge-core.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+crc32fast.workspace = true
+tempfile = "=3.27.0"
+
+[lints]
+workspace = true

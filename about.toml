@@ -30,6 +30,12 @@ private = { ignore = true }
 [option-ext]
 accepted = ["MPL-2.0"]
 
+# cbindgen 0.29.4 writes the C library's header in xtask (#397). It is a build
+# tool: no ArcForge package contains it, and the header it writes holds only
+# ArcForge's own declarations. Scoped to this crate.
+[cbindgen]
+accepted = ["MPL-2.0"]
+
 # libbz2-rs-sys 0.2.7, the Rust translation of libbzip2 behind the bzip2
 # stream codec, keeps libbzip2's permissive terms; its LICENSE ships in full.
 [libbz2-rs-sys]

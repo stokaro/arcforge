@@ -6,6 +6,7 @@ mod baselines;
 mod cargo_env;
 mod gui_capture;
 mod layers;
+mod library;
 mod licensing;
 mod notices;
 mod package;
@@ -24,11 +25,12 @@ const HELP: &str = "ArcForge workspace tooling
 
 Usage: cargo xtask <command> [options]
 
-  check    Check formatting, skills, dependency layers, notices, baselines, Clippy, tests and builds
+  check    Check formatting, skills, dependency layers, notices, baselines, the C header, Clippy, tests and builds
   layers   Check workspace layering and headless core/CLI dependencies
   notices  Verify license notice snapshot hashes match the committed inputs
   baselines  Check release/tested-baselines.json and its generated docs page
   baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
+  library-header  Write crates/ffi/include/arcforge.h, the C library's header, with cbindgen
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
@@ -155,6 +157,7 @@ fn execute() -> Result<()> {
             licensing::run(&root)?;
             notices::run(&root)?;
             baselines::check(&root)?;
+            library::check_header(&root)?;
             if options.variant().operations("clippy").is_some() {
                 cargo_operation(&root, "clippy", &options)?;
             } else {
@@ -177,6 +180,7 @@ fn execute() -> Result<()> {
         Some("notices") => notices::run(&root),
         Some("baselines") => baselines::check(&root),
         Some("baselines-sync") => baselines::sync(&root),
+        Some("library-header") => library::write_header(&root),
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
