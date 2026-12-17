@@ -547,6 +547,11 @@ fn stream_level_detail(format: StreamFormat) -> String {
             "Level {} is fastest. Level {default}, the default, gives the smallest files.",
             levels.start()
         )
+    } else if default == *levels.start() {
+        format!(
+            "Level {default}, the default, is fastest. Level {} gives the smallest files.",
+            levels.end()
+        )
     } else {
         format!(
             "Level {} is fastest. Level {default} is the default. Level {} gives the smallest files.",
@@ -1410,6 +1415,7 @@ impl NewArchive {
                     StreamFormat::Lzip => "lzip Level",
                     StreamFormat::Brotli => "Brotli Level",
                     StreamFormat::Zlib => "zlib Level",
+                    StreamFormat::Zstd => "Zstandard Level",
                     _ => "Compression Level",
                 };
                 (question, stream_level_detail(format), actions)
@@ -4232,9 +4238,8 @@ mod tests {
         assert_eq!(snapshot.entries[0].recorded_size(), Some(43));
         assert_eq!(super::super::method_label(&snapshot.entries[0]), "LZMA2");
 
-        // Zstandard has one level, so the panel's choice goes straight to
-        // its review. A second input cannot go into a stream: the plan
-        // becomes a ZIP.
+        // Zstandard's three levels fit one page, the default first (#380).
+        // A second input cannot go into a stream: the plan becomes a ZIP.
         plan(&mut workspace, &context, vec![source.clone()]);
         panel_type(
             &mut workspace,
@@ -4242,8 +4247,22 @@ mod tests {
             folder.path().join("notes.txt.zst"),
             PanelFormat::Stream(StreamFormat::Zstd),
         );
+        let question = shown(&workspace);
+        assert_eq!(question.question, platform_case("Zstandard Level"));
+        assert_eq!(
+            question.detail,
+            "Level 1, the default, is fastest. Level 3 gives the smallest files."
+        );
+        assert_eq!(names(&workspace), cased(&["Level 1", "Level 2", "Level 3"]));
+        choose(&mut workspace, &context, "Level 3");
         finish_job(&mut workspace);
-        assert!(workspace.new_archive.as_ref().unwrap().stream().is_some());
+        assert_eq!(
+            workspace.new_archive.as_ref().unwrap().stream(),
+            Some(StreamWriteOptions {
+                format: StreamFormat::Zstd,
+                level: 3
+            })
+        );
         choose(&mut workspace, &context, "Add More Inputs…");
         workspace.creation_sources_picked(Some(vec![other]));
         choose(&mut workspace, &context, "Review Contents…");

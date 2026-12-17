@@ -1,5 +1,6 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
+mod apfs;
 mod apple;
 mod cramfs;
 mod squashfs;
@@ -23,6 +24,8 @@ mod ext;
 mod fat;
 mod filesystem;
 mod gpt;
+mod hfs;
+mod mac;
 mod mbr;
 mod ntfs;
 mod optical;
@@ -64,7 +67,16 @@ const EXT3: &str = "ext3";
 const EXT4: &str = "ext4";
 
 pub(super) fn is_volume(format: &str) -> bool {
-    matches!(format, FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4)
+    matches!(
+        format,
+        FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4 | hfs::HFS | hfs::HFSPLUS | hfs::HFSX | apfs::APFS
+    )
+}
+
+/// A file system identified by its superblock 1024 bytes in: ext, HFS or
+/// HFS+.
+fn superblock(s: &[u8]) -> Option<&'static str> {
+    ext::identify(s).or_else(|| hfs::identify(s))
 }
 const MBR: &str = "mbr";
 const GPT: &str = "gpt";
@@ -87,7 +99,7 @@ pub(in crate::archive) struct DiskProvider {
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
     let found = signature(prefix)
         .filter(|id| !is_table(id))
-        .or_else(|| ext::identify(prefix.get(1024..)?))
+        .or_else(|| superblock(prefix.get(1024..)?))
         .or_else(|| optical_prefix(prefix))
         .or_else(|| signature(prefix));
     match found? {
@@ -115,6 +127,10 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         EXT2 => Some("ext2 volume"),
         EXT3 => Some("ext3 volume"),
         EXT4 => Some("ext4 volume"),
+        hfs::HFS => Some("HFS volume"),
+        hfs::HFSPLUS => Some("HFS+ volume"),
+        hfs::HFSX => Some("HFSX volume"),
+        apfs::APFS => Some("APFS container"),
         _ => None,
     }
 }
@@ -138,6 +154,9 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     }
     if prefix.starts_with(b"encrcdsa") {
         return Some(DMG);
+    }
+    if apfs::identify(prefix) {
+        return Some(apfs::APFS);
     }
     if prefix.len() >= 8 && prefix.starts_with(b"QFI\xfb") {
         return Some(if be32(prefix, 4) == 1 { QCOW } else { QCOW2 });
@@ -210,6 +229,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         vec!["stored".into(), "deflate".into(), "bzip2".into()]
     } else if id == CRAMFS {
         vec!["deflate".into()]
+    } else if matches!(id, hfs::HFSPLUS | hfs::HFSX | apfs::APFS) {
+        vec!["stored".into(), "deflate".into(), "lzfse".into()]
     } else if id == DMG {
         vec![
             "stored".into(),
@@ -312,20 +333,27 @@ impl DiskProvider {
             } else {
                 None
             };
-            // The same order as detection: a trailer, then an ext
+            // The same order as detection: a trailer, then an ext or HFS
             // superblock, then optical descriptors, which also beat a
             // hybrid image's partition table, then the first sector.
             let first = signature(&head);
-            let ext_found = first.is_none()
-                && whole.len >= 1024 + 104
-                && ext::identify(&ix.read(whole.part(1024, 104)?)?).is_some();
-            let optical = if trailer.is_none() && !ext_found && first.is_none_or(is_table) {
+            let probe = if first.is_none() && whole.len > 1024 {
+                ix.read(whole.part(1024, 512.min(whole.len - 1024))?)?
+            } else {
+                Vec::new()
+            };
+            let at_1024 = superblock(&probe);
+            let optical = if trailer.is_none() && at_1024.is_none() && first.is_none_or(is_table) {
                 optical::identify(&mut ix, whole)?
             } else {
                 None
             };
             let Some(format) = trailer.or(optical).or(first) else {
-                let found = ext::read(&mut ix, whole)?;
+                let found = if hfs::identify(&probe).is_some() {
+                    hfs::read(&mut ix, whole)?
+                } else {
+                    ext::read(&mut ix, whole)?
+                };
                 return ix.finish_from(origin, found);
             };
             match format {
@@ -357,6 +385,7 @@ impl DiskProvider {
                 FAT => fat::read(&mut ix, whole, &head)?,
                 EXFAT => exfat::read(&mut ix, whole, &head)?,
                 NTFS => ntfs::read(&mut ix, whole, &head)?,
+                apfs::APFS => apfs::read(&mut ix, whole)?,
                 _ => unreachable!(),
             }
             format
@@ -381,6 +410,10 @@ impl ArchiveProvider for DiskProvider {
                 variant(EXT2, "ext2 volume"),
                 variant(EXT3, "ext3 volume"),
                 variant(EXT4, "ext4 volume"),
+                variant(hfs::HFS, "HFS volume"),
+                variant(hfs::HFSPLUS, "HFS+ volume"),
+                variant(hfs::HFSX, "HFSX volume"),
+                variant(apfs::APFS, "APFS container"),
                 variant(DMG, "DMG (UDIF)"),
                 variant(CRAMFS, "CramFS volume"),
                 variant(SQUASHFS, "SquashFS volume"),
@@ -439,7 +472,7 @@ impl ArchiveProvider for DiskProvider {
             return probes;
         }
         // Later probes win. A hybrid image's partition table yields to
-        // its ISO 9660 or UDF volume; an ext superblock beats both.
+        // its ISO 9660 or UDF volume; an ext or HFS superblock beats both.
         if first.is_none_or(is_table) {
             probes.push(SignatureProbe {
                 offset: optical::FIRST * 2048,
@@ -457,8 +490,9 @@ impl ArchiveProvider for DiskProvider {
         if first.is_none() {
             probes.push(SignatureProbe {
                 offset: 1024,
-                length: 104,
-                identify: ext::identify,
+                // Up to the HFS wrapper's embedded volume signature and extent.
+                length: 130,
+                identify: superblock,
             });
         }
         probes

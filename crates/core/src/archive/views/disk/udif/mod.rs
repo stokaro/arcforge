@@ -48,7 +48,9 @@ enum Run {
         length: u64,
         codec: Codec,
     },
-    Skip(u64),
+    /// Sectors without data that read as zeros. The block checksum covers
+    /// zero runs (`true`) but not free sectors.
+    Skip(u64, bool),
     End(u32),
 }
 
@@ -57,7 +59,8 @@ pub(in crate::archive::views) struct Image {
     runs: Vec<Run>,
     compact: Arc<Mapping>,
     pub stored: u64,
-    checksum: u32,
+    /// The CRC-32 of the whole data fork, when the image has one.
+    checksum: Option<u32>,
 }
 
 impl Image {
@@ -84,6 +87,10 @@ fn sectors(count: u64) -> Result<u64, ArchiveError> {
 }
 
 struct Builder {
+    /// The chunks must fill the data fork in order.
+    ordered: bool,
+    /// Each chunk's offset and length in the data fork.
+    areas: Vec<(u64, u64)>,
     runs: Vec<Run>,
     map: Mapping,
     fork: Span,
@@ -135,12 +142,13 @@ impl Builder {
                 return Err(bad("empty DMG data run"));
             }
             logical += len;
-            if kind == 2 {
+            // Zeros (0) and free sectors (2) keep no data; both read as zeros.
+            if kind == 0 || kind == 2 {
                 if packed != 0 {
                     return Err(bad("data in skipped DMG sectors"));
                 }
                 self.map.hole(ix, len)?;
-                self.runs.push(Run::Skip(len));
+                self.runs.push(Run::Skip(len, kind == 0));
                 continue;
             }
             let codec = match kind {
@@ -156,9 +164,14 @@ impl Builder {
                     )));
                 }
             };
-            if packed == 0 || off != self.offset {
+            // With a checksum of the whole data fork, the chunks fill it in
+            // order. Without one, as hdiutil create writes on macOS 27, they
+            // may come in any order with unused bytes between them, but no
+            // two may share a byte.
+            if packed == 0 || (self.ordered && off != self.offset) {
                 return Err(bad("gap or overlap in the DMG data fork"));
             }
+            self.areas.push((off, packed));
             let area = self
                 .fork
                 .part(off, packed)
@@ -201,7 +214,9 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
     if &t[..4] != b"koly" || be32(&t, 4) != 4 || be32(&t, 8) != 512 {
         return Err(bad("invalid DMG trailer"));
     }
-    if be32(&t, 56) != 1 || be32(&t, 60) != 1 || be64(&t, 16) != 0 {
+    // An image of one segment is segment 1 of 1; hdiutil create on
+    // macOS 27 writes 0 of 0 instead.
+    if !matches!((be32(&t, 56), be32(&t, 60)), (1, 1) | (0, 0)) || be64(&t, 16) != 0 {
         return Err(ArchiveError::Unsupported(
             "ArcForge cannot open a segmented DMG. Choose a single image.".into(),
         ));
@@ -232,9 +247,17 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
         ));
     }
     let volume = sectors(be64(&t, 492))?;
-    let checksum_data = checksum(&t, 80)?;
+    // hdiutil create on macOS 27 leaves the data fork's own checksum out;
+    // each block table and the list of them keep theirs.
+    let checksum_data = if be32(&t, 80) == 0 && be32(&t, 84) == 0 {
+        None
+    } else {
+        Some(checksum(&t, 80)?)
+    };
     let checksum_maps = checksum(&t, 352)?;
     let mut builder = Builder {
+        ordered: checksum_data.is_some(),
+        areas: Vec::new(),
         runs: Vec::new(),
         map: Mapping::with_sector(SECTOR),
         offset: 0,
@@ -247,7 +270,15 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
         let xml = ix.read(image.part(offset, len)?)?;
         plist::maps(&xml, |table| builder.add(ix, table))
     })?;
-    if builder.map.len != volume || volume == 0 || builder.offset != fork.len {
+    builder.areas.sort_unstable();
+    if builder
+        .areas
+        .windows(2)
+        .any(|pair| pair[0].0 + pair[0].1 > pair[1].0)
+    {
+        return Err(bad("gap or overlap in the DMG data fork"));
+    }
+    if builder.map.len != volume || volume == 0 || (builder.ordered && builder.offset != fork.len) {
         return Err(bad(
             "DMG logical size or data fork length disagrees with the block tables",
         ));

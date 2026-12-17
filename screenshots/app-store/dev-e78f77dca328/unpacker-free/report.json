@@ -1,0 +1,394 @@
+{
+  "backing_scale" : 1,
+  "bundle_id" : "com.stokaro.arcforge.unpacker",
+  "controls" : {
+
+  },
+  "development_reference" : true,
+  "display_points" : [
+    1920,
+    1080
+  ],
+  "failures" : [
+
+  ],
+  "fixture" : "Trip Photos.zip",
+  "fixture_sha256" : "c3f3a6765221b697c83c5a3d55f04283d9e6c5c0337d6f8cc331a810b4314366",
+  "input" : "Quartz keyboard events. AXPress only where a step says so.",
+  "last_listing_corner_rgb" : [
+    [
+      221,
+      224,
+      229
+    ],
+    [
+      221,
+      224,
+      229
+    ],
+    [
+      186,
+      187,
+      191
+    ],
+    [
+      186,
+      187,
+      191
+    ]
+  ],
+  "listing_backing_scale" : 2,
+  "listing_display_points" : [
+    1480,
+    960
+  ],
+  "listing_picker_locations" : [
+    "Where:",
+    "Trip Notes"
+  ],
+  "listing_scenes" : [
+    {
+      "corner_rgb" : {
+        "jpg" : [
+          [
+            224,
+            228,
+            231
+          ],
+          [
+            224,
+            228,
+            231
+          ],
+          [
+            196,
+            200,
+            203
+          ],
+          [
+            196,
+            200,
+            203
+          ]
+        ],
+        "png" : [
+          [
+            225,
+            228,
+            231
+          ],
+          [
+            225,
+            228,
+            231
+          ],
+          [
+            197,
+            200,
+            203
+          ],
+          [
+            197,
+            200,
+            203
+          ]
+        ]
+      },
+      "export" : "01-browse-zip-light.jpg",
+      "original" : "01-browse-zip-light.png",
+      "pixels" : [
+        2880,
+        1800
+      ],
+      "scene" : "01-browse-zip",
+      "theme" : "light",
+      "window_points" : [
+        1440,
+        900
+      ]
+    },
+    {
+      "corner_rgb" : {
+        "jpg" : [
+          [
+            227,
+            230,
+            235
+          ],
+          [
+            227,
+            230,
+            235
+          ],
+          [
+            217,
+            218,
+            222
+          ],
+          [
+            217,
+            218,
+            222
+          ]
+        ],
+        "png" : [
+          [
+            227,
+            230,
+            234
+          ],
+          [
+            227,
+            230,
+            234
+          ],
+          [
+            217,
+            219,
+            223
+          ],
+          [
+            217,
+            219,
+            223
+          ]
+        ]
+      },
+      "export" : "02-preview-text-light.jpg",
+      "original" : "02-preview-text-light.png",
+      "pixels" : [
+        2880,
+        1800
+      ],
+      "scene" : "02-preview-text",
+      "theme" : "light",
+      "window_points" : [
+        1440,
+        900
+      ]
+    },
+    {
+      "corner_rgb" : {
+        "jpg" : [
+          [
+            221,
+            224,
+            229
+          ],
+          [
+            221,
+            224,
+            229
+          ],
+          [
+            186,
+            187,
+            191
+          ],
+          [
+            186,
+            187,
+            191
+          ]
+        ],
+        "png" : [
+          [
+            221,
+            224,
+            228
+          ],
+          [
+            221,
+            224,
+            228
+          ],
+          [
+            186,
+            187,
+            191
+          ],
+          [
+            186,
+            187,
+            191
+          ]
+        ]
+      },
+      "export" : "03-extract-selected-options-light.jpg",
+      "original" : "03-extract-selected-options-light.png",
+      "pixels" : [
+        2880,
+        1800
+      ],
+      "scene" : "03-extract-selected-options",
+      "theme" : "light",
+      "window_points" : [
+        1440,
+        900
+      ]
+    },
+    {
+      "corner_rgb" : {
+        "jpg" : [
+          [
+            221,
+            224,
+            229
+          ],
+          [
+            221,
+            224,
+            229
+          ],
+          [
+            186,
+            187,
+            191
+          ],
+          [
+            186,
+            187,
+            191
+          ]
+        ],
+        "png" : [
+          [
+            221,
+            224,
+            228
+          ],
+          [
+            221,
+            224,
+            228
+          ],
+          [
+            186,
+            187,
+            191
+          ],
+          [
+            186,
+            187,
+            191
+          ]
+        ]
+      },
+      "export" : "04-extract-selected-complete-light.jpg",
+      "original" : "04-extract-selected-complete-light.png",
+      "pixels" : [
+        2880,
+        1800
+      ],
+      "scene" : "04-extract-selected-complete",
+      "theme" : "light",
+      "window_points" : [
+        1440,
+        900
+      ]
+    }
+  ],
+  "observed_listing_window" : [
+    -1460,
+    38,
+    1440,
+    900
+  ],
+  "os" : "Version 26.7.3 (Build 25G342)",
+  "package_source_commit" : "e78f77dca3282e49a0adde95133059af562abad7",
+  "product" : "ArcForge Unpacker Free",
+  "selected_tar_files" : [
+    "Route.txt"
+  ],
+  "source_commit" : "51177c4f9417ddb3e20523756c82ce9c46744794",
+  "source_tar_gz_unchanged" : true,
+  "source_zip_unchanged" : true,
+  "steps" : [
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Archive contents",
+        "role" : "",
+        "selected" : [
+          [
+
+          ]
+        ]
+      },
+      "focused_window" : "",
+      "keys" : "right click, Down, Return",
+      "part" : "Mac App Store listing workspace",
+      "step" : "chose Extract Selected for Route.txt"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "role" : "AXSheet"
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "Mac App Store listing workspace",
+      "step" : "confirmed the selected extraction folder"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Route.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "Mac App Store listing workspace",
+      "step" : "pressed Continue…"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Route.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "",
+      "keys" : "AXPress",
+      "part" : "Mac App Store listing workspace",
+      "step" : "pressed Extract"
+    },
+    {
+      "appearance" : "light",
+      "files" : [
+        "Route.txt"
+      ],
+      "focus" : {
+        "identifier" : "_NS:87",
+        "name" : "alert",
+        "role" : "AXSheet"
+      },
+      "focused_window" : "",
+      "keys" : "",
+      "part" : "Mac App Store listing workspace",
+      "step" : "verified the selected archive member"
+    },
+    {
+      "appearance" : "light",
+      "focus" : {
+        "name" : "Route.txt",
+        "role" : "AXRow",
+        "subrole" : "AXOutlineRow",
+        "texts" : [
+
+        ]
+      },
+      "focused_window" : "Field Notes.tar.gz",
+      "keys" : "AXPress",
+      "part" : "Mac App Store listing workspace",
+      "step" : "pressed Done"
+    }
+  ]
+}

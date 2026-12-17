@@ -550,6 +550,61 @@ impl CopyError {
     }
 }
 
+/// A Zstandard dictionary that the user chose for a stream whose frame
+/// names it (#380), checked when it was chosen: the dictionary magic
+/// number, the ID the frame names and tables that decode. It stays in
+/// memory for the stream's session; a frame naming another ID still needs
+/// its own.
+#[derive(Clone, Debug)]
+pub(in crate::archive) struct ZstdDictionary {
+    id: u32,
+    bytes: std::sync::Arc<[u8]>,
+}
+
+impl ZstdDictionary {
+    /// The largest dictionary file read. `zstd --train` writes 110 KiB by
+    /// default.
+    pub(in crate::archive) const MAX_BYTES: u64 = 32 << 20;
+    const MAGIC: u32 = 0xec30_a437;
+
+    /// Check `bytes` as the dictionary with `id`. The error completes "the
+    /// chosen file …".
+    pub(in crate::archive) fn check(bytes: Vec<u8>, id: u32) -> Result<Self, String> {
+        let magic = bytes
+            .get(..4)
+            .map(|magic| u32::from_le_bytes([magic[0], magic[1], magic[2], magic[3]]));
+        if magic != Some(Self::MAGIC) || bytes.len() < 8 {
+            return Err("is not a Zstandard dictionary".into());
+        }
+        let found = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        if found != id {
+            return Err(format!(
+                "is dictionary {found}, and the frame needs dictionary {id}"
+            ));
+        }
+        codecs::check_zstd_dictionary(&bytes)
+            .map_err(|problem| format!("is a damaged Zstandard dictionary: {problem}"))?;
+        Ok(Self {
+            id,
+            bytes: bytes.into(),
+        })
+    }
+
+    pub(in crate::archive) fn id(&self) -> u32 {
+        self.id
+    }
+
+    pub(in crate::archive) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// What a frame decoder holds for it besides its window: the parsed
+    /// dictionary and the copy of its content the decoder starts from.
+    pub(super) fn memory(&self) -> u64 {
+        2 * self.bytes.len() as u64
+    }
+}
+
 /// Decode a whole stream into `sink`. `progress` gets the bytes written so
 /// far. Every member is decoded and checked; the result says whether a
 /// format check covered every byte.
@@ -574,6 +629,28 @@ pub(in crate::archive) fn decode_with_dictionary_window(
     dictionary_window: Option<u64>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Decoded, StreamFailure> {
+    decode_with(
+        format,
+        input,
+        sink,
+        budget,
+        dictionary_window,
+        None,
+        progress,
+    )
+}
+
+/// [`decode_with_dictionary_window`], with the Zstandard dictionary the
+/// user chose for the stream.
+pub(in crate::archive) fn decode_with(
+    format: StreamFormat,
+    input: &mut dyn Read,
+    sink: &mut dyn Write,
+    budget: &DecodeBudget<'_>,
+    dictionary_window: Option<u64>,
+    zstd_dictionary: Option<&ZstdDictionary>,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Decoded, StreamFailure> {
     let mut input = Input::new(input, *budget);
     let mut output = Output {
         sink,
@@ -592,9 +669,13 @@ pub(in crate::archive) fn decode_with_dictionary_window(
         | StreamFormat::Lzip
         | StreamFormat::DeflateRaw
         | StreamFormat::Lzma2Raw
-        | StreamFormat::Compress => {
-            codecs::decode(format, &mut input, &mut output, dictionary_window)?
-        }
+        | StreamFormat::Compress => codecs::decode(
+            format,
+            &mut input,
+            &mut output,
+            dictionary_window,
+            zstd_dictionary,
+        )?,
     };
     output.sink.flush().map_err(|error| StreamFailure::Io {
         detail: error.to_string(),
@@ -878,6 +959,8 @@ pub(super) struct ZstdFrame {
     pub window: u64,
     pub content_size: Option<u64>,
     pub single_segment: bool,
+    /// The dictionary the frame names; zero names none.
+    pub dictionary_id: Option<u32>,
 }
 
 impl ZstdFrame {
@@ -901,6 +984,9 @@ impl ZstdFrame {
             _ => 8,
         };
         let at = 5 + usize::from(!single_segment) + dictionary;
+        let mut id = [0; 4];
+        id[..dictionary].copy_from_slice(bytes.get(at - dictionary..at)?);
+        let dictionary_id = Some(u32::from_le_bytes(id)).filter(|&id| id != 0);
         let field = bytes.get(at..at + size_bytes)?;
         let mut size = [0; 8];
         size[..size_bytes].copy_from_slice(field);
@@ -920,6 +1006,7 @@ impl ZstdFrame {
             window,
             content_size,
             single_segment,
+            dictionary_id,
         })
     }
 

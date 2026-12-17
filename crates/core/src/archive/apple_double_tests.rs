@@ -57,10 +57,28 @@ fn the_built_layout_reads_back_with_every_part() {
     assert_eq!(metadata.attributes[0].value, b"one");
     assert_eq!(metadata.attributes[1].name, "com.example.longer-name");
     assert_eq!(metadata.attributes[1].value, b"");
-    // Without attributes the Finder info record is 32 bytes, and zero
-    // Finder info is nothing to set.
+    // Zero Finder info is nothing to set.
     let plain = build([0; 32], &[], b"");
     assert_eq!(parse(&plain).unwrap(), Metadata::default());
+}
+
+/// What ditto -c -k --sequesterRsrc wrote on macOS 27.2.1 for a file with
+/// Finder info and a resource fork and no extended attributes: the empty
+/// ATTR header is still there.
+#[test]
+fn the_built_layout_matches_copyfile_without_attributes() {
+    let ditto: String = [
+        "00051607000200004d6163204f53205820202020202020200002000000090000",
+        "0032000000460000000200000078000000045445585474747874000000000000",
+        "0000000000000000000000000000000000000000415454520000000000000078",
+        "00000078000000000000000000000000000000000000000052535243",
+    ]
+    .concat();
+    let bytes: Vec<u8> = (0..ditto.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&ditto[i..i + 2], 16).unwrap())
+        .collect();
+    assert_eq!(build(finder(b"TEXTttxt"), &[], b"RSRC"), bytes);
 }
 
 #[test]

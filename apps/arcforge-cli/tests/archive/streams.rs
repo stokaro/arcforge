@@ -5,6 +5,7 @@
 use super::*;
 
 const CORPUS: &str = include_str!("../../../../tests/fixtures/stream-corpus.txt");
+const DICTIONARIES: &str = include_str!("../../../../tests/fixtures/zstd-dictionary.txt");
 
 /// The bytes of one fixture in the independent corpus.
 fn corpus(name: &str) -> Vec<u8> {
@@ -13,6 +14,18 @@ fn corpus(name: &str) -> Vec<u8> {
         .find(|line| line.split(' ').next() == Some(name))
         .unwrap_or_else(|| panic!("no fixture {name}"));
     fixture_bytes(line.split(' ').nth(3).unwrap_or_default())
+}
+
+/// The bytes of one Zstandard dictionary fixture and the third field of its
+/// line.
+fn dictionary_fixture(name: &str) -> (Vec<u8>, &'static str) {
+    let line = DICTIONARIES
+        .lines()
+        .find(|line| line.split(' ').next() == Some(name))
+        .unwrap_or_else(|| panic!("no fixture {name}"));
+    let mut fields = line.split(' ').skip(2);
+    let expected = fields.next().unwrap();
+    (fixture_bytes(fields.next().unwrap()), expected)
 }
 
 /// The size and SHA-256 of a corpus payload.
@@ -158,10 +171,85 @@ fn a_brotli_file_opens_by_its_suffix_and_a_zlib_dictionary_is_refused() {
     assert_eq!(entry["result"], "unsupported");
     assert_eq!(
         entry["reason"],
-        "the stream needs preset dictionary 1031603946, and dictionaries are not supported"
+        "the stream needs preset dictionary 1031603946, which ArcForge does not have"
     );
     let failure = archive_failure(extract(&zlib, &fixture.0.join("out"), &[]));
     assert_eq!(failure["data"]["error"]["kind"], "unsupported", "{failure}");
+}
+
+/// A Zstandard frame that names a dictionary exits 18 with the name to give
+/// it under, and reads with the file `--sidecar` names (#380).
+#[test]
+fn a_zstd_dictionary_is_given_with_sidecar() {
+    let fixture = Fixture::new();
+    let (frame, _) = dictionary_fixture("zstd/with-dictionary.zst");
+    let (dictionary, expected) = dictionary_fixture("zstd/dictionary.dict");
+    let id = expected.strip_prefix("dictionary:").unwrap();
+    let (other, _) = dictionary_fixture("zstd/other.dict");
+    let path = fixture.0.join("notes.txt.zst");
+    fs::write(&path, frame).unwrap();
+    let trained = fixture.0.join("trained.dict");
+    fs::write(&trained, dictionary).unwrap();
+    let wrong = fixture.0.join("other.dict");
+    fs::write(&wrong, other).unwrap();
+    let name = format!("dictionary {id}");
+
+    let refused = |output: Output| {
+        assert_eq!(
+            output.status.code(),
+            Some(18),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stderr).expect("structured failure")
+    };
+    let value = refused(cli("list", &path, &["--json"]));
+    let refusal = &value["data"]["open_failure"];
+    assert_eq!(refusal["kind"], "sidecar_denied", "{value}");
+    assert_eq!(refusal["sidecar_kind"], "Zstandard dictionary");
+    assert_eq!(refusal["reference"], name.as_str());
+    assert_eq!(refusal["selectable"], true);
+    let text = cli("list", &path, &[]);
+    assert_eq!(text.status.code(), Some(18));
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    // The name has a space, so the hint quotes it for the platform's shell.
+    let hint = if cfg!(unix) {
+        format!("--sidecar $'dictionary {id}'=PATH")
+    } else {
+        format!("--sidecar \"dictionary {id}=PATH\"")
+    };
+    assert!(stderr.contains(&hint), "{stderr}");
+
+    let given = format!("{name}={}", wrong.display());
+    let value = refused(cli("list", &path, &["--json", "--sidecar", &given]));
+    let reason = value["data"]["open_failure"]["reason"].as_str().unwrap();
+    assert!(reason.contains("is dictionary"), "{reason}");
+
+    let given = format!("{name}={}", trained.display());
+    let info = success(cli("info", &path, &["--json", "--sidecar", &given]));
+    let details = info["data"]["properties"]["format_details"]
+        .as_array()
+        .unwrap();
+    assert!(
+        details
+            .iter()
+            .any(|detail| detail["label"] == "Dictionary ID" && detail["value"] == id),
+        "{details:?}"
+    );
+    let tested = success(cli("test", &path, &["--json", "--sidecar", &given]));
+    assert_eq!(tested["data"]["report"]["outcome"], "verified", "{tested}");
+    let output = fixture.0.join("out");
+    let extracted = success(extract(&path, &output, &["--sidecar", &given]));
+    assert_eq!(extracted["data"]["report"]["status"], "completed");
+    let (size, sha) = payload("text");
+    let written = fs::metadata(output.join("notes.txt")).unwrap().len();
+    assert_eq!(written, size);
+    let hashed = cli("hash", &path, &["--sidecar", &given]);
+    assert_eq!(
+        String::from_utf8(hashed.stdout).unwrap(),
+        format!("{sha}  notes.txt\n"),
+        "the payload the reference tool compressed"
+    );
 }
 
 /// `--separate-into DIR --format FORMAT` compresses each selected file on
@@ -376,8 +464,8 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
             "gzip --level must be an integer from 1 to 9",
         ),
         (
-            vec!["--format", "zstd", "--level", "3"],
-            "Zstandard offers --level 1 only",
+            vec!["--format", "zstd", "--level", "4"],
+            "Zstandard --level must be an integer from 1 to 3",
         ),
         (
             vec!["--format", "compress"],

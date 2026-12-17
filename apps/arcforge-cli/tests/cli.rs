@@ -29,7 +29,7 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    assert_eq!(report["data"]["archive_provider_count"], 11);
+    assert_eq!(report["data"]["archive_provider_count"], 12);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -101,6 +101,10 @@ fn doctor_reports_supported_archive_operations() {
             "object-files",
             "ihex",
             "uefi",
+            "eml",
+            "mht",
+            "mbox",
+            "tnef",
             "mbr",
             "gpt",
             "apm",
@@ -111,6 +115,10 @@ fn doctor_reports_supported_archive_operations() {
             "ext2",
             "ext3",
             "ext4",
+            "hfs",
+            "hfsplus",
+            "hfsx",
+            "apfs",
             "dmg",
             "cramfs",
             "squashfs",
@@ -392,12 +400,20 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "ext2",
             "ext3",
             "ext4",
+            "hfs",
+            "hfsplus",
+            "hfsx",
+            "apfs",
             "cramfs",
             "squashfs",
             "exfat",
             "ihex",
             "uefi",
-            "ole-cfb"
+            "ole-cfb",
+            "eml",
+            "mht",
+            "mbox",
+            "tnef"
         ])
     );
     assert_eq!(

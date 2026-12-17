@@ -3,7 +3,8 @@
 For files inside a partition or a volume, see [File systems](#file-systems-108).
 For the disk inside a virtual machine image, see [Virtual disks](#virtual-disks-107).
 For Linux compressed images, see [Compressed file systems](#compressed-file-systems-118).
-For Apple disk images, see [DMG images](#dmg-images-116).
+For Apple disk images, see [DMG images](#dmg-images-116), and for the
+volumes inside them, [Apple file systems](#apple-file-systems-117).
 For CD, DVD and Blu-ray images, see [Optical images](#optical-images-106).
 For CUE/BIN, NRG, MDS/MDF and ISZ images, see [Disc images with tracks](#disc-images-with-tracks-106).
 
@@ -262,12 +263,20 @@ bytes for a disk of 2,523,136 bytes. A nested partition keeps the original
 source check. A failed decode releases the temporary allocation and still
 counts the output it produced.
 
+`hdiutil create` on macOS 27 writes images that differ from the converted
+samples: the one segment is numbered 0 of 0, the data fork has no checksum
+of its own, chunks are stored out of order with unused bytes between
+them, and zero runs (type 0) appear next to free sectors (type 2). Such
+an image opens when no two chunks share a byte; the block checksums still
+cover every chunk and every zero run, and free sectors stay outside them.
+
 Segmented images, encrypted images, ADC, legacy resource forks and
 unsupported layouts remain outside this subset. ArcForge never guesses
-a password or opens a neighboring segment. An unsupported inner file
-system such as APFS or HFS+ still allows exporting the logical disk or a
-recognized partition. [File system coverage](#file-systems-108) is tracked
-separately in [#6](https://github.com/stokaro/arcforge/issues/6).
+a password or opens a neighboring segment. An HFS+ or APFS partition
+opens as described in [Apple file systems](#apple-file-systems-117); an
+unsupported inner file system still allows exporting the logical disk or
+a recognized partition. [File system coverage](#file-systems-108) is
+tracked separately in [#6](https://github.com/stokaro/arcforge/issues/6).
 Building release DMGs is a separate [packaging step](decisions/macos-dmg.md).
 
 ### Reproduce the DMG checks
@@ -342,6 +351,90 @@ done
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::compressed::
 arcforge-cli list tests/fixtures/disk/fragment.sqfs --json
 arcforge-cli extract tests/fixtures/disk/little.cramfs --entry 0 --output selected
+```
+
+## Apple file systems (#117)
+
+Open an HFS, HFS+, HFSX or APFS image directly, or select its partition
+in a DMG, a GUID partition table or an Apple partition map and use
+**Open as Archive**. ArcForge reads the volume without mounting it, on
+every desktop.
+
+| Volume | Read | Refused or left out |
+| --- | --- | --- |
+| HFS (Mac OS Standard) | The catalog and the extents overflow file. Names are Mac OS Roman, shown in Unicode as stored. Times are the local time of the Mac that wrote them, as HFS keeps no time zone. Each file shows its type and creator codes and whether it is locked. An HFS volume that wraps an HFS+ volume, as Mac OS 8.1 to 9 wrote them, opens as the HFS+ volume. | A volume that was not unmounted cleanly or is marked inconsistent. Names in other Mac OS scripts, such as Japanese, are read as Mac OS Roman. |
+| HFS+ and HFSX | The catalog, the extents overflow file for fragmented forks, and the attributes file. A hard link shows the file behind it. A folder hard link, as Time Machine makes, stays visible and is not followed. The private folders and the journal files stay hidden, as in Finder. | A volume that was not unmounted cleanly, has journal transactions that were not written, or is marked inconsistent. |
+| APFS | The newest valid checkpoint, the container and volume object maps, and each file-system tree. Every volume of a container is a folder named after it; a single volume is the root. Hard links, sparse files and holes. | Encrypted and sealed volumes are listed as items that were not read, with the reason; a single such volume refuses the image. Snapshots are counted and only the current files are shown. Fusion containers and checkpoints kept in a tree. |
+
+Apple file compression (decmpfs) is decoded on HFS+ and APFS: zlib,
+LZVN and LZFSE data kept in the attribute or in 64 KiB chunks in the
+resource fork. A file's resource fork, Finder info and extended
+attributes become an AppleDouble member `._name` beside it, byte for
+byte as `ditto` writes it on macOS 27, with an empty attribute header
+when there are no extended attributes. Extraction on macOS applies it as the file's own
+metadata; elsewhere **Keep** writes the `._name` file. The private
+`com.apple.system.*` attributes and the decmpfs header are not copied.
+
+Opening checks every B-tree node's kind, level and record offsets and the
+counts its header keeps; on APFS also each object's Fletcher-64 checksum,
+type and transaction. Every catalog record or inode must be reached from
+the root folder, and HFS and HFS+ folder valences, the file and folder
+counts of an HFS volume, and APFS link and child counts must match the
+entries found. HFS and HFS+ extents must lie in allocated blocks.
+Neither file system keeps a checksum of file contents; a compressed
+chunk that does not decode fails the read. HFS+ names are stored
+decomposed (NFD) and APFS names as written, and ArcForge shows each as
+stored. A slash in an HFS or HFS+ name is shown as a colon, as macOS
+shows it.
+
+[Data Organization on Volumes](https://developer.apple.com/library/archive/documentation/mac/Files/Files-99.html)
+in Inside Macintosh: Files,
+the [HFS Plus volume format](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
+and the [Apple File System Reference](https://developer.apple.com/support/downloads/Apple-File-System-Reference.pdf)
+describe the layouts.
+
+### Reproduce the Apple file system checks
+
+The [generator](../research/disk-fixtures/apple.py) runs on macOS 27.2.1.
+It builds one source folder with a hard link, a symbolic link, a resource
+fork, Finder info, extended attributes and a non-ASCII name, makes an
+HFS+, an HFSX and an APFS image of it with `hdiutil`, then adds a
+fragmented file and three files copied with `ditto --hfsCompression`.
+Finally it mounts each image read-only and records what macOS reads from
+every file and the AppleDouble files `ditto` writes for their metadata in
+[apple-filesystems.json](../tests/fixtures/disk/apple-filesystems.json).
+The tests and the conformance manifest compare ArcForge with that record.
+A further image holds an APFS container with two plain volumes and an
+encrypted one, stored as its first 7 MiB, and two compressed DMGs made
+with `hdiutil create -srcfolder` hold a GUID partition map with an APFS
+or HFS+ partition.
+
+7-Zip 26.02 extracts the same bytes, resource forks and attributes from
+the three volumes, except that it shows an HFS+ hard link as an empty
+file and its data under `[HFS+ Private Data]`. A snapshot sample needs
+root on the Mac that makes it and is not part of this set.
+
+macOS no longer writes or reads HFS volumes, so the
+[HFS generator](../research/disk-fixtures/hfs.py) runs on Debian 12 with
+hfsutils 3.2.6. It writes a volume with folders, a resource fork, type
+and creator codes, a custom icon flag, a locked file, Mac OS Roman names
+and a file with eight extents, and a second volume with a slash and the
+Apple logo in its names, which Windows cannot extract. hfsutils (as
+MacBinary) and the Python reader machfs 1.3 each read every file; the
+two must agree on the data and resource forks, the type, creator and
+Finder flags, and the record
+[hfs-standard.json](../tests/fixtures/disk/hfs-standard.json) keeps what
+they read. 7-Zip does not read HFS volumes. The generator also puts the
+HFS+ sample inside an HFS wrapper, and 7-Zip extracts the same files
+from the wrapped and the bare volume. Both runs of the generator give
+the same images, byte for byte.
+
+```sh
+python3 research/disk-fixtures/apple.py apple-check   # on macOS
+python3 research/disk-fixtures/hfs.py hfs-check --hfsplus tests/fixtures/disk/hfsplus.img.gz   # on Debian 12
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apple:: source::tests::filesystems::hfs::
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::udif::dmgs_that_hdiutil_creates
+arcforge-cli list tests/fixtures/disk/apfs.dmg --inner 0 --inner 0
 ```
 
 ## Optical images (#106)

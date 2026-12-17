@@ -23,13 +23,14 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | --- | --- | --- | --- | --- | --- | --- |
 | `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (aes-crypto, deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
-| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
-| `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
+| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
+| `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
 | `container-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `disk-images-rs` | 0.1.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.1.0-dev | native Rust | bundled | `lzma-rust2 0.26.0` (std, xz) | all six release targets | registered: object headers, Intel HEX lines and UEFI file or volume headers |
+| `mail-rs` | 0.1.0-dev | native Rust | bundled | `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
@@ -230,7 +231,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: ust
 | bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
 | lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
-| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
@@ -267,7 +268,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: pax
 | bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
 | lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
-| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
@@ -304,7 +305,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: gnu
 | bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
 | lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
-| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
@@ -470,8 +471,8 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
 | raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
-| test | partial |  | Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380). |
-| create | partial |  | One file at the fastest level, the only level ruzstd implements (#380), with a content checksum. |
+| test | partial |  | Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified. A file whose first frame names a dictionary asks for the dictionary file, which must have that ID (#380); a frame elsewhere that needs one is refused with its ID. |
+| create | partial |  | One file at level 1, 2 or 3 (#380), with a content checksum: ruzstd's fastest level, then zstd-codec's Better and Best. |
 | rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
 | repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
 
@@ -1773,6 +1774,132 @@ Epic #6 row: FAT/NTFS/ext2/ext3/ext4. Provider: `disk-images-rs`. Checked extent
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
 
+### HFS volume (`hfs`)
+
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Mac OS Standard volumes, the format before HFS+ that later systems still wrote: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the master directory block inside a file or partition. |
+| list | partial |  | Read the catalog without mounting. Show Mac OS Roman names as stored, with a slash as a colon. |
+| metadata | partial |  | Show local modification times, type and creator codes and the locked flag. Keep resource forks and Finder info in a `._name` AppleDouble member beside the item. |
+| read_stream | partial |  | Follow extents and overflow extents. |
+| raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and Finder info. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Check B-tree nodes and counts, folder valences, the volume's file and folder counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data from a volume, including logical zeros where supported. |
+
+### HFS+ volume (`hfsplus`)
+
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Clean or journaled HFS+ with an empty journal, overflow extents, hard links, Apple file compression and Mac metadata as AppleDouble. Folder hard links stay visible, unfollowed. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the HFS+ volume header or the APFS container superblock inside a file or partition. |
+| list | partial |  | Read the catalog or the file-system tree without mounting. Show hard links as the file behind them, and each APFS volume of several as a folder. |
+| metadata | partial |  | Show modes, ownership and modification times. Keep resource forks, Finder info and extended attributes in a `._name` AppleDouble member beside the item. |
+| read_stream | partial |  | Follow extents, overflow extents and holes, and decode Apple file compression. |
+| raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Check B-tree nodes and counts, link counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data in extents, and zeros for the holes of an APFS file. |
+| deflate | partial | unsupported |  | Apple file compression with zlib, in the attribute or in resource fork chunks. |
+| lzfse | partial | unsupported |  | Apple file compression with LZVN or LZFSE. |
+
+### HFSX volume (`hfsx`)
+
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Case-sensitive HFS+, read as HFS+.
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the HFS+ volume header or the APFS container superblock inside a file or partition. |
+| list | partial |  | Read the catalog or the file-system tree without mounting. Show hard links as the file behind them, and each APFS volume of several as a folder. |
+| metadata | partial |  | Show modes, ownership and modification times. Keep resource forks, Finder info and extended attributes in a `._name` AppleDouble member beside the item. |
+| read_stream | partial |  | Follow extents, overflow extents and holes, and decode Apple file compression. |
+| raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Check B-tree nodes and counts, link counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data in extents, and zeros for the holes of an APFS file. |
+| deflate | partial | unsupported |  | Apple file compression with zlib, in the attribute or in resource fork chunks. |
+| lzfse | partial | unsupported |  | Apple file compression with LZVN or LZFSE. |
+
+### APFS container (`apfs`)
+
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are counted and only the current files are shown. No Fusion containers. See [Disk images](disk-images.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Read the HFS+ volume header or the APFS container superblock inside a file or partition. |
+| list | partial |  | Read the catalog or the file-system tree without mounting. Show hard links as the file behind them, and each APFS volume of several as a folder. |
+| metadata | partial |  | Show modes, ownership and modification times. Keep resource forks, Finder info and extended attributes in a `._name` AppleDouble member beside the item. |
+| read_stream | partial |  | Follow extents, overflow extents and holes, and decode Apple file compression. |
+| raw_extract | partial |  | Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes. |
+| transformed_export | unsupported |  | Read the original file contents. |
+| test | partial |  | Check object checksums, B-tree nodes and counts, and link counts. Extent allocation is not checked, and file contents have no checksum. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | File data in extents, and zeros for the holes of an APFS file. |
+| deflate | partial | unsupported |  | Apple file compression with zlib, in the attribute or in resource fork chunks. |
+| lzfse | partial | unsupported |  | Apple file compression with LZVN or LZFSE. |
+
 ### CramFS volume (`cramfs`)
 
 Epic #6 row: SquashFS/CramFS. Provider: `disk-images-rs`. CramFS v2 in either byte order with sorted directories and standard pointers. Opening verifies the image CRC-32. No hole flags, boot padding or alternate page sizes.
@@ -1955,6 +2082,135 @@ Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams,
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Regular and mini-sector streams. |
 
+### Email message (`eml`)
+
+Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mime, rfc822, message. RFC 5322 and MIME messages with nested multiparts and attached messages, up to 32 levels. No remote content is fetched. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
+### MHTML web archive (`mht`)
+
+Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Pages saved as multipart/related. Parts are named by their Content-Location; links are kept as details and never followed. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
+### Mailbox (`mbox`)
+
+Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mboxrd: a message starts at a From line after a blank line, or at one with a sender, a weekday and a time. Escaped >From lines stay as stored. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
+### TNEF winmail.dat (`tnef`)
+
+Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums, and the attachment MAPI properties for names, types and IDs. The compressed RTF body is not decoded. See [Mail](mail.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Attachment data, attached Outlook messages as TNEF streams, and the plain text body. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -1970,11 +2226,8 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Wise, Setup Factory, CreateInstall, Gentee and VISE (`legacy-installers`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | wise, setup factory, createinstall, gentee, vise | #105 | Per-family research and implementation follow-ups; a Windows worker is not portable parity. |
 | Install4j installer (`install4j`) | Install4j |  | #105 | Overlay tables with ZIP and LZMA composition, not a magic-only scan. |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
-| HFS, HFS+ and APFS images (`apple-filesystems`) | HFS/HFS+/APFS | hfs, hfs+, apfs | #117 | Forks, snapshots, encryption and compression are explicit. |
-| MIME messages and mailboxes (`mime`) | MIME/EML/MHT/MBox | eml, mht, mbox | #109 | Nested messages and ID or location preservation; no remote content is fetched. |
 | PST and OST mailboxes (`pst`) | PST/OST | ost | #110 | Distinct compatibility matrices and production follow-ups. |
 | The Bat! TBB mailbox (`tbb`) | TBB/TNEF-winmail.dat |  | #110 | Distinct from MBox. |
-| TNEF (winmail.dat) (`tnef`) | TBB/TNEF-winmail.dat | winmail.dat | #109 | Attachments keep their message identity. |
 | PDF resources (`pdf`) | PDF attachments/annotations/scripts/metadata/images/media |  | #111 | Embedded files, encoded streams and decoded exports are separate representations. |
 | PDB, MSF and MSFZ (`pdb`) | PDB/MSF/MSFZ | msf, msfz | #111 | Source paths are not reconstruction; MSFZ is separate. |
 | SWF and FLV (`swf`) | SWF/compressed SWF/FLV | flv | #111 | Decompression is not every asset export; ActionScript never runs. |
@@ -1987,7 +2240,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, Limit and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #113 | Old .j is not a Java JAR; each family stays tracked. |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-85 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+90 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

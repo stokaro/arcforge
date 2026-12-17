@@ -1,0 +1,167 @@
+# Saved mail and mailboxes
+
+Open a saved message, a web page saved as MHTML, a mailbox or a
+`winmail.dat` like an archive: each part is an entry that can be previewed,
+extracted, tested and hashed ([#109](https://github.com/stokaro/arcforge/issues/109)).
+The desktop and the CLI use the same read-only `mail-rs` provider. It never
+fetches a URL, renders HTML, runs a script, decrypts a part or checks a
+signature, and needs no mail application or account. PST, OST and The Bat!
+TBB mailboxes are [#110](https://github.com/stokaro/arcforge/issues/110).
+
+| Format | ID | Recognized by |
+| --- | --- | --- |
+| Email message (RFC 5322 with MIME) | `eml` | a header block with a field only mail has (`Received`, `MIME-Version`, `Message-ID` and others) or two of `From`, `To`, `Date`, `Subject`, `Cc`; or a `.eml` name and a first line that is a header field |
+| MHTML web archive | `mht` | the same, with a `Snapshot-Content-Location` field or a `.mht` or `.mhtml` name |
+| Mailbox (mboxo, mboxrd) | `mbox` | a first line that starts with `From ` and a header after it; or a `.mbox` or `.mbx` name |
+| TNEF (`winmail.dat`) | `tnef` | the signature `78 9F 3E 22` |
+
+## What is listed
+
+Every part of a message that is not a multipart is an entry. Multiparts
+are not entries; their parts are listed in order in the same folder.
+
+- A part's name is its `Content-Disposition` `filename`, else its
+  `Content-Type` `name`. Both are decoded from RFC 2231 parameters (with
+  continuations and a charset) and RFC 2047 encoded words; 8-bit names that
+  are not UTF-8 are read as Windows-1252.
+- In an MHTML file a part without a name is named by the last segment of its
+  `Content-Location`, percent-decoded. A location that ends in `/` names no
+  file.
+- A text or HTML part that is not an attachment and has no name is
+  `Message.txt` or `Message.html` (`Page.html` in MHTML). Other parts
+  without a name are `Part N.ext`, with `N` the part number and the
+  extension from the content type.
+- A name keeps only its last path segment, has the characters Windows
+  reserves and control characters as `_`, loses trailing dots and spaces,
+  gets `_` before a device name and is shortened past 200 bytes with a hash
+  and its extension kept. The name as stored stays in the entry's details.
+- A name that is already taken in its folder, ignoring case, is numbered
+  as the Finder and mail applications number copies: `image.png`,
+  `image (2).png`, `IMAGE (3).PNG`. Nothing is overwritten on extraction,
+  and every entry keeps its own ID.
+- An attached message (`message/rfc822`, or a part of a `multipart/digest`
+  without a type) is listed as `<name>.eml`, its bytes as stored, beside a
+  folder `<name>` with its parts. The name is the part's file name or the
+  attached message's subject.
+- A mailbox lists each message the same way: `0001 Subject.eml` and the
+  folder `0001 Subject`. The number has at least four digits, and the
+  subject is cut at 80 bytes.
+
+Info shows for each part its MIME part number as IMAP numbers it (RFC 3501
+6.4.5), content type, charset, transfer encoding, disposition, stored name,
+`Content-ID`, `Content-Location`, description and the byte positions of its
+header and body. A message's sender, recipients, date, subject and
+`Message-ID` are shown for the file and for each attached or mailbox
+message. Every entry of a message has the message's `Date` as its time, in
+UTC; extraction does not write it to the files. `Content-ID` and
+`Content-Location` links are kept as details and never followed.
+
+## Transfer encodings
+
+A part is read from the file and decoded as it is read, so a large
+attachment never sits in memory. Opening the file reads every part once to
+find its size; reading checks that the part still decodes to that size.
+
+| Encoding | How it decodes |
+| --- | --- |
+| `7bit`, `8bit`, `binary`, none | as stored |
+| `base64` | characters outside the alphabet, padding included, are skipped, as RFC 2045 says; bits left over at the end are dropped |
+| `quoted-printable` | `=XX` codes, soft line breaks and spaces before a line break as RFC 2045 says; an `=` that starts neither stays; line breaks stay as stored |
+| `x-uuencode`, `uuencode`, `x-uue`, `uue` | the lines between `begin MODE NAME` and `end`, as Python's email package reads them |
+
+A part in another encoding, or uuencoded without a `begin` line, is listed
+as stored with a warning. Charsets are not converted: a part's bytes are
+its decoded bytes.
+
+## Boundaries and damage
+
+The line break before a boundary belongs to the boundary (RFC 2046). A
+multipart that the file ends before it closes keeps the parts that are
+there, and its last line break is taken as the missing boundary's, as
+Python's parser takes it; the file gets a warning. A multipart without a
+boundary parameter is one part with a warning. Multiparts and attached
+messages nest up to 32 levels; a deeper one is one part with a warning.
+A header line that is not a field ends the header, as mail readers take it.
+
+Header bytes count against the metadata limit and every part against the
+entry limit, before anything is kept, so a header flood or a flood of
+empty parts is refused rather than held in memory. Opening reads the
+whole file once.
+
+## Mailboxes
+
+A message starts at a `From ` line that follows a blank line or starts the
+file, or at a `From ` line with a sender, a weekday and a time of day
+(`From someone Mon Dec  9 10:00:00 2024`) anywhere. A body line such as
+`From here on` after text does not split the message. The blank line before
+the next `From ` line, and one at the end of the file, separate messages
+and are not part of them. Lines that the writer escaped as `>From ` stay as
+stored in the `.eml` and in the parts; mboxo and mboxrd cannot be told
+apart from the file. Python's `mailbox` module splits at every `From ` line;
+the fixtures escape such lines, so the two readers agree on them.
+
+## TNEF
+
+Outlook and Exchange put a message's attachments and properties in a
+`winmail.dat` (MS-OXTNEF). ArcForge reads its attributes in order and
+checks each one's length and checksum on open. A wrong checksum is a
+warning on the attachment, or on the file for a message attribute. A file
+that ends inside an attribute lists the attachments before it with a
+warning; one that ends inside its first attribute does not open.
+
+Each attachment's name is its `PR_ATTACH_LONG_FILENAME`, else
+`attAttachTitle`, `PR_ATTACH_FILENAME` or `PR_DISPLAY_NAME`, decoded from
+the stream's OEM code page or UTF-16. Info shows the short name, MIME type
+and `Content-ID` from the attachment's MAPI properties, and the
+attachment's modification time is the entry's time. The plain text body
+(`attBody`) is `Message.txt`. An attached Outlook message is
+`<name>.tnef`, the TNEF stream of its `PR_ATTACH_DATA_OBJ`, which can be
+opened in turn. The compressed RTF body (`PR_RTF_COMPRESSED`) is not
+decoded.
+
+## Why ArcForge parses mail itself
+
+The issue asked for a pinned native parser to be evaluated. The Rust
+parser considered, `mail-parser`, takes the whole message as one byte
+slice, refuses input of 4 GiB or more, and decodes transfer-encoded parts
+while it parses. A mailbox of several gigabytes, or a large attachment,
+would have to be read into memory and decoded before the first entry could
+be listed.
+ArcForge needs the opposite: the byte range of each part in the file, its
+decoded size, and a decoder that runs while the part is read. The parser in
+`crates/core/src/archive/views/mail` reads the file once, a line at a time,
+keeps only headers, and leaves bodies in the file. Header decoding uses
+`encoding_rs`, which ArcForge already pins, and dates use `jiff`'s RFC 2822
+parser. No new dependency was added.
+
+## Evidence
+
+`scripts/generate_mail_fixtures.py` writes the fixtures in
+`tests/fixtures/mail` inside the pinned Debian image
+`debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0`
+with `python3` (3.13.5) and `tnef` (1.4.18) installed:
+
+```sh
+docker run --rm -i debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 bash -c \
+  'apt-get update -qq && apt-get install -y -qq python3 tnef >/dev/null && cat > /gen.py &&
+   python3 -I /gen.py /out >&2 && tar -C /out -cf - .' \
+  < scripts/generate_mail_fixtures.py | tar -C tests/fixtures/mail -xf -
+```
+
+Python's `email` package writes the messages, its `mailbox` module writes
+the mailbox, and the TNEF stream is assembled from MS-OXTNEF. Python's
+parser decodes every part, and Debian's `tnef` extracts the TNEF
+attachments, for `manifest.txt`. The generator seeds its MIME boundaries
+and fixes the mailbox dates, so a second run writes the same files. The
+core tests in `crates/core/src/archive/source/tests/mail.rs` read every
+part and compare its size and SHA-256 with that manifest; they cover
+Unicode and repeated names, an attached message, a digest, an MHTML page,
+mailbox separators, a damaged message, a truncated and a corrupted TNEF
+stream, 40 nested multiparts, a header flood and a flood of parts. The
+conformance manifest holds the same four formats to the same readers.
+
+Where ArcForge and Python decode differently, the fixtures avoid it and the
+difference is ArcForge's choice: quoted-printable keeps CRLF line breaks
+(Python writes LF), drops an `=` and spaces at the very end of a part (a
+soft break before the boundary; Python keeps them), and reads `==` as an
+`=` that starts no code followed by a code (Python reads it as one `=`).

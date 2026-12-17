@@ -1109,6 +1109,9 @@ impl ProviderRegistry {
                 .register(super::views::ObjectProvider)
                 .expect("the object view descriptor is valid");
             registry
+                .register(super::views::mail::MailProvider)
+                .expect("the mail descriptor is valid");
+            registry
                 .register(super::views::disk::DiskProvider::TABLE)
                 .expect("the disk image descriptor is valid");
         }

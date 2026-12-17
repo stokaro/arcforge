@@ -20,6 +20,10 @@ SHA-256.
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
   squashfs, cramfs  files verified by unsquashfs and fsck.cramfs
+  hfsplus, hfsx, apfs  what macOS reported from the mounted volume, and the
+                  AppleDouble files ditto wrote for its metadata; the same
+                  for the HFS+ sample inside an HFS wrapper
+  hfs             forks and Finder info that hfsutils and machfs both read
   iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
   cue, nrg, mds, isz  generator tracks, each read back by libmirage
   nsis             7-Zip payload files and Python lzma header bytes
@@ -31,6 +35,10 @@ SHA-256.
                   script, held to the digests of the files that the format's own
                   tool extracted, in the corpus the fixture comes from
   zip-recovered   the entries of the fixture it is cut from
+  eml, mht, mbox  CPython email and mailbox, with ArcForge's part names
+                  applied to what they parse
+  tnef            what Debian's tnef extracted, recorded with the fixture's
+                  SHA-256 in tests/fixtures/mail/manifest.txt
 
 Everything else in the manifest is written by hand and kept as it is.
 
@@ -45,6 +53,11 @@ in the stream-interop job.
 
 import argparse
 import base64
+import email
+import email.header
+import email.policy
+import mailbox
+import urllib.parse
 import bz2
 import difflib
 import gzip
@@ -591,6 +604,83 @@ def read_filesystem(fixture):
     return {"name": "icat", "version": "4.14.0"}, files
 
 
+def read_apple(fixture, data):
+    """The generator mounts each volume read-only on macOS and records what it
+    holds: files, folders and links as macOS reads them, and the AppleDouble
+    file ditto writes for each item's Mac metadata, beside the item. Folders
+    come in breadth-first order and names in code point order, which is the
+    catalog order of these samples."""
+    report = json.loads((ROOT / "tests/fixtures/disk/apple-filesystems.json").read_text())
+    image = report["images"][fixture["format"]]
+    if fixture["id"] == "hfsplus/hfs-wrapper":
+        # The HFS+ sample, byte for byte, inside an HFS wrapper.
+        wrapper = json.loads((ROOT / "tests/fixtures/disk/hfs-standard.json").read_text())["wrapper"]
+        assert wrapper["sha256"] == sha256(data), fixture["id"]
+        assert wrapper["inner_sha256"] == image["image_sha256"], fixture["id"]
+    else:
+        assert image["image_sha256"] == sha256(data), fixture["id"]
+    found, metadata = image["entries"], image["apple_double"]
+    folders = {"": []}
+    for path in sorted(found):
+        parent = path.rpartition("/")[0]
+        folders.setdefault(parent, []).append(path)
+        if found[path]["kind"] == "directory":
+            folders.setdefault(path, [])
+    entries, queue = [], [""]
+    while queue:
+        folder = queue.pop(0)
+        for path in folders[folder]:
+            item = found[path]
+            row = {"path": path, "kind": item["kind"]}
+            if item["kind"] == "file":
+                row.update(size=item["size"], sha256=item["sha256"])
+            entries.append(row)
+            parent, _, name = path.rpartition("/")
+            double = f"{parent}/._{name}" if parent else f"._{name}"
+            if double in metadata:
+                entries.append({"path": double, "kind": "file", **metadata[double]})
+            if item["kind"] == "directory":
+                queue.append(path)
+    return {"name": "macOS", "version": report["macos"]}, entries
+
+
+def read_hfs(fixture, data):
+    """hfsutils and machfs each read every item of the HFS sample, and the
+    generator keeps what both report. Folders come in breadth-first order
+    and items in catalog order, as hls lists them. The AppleDouble member
+    for a file's Finder info and resource fork follows it: the generator
+    (research/disk-fixtures/hfs.py) builds it from what the readers report,
+    in the layout ditto writes, with the extended Finder info left zero, as
+    HFS keeps none. No tool on Debian writes it."""
+    report = json.loads((ROOT / "tests/fixtures/disk/hfs-standard.json").read_text())
+    image = report["images"]["hfs.img"]
+    assert image["sha256"] == sha256(data), fixture["id"]
+    folders = {"": []}
+    for item in image["entries"]:
+        folders.setdefault(item["path"].rpartition("/")[0], []).append(item)
+        if item["kind"] == "directory":
+            folders.setdefault(item["path"], [])
+    entries, queue = [], [""]
+    while queue:
+        for item in folders[queue.pop(0)]:
+            path = item["path"]
+            row = {"path": path, "kind": item["kind"]}
+            if item["kind"] == "file":
+                row.update(size=item["size"], sha256=item["sha256"])
+            entries.append(row)
+            if "apple_double_sha256" in item:
+                parent, _, name = path.rpartition("/")
+                entries.append({
+                    "path": f"{parent}/._{name}" if parent else f"._{name}", "kind": "file",
+                    "size": item["apple_double_size"], "sha256": item["apple_double_sha256"],
+                })
+            if item["kind"] == "directory":
+                queue.append(path)
+    tools = report["tools"]
+    name = "hfsutils and machfs; AppleDouble members built by the generator"
+    return {"name": name, "version": f"{tools['hfsutils']}, {tools['machfs']}"}, entries
+
+
 def read_optical(fixture):
     """research/optical-fixtures/optical.py checked each tree before compression.
 
@@ -710,6 +800,124 @@ def read_firmware(fixture, data, scratch):
               for row in extracted if row["kind"] == "file"]
     assert sorted(actual) == sorted(payloads)
     return reader, rows
+
+
+MAIL_EXTENSIONS = {
+    "text/plain": "txt", "text/html": "html", "text/css": "css", "image/png": "png",
+    "application/pdf": "pdf", "application/octet-stream": "bin",
+}
+
+
+def mail_name(raw):
+    """A part's name as one safe component, as ArcForge makes it."""
+    base = re.split(r"[/\\]", raw)[-1]
+    clean = "".join("_" if ord(c) < 32 or 0x7F <= ord(c) <= 0x9F or c in '<>:"|?*' else c
+                    for c in base)
+    clean = clean.strip().rstrip(". ")
+    assert len(clean.encode()) <= 200, raw
+    return clean if clean.strip(".") else None
+
+
+class MailNames:
+    """Paths numbered `name (2).ext` when they repeat, ignoring case."""
+
+    def __init__(self):
+        self.used = set()
+
+    def unique(self, folder, name):
+        stem, dot, ext = name.rpartition(".")
+        if not stem:
+            stem, dot, ext = name, "", ""
+        copy = 1
+        while True:
+            candidate = name if copy == 1 else f"{stem} ({copy}){dot}{ext}"
+            path = f"{folder}/{candidate}" if folder else candidate
+            if path.lower() not in self.used:
+                self.used.add(path.lower())
+                return path
+            copy += 1
+
+
+def mail_parts(message, folder, names, mht, entries, prefix="", body=True):
+    """Each leaf part of `message` as an entry, numbered as IMAP numbers
+    them. The fixtures have no attached messages."""
+    def child(i):
+        return f"{prefix}.{i}" if prefix else str(i)
+
+    assert message.get_content_maintype() != "message", "no attached messages here"
+    if message.is_multipart():
+        for i, part in enumerate(message.get_payload(), 1):
+            mail_parts(part, folder, names, mht, entries, child(i), False)
+        return
+    number = child(1) if body else prefix
+    kind = message.get_content_type()
+    stored = message.get_filename()
+    name = mail_name(stored) if stored else None
+    location = message.get("Content-Location")
+    if not name and mht and location:
+        path = re.split(r"[?#]", location)[0]
+        if not path.endswith("/"):
+            if "://" in path:
+                rest = path.split("://", 1)[1]
+                path = rest.split("/", 1)[1] if "/" in rest else ""
+            segment = path.rsplit("/", 1)[-1]
+            name = mail_name(urllib.parse.unquote_to_bytes(segment).decode("utf-8"))
+    if not name:
+        extension = MAIL_EXTENSIONS[kind]
+        if message.get_content_disposition() != "attachment" and kind in ("text/plain", "text/html"):
+            name = f"{'Page' if mht else 'Message'}.{extension}"
+        else:
+            name = f"Part {number}.{extension}"
+    entries.append(entry(names.unique(folder, name), "file", message.get_payload(decode=True) or b""))
+
+
+def read_mail(fixture, data, scratch):
+    format_id = fixture["format"]
+    tool = {"name": "CPython email", "version": sys.version.split()[0]}
+    names, entries = MailNames(), []
+    if format_id in ("eml", "mht"):
+        message = email.message_from_bytes(data, policy=email.policy.compat32)
+        mail_parts(message, "", names, format_id == "mht", entries)
+        return tool, entries
+    if format_id == "mbox":
+        path = scratch / fixture["name"]
+        path.write_bytes(data)
+        box = mailbox.mbox(path, create=False)
+        keys = box.keys()
+        width = max(4, len(str(len(keys))))
+        for number, key in enumerate(keys, 1):
+            raw = box.get_bytes(key)
+            message = email.message_from_bytes(raw, policy=email.policy.compat32)
+            stem = f"{number:0{width}d}"
+            if message["Subject"]:
+                subject = str(email.header.make_header(email.header.decode_header(message["Subject"])))
+                subject = mail_name(subject)
+                if subject:
+                    cut = subject.encode()[:80].decode("utf-8", "ignore").rstrip(". ")
+                    stem += f" {cut}"
+            names.used.add(stem.lower())
+            entries.append(entry(names.unique("", f"{stem}.eml"), "file", raw))
+            mail_parts(message, stem, names, False, entries)
+        box.close()
+        return {"name": "CPython mailbox and email", "version": sys.version.split()[0]}, entries
+    # tnef: what the reference program extracted when the fixture was made.
+    lines = (ROOT / "tests/fixtures/mail/manifest.txt").read_text(encoding="utf-8").splitlines()
+    recorded = [line.split() for line in lines if line.startswith("# file ")]
+    assert ["#", "file", fixture["name"], sha256(data)] in recorded, fixture["id"]
+    version = next(line.split()[-1] for line in lines if line.startswith("# tool tnef:"))
+    # The attachments in stream order, as tnef -t lists them.
+    listing = next(line for line in lines if line.startswith("# tnef -t: "))
+    order = [item.split("\t")[0].strip() for item in listing[len("# tnef -t: "):].split(" | ")]
+    for line in lines:
+        fields = line.split(" ")
+        if fields[0] == fixture["name"] and fields[1] == "tnef":
+            name = bytes.fromhex(fields[4]).decode()
+            # tnef saves the plain text body as message.txt.
+            path = "Message.txt" if name == "message.txt" else name
+            entries.append({"path": path, "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
+    # ArcForge lists the body before the attachments.
+    entries.sort(key=lambda item: -1 if item["path"] == "Message.txt" else order.index(item["path"]))
+    return {"name": "tnef", "version": version}, entries
 
 
 def read_aar(data):
@@ -904,8 +1112,14 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_disc(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
+    elif format_id in ("hfsplus", "hfsx", "apfs"):
+        reader, entries = read_apple(fixture, data)
+    elif format_id == "hfs":
+        reader, entries = read_hfs(fixture, data)
     elif format_id in ("ihex", "uefi"):
         reader, entries = read_firmware(fixture, data, scratch)
+    elif format_id in ("eml", "mht", "mbox", "tnef"):
+        reader, entries = read_mail(fixture, data, scratch)
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

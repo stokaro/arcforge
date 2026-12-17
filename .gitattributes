@@ -30,3 +30,7 @@ tests/fixtures/rars/** -text
 
 # Keep the unchanged EFF word list byte for byte, tabs included.
 crates/core/src/archive/passphrase/eff_large_wordlist.txt -whitespace
+
+# Keep the mail fixtures byte for byte: CRLF lines and trailing spaces are
+# part of what the tests read.
+tests/fixtures/mail/** -text -whitespace

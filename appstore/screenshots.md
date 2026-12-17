@@ -16,7 +16,7 @@ not final App Store assets and must not be relabeled as store-build evidence.
 | 3 | Create an archive in a few steps / Создайте новый архив | [Creation contract](../docs/zip-browser.md#creating-an-archive), [RAR scenes](../screenshots/rar-support/README.md) | The reviewed inputs and chosen ZIP format; every action button fits in the frame |
 | 4 | Inspect files before extracting / Просмотр перед распаковкой | [Archive views](../screenshots/archive-views/README.md) | A supported preview of synthetic content, with the selected file visible in the archive |
 | 5 | Rename, undo and save a copy / Переименуйте и сохраните копию | [ZIP editing](../screenshots/zip-editing/README.md), [ZIP rename](../screenshots/zip-rename/README.md) | A staged rename with a clear edited state; verified Save As behavior in the submitted edition |
-| 6 | Open password-protected RARs / Открывайте RAR с паролем | [RAR password scenes](../screenshots/rar-support/README.md) | Native RAR password sheet with the password hidden; do not imply encrypted ZIP or 7z support |
+| 6 | Open password-protected archives / Архивы с паролем | [RAR password scenes](../screenshots/rar-support/README.md) | Native password sheet of an encrypted ZIP, 7z or RAR with the password hidden |
 
 The automated rehearsal uses **Check the saved copy** / **Проверьте
 сохранённую копию** as an alternative sixth scene. It shows the native

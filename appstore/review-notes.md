@@ -32,9 +32,10 @@ other files beside it.
    Check that the folder contains one file with the same text as Overview.txt.
 5. Run Test Archive on Design Brief Revised.zip. Both entries should pass.
    Reopen Design Brief.zip. The original still lists Overview.txt and Palette.txt.
-6. For RAR password handling, create a RAR from these sample inputs, set a test
-   password and reopen it. The password prompt is native to macOS. Password
-   remembering is optional. [Retain this step only if verified in this candidate.]
+6. For password handling, choose File > New Archive with these sample inputs,
+   pick ZIP, 7z or RAR, choose Encrypt Files…, set a test password and reopen
+   the archive. The password prompt is native to macOS. Password remembering is
+   optional. [Retain this step only if verified in this candidate.]
 
 The Mac App Store edition receives application updates through the App Store.
 It does not install command-line links or tools outside its application bundle.

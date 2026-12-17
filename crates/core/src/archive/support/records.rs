@@ -15,7 +15,9 @@ use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
-use crate::archive::views::{PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER};
+use crate::archive::views::{
+    PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER, mail::PROVIDER as MAIL_PROVIDER,
+};
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -264,6 +266,26 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         entry_point: "registered: object headers, Intel HEX lines and UEFI file or volume headers",
     },
     ProviderRecord {
+        id: MAIL_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[
+            Dependency {
+                name: "encoding_rs",
+                version: "0.8.44",
+                features: &[],
+            },
+            Dependency {
+                name: "jiff",
+                version: "1.0.3",
+                features: &[],
+            },
+        ],
+        targets: SIX_TARGETS,
+        entry_point: "registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name",
+    },
+    ProviderRecord {
         id: COMPOUND_PROVIDER,
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
@@ -462,6 +484,11 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         name: "ruzstd",
         version: "0.9.1",
         features: &["std", "hash"],
+    },
+    Dependency {
+        name: "zstd-codec",
+        version: "0.10.2",
+        features: &["std"],
     },
     Dependency {
         name: "twox-hash",
@@ -1098,7 +1125,7 @@ macro_rules! tar {
                 tar_codec("bzip2", S::Partial, "bzip2 around the TAR, at its stream levels."),
                 tar_codec("lzma2", S::Partial, "XZ around the TAR, at its stream presets."),
                 tar_codec("lzma", S::Partial, "lzip around the TAR; .tar.lzma is read only."),
-                tar_codec("zstd", S::Partial, "Zstandard around the TAR, at the fastest level."),
+                tar_codec("zstd", S::Partial, "Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes."),
                 tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
                 tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
             ],
@@ -1453,6 +1480,62 @@ const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
+/// The operations on an HFS+ or APFS volume, with what Test checks.
+const fn apple_volume_operations(test: &'static str) -> [OperationRecord; 10] {
+    [
+        offered(
+            O::Detect,
+            S::Partial,
+            DISK_PROVIDER,
+            "Read the HFS+ volume header or the APFS container superblock inside a file or partition.",
+        ),
+        offered(
+            O::List,
+            S::Partial,
+            DISK_PROVIDER,
+            "Read the catalog or the file-system tree without mounting. Show hard links as the file behind them, and each APFS volume of several as a folder.",
+        ),
+        offered(
+            O::Metadata,
+            S::Partial,
+            DISK_PROVIDER,
+            "Show modes, ownership and modification times. Keep resource forks, Finder info and extended attributes in a `._name` AppleDouble member beside the item.",
+        ),
+        offered(
+            O::ReadStream,
+            S::Partial,
+            DISK_PROVIDER,
+            "Follow extents, overflow extents and holes, and decode Apple file compression.",
+        ),
+        offered(
+            O::RawExtract,
+            S::Partial,
+            DISK_PROVIDER,
+            "Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and attributes.",
+        ),
+        not_offered(
+            O::TransformedExport,
+            S::Unsupported,
+            &[],
+            "Read the original file contents.",
+        ),
+        offered(O::Test, S::Partial, DISK_PROVIDER, test),
+        not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+        not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+        not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+    ]
+}
+
+const APPLE_VOLUME_OPERATIONS: &[OperationRecord] = &apple_volume_operations(
+    "Check B-tree nodes and counts, link counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum.",
+);
+
+/// APFS has no allocation bitmap that ArcForge reads, and clones share
+/// extents, so Test checks its objects rather than its extents.
+const APFS_OPERATIONS: &[OperationRecord] = &apple_volume_operations(
+    "Check object checksums, B-tree nodes and counts, and link counts. Extent allocation is not checked, and file contents have no checksum.",
+);
+
 const OPTICAL_OPERATIONS: &[OperationRecord] = &[
     offered(
         O::Detect,
@@ -1499,6 +1582,66 @@ const OPTICAL_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const HFS_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the master directory block inside a file or partition.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the catalog without mounting. Show Mac OS Roman names as stored, with a slash as a colon.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show local modification times, type and creator codes and the locked flag. Keep resource forks and Finder info in a `._name` AppleDouble member beside the item.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Follow extents and overflow extents.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common extraction plan. On macOS a file's AppleDouble member becomes its own resource fork and Finder info.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file contents.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check B-tree nodes and counts, folder valences, the volume's file and folder counts, and that every extent is in allocated blocks that no other fork uses. File contents have no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const APPLE_CODECS: &[CodecRecord] = &[
+    package_codec(
+        "stored",
+        "File data in extents, and zeros for the holes of an APFS file.",
+    ),
+    package_codec(
+        "deflate",
+        "Apple file compression with zlib, in the attribute or in resource fork chunks.",
+    ),
+    package_codec("lzfse", "Apple file compression with LZVN or LZFSE."),
 ];
 
 const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
@@ -1648,6 +1791,102 @@ const FIRMWARE_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
 
+const MAIL_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        MAIL_PROVIDER,
+        "A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Write each part's decoded bytes and each attached message as stored.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Parts are exported as their transfer encoding decodes them; no other conversion.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        MAIL_PROVIDER,
+        "Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+const MAIL_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "S/MIME and PGP parts are listed as stored; nothing is decrypted.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "Mail has no header password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each part is read on its own.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the part names and data. The message date shows in the listing but is not written to the files.",
+    ),
+];
+
+const MIME_CODECS: &[CodecRecord] = &[
+    package_codec(
+        "stored",
+        "7bit, 8bit and binary parts, and attached messages, as stored.",
+    ),
+    package_codec(
+        "base64",
+        "Characters outside the alphabet are skipped, as RFC 2045 says.",
+    ),
+    package_codec(
+        "quoted-printable",
+        "Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored.",
+    ),
+    package_codec(
+        "x-uuencode",
+        "The lines between begin and end, as Python's email package reads them.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -1674,6 +1913,37 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps.",
+    ),
+];
+
+/// What extraction keeps from an Apple volume: on macOS the AppleDouble
+/// member becomes the item's own metadata.
+const APPLE_VOLUME_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "Opaque bytes only.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No header password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Independent file ranges.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Preserve the relative view paths and file data. On macOS a `._name` AppleDouble member becomes the item's resource fork, Finder info and extended attributes; elsewhere it is written as a file. Do not copy execute permissions or timestamps.",
     ),
 ];
 
@@ -2079,9 +2349,9 @@ pub const RECORDS: &[FormatRecord] = &[
         &["zst", "zstd"],
         "A Zstandard frame magic, or a skippable frame first.",
         "Window size and content checksum of the first frame. The size is unknown until the stream is read.",
-        "Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380).",
+        "Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified. A file whose first frame names a dictionary asks for the dictionary file, which must have that ID (#380); a frame elsewhere that needs one is refused with its ID.",
         writes(
-            "One file at the fastest level, the only level ruzstd implements (#380), with a content checksum.",
+            "One file at level 1, 2 or 3 (#380), with a content checksum: ruzstd's fastest level, then zstd-codec's Better and Best.",
         ),
         NO_COMMENTS,
     ),
@@ -3189,14 +3459,53 @@ pub const RECORDS: &[FormatRecord] = &[
         &["ext4"],
         "Checked extents, unwritten ranges and metadata checksums. No encrypted files, indexed directories or links.",
     ),
-    pending(
-        "apple-filesystems",
-        "HFS, HFS+ and APFS images",
-        28,
-        &["hfs", "hfs+", "apfs"],
-        &[117],
-        "Forks, snapshots, encryption and compression are explicit.",
-    ),
+    FormatRecord {
+        operations: HFS_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
+        ..volume(
+            "hfs",
+            "HFS volume",
+            28,
+            &["hfs"],
+            "Mac OS Standard volumes, the format before HFS+ that later systems still wrote: overflow extents, Mac OS Roman names, local times, and resource forks and Finder info as AppleDouble. An HFS+ volume in an HFS wrapper opens as HFS+. See [Disk images](disk-images.md).",
+        )
+    },
+    FormatRecord {
+        operations: APPLE_VOLUME_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
+        codecs: APPLE_CODECS,
+        ..volume(
+            "hfsplus",
+            "HFS+ volume",
+            28,
+            &["hfsplus"],
+            "Clean or journaled HFS+ with an empty journal, overflow extents, hard links, Apple file compression and Mac metadata as AppleDouble. Folder hard links stay visible, unfollowed. See [Disk images](disk-images.md).",
+        )
+    },
+    FormatRecord {
+        operations: APPLE_VOLUME_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
+        codecs: APPLE_CODECS,
+        ..volume(
+            "hfsx",
+            "HFSX volume",
+            28,
+            &["hfsx"],
+            "Case-sensitive HFS+, read as HFS+.",
+        )
+    },
+    FormatRecord {
+        operations: APFS_OPERATIONS,
+        features: APPLE_VOLUME_FEATURES,
+        codecs: APPLE_CODECS,
+        ..volume(
+            "apfs",
+            "APFS container",
+            28,
+            &["apfs"],
+            "The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are counted and only the current files are shown. No Fusion containers. See [Disk images](disk-images.md).",
+        )
+    },
     FormatRecord {
         codecs: &[package_codec(
             "deflate",
@@ -3361,14 +3670,48 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Raw OLE streams, including document-specific data. See [Compound storage](compound-storage.md).",
     },
-    pending(
-        "mime",
-        "MIME messages and mailboxes",
-        33,
-        &["eml", "mht", "mbox"],
-        &[109],
-        "Nested messages and ID or location preservation; no remote content is fetched.",
-    ),
+    FormatRecord {
+        id: "eml",
+        label: "Email message",
+        matrix_row: MATRIX_ROWS[33],
+        further_matrix_rows: &[],
+        aliases: &["mime", "rfc822", "message"],
+        extensions: &["eml"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "RFC 5322 and MIME messages with nested multiparts and attached messages, up to 32 levels. No remote content is fetched. See [Mail](mail.md).",
+    },
+    FormatRecord {
+        id: "mht",
+        label: "MHTML web archive",
+        matrix_row: MATRIX_ROWS[33],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["mht", "mhtml"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "Pages saved as multipart/related. Parts are named by their Content-Location; links are kept as details and never followed. See [Mail](mail.md).",
+    },
+    FormatRecord {
+        id: "mbox",
+        label: "Mailbox",
+        matrix_row: MATRIX_ROWS[33],
+        further_matrix_rows: &[],
+        aliases: &["mailbox"],
+        extensions: &["mbox", "mbx"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "mboxo and mboxrd: a message starts at a From line after a blank line, or at one with a sender, a weekday and a time. Escaped >From lines stay as stored. See [Mail](mail.md).",
+    },
     pending(
         "pst",
         "PST and OST mailboxes",
@@ -3385,14 +3728,23 @@ pub const RECORDS: &[FormatRecord] = &[
         &[110],
         "Distinct from MBox.",
     ),
-    pending(
-        "tnef",
-        "TNEF (winmail.dat)",
-        35,
-        &["winmail.dat"],
-        &[109],
-        "Attachments keep their message identity.",
-    ),
+    FormatRecord {
+        id: "tnef",
+        label: "TNEF winmail.dat",
+        matrix_row: MATRIX_ROWS[35],
+        further_matrix_rows: &[],
+        aliases: &["winmail.dat", "ms-tnef"],
+        extensions: &["tnef"],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: &[package_codec(
+            "stored",
+            "Attachment data, attached Outlook messages as TNEF streams, and the plain text body.",
+        )],
+        pending: &[],
+        boundary: "Message and attachment attributes with their checksums, and the attachment MAPI properties for names, types and IDs. The compressed RTF body is not decoded. See [Mail](mail.md).",
+    },
     pending(
         "pdf",
         "PDF resources",

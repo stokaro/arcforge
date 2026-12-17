@@ -108,6 +108,9 @@ pub(super) enum Piece {
     Disk(Arc<super::disk::Mapping>),
     Udif(Arc<super::disk::Udif>),
     Packed(super::disk::Block),
+    /// Text-encoded bytes of the source, decoded as they are read: a MIME
+    /// part in base64 or quoted-printable.
+    Transfer(super::mail::Transfer),
     /// Logical bytes without backing storage, including unwritten file tails.
     Zero(u64),
     Ready(Vec<u8>),
@@ -455,6 +458,14 @@ impl<'a> Index<'a> {
                     workspace = workspace.max(block.memory());
                     block.len()
                 }
+                Piece::Transfer(transfer) => {
+                    let span = transfer.source;
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("encoded length overflow"))?;
+                    transfer.decoded
+                }
                 Piece::Udif(image) => {
                     workspace = workspace.max(image.working_memory());
                     input = input
@@ -499,10 +510,20 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("listing size overflow"))?;
         let raw = name.iter().map(|b| format!("{b:02x}")).collect();
         let mut row = entry(id, path, raw, size, false, at);
-        if parts.iter().any(|piece| matches!(piece, Piece::Packed(_))) {
-            row.container.codec = Some("deflate".into());
+        if let Some(block) = parts.iter().find_map(|piece| match piece {
+            Piece::Packed(block) => Some(block),
+            _ => None,
+        }) {
+            row.container.codec = Some(block.codec.name().into());
             row.container.packed_size = (discarded == 0).then_some(input);
             row.compressed_size = row.container.packed_size.unwrap_or_default();
+        } else if let Some(transfer) = parts.iter().find_map(|piece| match piece {
+            Piece::Transfer(transfer) => Some(transfer),
+            _ => None,
+        }) {
+            row.container.codec = Some(transfer.encoding.name().into());
+            row.container.packed_size = Some(input);
+            row.compressed_size = input;
         } else if input != size {
             row.container.codec = None;
             row.container.packed_size = None;

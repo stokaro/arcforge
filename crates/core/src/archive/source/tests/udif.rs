@@ -7,6 +7,10 @@ const UDZO: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/udzo.d
 const UDBZ: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/udbz.dmg");
 const ULFO: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/ulfo.dmg");
 const ULMO: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/ulmo.dmg");
+/// What `hdiutil create -srcfolder` writes on macOS 27: a GUID partition
+/// map with one APFS (LZFSE) or HFS+ (zlib) partition.
+const APFS_DMG: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/apfs.dmg");
+const HFS_DMG: &[u8] = include_bytes!("../../../../../../tests/fixtures/disk/hfsplus.dmg");
 const RUN_BYTES: u64 = 40 * 512;
 
 #[test]
@@ -55,7 +59,11 @@ fn resource_keys_include_leading_and_trailing_spaces() {
 // Change just one byte of an independently generated mish record, keeping
 // the size and line breaks of the plist and all other data unchanged.
 fn change_map(index: usize, offset: usize, value: u8) -> Vec<u8> {
-    let mut data = UDZO.to_vec();
+    change_map_in(UDZO, index, offset, value)
+}
+
+fn change_map_in(image: &[u8], index: usize, offset: usize, value: u8) -> Vec<u8> {
+    let mut data = image.to_vec();
     let at = data
         .windows(6)
         .enumerate()
@@ -208,6 +216,38 @@ fn supported_dmg_does_not_consume_a_raw_mbr_or_accept_a_damaged_payload() {
         assert!(read_entry(&doc, 0).is_err());
         assert!(nested(&doc, 0, &b, None).is_err());
         assert_eq!(b.usage().temp_bytes, 0);
+    }
+}
+
+/// These images number their one segment 0 of 0, keep no checksum of the
+/// whole data fork, store chunks out of order and mark zero runs, which
+/// the block checksum covers.
+#[test]
+fn dmgs_that_hdiutil_creates_from_a_folder_open_down_to_their_files() {
+    for (image, format) in [(APFS_DMG, "apfs"), (HFS_DMG, "hfsplus")] {
+        let t = Folder::new();
+        let doc = open(&t.write("Kit.dmg", image), &budget(), None).unwrap();
+        assert_eq!(doc.capabilities().format.id, "dmg");
+        let disk = nested(&doc, 0, &budget(), None).unwrap();
+        assert_eq!(disk.capabilities().format.id, "gpt");
+        let volume = nested(&disk, 0, &budget(), None).unwrap();
+        assert_eq!(volume.capabilities().format.id, format);
+        let guide = entry(&volume, "Guide.txt");
+        assert_eq!(read_entry(&volume, guide).unwrap(), b"Blue notes.\n");
+    }
+    // The backup GPT header's chunk moved into the backup table's.
+    rejected(
+        &change_map_in(APFS_DMG, 7, 204 + 31, 0xf0),
+        "overlap",
+        false,
+    );
+    // A zero run read as free sectors leaves the block checksum short.
+    let t = Folder::new();
+    let free = change_map_in(HFS_DMG, 4, 204 + 40 + 3, 2);
+    let doc = open(&t.write("Kit.dmg", &free), &budget(), None).unwrap();
+    match nested(&doc, 0, &budget(), None) {
+        Err(ArchiveError::InvalidArchive(e)) => assert!(e.contains("block checksum"), "{e}"),
+        other => panic!("{:?}", other.map(|d| d.entries.len())),
     }
 }
 

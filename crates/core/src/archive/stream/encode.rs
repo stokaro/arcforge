@@ -46,20 +46,21 @@ pub struct StreamWriteOptions {
 impl StreamFormat {
     /// The levels the writer accepts, where it writes the format. XZ and
     /// lzip stop at 6: presets 7 to 9 need 186 to 674 MiB to encode.
-    /// Zstandard has only the fastest level, the one the Rust encoder
-    /// implements.
+    /// Zstandard's 1 is ruzstd's fastest level, and 2 and 3 are zstd-codec's
+    /// Better and Best (#380), not the reference tool's level numbers.
     pub const fn levels(self) -> Option<RangeInclusive<u32>> {
         match self {
             Self::Gzip | Self::Zlib | Self::Bzip2 => Some(1..=9),
             Self::Xz | Self::Lzip => Some(0..=6),
-            Self::Zstd => Some(1..=1),
+            Self::Zstd => Some(1..=3),
             Self::Brotli => Some(0..=11),
             Self::LzmaAlone | Self::Compress | Self::DeflateRaw | Self::Lzma2Raw => None,
         }
     }
 
     /// The level used when none is chosen: the command-line tool's default,
-    /// except Brotli, whose 11 is too slow for large files.
+    /// except Brotli, whose 11 is too slow for large files, and Zstandard,
+    /// whose level 1 is the one ArcForge has always written.
     pub const fn default_level(self) -> Option<u32> {
         match self {
             Self::Gzip | Self::Zlib | Self::Xz | Self::Lzip => Some(6),
@@ -490,8 +491,8 @@ fn copy_header_text(
 }
 
 /// A writer that compresses what it is given into a sink, for a TAR
-/// written inside a stream. Zstandard's encoder pulls its input, so it runs
-/// on a thread fed through a channel.
+/// written inside a stream. Zstandard's level 1 encoder pulls its input, so
+/// it runs on a thread fed through a channel.
 pub(in crate::archive) enum CompressWriter<W: Write + Send + 'static> {
     Push(Encoder<Recorded<W>>),
     Zstd {
@@ -511,7 +512,7 @@ impl<W: Write + Send + 'static> CompressWriter<W> {
         kept: Option<&KeptHeader>,
     ) -> Result<Self, ArchiveError> {
         check_write_options(options)?;
-        if options.format != StreamFormat::Zstd {
+        if !pulls_input(options) {
             return Ok(Self::Push(Encoder::new(
                 options.format,
                 options.level,
@@ -603,8 +604,15 @@ struct InputDigest {
     sha256: [u8; 32],
 }
 
-/// Encode `input` into `sink`. Zstandard's encoder pulls its input, so it
-/// runs against a channel fed by the verified reader on another thread.
+/// Whether the encoder of `options` pulls its input: ruzstd's, for
+/// Zstandard level 1. Every other encoder is written to.
+fn pulls_input(options: &StreamWriteOptions) -> bool {
+    options.format == StreamFormat::Zstd && options.level == 1
+}
+
+/// Encode `input` into `sink`. Zstandard's level 1 encoder pulls its input,
+/// so it runs against a channel fed by the verified reader on another
+/// thread.
 fn encode_input<W: Write + Send>(
     input: &StagedInput,
     options: &StreamWriteOptions,
@@ -614,7 +622,7 @@ fn encode_input<W: Write + Send>(
 ) -> Result<(W, InputDigest), ArchiveError> {
     let mut sha = Sha256::new();
     let mut size = 0_u64;
-    let sink = if options.format == StreamFormat::Zstd {
+    let sink = if pulls_input(options) {
         let (sender, receiver) = sync_channel::<Vec<u8>>(4);
         let (sink, read) = std::thread::scope(|scope| {
             let encoder = scope.spawn(move || {

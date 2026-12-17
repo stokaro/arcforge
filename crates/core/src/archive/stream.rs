@@ -418,11 +418,10 @@ impl std::fmt::Display for StreamFailure {
             Self::Damaged { detail } => write!(formatter, "the stream's data is damaged: {detail}"),
             Self::NeedsDictionary { id: Some(id) } => write!(
                 formatter,
-                "the stream needs preset dictionary {id}, and dictionaries are not supported"
+                "the stream needs preset dictionary {id}, which ArcForge does not have"
             ),
-            Self::NeedsDictionary { id: None } => formatter.write_str(
-                "the stream needs a preset dictionary, and dictionaries are not supported",
-            ),
+            Self::NeedsDictionary { id: None } => formatter
+                .write_str("the stream needs a preset dictionary, which ArcForge does not have"),
             Self::ProviderUnavailable { reason, .. } => formatter.write_str(reason),
             Self::Unsupported { detail } => formatter.write_str(detail),
             Self::Limit { limit } => formatter.write_str(limit),

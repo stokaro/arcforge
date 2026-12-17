@@ -50,6 +50,9 @@ lz4_flex = { version = "=0.14.2", default-features = false, features = ["std", "
 # Without "optimization", lzma-rust2 forbids unsafe code.
 lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
+# The Zstandard encoder (#380): pure Rust, no unsafe code and no dependencies,
+# with frames that depend only on the input, the level and the settings.
+zstd-codec = { version = "=0.10.2", default-features = false, features = ["std"] }
 # The Deflate64 and PPMd methods of ZIP (#77), both pure Rust. deflate64 forbids
 # unsafe code; ppmd-rust uses it for the memory of its model.
 deflate64 = { version = "=0.1.10", default-features = false }

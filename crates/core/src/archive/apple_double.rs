@@ -659,14 +659,16 @@ pub(crate) fn apply(
     (applied, not_applied)
 }
 
-/// AppleDouble members laid out as copyfile writes them, for tests on
-/// every system.
-#[cfg(test)]
-pub(crate) fn build(
+/// The start of an AppleDouble member laid out as copyfile writes it: the
+/// header, the Finder info, then the ATTR header and its entries, which
+/// copyfile writes even for no attributes. The attribute values follow in
+/// order, then the resource fork, so that a file system image can append
+/// them from its own extents.
+pub(crate) fn layout(
     finder_info: [u8; 32],
-    attributes: &[(&str, &[u8])],
-    resource_fork: &[u8],
-) -> Vec<u8> {
+    attributes: &[(&str, u64)],
+    resource_fork: u64,
+) -> Result<Vec<u8>, &'static str> {
     let mut data = HEADER.to_vec();
     data.extend_from_slice(b"Mac OS X        ");
     data.extend_from_slice(&2_u16.to_be_bytes());
@@ -676,50 +678,72 @@ pub(crate) fn build(
         .map(|(name, _)| (ATTR_ENTRY_BYTES + name.len() + 1 + 3) & !3)
         .sum();
     let data_start = finder_start + FINDER_INFO_BYTES + ATTR_PAD + ATTR_HEADER_BYTES + entries;
-    let data_length: usize = attributes.iter().map(|(_, value)| value.len()).sum();
-    let attributes_end = data_start + data_length;
-    let finder_end = if attributes.is_empty() {
-        finder_start + FINDER_INFO_BYTES
-    } else {
-        attributes_end
-    };
+    let data_length = attributes
+        .iter()
+        .try_fold(0_u64, |sum, (_, value)| sum.checked_add(*value))
+        .ok_or("attribute values too long")?;
+    let narrow = |n: u64| u32::try_from(n).map_err(|_| "AppleDouble member over 4 GiB");
+    let attributes_end = narrow(data_start as u64 + data_length)?;
+    let finder_end = attributes_end;
+    let fork_end = narrow(u64::from(finder_end) + resource_fork)?;
     for (id, start, end) in [
-        (FINDER_INFO, finder_start, finder_end),
-        (RESOURCE_FORK, finder_end, finder_end + resource_fork.len()),
+        (FINDER_INFO, finder_start as u32, finder_end),
+        (RESOURCE_FORK, finder_end, fork_end),
     ] {
         data.extend_from_slice(&id.to_be_bytes());
-        data.extend_from_slice(&(start as u32).to_be_bytes());
-        data.extend_from_slice(&((end - start) as u32).to_be_bytes());
+        data.extend_from_slice(&start.to_be_bytes());
+        data.extend_from_slice(&(end - start).to_be_bytes());
     }
     data.extend_from_slice(&finder_info);
-    if !attributes.is_empty() {
-        data.extend_from_slice(&[0; ATTR_PAD]);
-        data.extend_from_slice(ATTR_MAGIC);
-        data.extend_from_slice(&0_u32.to_be_bytes());
-        data.extend_from_slice(&(attributes_end as u32).to_be_bytes());
-        data.extend_from_slice(&(data_start as u32).to_be_bytes());
-        data.extend_from_slice(&(data_length as u32).to_be_bytes());
-        data.extend_from_slice(&[0; 12]);
+    if attributes.len() > usize::from(u16::MAX)
+        || attributes
+            .iter()
+            .any(|(name, _)| name.is_empty() || name.len() > MAX_NAME_BYTES)
+    {
+        return Err("unsupported attribute names");
+    }
+    data.extend_from_slice(&[0; ATTR_PAD]);
+    data.extend_from_slice(ATTR_MAGIC);
+    data.extend_from_slice(&0_u32.to_be_bytes());
+    data.extend_from_slice(&attributes_end.to_be_bytes());
+    data.extend_from_slice(&(data_start as u32).to_be_bytes());
+    data.extend_from_slice(&narrow(data_length)?.to_be_bytes());
+    data.extend_from_slice(&[0; 12]);
+    data.extend_from_slice(&0_u16.to_be_bytes());
+    data.extend_from_slice(&(attributes.len() as u16).to_be_bytes());
+    let mut value_at = data_start as u64;
+    for (name, value) in attributes {
+        let entry_start = data.len();
+        data.extend_from_slice(&narrow(value_at)?.to_be_bytes());
+        data.extend_from_slice(&narrow(*value)?.to_be_bytes());
         data.extend_from_slice(&0_u16.to_be_bytes());
-        data.extend_from_slice(&(attributes.len() as u16).to_be_bytes());
-        let mut value_at = data_start;
-        for (name, value) in attributes {
-            let entry_start = data.len();
-            data.extend_from_slice(&(value_at as u32).to_be_bytes());
-            data.extend_from_slice(&(value.len() as u32).to_be_bytes());
-            data.extend_from_slice(&0_u16.to_be_bytes());
-            data.push((name.len() + 1) as u8);
-            data.extend_from_slice(name.as_bytes());
+        data.push((name.len() + 1) as u8);
+        data.extend_from_slice(name.as_bytes());
+        data.push(0);
+        while !(data.len() - entry_start).is_multiple_of(4) {
             data.push(0);
-            while !(data.len() - entry_start).is_multiple_of(4) {
-                data.push(0);
-            }
-            value_at += value.len();
         }
-        assert_eq!(data.len(), data_start);
-        for (_, value) in attributes {
-            data.extend_from_slice(value);
-        }
+        value_at += value;
+    }
+    debug_assert_eq!(data.len(), data_start);
+    Ok(data)
+}
+
+/// AppleDouble members laid out as copyfile writes them, for tests on
+/// every system.
+#[cfg(test)]
+pub(crate) fn build(
+    finder_info: [u8; 32],
+    attributes: &[(&str, &[u8])],
+    resource_fork: &[u8],
+) -> Vec<u8> {
+    let sizes: Vec<(&str, u64)> = attributes
+        .iter()
+        .map(|(name, value)| (*name, value.len() as u64))
+        .collect();
+    let mut data = layout(finder_info, &sizes, resource_fork.len() as u64).expect("a small member");
+    for (_, value) in attributes {
+        data.extend_from_slice(value);
     }
     data.extend_from_slice(resource_fork);
     data

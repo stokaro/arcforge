@@ -2,7 +2,8 @@
 //! switch (#643): the RAR and 7-Zip readers, the codecs that only they and
 //! the writers use, and the ciphers of archives and PDF files. This check reads the
 //! application's dependency graph and its packaged executable and fails on
-//! any of them. Other variants have them all.
+//! any of them. Other variants have them all, and the paid Mac App Store
+//! build is checked for the ciphers its store page names (#637, #638).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -15,7 +16,7 @@ use crate::variant::Variant;
 /// The packages ArcForge Unpacker Free must not link: the RAR and 7-Zip
 /// providers, the Apple, bzip2, xz, LZMA and Zstandard codecs, and the ciphers and
 /// key derivation of encrypted archives, and the SHA-3 backend used only by RPM.
-pub(crate) const EXCLUDED: [&str; 20] = [
+pub(crate) const EXCLUDED: [&str; 21] = [
     "rars",
     "sevenz-rust2",
     "ferrosys-lzfse",
@@ -24,6 +25,7 @@ pub(crate) const EXCLUDED: [&str; 20] = [
     "bzip2",
     "libbz2-rs-sys",
     "ruzstd",
+    "zstd-codec",
     "aes",
     "cipher",
     "hmac",
@@ -52,7 +54,27 @@ const EXCLUDED_MODULES: [(&str, &str); 7] = [
     ("hayro_syntax", "crypto::rc4"),
 ];
 
+/// The cipher modules of the archive formats that the paid Mac App Store
+/// page names: encrypted ZIP, 7z and RAR archives open and are made with a
+/// password. The page and the export questionnaire rest on this, so the
+/// package must have their code. Each is a module that only the cipher
+/// feature compiles: the RAR 5 and RAR 3 ciphers of `rars` (its
+/// `encryption` feature), 7zAES of `sevenz-rust2` (`aes256`), and WinZip
+/// AES and the legacy cipher of `zip`. A crate name alone would match any
+/// reader code of the crate, and `aes` and `hmac` are linked by other
+/// crates too.
+const STORE_KEEPS: [(&str, &str); 5] = [
+    ("rars", "crypto::rar50::implementation"),
+    ("rars", "crypto::rar30::implementation"),
+    ("sevenz-rust2", "encryption::aes"),
+    ("zip", "aes"),
+    ("zip", "zipcrypto"),
+];
+
 pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
+    if target.variant == Variant::AppStore {
+        return check_store_ciphers(&fs::read(bundle.join(&target.gui))?, &target.gui);
+    }
     if target.variant != Variant::UnpackerFree {
         return Ok(());
     }
@@ -82,6 +104,26 @@ pub(crate) fn check(root: &Path, bundle: &Path, target: &Target) -> Result<()> {
         .into());
     }
     Ok(())
+}
+
+/// Fails unless `executable`, the paid Mac App Store application, has the
+/// code of every cipher module in [`STORE_KEEPS`].
+fn check_store_ciphers(executable: &[u8], name: &str) -> Result<()> {
+    let found = code_of(executable, &[], &STORE_KEEPS);
+    let missing: Vec<String> = STORE_KEEPS
+        .iter()
+        .map(|(krate, module)| format!("{krate}::{module}"))
+        .filter(|name| !found.contains(name))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} has no code of {}, which the Mac App Store page and appstore/audit.md say it has",
+            missing.join(", ")
+        )
+        .into())
+    }
 }
 
 /// The packages the application links for `target` in its variant: the
@@ -128,13 +170,19 @@ fn dependency_graph(root: &Path, variant: Variant, triple: &str) -> Result<BTree
 /// in Rust's v0 scheme, `ZN4rars` in the legacy one. A crate whose code was
 /// all inlined still names its source files in panic messages.
 fn excluded_code(executable: &[u8]) -> Vec<String> {
+    code_of(executable, &EXCLUDED, &EXCLUDED_MODULES)
+}
+
+/// Which of the crates `names` and the modules `modules` have code in
+/// `executable`, as [`excluded_code`] finds it.
+fn code_of(executable: &[u8], names: &[&str], modules: &[(&str, &str)]) -> Vec<String> {
     let contains = |needle: &[u8]| executable.windows(needle.len()).any(|part| part == needle);
     let identifier = |name: &str| {
         let name = name.replace('-', "_");
         format!("{}{name}", name.len())
     };
     let mut found = Vec::new();
-    for name in EXCLUDED {
+    for &name in names {
         let mangled = identifier(if name == "md-5" { "md5" } else { name });
         let needles = [
             format!("_{mangled}"),
@@ -145,7 +193,7 @@ fn excluded_code(executable: &[u8]) -> Vec<String> {
             found.push(name.to_owned());
         }
     }
-    for (krate, module) in EXCLUDED_MODULES {
+    for &(krate, module) in modules {
         let path = std::iter::once(krate)
             .chain(module.split("::"))
             .map(identifier)
@@ -207,6 +255,57 @@ mod tests {
                 "{}",
                 String::from_utf8_lossy(bytes)
             );
+        }
+    }
+
+    #[test]
+    fn the_store_build_must_keep_the_ciphers_its_page_names() {
+        // Symbols as the App Store build has them: legacy and v0 mangling.
+        let ciphers = [
+            (
+                "rars::crypto::rar50::implementation",
+                "_ZN4rars6crypto5rar5014implementation4keys",
+            ),
+            (
+                "rars::crypto::rar30::implementation",
+                "_RNvNtNtNtCsA_4rars6crypto5rar3014implementation3key",
+            ),
+            (
+                "sevenz-rust2::encryption::aes",
+                "_RNvNtNtCsA_12sevenz_rust210encryption3aes3new",
+            ),
+            ("zip::aes", "_RNvNtCsA_3zip3aes6Reader"),
+            ("zip::zipcrypto", "_RNvNtCsA_3zip9zipcrypto7decrypt"),
+        ];
+        // Reader code of the same crates, and the AES and HMAC crates that
+        // others link, are not their ciphers.
+        let readers = "_RNvNtCsA_4rars6header4read _RNvNtCsA_12sevenz_rust26reader4open \
+            _RNvCsA_3aes4soft _RNvCsA_4hmac3new _RNvNtCsA_4rars6crypto5rar13decrypt";
+        let every = ciphers
+            .iter()
+            .map(|(_, symbol)| *symbol)
+            .chain([readers])
+            .collect::<Vec<_>>()
+            .join(" ");
+        check_store_ciphers(every.as_bytes(), "ArcForge").expect("every cipher is there");
+        let error = check_store_ciphers(readers.as_bytes(), "ArcForge")
+            .expect_err("no cipher is there")
+            .to_string();
+        for (module, _) in ciphers {
+            assert!(error.contains(module), "{module}: {error}");
+        }
+        for (missing, left_out) in ciphers {
+            let without = every.replace(left_out, "");
+            let error = check_store_ciphers(without.as_bytes(), "ArcForge")
+                .expect_err(missing)
+                .to_string();
+            for (module, _) in ciphers {
+                assert_eq!(
+                    error.contains(module),
+                    module == missing,
+                    "{module}: {error}"
+                );
+            }
         }
     }
 

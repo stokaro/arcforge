@@ -14,19 +14,54 @@ pub(super) const WORKSPACE: u64 = 1 << 20;
 const BZIP2_WORKSPACE: u64 = 6 << 20;
 const MAX: u64 = 1 << 20;
 
+/// How a block is compressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::archive::views) enum Codec {
+    /// A zlib stream (SquashFS, CramFS).
+    Zlib,
+    /// A chunk of Apple file compression (decmpfs) with zlib: a first byte
+    /// whose low four bits are all set marks the rest as stored.
+    AppleZlib,
+    /// A decmpfs chunk with LZVN: a first byte of 6 marks the rest as stored.
+    AppleLzvn,
+    /// A decmpfs chunk that is an LZFSE stream.
+    AppleLzfse,
+    /// An ISZ bzip2 chunk, a bzip2 stream whose "BZh" signature was
+    /// overwritten.
+    IszBzip2,
+}
+
+impl Codec {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Zlib | Self::AppleZlib => "deflate",
+            // The LZFSE backend decodes both, as for Apple Archive.
+            Self::AppleLzvn | Self::AppleLzfse => "lzfse",
+            Self::IszBzip2 => "bzip2",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(in crate::archive::views) struct Block {
     pub source: Span,
+    pub codec: Codec,
     decoded: u32,
     start: u32,
     size: u32,
-    /// An ISZ bzip2 chunk, a bzip2 stream whose "BZh" signature was
-    /// overwritten. Otherwise a zlib stream.
-    bzip2: bool,
 }
 
 impl Block {
     pub fn new(source: Span, decoded: u64, start: u64, size: u64) -> Result<Self, ArchiveError> {
+        Self::coded(Codec::Zlib, source, decoded, start, size)
+    }
+    pub fn coded(
+        codec: Codec,
+        source: Span,
+        decoded: u64,
+        start: u64,
+        size: u64,
+    ) -> Result<Self, ArchiveError> {
         if decoded > MAX
             || source.len == 0
             || source.len > MAX
@@ -38,10 +73,10 @@ impl Block {
         }
         Ok(Self {
             source,
+            codec,
             decoded: decoded as u32,
             start: start as u32,
             size: size as u32,
-            bzip2: false,
         })
     }
     /// The same block of an ISZ bzip2 chunk.
@@ -50,7 +85,7 @@ impl Block {
             return Err(bad("short bzip2 chunk"));
         }
         Ok(Self {
-            bzip2: true,
+            codec: Codec::IszBzip2,
             ..self
         })
     }
@@ -61,12 +96,72 @@ impl Block {
         u64::from(self.decoded - self.size)
     }
     pub fn memory(&self) -> u64 {
-        let workspace = if self.bzip2 {
+        let workspace = if self.codec == Codec::IszBzip2 {
             BZIP2_WORKSPACE
         } else {
             WORKSPACE
         };
         self.source.len + u64::from(self.decoded) + workspace
+    }
+
+    fn decode(
+        &self,
+        bytes: &mut [u8],
+        decoded: &mut Vec<u8>,
+        out: &Output<'_>,
+    ) -> Result<(), ArchiveError> {
+        let length = self.decoded as usize;
+        let stored = match (self.codec, bytes.first()) {
+            (Codec::AppleZlib, Some(b)) => b & 0x0f == 0x0f,
+            (Codec::AppleLzvn, Some(&b)) => b == 6,
+            _ => false,
+        };
+        if stored {
+            if bytes.len() - 1 != length {
+                return Err(bad("wrong stored chunk length"));
+            }
+            decoded.extend_from_slice(&bytes[1..]);
+            return Ok(());
+        }
+        match self.codec {
+            Codec::Zlib | Codec::AppleZlib => inflate(
+                bytes,
+                decoded,
+                length as u64,
+                u64::MAX,
+                out.cancel,
+                out.deadline,
+            ),
+            Codec::IszBzip2 => {
+                // UltraISO overwrites the signature; libmirage restores it.
+                bytes[..3].copy_from_slice(b"BZh");
+                unpack(
+                    StreamFormat::Bzip2,
+                    BZIP2_WORKSPACE,
+                    bytes,
+                    decoded,
+                    length as u64,
+                    u64::MAX,
+                    out.cancel,
+                    out.deadline,
+                )
+            }
+            Codec::AppleLzvn | Codec::AppleLzfse => {
+                if let Some(reason) = backends::codec_failure_here("lzfse") {
+                    return Err(ArchiveError::ProviderUnavailable {
+                        provider: super::PROVIDER.into(),
+                        reason,
+                    });
+                }
+                decoded.resize(length, 0);
+                if self.codec == Codec::AppleLzfse {
+                    crate::archive::package::lzfse_block(bytes, decoded)?;
+                } else if ferrosys_lzfse::decompress_lzvn(bytes, decoded).ok() != Some(length) {
+                    return Err(bad("invalid LZVN chunk"));
+                }
+                Ok(())
+            }
+        }
     }
 
     pub fn copy(
@@ -91,30 +186,7 @@ impl Block {
         }
         let mut decoded = Vec::with_capacity(self.decoded as usize);
         let before = *out.written;
-        let result = if self.bzip2 {
-            // UltraISO overwrites the signature; libmirage restores it.
-            bytes[..3].copy_from_slice(b"BZh");
-            unpack(
-                StreamFormat::Bzip2,
-                BZIP2_WORKSPACE,
-                &bytes,
-                &mut decoded,
-                u64::from(self.decoded),
-                u64::MAX,
-                out.cancel,
-                out.deadline,
-            )
-        } else {
-            inflate(
-                &bytes,
-                &mut decoded,
-                u64::from(self.decoded),
-                u64::MAX,
-                out.cancel,
-                out.deadline,
-            )
-        }
-        .and_then(|()| {
+        let result = self.decode(&mut bytes, &mut decoded, out).and_then(|()| {
             if decoded.len() != self.decoded as usize {
                 return Err(bad("wrong file block length"));
             }

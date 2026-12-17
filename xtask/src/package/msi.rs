@@ -101,10 +101,11 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
         }
         // The label goes unescaped into a WiX attribute and an MSI
         // formatted value, where `&`, quotes, `<` and brackets mean
-        // something; a percent sign means something only inside brackets.
+        // something; a percent sign means something only inside brackets,
+        // and a plus sign nothing.
         if !label
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " .()-%".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || " .()-%+".contains(c))
         {
             return Err(format!("format label {label:?} is not a plain type name").into());
         }
@@ -646,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn a_product_name_with_a_percent_sign_is_a_type_name_but_markup_is_not() -> Result<()> {
+    fn product_names_with_a_percent_or_plus_sign_are_type_names_but_markup_is_not() -> Result<()> {
         let alcohol = associations(&listing(vec![format(
             "mds",
             "Alcohol 120% image",
@@ -654,6 +655,13 @@ mod tests {
             "verified",
         )]))?;
         assert_eq!(alcohol[0].type_name, "Alcohol 120% image archive");
+        let hfs = associations(&listing(vec![format(
+            "hfsplus",
+            "HFS+ volume",
+            &["hfsplus"],
+            "verified",
+        )]))?;
+        assert_eq!(hfs[0].type_name, "HFS+ volume archive");
         for label in [
             "Tom & Jerry",
             "A \"quoted\" name",

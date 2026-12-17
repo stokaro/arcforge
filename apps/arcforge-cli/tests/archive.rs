@@ -2155,6 +2155,9 @@ mod tar;
 #[path = "archive/packages.rs"]
 mod packages;
 
+#[path = "archive/mail.rs"]
+mod mail;
+
 #[path = "archive/apple_double.rs"]
 mod apple_double;
 

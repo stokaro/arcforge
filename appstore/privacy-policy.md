@@ -45,6 +45,17 @@ Choose **File > Forget Remembered Password** to remove a saved password or
 passwords. Closing an archive ends the active password session. A password
 you chose to remember remains in the credential store.
 
+## No tracking and no network access
+
+Neither app contains analytics, advertising, tracking or crash-reporting code.
+The Mac App Store builds have no permission to connect to the network. If you
+turn on sharing crash reports with app developers in macOS, Apple provides
+those reports to us under Apple's terms.
+
+Completion notifications, when you allow them, are shown by macOS on your
+Mac. Finder services and the Quick Look preview of ArcForge work on the files
+you select, on your Mac.
+
 ## Help and support
 
 Online Help opens the guide for your app on GitHub in your browser. The page

@@ -558,7 +558,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 11);
+        assert_eq!(report.archive_provider_count, 12);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -596,6 +596,10 @@ mod tests {
                 "object-files",
                 "ihex",
                 "uefi",
+                "eml",
+                "mht",
+                "mbox",
+                "tnef",
                 "mbr",
                 "gpt",
                 "apm",
@@ -606,6 +610,10 @@ mod tests {
                 "ext2",
                 "ext3",
                 "ext4",
+                "hfs",
+                "hfsplus",
+                "hfsx",
+                "apfs",
                 "dmg",
                 "cramfs",
                 "squashfs",
@@ -734,12 +742,20 @@ mod tests {
                 "ext2",
                 "ext3",
                 "ext4",
+                "hfs",
+                "hfsplus",
+                "hfsx",
+                "apfs",
                 "cramfs",
                 "squashfs",
                 "exfat",
                 "ihex",
                 "uefi",
-                "ole-cfb"
+                "ole-cfb",
+                "eml",
+                "mht",
+                "mbox",
+                "tnef"
             ]
         );
         assert_eq!(support.unavailable_here, 0);

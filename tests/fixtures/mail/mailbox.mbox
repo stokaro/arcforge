@@ -1,0 +1,88 @@
+From gina@example.org Fri Dec  6 10:13:20 2024
+From: gina@example.org
+Subject: First
+Date: Fri, 06 Dec 2024 10:00:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Hello.
+>From here on, the line starts with From.
+
+>From the top.
+
+From hank@example.org Sat Dec  7 10:13:20 2024
+From: hank@example.org
+Subject: Second =?utf-8?b?4oCU?= with a file
+Date: Sat, 07 Dec 2024 11:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============8453724946484159052=="
+
+--===============8453724946484159052==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+See the file.
+
+--===============8453724946484159052==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="report.pdf"
+MIME-Version: 1.0
+
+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
+
+--===============8453724946484159052==--
+
+From ivy@example.org Sun Dec  8 10:13:20 2024
+From: ivy@example.org
+Date: Sun, 08 Dec 2024 12:00:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+No subject.
+

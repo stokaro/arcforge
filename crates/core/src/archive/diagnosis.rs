@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, saved mail and mailboxes, DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -541,6 +541,10 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "ext2 volume" => "ext2",
         "ext3 volume" => "ext3",
         "ext4 volume" => "ext4",
+        "HFS volume" => "hfs",
+        "HFS+ volume" => "hfsplus",
+        "HFSX volume" => "hfsx",
+        "APFS container" => "apfs",
         "VirtualBox disk image" => "vdi",
         "Virtual hard disk" => "vhd",
         "Hyper-V disk image" => "vhdx",
@@ -566,6 +570,10 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Nero image" => "nrg",
         "Alcohol 120% image" => "mds",
         "ISZ image" => "isz",
+        "email message" => "eml",
+        "MHTML web archive" => "mht",
+        "mailbox" => "mbox",
+        "TNEF winmail.dat" => "tnef",
         _ => return None,
     };
     super::support::format_record(id)
@@ -1088,10 +1096,10 @@ mod tests {
                 "ihex" => "Intel HEX records",
                 "uefi" => "UEFI firmware files",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
-                | "ext4" | "vdi" | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg"
-                | "cramfs" | "squashfs" | "iso9660" | "udf" | "cue" | "nrg" | "mds" | "isz" => {
-                    "disk images"
-                }
+                | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "vdi" | "vhd" | "vhdx"
+                | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs" | "iso9660" | "udf"
+                | "cue" | "nrg" | "mds" | "isz" => "disk images",
+                "eml" | "mht" | "mbox" | "tnef" => "saved mail and mailboxes",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

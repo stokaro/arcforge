@@ -806,6 +806,49 @@ fn a_long_tail_of_zeros_after_the_end_marker_keeps_editing_on() {
     assert!(!source.capabilities().supports(ArchiveCapability::SaveCopy));
 }
 
+/// A TAR is written in Zstandard at each of its levels (#380): one frame
+/// with a content checksum and no content size, which reads back.
+#[test]
+fn a_zstd_tar_is_written_at_each_level() {
+    let folder = Folder::new();
+    let source = sample(&folder, false);
+    let mut frames = Vec::new();
+    for level in StreamFormat::Zstd.levels().unwrap() {
+        let options = CreateOptions {
+            format: CreateFormat::Tar(TarWriteOptions {
+                variant: TarVariant::Pax,
+                compression: Some(StreamWriteOptions {
+                    format: StreamFormat::Zstd,
+                    level,
+                }),
+            }),
+            ..CreateOptions::default()
+        };
+        let name = format!("level-{level}.tar.zst");
+        create(&folder, &source, &name, &options)
+            .unwrap_or_else(|_| panic!("{name}: archive creation failed"));
+        let bytes = fs::read(folder.path(&name)).unwrap();
+        assert_eq!(bytes[..4], [0x28, 0xb5, 0x2f, 0xfd], "{name}");
+        assert_eq!(bytes[4], 0x04, "{name}: a checksum and no content size");
+        frames.push(bytes);
+        let snapshot = open(&folder.path(&name)).unwrap();
+        assert_eq!(
+            snapshot.capabilities().format.id,
+            TarVariant::Pax.id(),
+            "{name}"
+        );
+        let output = folder.path(&format!("{name}-out"));
+        extract_all(&snapshot, &output);
+        assert_eq!(tree(&output.join("Field Notes")), tree(&source), "{name}");
+    }
+    // Each level is its own encoder setting. Which is smallest depends on
+    // the data: on this sample's noise, level 2 writes more than level 1.
+    assert!(
+        frames[0] != frames[1] && frames[1] != frames[2] && frames[0] != frames[2],
+        "each level writes its own frame"
+    );
+}
+
 #[test]
 fn a_saved_copy_keeps_both_suffixes_of_a_compressed_tar() {
     use super::super::split_name;

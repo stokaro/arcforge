@@ -15,6 +15,18 @@ pub(in crate::archive) enum Encoder<W: Write> {
     Xz(Box<lzma_rust2::XzWriter<W>>),
     Lzip(Box<lzma_rust2::LzipWriter<W>>),
     Brotli(Box<brotli::CompressorWriter<W>>),
+    Zstd(Box<zstd_codec::Writer<W>>),
+}
+
+/// The zstd-codec setting of Zstandard level 2 or 3 (#380). Its frames
+/// depend only on the input and the setting, so every platform writes the
+/// same bytes. Level 1 is [`zstd`].
+fn zstd_level(level: u32) -> zstd_codec::Level {
+    if level >= 3 {
+        zstd_codec::Level::Best
+    } else {
+        zstd_codec::Level::Better
+    }
 }
 
 /// The XZ check type with `id`, among those [`super::writes_xz_check`]
@@ -67,6 +79,17 @@ impl<W: Write> Encoder<W> {
                 level,
                 22,
             ))),
+            // One frame without a declared size, which ends with its
+            // checksum, as the reference tool writes by default. Level 1
+            // pulls its input through [`zstd`].
+            StreamFormat::Zstd if level >= 2 => Self::Zstd(Box::new(
+                zstd_codec::Writer::with_state(
+                    inner,
+                    None,
+                    zstd_codec::Encoder::new(zstd_level(level)),
+                )
+                .checksum(true),
+            )),
             _ => {
                 return Err(ArchiveError::Unsupported(format!(
                     "no push encoder for {}",
@@ -82,6 +105,7 @@ impl<W: Write> Encoder<W> {
             Self::Xz(encoder) => encoder.as_mut(),
             Self::Lzip(encoder) => encoder.as_mut(),
             Self::Brotli(encoder) => encoder.as_mut(),
+            Self::Zstd(encoder) => encoder.as_mut(),
         }
     }
 
@@ -91,12 +115,14 @@ impl<W: Write> Encoder<W> {
             Self::Xz(encoder) => (*encoder).finish(),
             Self::Lzip(encoder) => (*encoder).finish(),
             Self::Brotli(encoder) => Ok((*encoder).into_inner()),
+            Self::Zstd(encoder) => Ok((*encoder).finish()?.0),
         }
     }
 }
 
-/// Compress `source` as one Zstandard frame at the fastest level, the only
-/// one ruzstd implements.
+/// Compress `source` as one Zstandard frame at level 1, with ruzstd's
+/// fastest encoder: the frames ArcForge has always written, which a TAR's
+/// save writes again with the same header.
 pub(super) fn zstd(source: &mut impl Read, target: &mut impl Write) {
     ruzstd::encoding::compress(source, target, ruzstd::encoding::CompressionLevel::Fastest);
 }

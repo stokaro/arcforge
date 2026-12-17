@@ -8,6 +8,8 @@ Both directions, for every format ArcForge writes or reads:
   back to the input, byte for byte. ArcForge must write the same bytes twice.
 * The reference tools compress fresh inputs, including concatenated members
   and frames, and ArcForge's `test` and `extract` read them back.
+* zstd trains a dictionary and compresses with it, and ArcForge reads the
+  frames with the dictionary given by `--sidecar` (#380).
 
 Every CLI and tool invocation is a fresh process with stdin closed and a time
 limit. Files stay in the requested new directory. The report records the
@@ -35,7 +37,7 @@ FORMATS = {
     "bzip2": ("bz2", (1, 9), ["bzip2", "-d", "-c"], ["bzip2", "-c"]),
     "xz": ("xz", (0, 6), ["xz", "-d", "-c"], ["xz", "-c"]),
     "lzip": ("lz", (0, 6), ["lzip", "-d", "-c"], ["lzip", "-c"]),
-    "zstd": ("zst", (1,), ["zstd", "-d", "-q", "-c"], ["zstd", "-q", "-c"]),
+    "zstd": ("zst", (1, 2, 3), ["zstd", "-d", "-q", "-c"], ["zstd", "-q", "-c"]),
     "brotli": ("br", (0, 9, 11), ["brotli", "-d", "-c"], ["brotli", "-c"]),
     "lzma-alone": ("lzma", None, None, ["xz", "--format=lzma", "-c"]),
     "deflate-raw": ("deflate", None, None, None),
@@ -179,6 +181,41 @@ def main():
                     "compressed_sha256": digest(compressed), "payload_sha256": digest(expected),
                     "encoder": "CPython zlib" if encoder is None else encoder[0], "result": "passed",
                 })
+
+    # A dictionary from the reference tool, given with --sidecar (#380).
+    dictionaries = directory / "dictionaries"
+    samples = dictionaries / "samples"
+    samples.mkdir(parents=True)
+    text = sources["text.txt"]
+    for index in range(200):
+        (samples / f"{index}.txt").write_bytes(text[index * 97:index * 97 + 400 + index])
+    dictionary = dictionaries / "trained.dict"
+    tool(["zstd", "-q", "--train", "--maxdict=8192", "-o", str(dictionary),
+          *sorted(str(path) for path in samples.iterdir())], None)
+    dictionary_id = int.from_bytes(dictionary.read_bytes()[4:8], "little")
+    sidecar = f"dictionary {dictionary_id}={dictionary}"
+    for name, data in sources.items():
+        compressed = tool(["zstd", "-q", "-D", str(dictionary), "-c"], data)
+        path = dictionaries / f"{name}.zst"
+        path.write_bytes(compressed)
+        if compressed[4] & 3 == 0:
+            # zstd names no dictionary in a frame it did not use one for.
+            continue
+        refused = arcforge("list", "--json", "--", path, expected=18)
+        require(refused["open_failure"]["reference"] == f"dictionary {dictionary_id}",
+                f"zstd dictionary {name}: the refusal names the dictionary")
+        tested = arcforge("test", "--json", "--sidecar", sidecar, "--", path)
+        require(tested["report"]["damaged"] == 0, f"zstd dictionary {name}: no damage")
+        output = dictionaries / f"{name}.out"
+        arcforge("extract", "--json", "--output", output, "--sidecar", sidecar, "--", path)
+        files = list(output.iterdir())
+        require(len(files) == 1 and files[0].read_bytes() == data,
+                f"zstd dictionary {name}: ArcForge reads it back")
+        report["scenarios"].append({
+            "direction": "arcforge-reads", "format": "zstd", "case": "dictionary", "input": name,
+            "compressed_sha256": digest(compressed), "payload_sha256": digest(data),
+            "dictionary_sha256": digest(dictionary.read_bytes()), "encoder": "zstd", "result": "passed",
+        })
 
     report["elapsed_seconds"] = round(time.monotonic() - started, 3)
     report["result"] = "passed"
