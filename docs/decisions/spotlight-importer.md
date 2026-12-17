@@ -36,7 +36,14 @@ preview listing ([crate README](../../crates/spotlight-macos/README.md)).
   of its types (`mdimport -r`). Remove Spotlight Importer… deletes only that
   copy, after a confirmation, and asks Spotlight to index those archives again
   with no importer, which takes their names out. An item ArcForge did not put
-  there is left alone and reported. BetterZip's way, an importer inside the app,
+  there is left alone and reported.
+- **Ask once Spotlight has caught up.** Spotlight loads a new importer, and
+  lets go of a removed one, some seconds after the file changes; about 20 on
+  macOS 15 and 26. An archive indexed before that is read by the removed
+  importer once more and keeps its names until it changes. So ArcForge reports
+  the install or removal at once, waits on a thread of its own until
+  `mdimport -L` lists the new importer or no longer lists the removed one, for
+  up to two minutes, and only then runs `mdimport -r`. BetterZip's way, an importer inside the app,
   would be active as soon as the app is opened, which #104 rules out.
 - **Updates.** A newer ArcForge replaces an older importer of its own when it
   starts; a removed importer stays removed.

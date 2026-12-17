@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2_foundation::NSOperationQueue;
@@ -37,6 +38,53 @@ fn importer() -> Option<Importer> {
     Some(Importer::new(&app, &home))
 }
 
+/// How long Spotlight may take to load a new importer or let go of a
+/// removed one. It took about 20 seconds on macOS 15 and 26.
+const LISTING_WAIT: Duration = Duration::from_secs(120);
+
+/// Whether `mdimport -L` output lists the importer at `bundle`.
+fn lists(output: &str, bundle: &Path) -> bool {
+    output.contains(&format!("\"{}\"", bundle.display()))
+}
+
+/// Whether Spotlight lists the importer at `bundle`, as `mdimport -L` shows.
+fn listed(bundle: &Path) -> bool {
+    Command::new("/usr/bin/mdimport")
+        .arg("-L")
+        .stdin(Stdio::null())
+        .output()
+        .is_ok_and(|output| {
+            lists(&String::from_utf8_lossy(&output.stdout), bundle)
+                || lists(&String::from_utf8_lossy(&output.stderr), bundle)
+        })
+}
+
+/// Wait until Spotlight lists the importer at `installed`, or no longer
+/// does, for at most `LISTING_WAIT`, then ask it to index again the files
+/// the importer at `claims` claims. Indexed before Spotlight lets go of a
+/// removed importer, an archive is read by it once more and keeps its
+/// names until it changes; indexed before Spotlight loads a new one, it
+/// is read without it.
+fn reindex_once(installed: &Path, wanted: bool, claims: &Path) {
+    let deadline = Instant::now() + LISTING_WAIT;
+    while listed(installed) != wanted && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    if !reindex(claims) {
+        eprintln!("arcforge: Spotlight did not start indexing archives again");
+    }
+}
+
+/// `reindex_once` on a thread of its own, so that the report does not wait.
+fn reindex_later(installed: PathBuf, wanted: bool, claims: PathBuf) {
+    let started = std::thread::Builder::new()
+        .name("arcforge-spotlight-index".into())
+        .spawn(move || reindex_once(&installed, wanted, &claims));
+    if started.is_err() {
+        eprintln!("arcforge: could not wait for Spotlight to index archives again");
+    }
+}
+
 /// Ask Spotlight to index again the files of every type the importer at
 /// `bundle` claims. After an install the importer reads them; after a
 /// removal, none does, and their names leave the index.
@@ -62,7 +110,7 @@ pub(super) fn refresh() {
             .spawn(|| {
                 let Some(importer) = importer() else { return };
                 if importer.state() == Ok(State::Outdated) && importer.install() == Ok(true) {
-                    reindex(&importer.installed);
+                    reindex_once(&importer.installed, true, &importer.installed);
                 }
             });
     });
@@ -103,13 +151,10 @@ fn prepare(task: Task) -> Result<Reply, Problem> {
                     format!("{DISPLAY_PATH} is the importer of this copy of ArcForge."),
                 ));
             }
-            let mut detail = "Spotlight indexes your archives in the background. It can take a while before a search finds the files inside them.".to_owned();
-            if !reindex(&importer.installed) {
-                detail.push_str("\n\nSpotlight didn’t start indexing your existing archives. It indexes each one when it changes.");
-            }
+            reindex_later(importer.installed.clone(), true, importer.installed);
             Ok(Reply::Report(
                 "The Spotlight importer is installed.",
-                detail,
+                "Once macOS has loaded it, usually within a minute, Spotlight indexes your archives in the background. It can take a while before a search finds the files inside them.".into(),
             ))
         }
         Task::Remove => match importer.state()? {
@@ -131,14 +176,10 @@ fn remove() -> Result<Reply, Problem> {
             format!("Nothing is installed at {DISPLAY_PATH}."),
         ));
     }
-    let detail = if reindex(&importer.bundled) {
-        "Spotlight is indexing your archives again without it. Until it finishes, a search can still find files inside them."
-    } else {
-        "Spotlight keeps the names it has indexed until each archive changes."
-    };
+    reindex_later(importer.installed, false, importer.bundled);
     Ok(Reply::Report(
         "The Spotlight importer was removed.",
-        detail.to_owned(),
+        "Once macOS has let go of it, usually within a minute, ArcForge asks Spotlight to index your archives again without it. Until Spotlight finishes, a search can still find files inside them.".into(),
     ))
 }
 
@@ -229,5 +270,25 @@ fn show(
     };
     if let Err(error) = super::show_alert(None, alert, answer) {
         eprintln!("arcforge: could not show the Spotlight importer alert: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    #[test]
+    fn the_listing_names_the_importer_by_its_whole_path() {
+        let output = "Paths: id(501) (\n    \"/System/Library/Spotlight/PDF.mdimporter\",\n    \"/Users/a/Library/Spotlight/ArcForgeSpotlight.mdimporter\"\n)\n";
+        let installed = Path::new("/Users/a/Library/Spotlight/ArcForgeSpotlight.mdimporter");
+        assert!(super::lists(output, installed));
+        assert!(!super::lists(
+            output,
+            Path::new("/Applications/ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter")
+        ));
+        assert!(!super::lists(
+            output,
+            Path::new("/Users/a/Library/Spotlight/ArcForgeSpotlight")
+        ));
     }
 }

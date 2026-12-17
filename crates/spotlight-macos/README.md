@@ -47,7 +47,9 @@ does not look. Install copies it to `~/Library/Spotlight` and runs
 `mdimport -r` on it, so that Spotlight indexes the archives that already exist.
 Remove deletes that copy and runs `mdimport -r` on the bundled one: no importer
 reads those types any more, and their names leave the index as Spotlight
-indexes each archive again. When a newer ArcForge starts and finds an older
+indexes each archive again. Both wait first until `mdimport -L` shows the
+change, since Spotlight indexing with the removed importer still loaded keeps
+the names. When a newer ArcForge starts and finds an older
 importer of its own installed, it replaces it.
 
 Check it from Terminal:

@@ -2,7 +2,8 @@
 """Check ArcForge's Spotlight importer with real Spotlight searches (#104).
 
 Run it on a Mac with Spotlight indexing the home folder, with a packaged
-ArcForge.app of a direct-download variant:
+ArcForge.app of a direct-download variant. A fresh virtual machine may have
+indexing off (`sudo mdutil -i on /System/Volumes/Data` turns it on):
 
     python3 -B scripts/macos_spotlight_check.py path/to/ArcForge.app
 
@@ -13,7 +14,10 @@ with the app's arcforge-cli in a new folder of the home folder, and searches
 for the name of a file inside them. The archives' own names never contain
 that name, so a match comes from the importer, not from the file name. Then
 it changes and deletes archives, removes the importer as Remove Spotlight
-Importer… does, and checks that the names leave the index.
+Importer… does, and checks that the names leave the index. Spotlight picks up
+a changed file on its own schedule, which right after indexing was turned on
+can take long, so the check asks it to index the folder again (`mdimport -i`)
+after the change, as it does at the start.
 
 It refuses to run when an importer is already installed, and removes
 everything it created, the importer included, even when a check fails.
@@ -51,8 +55,22 @@ def wait_for(folder, text, expected):
         if found == sorted(expected):
             return found
         if time.monotonic() > deadline:
-            raise AssertionError(f"searching for {text!r} found {found}, expected {sorted(expected)}")
+            raise AssertionError(f"searching for {text!r} found {found}, expected {sorted(expected)}\n{state(folder, text)}")
         time.sleep(5)
+
+
+def state(folder, text):
+    """What Spotlight and the importer hold for each archive, for a failed
+    wait: whether a search finds it, and whether its imported text has `text`."""
+    lines = []
+    for path in sorted(Path(folder).iterdir()):
+        dates = run("mdls", "-name", "kMDItemFSContentChangeDate", "-name", "kMDItemContentType", path, check=False).stdout
+        _, imported = test_import(path)
+        has = text in (imported or "")
+        lines.append(f"  {path.name}: {' '.join(dates.split())}; imported text has it: {has}")
+    by_query = run("mdfind", "-onlyin", folder, f'kMDItemTextContent == "*{text}*"cd', check=False).stdout.split()
+    lines.append(f"  kMDItemTextContent query: {sorted(Path(line).name for line in by_query)}")
+    return "\n".join(lines)
 
 
 def test_import(path):
@@ -64,15 +82,20 @@ def test_import(path):
     return plugin, text
 
 
-def registered():
+def registered(bundle):
+    """Whether Spotlight lists the importer at `bundle`. It keeps listing a
+    deleted one for minutes, so only the path tells copies apart."""
     listing = run("mdimport", "-L", check=False)
-    return NAME in listing.stdout + listing.stderr
+    return f'"{bundle}"' in listing.stdout + listing.stderr
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("app", type=Path, help="a packaged ArcForge.app with the importer")
+    parser.add_argument("--wait", type=int, default=600, help="seconds to wait for each index change (default 600)")
     args = parser.parse_args()
+    global WAIT
+    WAIT = args.wait
     if platform.system() != "Darwin":
         parser.error("Spotlight runs on macOS")
     app = args.app.resolve()
@@ -80,6 +103,11 @@ def main():
     cli = app / "Contents/MacOS/arcforge-cli"
     if not bundled.is_dir() or not cli.is_file():
         parser.error(f"{app} has no Spotlight importer or no arcforge-cli")
+    # The home folder is on the data volume; mdutil reports volumes only.
+    volume = run("df", Path.home()).stdout.splitlines()[-1].split()[-1]
+    status = run("mdutil", "-s", volume, check=False).stdout
+    if "Indexing enabled" not in status:
+        parser.error(f"Spotlight does not index {volume}: {status.strip()}")
     installed = Path.home() / "Library/Spotlight" / NAME
     if installed.exists():
         parser.error(f"{installed} exists; remove it first, the check leaves no importer behind")
@@ -122,14 +150,14 @@ def main():
         # the ZIP. ArcForge's bundled importer is not active.
         run("mdimport", "-i", archives)
         wait_for(archives, token, ["plain.zip"])
-        if registered():
-            raise AssertionError("Spotlight lists ArcForge's importer before it is installed")
+        if registered(bundled):
+            raise AssertionError("Spotlight lists the importer inside the app before it is installed")
         report.append("before install: only the ZIP, through macOS's own importer; ArcForge's importer not listed")
 
         installed.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(bundled, installed, symlinks=True)
         deadline = time.monotonic() + WAIT
-        while not registered():
+        while not registered(installed):
             if time.monotonic() > deadline:
                 raise AssertionError("Spotlight did not list the installed importer")
             time.sleep(2)
@@ -156,11 +184,20 @@ def main():
         (archives / "plain.7z").unlink()
         make("plain.7z", ["Reports", "notes.txt"], "--format", "7z")
         (archives / "plain.tar.xz").unlink()
+        run("mdimport", "-i", archives)
         wait_for(archives, changed, ["plain.7z"])
         wait_for(archives, token, ["large.7z", "plain.rar", "plain.zip"])
         report.append("changed plain.7z found by its new name only; deleted plain.tar.xz gone")
 
+        # As Remove Spotlight Importer does: Spotlight keeps the removed
+        # importer for a while, and an archive indexed meanwhile is read by
+        # it again.
         shutil.rmtree(installed)
+        deadline = time.monotonic() + WAIT
+        while registered(installed):
+            if time.monotonic() > deadline:
+                raise AssertionError("Spotlight still lists the removed importer")
+            time.sleep(2)
         run("mdimport", "-r", bundled)
         wait_for(archives, token, ["plain.zip"])
         wait_for(archives, changed, [])
