@@ -8,7 +8,10 @@ adapts each difference, and gives the reason for every omission and entitlement.
 State of December 16, 2026 ([#634](https://github.com/stokaro/arcforge/issues/634)):
 ArcForge asks for the files and folders an operation needs and keeps the folders
 for later runs. [How it works](architecture.md#file-access-in-the-app-sandbox).
-The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635).
+The system integrations are [#635](https://github.com/stokaro/arcforge/issues/635):
+since December 17, 2026 the store application registers the Finder Services of
+the full variant, and the store editions have rules for updates and outside code
+([below](#updates-and-code-from-outside)).
 
 "Seen" in the tables records observations of the packaged application signed
 ad hoc with the entitlements below. Earlier runs used disposable macOS 15.7.7
@@ -112,7 +115,10 @@ write access.
 | Show in Finder | Seen with the settings file and the failed-open alert for a source with a ZIP extension. [Finder selects the original file](../screenshots/mac-app-store-access/README.md#open-with-and-finder-reveal) | None |
 | Quick Look preview of archives | Finder displays the ZIP entries without Open in ArcForge and leaves the ZIP unchanged. After the test removes its own bundle, the handler and provider are absent on Apple silicon and Intel. [Replay and capture](../screenshots/mac-app-store-access/README.md#finder-quick-look) | #635 |
 | Always Open with ArcForge | Seen on macOS 26, which asks the user. When Launch Services refuses permission in the sandbox, Formats points to Finder’s Get Info and Change All | #635 |
-| Notifications, the Dock and recent documents | Not tried | #635 |
+| Finder Services: Compress, Extract and Test with ArcForge | Registered as in the full variant. The `finder-services` scene of the [candidate workflow](../.github/workflows/mac-app-store-candidate.yml) runs [the Finder replay](../scripts/check_macos_finder_services.swift) on the sandboxed package: Test reads the ZIP that Finder hands over, Extract asks for a destination and Compress shows both selected files | None |
+| Open Recent | Seen: the [recent archives replay](../screenshots/mac-app-store-access/README.md#recent-archives) reopens an archive from its bookmark without a question, and asks again for a moved one | None |
+| The Dock | ArcForge has no Dock menu or badge in any variant, so nothing differs | None |
+| Notifications after an operation | Not seen in the sandbox. ArcForge asks macOS for permission first, as in the full variant, and needs no entitlement for it; the hosted desktops cannot answer that question. The TestFlight build is checked in [#639](https://github.com/stokaro/arcforge/issues/639) | #639 |
 | Programs after an extraction or a save | [Left out](#what-is-left-out). Test tool: a program of macOS runs, inside the sandbox. A user's own program is not found | #635, for example with scripts in the folder macOS has for them, `~/Library/Application Scripts/com.stokaro.arcforge` |
 | Trash the sources afterward | Seen with a preset | None |
 | Midnight Commander integration | The packaged direct CLI extracted the selected ZIP into the other panel’s directory. [Helper verification](../screenshots/mac-app-store-access/README.md#open-by-path-in-the-paid-editions) | #635 |
@@ -181,6 +187,24 @@ before it asks, or uses another way.
 A sandboxed test parent running the CLI from an older development bundle
 received `deny(1) file-read-data` for a file without a grant (#633).
 
+## Updates and code from outside
+
+App Review lets the Mac App Store alone deliver the updates of a store
+application and forbids downloading code that adds functions
+([guidelines 2.4.5 (iv), (vii) and 2.5.2](https://developer.apple.com/app-store/review/guidelines/#2.4.5)).
+`BuildVariant::may_update_itself` and `BuildVariant::may_load_outside_code` are
+false for the store application and Unpacker Free, and true for the full and
+free variants, which keep the planned updater ([#100](https://github.com/stokaro/arcforge/issues/100))
+and plugins ([#114](https://github.com/stokaro/arcforge/issues/114)). Those
+features ask them before they offer anything. Packaging checks the store packages
+as well: their Info.plist has no updater feed keys, their entitlements have no
+network access, no library validation exception and no temporary exception, and
+`verify-package` refuses a `Frameworks` or plugin bundle that is not in their
+layout (`store_packages_have_no_updater_and_cannot_load_outside_code` in
+`xtask/src/package/tests.rs`, `inspection_refuses_the_other_variant` in
+`xtask/src/release/tests.rs`). `BuildVariant::installs_command_line_tool` keeps
+Install Command-Line Tool out of Help in the same two editions.
+
 ## Beside another variant
 
 The full variant, the free build on GitHub and the store application have the
@@ -194,14 +218,30 @@ shared ID:
   folders, macOS chooses the copy that opens a file and the copy whose Quick Look
   extension, `com.stokaro.arcforge.quicklook` in both, shows the preview.
 - Settings, presets and recent archives are not shared: the store application
-  keeps its own in the container. #635 decides whether they can be moved over.
+  keeps its own in the container, and nothing is moved over by itself. A
+  container migration manifest would move the files of the full variant into the
+  container at the first start, so a full variant still installed elsewhere
+  would lose them, and the sandbox gives the store application no way to read
+  them otherwise without a question about a folder in Library. Presets move by
+  **Settings > Presets > Export…** in one variant and **Import…** in the other
+  ([presets](presets.md#import-and-export)). The other settings are few and set again; recent
+  archives come back as archives are opened.
 - Remembered passwords are generic items of the service
-  `org.stokaro.arcforge.archive-password`. macOS ties an item to the signature of
-  the application that made it, so another variant may be asked for permission or
-  find nothing. The [native Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password)
+  `org.stokaro.arcforge.archive-password` in the login keychain, which every
+  variant uses, so there is nothing to migrate. macOS ties an item to the
+  signature of the application that made it. Another variant, signed by Developer
+  ID instead of the store or by another ad hoc build, finds the item and macOS
+  asks the user whether it may use it. Deny or Cancel answers the call with
+  `errSecAuthFailed` or `errSecUserCanceled`: ArcForge reports that the keychain
+  is locked, asks for the password of that archive, and leaves the item as it
+  was (`a_locked_or_missing_store_says_so_and_keeps_nothing` in
+  `crates/core/src/archive/credentials.rs`). Always Allow adds the variant to the
+  item's access list. No variant deletes an item it cannot read. The [native
+  Keychain replay](../screenshots/mac-app-store-access/README.md#remembered-zip-password)
   verified remembering, using and forgetting a fixture password across launches
-  of the same installed development app. Cross-edition access, migration and the
-  final App Store signing identity still need verification.
+  of the same installed development app. The final App Store signature and an
+  item made by the Developer ID variant are checked with the TestFlight build in
+  [#639](https://github.com/stokaro/arcforge/issues/639).
 - The container stays when the user changes to the full variant, which does not
   read it. From macOS 14 on, a container belongs to the signature of its
   application, so a test package with another signature makes macOS ask before it

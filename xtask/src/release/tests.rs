@@ -779,6 +779,27 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
         .unwrap_err()
         .to_string();
     assert!(error.contains(bundled_cli), "{error}");
+    // Nor an updater framework or a plugin the review did not see (#635).
+    for (extra, named) in [
+        (
+            "ArcForge.app/Contents/Frameworks/Sparkle.framework/Sparkle",
+            "Frameworks",
+        ),
+        (
+            "ArcForge.app/Contents/PlugIns/Provider.bundle/Contents/MacOS/Provider",
+            "Provider.bundle",
+        ),
+    ] {
+        let copy = Directory::new()?;
+        crate::package::copy_directory(&unpacked.0, &copy.0)?;
+        let path = copy.0.join(extra);
+        fs::create_dir_all(path.parent().expect("parent"))?;
+        fs::write(&path, b"code the review did not see")?;
+        let error = verify_bundle_inventory(&root, &copy.0, store)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(named), "{error}");
+    }
     // The release gate reads `dist` and expects no such file there.
     let error = verify_inventory(&manifest, &dist, true, true)
         .unwrap_err()

@@ -569,8 +569,8 @@ fn linux_executables_load_only_the_documented_runtime() -> Result<()> {
 }
 
 #[test]
-fn the_direct_download_registers_only_arcforge_finder_actions() {
-    for variant in [Variant::Full, Variant::Free] {
+fn every_arcforge_edition_registers_only_arcforge_finder_actions() {
+    for variant in [Variant::Full, Variant::Free, Variant::AppStore] {
         let plist = macos_bundle_info_plist(variant, "11.0");
         let (_, services) = plist
             .split_once("<key>NSServices</key>")
@@ -594,7 +594,58 @@ fn the_direct_download_registers_only_arcforge_finder_actions() {
         assert!(!services.contains("<string>com.rarlab.rar-archive</string>"));
         assert!(plist.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
     }
+    assert!(
+        !macos_bundle_info_plist(Variant::UnpackerFree, "11.0").contains("<key>NSServices</key>")
+    );
+}
+
+/// App Review lets the Mac App Store alone update its editions and forbids
+/// code that comes later (guidelines 2.4.5 (iv), (vii) and 2.5.2). An updater
+/// such as Sparkle needs its feed keys and a network entitlement, and a
+/// plugin host needs library validation off; neither may reach the store
+/// packages (#635).
+#[test]
+fn store_packages_have_no_updater_and_cannot_load_outside_code() {
     for variant in [Variant::AppStore, Variant::UnpackerFree] {
-        assert!(!macos_bundle_info_plist(variant, "11.0").contains("<key>NSServices</key>"));
+        let plist = macos_bundle_info_plist(variant, "11.0");
+        for key in [
+            "SUFeedURL",
+            "SUPublicEDKey",
+            "SUEnableAutomaticChecks",
+            "SUScheduledCheckInterval",
+        ] {
+            assert!(
+                !plist.contains(&format!("<key>{key}</key>")),
+                "{variant:?} {key}"
+            );
+        }
     }
+    let root = crate::workspace_root().expect("workspace root");
+    let mut checked = 0;
+    for entry in fs::read_dir(root.join("release/app-store")).expect("store entitlements") {
+        let path = entry.expect("entry").path();
+        if path
+            .extension()
+            .is_none_or(|extension| extension != "entitlements")
+        {
+            continue;
+        }
+        let entitlements = fs::read_to_string(&path).expect("entitlements text");
+        for forbidden in [
+            "com.apple.security.network.client",
+            "com.apple.security.network.server",
+            "com.apple.security.cs.disable-library-validation",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.temporary-exception",
+        ] {
+            assert!(
+                !entitlements.contains(forbidden),
+                "{} {forbidden}",
+                path.display()
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked >= 3, "found {checked} entitlement files");
 }

@@ -260,6 +260,8 @@ jobs:
             variant: app-store
           - scene: quicklook
             variant: app-store
+          - scene: finder-services
+            variant: app-store
           - scene: denied-save
             variant: app-store
           - scene: nested-paid
@@ -365,6 +367,13 @@ jobs:
                 --output "$output" --commit "$PACKAGE_COMMIT"
               jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .status == "passed"
                 and .archive_rows_visible and .open_in_arcforge_absent and .source_unchanged' "$output/report.json"
+              ;;
+            finder-services)
+              # The sandboxed app gets the files Finder hands to a service
+              # (#635): Test reads the ZIP without asking for it.
+              plutil -extract NSServices json -o - "$ARCFORGE_STORE_APP/Contents/Info.plist" | jq -e 'length == 3'
+              swiftc -warnings-as-errors scripts/check_macos_finder_services.swift -o "$RUNNER_TEMP/finder-services-check"
+              "$RUNNER_TEMP/finder-services-check" "$ARCFORGE_STORE_APP" "$output/finder-services"
               ;;
             denied-save)
               xcrun swift "$driver" "$ARCFORGE_STORE_APP" "$output" app-store-denied-save

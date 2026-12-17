@@ -354,8 +354,10 @@ pub(crate) fn macos_bundle_info_plist(variant: Variant, minimum: &str) -> String
 
 /// Finder provides the selected paths on a Services pasteboard. Keep this
 /// registration separate from Open With, which retains its Alternate rank.
+/// The App Store edition has them too (#635); Unpacker Free neither
+/// compresses nor tests, and is left out.
 fn finder_services_plist(variant: Variant, application: &str) -> String {
-    if variant.sandboxed() {
+    if variant == Variant::UnpackerFree {
         return String::new();
     }
     let archive_types = quicklook::CONTENT_TYPES
