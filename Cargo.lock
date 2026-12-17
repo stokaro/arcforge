@@ -297,6 +297,7 @@ version = "0.1.0-dev"
 dependencies = [
  "arcforge-core",
  "arcforge-platform-fs",
+ "arcforge-sfx",
  "cap-fs-ext",
  "cap-std",
  "dirs",
