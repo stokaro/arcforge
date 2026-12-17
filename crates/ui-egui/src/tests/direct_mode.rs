@@ -1,0 +1,320 @@
+//! Direct Mode (#102): off by default, turned on through an alert, each
+//! edit saved over the archive at once by the verified save, no Undo, and
+//! staged changes saved or discarded before the mode changes.
+
+use super::super::direct_mode;
+use super::*;
+
+/// Opens a two-entry ZIP with nothing staged.
+fn opened(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"proof.txt", b"keep"), (b"drop.txt", b"drop")]),
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), context);
+    finish_job(&mut workspace);
+    workspace
+}
+
+/// Turns Direct Mode on through its alert.
+fn turn_on(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, context);
+    assert_eq!(
+        asked(workspace),
+        Some((Transition::DirectMode(true), Prompt::EnterDirectMode))
+    );
+    workspace.answer_transition(Decision::Proceed, context);
+    assert!(workspace.toolbar_state().direct_mode);
+}
+
+fn select_entry(workspace: &mut ArchiveWorkspace, id: usize) {
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.entry == Some(id))
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+}
+
+/// The entry names of the archive on disk, read again.
+fn names_on_disk(fixture: &Fixture) -> Vec<String> {
+    fixture
+        .document()
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.clone())
+        .collect()
+}
+
+#[test]
+fn direct_mode_is_off_until_the_user_turns_it_on_through_an_alert() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    let state = workspace.toolbar_state();
+    assert!(!state.direct_mode);
+    assert!(state.can_toggle_direct_mode);
+    assert!(state.subtitle.is_empty());
+
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::DirectMode(true), Prompt::EnterDirectMode))
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
+    assert!(!workspace.toolbar_state().direct_mode);
+
+    turn_on(&mut workspace, &context);
+    let state = workspace.toolbar_state();
+    assert_eq!(state.subtitle, direct_mode::ACTIVE);
+    assert!(workspace.status.starts_with("Direct Mode is on."));
+
+    // Turning it off needs no alert when nothing is staged.
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    assert!(workspace.transition.is_none());
+    let state = workspace.toolbar_state();
+    assert!(!state.direct_mode);
+    assert!(state.subtitle.is_empty());
+}
+
+#[test]
+fn the_direct_mode_alerts_explain_it_and_keep_changes_on_return() {
+    let enter = Prompt::EnterDirectMode.native_alert("fixture.zip");
+    assert_eq!(enter.question, "Turn on Direct Mode for “fixture.zip”?");
+    assert!(
+        enter
+            .detail
+            .contains("saved to the archive on disk at once")
+    );
+    assert!(enter.detail.contains("Undo is not available"));
+    assert_eq!(enter.default_label(), "Turn On");
+    super::super::alert_inventory::record(&enter);
+    for entering in [true, false] {
+        let prompt = Prompt::SaveBeforeDirectMode { entering };
+        let alert = prompt.native_alert("fixture.zip");
+        assert!(alert.question.contains("Direct Mode"), "{alert:?}");
+        // Return saves; Don't Save is the destructive choice.
+        assert_eq!(alert.default_label(), "Save");
+        assert_eq!(alert.destructive, Some(1));
+        super::super::alert_inventory::record(&alert);
+        assert_eq!(
+            prompt.decide_native(&NativeAlertAnswer::Action(0)),
+            Decision::Save
+        );
+        assert_eq!(
+            prompt.decide_native(&NativeAlertAnswer::Action(1)),
+            Decision::Proceed
+        );
+    }
+}
+
+#[test]
+fn each_edit_is_saved_over_the_archive_at_once_without_undo() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    turn_on(&mut workspace, &context);
+
+    select_entry(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    // The edit is staged; the save starts on the next frame.
+    assert!(workspace.toolbar_state().dirty);
+    assert!(!workspace.toolbar_state().can_undo);
+    workspace.service_direct_save(&context);
+    assert!(workspace.saving.is_some(), "{}", workspace.status);
+    assert!(!workspace.toolbar_state().can_toggle_direct_mode);
+    finish_job(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    let state = workspace.toolbar_state();
+    assert!(!state.dirty && !state.can_undo && !state.can_redo);
+    assert!(state.direct_mode);
+    assert_eq!(names_on_disk(&fixture), ["proof.txt"]);
+
+    // A rename is saved the same way.
+    select_entry(&mut workspace, 0);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.service_direct_save(&context);
+    finish_job(&mut workspace);
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(names_on_disk(&fixture), ["renamed.txt"]);
+    // Nothing else was left beside the archive.
+    let files: Vec<_> = fs::read_dir(&fixture.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(files, [std::ffi::OsString::from("fixture.zip")]);
+}
+
+#[test]
+fn staged_changes_are_saved_or_discarded_before_direct_mode_turns_on() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((
+            Transition::DirectMode(true),
+            Prompt::SaveBeforeDirectMode { entering: true }
+        ))
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
+    let state = workspace.toolbar_state();
+    assert!(!state.direct_mode && state.dirty);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+
+    // Don't Save drops the staged deletion as Revert to Saved does.
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    let state = workspace.toolbar_state();
+    assert!(state.direct_mode && !state.dirty);
+    assert_eq!(workspace.document.as_ref().unwrap().totals.entries, 2);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+
+    // Save writes the staged change first, then Direct Mode turns on.
+    let fixture = Fixture::new(b"unused.txt");
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    workspace.answer_transition(Decision::Save, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.toolbar_state().direct_mode);
+    workspace.resume_transition(&context);
+    let state = workspace.toolbar_state();
+    assert!(state.direct_mode && !state.dirty);
+    assert_eq!(names_on_disk(&fixture), ["proof.txt"]);
+}
+
+#[test]
+fn a_failed_direct_save_says_the_archive_is_unchanged_and_keeps_the_change() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    turn_on(&mut workspace, &context);
+    select_entry(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+
+    // Another program writes the file before the save starts.
+    let replaced = stored_zip_entries(&[(b"other.txt", b"written elsewhere")]);
+    fs::write(&fixture.path, &replaced).unwrap();
+    workspace.service_direct_save(&context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.status, direct_mode::NOT_SAVED);
+    assert!(workspace.source_changed);
+    let state = workspace.toolbar_state();
+    assert!(state.dirty && state.direct_mode && !state.can_undo);
+    assert_eq!(fs::read(&fixture.path).unwrap(), replaced);
+    // The change is not tried again on its own.
+    workspace.service_direct_save(&context);
+    assert!(workspace.saving.is_none());
+
+    // Leaving Direct Mode asks about the change, which cannot be saved
+    // over the changed file.
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    assert_eq!(
+        asked(&workspace),
+        Some((
+            Transition::DirectMode(false),
+            Prompt::Discard {
+                source_changed: true
+            }
+        ))
+    );
+    workspace.answer_transition(Decision::Cancel, &context);
+    assert!(workspace.toolbar_state().direct_mode);
+    assert_eq!(fs::read(&fixture.path).unwrap(), replaced);
+}
+
+#[test]
+fn direct_mode_waits_while_work_runs_and_ends_with_the_archive() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    select_entry(&mut workspace, 1);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    // The edit runs: the mode cannot change under it.
+    assert!(!workspace.toolbar_state().can_toggle_direct_mode);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+
+    turn_on(&mut workspace, &context);
+    workspace.dispatch_command(WorkspaceCommand::CloseArchive, &context);
+    assert!(workspace.document.is_none());
+    assert!(!workspace.toolbar_state().direct_mode);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.toolbar_state().direct_mode);
+}
+
+#[test]
+fn direct_mode_is_not_offered_for_a_compressed_tar() {
+    use arcforge_core::archive::tar::TarWriteOptions;
+    use arcforge_core::archive::{
+        CreateFormat, CreateOptions, InputLimits, StreamLimits, create_archive,
+        plan_new_archive_inputs,
+    };
+
+    let fixture = Fixture::new(b"unused.txt");
+    let input = fixture.directory.join("notes.txt");
+    fs::write(&input, b"notes\n").unwrap();
+    let archive = fixture.directory.join("notes.tar.gz");
+    create_archive(
+        &plan_new_archive_inputs(&[input], &InputLimits::default(), &CancellationToken::new())
+            .unwrap(),
+        &archive,
+        &CreateOptions {
+            format: CreateFormat::Tar(TarWriteOptions::default()),
+            ..CreateOptions::default()
+        },
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(archive, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.toolbar_state().can_toggle_direct_mode);
+    assert_eq!(
+        workspace.direct_mode_unavailable(),
+        Some(
+            "The archive is a TAR compressed with gzip, so each save would compress all of it again."
+        )
+    );
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    assert!(workspace.transition.is_none());
+    assert!(!workspace.toolbar_state().direct_mode);
+}
+
+#[test]
+fn choosing_direct_mode_again_turns_it_on_when_its_alert_cannot_be_shown() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    workspace.answer_transition(Decision::Unavailable, &context);
+    assert!(!workspace.toolbar_state().direct_mode);
+    let error = workspace.error.clone().unwrap();
+    assert!(error.contains("left Direct Mode off"), "{error}");
+    assert!(error.contains("Choose Direct Mode again"), "{error}");
+
+    workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+    assert!(workspace.transition.is_none());
+    assert!(workspace.toolbar_state().direct_mode);
+}

@@ -12656,6 +12656,7 @@ mod archive_passwords;
 mod commands;
 mod context_menus;
 mod copying;
+mod direct_mode;
 mod disk_drop;
 mod drag_targets;
 mod drawn_forms;

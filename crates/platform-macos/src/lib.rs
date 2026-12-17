@@ -991,6 +991,8 @@ pub enum Command {
     ToggleAutoSizeColumns,
     OpenArchivePathLevel(usize),
     ToggleStagedChanges,
+    /// File > Direct Mode (#102).
+    ToggleDirectMode,
     GoBack,
     GoForward,
     OpenSelectedFolder,
@@ -1245,6 +1247,10 @@ pub struct State {
     pub auto_size_columns: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
+    pub can_toggle_direct_mode: bool,
+    /// Direct Mode is on: File > Direct Mode is checked and its toolbar
+    /// segment selected.
+    pub direct_mode: bool,
     pub search_query: String,
     pub appearance: Appearance,
     pub hidden_files_visible: bool,
@@ -1353,6 +1359,8 @@ impl Default for State {
             auto_size_columns: true,
             can_show_changes: false,
             showing_changes: false,
+            can_toggle_direct_mode: false,
+            direct_mode: false,
             search_query: String::new(),
             appearance: Appearance::System,
             hidden_files_visible: false,

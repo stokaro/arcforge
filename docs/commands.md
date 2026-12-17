@@ -45,6 +45,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File › Extract with Preset | Edit Presets… |  |
 | File | Save | Command-S |
 | File | Save As… | Shift-Command-S |
+| File | Direct Mode |  |
 | File | Convert Archive… |  |
 | File | ZIP Write Limits… |  |
 | File | macOS Metadata in Archives… |  |
@@ -311,6 +312,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File › Move Archive To | Edit Places… |  |
 | File | Save | Ctrl+S |
 | File | Save As… | Ctrl+Shift+S |
+| File | Direct Mode |  |
 | File | Convert Archive… |  |
 | File › Extract | Extract Selected… |  |
 | File › Extract | Extract All… |  |

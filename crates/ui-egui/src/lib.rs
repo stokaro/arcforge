@@ -149,6 +149,7 @@ pub mod zenity;
 
 mod desktop_menu;
 mod desktop_toolbar;
+mod direct_mode;
 
 use appearance::ContrastScroll as _;
 pub use appearance::SystemContrast;
@@ -368,6 +369,9 @@ pub enum WorkspaceCommand {
     /// View > Show Staged Changes: show only the rows the next save
     /// changes, or every row again.
     ToggleStagedChanges,
+    /// File > Direct Mode: save each edit at once, or stage edits again
+    /// (#102).
+    ToggleDirectMode,
     GoBack,
     GoForward,
     OpenSelectedFolder,
@@ -504,6 +508,10 @@ pub struct ToolbarState {
     /// the filter is on.
     pub can_show_changes: bool,
     pub showing_changes: bool,
+    /// File > Direct Mode can turn on or off now (#102).
+    pub can_toggle_direct_mode: bool,
+    /// Direct Mode is on: each edit is saved at once.
+    pub direct_mode: bool,
     pub search_query: String,
     pub appearance: Appearance,
     pub hidden_files_visible: bool,
@@ -822,6 +830,10 @@ pub struct ArchiveWorkspace {
     /// selected, or the row of a larger selection that a screen reader chose.
     keyboard_row: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    /// Direct Mode is on for the open archive (#102).
+    direct_mode: bool,
+    /// An edit was staged in Direct Mode and waits for its save.
+    direct_save_due: bool,
     pending_text_history: Option<desktop_menu::PendingTextHistory>,
     inline_rename_ime_discard: bool,
     /// The name an edit job is staging from the inline editor; the editor
@@ -1399,6 +1411,8 @@ impl ArchiveWorkspace {
             selection_anchor: None,
             keyboard_row: None,
             inline_rename: None,
+            direct_mode: false,
+            direct_save_due: false,
             pending_text_history: None,
             inline_rename_ime_discard: false,
             rename_in_flight: None,
@@ -1804,6 +1818,9 @@ impl ArchiveWorkspace {
         let has_archive = self.document.is_some();
         let ready = has_archive && !self.blocks_selection && !self.source_changed && idle;
         let can_history = has_archive && idle && !self.blocks_selection;
+        // Direct Mode has saved each change already; there is no staged
+        // step to take back (#102).
+        let can_undo_redo = can_history && !self.direct_mode;
         // A nested ZIP can still save its private child copy even when the
         // enclosing archive changed. Save-back rechecks the enclosing file.
         let can_save_copy = ready || (can_history && self.levels.is_nested());
@@ -1827,7 +1844,11 @@ impl ArchiveWorkspace {
                 || "Untitled".into(),
                 |document| level_label(&document.snapshot),
             ),
-            subtitle: self.chain_subtitle(),
+            subtitle: if self.direct_mode {
+                direct_mode::ACTIVE.into()
+            } else {
+                self.chain_subtitle()
+            },
             dirty,
             can_delete: ready && supports(ArchiveCapability::Delete) && self.selection_count() > 0,
             can_rename: ready
@@ -1838,12 +1859,12 @@ impl ArchiveWorkspace {
             can_copy: ready && supports(ArchiveCapability::CopyEntries),
             can_new_folder: ready && supports(ArchiveCapability::NewFolder),
             can_add: ready && supports(ArchiveCapability::AddFiles),
-            can_undo: can_history
+            can_undo: can_undo_redo
                 && self
                     .document
                     .as_ref()
                     .is_some_and(|doc| doc.edits.can_undo()),
-            can_redo: can_history
+            can_redo: can_undo_redo
                 && self
                     .document
                     .as_ref()
@@ -1981,6 +2002,8 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|document| self.show_changes || document.has_row_changes()),
             showing_changes: self.show_changes,
+            can_toggle_direct_mode: self.can_toggle_direct_mode(),
+            direct_mode: self.direct_mode,
             search_query: self.query.clone(),
             appearance: self.appearance,
             hidden_files_visible: self.show_hidden_files,
@@ -3057,6 +3080,7 @@ impl ArchiveWorkspace {
                 self.show_changes = !self.show_changes;
                 self.filter(context);
             }
+            WorkspaceCommand::ToggleDirectMode => self.toggle_direct_mode(context),
             WorkspaceCommand::GoBack if self.toolbar_state().can_go_back => {
                 self.step_history(true, context)
             }
@@ -3826,6 +3850,7 @@ impl ArchiveWorkspace {
         self.pump_filename_review(ui.ctx());
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
+        self.service_direct_save(ui.ctx());
         if let Some(path) = self.initial_path.take() {
             self.open_routed_from_outside(path, ui.ctx());
         }
@@ -4646,6 +4671,9 @@ impl ArchiveWorkspace {
                 self.created_folder = created;
                 self.select_copies(copies);
                 self.keep_visible_selection();
+                // Direct Mode saves the change once its new name, if any,
+                // is typed (#102).
+                self.direct_save_due = self.direct_mode && !revalidating;
 
                 if revalidating {
                     self.finish_revalidation(true);
@@ -4878,13 +4906,18 @@ impl ArchiveWorkspace {
                     self.source_changed = true;
                 }
                 self.status = match error {
-                    ArchiveError::Cancelled => "Save canceled. Your changes are still staged.",
-                    ArchiveError::SaveNotPublished { .. } => {
-                        "The archive was not replaced. Your changes are still staged."
+                    ArchiveError::Cancelled if self.direct_mode => {
+                        format!("Save canceled. {}", direct_mode::NOT_SAVED)
                     }
-                    _ => "The archive was not saved. Your changes are still staged.",
-                }
-                .into();
+                    _ if self.direct_mode => direct_mode::NOT_SAVED.into(),
+                    ArchiveError::Cancelled => {
+                        "Save canceled. Your changes are still staged.".into()
+                    }
+                    ArchiveError::SaveNotPublished { .. } => {
+                        "The archive was not replaced. Your changes are still staged.".into()
+                    }
+                    _ => "The archive was not saved. Your changes are still staged.".into(),
+                };
                 self.error = match error {
                     // The source-changed banner explains the conflict and offers Reopen.
                     ArchiveError::Cancelled | ArchiveError::SourceChanged => None,
@@ -5310,6 +5343,7 @@ impl ArchiveWorkspace {
     fn end_document(&mut self) {
         // An entry of the document that was opening goes with it.
         self.nested_opening = None;
+        self.end_direct_mode();
         let closed = self.document_token;
         self.document_token = self.next_document_token();
         self.release_sensitive_copies(closed, temporary_copies::Why::Closed);
@@ -8496,13 +8530,28 @@ impl ArchiveWorkspace {
                     if full && !compact {
                         toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Collect, "Collect — planned", false, false);
-                            toolbar_icon(
-                                ui,
-                                LineIcon::DirectMode,
-                                "Direct Mode — planned",
-                                false,
-                                false,
-                            );
+                            if self.offers(&WorkspaceCommand::ToggleDirectMode) {
+                                let state = self.toolbar_state();
+                                let label = if state.direct_mode {
+                                    "Direct Mode is on: each change is saved at once"
+                                } else {
+                                    "Direct Mode: save each change at once"
+                                };
+                                if toolbar_icon(
+                                    ui,
+                                    LineIcon::DirectMode,
+                                    label,
+                                    state.can_toggle_direct_mode,
+                                    state.direct_mode,
+                                )
+                                .clicked()
+                                {
+                                    self.dispatch_command(
+                                        WorkspaceCommand::ToggleDirectMode,
+                                        ui.ctx(),
+                                    );
+                                }
+                            }
                         });
                         toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Share, "Share — planned", false, false);
@@ -8948,9 +8997,24 @@ impl ArchiveWorkspace {
         }
         ui.separator();
         // Test Archive and Add files… are real items elsewhere in the menus.
-        for label in ["Collect", "Direct Mode", "Share"] {
-            disabled_action(ui, label);
+        disabled_action(ui, "Collect");
+        if self.offers(&WorkspaceCommand::ToggleDirectMode) {
+            let state = self.toolbar_state();
+            let mut direct = state.direct_mode;
+            let response = ui.add_enabled(
+                state.can_toggle_direct_mode,
+                egui::Checkbox::new(&mut direct, "Direct Mode"),
+            );
+            let response = match self.direct_mode_unavailable() {
+                Some(reason) if !state.direct_mode => response.on_disabled_hover_text(reason),
+                _ => response.on_hover_text(direct_mode::EXPLANATION),
+            };
+            if response.clicked() {
+                self.dispatch_command(WorkspaceCommand::ToggleDirectMode, ui.ctx());
+                ui.close();
+            }
         }
+        disabled_action(ui, "Share");
         ui.separator();
         if ui
             .add_enabled(
@@ -9136,6 +9200,14 @@ impl ArchiveWorkspace {
             }
             items += 1;
         };
+        // macOS says so in the window's subtitle (#102).
+        if self.direct_mode && !cfg!(target_os = "macos") {
+            separate(ui);
+            ui.add(egui::Label::new(
+                egui::RichText::new(direct_mode::ACTIVE).small().strong(),
+            ))
+            .on_hover_text(direct_mode::EXPLANATION);
+        }
         if let Some(document) = &self.document {
             // Counts of changes that rows show open the list of
             // them, as View > Show Staged Changes does.

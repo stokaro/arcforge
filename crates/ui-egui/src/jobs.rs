@@ -176,6 +176,8 @@ pub(super) struct PreparedDocument {
     pub filename_preferences: super::filename_review::PreferenceState,
     pub totals: FolderTotals,
     pub properties: ArchiveProperties,
+    /// Whether Direct Mode is offered for the archive (#102).
+    pub direct_mode: arcforge_core::archive::DirectMode,
     pub folders: FolderList,
     pub folder_totals: Vec<FolderTotals>,
     /// Rows for staged copies and disk inputs. Their row indices follow the
@@ -549,6 +551,7 @@ impl PreparedDocument {
             super::changes::Changes::compute(&source, &snapshot, &edits, &staged, cancel)?;
         let mut document = Self {
             properties,
+            direct_mode: source.direct_mode(),
             changes,
             source,
             snapshot,

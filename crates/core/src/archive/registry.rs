@@ -827,6 +827,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// Why Direct Mode, which saves after every edit, is not offered for
+    /// this archive although it can be saved over its file: each save
+    /// costs far more than the change, as in a compressed TAR (#102).
+    fn direct_mode_blocker(&self) -> Option<String> {
+        None
+    }
+
     /// The limits a save of this archive takes from the ZIP write profile
     /// `profile`: the profile itself for a ZIP. A provider whose saves the
     /// profile does not cover returns [`StreamLimits::user_started`], so its

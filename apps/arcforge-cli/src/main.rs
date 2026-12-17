@@ -2702,6 +2702,9 @@ fn archive_operation(
                 .iter()
                 .all(|entry| entry.recorded_size().is_some())
                 .then_some(snapshot.uncompressed_size);
+            // Whether the desktop app offers Direct Mode for the archive
+            // (#102), from the same rules.
+            let direct_mode = snapshot.direct_mode();
             // Read-only means no edit can be staged, whether or not the
             // format can be created.
             let editable = format.operations.iter().any(|operation| {
@@ -2725,6 +2728,7 @@ fn archive_operation(
                     "capabilities":capabilities,
                     "location":snapshot.location,"nesting_path":snapshot.nesting_path(" › "),
                     "classic_zip_delete_copy":supports_zip_removal(&snapshot),
+                    "direct_mode":direct_mode,
                     "properties":properties,
                 }) else {
                     unreachable!("an object literal");
@@ -2744,7 +2748,7 @@ fn archive_operation(
                 Output {
                     code: 0,
                     text: format!(
-                        "Archive: {}\n{}Snapshot: {}\nMetadata revision: {}\nFormat: {}\nProvider: {}\nOperations: {}\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nSelected records: {}\nSelected original bytes: {}\nVolumes: {}\nHeader encryption: {}\nPayload integrity: not verified\nRead-only: {}\n",
+                        "Archive: {}\n{}Snapshot: {}\nMetadata revision: {}\nFormat: {}\nProvider: {}\nOperations: {}\nEntries: {}\nUncompressed bytes: {}\nCompressed entry bytes: {}\nProvisional names: {provisional}\nConflicting or invalid names: {unresolved}\nEncrypted entries: {encrypted}\nSelected records: {}\nSelected original bytes: {}\nVolumes: {}\nHeader encryption: {}\nPayload integrity: not verified\nRead-only: {}\nDirect Mode: {}\n",
                         escape_display(&snapshot.source),
                         location_lines(&snapshot),
                         snapshot.id,
@@ -2773,6 +2777,10 @@ fn archive_operation(
                             Some(reason) => format!("yes: {}", escape_display(reason)),
                             None if editable => "no".into(),
                             None => "yes".into(),
+                        },
+                        match &direct_mode.reason {
+                            Some(reason) => format!("not available: {}", escape_display(reason)),
+                            None => "available".into(),
                         },
                     ) + &properties
                         .format_details

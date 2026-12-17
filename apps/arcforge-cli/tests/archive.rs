@@ -664,6 +664,10 @@ fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     assert!(operations.contains(&json!("replace_archive")));
     assert_eq!(info["data"]["capabilities"]["multi_disk"], true);
     assert_eq!(info["data"]["classic_zip_delete_copy"], false);
+    // The desktop app offers Direct Mode for the same archive (#102).
+    assert_eq!(info["data"]["direct_mode"], json!({"available": true}));
+    let text = String::from_utf8(cli("info", &path, &[]).stdout).unwrap();
+    assert!(text.contains("Direct Mode: available\n"), "{text}");
     let listing = success(cli("list", &path, &["--json"]));
     assert_eq!(
         listing["data"]["capabilities"],

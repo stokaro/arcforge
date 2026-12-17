@@ -805,6 +805,8 @@ impl ArchiveWorkspace {
                 self.policy = document.snapshot.policy.clone();
                 self.clear_preview();
                 self.apply_edit(document, rows, folder, expanded, None);
+                // A UTF-8 conversion is an edit Direct Mode saves (#102).
+                self.direct_save_due = self.direct_mode;
                 self.selected_entries = selection.ids;
                 self.selected_folders = selection.folders;
                 self.selected_folder = (self.selection_count() == 1)

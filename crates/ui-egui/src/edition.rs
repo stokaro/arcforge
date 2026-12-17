@@ -42,7 +42,8 @@ impl WorkspaceCommand {
             | Self::Save
             | Self::SaveAs
             | Self::ConvertFilenamesToUtf8
-            | Self::ToggleStagedChanges => EditionFeature::Editing,
+            | Self::ToggleStagedChanges
+            | Self::ToggleDirectMode => EditionFeature::Editing,
             Self::ForgetRememberedPassword | Self::ForgetAllRememberedPasswords => {
                 EditionFeature::Passwords
             }

@@ -122,6 +122,7 @@ commands! {
     }, Some("the menu of a column heading"), EVERY;
     C::ToggleAutoSizeColumns => C::ToggleAutoSizeColumns, IN_A_MENU, EVERY;
     C::ToggleStagedChanges => C::ToggleStagedChanges, IN_A_MENU, WRITERS;
+    C::ToggleDirectMode => C::ToggleDirectMode, IN_A_MENU, WRITERS;
     C::GoBack => C::GoBack, IN_A_MENU, EVERY;
     C::GoForward => C::GoForward, IN_A_MENU, EVERY;
     C::OpenSelectedFolder => C::OpenSelectedFolder, IN_A_MENU, EVERY;

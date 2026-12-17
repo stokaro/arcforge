@@ -1317,6 +1317,13 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Save", state.can_save || state.can_save_as, Command::Save),
             action("Save As…", state.can_save_as, Command::SaveAs),
+            marked(
+                "Direct Mode",
+                state.can_toggle_direct_mode,
+                state.direct_mode,
+                false,
+                Command::ToggleDirectMode,
+            ),
             action(
                 "Convert Archive…",
                 state.can_convert_archive,
