@@ -263,6 +263,8 @@ the window when space permits. It reserves the inspector's preferred width
 within its existing limits, so dragging one divider leaves the other in place.
 For example, with a 1,174-point window and a 280-point inspector, Files can
 reach 587 points. The limits use the full widths through a slide or reversal.
+[Wider Files on four desktops](../../screenshots/wider-files/README.md) shows
+the held reversal and the restored width with long names.
 
 The side panes share a width limit that gives the archive at
 least 280 UI points when the workspace has room. At smaller effective widths
