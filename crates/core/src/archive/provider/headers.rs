@@ -1,4 +1,5 @@
 use super::super::source::layout;
+use super::super::zip_metadata::policy::is_alignment_tail;
 use super::super::{ArchiveError, ArchiveLimits, UnsupportedLayout};
 use super::io::BudgetReader;
 use sha2::{Digest, Sha256};
@@ -388,6 +389,9 @@ pub(super) fn zip64_extra(extra: &[u8]) -> Result<Option<&[u8]>, ArchiveError> {
     let mut zip64 = None;
     while position < extra.len() {
         if extra.len() - position < 4 {
+            if is_alignment_tail(&extra[position..]) {
+                break;
+            }
             return invalid("truncated extra-field header");
         }
         let tag = u16_at(extra, position);
