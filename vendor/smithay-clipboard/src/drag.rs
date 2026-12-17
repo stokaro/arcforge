@@ -21,7 +21,7 @@ pub(crate) const LIST_LIMIT: usize = 16 << 20;
 /// What happens to a drag of files over one surface. The surface is the
 /// address of its `wl_surface` proxy, as `ObjectId::as_ptr` and the
 /// window's raw handle give it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FileDrag {
     /// A drag entered the surface. The handler's answer says whether the
     /// surface takes files; the other events are not answered.
