@@ -39,6 +39,21 @@ pub(in crate::archive) enum RewritableExtra {
     Unicode,
 }
 
+/// Whether `tail`, the bytes after the last whole extra field, is the zero
+/// padding that zipalign leaves when it aligns the data of an Android
+/// package (APK, AAR): one to three zero bytes, too short to be a field.
+/// Any other short tail is damage.
+pub(in crate::archive) fn is_alignment_tail(tail: &[u8]) -> bool {
+    tail.len() < 4 && tail.iter().all(|&byte| byte == 0)
+}
+
+/// Whether a whole extra field, header included, is zipalign's padding:
+/// ID 0 and nothing but zero bytes. It aligns data only where it stands, so
+/// a rewrite, which moves the data, drops it.
+pub(in crate::archive) fn is_alignment_field(field: &[u8]) -> bool {
+    field.iter().all(|&byte| byte == 0)
+}
+
 /// Only the known position-independent fields and regenerated structure
 /// can travel to a rewritten ZIP. Unknown fields keep the rewrite blocked.
 pub(in crate::archive) const fn rewritable_extra(id: u16) -> Option<RewritableExtra> {

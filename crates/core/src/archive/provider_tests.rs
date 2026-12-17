@@ -1147,6 +1147,116 @@ fn structural_extra_field_truncation_returns_no_partial_snapshot() {
     assert!(open_with_limits(&file.path, &ArchiveLimits::default()).is_err());
 }
 
+/// zipalign aligns the data of an Android package (APK, AAR) by padding a
+/// local header's extra fields with zero bytes: whole empty records of ID 0,
+/// and a tail of one to three bytes when the padding is not a multiple of
+/// four. An APK built by Gradle carries both, up to page-sized padding.
+fn zipaligned(name: &[u8], data: &[u8], padding: usize) -> EntryFixture {
+    let mut entry = EntryFixture::stored(name, data);
+    let mut extra = vec![0x55, 0x54, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00];
+    extra.resize(extra.len() + padding, 0);
+    entry.local_extra = Some(extra);
+    entry
+}
+
+#[test]
+fn zipalign_padding_after_the_local_extra_fields_is_not_damage() {
+    let fixture = zip_fixture(
+        &[
+            zipaligned(b"lib/one.so", b"one", 1),
+            zipaligned(b"lib/two.so", b"two", 2),
+            zipaligned(b"lib/three.so", b"three", 3),
+            zipaligned(b"lib/page.so", b"page", 4093),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    assert_eq!(snapshot.entries.len(), 4);
+    for (entry, data) in snapshot
+        .entries
+        .iter()
+        .zip([&b"one"[..], b"two", b"three", b"page"])
+    {
+        assert!(
+            entry.name.diagnostics.is_empty(),
+            "{}: {:?}",
+            entry.name.display,
+            entry.name.diagnostics
+        );
+        let shown = preview(&snapshot, entry.id);
+        assert_eq!(shown.bytes, data);
+        assert!(shown.crc32_verified);
+    }
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.verified, 4);
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
+/// A rename rewrites the renamed record, whose padding would align nothing
+/// at its new place: the saved copy leaves it out and keeps the other
+/// fields. A record the edit does not touch is copied as it was.
+#[test]
+fn a_rename_in_a_zipaligned_archive_drops_the_padding() {
+    let fixture = zip_fixture(
+        &[
+            zipaligned(b"lib/one.so", b"one", 3),
+            zipaligned(b"lib/page.so", b"page", 4093),
+        ],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let destination = file.directory.join("renamed.zip");
+    save_test_rename(&snapshot, &destination).unwrap();
+    let saved = open_with_limits(&destination, &ArchiveLimits::default()).unwrap();
+    let names: Vec<_> = saved
+        .entries
+        .iter()
+        .map(|entry| entry.name.display.as_str())
+        .collect();
+    assert_eq!(names, ["lib/new-name.txt", "lib/page.so"]);
+    for (entry, data) in saved.entries.iter().zip([&b"one"[..], b"page"]) {
+        assert!(
+            entry.name.diagnostics.is_empty(),
+            "{:?}",
+            entry.name.diagnostics
+        );
+        let shown = preview(&saved, entry.id);
+        assert_eq!(shown.bytes, data);
+        assert!(shown.crc32_verified);
+    }
+    let bytes = fs::read(&destination).unwrap();
+    let renamed_extra = u16::from_le_bytes([bytes[28], bytes[29]]);
+    assert_eq!(renamed_extra, 9, "only the extended timestamp is left");
+    assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
+}
+
+#[test]
+fn a_short_tail_that_is_not_zero_padding_stays_damage() {
+    let mut entry = zipaligned(b"lib/one.so", b"one", 0);
+    entry
+        .local_extra
+        .as_mut()
+        .unwrap()
+        .extend_from_slice(&[0, 7]);
+    let fixture = zip_fixture(&[entry], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let error = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap_err();
+    assert!(
+        error.to_string().contains("truncated extra-field header"),
+        "{error}"
+    );
+}
+
 #[test]
 fn truncated_end_record_is_rejected_without_fallback_to_partial_data() {
     let mut fixture = zip_fixture(&[EntryFixture::stored(b"a", b"b")], b"comment");
