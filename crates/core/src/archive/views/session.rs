@@ -100,6 +100,12 @@ impl ArchiveSession for Session {
             super::disk::CRAMFS => {
                 "Opening checks the image CRC-32 and file layout. Reading a file checks each zlib block."
             }
+            super::disk::ISO => {
+                "Volume descriptors, directory records and file extents are checked. ISO 9660 has no checksums; zisofs blocks are checked when read."
+            }
+            super::disk::UDF => {
+                "Descriptor tags, their CRCs and file extents are checked. UDF does not verify the contents of files."
+            }
             super::disk::DMG => {
                 "Reading the disk checks the data fork and the CRC-32 of each allocated region. The checks do not cover skipped sectors."
             }

@@ -368,7 +368,7 @@ pub(super) fn source_bytes(source: &str) -> Vec<u8> {
     };
     let file = repository().join(path);
     let hex_of = |text: &str| -> Vec<u8> { decode_hex(source, text) };
-    if path.ends_with(".img.gz") && member == Some("disk") {
+    if (path.ends_with(".img.gz") || path.ends_with(".iso.gz")) && member == Some("disk") {
         use std::io::Read;
         let mut disk = Vec::new();
         let packed = std::fs::File::open(&file).unwrap();

@@ -1419,7 +1419,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "nsis",
                         "inno",
                         "cab",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "dmg", "cramfs", "squashfs", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "dmg", "cramfs", "squashfs", "iso9660", "udf", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([

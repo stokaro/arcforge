@@ -4,6 +4,7 @@ For files inside a partition or a volume, see [File systems](#file-systems-108).
 For the disk inside a virtual machine image, see [Virtual disks](#virtual-disks-107).
 For Linux compressed images, see [Compressed file systems](#compressed-file-systems-118).
 For Apple disk images, see [DMG images](#dmg-images-116).
+For CD, DVD and Blu-ray images, see [Optical images](#optical-images-106).
 
 Open a regular image file in ArcForge. The table view shows data partitions
 as files. Select one to see its partition number, type, logical sector size,
@@ -341,3 +342,73 @@ cargo test --locked -p arcforge-core --all-features --lib -- source::tests::file
 arcforge-cli list tests/fixtures/disk/fragment.sqfs --json
 arcforge-cli extract tests/fixtures/disk/little.cramfs --entry 0 --output selected
 ```
+
+## Optical images (#106)
+
+Open an `.iso` file, or another file that holds an ISO 9660 or UDF
+volume, to see the files on the disc. ArcForge reads the volume
+descriptors at byte 32,768 itself. It does not mount the image and needs
+no administrator rights. A hybrid image that also starts with an MBR, GPT
+or Apple partition map opens its file system first; choose the partition
+table in **Open As** to see the partitions instead.
+
+| Volume | Read | Not read |
+| --- | --- | --- |
+| ISO 9660 | Level 1 to 3 names, Joliet (UCS-2 levels 1 to 3), the ISO 9660:1999 descriptor, Rock Ridge (SUSP 1.12, RRIP 1.09 and 1.12): long names, modes, owners, times, symbolic links, devices, FIFOs, sockets and relocated deep directories. zisofs files (Rock Ridge `ZF`), files that span several directory records, and 512, 1024 and 2048 byte logical blocks. | Interleaved files and Rock Ridge sparse files are refused. Associated files are skipped with a warning. El Torito boot images are not listed. |
+| UDF | Revisions 1.02, 1.50, 2.01, 2.50 and 2.60 with 512 to 4096 byte blocks. Type 1 partitions and the 2.50 metadata partition with its mirror. Short, long and embedded allocation descriptors, continuation extents, unrecorded extents as zeros, symbolic links, hidden files and Unicode names. | Virtual (VAT) and sparable partitions, ICB strategy 4096, extended allocation descriptors and named streams. |
+
+ArcForge picks one directory tree, in this order: Rock Ridge when the
+root has its `SP` entry and a root child has an `NM` name, then Joliet,
+then the ISO 9660:1999 tree, then the plain names. The inspector names
+the tree in **Names** and lists the extensions found. A UDF bridge disc
+has both an ISO 9660 and a UDF tree; ArcForge opens the UDF tree. The
+genisoimage UDF tree records a symbolic link as an empty file, and
+ArcForge shows that file as written.
+
+Opening checks the descriptor tags, their checksums and CRCs, the
+descriptor locations and every extent against the image length. A
+directory that leads back to one already listed is refused. Listing is
+iterative, and each name and path counts toward the metadata budget, so
+deep trees end at that limit instead of exhausting the stack. ISO 9660
+has no data checksums. UDF checks only its descriptors. A zisofs block
+must decode to its declared length. Modes, owners and times are
+information; extraction uses the common link policy, skips devices,
+sockets and FIFOs, and leaves privileged modes alone.
+
+ECMA-119 (ISO 9660), ECMA-167 and the OSTA
+[UDF 2.60 specification](http://www.osta.org/specs/pdf/udf260.pdf)
+describe the layouts. ISO creation stays unavailable until a writer has
+its own decision record.
+
+### Reproduce the optical checks
+
+The [generator](../research/optical-fixtures/optical.py) writes one tree
+with several tools. In Debian trixie, xorriso 1.5.6 writes plain ISO 9660,
+Rock Ridge with Joliet, a relocated deep directory and zisofs files, and
+genisoimage 1.1.11 writes the UDF 1.02 bridge image. On macOS, `hdiutil
+makehybrid` writes Joliet and UDF 1.02 and 1.50 images, and `newfs_udf`
+formats UDF 2.01, 2.50 and 2.60 volumes that the system driver fills
+through a temporary mount. The checks then read every image with another
+reader and compare paths and bytes: bsdtar 3.7.4 for ISO 9660,
+[libudfread](https://code.videolan.org/videolan/libudfread) 1.1.2 for
+UDF 1.02 to 2.01 (through the small [lister](../research/optical-fixtures/udfls.c)),
+and a read-only macOS mount for UDF 2.50 and 2.60, whose metadata
+partition libudfread cannot read.
+
+```sh
+# Debian trixie with xorriso, genisoimage, libarchive-tools and libudfread-dev
+python3 research/optical-fixtures/optical.py linux optical-out
+# macOS
+python3 research/optical-fixtures/optical.py macos optical-out
+python3 research/optical-fixtures/optical.py mounted optical-out
+# Debian again
+python3 research/optical-fixtures/optical.py check optical-out
+python3 research/optical-fixtures/optical.py pack optical-out
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::optical::
+gunzip -c tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz > rock-ridge.iso
+arcforge-cli list rock-ridge.iso --json
+arcforge-cli extract rock-ridge.iso --entry 7 --output selected
+```
+
+genisoimage writes the current time into its descriptors, so the bridge
+image differs from run to run; the other images follow the tree.

@@ -560,7 +560,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "RPM" => "rpm",
         // TAR has a record per layout; one provider reads all three.
         "tar" => "tar-ustar",
-        "ISO disk image" => "iso9660",
+        "ISO disk image" | "ISO 9660 image" => "iso9660",
+        "UDF image" => "udf",
         _ => return None,
     };
     super::support::format_record(id)
@@ -1084,7 +1085,7 @@ mod tests {
                 "uefi" => "UEFI firmware files",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "vdi" | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg"
-                | "cramfs" | "squashfs" => "disk images",
+                | "cramfs" | "squashfs" | "iso9660" | "udf" => "disk images",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

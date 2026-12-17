@@ -2,6 +2,7 @@
 mod compressed;
 mod ext;
 mod ntfs;
+mod optical;
 use super::*;
 use std::io::Read as _;
 

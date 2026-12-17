@@ -155,6 +155,11 @@ pub trait ArchiveProvider: Send + Sync {
         None
     }
 
+    /// Several signature checks in order; a later match takes precedence.
+    fn signatures_at(&self, prefix: &[u8]) -> Vec<SignatureProbe> {
+        self.signature_at(prefix).into_iter().collect()
+    }
+
     /// A recognized program with no section table can still contain a
     /// checked archive. Keep the explicit outer choice and its diagnostics.
     fn prefer_embedded_archive(&self, _prefix: &[u8]) -> bool {

@@ -1453,6 +1453,54 @@ const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
+const OPTICAL_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the volume descriptors from byte 32768, also behind a hybrid image's partition table.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read one directory tree without mounting the image.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show recorded modes, owners and modification times as information.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Follow file extents, logical zeros and zisofs blocks.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file bytes.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check descriptor tags, CRCs and extent ranges. File contents have no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
 const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
     "stored",
     "File data from a volume, including logical zeros where supported.",
@@ -2826,14 +2874,34 @@ pub const RECORDS: &[FormatRecord] = &[
         &[105],
         "Overlay tables with ZIP and LZMA composition, not a magic-only scan.",
     ),
-    pending(
-        "iso9660",
-        "ISO-9660 and UDF images",
-        22,
-        &["iso", "joliet", "rock ridge", "udf"],
-        &[106],
-        "Extensions and revisions are explicit; ISO writing needs its own decision record.",
-    ),
+    FormatRecord {
+        aliases: &["joliet", "rock ridge"],
+        operations: OPTICAL_OPERATIONS,
+        codecs: &[
+            package_codec("stored", "File extents read in place."),
+            package_codec(
+                "deflate",
+                "zisofs blocks recorded by Rock Ridge ZF entries.",
+            ),
+        ],
+        ..volume(
+            "iso9660",
+            "ISO 9660 image",
+            22,
+            &["iso"],
+            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files and El Torito boot images are not listed. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
+        )
+    },
+    FormatRecord {
+        operations: OPTICAL_OPERATIONS,
+        ..volume(
+            "udf",
+            "UDF image",
+            22,
+            &[],
+            "UDF 1.02 to 2.60 on type 1 partitions and the UDF 2.50 metadata partition, with short and long allocation descriptors, embedded data and symbolic links. No virtual (VAT) or sparable partitions, ICB strategy 4096 or extended allocation descriptors. A bridge disc opens its UDF tree. See [Disk images](disk-images.md#optical-images-106).",
+        )
+    },
     pending(
         "optical-wrappers",
         "NRG, CUE/BIN, MDF/MDS and ISZ images",

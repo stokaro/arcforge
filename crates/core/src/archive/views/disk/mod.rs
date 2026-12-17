@@ -25,6 +25,8 @@ mod filesystem;
 mod gpt;
 mod mbr;
 mod ntfs;
+mod optical;
+pub(super) use optical::{ISO, UDF};
 
 use super::super::registry::{
     ArchiveProvider, OpenedArchive, ProviderSource, RawView, SignatureProbe,
@@ -79,7 +81,14 @@ pub(in crate::archive) struct DiskProvider {
 }
 
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
-    match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
+    let found = signature(prefix)
+        .filter(|id| !is_table(id))
+        .or_else(|| ext::identify(prefix.get(1024..)?))
+        .or_else(|| optical_prefix(prefix))
+        .or_else(|| signature(prefix));
+    match found? {
+        ISO => Some("ISO 9660 image"),
+        UDF => Some("UDF image"),
         DMG => Some("DMG (UDIF)"),
         CRAMFS => Some("CramFS volume"),
         SQUASHFS => Some("SquashFS volume"),
@@ -100,6 +109,16 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
         EXT4 => Some("ext4 volume"),
         _ => None,
     }
+}
+
+/// The optical decision for bytes already in memory, such as a long
+/// partition prefix.
+fn optical_prefix(prefix: &[u8]) -> Option<&'static str> {
+    let sector = |n: u64| prefix.get((n * 2048) as usize..(n * 2048 + 8) as usize);
+    (optical::FIRST + 1..=optical::LAST)
+        .filter_map(sector)
+        .find_map(optical::nsr)
+        .or_else(|| sector(optical::FIRST).and_then(optical::primary))
 }
 
 fn signature(prefix: &[u8]) -> Option<&'static str> {
@@ -168,7 +187,7 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
 }
 
 fn variant(id: &str, label: &str) -> FormatCapabilities {
-    let codecs = if id == SQUASHFS {
+    let codecs = if id == SQUASHFS || id == ISO {
         vec!["stored".into(), "deflate".into()]
     } else if id == CRAMFS {
         vec!["deflate".into()]
@@ -249,11 +268,24 @@ impl DiskProvider {
             } else {
                 None
             };
-            let Some(format) = trailer.or_else(|| signature(&head)) else {
+            // The same order as detection: a trailer, then an ext
+            // superblock, then optical descriptors, which also beat a
+            // hybrid image's partition table, then the first sector.
+            let first = signature(&head);
+            let ext_found = first.is_none()
+                && whole.len >= 1024 + 104
+                && ext::identify(&ix.read(whole.part(1024, 104)?)?).is_some();
+            let optical = if trailer.is_none() && !ext_found && first.is_none_or(is_table) {
+                optical::identify(&mut ix, whole)?
+            } else {
+                None
+            };
+            let Some(format) = trailer.or(optical).or(first) else {
                 let found = ext::read(&mut ix, whole)?;
                 return ix.finish_from(origin, found);
             };
             match format {
+                ISO | UDF => optical::read(&mut ix, whole, format)?,
                 SQUASHFS => {
                     ix.track_memory()?;
                     squashfs::read(&mut ix, whole, &head)?
@@ -301,6 +333,8 @@ impl ArchiveProvider for DiskProvider {
                 variant(DMG, "DMG (UDIF)"),
                 variant(CRAMFS, "CramFS volume"),
                 variant(SQUASHFS, "SquashFS volume"),
+                variant(ISO, "ISO 9660 image"),
+                variant(UDF, "UDF image"),
                 variant(VDI, "VirtualBox disk image"),
                 variant(VHD, "Virtual hard disk"),
                 variant(VHDX, "Hyper-V disk image"),
@@ -340,12 +374,36 @@ impl ArchiveProvider for DiskProvider {
     fn embeds_first_stream(&self, format: &str) -> bool {
         format == DMG
     }
-    fn signature_at(&self, prefix: &[u8]) -> Option<SignatureProbe> {
-        (prefix.len() == 512 && signature(prefix).is_none()).then_some(SignatureProbe {
-            offset: 1024,
-            length: 104,
-            identify: ext::identify,
-        })
+    fn signatures_at(&self, prefix: &[u8]) -> Vec<SignatureProbe> {
+        let first = signature(prefix);
+        let mut probes = Vec::new();
+        if prefix.len() != 512 {
+            return probes;
+        }
+        // Later probes win. A hybrid image's partition table yields to
+        // its ISO 9660 or UDF volume; an ext superblock beats both.
+        if first.is_none_or(is_table) {
+            probes.push(SignatureProbe {
+                offset: optical::FIRST * 2048,
+                length: 8,
+                identify: optical::primary,
+            });
+            for sector in optical::FIRST + 1..=optical::LAST {
+                probes.push(SignatureProbe {
+                    offset: sector * 2048,
+                    length: 8,
+                    identify: optical::nsr,
+                });
+            }
+        }
+        if first.is_none() {
+            probes.push(SignatureProbe {
+                offset: 1024,
+                length: 104,
+                identify: ext::identify,
+            });
+        }
+        probes
     }
     fn raw_view(&self) -> Option<RawView> {
         Some(RawView {

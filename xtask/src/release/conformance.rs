@@ -804,6 +804,15 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             "tests/fixtures/disk/vhdx-fixed.img.gz#disk" => {
                 include_bytes!("../../../tests/fixtures/disk/vhdx-fixed.img.gz")
             }
+            "tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz")
+            }
+            "tests/fixtures/disk/optical-hdiutil-udf150.iso.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/optical-hdiutil-udf150.iso.gz")
+            }
+            "tests/fixtures/disk/optical-newfs-udf250.img.gz#disk" => {
+                include_bytes!("../../../tests/fixtures/disk/optical-newfs-udf250.img.gz")
+            }
             "tests/fixtures/disk/udro.dmg" => {
                 include_bytes!("../../../tests/fixtures/disk/udro.dmg")
             }
@@ -860,7 +869,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
             }
             _ => return Err(format!("unregistered file-backed fixture {source}").into()),
         };
-        let input = if source.ends_with(".img.gz#disk") {
+        let input = if source.ends_with(".img.gz#disk") || source.ends_with(".iso.gz#disk") {
             use std::io::Read;
             let mut disk = Vec::new();
             flate2::read::GzDecoder::new(bytes)

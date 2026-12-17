@@ -20,6 +20,7 @@ SHA-256.
   vdi, vhd, vhdx, vmdk, qcow, qcow2  qemu-img round trip to a common raw disk
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
   squashfs, cramfs  files verified by unsquashfs and fsck.cramfs
+  iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -81,7 +82,7 @@ def hex_bytes(text):
 def source_bytes(source):
     path, _, member = source.partition("#")
     file = ROOT / path
-    if member == "disk" and path.endswith(".img.gz"):
+    if member == "disk" and path.endswith((".img.gz", ".iso.gz")):
         with gzip.open(file, "rb") as stream:
             data = stream.read((64 << 20) + 1)
         if len(data) > 64 << 20:
@@ -589,6 +590,54 @@ def read_filesystem(fixture):
     return {"name": "icat", "version": "4.14.0"}, files
 
 
+def read_optical(fixture):
+    """research/optical-fixtures/optical.py checked each tree before compression.
+
+    ArcForge lists one folder after another in the order the image records
+    them: ISO 9660 sorts by its own identifiers, and macOS writes UDF in the
+    order it read the source folder. isoinfo, libudfread and the macOS UDF
+    driver list the same order.
+    """
+    samples = b"Lake" * 1024 + hashlib.shake_256(b"sample").digest(5000)
+    files = {
+        "README.txt": b"ArcForge optical input\n",
+        "Docs/Guide.txt": b"A file one folder down.\n",
+        "Blank.txt": b"",
+        "Привет.txt": "Не только ASCII.\n".encode(),
+        "Data/Samples.bin": samples,
+        "A/B/C/D/E/F/G/H/I/deep.txt": b"Nine levels down.\n",
+        "A rather long file name for Joliet and UDF.txt": b"Long.\n",
+    }
+    long_name = "A rather long file name for Joliet and UDF.txt"
+    if fixture["format"] == "iso9660":
+        root = ["A", long_name, "Blank.txt", "Data", "Docs", "Empty", "Link", "README.txt", "Привет.txt"]
+    else:
+        root = ["Blank.txt", "Empty", long_name, "Привет.txt", "Docs", "A", "Link", "README.txt", "Data"]
+    children = {"": root, "Data": ["Samples.bin"], "Docs": ["Guide.txt"], "Empty": []}
+    deep = "ABCDEFGHI"
+    for n in range(1, 9):
+        children["/".join(deep[:n])] = [deep[n]]
+    children["/".join(deep)] = ["deep.txt"]
+    entries, queue = [], [""]
+    while queue:
+        folder = queue.pop(0)
+        for name in children[folder]:
+            path = f"{folder}/{name}" if folder else name
+            if path == "Link":
+                entries.append(entry(path, "symlink"))
+            elif path in children:
+                entries.append(entry(path, "directory"))
+                queue.append(path)
+            else:
+                entries.append(entry(path, "file", files[path]))
+    readers = {
+        "iso9660": {"name": "bsdtar", "version": "3.7.4"},
+        "udf/hdiutil-1.50": {"name": "libudfread", "version": "1.1.2"},
+        "udf/newfs-2.50": {"name": "macOS UDF driver", "version": "macOS 27.2"},
+    }
+    return readers.get(fixture["id"]) or readers[fixture["format"]], entries
+
+
 def read_partitions(fixture, data):
     """Use the generator's fixed geometry, independently of any table fields."""
     family = fixture["format"]
@@ -831,6 +880,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_virtual_disk()
     elif format_id in ("fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "cramfs", "squashfs"):
         reader, entries = read_filesystem(fixture)
+    elif format_id in ("iso9660", "udf"):
+        reader, entries = read_optical(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
     elif format_id in ("ihex", "uefi"):

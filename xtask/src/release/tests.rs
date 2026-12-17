@@ -1287,7 +1287,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "archive_provider_count":11,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","dmg","cramfs","squashfs","vdi","vhd","vhdx","vmdk","qcow","qcow2"],
+            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","dmg","cramfs","squashfs","iso9660","udf","vdi","vhd","vhdx","vmdk","qcow","qcow2"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1834,6 +1834,9 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "squashfs/fragment",
         "squashfs/stored",
         "squashfs/export",
+        "iso9660/rock-ridge",
+        "udf/hdiutil-1.50",
+        "udf/newfs-2.50",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");
