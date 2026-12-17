@@ -159,10 +159,13 @@ What a mark has to do, from the platform rules above:
 
 The prompts set a direction and leave the concrete marks to the image
 model, which proposes its own concepts and explains each in a sentence; the
-owner chooses and asks for more (owner, 2026-12-17). The direction:
+owner chooses and asks for more (owner, 2026-12-17). The goal, in the
+owner's words: modern, beautiful, uncluttered, unique and attractive. The
+direction:
 
-- Character: precise, calm and trustworthy, a good system utility rather than
-  a toy. Crafted rather than flat clip art.
+- Character: modern and beautiful, uncluttered, unique to ArcForge and
+  attractive enough to pick out in a Dock full of icons; a well-made tool
+  people trust with their files, not a toy and not generic clip art.
 - Meaning: the name joins "arc" and "forge"; the app opens, looks inside and
   takes out. A mark can show one of these ideas or the name.
 - Inspiration, to be read loosely: forged and machined objects (an anvil, an
@@ -227,8 +230,8 @@ the label itself (see above); there only the glyph is needed.
 ```text
 Context: ArcForge is a desktop archive manager for macOS, Windows and Linux.
 It opens, browses and extracts ZIP, 7Z, RAR, TAR and disk images. Its name
-joins "arc" and "forge". It should feel precise, calm and trustworthy, like
-a good system utility, not playful.
+joins "arc" and "forge". Its icons should be modern, beautiful, uncluttered,
+unique and attractive: a well-made tool that people trust with their files.
 ```
 
 ### Shared block: the rules
@@ -254,8 +257,9 @@ make them, and show them in a 2 x 2 grid on a plain light gray background.
 Under the image, give each a short name and one sentence on what it means.
 
 Direction:
-- Character: precise, calm and trustworthy, a crafted system utility, not a
-  toy and not generic clip art.
+- Character: modern, beautiful, uncluttered, unique and attractive; a
+  well-made tool people trust with their files, not a toy and not generic
+  clip art. One idea, drawn with few shapes and generous space.
 - Meaning: "arc" and "forge"; opening an archive, looking inside, taking
   things out. Show one idea clearly rather than several at once.
 - Inspiration, to use loosely or not at all: forged and machined objects,
@@ -392,6 +396,8 @@ Requirements:
   weight, character); the archive family uses the mark's main color.
 - The four must look like one family and be told apart at 16 pixels by
   glyph and color alone.
+- Modern, beautiful and uncluttered, like the app mark: few shapes, no
+  decoration that does not help tell the families apart.
 - No box for archives, no zipper, no books bound by a strap.
 ```
 
