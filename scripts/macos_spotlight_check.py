@@ -17,7 +17,9 @@ it changes and deletes archives, removes the importer as Remove Spotlight
 Importer… does, and checks that the names leave the index. Spotlight picks up
 a changed file on its own schedule, which right after indexing was turned on
 can take long, so the check asks it to index the folder again (`mdimport -i`)
-after the change, as it does at the start.
+after the change, as it does at the start, and asks again for the changed
+archive once a minute: on macOS 15 a fresh VM once dropped the request and
+left the new file out of the index for ten minutes.
 
 It refuses to run when an importer is already installed, and removes
 everything it created, the importer included, even when a check fails.
@@ -48,12 +50,19 @@ def search(folder, text):
     return sorted(Path(line).name for line in found if line)
 
 
-def wait_for(folder, text, expected):
+def wait_for(folder, text, expected, again=()):
+    """Wait until a search for `text` finds `expected`. Spotlight in a VM
+    that has just started indexing sometimes drops a request to import a
+    new file; the files in `again` are asked for once a minute."""
     deadline = time.monotonic() + WAIT
+    asked = time.monotonic()
     while True:
         found = search(folder, text)
         if found == sorted(expected):
             return found
+        if again and time.monotonic() - asked > 60:
+            run("mdimport", "-i", *again)
+            asked = time.monotonic()
         if time.monotonic() > deadline:
             raise AssertionError(f"searching for {text!r} found {found}, expected {sorted(expected)}\n{state(folder, text)}")
         time.sleep(5)
@@ -185,7 +194,7 @@ def main():
         make("plain.7z", ["Reports", "notes.txt"], "--format", "7z")
         (archives / "plain.tar.xz").unlink()
         run("mdimport", "-i", archives)
-        wait_for(archives, changed, ["plain.7z"])
+        wait_for(archives, changed, ["plain.7z"], again=[archives / "plain.7z"])
         wait_for(archives, token, ["large.7z", "plain.rar", "plain.zip"])
         report.append("changed plain.7z found by its new name only; deleted plain.tar.xz gone")
 

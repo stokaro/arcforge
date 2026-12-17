@@ -89,4 +89,14 @@ contain. `mdimport -r` after the install indexed archives that existed before
 it. After the bundle was deleted, `mdimport -r` on another copy of it removed
 the names from the index, although `mdimport -L` kept listing the deleted
 importer for minutes. `scripts/macos_spotlight_check.py` repeats this with the
-packaged app; the pull request records its run.
+packaged app.
+
+In fresh macOS 15.7.7 and 26.6.2 VMs (arm64), with indexing turned on, the
+check passed: before the install only the ZIP was found, through macOS's own
+importer; after it, 7z, RAR, TAR in xz and ZIP by an inner name; a large 7z
+gave its names, and encrypted or damaged ones none; a changed archive was found
+by its new name only and a deleted one was gone; after the removal only the ZIP
+was found. Without the wait for the listing, the names stayed after the
+removal for ten minutes on both. On macOS 15 a fresh VM once left a changed
+archive out of the index for ten minutes after `mdimport -i`; the check asks
+again once a minute.

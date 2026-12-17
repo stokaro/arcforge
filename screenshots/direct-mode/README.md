@@ -13,6 +13,15 @@ The full, ad hoc signed ARM64 `ArcForge.app` from `cargo xtask package --release
 
 In the first run the selection was lost after each save, as a normal Save starts with none; `02eb86700` keeps the changed items selected, and this frame is from after it.
 
+## macOS 15
+
+The same script and package (`dacdaee7d`) in a disposable Tart VM with macOS 15.7.7 (24G720), light appearance; unedited 1920 × 1080 desktop PNGs at 1×. The scenes behave as on macOS 26; the alerts have macOS 15's centered layout with the app icon. `arcforge-cli list` read `Plan.html` from the file on disk here too.
+
+| Scene | Frame |
+| --- | --- |
+| Turn on | [01-turn-on-alert.png](macos-15-arm64/01-turn-on-alert.png) |
+| Rename saved at once | [02-rename-saved-at-once.png](macos-15-arm64/02-rename-saved-at-once.png) |
+
 ## Other systems
 
 The alert is the platform's own on Windows and Linux; their captures are not taken yet and are listed as open in epic #1.

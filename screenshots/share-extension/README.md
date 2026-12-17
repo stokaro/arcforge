@@ -17,6 +17,17 @@ The replay also asked `NSSharingService` for the services of a file URL, a text 
 
 To reproduce, install the package's `ArcForge.app` in /Applications of a disposable macOS session, open and quit it, and turn the extension on in System Settings → General → Login Items & Extensions → Sharing. In Finder select a file, choose File → Share… → ArcForge with ArcForge closed, then again with two files and a folder while it runs. `log show --predicate 'process == "arcforge-share"'` shows the extension's steps as counts.
 
+## macOS 15
+
+The package from `dacdaee7d`, which has the same extension, in a disposable Tart VM with macOS 15.7.7 (24G720), light appearance; unedited 1920 × 1080 desktop PNGs at 1×. The replay gave the same results as on macOS 26: off after the first launch, offered for a file and not for text or a web link once turned on, New Archive with "1 item selected" from a cold start and "3 items selected" with ArcForge running, and not offered after `pluginkit -e ignore`. The signed extension's only entitlement is the App Sandbox.
+
+| Scene | Frame |
+| --- | --- |
+| Share menu before turning it on | [01-share-menu-before-turning-on.png](macos-15-arm64/01-share-menu-before-turning-on.png) |
+| ArcForge in the Share menu | [02-share-menu-arcforge.png](macos-15-arm64/02-share-menu-arcforge.png) |
+| Cold start | [03-cold-start-new-archive.png](macos-15-arm64/03-cold-start-new-archive.png) |
+| Three items | [04-three-items-new-archive.png](macos-15-arm64/04-three-items-new-archive.png) |
+
 ## Other systems
 
 Windows has File Explorer's Compress with ArcForge… command ([#56](../desktop-file-actions/README.md)) instead; a Windows Share target needs package identity, which the MSI does not give. Linux desktops have no shared Share menu for files. Neither has a capture here.

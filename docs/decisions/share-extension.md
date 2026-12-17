@@ -77,5 +77,6 @@ Share… → ArcForge opened New Archive with "1 item selected" when ArcForge wa
 not running, and with "3 items selected" for two files and a folder when it
 was. ArcForge's log shows it read the file URLs from the service's pasteboard
 and consumed the sandbox extension that came with them. The shared files
-were unchanged. The [screenshots](../../screenshots/share-extension/README.md)
-and the pull request record the runs, macOS 15 among them.
+were unchanged. The same replay on macOS 15.7.7 gave the same results. The
+[screenshots](../../screenshots/share-extension/README.md) and the pull
+request record both runs.

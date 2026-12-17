@@ -13,6 +13,15 @@ The full, ad hoc signed ARM64 `ArcForge.app` from `cargo xtask package --release
 
 The first run of this script showed "*battery* and" as "batteryand": egui's slanted italics covered the space after them. `a349c2fb7` adds an italic correction; these frames are from after it.
 
+## macOS 15
+
+The same script and package (`dacdaee7d`) in a disposable Tart VM with macOS 15.7.7 (24G720), light appearance; unedited 1920 × 1080 desktop PNGs at 1×. The scenes behave as on macOS 26; the alerts have macOS 15's centered layout with the app icon.
+
+| Scene | Frame |
+| --- | --- |
+| Markdown | [01-markdown-rendered.png](macos-15-arm64/01-markdown-rendered.png) |
+| HTML | [02-html-rendered.png](macos-15-arm64/02-html-rendered.png) |
+
 ## Other systems
 
 Windows and Linux draw the same inspector view through egui; their captures are not taken yet and are listed as open in epic #1.

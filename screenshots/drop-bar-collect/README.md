@@ -15,6 +15,17 @@ The full, ad hoc signed ARM64 `ArcForge.app` from `cargo xtask package --release
 
 The drop on a tile itself needs a drag from Finder, which this script does not do; the unit tests cover the drop positions and their actions.
 
+## macOS 15
+
+The same script and package (`dacdaee7d`) in a disposable Tart VM with macOS 15.7.7 (24G720), light appearance; unedited 1920 × 1080 desktop PNGs at 1×. The scenes behave as on macOS 26; the alerts have macOS 15's centered layout with the app icon.
+
+| Scene | Frame |
+| --- | --- |
+| Empty window | [01-empty-window-drop-bar.png](macos-15-arm64/01-empty-window-drop-bar.png) |
+| Collect Mode on | [02-collect-mode-on.png](macos-15-arm64/02-collect-mode-on.png) |
+| Two copied files | [03-two-copied-files.png](macos-15-arm64/03-two-copied-files.png) |
+| New Archive | [04-new-archive-from-collection.png](macos-15-arm64/04-new-archive-from-collection.png) |
+
 ## Other systems
 
 Windows and Linux draw the tiles and the list in egui as on macOS; their captures are not taken yet and are listed as open in epic #1.
