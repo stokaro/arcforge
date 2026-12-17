@@ -133,6 +133,19 @@ pub(super) struct Fixture {
     /// under their own name, each with the rule that says so.
     #[serde(default)]
     pub unwritten: Vec<Unwritten>,
+    /// Files written beside the fixture that it names, such as the BIN
+    /// files of a CUE sheet.
+    #[serde(default)]
+    pub sidecars: Vec<SidecarFile>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SidecarFile {
+    /// `path` or `path#member`, as a fixture's source.
+    pub source: String,
+    pub name: String,
+    pub sha256: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -368,7 +381,7 @@ pub(super) fn source_bytes(source: &str) -> Vec<u8> {
     };
     let file = repository().join(path);
     let hex_of = |text: &str| -> Vec<u8> { decode_hex(source, text) };
-    if path.ends_with(".img.gz") && member == Some("disk") {
+    if path.ends_with(".gz") && member == Some("disk") {
         use std::io::Read;
         let mut disk = Vec::new();
         let packed = std::fs::File::open(&file).unwrap();

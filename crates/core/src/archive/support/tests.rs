@@ -1108,13 +1108,14 @@ fn the_report_is_versioned_and_states_every_status_meaning() {
 fn files_with_the_extension_of_a_listed_format_open() {
     for extension in [
         "zip", "ZIP", "rar", "Rar", "gz", "bz2", "xz", "zst", "lzma", "7z", "7Z", "tar", "tgz",
-        "TXZ", "a", "cpio", "cpgz", "xar", "deb", "rpm", "pkg", "cab", "CAB",
+        "TXZ", "a", "cpio", "cpgz", "xar", "deb", "rpm", "pkg", "cab", "CAB", "iso", "nrg", "cue",
+        "mds", "isz",
     ] {
         assert!(opens_extension(extension), "{extension}");
     }
     // Planned formats, other names of a format, and file types that are
     // ZIP inside but are not offered as archives stay out.
-    for extension in ["iso", "hdr", "docx", "jar", "rar5", "txt", ""] {
+    for extension in ["hdr", "bin", "mdf", "docx", "jar", "rar5", "txt", ""] {
         assert!(!opens_extension(extension), "{extension}");
     }
 }

@@ -10,11 +10,12 @@ func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 
 let env = ProcessInfo.processInfo.environment
 let args = CommandLine.arguments
-try require(args.count == 3 && env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted", "Requires an isolated hosted desktop")
+try require((3...4).contains(args.count) && env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted", "Requires an isolated hosted desktop")
 try require(CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted(), "Native desktop permissions unavailable")
 let app = Process()
 let out = URL(fileURLWithPath: args[2], isDirectory: true)
 app.executableURL = URL(fileURLWithPath: args[1])
+if args.count == 4 { app.arguments = [args[3]] }
 app.environment = env.merging(["ARCFORGE_PORTABLE_HOME": out.appendingPathComponent("settings").path]) { _, new in new }
 try app.run()
 defer { if app.isRunning { app.terminate() } }
@@ -43,7 +44,7 @@ let display = CGDisplayBounds(displayID)
 let backingScale = NSScreen.screens.first {
     ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
 }?.backingScaleFactor ?? 0
-var size = CGSize(width: min(1120, display.width - 80), height: min(700, display.height - 140))
+var size = CGSize(width: min(1174, display.width - 80), height: min(700, display.height - 140))
 var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
 _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
 // Move to the target display before resizing so the size is not clamped
@@ -169,7 +170,8 @@ func replay(left: Bool) throws {
     let narrow = left ? 125.0 : 200.0
     let closeAt = left ? 72.0 : 130.0
     let returnAt = left ? 86.0 : 154.0
-    let final = left ? 195.0 : 298.0
+    // Reopen Files past its former cap and use that width for the next collapse.
+    let final = left ? min(480.0, width - 580.0) : 298.0
     func point(_ distance: Double) -> CGPoint {
         CGPoint(x: left ? distance : width - distance, y: 76)
     }

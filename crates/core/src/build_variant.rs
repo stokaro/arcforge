@@ -112,6 +112,29 @@ impl BuildVariant {
         !self.is_sandboxed()
     }
 
+    /// Whether the edition may update itself, as the planned updater (#100)
+    /// would. The Mac App Store delivers the updates of its editions, and App
+    /// Review allows no other way (guideline 2.4.5 (vii)). The updater asks
+    /// this before it offers anything; the other editions keep the choice.
+    pub const fn may_update_itself(self) -> bool {
+        !self.is_sandboxed()
+    }
+
+    /// Whether the edition may run code that does not come in its bundle,
+    /// such as the archive plugins of #114. App Review forbids downloading
+    /// code that adds functions (guidelines 2.4.5 (iv) and 2.5.2), so the
+    /// store editions have only what was reviewed.
+    pub const fn may_load_outside_code(self) -> bool {
+        !self.is_sandboxed()
+    }
+
+    /// Whether Help offers Install Command-Line Tool. The tool and its
+    /// Midnight Commander setup are written outside the container, and the
+    /// store editions do not carry `arcforge-cli`.
+    pub const fn installs_command_line_tool(self) -> bool {
+        !self.is_sandboxed()
+    }
+
     /// The edition as a report names it, `None` for the full one. What an
     /// edition leaves out must not be taken for a bug.
     pub const fn edition(self) -> Option<&'static str> {
@@ -208,6 +231,19 @@ mod tests {
     use crate::archive::tar::TarWriteOptions;
 
     use super::*;
+
+    /// The store editions get updates and code only from the Mac App Store
+    /// (#635); the others keep the updater, plugins and the command-line tool
+    /// that are planned or present for them.
+    #[test]
+    fn only_the_store_editions_leave_out_updates_outside_code_and_the_tool() {
+        for variant in BuildVariant::ALL {
+            let direct = matches!(variant, BuildVariant::Full | BuildVariant::Free);
+            assert_eq!(variant.may_update_itself(), direct, "{variant:?}");
+            assert_eq!(variant.may_load_outside_code(), direct, "{variant:?}");
+            assert_eq!(variant.installs_command_line_tool(), direct, "{variant:?}");
+        }
+    }
 
     /// The owner's list (#784): ZIP and TAR, and everything else read-only.
     #[test]

@@ -10,9 +10,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, ExtractionLimits,
-    ExtractionSelection, ExtractionStatus, FilenamePolicy, OpenRequest, TraversalBudget,
-    TraversalLimits, builtin_registry, diagnose_open, extract_archive, open_archive, preview_entry,
+    ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, ConflictChoice,
+    ExtractionLimits, ExtractionOptions, ExtractionSelection, ExtractionStatus, FilenamePolicy,
+    OpenRequest, Placement, SkipReason, TraversalBudget, TraversalLimits, builtin_registry,
+    diagnose_open, extract_archive, extract_archive_with, open_archive, preview_entry,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
 
@@ -76,17 +77,27 @@ fn encrypted_zip() -> Vec<u8> {
 
 /// A POSIX TAR of regular files.
 fn tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let members: Vec<_> = entries
+        .iter()
+        .map(|(name, data)| (*name, b'0', "", *data))
+        .collect();
+    tar_members(&members)
+}
+
+/// TAR members as name, type flag, link target and data.
+fn tar_members(entries: &[(&str, u8, &str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
-    for (name, data) in entries {
+    for (name, kind, link, data) in entries {
         let mut header = [0_u8; 512];
         header[..name.len()].copy_from_slice(name.as_bytes());
+        header[157..157 + link.len()].copy_from_slice(link.as_bytes());
         header[100..107].copy_from_slice(b"0000644");
         header[108..115].copy_from_slice(b"0000000");
         header[116..123].copy_from_slice(b"0000000");
         header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
         header[136..147].copy_from_slice(b"14761731160");
         header[148..156].copy_from_slice(b"        ");
-        header[156] = b'0';
+        header[156] = *kind;
         header[257..263].copy_from_slice(b"ustar\0");
         header[263..265].copy_from_slice(b"00");
         let sum: u32 = header.iter().copied().map(u32::from).sum();
@@ -441,4 +452,163 @@ fn every_operation_that_writes_refuses() {
     );
     assert!(!converted.exists());
     assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+/// The shared extraction checks hold in this edition too: no entry writes
+/// outside the destination, a link that leads out is not made, and two
+/// entries for one path are refused before anything is written.
+#[test]
+fn unsafe_paths_links_and_collisions_never_touch_outside_files() {
+    let folder = Folder::new("unsafe");
+    let outside = folder.write("outside.txt", b"keep");
+    let unsafe_archives = [
+        ("zip-parent.zip", zip(&[("../outside.txt", b"evil")])),
+        (
+            "tar-parent.tar.gz",
+            gzip(&tar(&[("../outside.txt", b"evil")])),
+        ),
+        (
+            "tar-nested.tar.gz",
+            gzip(&tar(&[("a/../../outside.txt", b"evil")])),
+        ),
+        (
+            "tar-absolute.tgz",
+            gzip(&tar(&[("/tmp/arcforge-unpacker-absolute", b"evil")])),
+        ),
+    ];
+    for (name, bytes) in unsafe_archives {
+        let snapshot =
+            open(&folder.write(name, &bytes)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let destination = folder.0.join(format!("{name}-out"));
+        let result = extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &destination,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
+        assert!(
+            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+            "{name}: {result:?}"
+        );
+        assert!(!destination.exists(), "{name} made its destination");
+    }
+    assert_eq!(fs::read(&outside).unwrap(), b"keep");
+    assert!(!Path::new("/tmp/arcforge-unpacker-absolute").exists());
+
+    let links = gzip(&tar_members(&[
+        ("escape", b'2', "../", b""),
+        ("safe.txt", b'0', "", b"ok"),
+    ]));
+    let snapshot = open(&folder.write("links.tar.gz", &links)).unwrap();
+    let destination = folder.0.join("links-out");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(
+        report
+            .skipped
+            .iter()
+            .any(|skipped| skipped.path == "escape"
+                && skipped.reason == SkipReason::LinkTargetOutside),
+        "{:?}",
+        report.skipped
+    );
+    assert!(fs::symlink_metadata(destination.join("escape")).is_err());
+    assert_eq!(fs::read(destination.join("safe.txt")).unwrap(), b"ok");
+
+    let case = zip(&[("Read.txt", b"1"), ("read.txt", b"2")]);
+    let snapshot = open(&folder.write("case.zip", &case)).unwrap();
+    let destination = folder.0.join("case-out");
+    let result = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(result, Err(ArchiveError::PathCollision { .. })),
+        "{result:?}"
+    );
+    assert!(!destination.exists());
+}
+
+/// A file that is already there stops the extraction unless the user chose
+/// otherwise, Keep Both leaves it as it was, and a canceled extraction
+/// leaves no output behind.
+#[test]
+fn existing_files_and_cancellation_keep_what_is_on_disk() {
+    let folder = Folder::new("conflicts");
+    let archive = folder.write("archive.zip", &ordinary_zip());
+    let snapshot = open(&archive).unwrap();
+    let destination = folder.0.join("existing");
+    fs::create_dir_all(&destination).unwrap();
+    fs::write(destination.join("notes.txt"), b"mine").unwrap();
+    let into_existing = |files: ConflictChoice| ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        files,
+        ..ExtractionOptions::default()
+    };
+    let extract = |options: &ExtractionOptions, cancel: &CancellationToken, to: &Path| {
+        extract_archive_with(
+            &snapshot,
+            &ExtractionSelection::All,
+            to,
+            options,
+            &ExtractionLimits::default(),
+            cancel,
+            &mut |_| {},
+        )
+    };
+
+    let stopped = extract(
+        &into_existing(ConflictChoice::Stop),
+        &CancellationToken::new(),
+        &destination,
+    );
+    assert!(stopped.is_err(), "{stopped:?}");
+    assert_eq!(fs::read(destination.join("notes.txt")).unwrap(), b"mine");
+    assert!(!destination.join("docs").exists());
+
+    let report = extract(
+        &into_existing(ConflictChoice::KeepBoth),
+        &CancellationToken::new(),
+        &destination,
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(destination.join("notes.txt")).unwrap(), b"mine");
+    let mut names: Vec<_> = fs::read_dir(&destination)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert!(
+        names
+            .iter()
+            .any(|name| name != "notes.txt" && name.starts_with("notes")),
+        "{names:?}"
+    );
+
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let canceled = folder.0.join("canceled");
+    let result = extract(&ExtractionOptions::default(), &cancel, &canceled);
+    match result {
+        Ok(report) => assert_eq!(report.status, ExtractionStatus::Cancelled),
+        Err(error) => assert!(matches!(error, ArchiveError::Cancelled), "{error}"),
+    }
+    assert!(!canceled.join("notes.txt").exists());
+    assert!(!canceled.join("docs/readme.txt").exists());
+    assert_eq!(fs::read(&archive).unwrap(), ordinary_zip());
 }

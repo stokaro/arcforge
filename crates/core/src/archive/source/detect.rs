@@ -278,12 +278,11 @@ pub(in crate::archive) fn detect_with_progress(
         // Read a nearby signature while the first block is still in the
         // host's read-ahead cache. A recognized wrapper at the end of the
         // file still takes precedence over its guest's file system.
-        for probe in [
-            provider.adapter.signature_at(&prefix),
-            provider.adapter.trailer_signature(length),
-        ]
-        .into_iter()
-        .flatten()
+        for probe in provider
+            .adapter
+            .signatures_at(&prefix)
+            .into_iter()
+            .chain(provider.adapter.trailer_signature(length))
         {
             if !(1..=PROBE_BYTES).contains(&probe.length)
                 || probe.offset > length

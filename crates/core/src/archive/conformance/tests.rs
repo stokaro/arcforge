@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::manifest::{Manifest, REQUIRED_CATEGORIES, load, repository, sha256, source_bytes};
+use super::manifest::{
+    Fixture, Manifest, REQUIRED_CATEGORIES, load, repository, sha256, source_bytes,
+};
 use super::mutate::{Mutation, apply};
 use super::readers::{self, Attempt, ReadEntry};
 use super::report::{self, Outcome};
@@ -546,6 +548,34 @@ fn a_wrong_expectation_fails_its_case() {
     assert!(failed.contains("raw_extract"), "{failed:?}");
     assert!(failed.contains("read_stream"), "{failed:?}");
     assert!(!failed.contains("detect"), "{failed:?}");
+}
+
+/// A fixture's sidecars are written beside it and held to their digests:
+/// without them, or with other bytes, the fixture fails to open.
+#[test]
+fn a_fixture_fails_without_its_sidecars_or_with_other_bytes() {
+    let manifest = load();
+    let fixture = manifest
+        .fixtures
+        .iter()
+        .find(|fixture| !fixture.sidecars.is_empty())
+        .unwrap();
+    let failed = |fixture: &Fixture| -> BTreeSet<String> {
+        let mut run = Run::new(&manifest);
+        run.positive(fixture);
+        run.cases
+            .iter()
+            .filter(|case| case.outcome == Outcome::Failed)
+            .map(|case| case.operation.clone())
+            .collect()
+    };
+    assert!(failed(fixture).is_empty(), "{}", fixture.id);
+    let mut changed = fixture.clone();
+    changed.sidecars[0].sha256 = "0".repeat(64);
+    assert!(failed(&changed).contains("detect"), "{}", fixture.id);
+    let mut alone = fixture.clone();
+    alone.sidecars.clear();
+    assert!(failed(&alone).contains("detect"), "{}", fixture.id);
 }
 
 /// A negative case that expects another error fails.

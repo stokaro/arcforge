@@ -1,7 +1,9 @@
 //! Independent, compressed regular test images. Only the test loader inflates them.
 mod compressed;
+mod discs;
 mod ext;
 mod ntfs;
+mod optical;
 use super::*;
 use std::io::Read as _;
 

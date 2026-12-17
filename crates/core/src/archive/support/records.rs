@@ -1453,10 +1453,137 @@ const COMPRESSED_VOLUME_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
+const OPTICAL_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the volume descriptors from byte 32768, also behind a hybrid image's partition table.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read one directory tree without mounting the image.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show recorded modes, owners and modification times as information.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Follow file extents, logical zeros and zisofs blocks.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Use the common link policy. Skip device nodes, sockets and FIFOs. Leave privileged modes alone.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Read the original file bytes.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check descriptor tags, CRCs and extent ranges. File contents have no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
 const VOLUME_RANGES: &[CodecRecord] = &[package_codec(
     "stored",
     "File data from a volume, including logical zeros where supported.",
 )];
+
+const DISC_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the NRG footer, the MDS or ISZ signature, or the commands of a CUE sheet.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "List one file per track: a data track as its 2048-byte sectors, a Mode 2 Form 2 track as its 2324-byte sectors, audio as WAV or AIFF.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Show each track's mode, start sector on the disc, sector count, pregap and file.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read sectors in place without their headers and subchannel bytes. Decode ISZ one chunk at a time.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Export a track file or open a data track as its file system.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "A track file already holds the track's user data.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check the sync, address and EDC of raw data sectors and the zlib or bzip2 checks of ISZ chunks. Audio and 2048-byte sectors have no checksum.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
+/// A CUE sheet or an MDS descriptor reads the files it names.
+const SIDECAR_FEATURES: &[FeatureRecord] = &[
+    OBJECT_FEATURES[0],
+    OBJECT_FEATURES[1],
+    OBJECT_FEATURES[2],
+    feature(
+        F::Volumes,
+        S::Partial,
+        &[],
+        "The files the sheet or descriptor names, resolved beside it and read as one source.",
+    ),
+    OBJECT_FEATURES[4],
+    OBJECT_FEATURES[5],
+];
+
+const DISC_SECTORS: &[CodecRecord] = &[package_codec("stored", "Track sectors read in place.")];
+
+const fn disc(
+    id: &'static str,
+    label: &'static str,
+    extensions: &'static [&'static str],
+    boundary: &'static str,
+) -> FormatRecord {
+    FormatRecord {
+        matrix_row: MATRIX_ROWS[23],
+        operations: DISC_OPERATIONS,
+        codecs: DISC_SECTORS,
+        ..partition(id, label, extensions, boundary)
+    }
+}
 
 const fn volume(
     id: &'static str,
@@ -2826,22 +2953,76 @@ pub const RECORDS: &[FormatRecord] = &[
         &[105],
         "Overlay tables with ZIP and LZMA composition, not a magic-only scan.",
     ),
-    pending(
-        "iso9660",
-        "ISO-9660 and UDF images",
-        22,
-        &["iso", "joliet", "rock ridge", "udf"],
-        &[106],
-        "Extensions and revisions are explicit; ISO writing needs its own decision record.",
+    FormatRecord {
+        aliases: &["joliet", "rock ridge"],
+        operations: OPTICAL_OPERATIONS,
+        codecs: &[
+            package_codec("stored", "File extents read in place."),
+            package_codec(
+                "deflate",
+                "zisofs blocks recorded by Rock Ridge ZF entries.",
+            ),
+        ],
+        ..volume(
+            "iso9660",
+            "ISO 9660 image",
+            22,
+            &["iso"],
+            "ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files and El Torito boot images are not listed. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).",
+        )
+    },
+    FormatRecord {
+        operations: OPTICAL_OPERATIONS,
+        ..volume(
+            "udf",
+            "UDF image",
+            22,
+            &[],
+            "UDF 1.02 to 2.60 on type 1 partitions and the UDF 2.50 metadata partition, with short and long allocation descriptors, embedded data and symbolic links. No virtual (VAT) or sparable partitions, ICB strategy 4096 or extended allocation descriptors. A bridge disc opens its UDF tree. See [Disk images](disk-images.md#optical-images-106).",
+        )
+    },
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        ..disc(
+            "cue",
+            "CUE sheet",
+            // The BIN files open through their sheet; alone they are data.
+            &["cue"],
+            "BINARY and MOTOROLA files with AUDIO, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. No CD+G tracks or WAVE, AIFF and MP3 files. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+        )
+    },
+    disc(
+        "nrg",
+        "Nero image",
+        &["nrg"],
+        "Nero 5.5 and later (NER5) and older (NERO) images, disc at once or track at once, with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
     ),
-    pending(
-        "optical-wrappers",
-        "NRG, CUE/BIN, MDF/MDS and ISZ images",
-        23,
-        &["nrg", "cue", "bin", "mdf", "mds", "isz"],
-        &[106],
-        "One task per wrapper, track layout or chunk format; no generic 7-Zip assumption.",
-    ),
+    FormatRecord {
+        features: SIDECAR_FEATURES,
+        ..disc(
+            "mds",
+            "Alcohol 120% image",
+            // An MDF opens through its descriptor; .mdf also names databases.
+            &["mds"],
+            "MDS version 1 descriptors with one MDF, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX) or split MDF files. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+        )
+    },
+    FormatRecord {
+        codecs: &[
+            package_codec("stored", "Stored chunks and zero chunks."),
+            package_codec("deflate", "zlib chunks."),
+            package_codec(
+                "bzip2",
+                "bzip2 chunks, whose stream signature UltraISO overwrites.",
+            ),
+        ],
+        ..disc(
+            "isz",
+            "ISZ image",
+            &["isz"],
+            "ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. No encrypted images or images split into segments. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+        )
+    },
     partition(
         "mbr",
         "MBR partition table",

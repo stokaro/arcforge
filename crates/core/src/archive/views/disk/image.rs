@@ -1,5 +1,7 @@
 //! A validated run map is shared by random access and export. Store an
 //! end offset per run so a range read locates its starting block directly.
+//! A strided map reads a fixed part of each stored sector, such as the 2048
+//! user bytes of a 2352-byte CD sector, and checks the whole sector first.
 use super::super::super::source::{ImageOrigin, ReadSource, SourceIdentity, SourceLayer};
 use super::super::index::Piece;
 use super::{ArchiveError, FormatDetail, Index, Span, bad};
@@ -11,10 +13,28 @@ struct Run {
     physical: Option<u64>,
 }
 
+/// The longest stored sector a strided map reads at once.
+pub(in crate::archive::views) const MAX_PITCH: u64 = 2448;
+
+/// Stored sectors of `pitch` bytes, each holding `unit` logical bytes at
+/// `offset`. `check` sees each whole stored sector, with its index from the
+/// start of the map and `seed`, before any of its bytes are returned.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::archive::views) struct Stride {
+    pub pitch: u64,
+    pub offset: u64,
+    pub unit: u64,
+    pub seed: u32,
+    pub check: fn(&[u8], u64, u32) -> Result<(), ArchiveError>,
+}
+
 #[derive(Debug)]
 pub(in crate::archive::views) struct Mapping {
     runs: Vec<Run>,
     sector: Option<u64>,
+    stride: Option<Stride>,
+    /// The disc sector of the map's first sector, for a CD data track.
+    disc: Option<u64>,
     pub len: u64,
     pub stored: u64,
 }
@@ -27,8 +47,45 @@ impl Mapping {
         Self {
             runs: vec![],
             sector: None,
+            stride: None,
+            disc: None,
             len: 0,
             stored: 0,
+        }
+    }
+
+    /// A map of whole stored sectors. Every data run must hold whole
+    /// units, and holes are not allowed.
+    pub(super) fn strided(stride: Stride) -> Result<Self, ArchiveError> {
+        if stride.unit == 0
+            || stride.pitch > MAX_PITCH
+            || stride
+                .offset
+                .checked_add(stride.unit)
+                .is_none_or(|end| end > stride.pitch)
+        {
+            return Err(bad("invalid sector layout"));
+        }
+        Ok(Self {
+            sector: Some(stride.unit),
+            stride: Some(stride),
+            ..Self::new()
+        })
+    }
+
+    /// Record that the map's first sector is sector `lba` of a disc.
+    pub(super) fn on_disc(&mut self, lba: u64) {
+        self.disc = Some(lba);
+    }
+
+    /// The stored bytes behind `len` logical bytes of one run.
+    fn physical(&self, len: u64) -> Result<u64, ArchiveError> {
+        match self.stride {
+            None => Ok(len),
+            Some(s) if len.is_multiple_of(s.unit) => (len / s.unit)
+                .checked_mul(s.pitch)
+                .ok_or_else(|| bad("stored size overflow")),
+            Some(_) => Err(bad("partial stored sector")),
         }
     }
 
@@ -43,7 +100,27 @@ impl Mapping {
         self.push(ix, Some(area.at), area.len)
     }
 
+    /// `count` stored sectors of a strided map, the first at `at`.
+    pub(super) fn sectors(
+        &mut self,
+        ix: &mut Index<'_>,
+        at: u64,
+        count: u64,
+    ) -> Result<(), ArchiveError> {
+        let unit = self
+            .stride
+            .ok_or_else(|| bad("sectors in a plain map"))?
+            .unit;
+        let len = count
+            .checked_mul(unit)
+            .ok_or_else(|| bad("logical size overflow"))?;
+        self.push(ix, Some(at), len)
+    }
+
     pub(super) fn hole(&mut self, ix: &mut Index<'_>, len: u64) -> Result<(), ArchiveError> {
+        if self.stride.is_some() {
+            return Err(bad("a hole in a strided map"));
+        }
         self.push(ix, None, len)
     }
 
@@ -61,13 +138,17 @@ impl Mapping {
             .checked_add(len)
             .ok_or_else(|| bad("logical size overflow"))?;
         if physical.is_some() {
-            self.stored += len;
+            self.stored = self
+                .stored
+                .checked_add(self.physical(len)?)
+                .ok_or_else(|| bad("stored size overflow"))?;
         }
         let last_start = self.runs.iter().rev().nth(1).map_or(0, |p| p.end);
+        let last_len = self.physical(self.len - last_start)?;
         if let Some(last) = self.runs.last_mut()
             && match (last.physical, physical) {
                 (None, None) => true,
-                (Some(left), Some(right)) => left.checked_add(self.len - last_start) == Some(right),
+                (Some(left), Some(right)) => left.checked_add(last_len) == Some(right),
                 _ => false,
             }
         {
@@ -124,7 +205,14 @@ impl Mapping {
         for run in &self.runs[first..] {
             let stop = run.end.min(end);
             if let Some(base) = run.physical {
-                stored += source.stored_bytes(base + (at - start), stop - at);
+                stored += match self.stride {
+                    None => source.stored_bytes(base + (at - start), stop - at),
+                    Some(s) => {
+                        let first = (at - start) / s.unit;
+                        let last = (stop - start - 1) / s.unit;
+                        source.stored_bytes(base + first * s.pitch, (last - first + 1) * s.pitch)
+                    }
+                };
             }
             if stop == end {
                 break;
@@ -154,6 +242,29 @@ impl Mapping {
             buf[..n].fill(0);
             return Ok((n, 0));
         };
+        if let Some(s) = self.stride {
+            let index = (at - start) / s.unit;
+            let within = (at - start) % s.unit;
+            let n = n.min((s.unit - within) as usize);
+            let pos = index
+                .checked_mul(s.pitch)
+                .and_then(|o| base.checked_add(o))
+                .ok_or_else(|| bad("stored sector position overflow"))?;
+            let mut sector = [0; MAX_PITCH as usize];
+            let sector = &mut sector[..s.pitch as usize];
+            let mut filled = 0;
+            while filled < sector.len() {
+                let read = source.read_at(pos + filled as u64, &mut sector[filled..])?;
+                if read == 0 || read > sector.len() - filled {
+                    return Err(bad("short stored sector"));
+                }
+                filled += read;
+            }
+            (s.check)(sector, at / s.unit, s.seed)?;
+            let from = (s.offset + within) as usize;
+            buf[..n].copy_from_slice(&sector[from..from + n]);
+            return Ok((n, source.stored_bytes(pos, s.pitch)));
+        }
         let pos = base
             .checked_add(at - start)
             .ok_or_else(|| bad("logical block position overflow"))?;
@@ -190,6 +301,9 @@ struct Disk {
 impl ReadSource for Disk {
     fn logical_sector(&self) -> Option<u64> {
         self.map.sector
+    }
+    fn disc_sector(&self) -> Option<u64> {
+        self.map.disc
     }
     fn stored_bytes(&self, at: u64, len: u64) -> u64 {
         self.map.stored_bytes(self.parent.as_ref(), at, len)

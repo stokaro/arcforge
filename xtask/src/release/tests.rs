@@ -779,6 +779,27 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
         .unwrap_err()
         .to_string();
     assert!(error.contains(bundled_cli), "{error}");
+    // Nor an updater framework or a plugin the review did not see (#635).
+    for (extra, named) in [
+        (
+            "ArcForge.app/Contents/Frameworks/Sparkle.framework/Sparkle",
+            "Frameworks",
+        ),
+        (
+            "ArcForge.app/Contents/PlugIns/Provider.bundle/Contents/MacOS/Provider",
+            "Provider.bundle",
+        ),
+    ] {
+        let copy = Directory::new()?;
+        crate::package::copy_directory(&unpacked.0, &copy.0)?;
+        let path = copy.0.join(extra);
+        fs::create_dir_all(path.parent().expect("parent"))?;
+        fs::write(&path, b"code the review did not see")?;
+        let error = verify_bundle_inventory(&root, &copy.0, store)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(named), "{error}");
+    }
     // The release gate reads `dist` and expects no such file there.
     let error = verify_inventory(&manifest, &dist, true, true)
         .unwrap_err()
@@ -1287,7 +1308,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "archive_provider_count":11,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","dmg","cramfs","squashfs","vdi","vhd","vhdx","vmdk","qcow","qcow2"],
+            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1834,6 +1855,13 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "squashfs/fragment",
         "squashfs/stored",
         "squashfs/export",
+        "iso9660/rock-ridge",
+        "udf/hdiutil-1.50",
+        "udf/newfs-2.50",
+        "cue/mode2-2336",
+        "nrg/track-at-once",
+        "mds/two-sessions",
+        "isz/zlib",
     ] {
         for operation in ["list", "test", "raw_extract"] {
             let id = format!("{fixture}/{operation}");

@@ -277,6 +277,8 @@ impl Run<'_> {
                     fixture.input_sha256
                 )],
             );
+        } else if let Some(problem) = write_sidecars(fixture, &scratch) {
+            fail("detect", vec![problem]);
         } else {
             let path = scratch.path(&fixture.name);
             fs::write(&path, &bytes).unwrap();
@@ -336,12 +338,24 @@ impl Run<'_> {
         let name = case.name.as_ref().unwrap_or(&fixture.name);
         let path = scratch.path(name);
         fs::write(&path, &bytes).unwrap();
+        // A case with its own source has no sidecars.
+        let mut problems: Vec<String> = case
+            .source
+            .is_none()
+            .then(|| write_sidecars(fixture, &scratch))
+            .flatten()
+            .into_iter()
+            .collect();
         let output = scratch.path("out");
-        let mut problems = negative_problems(case, fixture, &path, &output);
+        problems.extend(negative_problems(case, fixture, &path, &output));
         if sha256(&fs::read(&path).unwrap()) != input {
             problems.push("the source changed".into());
         }
-        problems.extend(escapes(&scratch, name));
+        let mut inputs = vec![name.as_str()];
+        if case.source.is_none() {
+            inputs.extend(fixture.sidecars.iter().map(|s| s.name.as_str()));
+        }
+        problems.extend(escapes(&scratch, &inputs));
         let case_sha256 = case_sha256(&self.raw, "negative", &case.id);
         self.record(CaseFields {
             id: case.id.clone(),
@@ -1465,13 +1479,30 @@ fn escaped(root: &Path, name: &str) -> Option<PathBuf> {
     outside.then_some(path)
 }
 
-/// Anything in the case's folder besides the fixture and the extraction
-/// output escaped it.
-fn escapes(scratch: &Scratch, fixture_name: &str) -> Vec<String> {
+/// Write the files `fixture` names beside it. A sidecar whose bytes differ
+/// from the manifest is the case's problem.
+fn write_sidecars(fixture: &Fixture, scratch: &Scratch) -> Option<String> {
+    for sidecar in &fixture.sidecars {
+        let bytes = source_bytes(&sidecar.source);
+        let digest = sha256(&bytes);
+        if digest != sidecar.sha256 {
+            return Some(format!(
+                "the sidecar {} has SHA-256 {digest}, the manifest says {}",
+                sidecar.name, sidecar.sha256
+            ));
+        }
+        fs::write(scratch.path(&sidecar.name), &bytes).unwrap();
+    }
+    None
+}
+
+/// Anything in the case's folder besides its input files and the
+/// extraction output escaped it.
+fn escapes(scratch: &Scratch, inputs: &[&str]) -> Vec<String> {
     fs::read_dir(scratch.root())
         .unwrap()
         .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name != fixture_name && name != "out")
+        .filter(|name| !inputs.contains(&name.as_str()) && name != "out")
         .map(|name| format!("{name} appeared beside the destination"))
         .collect()
 }

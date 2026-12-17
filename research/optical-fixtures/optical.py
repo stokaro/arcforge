@@ -1,0 +1,279 @@
+"""Build ISO 9660 and UDF images with independent tools and check them.
+
+`linux OUT` runs in Debian with xorriso, genisoimage, bsdtar and libudfread.
+It writes the ISO 9660, Rock Ridge, Joliet and UDF 1.02 bridge images.
+
+`macos OUT` runs on macOS. hdiutil writes Joliet and UDF 1.02 and 1.50
+images; newfs_udf formats UDF 2.01, 2.50 and 2.60 volumes and the system
+UDF driver writes the same tree into them through a temporary mount.
+
+`pack DIR` compresses the images into tests/fixtures/disk.
+
+genisoimage records the current time in its volume descriptors, so its
+images differ from run to run; xorriso and hdiutil follow the tree.
+
+`check DIR` runs in Debian. It lists every image with libudfread (UDF) or
+bsdtar (ISO 9660) and compares paths and bytes with the tree. `mounted DIR`
+runs on macOS and reads the UDF 2.50 and 2.60 images through a read-only
+mount, which libudfread cannot read.
+"""
+
+import argparse
+import gzip
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+STAMP = 1735689600  # 2025-01-01 00:00:00 UTC
+HERE = Path(__file__).resolve().parent
+
+
+def content():
+    """Files and their bytes. Folders come from the paths."""
+    return {
+        "README.txt": b"ArcForge optical input\n",
+        "Docs/Guide.txt": b"A file one folder down.\n",
+        "Blank.txt": b"",
+        "Привет.txt": "Не только ASCII.\n".encode(),
+        "Data/Samples.bin": b"Lake" * 1024 + hashlib.shake_256(b"sample").digest(5000),
+        "A/B/C/D/E/F/G/H/I/deep.txt": b"Nine levels down.\n",
+        "A rather long file name for Joliet and UDF.txt": b"Long.\n",
+    }
+
+
+def compressed():
+    """Files that xorriso stores with zisofs."""
+    return {
+        "README.txt": b"ArcForge optical input\n" * 400,
+        "Data/Samples.bin": content()["Data/Samples.bin"],
+        "Data/Zeros.bin": bytes(200000) + b"end",
+    }
+
+
+FOLDERS = ["Empty"]
+LINK = ("Link", "README.txt")
+
+
+def tree(root, link=True):
+    for name, data in content().items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    for name in FOLDERS:
+        (root / name).mkdir(parents=True, exist_ok=True)
+    if link:
+        os.symlink(LINK[1], root / LINK[0])
+    for path in sorted(root.rglob("*"), key=lambda p: -len(p.parts)):
+        os.utime(path, (STAMP, STAMP), follow_symlinks=False)
+    os.utime(root, (STAMP, STAMP))
+
+
+def expected(link):
+    folders = set(FOLDERS)
+    for name in content():
+        parts = name.split("/")[:-1]
+        folders.update("/".join(parts[: i + 1]) for i in range(len(parts)))
+    files = dict(content())
+    if link:
+        files[LINK[0]] = LINK[1]
+    return folders, files
+
+
+def run(*args, **kw):
+    print("+", " ".join(str(a) for a in args))
+    return subprocess.run(args, check=True, **kw)
+
+
+def linux(out, work):
+    src = work / "Files"
+    tree(src)
+    env = dict(os.environ, SOURCE_DATE_EPOCH=str(STAMP))
+    run("xorriso", "-as", "mkisofs", "-quiet", "-R", "-J", "-joliet-long",
+        "-V", "ROCKRIDGE", "-o", out / "rock-ridge-joliet.iso", src, env=env)
+    # Deeper than eight levels: genisoimage moves I into rr_moved and
+    # records CL, PL and RE entries.
+    run("genisoimage", "-quiet", "-R", "-V", "RELOCATED", "-o",
+        out / "relocated.iso", src, env=env)
+    # Plain ISO 9660 level 1 names, no extensions. -D keeps the deep tree.
+    plain = work / "Plain"
+    tree(plain, link=False)
+    run("genisoimage", "-quiet", "-D", "-V", "PLAIN", "-o", out / "plain.iso",
+        plain, env=env)
+    run("genisoimage", "-quiet", "-R", "-J", "-udf", "-V", "BRIDGE", "-o",
+        out / "bridge-udf102.iso", src, env=env)
+    packed = work / "Compressed"
+    for name, data in compressed().items():
+        (packed / name).parent.mkdir(parents=True, exist_ok=True)
+        (packed / name).write_bytes(data)
+    run("xorriso", "-outdev", out / "zisofs.iso", "-volid", "ZISOFS", "-map", packed,
+        "/", "-set_filter_r", "--zisofs", "/", "--", "-commit", env=env)
+
+
+def attach(image, *options):
+    lines = run("hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage",
+                "-nomount", *options, image, capture_output=True,
+                text=True).stdout.splitlines()
+    devices = [line.split()[0] for line in lines if line.startswith("/dev/disk")]
+    assert len(devices) == 1, lines
+    return devices[0]
+
+
+def macos(out, work):
+    src = work / "Files"
+    tree(src)
+    run("hdiutil", "makehybrid", "-quiet", "-iso", "-joliet", "-o",
+        out / "hdiutil-joliet.iso", src)
+    for version in ("1.02", "1.50"):
+        run("hdiutil", "makehybrid", "-quiet", "-udf", "-udf-version", version,
+            "-o", out / f"hdiutil-udf{version.replace('.', '')}.iso", src)
+    for version in ("2.01", "2.50", "2.60"):
+        image = out / f"newfs-udf{version.replace('.', '')}.img"
+        with open(image, "wb") as f:
+            f.truncate(8 << 20)
+        run("newfs_udf", "-r", version, "-b", "2048", "-v", f"ArcForge {version}", image)
+        device = attach(image)
+        mount = work / f"mount-{version}"
+        mount.mkdir()
+        try:
+            run("mount", "-t", "udf", device, mount)
+            try:
+                run("cp", "-RPX", f"{src}/.", mount)
+            finally:
+                run("umount", mount)
+        finally:
+            run("hdiutil", "detach", device)
+
+
+def listed_tree(root):
+    folders, files, links = set(), {}, {}
+    for path in root.rglob("*"):
+        name = str(path.relative_to(root))
+        if path.is_symlink():
+            links[name] = os.readlink(path)
+        elif path.is_dir():
+            folders.add(name)
+        else:
+            files[name] = path.read_bytes()
+    return folders, files, links
+
+
+def mounted(folder):
+    """Read the newfs_udf images back through a fresh read-only mount.
+
+    libudfread 1.1.2 cannot follow the UDF 2.50 metadata partition that
+    the macOS driver writes, so the UDF 2.50 and 2.60 images are checked
+    with the system driver from a new attachment instead.
+    """
+    want_folders, want_files = expected(link=True)
+    target = want_files.pop(LINK[0])
+    for image in sorted(folder.glob("newfs-udf2[56]0.img")):
+        device = attach(image, "-readonly")
+        with tempfile.TemporaryDirectory() as work:
+            mount = Path(work) / "mount"
+            mount.mkdir()
+            try:
+                run("mount", "-t", "udf", "-r", device, mount)
+                try:
+                    folders, files, links = listed_tree(mount)
+                finally:
+                    run("umount", mount)
+            finally:
+                run("hdiutil", "detach", device)
+        assert folders == want_folders, folders ^ want_folders
+        assert links == {LINK[0]: target}, links
+        assert files == want_files, set(files) ^ set(want_files)
+        print(image.name, image.stat().st_size,
+              hashlib.sha256(image.read_bytes()).hexdigest(), "macOS udf.kext")
+
+
+def listed_bsdtar(image, target):
+    target.mkdir()
+    # Joliet names are UTF-16; bsdtar needs a UTF-8 locale to write them.
+    run("bsdtar", "-xf", image, "-C", target, env=dict(os.environ, LC_ALL="C.UTF-8"))
+    return listed_tree(target)
+
+
+def listed_udf(image, target):
+    target.mkdir()
+    lines = run(HERE / "udfls", image, target, capture_output=True,
+                text=True).stdout.splitlines()
+    folders, files = set(), {}
+    for line in lines[1:]:
+        kind, rest = line.split(" ", 1)
+        if kind == "d":
+            folders.add(rest)
+        else:
+            size, name = rest.split(" ", 1)
+            files[name] = (target / name).read_bytes()
+            assert len(files[name]) == int(size)
+    return folders, files, {}
+
+
+def check(folder):
+    names = sorted(p for p in folder.iterdir() if re.search(r"\.(iso|img)$", p.name)
+                   and not re.match(r"newfs-udf2[56]0", p.name))
+    run("cc", "-O2", "-o", HERE / "udfls", HERE / "udfls.c", "-ludfread")
+    for image in names:
+        with tempfile.TemporaryDirectory() as work:
+            udf = "udf" in image.name
+            reader = listed_udf if udf else listed_bsdtar
+            folders, files, links = reader(image, Path(work) / "out")
+            want_folders, want_files = expected(link=image.name != "plain.iso")
+            if image.name == "zisofs.iso":
+                # bsdtar decodes the zisofs blocks.
+                assert folders == {"Data"} and not links, (folders, links)
+                assert files == compressed(), set(files)
+            elif image.name == "plain.iso":
+                # Level 1 names, as bsdtar shows them without extensions.
+                assert len(files) == len(want_files), files.keys()
+                assert sorted(files.values()) == sorted(want_files.values())
+            else:
+                # libudfread lists a symbolic link as a file holding its
+                # UDF path components; bsdtar recreates the link.
+                target = want_files.pop(LINK[0])
+                if udf:
+                    assert LINK[0] in files
+                    files.pop(LINK[0])
+                elif LINK[0] in links:
+                    assert links.pop(LINK[0]) == target
+                else:
+                    # hdiutil records a symbolic-link mode in PX but no SL
+                    # entry; the target path is the file's data. bsdtar
+                    # writes such an item as an empty file.
+                    assert files.pop(LINK[0]) == b""
+                assert folders == want_folders, folders ^ want_folders
+                assert files == want_files, set(files) ^ set(want_files)
+            print(image.name, image.stat().st_size,
+                  hashlib.sha256(image.read_bytes()).hexdigest(),
+                  "libudfread" if udf else "bsdtar")
+
+
+def pack(folder):
+    """Compress each image to tests/fixtures/disk/optical-NAME.gz."""
+    target = HERE.parents[1] / "tests" / "fixtures" / "disk"
+    for image in sorted(folder.glob("*.i[sm][og]")):
+        packed = target / f"optical-{image.name}.gz"
+        with open(image, "rb") as f, gzip.GzipFile(packed, "wb", mtime=0) as g:
+            shutil.copyfileobj(f, g)
+        print(packed.name, packed.stat().st_size)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["linux", "macos", "check", "mounted", "pack"])
+    parser.add_argument("folder", type=Path)
+    args = parser.parse_args()
+    args.folder.mkdir(parents=True, exist_ok=True)
+    if args.action in ("check", "mounted", "pack"):
+        {"check": check, "mounted": mounted, "pack": pack}[args.action](args.folder)
+        return
+    with tempfile.TemporaryDirectory() as work:
+        (linux if args.action == "linux" else macos)(args.folder, Path(work))
+
+
+if __name__ == "__main__":
+    main()

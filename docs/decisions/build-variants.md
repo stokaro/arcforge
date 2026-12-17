@@ -127,6 +127,13 @@ has no CLI and a core with two readers. A difference goes to one of these places
   ArcForge ([`no_open_in_app.rs`](../../crates/quicklook-macos/src/macos/no_open_in_app.rs)).
 - **Identity, files and signature.** `xtask/src/variant.rs`, the methods of
   `Target` and the entitlements.
+- **Where updates and code come from.** `BuildVariant::may_update_itself` and
+  `BuildVariant::may_load_outside_code` are false in the two store editions,
+  because App Review lets only the Mac App Store update them and forbids code
+  added later. A future updater (#100) or plugin host (#114) asks them, so the
+  full and free variants keep both; packaging refuses updater keys, network
+  entitlements and extra bundles in the store packages
+  ([details](../mac-app-store-capabilities.md#updates-and-code-from-outside)).
 - **Platform permissions.** Always Open with ArcForge keeps the system consent
   flow. If Launch Services refuses the change inside the sandbox, Formats shows
   how to use Finder's Get Info and Change All. The [native evidence](../mac-app-store-capabilities.md#macos-integration)

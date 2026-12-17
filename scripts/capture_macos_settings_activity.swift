@@ -3053,9 +3053,10 @@ func captureAppStoreExtraction() throws {
     let source = fixture.appendingPathComponent("Source", isDirectory: true)
     let canceled = fixture.appendingPathComponent("Canceled Destination", isDirectory: true)
     let approved = fixture.appendingPathComponent("Approved Destination", isDirectory: true)
+    let reviewed = fixture.appendingPathComponent("Metadata Destination", isDirectory: true)
     let untouched = fixture.appendingPathComponent("Other Destination", isDirectory: true)
     defer { try? files.removeItem(at: fixture) }
-    for folder in [source, canceled, approved, untouched] {
+    for folder in [source, canceled, approved, reviewed, untouched] {
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
     }
     let name = "Extraction Fixture.zip"
@@ -3071,7 +3072,11 @@ func captureAppStoreExtraction() throws {
         import sys, zipfile
         with zipfile.ZipFile(sys.argv[1], 'x') as archive:
             archive.writestr(sys.argv[2], sys.argv[3])
-            archive.writestr(sys.argv[4], sys.argv[5])
+            # The payload is inert text. Inspect its mode without launching it.
+            readme = zipfile.ZipInfo(sys.argv[4])
+            readme.create_system = 3
+            readme.external_attr = 0o100777 << 16
+            archive.writestr(readme, sys.argv[5])
         """, file.path, entry, notes, nested, readme])
     try require(made.status == 0, "Could not make the extraction fixture")
     let before = try Data(contentsOf: file)
@@ -3093,43 +3098,70 @@ func captureAppStoreExtraction() throws {
                 Data(contentsOf: file) == before, "Cancel wrote output or changed the source ZIP")
     report["cancel_preserved_archive_and_destination"] = true
 
-    let options = try appStoreExtractionOptions(for: approved)
-    try shoot("02-extraction-options", window: options)
-    try pressButton("Continue…", in: options)
-    let review = try awaitState("The extraction review did not appear") {
-        currentPicker("Extract").flatMap { panel in
-            texts(panel).contains { $0.contains("Extract archive entries") } ? panel : nil
+    func extract(to folder: URL, metadata: Bool) throws {
+        let options = try appStoreExtractionOptions(for: folder)
+        if !metadata { try shoot("02-extraction-options", window: options) }
+        try pressButton("Continue…", in: options)
+        let review = try awaitState("The extraction review did not appear") {
+            currentPicker("Extract").flatMap { panel in
+                texts(panel).contains { $0.contains("Extract archive entries") } ? panel : nil
+            }
         }
-    }
-    try require(files.contentsOfDirectory(atPath: approved.path).isEmpty &&
-                Data(contentsOf: file) == before, "Extraction wrote before confirmation")
-    report["confirmation_preceded_writes"] = true
-    try shoot("03-extraction-review", window: review)
-    try pressButton("Extract", in: review)
+        try require(files.contentsOfDirectory(atPath: folder.path).isEmpty &&
+                    Data(contentsOf: file) == before, "Extraction wrote before confirmation")
+        report["confirmation_preceded_writes"] = true
+        if metadata {
+            try pressButton("Review Metadata…", in: review)
+            let permissions = try awaitState("The metadata review did not offer to extract") {
+                currentPicker("Extract with Metadata")
+            }
+            let details = texts(permissions)
+            try require(details.contains { $0.contains(nested) } && details.contains { $0.contains("0755") },
+                        "The review did not name the fixture and its safe mode: \(details)")
+            try require(files.contentsOfDirectory(atPath: folder.path).isEmpty &&
+                        Data(contentsOf: file) == before, "Reviewing metadata wrote output or changed the ZIP")
+            try shoot("05-extraction-permissions", window: permissions)
+            try pressButton("Extract with Metadata", in: permissions)
+        } else {
+            try shoot("03-extraction-review", window: review)
+            try pressButton("Extract", in: review)
+        }
 
-    let completion = try awaitState("The authorized extraction did not complete", timeout: 35) {
-        sheets(window).first { panel in
-            buttons(panel).contains("Done") && texts(panel).contains { $0.contains("Extraction complete") }
+        let completion = try awaitState("The authorized extraction did not complete", timeout: 35) {
+            sheets(window).first { panel in
+                buttons(panel).contains("Done") && texts(panel).contains { $0.contains("Extraction complete") }
+            }
         }
+        try shoot(metadata ? "06-extraction-with-metadata" : "04-extraction-complete", window: completion)
+        let destination = folder.appendingPathComponent("Extraction Fixture-extracted", isDirectory: true)
+        let written = try files.contentsOfDirectory(atPath: folder.path)
+        let writtenRoot = try files.contentsOfDirectory(atPath: destination.path).sorted()
+        let writtenNested = try files.contentsOfDirectory(atPath: destination.appendingPathComponent("Documents").path)
+        try require(written == [destination.lastPathComponent] && writtenRoot == ["Documents", entry] &&
+                    writtenNested == ["Readme.txt"], "Unexpected files or directories were written")
+        try require(Data(contentsOf: destination.appendingPathComponent(entry)) == Data(notes.utf8) &&
+                    Data(contentsOf: destination.appendingPathComponent(nested)) == Data(readme.utf8),
+                    "The extracted files did not contain the fixture bytes")
+        let attributes = try files.attributesOfItem(atPath: destination.appendingPathComponent(nested).path)
+        guard let mode = (attributes[.posixPermissions] as? NSNumber)?.intValue else {
+            throw Failure("The file has no POSIX mode")
+        }
+        try require(metadata ? mode == 0o755 : mode & 0o111 == 0,
+                    "Unexpected readme mode \(String(mode, radix: 8)) for metadata=\(metadata)")
+        report[metadata ? "reviewed_mode" : "default_mode"] = String(mode, radix: 8)
+        try pressButton("Done", in: completion)
     }
-    try shoot("04-extraction-complete", window: completion)
-    let destination = approved.appendingPathComponent("Extraction Fixture-extracted", isDirectory: true)
-    let written = try files.contentsOfDirectory(atPath: approved.path)
-    let writtenRoot = try files.contentsOfDirectory(atPath: destination.path).sorted()
-    let writtenNested = try files.contentsOfDirectory(atPath: destination.appendingPathComponent("Documents").path)
-    try require(written == [destination.lastPathComponent] && writtenRoot == ["Documents", entry] &&
-                writtenNested == ["Readme.txt"], "Unexpected files or directories were written")
-    try require(Data(contentsOf: destination.appendingPathComponent(entry)) == Data(notes.utf8) &&
-                Data(contentsOf: destination.appendingPathComponent(nested)) == Data(readme.utf8),
-                "The extracted files did not contain the fixture bytes")
+
+    try extract(to: approved, metadata: false)
+    try extract(to: reviewed, metadata: true)
     report["extracted_expected_files"] = [nested, entry]
+    report["default_extract_nonexecutable"] = true
     try require(files.contentsOfDirectory(atPath: source.path) == [name] &&
                 Data(contentsOf: file) == before &&
                 files.contentsOfDirectory(atPath: canceled.path).isEmpty &&
                 files.contentsOfDirectory(atPath: untouched.path) == ["Existing.txt"] &&
                 Data(contentsOf: sentinel) == sentinelBytes, "The source or an unapproved location changed")
     report["source_and_other_locations_unchanged"] = true
-    try pressButton("Done", in: completion)
 }
 
 // MARK: App Store clipboard

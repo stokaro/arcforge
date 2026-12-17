@@ -47,6 +47,47 @@ record the same clean App Store bundle. The
 [capability matrix](../../docs/mac-app-store-capabilities.md) covers the other
 App Sandbox operations.
 
+## Reviewed extraction permissions
+
+The same inert text file in the same ZIP came out with different modes.
+Ordinary Extract wrote `Documents/Readme.txt` as `0600`. After Review
+Metadata and Extract with Metadata, the file was `0755`. The review showed
+the archived `0777` and the proposed `0755` before anything was written.
+The completion sheet reported two applied permissions. The replay checked
+the actual modes and bytes on disk without running any extracted file.
+
+| AppKit, Apple silicon, light appearance, 1× | Before approval | After extraction |
+| --- | --- | --- |
+| macOS 15.8.3 (24H241), 1,024 × 681 window | [Review](macos-15/10-review-permissions.png) | [Result](macos-15/11-applied-permissions.png) |
+| macOS 26.7.3 (25G342), 1,024 × 674 window | [Review](macos-26/10-review-permissions.png) | [Result](macos-26/11-applied-permissions.png) |
+
+These are original window captures, including the native sheets and title
+bars. The hosted displays were 1,024 × 768. The generated destination name
+wraps, and both actions and the permissions for each file remain visible.
+macOS 26 shortens the archive title in the background.
+
+1. Package and verify the App Store variant as above. Check the installed
+   app's signature and entitlements for App Sandbox, user-selected read/write
+   access and user-selected executable files.
+2. On a disposable desktop run `xcrun swift scripts/capture_macos_settings_activity.swift "$APP" "$OUTPUT" app-store-extraction`.
+   [The observer](../../scripts/capture_macos_settings_activity.swift)
+   creates a temporary `Extraction Fixture.zip` with `Notes.txt` and the
+   nested text file marked as a regular file with mode `0777`.
+3. Cancel the destination panel, extract normally in a new location, then
+   review metadata in a different location. Inspect the native sheet before
+   approving and the report after completion. Check that the ZIP, the
+   canceled destination and an unrelated sentinel are unchanged.
+
+[Both runs](https://github.com/stokaro/arcforge/actions/runs/49937487352)
+used the ad hoc-signed sandboxed package at
+`206cc1233ba53b29f33d7c25134775f54c30351b`, which adds only the
+replay workflow to `4987452d913e759ffd4c4dab3a1f0c443bc99f87`.
+The [macOS 15 evidence](https://github.com/stokaro/arcforge/actions/runs/49937487352/artifacts/17063003701)
+and [macOS 26 evidence](https://github.com/stokaro/arcforge/actions/runs/49937487352/artifacts/17063378271)
+include the signed entitlements and the measured modes. This covers the
+permission choices in development builds. App Review and distribution
+signing remain separate.
+
 ## External editor
 
 The [TextEdit replay](https://github.com/stokaro/arcforge/actions/runs/49524008602/artifacts/16870338026)
@@ -67,6 +108,27 @@ Apple silicon, macOS 15.8.3 (24H241), light appearance. The display is
 workspace and the second shows the 1,024 × 681 point window with its title bar.
 The fixture and input sequence are in `captureAppStoreEditor` in
 [`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift).
+
+## Finder Services
+
+The Intel scene `finder-services` of the [candidate run](https://github.com/stokaro/arcforge/actions/runs/49968143487)
+ran [the Finder replay](../../scripts/check_macos_finder_services.swift) on the
+universal ad hoc App Store package from `c48724c62` (#635), with the observer from
+the same commit, on macOS 15.8.3 x86_64. The frames are original 1,920 × 1,080
+desktop PNGs at 1×, including the menu bar and Dock, in light appearance. The
+fixture is `-Finder café 日本.zip` with one entry, `-First Finder file.txt`, made
+by the replay with `/usr/bin/zip`.
+
+| Scene | Capture |
+| --- | --- |
+| Finder's Services menu offers Compress, Extract and Test with ArcForge for the ZIP | [Services menu](macos-15-intel/30-01-finder-archive-services.png) |
+| Test starts the sandboxed app, which reads the ZIP that Finder handed over without asking for it and verifies its entry | [Test result](macos-15-intel/30-02-finder-test-result.png) |
+| Extract asks for a destination; the replay cancels | [Destination panel](macos-15-intel/30-03-finder-extract-destination.png) |
+| Compress shows both selected text files in New Archive; the replay cancels | [New Archive](macos-15-intel/30-04-finder-compress-selection.png) |
+| Help > Desktop Setup reports the Finder Services of the bundle | [Desktop Setup](macos-15-intel/30-05-desktop-setup.png) |
+
+The replay checked that the ZIP and its default application were unchanged
+afterward, and that Finder offered no archive command for the two text files.
 
 ## Recent archives
 

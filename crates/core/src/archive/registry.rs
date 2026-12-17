@@ -155,6 +155,11 @@ pub trait ArchiveProvider: Send + Sync {
         None
     }
 
+    /// Several signature checks in order; a later match takes precedence.
+    fn signatures_at(&self, prefix: &[u8]) -> Vec<SignatureProbe> {
+        self.signature_at(prefix).into_iter().collect()
+    }
+
     /// A recognized program with no section table can still contain a
     /// checked archive. Keep the explicit outer choice and its diagnostics.
     fn prefer_embedded_archive(&self, _prefix: &[u8]) -> bool {
@@ -197,6 +202,14 @@ pub trait ArchiveProvider: Send + Sync {
     /// has several.
     fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
         None
+    }
+
+    /// Whether a `format` this provider reads keeps its contents in other
+    /// files that it names, such as a CUE sheet's track files. An open of
+    /// such a file, selected by itself, goes through
+    /// [`Self::open_with_sidecars`] even when the provider reads windows.
+    fn needs_sidecars(&self, _format: &str) -> bool {
+        false
     }
 
     /// Whether [`Self::open_window`] reads a part of a file, such as an
