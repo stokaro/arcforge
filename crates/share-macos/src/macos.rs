@@ -10,6 +10,7 @@ use std::ffi::{CString, c_char, c_int};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -257,7 +258,7 @@ fn file_path(item: &AnyObject) -> Option<PathBuf> {
 /// Call ArcForge's New Archive service with the files, after starting
 /// ArcForge if it is not running. Returns once ArcForge took them.
 fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
-    let started = start_arcforge(mtm);
+    let launching = start_arcforge(mtm);
     let pasteboard = NSPasteboard::pasteboardWithUniqueName();
     pasteboard.clearContents();
     let urls: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = paths
@@ -276,10 +277,10 @@ fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
         "the service did not run"
     });
     // A running ArcForge has read the pasteboard when NSPerformService
-    // returns. One the extension just started may read it later (macOS
-    // 26.6), and would find a released pasteboard empty, so that one is
-    // left to the pasteboard server; it holds only the file URLs.
-    if !started {
+    // returns. One that was launching may read it later (macOS 26.6), and
+    // would find a released pasteboard empty, so that one is left to the
+    // pasteboard server; it holds only the file URLs.
+    if !launching {
         // SAFETY: `-[NSPasteboard releaseGlobally]` takes no arguments and
         // returns nothing.
         let () = unsafe { msg_send![&*pasteboard, releaseGlobally] };
@@ -290,47 +291,61 @@ fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
 /// Start ArcForge, the app around the extension, if no ArcForge runs, and
 /// wait until it has finished launching. A service call that has to start
 /// ArcForge itself starts it, but the files do not arrive (macOS 26.6), so
-/// the extension starts it first. It runs on the main thread, whose run loop
-/// it turns while it waits. Returns whether it started ArcForge.
+/// the extension starts it first. An ArcForge that is still launching, just
+/// opened by the user, is waited for in the same way. It runs on the main
+/// thread, whose run loop it turns while it waits. Returns whether ArcForge
+/// was launching, so that it may read the files after the service call
+/// returns; also when the wait runs out, since it may still finish.
 fn start_arcforge(_main_thread: MainThreadMarker) -> bool {
     let identifier = NSString::from_str(crate::APPLICATION_ID);
-    if NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier).count() > 0 {
+    let running = || NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
+    if running().iter().any(|app| app.isFinishedLaunching()) {
         return false;
     }
-    // ArcForge.app/Contents/PlugIns/ArcForgeShare.appex
-    let app = NSBundle::mainBundle()
-        .bundleURL()
-        .URLByDeletingLastPathComponent()
-        .and_then(|plugins| plugins.URLByDeletingLastPathComponent())
-        .and_then(|contents| contents.URLByDeletingLastPathComponent());
-    let Some(app) = app else {
-        log("ArcForge's bundle not found");
-        return false;
-    };
-    log("starting ArcForge");
-    // In the background: an active ArcForge would take the focus from the
-    // app that shows the Share menu, which then ends the extension before
-    // it calls the service. New Archive brings ArcForge forward itself.
-    let configuration = NSWorkspaceOpenConfiguration::configuration();
-    configuration.setActivates(false);
-    let handler = RcBlock::new(|_app: *mut NSRunningApplication, error: *mut NSError| {
-        if !error.is_null() {
-            log("ArcForge did not start");
-        }
-    });
-    NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(
-        &app,
-        &configuration,
-        Some(&handler),
-    );
+    let failed = Arc::new(AtomicBool::new(false));
+    if running().count() == 0 {
+        // ArcForge.app/Contents/PlugIns/ArcForgeShare.appex
+        let app = NSBundle::mainBundle()
+            .bundleURL()
+            .URLByDeletingLastPathComponent()
+            .and_then(|plugins| plugins.URLByDeletingLastPathComponent())
+            .and_then(|contents| contents.URLByDeletingLastPathComponent());
+        let Some(app) = app else {
+            log("ArcForge's bundle not found");
+            return false;
+        };
+        log("starting ArcForge");
+        // In the background: an active ArcForge would take the focus from
+        // the app that shows the Share menu, which then ends the extension
+        // before it calls the service. New Archive brings ArcForge forward
+        // itself.
+        let configuration = NSWorkspaceOpenConfiguration::configuration();
+        configuration.setActivates(false);
+        let failure = Arc::clone(&failed);
+        let handler = RcBlock::new(
+            move |_app: *mut NSRunningApplication, error: *mut NSError| {
+                if !error.is_null() {
+                    failure.store(true, Ordering::Release);
+                }
+            },
+        );
+        NSWorkspace::sharedWorkspace().openApplicationAtURL_configuration_completionHandler(
+            &app,
+            &configuration,
+            Some(&handler),
+        );
+    } else {
+        log("waiting for ArcForge to finish launching");
+    }
     let deadline = Instant::now() + LAUNCH_WAIT;
     while Instant::now() < deadline {
         // Let the main run loop deliver the launch while waiting.
         NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.1));
-        let launched = NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier)
-            .iter()
-            .any(|running| running.isFinishedLaunching());
-        if launched {
+        if failed.load(Ordering::Acquire) {
+            log("ArcForge did not start");
+            return false;
+        }
+        if running().iter().any(|app| app.isFinishedLaunching()) {
             return true;
         }
     }
