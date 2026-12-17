@@ -129,7 +129,7 @@ pub(super) fn validate_collect(value: &Value, review: bool) -> Result<()> {
         return Err("Collect Mode did not gather the two copied files".into());
     }
     if !review {
-        if value["workspace_status"] != "Collected 2 items: 2 in all." {
+        if value["workspace_status"] != "Collected 2 items." {
             return Err("Collect Mode did not report the two copied files".into());
         }
         return Ok(());
@@ -297,7 +297,7 @@ mod tests {
             "collected_items": COLLECTED,
             "collect_indicator": "Collecting copied files: 2 items",
             "collect_clipboard_source": "capture-controller",
-            "workspace_status": "Collected 2 items: 2 in all.",
+            "workspace_status": "Collected 2 items.",
             "workspace_error": null,
             "new_archive_review": null,
         });

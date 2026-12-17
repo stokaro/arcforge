@@ -123,6 +123,16 @@ fn items(count: usize) -> String {
     }
 }
 
+/// What the status line says after a copy or a drop added `added` items;
+/// the total only when the collection held some before.
+fn collected(added: usize, total: usize) -> String {
+    if added == total {
+        format!("Collected {}.", items(added))
+    } else {
+        format!("Collected {}: {} in all.", items(added), items(total))
+    }
+}
+
 impl ArchiveWorkspace {
     /// The edition makes archives and has the conveniences of presets.
     fn collect_in_edition(&self) -> bool {
@@ -250,7 +260,7 @@ impl ArchiveWorkspace {
                 left_out
             );
         } else if added > 0 {
-            self.status = format!("Collected {}: {} in all.", items(added), items(total));
+            self.status = collected(added, total);
         }
     }
 
@@ -261,7 +271,7 @@ impl ArchiveWorkspace {
         };
         let added = collection.add(sources);
         let total = collection.items.len();
-        self.status = format!("Collected {}: {} in all.", items(added), items(total));
+        self.status = collected(added, total);
         true
     }
 
@@ -645,5 +655,12 @@ mod tests {
         assert_eq!(collection.items()[0], PathBuf::from("/n0"));
         // A removed path can be collected again.
         assert_eq!(collection.add([PathBuf::from("/a")]), 1);
+    }
+
+    #[test]
+    fn the_status_gives_the_total_only_when_items_were_there_before() {
+        assert_eq!(collected(2, 2), "Collected 2 items.");
+        assert_eq!(collected(1, 1), "Collected 1 item.");
+        assert_eq!(collected(1, 3), "Collected 1 item: 3 items in all.");
     }
 }
