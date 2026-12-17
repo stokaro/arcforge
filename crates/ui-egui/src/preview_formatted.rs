@@ -22,7 +22,8 @@ const MARKER_WIDTH: f32 = 26.0;
 /// egui draws italics by slanting the glyphs, whose tops move right by a
 /// quarter of their height, about 0.2 em, over the space after them.
 /// Upright text after italic text starts this much later, as an italic
-/// correction does in typesetting.
+/// correction does in typesetting: not after an italic space, and not
+/// before a period or comma, which sit below the slanted top.
 const ITALIC_CORRECTION: f32 = 0.15;
 
 /// Block heights measured at one width and text size.
@@ -290,12 +291,17 @@ fn job(
             format.color = visuals.hyperlink_color;
             format.underline = egui::Stroke::new(1.0, visuals.hyperlink_color);
         }
-        let correction = if after_italic && !format.italics {
+        let correction = if after_italic && !format.italics && !run.text.starts_with(['.', ',']) {
             ITALIC_CORRECTION * font.size
         } else {
             0.0
         };
-        after_italic = format.italics;
+        after_italic = format.italics
+            && run
+                .text
+                .chars()
+                .last()
+                .is_some_and(|last| !last.is_whitespace());
         job.append(&run.text, correction, format);
         let length = run.text.chars().count();
         ranges.push(characters..characters + length);
@@ -382,6 +388,8 @@ mod tests {
                 vec![run("battery", false), run(" and", false)],
                 vec![run("battery", true), run(" and", true)],
                 vec![run("battery", false), run(" and", true)],
+                vec![run("battery", true), run(", and", false)],
+                vec![run("battery ", true), run("and", false)],
             ] {
                 let (job, _) = super::job(ui, &runs, egui::FontId::proportional(13.0), false);
                 // egui joins sections of one format.
@@ -394,6 +402,6 @@ mod tests {
         });
         output.textures_delta.clear();
         assert!(spaces[0] >= 13.0 * 0.1, "{spaces:?}");
-        assert_eq!(spaces[1..], [0.0, 0.0, 0.0]);
+        assert_eq!(spaces[1..], [0.0, 0.0, 0.0, 0.0, 0.0]);
     }
 }
