@@ -703,13 +703,13 @@ fn self_extracting_archives_start_with_the_program_beside_the_cli() {
     let fixture = Fixture::new();
     let package = fixture.0.join("package");
     fs::create_dir(&package).unwrap();
-    let cli = package.join("arcforge-cli.exe");
-    fs::copy(env!("CARGO_BIN_EXE_arcforge-cli"), &cli).unwrap();
+    let packaged = package.join("arcforge-cli.exe");
+    fs::copy(env!("CARGO_BIN_EXE_arcforge-cli"), &packaged).unwrap();
     let input = fixture.0.join("input.txt");
     fs::write(&input, b"inside").unwrap();
     let output = fixture.0.join("setup.exe");
     let create = || {
-        Command::new(&cli)
+        Command::new(&packaged)
             .args([
                 "create",
                 "--format",
