@@ -4944,6 +4944,8 @@ impl ArchiveWorkspace {
                 self.error = Some(native_path::archive_error(&error));
             }
             Err(error) if saving => {
+                // The selection may change before Save is chosen again.
+                self.direct_reselect.clear();
                 if error == ArchiveError::SourceChanged {
                     self.source_changed = true;
                 }

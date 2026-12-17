@@ -6,7 +6,7 @@
 //! changes are saved or discarded through an alert before the mode turns on
 //! or off; the mode never writes them by itself.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use super::jobs::SaveDestination;
 use super::lifecycle::{PendingTransition, Prompt, Stage, Transition};
@@ -109,9 +109,12 @@ impl ArchiveWorkspace {
     /// item selected. A normal Save starts with no selection. One item is
     /// selected, shown and previewed on the next frame, as a reveal is.
     pub(super) fn reselect_after_direct_save(&mut self) {
-        let paths: HashSet<String> = std::mem::take(&mut self.direct_reselect)
-            .into_iter()
-            .collect();
+        // An archive can hold several entries with one path; as many are
+        // selected again as were selected.
+        let mut paths: HashMap<String, usize> = HashMap::new();
+        for path in std::mem::take(&mut self.direct_reselect) {
+            *paths.entry(path).or_default() += 1;
+        }
         if paths.is_empty() || !self.direct_mode {
             return;
         }
@@ -122,17 +125,20 @@ impl ArchiveWorkspace {
         let mut keys: Vec<RowKey> = document
             .folders
             .iter()
-            .filter(|folder| paths.contains(*folder))
+            .filter(|folder| paths.contains_key(*folder))
             .map(|folder| RowKey::Folder(folder.to_owned()))
             .collect();
-        keys.extend(
-            document
-                .snapshot
-                .entries
-                .iter()
-                .filter(|entry| !entry.is_directory && paths.contains(&entry.name.display))
-                .map(|entry| RowKey::Entry(entry.id)),
-        );
+        for entry in &document.snapshot.entries {
+            if entry.is_directory {
+                continue;
+            }
+            if let Some(left) = paths.get_mut(&entry.name.display)
+                && *left > 0
+            {
+                *left -= 1;
+                keys.push(RowKey::Entry(entry.id));
+            }
+        }
         match keys.as_slice() {
             [] => {}
             [key] => self.reveal_after_filter = Some(key.clone()),

@@ -205,6 +205,56 @@ fn the_selection_stays_on_the_changed_items_after_a_direct_save() {
     assert_eq!(workspace.selection_count(), 0);
 }
 
+/// A Direct Mode save that fails keeps the change staged; the selection it
+/// would have restored is dropped, since the user may select something else
+/// before choosing Save again. Two entries with one path: as many are
+/// selected again as were selected.
+#[test]
+fn a_failed_direct_save_forgets_the_selection_and_duplicates_are_counted() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    turn_on(&mut workspace, &context);
+    select_entry(&mut workspace, 0);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.service_direct_save(&context);
+    assert_eq!(workspace.direct_reselect, ["renamed.txt"]);
+    // Another program replaces the file while the save runs.
+    fs::write(&fixture.path, stored_zip_entries(&[(b"other.txt", b"x")])).unwrap();
+    finish_job(&mut workspace);
+    assert_eq!(workspace.status, direct_mode::NOT_SAVED);
+    assert!(workspace.direct_reselect.is_empty());
+
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"same.txt", b"one"),
+            (b"same.txt", b"two"),
+            (b"drop.txt", b"x"),
+        ]),
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    turn_on(&mut workspace, &context);
+    select_entry(&mut workspace, 2);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, 1);
+    workspace.direct_reselect = vec!["same.txt".into()];
+    workspace.reselect_after_direct_save();
+    assert_eq!(workspace.selection_count(), 1);
+}
+
 #[test]
 fn staged_changes_are_saved_or_discarded_before_direct_mode_turns_on() {
     let fixture = Fixture::new(b"unused.txt");
