@@ -256,7 +256,7 @@ fn remove() -> Result<Reply, Problem> {
     }
     Ok(Reply::Report(
         "The Spotlight importer was removed.",
-        "Once macOS has let go of it, usually within a minute, ArcForge asks Spotlight to index your archives again without it. Until Spotlight finishes, a search can still find files inside them.".into(),
+        "Once macOS has let go of it, usually within a few minutes, ArcForge asks Spotlight to index your archives again without it. Until Spotlight finishes, a search can still find files inside them.".into(),
     ))
 }
 

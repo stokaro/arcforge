@@ -107,3 +107,10 @@ was found. Without the wait for the listing, the names stayed after the
 removal for ten minutes on both. On macOS 15 a fresh VM once left a changed
 archive out of the index for ten minutes after `mdimport -i`; the check asks
 again once a minute.
+
+The app itself, from the same package at `2f7d84976` in fresh macOS 15.7.7 and
+26.6.2 VMs: Install Spotlight Importer… had the four archives found by an inner
+name within 30 and 43 seconds. Then Remove Spotlight Importer…, ArcForge quit
+and moved to the Trash at once: the reindex process went on alone, macOS 15
+stopped listing the importer within 15 seconds and macOS 26 after about two
+minutes, the names were gone and the temporary copy was deleted.
