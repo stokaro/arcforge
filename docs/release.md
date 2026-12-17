@@ -543,6 +543,19 @@ development check uses `7zz` on macOS and `7z` on Linux. On Windows it looks
 for the installed 7-Zip under Program Files, then on `PATH`. ArcForge itself
 uses its bundled backend.
 
+On Windows the same option also proves the packaged
+[self-extracting 7z](sevenz.md#self-extracting-archives-for-windows): the
+unpacked CLI writes one from a small tree (text, a Cyrillic name, a
+compressible and a random file, an empty file and an empty folder) with the
+bundle's own `arcforge-sfx.exe`, and the report must name that program by its
+size and SHA-256. The `.exe` then runs with `-y -o` into a new folder, every
+file it extracts must match the input by SHA-256, and a second run must
+extract beside the first instead of overwriting it. Finally
+`C:\Program Files\7-Zip\7z.exe` lists it with `l -slt`, which must read a
+7z at the program's length with the same entries, and tests it with `t`.
+Without 7-Zip there, the check fails and names the path. The result is the
+`self_extracting` object of `bundle-evidence.json`.
+
 ### Backend check and injected faults
 
 Before any archive command, `verify-package` fails early on a bundle whose
