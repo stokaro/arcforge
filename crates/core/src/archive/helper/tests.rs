@@ -479,6 +479,39 @@ mod runs {
         std::thread::sleep(Duration::from_secs(4));
         assert!(!marker.exists(), "the child was ended with the run");
     }
+
+    /// A process the program left with its output closed ends with a run
+    /// that succeeds, too: the program is reaped only after its group was
+    /// ended, so no signal reaches a process that took its ID.
+    #[test]
+    fn a_child_left_without_the_output_is_ended_when_the_run_succeeds() {
+        let dir = super::Folder::new();
+        let marker = dir.path().join("still running");
+        let command = format!(
+            "(sleep 3; touch '{}') </dev/null >/dev/null 2>&1 & exit 0",
+            marker.display()
+        );
+        let (result, _, elapsed) = shell(&command, b"", u64::MAX, None, &CancellationToken::new());
+        assert_eq!(result.unwrap().status.code(), Some(0));
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!marker.exists(), "the child was ended with the run");
+    }
+
+    /// The program's input is a stream socket: a write after the program
+    /// stopped reading fails with EPIPE and raises no SIGPIPE, which would
+    /// end a C program that loads libarcforge (#397).
+    #[test]
+    fn writing_to_a_program_that_stopped_reading_raises_no_signal() {
+        use std::io::Write;
+        let (theirs, ours) = super::super::run::input_channel().unwrap();
+        let ours = ours.unwrap();
+        #[cfg(target_vendor = "apple")]
+        assert!(rustix::net::sockopt::socket_nosigpipe(&ours).unwrap());
+        drop(theirs);
+        let error = (&ours).write_all(&vec![0; 1 << 20]).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+    }
 }
 
 // Opening through the program.

@@ -28,8 +28,8 @@ const DEPTH: usize = 16;
 /// How often the caller looks at cancellation, the deadline and the program
 /// while nothing arrives.
 const STEP: Duration = Duration::from_millis(20);
-/// How long the output may stay open after the program ended. A process it
-/// left behind can hold it open forever.
+/// How long the output may stay open, with nothing on it, after the program
+/// ended. A process it left behind can hold it open forever.
 const OUTPUT_GRACE: Duration = Duration::from_millis(500);
 /// The end of the error output that is kept, where the reason is.
 pub(super) const ERRORS_KEPT: usize = 16 * 1024;
@@ -85,7 +85,6 @@ pub(super) fn run(
         .env_clear()
         // Messages in English and no conversion of names through a locale.
         .env("LC_ALL", "C")
-        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // The program's own folder exists, and the program reads nothing there.
@@ -99,8 +98,18 @@ pub(super) fn run(
             command.env(name, value);
         }
     }
-    let mut running = Running::start(&mut command).map_err(|error| start_error(program, &error))?;
-    let to_program = running.child.stdin.take().map(feed);
+    let (stdin, ours) = input_channel().map_err(ArchiveError::from)?;
+    command.stdin(stdin);
+    let started = Running::start(&mut command);
+    // The command keeps the program's end of the input until it is
+    // replaced; the program alone must hold it, or its end would not end
+    // the writes.
+    command.stdin(Stdio::null());
+    let mut running = started.map_err(|error| start_error(program, &error))?;
+    let to_program = match ours {
+        Some(ours) => Some(feed(ours)),
+        None => running.child.stdin.take().map(feed),
+    };
     let from_program = running.child.stdout.take().map(drain);
     let errors = running.child.stderr.take().map(keep_end);
     let result = supervise(
@@ -111,7 +120,7 @@ pub(super) fn run(
         output,
         budget,
     );
-    let status = match result {
+    let status = match result.and_then(|()| running.finish().map_err(ArchiveError::from)) {
         Ok(status) => status,
         Err(error) => {
             running.end_all();
@@ -145,7 +154,36 @@ fn start_error(program: &Path, error: &io::Error) -> ArchiveError {
 /// `None` once the program stopped reading. Dropping it closes the input.
 type Feed = SyncSender<Vec<u8>>;
 
-fn feed(mut stdin: std::process::ChildStdin) -> Feed {
+/// The program's standard input, and the caller's end of it when it is not
+/// the child's own pipe.
+///
+/// On Unix it is a socket pair. A write to a pipe whose reader ended raises
+/// SIGPIPE, which Rust programs ignore but a C program that loads
+/// libarcforge does not: its default action ends that program when a
+/// cancel or a limit ends the helper while a write waits (#397). A stream
+/// socket fails such a write with EPIPE instead: std writes with
+/// MSG_NOSIGNAL where the system has it, and Apple systems take
+/// SO_NOSIGPIPE on the socket.
+#[cfg(unix)]
+pub(super) fn input_channel() -> io::Result<(Stdio, Option<std::os::unix::net::UnixStream>)> {
+    use std::net::Shutdown;
+    use std::os::fd::OwnedFd;
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+    #[cfg(target_vendor = "apple")]
+    rustix::net::sockopt::set_socket_nosigpipe(&ours, true)?;
+    // A socket's default buffer is smaller than a pipe's; a larger one
+    // keeps the program fed. The system may give less.
+    let _ = rustix::net::sockopt::set_socket_send_buffer_size(&ours, 4 * CHUNK);
+    ours.shutdown(Shutdown::Read)?;
+    Ok((Stdio::from(OwnedFd::from(theirs)), Some(ours)))
+}
+
+#[cfg(not(unix))]
+fn input_channel() -> io::Result<(Stdio, Option<std::process::ChildStdin>)> {
+    Ok((Stdio::piped(), None))
+}
+
+fn feed(mut stdin: impl Write + Send + 'static) -> Feed {
     let (sender, chunks) = mpsc::sync_channel::<Vec<u8>>(DEPTH);
     // A thread that cannot start leaves the channel without a receiver,
     // which the caller sees as a program that stopped reading.
@@ -246,11 +284,12 @@ fn supervise(
     input: &mut dyn Read,
     output: &mut dyn Write,
     budget: &Budget<'_>,
-) -> Result<ExitStatus, ArchiveError> {
+) -> Result<(), ArchiveError> {
     let mut pending: Option<Vec<u8>> = None;
     let (mut fed, mut written) = (0u64, 0u64);
     let mut output_open = from_program.is_some();
-    let mut exited: Option<(ExitStatus, Instant)> = None;
+    // When the program ended, or when output last came after that.
+    let mut quiet_since: Option<Instant> = None;
     loop {
         budget.check()?;
         // Give the program what it can take now, without waiting for it.
@@ -294,6 +333,11 @@ fn supervise(
                         return Err(ArchiveError::LimitExceeded(budget.output_limit.to_owned()));
                     }
                     output.write_all(&chunk)?;
+                    // What it wrote before it ended may still be on its
+                    // way; the grace counts from the last of it.
+                    if let Some(since) = &mut quiet_since {
+                        *since = Instant::now();
+                    }
                 }
                 Ok(Err(error)) => return Err(error.into()),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -301,14 +345,14 @@ fn supervise(
             },
             _ => thread::sleep(STEP),
         }
-        if exited.is_none() {
-            exited = running.exited()?.map(|status| (status, Instant::now()));
+        if quiet_since.is_none() && running.exited()? {
+            quiet_since = Some(Instant::now());
         }
-        if let Some((status, at)) = exited {
+        if let Some(since) = quiet_since {
             if !output_open {
-                return Ok(status);
+                return Ok(());
             }
-            if at.elapsed() >= OUTPUT_GRACE {
+            if since.elapsed() >= OUTPUT_GRACE {
                 running.end_left();
                 return Err(ArchiveError::Io(
                     "the helper program ended and left a process that keeps its output open".into(),

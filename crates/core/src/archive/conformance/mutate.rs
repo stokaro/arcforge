@@ -166,7 +166,6 @@ fn reseal_tar(what: &str, bytes: &mut [u8]) {
     assert!(headers > 0, "{what}: no TAR header to reseal");
 }
 
-/// Every TAR member of an `ar` archive gets its checksums again.
 /// Recompute the header checksum of each LHA member: the sum of the
 /// header's bytes after the first two, at offset 1. Only levels 0 and 1
 /// carry one, and a level-1 member's compressed size counts its extended
@@ -187,6 +186,7 @@ fn reseal_lha(what: &str, bytes: &mut [u8]) {
     }
 }
 
+/// Every TAR member of an `ar` archive gets its checksums again.
 fn reseal_deb(what: &str, bytes: &mut [u8]) {
     let mut at = 8;
     while at + 60 <= bytes.len() {

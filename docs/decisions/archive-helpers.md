@@ -75,15 +75,29 @@ it keeps as raw bytes. A method libarchive does not decode, such as
 
 - Each run is a new process group on Unix and a job object with
   kill-on-close and no window on Windows. Cancellation, the traversal's
-  deadline, an output limit or an output pipe still open 500 ms after the
-  program ends kill the whole tree, children included.
+  deadline, an output limit or an output pipe still open, with nothing on
+  it, 500 ms after the program ends kill the whole tree, children
+  included. A run that succeeds ends what the program left in its group,
+  too. On Unix the program is reaped only after that, so its ID, which is
+  also its group's, cannot pass to another process that a signal would
+  then reach.
+- On Unix the program's standard input is a stream socket, not a pipe. A
+  write to a pipe whose reader ended raises SIGPIPE; Rust programs ignore
+  it, but a C program that loads libarcforge keeps its default action,
+  which would end that program when a cancel or a limit ends `bsdtar`
+  while a write waits. A socket fails that write with `EPIPE`: std writes
+  with `MSG_NOSIGNAL` on Linux, and the socket has `SO_NOSIGPIPE` on
+  macOS.
+- The first check of a program runs without holding the cache's lock, so
+  the list of files, which asks only what is known, never waits for it,
+  and the Formats pane builds its full report on another thread.
 - The environment is empty apart from `LC_ALL=C` (and `SystemRoot` and
   `windir` on Windows); the working folder is the program's own.
 - The copy is written under the open's temporary-disk limit and its free
   space reserve. The extraction pass may write at most the copy's data
   plus one byte. The last 16 KiB of standard error are kept, and the
   check runs are bounded to 64 KiB.
-- Pipe threads own only their own pipe ends. The run waits in 20 ms steps
+- The threads that write and read own only their own ends. The run waits in 20 ms steps
   that check cancellation and the deadline.
 - LHA has no encryption, so no password ever reaches the program.
 

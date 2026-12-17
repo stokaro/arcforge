@@ -41,15 +41,22 @@ impl Running {
         let _ = self.child.wait();
     }
 
-    /// The program's exit status once it ended. What it left running stays
-    /// in the job, so that [`Self::end_left`], or dropping this, ends it.
-    pub fn exited(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.child.try_wait()
+    /// Whether the program ended. What it left running stays in the job
+    /// until [`Self::finish`] or [`Self::end_left`].
+    pub fn exited(&mut self) -> io::Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
     }
 
     /// End what the program left running after it ended.
     pub fn end_left(&mut self) {
         let _ = self.job.end();
+    }
+
+    /// The exit status of a program that ended, after ending what it left
+    /// running.
+    pub fn finish(&mut self) -> io::Result<ExitStatus> {
+        self.end_left();
+        self.child.wait()
     }
 }
 
@@ -133,14 +140,24 @@ impl Running {
             .ok_or_else(|| io::Error::other("the program has no process ID"))
     }
 
-    /// The program's exit status once it ended. What it left running in
-    /// its group goes on until [`Self::end_left`].
-    pub fn exited(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.ended()
+    /// Whether the program ended, without reaping it: its ID, which is also
+    /// its group's, stays taken until [`Self::finish`] or [`Self::end_all`],
+    /// so [`Self::end_left`] signals no other process. What it left running
+    /// in its group goes on until then.
+    pub fn exited(&mut self) -> io::Result<bool> {
+        self.leader_ended()
+    }
+
+    /// The exit status of a program that ended, after ending what it left
+    /// running in its group.
+    pub fn finish(&mut self) -> io::Result<ExitStatus> {
+        self.end_left();
+        self.reap()
     }
 
     /// End what the program left running after it ended: the processes
-    /// still in its group, and their children.
+    /// still in its group, and their children. The program must not have
+    /// been reaped.
     pub fn end_left(&mut self) {
         use rustix::process::Signal;
         let Ok(leader) = self.leader() else {

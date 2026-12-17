@@ -821,16 +821,33 @@ pub fn support_report() -> SupportReport {
     support_report_with(crate::archive::backends::backend_status())
 }
 
+/// [`support_report`] as far as it is known without running an optional
+/// provider's checks, such as the helper program's: for an interface
+/// thread, which builds the full report on another thread.
+pub fn support_report_known() -> SupportReport {
+    build_report(
+        crate::archive::backends::backend_status(),
+        ProviderRecord::known_availability,
+    )
+}
+
 /// [`support_report`] with the given backend statuses. A record whose
 /// every offered codec failed cannot run here, like one whose provider is
 /// missing; a record with another codec left reports the failed ones.
 pub fn support_report_with(backends: &[crate::archive::backends::BackendStatus]) -> SupportReport {
+    build_report(backends, ProviderRecord::availability)
+}
+
+fn build_report(
+    backends: &[crate::archive::backends::BackendStatus],
+    availability_of: fn(&ProviderRecord) -> ProviderAvailability,
+) -> SupportReport {
     use crate::archive::backends::codec_failure;
     let providers: Vec<_> = PROVIDERS
         .iter()
         .map(|record| ProviderReport {
             record,
-            availability: record.availability(),
+            availability: availability_of(record),
         })
         .collect();
     let provider_availability = |id: &str| {

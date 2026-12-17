@@ -10,7 +10,7 @@ use std::sync::{Arc, mpsc};
 use arcforge_core::archive::escape_display;
 use arcforge_core::archive::support::{
     Distribution, FormatReport, ProviderAvailability, SupportOperation, SupportReport,
-    support_report,
+    support_report, support_report_known,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
 use arcforge_form::{Control, Row, Table, TableRow};
@@ -48,6 +48,10 @@ pub(in crate::forms) struct State {
     selected: Option<u32>,
     filter: usize,
     report: Option<Arc<SupportReport>>,
+    /// Gives the full report, whose optional providers were checked on
+    /// another thread; until then `report` has what is known without
+    /// running them.
+    checked: Option<mpsc::Receiver<SupportReport>>,
     /// Gives the notice of a running change, or None when it worked.
     change: Option<mpsc::Receiver<Option<String>>>,
     /// How the last change of a default application went.
@@ -290,10 +294,34 @@ impl ArchiveWorkspace {
     ) -> Row {
         self.poll_default_change(state);
         let edition = self.edition();
-        let report = state
-            .report
-            .get_or_insert_with(|| Arc::new(support_report()))
-            .clone();
+        if let Some(checked) = &state.checked
+            && let Ok(full) = checked.try_recv()
+        {
+            state.report = Some(Arc::new(full));
+            state.checked = None;
+        }
+        let report = if let Some(report) = &state.report {
+            report.clone()
+        } else {
+            // Checking a helper program runs it, which takes up to seconds;
+            // the pane shows what is known and takes the full report when
+            // the check ends.
+            let known = Arc::new(support_report_known());
+            state.report = Some(known.clone());
+            let (sender, receiver) = mpsc::channel();
+            let repaint = context.clone();
+            let started = std::thread::Builder::new()
+                .name("formats-report".into())
+                .spawn(move || {
+                    if sender.send(support_report()).is_ok() {
+                        repaint.request_repaint();
+                    }
+                });
+            if started.is_ok() {
+                state.checked = Some(receiver);
+            }
+            known
+        };
         let change = self
             .open_with
             .as_ref()

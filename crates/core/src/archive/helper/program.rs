@@ -179,14 +179,20 @@ fn checked(path: &Path) -> Result<Arc<Program>, String> {
         length: metadata.len(),
         modified: metadata.modified().ok(),
     };
-    let mut cache = CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((known, result)) = cache.as_ref()
+    if let Some((known, result)) = CHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
         && *known == seen
     {
         return result.clone();
     }
+    // The lock is not held while the program runs: a caller that must not
+    // wait, such as the list of files being drawn, reads the cache while a
+    // first open checks. Two opens at once may both check; the later result
+    // stays.
     let result = check(path).map(Arc::new);
-    *cache = Some((seen, result.clone()));
+    *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = Some((seen, result.clone()));
     result
 }
 

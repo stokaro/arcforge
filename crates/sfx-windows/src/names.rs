@@ -125,10 +125,25 @@ pub fn components(name: &str) -> Result<Vec<&str>, NameError> {
 
 /// The key two names share when Windows takes them for the same file:
 /// their parts, compared without case.
+///
+/// NTFS compares names through its upcase table, one UTF-16 unit to one,
+/// so this maps each character to its single uppercase character and keeps
+/// one whose uppercase is longer, such as `ß`. `str::to_lowercase` would
+/// tell `ς` from `σ`, which NTFS both takes for `Σ`.
 pub fn folded(parts: &[&str]) -> String {
     parts
         .iter()
-        .map(|part| part.to_lowercase())
+        .map(|part| {
+            part.chars()
+                .map(|character| {
+                    let mut upper = character.to_uppercase();
+                    match (upper.next(), upper.next()) {
+                        (Some(single), None) => single,
+                        _ => character,
+                    }
+                })
+                .collect::<String>()
+        })
         .collect::<Vec<_>>()
         .join("\\")
 }
@@ -197,6 +212,15 @@ mod tests {
         assert_eq!(
             folded(&components("Docs/README.txt").unwrap()),
             folded(&components("docs\\readme.TXT").unwrap())
+        );
+        // NTFS takes final and medial sigma for one letter, and keeps ß.
+        assert_eq!(
+            folded(&components("aς").unwrap()),
+            folded(&components("aσ").unwrap())
+        );
+        assert_ne!(
+            folded(&components("straße").unwrap()),
+            folded(&components("strasse").unwrap())
         );
     }
 }

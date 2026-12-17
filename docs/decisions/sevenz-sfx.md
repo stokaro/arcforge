@@ -50,8 +50,13 @@ with the program's provenance known and an ordinary 7z never presented as one.
   password, a name without `.exe`, and a program that is not a bare,
   unsigned x64 or Arm64 console program, before it writes anything. After
   writing it checks the file as the program will read it: the program's
-  bytes, where the program finds the archive, and that every block uses a
-  method the program decodes. Only the Windows package carries the program,
+  bytes, where the program finds the archive, that every block uses a
+  method the program decodes, and the program's own checks of every entry.
+  Those catch what the planner lets through because it is valid where the
+  files are: two names that differ only in case, from a folder that tells
+  case apart, are one file on Windows. Names are compared as NTFS compares
+  them, one character to its single uppercase, so final and medial sigma
+  are one letter and `ß` stays itself. Only the Windows package carries the program,
   so other hosts refuse with that reason.
 - **New Archive.** The choice is a type in the native save panel,
   **Self-extracting 7z archive** (`.exe`), after 7z, and only in ArcForge

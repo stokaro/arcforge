@@ -180,6 +180,16 @@ pub(super) fn verify(
     if payload.start != program.len() || payload.len != archive {
         return Err(mismatch("where the program finds its archive"));
     }
+    // The program's own checks of the entries, which a file system that
+    // tells case apart, or names Windows rejects, can fail: such an archive
+    // would refuse to extract on the PC it is made for.
+    file.seek(SeekFrom::Start(0))?;
+    if let Err(failure) = arcforge_sfx::Archive::open(&mut *file) {
+        return Err(ArchiveError::Unsupported(format!(
+            "the self-extracting program would refuse this archive on Windows: {}",
+            failure.message()
+        )));
+    }
     // The program and the start of its image, read twice, and the 7z
     // start header.
     Ok(program.len() + (pe::HEAD_BYTES as u64).min(program.len()) + 32)
