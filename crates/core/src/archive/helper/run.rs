@@ -31,6 +31,15 @@ const STEP: Duration = Duration::from_millis(20);
 /// How long the output may stay open, with nothing on it, after the program
 /// ended. A process it left behind can hold it open forever.
 const OUTPUT_GRACE: Duration = Duration::from_millis(500);
+/// The locale the program runs in. Names an archive keeps in a legacy code
+/// page reach the PAX copy as UTF-8; libarchive on Linux converts them only
+/// when the locale's character set is UTF-8, and refuses the archive under
+/// `C`. macOS's converts them under `C`, which every Mac has, and Windows
+/// takes the code page from the system, not from the environment.
+#[cfg(any(target_vendor = "apple", windows))]
+const LOCALE: &str = "C";
+#[cfg(not(any(target_vendor = "apple", windows)))]
+const LOCALE: &str = "C.UTF-8";
 /// The most output that may still arrive after the program ended: what the
 /// reading thread and the pipe can hold. More comes from a process it left.
 const LATE_OUTPUT: u64 = 2 * (DEPTH * CHUNK) as u64;
@@ -87,7 +96,7 @@ pub(super) fn run(
         .args(arguments)
         .env_clear()
         // Messages in English and no conversion of names through a locale.
-        .env("LC_ALL", "C")
+        .env("LC_ALL", LOCALE)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // The program's own folder exists, and the program reads nothing there.

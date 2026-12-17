@@ -278,6 +278,56 @@ mod tests {
         assert_eq!(check(b"MZ not a program"), Err("is not a Windows program"));
     }
 
+    /// The planner already refuses names Windows rejects and joins names
+    /// as case folding does, so this check is the second line: an archive
+    /// whose entries the program refuses, here two names that are one file
+    /// on Windows, fails with the program's reason.
+    #[test]
+    fn an_archive_whose_entries_the_program_refuses_fails_the_check() {
+        struct Remove(PathBuf);
+        impl Drop for Remove {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let path = Remove(
+            std::env::temp_dir().join(format!("arcforge-sfx-check-{}.exe", std::process::id())),
+        );
+        let program = Program {
+            bytes: pe::test_program(0x8664, 0x600, b"stub"),
+            architecture: "x86_64",
+        };
+        let mut file = File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path.0)
+            .unwrap();
+        file.write_all(&program.bytes).unwrap();
+        let mut writer =
+            sevenz_rust2::ArchiveWriter::new(Offset::new(file, program.len())).unwrap();
+        writer.set_content_methods(vec![sevenz_rust2::EncoderConfiguration::new(
+            sevenz_rust2::EncoderMethod::COPY,
+        )]);
+        for (name, data) in [
+            ("Makefile", b"all:\n".as_slice()),
+            ("makefile", b"clean:\n"),
+        ] {
+            writer
+                .push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(data))
+                .unwrap();
+        }
+        let mut file = writer.finish().unwrap().into_inner();
+        let archive = file.metadata().unwrap().len() - program.len();
+        match verify(&mut file, &program, archive) {
+            Err(ArchiveError::Unsupported(reason)) => {
+                assert!(reason.contains("would refuse"), "{reason}");
+                assert!(reason.contains("akefile"), "{reason}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn the_offset_writer_keeps_the_archive_offsets_after_the_program() {
         let mut inner = Cursor::new(b"PROGRAM".to_vec());

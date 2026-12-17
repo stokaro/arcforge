@@ -537,51 +537,6 @@ fn a_canceled_or_refused_self_extracting_creation_leaves_no_file_and_keeps_an_ex
     assert_eq!(listing(&place.directory), before);
 }
 
-/// Two names that differ only in case, which a folder that tells case
-/// apart holds, are one file on Windows: the program would refuse the
-/// archive, so the creation fails with its reason and publishes nothing.
-/// The planner already refuses names Windows rejects outright.
-#[cfg(not(windows))]
-#[test]
-fn a_self_extracting_archive_its_program_would_refuse_is_not_published() {
-    let place = TempArchive::new(b"");
-    let input = place.directory.join("Build");
-    fs::create_dir_all(&input).unwrap();
-    fs::write(input.join("Makefile"), b"all:\n").unwrap();
-    fs::write(input.join("makefile"), b"clean:\n").unwrap();
-    if fs::read_dir(&input).unwrap().count() != 2 {
-        // This volume does not tell case apart (macOS by default); Linux
-        // runs the test.
-        return;
-    }
-    let inputs = plan_new_archive_inputs(
-        std::slice::from_ref(&input),
-        &InputLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap();
-    let stub = arcforge_sfx::pe::test_program(0x8664, 0x600, b"stub");
-    let program = packaged_program(&place, &stub);
-    let before = listing(&place.directory);
-    let error = create_with(
-        &program,
-        &inputs,
-        &place.directory.join("Build.exe"),
-        &self_extracting(false),
-        None,
-        &CancellationToken::new(),
-    )
-    .unwrap_err();
-    match error {
-        ArchiveError::Unsupported(reason) => {
-            assert!(reason.contains("would refuse"), "{reason}");
-            assert!(reason.contains("akefile"), "{reason}");
-        }
-        other => panic!("{other:?}"),
-    }
-    assert_eq!(listing(&place.directory), before);
-}
-
 #[cfg(not(windows))]
 #[test]
 fn only_arcforge_for_windows_creates_self_extracting_archives() {

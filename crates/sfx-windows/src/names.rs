@@ -126,35 +126,43 @@ pub fn components(name: &str) -> Result<Vec<&str>, NameError> {
 /// The key two names share when Windows takes them for the same file:
 /// their parts, compared without case.
 ///
-/// NTFS compares names through its upcase table, one UTF-16 unit to one:
-/// characters outside the Basic Multilingual Plane stay as they are, and
-/// every other one maps to a single character. This comes close with what
-/// std offers: a BMP character goes to its single lowercase and then its
-/// single uppercase, and keeps itself where either is longer. So `ς` and
-/// `σ` are both `Σ`, `ᾀ` and `ᾈ` are one key, and `ß` stays itself.
-/// `str::to_lowercase` would tell `ς` from `σ`.
+/// NTFS compares names through its upcase table, one UTF-16 unit to one.
+/// On an NTFS volume of Windows Server 2022 that table joins only letters
+/// whose case maps both ways: `A` and `a`, `Ǆ` and `ǆ`, `ᾀ` and `ᾈ`. It keeps
+/// apart `ı` and `I`, `ς` and `σ`, `ſ` and `s`, `µ` and `Μ`, the Kelvin
+/// sign and `k`, `ẞ` and `ß`, and letters outside the Basic Multilingual
+/// Plane. So does this key. The table predates some pairs Unicode added
+/// later, such as `Ꞁ`, which std joins; that only refuses a rare archive
+/// before anything is written.
 pub fn folded(parts: &[&str]) -> String {
-    fn single(mut mapped: impl Iterator<Item = char>, otherwise: char) -> char {
-        match (mapped.next(), mapped.next()) {
-            (Some(one), None) if u32::from(one) <= 0xFFFF => one,
-            _ => otherwise,
-        }
-    }
     parts
         .iter()
-        .map(|part| {
-            part.chars()
-                .map(|character| {
-                    if u32::from(character) > 0xFFFF {
-                        return character;
-                    }
-                    let lower = single(character.to_lowercase(), character);
-                    single(lower.to_uppercase(), lower)
-                })
-                .collect::<String>()
-        })
+        .map(|part| part.chars().map(fold).collect::<String>())
         .collect::<Vec<_>>()
         .join("\\")
+}
+
+/// A character's key: its lowercase, where the case maps back to it.
+fn fold(character: char) -> char {
+    if u32::from(character) > 0xFFFF {
+        return character;
+    }
+    let mut lower = character.to_lowercase();
+    let (Some(lower), None) = (lower.next(), lower.next()) else {
+        return character;
+    };
+    if lower == character {
+        return character;
+    }
+    let mut upper = lower.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(back), None) if back == character => lower,
+        // Whose full uppercase is longer: the Greek capitals with iota
+        // below, which NTFS joins, and `ẞ`, the one uppercase letter among
+        // them, which it does not.
+        (Some(_), Some(_)) if !character.is_uppercase() => lower,
+        _ => character,
+    }
 }
 
 #[cfg(test)]
@@ -222,23 +230,39 @@ mod tests {
             folded(&components("Docs/README.txt").unwrap()),
             folded(&components("docs\\readme.TXT").unwrap())
         );
-        // NTFS takes final and medial sigma for one letter, and keeps ß.
-        assert_eq!(
-            folded(&components("aς").unwrap()),
-            folded(&components("aσ").unwrap())
-        );
-        assert_ne!(
-            folded(&components("straße").unwrap()),
-            folded(&components("strasse").unwrap())
-        );
-        assert_eq!(
-            folded(&components("\u{1f80}").unwrap()),
-            folded(&components("\u{1f88}").unwrap())
-        );
-        // Outside the BMP, NTFS's table keeps case: Deseret.
-        assert_ne!(
-            folded(&components("\u{10400}").unwrap()),
-            folded(&components("\u{10428}").unwrap())
-        );
+        // What an NTFS volume of Windows Server 2022 joined.
+        for (one, other) in [
+            ("\u{1c4}", "\u{1c6}"),
+            ("\u{1f80}", "\u{1f88}"),
+            ("\u{1fb3}", "\u{1fbc}"),
+            ("\u{2c65}", "\u{23a}"),
+            ("Σ", "σ"),
+        ] {
+            assert_eq!(fold_one(one), fold_one(other), "{one} {other}");
+        }
+        // And what it kept apart: dotless and dotted i, final sigma,
+        // long s, micro sign, Kelvin, Angstrom and Ohm signs, sharp s,
+        // titlecase dz, Deseret outside the BMP.
+        for (one, other) in [
+            ("ı", "I"),
+            ("ı", "i"),
+            ("\u{130}", "i"),
+            ("ς", "σ"),
+            ("ſ", "s"),
+            ("µ", "Μ"),
+            ("\u{212a}", "k"),
+            ("\u{212b}", "å"),
+            ("\u{2126}", "ω"),
+            ("ẞ", "ß"),
+            ("ß", "SS"),
+            ("\u{1c5}", "\u{1c6}"),
+            ("\u{10400}", "\u{10428}"),
+        ] {
+            assert_ne!(fold_one(one), fold_one(other), "{one} {other}");
+        }
+    }
+
+    fn fold_one(name: &str) -> String {
+        folded(&components(name).unwrap())
     }
 }

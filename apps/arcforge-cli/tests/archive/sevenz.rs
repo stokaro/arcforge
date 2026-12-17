@@ -750,5 +750,5 @@ fn self_extracting_archives_start_with_the_program_beside_the_cli() {
         &output,
         &["--json", "--open-as", &format!("7z@{}", program.len())],
     ));
-    assert_eq!(listing["data"]["entries"][0]["path"], "input.txt");
+    assert_eq!(listing["data"]["entries"][0]["name"]["display"], "input.txt");
 }

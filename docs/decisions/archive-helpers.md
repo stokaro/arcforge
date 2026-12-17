@@ -91,8 +91,11 @@ it keeps as raw bytes. A method libarchive does not decode, such as
 - The first check of a program runs without holding the cache's lock, so
   the list of files, which asks only what is known, never waits for it,
   and the Formats pane builds its full report on another thread.
-- The environment is empty apart from `LC_ALL=C` (and `SystemRoot` and
-  `windir` on Windows); the working folder is the program's own.
+- The environment is empty apart from `LC_ALL`, and `SystemRoot` and
+  `windir` on Windows; the working folder is the program's own. `LC_ALL`
+  is `C.UTF-8` on Linux, where libarchive converts names in a legacy code
+  page to the PAX copy's UTF-8 only under a UTF-8 locale, and `C`
+  elsewhere.
 - The copy is written under the open's temporary-disk limit and its free
   space reserve. The extraction pass may write at most the copy's data
   plus one byte. The last 16 KiB of standard error are kept, and the
