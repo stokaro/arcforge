@@ -212,11 +212,13 @@ fn a_zstd_dictionary_is_given_with_sidecar() {
     let text = cli("list", &path, &[]);
     assert_eq!(text.status.code(), Some(18));
     let stderr = String::from_utf8_lossy(&text.stderr);
-    #[cfg(unix)]
-    assert!(
-        stderr.contains(&format!("--sidecar $'dictionary {id}'=PATH")),
-        "{stderr}"
-    );
+    // The name has a space, so the hint quotes it for the platform's shell.
+    let hint = if cfg!(unix) {
+        format!("--sidecar $'dictionary {id}'=PATH")
+    } else {
+        format!("--sidecar \"dictionary {id}\"=PATH")
+    };
+    assert!(stderr.contains(&hint), "{stderr}");
 
     let given = format!("{name}={}", wrong.display());
     let value = refused(cli("list", &path, &["--json", "--sidecar", &given]));

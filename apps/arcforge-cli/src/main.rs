@@ -4765,7 +4765,18 @@ fn sidecar_name_argument(native: &OsStr, reference: &str) -> String {
     #[cfg(not(unix))]
     {
         let _ = native;
-        escape_display(reference)
+        // Quoted for cmd and PowerShell when a space or a character either
+        // treats specially would split or change the argument. A Windows
+        // file name cannot contain a double quote.
+        let text = escape_display(reference);
+        if text
+            .chars()
+            .any(|c| c.is_whitespace() || "&|<>^%!();,'`$@{}#=".contains(c))
+        {
+            format!("\"{text}\"")
+        } else {
+            text
+        }
     }
 }
 
