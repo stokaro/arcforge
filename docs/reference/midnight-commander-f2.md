@@ -126,8 +126,14 @@ cached reads. Status 1 means the harness could not validate the run.
 Status 2 means the tested pair did not qualify. A report applies to the
 recorded executable and launcher bytes on the tested platform.
 
-The verified build pairs on macOS arm64 and Debian x86_64 passed 21
-host scenarios and 11 adapter checks each. Use a fresh passing report
+The verified build pairs on macOS 27.2.1 arm64 and Debian 13 x86_64
+passed 21 host scenarios and 13 adapter checks each. Two of these checks
+end a session by closing its terminal and by killing its launcher, and
+check that no session profile stays behind.
+Docker's default AppArmor profile stops the harness from killing the
+launcher, so that check fails inside such a container. Run the
+qualification on the host, or in a container started with
+`--security-opt apparmor=unconfined`. Use a fresh passing report
 for the exact host and CLI installed on the current system.
 
 Open the prepared descriptor with the same tested MC and CLI in a terminal.
@@ -189,6 +195,51 @@ temporary export. MC owns final F5 placement, metadata and conflict
 handling. The adapter rejects edit, delete, and other write callbacks.
 The host may still display commands for these actions. Use direct ArcForge
 extraction if the view contains a colliding, unresolved, or unsupported name.
+
+### What a view keeps and who removes it
+
+ArcForge keeps no cache of listings or file contents for a view. Each
+callback opens the archive again, checks it against the view and reads
+only the requested member. Nothing therefore depends on Midnight
+Commander closing a view, which it never reports.
+
+| Item | Owner | Lifetime and removal |
+| --- | --- | --- |
+| Prepared view (`.afview`) | The user, in the private directory given to `mc prepare-view` | Kept until removed. `mc prune-views DIRECTORY` removes the views whose archive is gone or has changed, and `--all` removes every view there. Other files, and damaged views, stay. A view is at most 2 MiB, mode `0400`, and named after its contents. |
+| Session profile (`/tmp/arcforge-mc-view-*`) | ArcForge, one for each `mc open-view` | Holds the session's settings and copies of both executables, mode `0700`. The launcher removes it when Midnight Commander exits, also after the terminal closes or after a termination request, which it passes on to Midnight Commander. A profile that a killed launcher left behind is removed by the next `mc open-view` once no session holds its lock and it is a minute old. A profile from a version without the lock is removed when it is a day old. |
+| F3 and F5 files in `MC_TMPDIR` | Midnight Commander | ArcForge writes the member to the name Midnight Commander gives and removes its partial output when the copy fails. Midnight Commander removes the file after use. |
+| F2 reports | The user, in the report directory | Kept, mode `0600`. Remove them like any other file. |
+
+A view accepts a regular local archive file. ArcForge recognizes the
+format from the contents, so a file without an extension works. It
+refuses the following before any listing reaches Midnight Commander:
+
+- a split archive, because the view watches one file for changes;
+- a view copied elsewhere, such as the local copy Midnight Commander makes when a view is entered from a remote panel: open the original view instead;
+- an archive with an encrypted entry. The view has no safe way to ask for a password, so it never asks, and no password is part of a view, a command line or a listing. Use F2 or `arcforge-cli extract` with a password.
+
+F2 extraction treats an encrypted archive the same way: it reports the
+archive as failed and asks for no password. Extract it with
+`arcforge-cli extract --ask-password`.
+
+A view lists stored and deflated ZIP members. Each F5 reads only its
+member by seeking, so copying files out one by one reads no more than one
+bulk extraction. No sequential or solid format is offered as a view.
+Before one is, its repeated F5 copies must be measured against a bulk
+extraction, and a cache added only if the measurement needs one.
+
+### Status of each workflow
+
+| Workflow | Midnight Commander | Systems tested |
+| --- | --- | --- |
+| F2 extraction (Stage A) | Stock 4.8.33 | macOS arm64, Debian x86_64 |
+| Read-only views with F3 and F5 (Stage B) | The patched 4.8.33 compatibility host, qualified locally | macOS 27.2.1 arm64, Debian 13 x86_64 |
+| Views in stock Midnight Commander | Not supported: stock 4.8.33 fails the compatibility checks | |
+| WSL, FreeBSD and Windows ports | Not tested | |
+
+F2 extracts every format ArcForge can extract. Views show ZIP archives
+with stored and deflated members only. For anything else, or a view that
+refuses an archive, use F2 or `arcforge-cli extract`.
 
 ## Menu and terminal choices
 

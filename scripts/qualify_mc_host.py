@@ -15,6 +15,7 @@ import sys
 import tempfile
 import termios
 import time
+import traceback
 import zipfile
 
 import probe_mc_extfs
@@ -489,6 +490,7 @@ def qualify(root, mc, cli, evidence):
         try:
             adapter_checks = verify_adapter(root, mc, cli, evidence)
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
+            traceback.print_exc()
             adapter_error = str(error)
     linux_release = platform.freedesktop_os_release().get("PRETTY_NAME") if sys.platform == "linux" else None
     result = {"schema": SCHEMA, "qualified": not (invalid or unsafe or adapter_error is not None),
@@ -510,6 +512,7 @@ def qualify(root, mc, cli, evidence):
             adapter_checks.extend(["qualified_frontend_launch", "closed_terminal_profile_removed",
                                    "leftover_profile_removed"])
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
+            traceback.print_exc()
             result.update(qualified=False, adapter_error=str(error))
     if identities(mc, cli) != original_identities:
         result.update(qualified=False, adapter_error="An executable changed during qualification.")
