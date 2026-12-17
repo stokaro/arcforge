@@ -1170,11 +1170,17 @@ jobs:
         if: matrix.scene == 'extraction'
         run: |
           set -euo pipefail
+          codesign --display --entitlements - --xml "$ARCFORGE_MAS_CI_APP" > "$RUNNER_TEMP/mas-extraction-entitlements.plist"
+          plutil -convert json -o - "$RUNNER_TEMP/mas-extraction-entitlements.plist" | jq -e '
+            ."com.apple.security.app-sandbox" == true
+            and ."com.apple.security.files.user-selected.read-write" == true
+            and ."com.apple.security.files.user-selected.executable" == true'
           output="$RUNNER_TEMP/arcforge-mas-extraction"
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-extraction
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
             and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
+            and .default_extract_nonexecutable and .reviewed_mode == "755"
             and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
       - name: Watch a pinned folder and require new access for a replacement
         if: matrix.scene == 'favorites'

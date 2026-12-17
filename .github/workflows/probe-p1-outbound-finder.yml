@@ -78,6 +78,7 @@ jobs:
             codesign --display --entitlements - --xml "$launch" > "$output/sandbox-entitlements.plist"
             test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$output/sandbox-entitlements.plist")" = true
           fi
+          printf 'ARCFORGE_FINDER_SOURCE=%s\n' "$launch" >> "$GITHUB_ENV"
           shasum -a 256 < "$binary" > "$output/binary-sha256.txt"
           python3 - "$output/ArchiveDrop.zip" <<'PY'
           import sys
@@ -97,7 +98,7 @@ jobs:
             "$RUNNER_TEMP/replay-arcforge-finder" "$launch" "$output/ArchiveDrop.zip" "$fresh" --sandbox-keep-both 2>&1 | tee "$fresh/replay.log"
           fi
       - name: Stop a large folder drop while Finder receives it
-        if: ${{ !cancelled() && !inputs.app_store }}
+        if: ${{ !cancelled() }}
         env:
           ARCFORGE_STOP_PART_BYTES: '268435456'
         run: |
@@ -118,7 +119,7 @@ jobs:
               archive.writestr('Guide.txt', 'guide bytes\n')
           PY
           xcrun swiftc -parse-as-library -warnings-as-errors scripts/probe_macos_archive_outbound_drop.swift -o "$RUNNER_TEMP/replay-arcforge-finder-stop"
-          "$RUNNER_TEMP/replay-arcforge-finder-stop" "$GITHUB_WORKSPACE/target/$TARGET/debug/arcforge" \
+          "$RUNNER_TEMP/replay-arcforge-finder-stop" "$ARCFORGE_FINDER_SOURCE" \
             "$output/LargeDrop.zip" "$output" --stop-during-write 2>&1 | tee "$output/replay.log"
       - name: Keep the large drop out of the evidence
         if: always()
