@@ -24,6 +24,7 @@ const HELP: &str = "Usage: arcforge-cli mc plan|install|uninstall [options]
        arcforge-cli mc plan-view --remove | uninstall-view [options]
        arcforge-cli mc prepare-view PRIVATE-DIRECTORY ZIP [filename options]
        arcforge-cli mc open-view DESCRIPTOR --mc PATH --qualification REPORT
+       arcforge-cli mc prune-views PRIVATE-DIRECTORY [--all]
 
   plan                Inspect F2 installation without changing the user profile
   plan --remove       Inspect removal without changing the user profile
@@ -34,6 +35,8 @@ const HELP: &str = "Usage: arcforge-cli mc plan|install|uninstall [options]
   uninstall-view      Remove the ArcForge-owned descriptor association
   prepare-view        Prepare a read-only descriptor for a qualified extfs host
   open-view           Open a descriptor in a separate qualified MC session
+  prune-views         Remove descriptors whose archive is gone or changed
+  prune-views --all   Remove every descriptor in the directory
 
   --mc PATH           Midnight Commander executable (default: mc on PATH)
   --host PATH         Absolute path to a separately qualified MC executable

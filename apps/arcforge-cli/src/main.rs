@@ -578,6 +578,7 @@ fn dispatch(args: &[OsString], stdout: &mut dyn Write) -> Output {
         return match args.get(1).and_then(|argument| argument.to_str()) {
             Some("prepare-view") => midnight_commander::extfs::prepare(&args[2..]),
             Some("open-view") => midnight_commander::extfs::open_view(&args[2..]),
+            Some("prune-views") => midnight_commander::extfs::prune(&args[2..]),
             _ => midnight_commander::installer::run(&args[1..]),
         };
     }
