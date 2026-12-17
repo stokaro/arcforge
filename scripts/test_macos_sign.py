@@ -263,6 +263,31 @@ class SigningTests(unittest.TestCase):
                 macos_sign.verify(self.staging)
         run.assert_not_called()
 
+    def test_the_report_binds_the_share_extension_and_the_importer_when_present(self):
+        for name in (*macos_sign.SIGNATURE_FILES,
+                     *(name for files in macos_sign.OPTIONAL_HASHED.values() for name in files)):
+            path = self.staging / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"signed")
+        names = macos_sign.hashed_files(self.staging)
+        self.assertIn(macos_sign.SHARE_EXECUTABLE, names)
+        self.assertIn(macos_sign.IMPORTER_EXECUTABLE, names)
+        report = {
+            "schema_version": 1, "team_id": macos_sign.TEAM_ID, "build": self.build,
+            "submission_id": SUBMISSION_ID, "status": "Accepted", "stapled": True,
+            "sha256": {name: macos_sign.sha256(self.staging / name) for name in names},
+        }
+        (self.staging / macos_sign.REPORT).write_text(json.dumps(report))
+        macos_sign.validate_report(self.staging)
+        (self.staging / macos_sign.SHARE_EXECUTABLE).write_bytes(b"swapped after notarization")
+        with self.assertRaisesRegex(ValueError, "signed payload changed"):
+            macos_sign.validate_report(self.staging)
+        # A report made without the extension does not cover a package that has it.
+        del report["sha256"][macos_sign.SHARE_EXECUTABLE]
+        (self.staging / macos_sign.REPORT).write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "unexpected file inventory"):
+            macos_sign.validate_report(self.staging)
+
     def test_dirty_source_is_not_signed(self):
         self.build["source_dirty"] = True
         (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))

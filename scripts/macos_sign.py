@@ -67,6 +67,18 @@ PAYLOADS = (
     f"{APP}/Contents/MacOS/arcforge-cli",
     "arcforge-cli",
 )
+# The executables and signatures of the bundles that a variant may leave out;
+# the report hashes those that the staging holds.
+OPTIONAL_HASHED = {
+    IMPORTER: (IMPORTER_EXECUTABLE, f"{IMPORTER}/Contents/_CodeSignature/CodeResources"),
+    SHARE: (SHARE_EXECUTABLE, f"{SHARE}/Contents/_CodeSignature/CodeResources"),
+}
+
+
+def hashed_files(staging):
+    """The files whose hashes the signing report records."""
+    optional = (name for bundle, files in OPTIONAL_HASHED.items() if (staging / bundle).exists() for name in files)
+    return (*PAYLOADS, *EXTENSION, *SIGNATURE_FILES, *optional)
 SECRETS = (
     "APPLE_CERTIFICATE_BASE64",
     "APPLE_CERTIFICATE_PASSWORD",
@@ -130,7 +142,7 @@ def validate_report(staging):
     ):
         raise ValueError("invalid macOS signing report")
     uuid.UUID(report["submission_id"])
-    expected = {*PAYLOADS, *EXTENSION, *SIGNATURE_FILES}
+    expected = set(hashed_files(staging))
     if set(report["sha256"]) != expected:
         raise ValueError("macOS signing report has an unexpected file inventory")
     for relative in expected:
@@ -371,14 +383,17 @@ def sign(staging, diagnostics):
             "submission_id": submission_id,
             "status": "Accepted",
             "stapled": True,
-            "sha256": {name: sha256(staging / name) for name in (*PAYLOADS, *EXTENSION, *SIGNATURE_FILES)},
+            "sha256": {name: sha256(staging / name) for name in hashed_files(staging)},
         }
         (staging / REPORT).write_text(json.dumps(report, indent=2) + "\n")
         (staging / "DEVELOPMENT-BUNDLE.txt").write_text(
             "ArcForge portable development bundle.\n"
             "macOS application and CLI signed by V-Media s.r.o. and notarized by Apple.\n"
             "The application has a stapled ticket; the standalone CLI uses Apple's online ticket lookup.\n"
-            "No installer or file associations are installed. The app contains a Quick Look extension for archives.\n"
+            "No installer or file associations are installed. The app contains a Quick Look extension for archives"
+            + ("; a Share extension, off until turned on in System Settings" if (staging / SHARE).exists() else "")
+            + ("; a Spotlight importer that the ArcForge menu installs" if (staging / IMPORTER).exists() else "")
+            + ".\n"
         )
         verify(staging)
     except BaseException:
