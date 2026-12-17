@@ -595,10 +595,13 @@ screenshot topics.
   entries, payloads, times and attributes, with the one rename, and no save
   stage left.
 - **153** closes the copy and turns on File > Collect Copied Files in the
-  empty window (#103). The capture puts `Agenda.txt` and
-  `Collect inputs/Itinerary.txt` on the system clipboard through
-  ArcForge's file clipboard, as a file manager's Copy does; the readiness
-  record says so. The mode's own look at the clipboard collects them.
+  empty window (#103). The capture window has no file clipboard, so the
+  earlier scenes never read or change the runner's clipboard; scenes 153
+  and 154, the last of the run, get the platform's, as a desktop window
+  does. The capture puts `Agenda.txt` and `Collect inputs/Itinerary.txt`
+  on the system clipboard through it, as a file manager's Copy does; the
+  readiness record says so. The mode's own look at the clipboard collects
+  them.
 - **154** chooses File > New Archive from Collection… The observer
   captures the New Archive alert with "2 items selected" and cancels it, so
   nothing is written.

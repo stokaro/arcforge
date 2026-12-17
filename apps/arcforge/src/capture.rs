@@ -327,6 +327,8 @@ pub(crate) struct Session {
     /// Scenes 13 and 152 have typed their new name.
     rename_input_sent: bool,
     direct_rename_input_sent: bool,
+    /// Scenes 153 and 154 were given the platform's file clipboard.
+    collect_clipboard_installed: bool,
     /// Where the move drag is held; the button is released there after the
     /// drag scene is saved.
     move_drop_position: Option<egui::Pos2>,
@@ -408,6 +410,7 @@ impl Session {
             unselected_menu_row: None,
             rename_input_sent: false,
             direct_rename_input_sent: false,
+            collect_clipboard_installed: false,
             move_drop_position: None,
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
@@ -882,6 +885,16 @@ impl Session {
                     }
                 }
             }
+        }
+        // The capture window has no file clipboard, so no scene reads or
+        // changes the runner's clipboard. Collect Mode watches the system
+        // clipboard: its scenes, the last of the run, get the platform's
+        // file clipboard, as a desktop window does.
+        if matches!(scene, Scene::CollectMode | Scene::ArchiveFromCollection)
+            && !self.collect_clipboard_installed
+        {
+            self.collect_clipboard_installed = true;
+            workspace.set_file_clipboard(crate::file_clipboard::support());
         }
         let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(_) if !workspace.capture_panes_settled() => {
