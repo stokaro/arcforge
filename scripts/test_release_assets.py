@@ -44,15 +44,19 @@ class ReleaseAssetTests(unittest.TestCase):
         self.prepare()
         public = self.output / "github"
         direct = self.output / "macos-direct"
-        # Three assets per bundle, and three more per Windows MSI.
-        self.assertEqual(len(list(public.iterdir())), 18)
-        # Three assets per macOS architecture, and the universal bundle with
+        # Three assets per bundle, three per C library package and three
+        # more per Windows MSI.
+        self.assertEqual(len(list(public.iterdir())), 30)
+        # Six assets per macOS architecture, and the universal bundle with
         # its checksum and the native evidence of each architecture.
-        self.assertEqual(len(list(direct.iterdir())), 10)
+        self.assertEqual(len(list(direct.iterdir())), 16)
         universal = sorted(file.name.split("-apple-darwin.")[1] for file in direct.iterdir() if "-universal-" in file.name)
         self.assertEqual(universal, ["aarch64.evidence.json", "x86_64.evidence.json", "zip", "zip.sha256"])
         installers = sorted(file.name for file in public.iterdir() if ".msi" in file.name)
         self.assertEqual(len(installers), 6)
+        libraries = sorted(file.name for file in public.iterdir() if file.name.startswith("arcforge-library-"))
+        self.assertEqual(len(libraries), 12)
+        self.assertEqual(len([file for file in direct.iterdir() if file.name.startswith("arcforge-library-")]), 6)
         self.assertTrue(all("-pc-windows-msvc.msi" in name for name in installers))
         self.assertTrue(all("-pc-windows-msvc." in file.name or "-unknown-linux-gnu." in file.name for file in public.iterdir()))
         self.assertTrue(all("-apple-darwin." in file.name for file in direct.iterdir()))

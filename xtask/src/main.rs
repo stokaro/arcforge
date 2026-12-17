@@ -6,6 +6,7 @@ mod baselines;
 mod cargo_env;
 mod gui_capture;
 mod layers;
+mod library;
 mod licensing;
 mod notices;
 mod package;
@@ -24,11 +25,12 @@ const HELP: &str = "ArcForge workspace tooling
 
 Usage: cargo xtask <command> [options]
 
-  check    Check formatting, skills, dependency layers, notices, baselines, Clippy, tests and builds
+  check    Check formatting, skills, dependency layers, notices, baselines, the C header, Clippy, tests and builds
   layers   Check workspace layering and headless core/CLI dependencies
   notices  Verify license notice snapshot hashes match the committed inputs
   baselines  Check release/tested-baselines.json and its generated docs page
   baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
+  library-header  Write crates/ffi/include/arcforge.h, the C library's header, with cbindgen
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
@@ -43,6 +45,7 @@ Usage: cargo xtask <command> [options]
   ci-matrix  Print native target/runner matrix from release/targets.json
   ci-universal-matrix  Print the runners that check the universal macOS bundle
   verify-package  Inspect and smoke-test an unpacked native development bundle
+  verify-library  Build a C and a Rust program against the C library package and run them
   bench-package  Time the packaged CLI on a fixed corpus and write a report (report only)
   verify-dmg  Inspect a macOS development disk image and record native evidence (macOS)
   verify-release  Check the exact complete release assets and native evidence
@@ -64,6 +67,8 @@ verify-package: [--target TARGET] [--directory DIR] (default: the variant's fold
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
                 [--conformance-evidence NEW_DIR] (independent readers for the
                                                   TAR, stream and RAR writes; needs Python)
+verify-library: [--target TARGET] [--directory DIR] [--variant VARIANT] (after package;
+                needs a C compiler, and pkg-config on Linux)
 bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] [--variant VARIANT]
 verify-dmg: [--target TARGET] [--directory DIR] [--variant VARIANT] (after verify-package)
                 --sign-macos the macOS packages are the full variant, without it the
@@ -155,6 +160,7 @@ fn execute() -> Result<()> {
             licensing::run(&root)?;
             notices::run(&root)?;
             baselines::check(&root)?;
+            library::check_header(&root)?;
             if options.variant().operations("clippy").is_some() {
                 cargo_operation(&root, "clippy", &options)?;
             } else {
@@ -177,6 +183,7 @@ fn execute() -> Result<()> {
         Some("notices") => notices::run(&root),
         Some("baselines") => baselines::check(&root),
         Some("baselines-sync") => baselines::sync(&root),
+        Some("library-header") => library::write_header(&root),
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
@@ -190,6 +197,7 @@ fn execute() -> Result<()> {
         Some("ci-matrix") => release::matrix(&root),
         Some("ci-universal-matrix") => release::universal_matrix(&root),
         Some("verify-package") => release::verify_package(&root, &options),
+        Some("verify-library") => release::verify_library(&root, &options),
         Some("bench-package") => release::bench::bench_package(&root, &options),
         Some("verify-dmg") => release::disk_image::verify(&root, &options),
         Some("verify-release") => release::verify_release(&root, &options),
@@ -392,6 +400,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "package-rpm"
             | "package-appimage"
             | "verify-package"
+            | "verify-library"
             | "bench-package"
             | "verify-dmg"
             | "verify-msi"
@@ -402,6 +411,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_directory = matches!(
         command,
         "verify-package"
+            | "verify-library"
             | "package-deb"
             | "package-rpm"
             | "package-appimage"
@@ -423,6 +433,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "package"
             | "package-universal"
             | "verify-package"
+            | "verify-library"
             | "verify-dmg"
             | "bench-package"
             | "package-store-installer-dev"

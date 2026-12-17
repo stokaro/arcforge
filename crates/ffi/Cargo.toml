@@ -1,0 +1,38 @@
+[package]
+name = "arcforge-ffi"
+description = "The C library of ArcForge's archive operations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+build = "build.rs"
+
+[lib]
+# Not "arcforge": on Windows its arcforge.pdb would overwrite the app's.
+# Cargo writes liblibarcforge.so and liblibarcforge.dylib; the package
+# renames them to libarcforge.so.0 and libarcforge.0.dylib, the names their
+# soname and install name record (build.rs). On Windows the DLL keeps its
+# name, libarcforge.dll, which its import library records.
+# See docs/decisions/library.md.
+name = "libarcforge"
+crate-type = ["cdylib", "staticlib"]
+# The C test program and the xtask check exercise the library itself.
+doctest = false
+
+[dependencies]
+arcforge-sdk.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+# The C ABI is this crate's only native boundary. abi.rs documents and
+# locally permits the pointer reads and exported symbols; the rest denies it.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

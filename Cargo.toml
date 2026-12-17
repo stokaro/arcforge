@@ -13,6 +13,7 @@ repository = "https://github.com/stokaro/arcforge"
 
 [workspace.dependencies]
 arcforge-core = { path = "crates/core" }
+arcforge-sdk = { path = "crates/sdk" }
 arcforge-ui-egui = { path = "crates/ui-egui" }
 arcforge-platform-macos = { path = "crates/platform-macos" }
 arcforge-platform-windows = { path = "crates/platform-windows" }

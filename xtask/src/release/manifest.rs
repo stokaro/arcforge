@@ -248,6 +248,43 @@ impl Target {
         names
     }
 
+    /// The C library package beside a bundle (#397), named like it:
+    /// `arcforge-library-<version>-<target><variant>`. A sandboxed bundle
+    /// has none, and neither has the universal one, which is merged from
+    /// the bundles of its slices.
+    pub fn library_stem(&self) -> Option<String> {
+        (!self.is_universal() && !self.variant.sandboxed()).then(|| {
+            format!(
+                "arcforge-library-{VERSION}-{}{}",
+                self.target,
+                self.variant.suffix()
+            )
+        })
+    }
+
+    /// The library package's file name, in the bundle's archive format.
+    pub fn library_filename(&self) -> Option<String> {
+        self.library_stem()
+            .map(|stem| format!("{stem}.{}", self.archive))
+    }
+
+    /// The native evidence that a C and a Rust program used the package.
+    pub fn library_evidence_filename(&self) -> Option<String> {
+        self.library_filename()
+            .map(|filename| format!("{filename}.evidence.json"))
+    }
+
+    /// The library package, its checksum and its native evidence; none
+    /// for a target without a package.
+    pub fn library_asset_names(&self) -> Vec<String> {
+        let (Some(filename), Some(evidence)) =
+            (self.library_filename(), self.library_evidence_filename())
+        else {
+            return Vec::new();
+        };
+        vec![format!("{filename}.sha256"), evidence, filename]
+    }
+
     /// The development disk image of a macOS target: unsigned, as its name
     /// says, so it is never mistaken for the notarized image of #61.
     pub fn disk_image_filename(&self) -> Option<String> {

@@ -46,6 +46,7 @@ fn failed_native_retry_removes_previous_success_evidence() -> Result<()> {
 fn fixture_root(path: &Path) -> Result<()> {
     fs::create_dir_all(path.join("licenses"))?;
     fs::create_dir_all(path.join("docs"))?;
+    fs::create_dir_all(path.join("crates/ffi/include"))?;
     for filename in [
         "LICENSE",
         "NOTICE",
@@ -54,6 +55,8 @@ fn fixture_root(path: &Path) -> Result<()> {
         "licenses/example.txt",
         crate::licensing::POLYFORM_STRICT_TEXT,
         "docs/example.md",
+        "docs/library.md",
+        crate::library::HEADER,
     ] {
         fs::write(path.join(filename), format!("fixture {filename}\n"))?;
     }
@@ -138,6 +141,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         "licenses/example.txt",
         crate::licensing::POLYFORM_STRICT_TEXT,
         "docs/example.md",
+        "docs/library.md",
     ] {
         let destination = staging.0.join(filename);
         fs::create_dir_all(destination.parent().unwrap())?;
@@ -279,6 +283,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             ))?,
         )?;
     }
+    library_fixture(root, dist, target, build)?;
     if let Some(image) = target.disk_image_filename() {
         let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
         let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
@@ -302,6 +307,75 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
 }
 
 /// Make evidence say that it was recorded on `host`.
+/// The C library package of `target`, its checksum and passing native
+/// evidence, as `package` and `verify-library` write them.
+fn library_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> Result<()> {
+    let (Some(stem), Some(filename), Some(evidence)) = (
+        target.library_stem(),
+        target.library_filename(),
+        target.library_evidence_filename(),
+    ) else {
+        return Ok(());
+    };
+    let staging = Directory::new()?;
+    for file in crate::library::required_files(&target.target) {
+        let path = staging.0.join(&file);
+        fs::create_dir_all(path.parent().unwrap())?;
+        match file.as_str() {
+            "include/arcforge.h" => {
+                fs::copy(root.join(crate::library::HEADER), &path)?;
+            }
+            "README.md" => {
+                fs::copy(root.join("docs/library.md"), &path)?;
+            }
+            "LICENSE" | "NOTICE" | "THIRD_PARTY_NOTICES.md" => {
+                fs::copy(root.join(&file), &path)?;
+            }
+            "BUILD-INFO.json" => fs::write(&path, serde_json::to_vec(build)?)?,
+            "lib/libarcforge.so" => fs::write(&path, crate::library::LINKER_SCRIPT)?,
+            "lib/pkgconfig/arcforge.pc" => fs::write(
+                &path,
+                crate::library::pkg_config(super::VERSION, &target.target),
+            )?,
+            _ => fs::write(&path, format!("fixture {file}"))?,
+        }
+    }
+    crate::package::copy_directory(&root.join("licenses"), &staging.0.join("licenses"))?;
+    let archive = dist.join(&filename);
+    if target.archive == "zip" {
+        crate::package::write_zip(&staging.0, &stem, &archive)?;
+    } else {
+        crate::package::write_tar(&staging.0, &stem, &archive)?;
+    }
+    let digest = crate::package::hash_file(&archive)?;
+    fs::write(
+        dist.join(format!("{filename}.sha256")),
+        format!("{digest}  {filename}\n"),
+    )?;
+    let mut programs = json!({
+        "c_shared": {"passed": true, "checks": 54},
+        "c_static": {"passed": true, "checks": 54},
+        "rust": {"passed": true},
+    });
+    if target.target == "x86_64-unknown-linux-gnu" {
+        programs["c_address_sanitizer"] = json!({"passed": true, "checks": 54});
+    }
+    let mut record = json!({
+        "schema_version": 1,
+        "evidence_class": "native-library-programs",
+        "archive": filename,
+        "archive_sha256": digest,
+        "build": build,
+        "programs": programs,
+        "capabilities_match_cli": true,
+    });
+    for host in target.evidence_hosts() {
+        record_host(&mut record, target, host)?;
+        fs::write(dist.join(&evidence), serde_json::to_vec(&record)?)?;
+    }
+    Ok(())
+}
+
 fn record_host(evidence: &mut Value, target: &Target, host: &str) -> Result<()> {
     evidence["host_target"] = json!(host);
     if target.is_universal() {
@@ -418,6 +492,92 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
             "stdout_sha256": "0".repeat(64)
         })).collect::<Vec<_>>()
     })
+}
+
+#[test]
+fn release_requires_each_library_package_and_its_native_programs() -> Result<()> {
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    let manifest = release_fixture(&root, &dist)?;
+    let options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        ..Options::default()
+    };
+    verify_release(&root, &options)?;
+    let refused = |expected: &str| {
+        let error = verify_release(&root, &options)
+            .err()
+            .unwrap_or_else(|| panic!("accepted: {expected}"))
+            .to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+    };
+    // Six packages, one per built target; none for the universal bundle.
+    let packages: Vec<_> = manifest
+        .targets
+        .iter()
+        .filter_map(Target::library_filename)
+        .collect();
+    assert_eq!(packages.len(), 6, "{packages:?}");
+    assert!(manifest.universal.library_asset_names().is_empty());
+    assert!(
+        packages
+            .iter()
+            .all(|name| name.starts_with("arcforge-library-"))
+    );
+
+    let linux = manifest.target("x86_64-unknown-linux-gnu")?;
+    let held = directory.0.join("held");
+    for name in linux.library_asset_names() {
+        fs::rename(dist.join(&name), &held)?;
+        refused(&format!("missing: [\"{name}\"]"));
+        fs::rename(&held, dist.join(&name))?;
+    }
+    let evidence_path = dist.join(linux.library_evidence_filename().unwrap());
+    let evidence: Value = serde_json::from_slice(&fs::read(&evidence_path)?)?;
+    // AddressSanitizer runs on x86_64 Linux, and every program passes.
+    for (pointer, value) in [
+        ("/programs/c_address_sanitizer/passed", json!(false)),
+        ("/programs/c_static/passed", json!(false)),
+        ("/programs/rust/passed", json!(false)),
+        ("/capabilities_match_cli", json!(false)),
+        ("/archive_sha256", json!("0".repeat(64))),
+    ] {
+        let mut changed = evidence.clone();
+        *changed.pointer_mut(pointer).unwrap() = value;
+        fs::write(&evidence_path, serde_json::to_vec(&changed)?)?;
+        let error = verify_release(&root, &options).unwrap_err().to_string();
+        assert!(error.contains("library evidence"), "{pointer}: {error}");
+    }
+    fs::write(&evidence_path, serde_json::to_vec(&evidence)?)?;
+    verify_release(&root, &options)?;
+
+    // A header that is not the committed one is refused.
+    fs::write(root.join(crate::library::HEADER), "/* another header */\n")?;
+    refused("delivered content differs from source");
+    fs::write(
+        root.join(crate::library::HEADER),
+        format!("fixture {}\n", crate::library::HEADER),
+    )?;
+    // So is a package with a file it should not hold.
+    let filename = linux.library_filename().unwrap();
+    let staging = Directory::new()?;
+    let unpacked = unpack::unpack(
+        &dist.join(&filename),
+        &linux.archive,
+        &linux.library_stem().unwrap(),
+    )?;
+    crate::package::copy_directory(&unpacked.0, &staging.0)?;
+    fs::write(staging.0.join("lib/extra.so"), b"unreviewed")?;
+    crate::package::write_tar(
+        &staging.0,
+        &linux.library_stem().unwrap(),
+        &dist.join(&filename),
+    )?;
+    crate::package::write_checksum(&dist.join(&filename))?;
+    refused("unexpected: [\"lib/extra.so\"]");
+    Ok(())
 }
 
 #[test]
