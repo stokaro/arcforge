@@ -8,6 +8,7 @@ use std::fmt;
 use serde::Serialize;
 
 use super::EntryId;
+use super::zip_metadata::policy::is_alignment_tail;
 
 /// Explicit filename codecs. Serialization uses each registry entry's canonical name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -664,9 +665,11 @@ fn collect_header(
     while offset < header.extra.len() {
         let remaining = &header.extra[offset..];
         if remaining.len() < 4 {
-            names
-                .diagnostics
-                .metadata(origin, "Truncated ZIP extra-field header.");
+            if !is_alignment_tail(remaining) {
+                names
+                    .diagnostics
+                    .metadata(origin, "Truncated ZIP extra-field header.");
+            }
             break;
         }
         let tag = u16::from_le_bytes([remaining[0], remaining[1]]);

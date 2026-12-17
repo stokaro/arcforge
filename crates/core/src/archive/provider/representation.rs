@@ -5,7 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use super::super::zip_metadata::policy::{RewritableExtra, rewritable_extra};
+use super::super::zip_metadata::policy::{
+    RewritableExtra, is_alignment_field, is_alignment_tail, rewritable_extra,
+};
 use super::super::{ArchiveError, CommentChoice, Utf8EntryMetadata};
 use super::headers::{u16_at, u32_at};
 
@@ -91,6 +93,9 @@ fn extra_fields(mut bytes: &[u8]) -> Result<Vec<&[u8]>, ArchiveError> {
     let mut fields = Vec::new();
     while !bytes.is_empty() {
         if bytes.len() < 4 {
+            if is_alignment_tail(bytes) {
+                break;
+            }
             return Err(ArchiveError::InvalidArchive(
                 "truncated ZIP extra-field header".into(),
             ));
@@ -102,7 +107,9 @@ fn extra_fields(mut bytes: &[u8]) -> Result<Vec<&[u8]>, ArchiveError> {
             ));
         }
         let (field, remaining) = bytes.split_at(length);
-        fields.push(field);
+        if !is_alignment_field(field) {
+            fields.push(field);
+        }
         bytes = remaining;
     }
     Ok(fields)
