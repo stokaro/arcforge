@@ -37,7 +37,8 @@ machine to the next.
   When the first frame of a file the user selected names one, the open asks
   for it through the sidecar resolver as a "Zstandard dictionary", which is
   never looked for beside the file. The desktop alert offers Choose File…,
-  and the CLI names `--sidecar 'dictionary ID=PATH'`. The chosen file is
+  and the CLI names `--sidecar $'dictionary ID'=PATH`, or
+  `--sidecar "dictionary ID=PATH"` on Windows. The chosen file is
   read whole, up to 32 MiB, and must have the dictionary magic number, the
   same ID and tables that decode, or it is refused and another can be
   chosen. It is kept in memory for the session and counts toward the frame's

@@ -216,7 +216,7 @@ fn a_zstd_dictionary_is_given_with_sidecar() {
     let hint = if cfg!(unix) {
         format!("--sidecar $'dictionary {id}'=PATH")
     } else {
-        format!("--sidecar \"dictionary {id}\"=PATH")
+        format!("--sidecar \"dictionary {id}=PATH\"")
     };
     assert!(stderr.contains(&hint), "{stderr}");
 

@@ -4453,8 +4453,8 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
             reference, native, ..
         } if !reference.is_empty() => {
             text.push_str(&format!(
-                "If it is elsewhere or named differently, give it with --sidecar {}=PATH.\n",
-                sidecar_name_argument(native, reference)
+                "If it is elsewhere or named differently, give it with --sidecar {}.\n",
+                sidecar_argument(native, reference)
             ));
         }
         ArchiveError::SidecarDenied {
@@ -4464,8 +4464,8 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
             ..
         } if !reference.is_empty() => {
             text.push_str(&format!(
-                "To use the file itself, give it with --sidecar {}=PATH.\n",
-                sidecar_name_argument(native, reference)
+                "To use the file itself, give it with --sidecar {}.\n",
+                sidecar_argument(native, reference)
             ));
         }
         _ => {}
@@ -4723,61 +4723,65 @@ fn command_error(error: CommandError, json: bool) -> Output {
     }
 }
 
-/// The name a `--sidecar` hint shows, so that it can be pasted into a
-/// POSIX shell and gives the name's own bytes: as it is when it holds only
-/// characters a shell takes as they are, otherwise quoted as `$'…'`, with
-/// a byte that is not UTF-8 or not printable as `\xNN`. On Windows the
-/// name is shown as text.
+/// The `NAME=PATH` argument a `--sidecar` hint shows, so that it can be
+/// pasted into a shell as one argument. On Unix the name gives its own
+/// bytes back in a POSIX shell: as it is when it holds only characters a
+/// shell takes as they are, otherwise quoted as `$'…'`, with a byte that
+/// is not UTF-8 or not printable as `\xNN`. On Windows the name is shown
+/// as text, and the whole argument is quoted when cmd or PowerShell would
+/// split or change it: PowerShell splits `"a b"=PATH` after the quote.
+#[cfg(unix)]
+fn sidecar_argument(native: &OsStr, reference: &str) -> String {
+    format!("{}=PATH", sidecar_name_argument(native, reference))
+}
+
+#[cfg(not(unix))]
+fn sidecar_argument(native: &OsStr, reference: &str) -> String {
+    let _ = native;
+    // A Windows file name cannot contain a double quote.
+    let text = format!("{}=PATH", escape_display(reference));
+    if text
+        .chars()
+        .any(|c| c.is_whitespace() || "&|<>^%!();,'`$@{}#".contains(c))
+    {
+        format!("\"{text}\"")
+    } else {
+        text
+    }
+}
+
+#[cfg(unix)]
 fn sidecar_name_argument(native: &OsStr, reference: &str) -> String {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt as _;
-        let bytes = native.as_bytes();
-        if bytes.is_empty() {
-            return escape_display(reference);
-        }
-        let plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"._+-,@%:/".contains(byte);
-        if bytes.iter().all(plain) {
-            return String::from_utf8_lossy(bytes).into_owned();
-        }
-        let mut quoted = String::from("$'");
-        for chunk in bytes.utf8_chunks() {
-            for character in chunk.valid().chars() {
-                match character {
-                    '\'' => quoted.push_str("\\'"),
-                    '\\' => quoted.push_str("\\\\"),
-                    character if character.is_control() => {
-                        let mut buffer = [0; 4];
-                        for byte in character.encode_utf8(&mut buffer).bytes() {
-                            quoted.push_str(&format!("\\x{byte:02x}"));
-                        }
+    use std::os::unix::ffi::OsStrExt as _;
+    let bytes = native.as_bytes();
+    if bytes.is_empty() {
+        return escape_display(reference);
+    }
+    let plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"._+-,@%:/".contains(byte);
+    if bytes.iter().all(plain) {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    let mut quoted = String::from("$'");
+    for chunk in bytes.utf8_chunks() {
+        for character in chunk.valid().chars() {
+            match character {
+                '\'' => quoted.push_str("\\'"),
+                '\\' => quoted.push_str("\\\\"),
+                character if character.is_control() => {
+                    let mut buffer = [0; 4];
+                    for byte in character.encode_utf8(&mut buffer).bytes() {
+                        quoted.push_str(&format!("\\x{byte:02x}"));
                     }
-                    character => quoted.push(character),
                 }
-            }
-            for byte in chunk.invalid() {
-                quoted.push_str(&format!("\\x{byte:02x}"));
+                character => quoted.push(character),
             }
         }
-        quoted.push('\'');
-        quoted
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = native;
-        // Quoted for cmd and PowerShell when a space or a character either
-        // treats specially would split or change the argument. A Windows
-        // file name cannot contain a double quote.
-        let text = escape_display(reference);
-        if text
-            .chars()
-            .any(|c| c.is_whitespace() || "&|<>^%!();,'`$@{}#=".contains(c))
-        {
-            format!("\"{text}\"")
-        } else {
-            text
+        for byte in chunk.invalid() {
+            quoted.push_str(&format!("\\x{byte:02x}"));
         }
     }
+    quoted.push('\'');
+    quoted
 }
 
 #[cfg(test)]
