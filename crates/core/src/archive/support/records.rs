@@ -464,6 +464,11 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         features: &["std", "hash"],
     },
     Dependency {
+        name: "zstd-codec",
+        version: "0.10.2",
+        features: &["std"],
+    },
+    Dependency {
         name: "twox-hash",
         version: "2.1.5",
         features: &[],
@@ -1098,7 +1103,7 @@ macro_rules! tar {
                 tar_codec("bzip2", S::Partial, "bzip2 around the TAR, at its stream levels."),
                 tar_codec("lzma2", S::Partial, "XZ around the TAR, at its stream presets."),
                 tar_codec("lzma", S::Partial, "lzip around the TAR; .tar.lzma is read only."),
-                tar_codec("zstd", S::Partial, "Zstandard around the TAR, at the fastest level."),
+                tar_codec("zstd", S::Partial, "Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes."),
                 tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
                 tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
             ],
@@ -2187,9 +2192,9 @@ pub const RECORDS: &[FormatRecord] = &[
         &["zst", "zstd"],
         "A Zstandard frame magic, or a skippable frame first.",
         "Window size and content checksum of the first frame. The size is unknown until the stream is read.",
-        "Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380).",
+        "Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified. A file whose first frame names a dictionary asks for the dictionary file, which must have that ID (#380); a frame elsewhere that needs one is refused with its ID.",
         writes(
-            "One file at the fastest level, the only level ruzstd implements (#380), with a content checksum.",
+            "One file at level 1, 2 or 3 (#380), with a content checksum: ruzstd's fastest level, then zstd-codec's Better and Best.",
         ),
         NO_COMMENTS,
     ),

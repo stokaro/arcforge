@@ -209,8 +209,9 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
             dictionary: Some(dictionary),
             ..StreamHeader::default()
         },
-        // ruzstd's fastest level: a content checksum, no content size, a
-        // window descriptor of 2^17 bytes.
+        // ruzstd's fastest level, level 1, which a save always writes: a
+        // content checksum, no content size, a window descriptor of 2^17
+        // bytes.
         StreamFormat::Zstd => StreamHeader {
             zstd: Some((0x04, Some(0x38))),
             ..StreamHeader::default()

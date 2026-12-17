@@ -349,6 +349,7 @@ dependencies = [
  "unicode-normalization",
  "zeroize",
  "zip",
+ "zstd-codec",
 ]
 
 [[package]]
@@ -6217,6 +6218,12 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zstd-codec"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83412b4e98c3b9386bce8aa6428a708ddb8e820c73d45078e1fc05946d5c9903"
 
 [[package]]
 name = "zune-core"

@@ -23,8 +23,8 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | --- | --- | --- | --- | --- | --- | --- |
 | `zip-rs` | 9.8.2 | native Rust | bundled | `zip 9.8.2` (aes-crypto, deflate-flate2), `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
-| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
-| `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
+| `stream-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
+| `tar-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `lzma-rust2 0.26.0` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
 | `container-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.1.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.1.0-dev | native Rust | bundled | `flate2 1.1.11` (rust_backend), `miniz_oxide 0.9.1`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
@@ -230,7 +230,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: ust
 | bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
 | lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
-| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
@@ -267,7 +267,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: pax
 | bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
 | lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
-| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
@@ -304,7 +304,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: gnu
 | bzip2 | partial | partial |  | bzip2 around the TAR, at its stream levels. |
 | lzma2 | partial | partial |  | XZ around the TAR, at its stream presets. |
 | lzma | partial | partial |  | lzip around the TAR; .tar.lzma is read only. |
-| zstd | partial | partial |  | Zstandard around the TAR, at the fastest level. |
+| zstd | partial | partial |  | Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes. |
 | brotli | partial | partial |  | Brotli around the TAR, at its stream levels. |
 | lzw | partial | unsupported |  | Unix compress around the TAR is read only. |
 
@@ -470,8 +470,8 @@ Epic #6 row: gzip/zlib/Deflate/bzip2/XZ/LZMA/LZMA2/Zstandard/Brotli/LZIP/.Z. Pro
 | read_stream | partial |  | Preview and Hash decode the whole stream from its start, within the preview, read and time limits. |
 | raw_extract | partial |  | Writes the decompressed file under the entry name, within the extraction output, read and time limits, with the decoder memory the data needs. |
 | transformed_export | unsupported |  | The decompressed file is the stream's only payload, and Extract writes it. |
-| test | partial |  | Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified; a frame that needs a dictionary is refused with its ID (#380). |
-| create | partial |  | One file at the fastest level, the only level ruzstd implements (#380), with a content checksum. |
+| test | partial |  | Decodes every frame, skips skippable frames, and checks each content checksum and each recorded content size. Frames without a checksum are reported unverified. A file whose first frame names a dictionary asks for the dictionary file, which must have that ID (#380); a frame elsewhere that needs one is refused with its ID. |
+| create | partial |  | One file at level 1, 2 or 3 (#380), with a content checksum: ruzstd's fastest level, then zstd-codec's Better and Best. |
 | rewrite | unsupported |  | A stream holds one file; a changed file is a new stream, made with New Archive. |
 | repair | unsupported |  | Damage is reported by kind; recovering the readable part is not offered. |
 

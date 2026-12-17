@@ -10900,6 +10900,26 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## zstd-codec@0.10.2
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/wallix/zstd>.
+
+Manifest authors (not a substituted copyright notice): Vincent Vanackere <vvanackere@wallix.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`.
+
+[Full notice](#notice-c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4).
+
+### Packaged source: NOTICE
+
+SHA-256: `d241592fdbc211ef922c8f2a56cce2fe8a919f15e90b61395aaf8dc0afab7d6e`.
+
+[Full notice](#notice-d241592fdbc211ef922c8f2a56cce2fe8a919f15e90b61395aaf8dc0afab7d6e).
+
 ## zune-core@0.5.3
 
 Declared license: `MIT OR Apache-2.0 OR Zlib`.
@@ -30232,6 +30252,15 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+````
+
+## Notice d241592fdbc211ef922c8f2a56cce2fe8a919f15e90b61395aaf8dc0afab7d6e
+
+````text
+zstd-codec
+Copyright © 2026 Vincent Vanackere and WALLIX
+
+This product includes software developed at WALLIX (https://www.wallix.com/).
 ````
 
 ## Notice d2444b2052eccb99d8d47036bc722bf8415ec0aed505e35ec93721f8da60c06d

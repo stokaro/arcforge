@@ -10,18 +10,25 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 use super::super::memory::test_memory;
+use super::super::source::{
+    OpenRequest, SidecarPolicy, SidecarReference, TraversalBudget, TraversalLimits,
+};
 use super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, CreateFormat, CreateOptions, DecoderMemory,
     ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy, InputLimits,
-    IntegrityMode, MemoryLimit, NameProvenance, StreamLimits, TestOutcome, create_archive,
-    extract_archive, open_archive, plan_new_archive_inputs, preview_entry, test_archive,
+    IntegrityMode, MemoryLimit, NameProvenance, StreamLimits, TestOutcome, builtin_registry,
+    create_archive, extract_archive, open_archive, plan_new_archive_inputs, preview_entry,
+    test_archive,
 };
-use super::decode::ZstdFrame;
+use super::decode::{ZstdDictionary, ZstdFrame, decode_with};
 use super::{
     DecodeBudget, Decoded, StreamFailure, StreamFormat, StreamWriteOptions, decode, read_facts,
 };
 
 const CORPUS: &str = include_str!("../../../../../tests/fixtures/stream-corpus.txt");
+/// The dictionary the corpus's `zstd/dictionary.zst` names, another one,
+/// and a frame compressed with the first, from the reference tool (#380).
+const DICTIONARIES: &str = include_str!("../../../../../tests/fixtures/zstd-dictionary.txt");
 
 struct Fixture {
     name: &'static str,
@@ -36,9 +43,13 @@ struct Corpus {
 }
 
 fn corpus() -> Corpus {
+    read_corpus(CORPUS)
+}
+
+fn read_corpus(text: &'static str) -> Corpus {
     let mut payloads = BTreeMap::new();
     let mut fixtures = Vec::new();
-    for line in CORPUS.lines() {
+    for line in text.lines() {
         if let Some(rest) = line.strip_prefix("# payload ") {
             let mut fields = rest.split(' ');
             let name = fields.next().unwrap();
@@ -1658,7 +1669,12 @@ fn every_writer_round_trips_deterministically_through_the_independent_decoders_c
         .filter(|format| format.writes())
     {
         let levels = format.levels().unwrap();
-        let mut chosen = vec![*levels.start(), *levels.end()];
+        // Every level of a format with three or fewer, such as Zstandard.
+        let mut chosen = if levels.clone().count() <= 3 {
+            levels.clone().collect()
+        } else {
+            vec![*levels.start(), *levels.end()]
+        };
         chosen.dedup();
         for level in chosen {
             let options = CreateFormat::Stream(StreamWriteOptions { format, level });
@@ -1725,7 +1741,7 @@ fn writing_a_stream_refuses_what_it_cannot_write_faithfully() {
         "a.zst",
         CreateFormat::Stream(StreamWriteOptions {
             format: StreamFormat::Zstd,
-            level: 3,
+            level: 4,
         }),
     ));
     // Formats that are read only.
@@ -2497,4 +2513,252 @@ fn writing_a_stream_keeps_the_free_space_reserve() {
     );
     // With room, the same file is written.
     create(&folder, &input, "input.txt.gz", gzip).unwrap();
+}
+
+// Zstandard dictionaries (#380). -----------------------------------------
+
+/// The dictionary fixtures, with the ID `zstd/dictionary.dict` has.
+fn dictionaries() -> (Corpus, u32) {
+    let corpus = read_corpus(DICTIONARIES);
+    let id = corpus
+        .get("zstd/dictionary.dict")
+        .expected
+        .strip_prefix("dictionary:")
+        .unwrap()
+        .parse()
+        .unwrap();
+    (corpus, id)
+}
+
+/// Open `path`, using `chosen` for the dictionary `id` when given.
+fn open_with_dictionary(
+    path: &Path,
+    id: u32,
+    chosen: Option<&Path>,
+) -> Result<super::super::ArchiveSnapshot, ArchiveError> {
+    let mut policy = SidecarPolicy::siblings_of(path);
+    if let Some(file) = chosen {
+        policy.approve(
+            &SidecarReference::Stored(format!("dictionary {id}")),
+            file.to_path_buf(),
+        );
+    }
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let filenames = FilenamePolicy::default();
+    let mut request = OpenRequest::new(&filenames, &limits, &budget);
+    request.sidecars = Some(&policy);
+    builtin_registry().open_request(path, &request)
+}
+
+fn budget(cancel: &CancellationToken) -> DecodeBudget<'_> {
+    DecodeBudget {
+        max_output: u64::MAX,
+        output_limit: "",
+        max_input: u64::MAX,
+        input_limit: "",
+        deadline: None,
+        time_limit: "",
+        cancel,
+        memory: DecoderMemory::Available,
+        recorded_size: None,
+    }
+}
+
+#[test]
+fn a_zstd_frame_names_its_dictionary() {
+    let corpus = corpus();
+    let (dictionaries, id) = dictionaries();
+    let named = |name: &str, corpus: &Corpus| {
+        ZstdFrame::parse(&corpus.get(name).bytes)
+            .unwrap()
+            .dictionary_id
+    };
+    assert_eq!(named("zstd/dictionary.zst", &corpus), Some(id));
+    assert_eq!(named("zstd/with-dictionary.zst", &dictionaries), Some(id));
+    assert_eq!(named("zstd/checksum.zst", &corpus), None);
+    // The regenerated frame is the corpus's, byte for byte.
+    assert_eq!(
+        corpus.get("zstd/dictionary.zst").bytes,
+        dictionaries.get("zstd/with-dictionary.zst").bytes
+    );
+    // A one-byte ID field, and an ID field of zero, which names none.
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x01, 0x00, 0x07];
+    assert_eq!(ZstdFrame::parse(&frame).unwrap().dictionary_id, Some(7));
+    frame[6] = 0;
+    assert_eq!(ZstdFrame::parse(&frame).unwrap().dictionary_id, None);
+}
+
+#[test]
+fn a_chosen_zstd_dictionary_is_checked_before_it_is_used() {
+    let (dictionaries, id) = dictionaries();
+    let bytes = |name: &str| dictionaries.get(name).bytes.clone();
+    let dictionary = ZstdDictionary::check(bytes("zstd/dictionary.dict"), id).unwrap();
+    assert_eq!(dictionary.id(), id);
+    let other = dictionaries.get("zstd/other.dict").expected;
+    assert_eq!(
+        ZstdDictionary::check(bytes("zstd/other.dict"), id).unwrap_err(),
+        format!(
+            "is dictionary {}, and the frame needs dictionary {id}",
+            other.strip_prefix("dictionary:").unwrap()
+        )
+    );
+    for not_one in [Vec::new(), b"plain text".to_vec(), vec![0x37, 0xa4, 0x30]] {
+        assert_eq!(
+            ZstdDictionary::check(not_one, id).unwrap_err(),
+            "is not a Zstandard dictionary"
+        );
+    }
+    // The right magic number and ID, with its tables cut short.
+    let mut cut = bytes("zstd/dictionary.dict");
+    cut.truncate(40);
+    let problem = ZstdDictionary::check(cut, id).unwrap_err();
+    assert!(
+        problem.starts_with("is a damaged Zstandard dictionary: "),
+        "{problem}"
+    );
+}
+
+#[test]
+fn a_zstd_frame_decodes_with_its_dictionary_and_fails_without_it() {
+    let corpus = corpus();
+    let (dictionaries, id) = dictionaries();
+    let frame = &dictionaries.get("zstd/with-dictionary.zst").bytes;
+    let dictionary =
+        ZstdDictionary::check(dictionaries.get("zstd/dictionary.dict").bytes.clone(), id).unwrap();
+    let cancel = CancellationToken::new();
+    let decode_given = |dictionary: Option<&ZstdDictionary>| {
+        let mut sink = Vec::new();
+        decode_with(
+            StreamFormat::Zstd,
+            &mut frame.as_slice(),
+            &mut sink,
+            &budget(&cancel),
+            None,
+            dictionary,
+            &mut |_| {},
+        )
+        .map(|decoded| (decoded, sink))
+    };
+    let (decoded, sink) = decode_given(Some(&dictionary)).unwrap();
+    assert!(decoded.checked, "the frame's checksum covered it");
+    assert_eq!(
+        (sink.len() as u64, hex(&Sha256::digest(&sink))),
+        (
+            corpus.payloads["text"].0,
+            corpus.payloads["text"].1.to_owned()
+        )
+    );
+    assert!(matches!(
+        decode_given(None),
+        Err(StreamFailure::NeedsDictionary { id: Some(named) }) if named == id
+    ));
+    // A dictionary for another ID is not given to the frame.
+    let other_id = dictionaries.get("zstd/other.dict").expected["dictionary:".len()..]
+        .parse()
+        .unwrap();
+    let other =
+        ZstdDictionary::check(dictionaries.get("zstd/other.dict").bytes.clone(), other_id).unwrap();
+    assert!(matches!(
+        decode_given(Some(&other)),
+        Err(StreamFailure::NeedsDictionary { id: Some(named) }) if named == id
+    ));
+}
+
+#[test]
+fn a_zstd_file_naming_a_dictionary_asks_for_it_and_reads_with_the_one_chosen() {
+    let corpus = corpus();
+    let (dictionaries, id) = dictionaries();
+    let folder = Folder::new();
+    let path = folder.write(
+        "notes.txt.zst",
+        &dictionaries.get("zstd/with-dictionary.zst").bytes,
+    );
+    let dictionary = folder.write(
+        "trained.dict",
+        &dictionaries.get("zstd/dictionary.dict").bytes,
+    );
+    let other = folder.write("other.dict", &dictionaries.get("zstd/other.dict").bytes);
+    let plain = folder.write("plain.txt", b"not a dictionary");
+    let refused = |result: Result<super::super::ArchiveSnapshot, ArchiveError>| match result {
+        Err(ArchiveError::SidecarDenied {
+            kind,
+            reference,
+            reason,
+            selectable,
+            native,
+        }) => {
+            assert_eq!(kind, "Zstandard dictionary");
+            assert_eq!(reference, format!("dictionary {id}"));
+            assert_eq!(*native, std::ffi::OsString::from(&reference));
+            assert!(selectable, "the user chooses the file");
+            reason
+        }
+        other => panic!("{other:?}"),
+    };
+    // Nothing chosen, even with a dictionary beside the file: a frame names
+    // its dictionary by number, never by a name to look for.
+    assert_eq!(
+        refused(open_with_dictionary(&path, id, None)),
+        "a Zstandard dictionary is opened only after you choose it"
+    );
+    assert!(matches!(
+        open(&path),
+        Err(ArchiveError::SidecarDenied { .. })
+    ));
+    // A chosen file that is not that dictionary is refused, so another
+    // can be chosen.
+    let reason = refused(open_with_dictionary(&path, id, Some(&other)));
+    assert!(
+        reason.contains("the chosen file") && reason.contains("is dictionary"),
+        "{reason}"
+    );
+    let reason = refused(open_with_dictionary(&path, id, Some(&plain)));
+    assert!(
+        reason.ends_with("is not a Zstandard dictionary"),
+        "{reason}"
+    );
+    // The right one opens the file, reads, tests and extracts it.
+    let snapshot = open_with_dictionary(&path, id, Some(&dictionary)).unwrap();
+    let details = super::super::archive_properties(
+        &snapshot,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .format_details;
+    assert!(
+        details
+            .iter()
+            .any(|detail| detail.label == "Dictionary ID" && detail.value == id.to_string()),
+        "{details:?}"
+    );
+    let report = test_archive(
+        &snapshot,
+        &BTreeSet::new(),
+        IntegrityMode::Test,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
+    let destination = folder.0.join("out");
+    let extracted = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(extracted.status, ExtractionStatus::Completed);
+    let written = fs::read(destination.join("notes.txt")).unwrap();
+    assert_eq!(
+        hex(&Sha256::digest(&written)),
+        corpus.payloads["text"].1.to_owned()
+    );
 }

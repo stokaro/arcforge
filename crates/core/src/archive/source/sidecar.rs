@@ -1,13 +1,14 @@
 //! One controlled resolver for the files an archive needs beside it (#53):
 //! the other volumes of a set, the next cabinet, an image's extents or its
-//! backing file.
+//! backing file, or the dictionary a Zstandard frame names (#380).
 //!
 //! The resolver opens a file only when one of these allows it:
 //!
 //! - It is a plain file name in a folder the policy names as a root, such
 //!   as the folder of the file the user opened, and its kind may be found
 //!   there: volumes, cabinets and extents may; a backing file may not
-//!   unless the policy says so.
+//!   unless the policy says so, and a dictionary never, as a frame names
+//!   it by number.
 //! - The user chose that exact file for that reference, as in the panel
 //!   that asks for a missing part.
 //!
@@ -54,6 +55,8 @@ pub enum SidecarKind {
     Extent,
     /// The image a differencing image is based on.
     BackingFile,
+    /// The dictionary a Zstandard frame was compressed with, by its ID.
+    Dictionary { id: u32 },
 }
 
 impl SidecarKind {
@@ -64,6 +67,7 @@ impl SidecarKind {
             Self::Cabinet => "cabinet".into(),
             Self::Extent => "image extent".into(),
             Self::BackingFile => "backing file".into(),
+            Self::Dictionary { .. } => "Zstandard dictionary".into(),
         }
     }
 
@@ -72,6 +76,7 @@ impl SidecarKind {
         match self {
             Self::Volume { .. } | Self::LastVolume | Self::Cabinet | Self::Extent => true,
             Self::BackingFile => policy.backing_files_in_roots,
+            Self::Dictionary { .. } => false,
         }
     }
 }

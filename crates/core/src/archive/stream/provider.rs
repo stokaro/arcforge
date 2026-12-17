@@ -10,9 +10,12 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 
 use super::super::registry::{
-    ArchiveContents, ArchiveProvider, ArchiveSession, OpenedArchive, ProviderSource,
+    ArchiveContents, ArchivePlacement, ArchiveProvider, ArchiveSession, OpenedArchive,
+    ProviderSource,
 };
-use super::super::source::{ReadMeter, open_regular};
+use super::super::source::{
+    ReadMeter, SidecarAccess, SidecarKind, SidecarReference, SidecarRequest, open_regular,
+};
 use super::super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken,
     DownloadMark, EntryAccess, EntryChecksum, EntryFacts, EntryId, EntryKind, EntryStream,
@@ -20,10 +23,10 @@ use super::super::{
     NameState, OpenPhase, OpenProgress, OpenProgressSink, ProviderDescriptor,
     ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
+use super::decode::{ZstdDictionary, ZstdFrame, decode_with};
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
-    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode,
-    decode_with_dictionary_window, read_facts,
+    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode, read_facts,
 };
 
 /// The bytes read to recognize a format and to fingerprint the source.
@@ -184,6 +187,43 @@ impl ArchiveProvider for StreamProvider {
         _password: Option<&super::super::ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_stream(source, limits, cancel, progress, None)
+    }
+
+    /// The file the user selected may name a Zstandard dictionary, which
+    /// the user chooses (#380). An entry of another archive has no files
+    /// beside it, so a frame there that needs one fails when it is read.
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        placement: ArchivePlacement,
+        sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&super::super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        match placement {
+            ArchivePlacement::AfterProgram { .. } => self.open_after_program_with_progress(
+                source, policy, limits, cancel, password, progress,
+            ),
+            ArchivePlacement::Whole => self
+                .open_stream(source, limits, cancel, progress, sidecars)
+                .map(Some),
+        }
+    }
+}
+
+impl StreamProvider {
+    fn open_stream(
+        &self,
+        source: ProviderSource,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+        sidecars: Option<&SidecarAccess>,
+    ) -> Result<OpenedArchive, ArchiveError> {
         let ProviderSource {
             path,
             mut file,
@@ -236,6 +276,17 @@ impl ArchiveProvider for StreamProvider {
             },
         )?;
         let opened_read = counted.count;
+        // ArcForge Unpacker Free decodes no Zstandard, so it asks for no
+        // dictionary.
+        let zstd_dictionary = match (format, sidecars) {
+            (StreamFormat::Zstd, Some(access)) if cfg!(not(arcforge_variant = "unpacker-free")) => {
+                match first_dictionary_id(&head) {
+                    Some(id) => Some(chosen_dictionary(access, id, cancel)?),
+                    None => None,
+                }
+            }
+            _ => None,
+        };
         let display = format.payload_name(&path);
         let name_hex = hex(display.as_bytes());
         let entry = ArchiveEntry {
@@ -290,6 +341,9 @@ impl ArchiveProvider for StreamProvider {
             revision.update(modified.as_nanos().to_le_bytes());
         }
         revision.update(&head);
+        if let Some(dictionary) = &zstd_dictionary {
+            revision.update(Sha256::digest(dictionary.bytes()));
+        }
         Ok(OpenedArchive {
             format: format.id().into(),
             metadata_revision: hex(&revision.finalize()),
@@ -309,9 +363,75 @@ impl ArchiveProvider for StreamProvider {
                 facts,
                 opened_read,
                 declared_memory: Mutex::new(None),
+                zstd_dictionary,
             }),
         })
     }
+}
+
+/// The dictionary ID the first Zstandard frame in `head` names, after any
+/// skippable frames that end within it.
+fn first_dictionary_id(head: &[u8]) -> Option<u32> {
+    let mut at = 0_usize;
+    loop {
+        let magic = u32::from_le_bytes(head.get(at..at + 4)?.try_into().ok()?);
+        if (0x184d_2a50..=0x184d_2a5f).contains(&magic) {
+            let length = u32::from_le_bytes(head.get(at + 4..at + 8)?.try_into().ok()?);
+            at = at
+                .checked_add(8)?
+                .checked_add(usize::try_from(length).ok()?)?;
+            continue;
+        }
+        return ZstdFrame::parse(head.get(at..)?)?.dictionary_id;
+    }
+}
+
+/// The dictionary `id` from the file the user chose for it, read whole and
+/// checked. Until a file is chosen, the open fails with a refusal the user
+/// answers by choosing one; a chosen file that is not that dictionary is
+/// refused the same way, so another can be chosen.
+fn chosen_dictionary(
+    access: &SidecarAccess,
+    id: u32,
+    cancel: &CancellationToken,
+) -> Result<ZstdDictionary, ArchiveError> {
+    let kind = SidecarKind::Dictionary { id };
+    let reference = SidecarReference::Stored(format!("dictionary {id}"));
+    let resolved = access.resolver.resolve(
+        &SidecarRequest {
+            kind,
+            reference: reference.clone(),
+            chain: &[access.selected],
+            expect: None,
+        },
+        &access.budget,
+    )?;
+    let refuse = |problem: String| ArchiveError::SidecarDenied {
+        kind: kind.label(),
+        reference: reference.display(),
+        reason: format!("the chosen file “{}” {problem}", resolved.path.display()),
+        selectable: true,
+        native: Box::new(reference.native()),
+    };
+    let source = resolved.source();
+    let length = source.len();
+    if length > ZstdDictionary::MAX_BYTES {
+        return Err(refuse(format!(
+            "is larger than the {} MiB a dictionary may have",
+            ZstdDictionary::MAX_BYTES >> 20
+        )));
+    }
+    let mut bytes = vec![0; length as usize];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        cancel.check()?;
+        let read = source.read_at(filled as u64, &mut bytes[filled..])?;
+        if read == 0 {
+            return Err(ArchiveError::SourceChanged);
+        }
+        filled += read;
+    }
+    ZstdDictionary::check(bytes, id).map_err(refuse)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -400,6 +520,8 @@ struct StreamSession {
     /// successful walk. `Some(None)` records a walk that could not follow
     /// the stream.
     declared_memory: Mutex<Option<Option<u64>>>,
+    /// The Zstandard dictionary the user chose for the first frame.
+    zstd_dictionary: Option<ZstdDictionary>,
 }
 
 impl StreamSession {
@@ -512,7 +634,7 @@ impl StreamSession {
             count: 0,
             meter: &meter,
         };
-        let result = decode_with_dictionary_window(
+        let result = decode_with(
             self.facts.format,
             &mut counted,
             sink,
@@ -521,6 +643,7 @@ impl StreamSession {
                 ..*budget
             },
             dictionary_window,
+            self.zstd_dictionary.as_ref(),
             progress,
         );
         let read = layout_bytes.saturating_add(counted.count);
@@ -577,6 +700,9 @@ impl StreamSession {
         }
         if let Some(members) = facts.members {
             push("Members", members.to_string());
+        }
+        if let Some(dictionary) = &self.zstd_dictionary {
+            push("Dictionary ID", dictionary.id().to_string());
         }
         details
     }

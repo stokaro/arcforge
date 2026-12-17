@@ -52,6 +52,7 @@ lz4_flex.workspace = true
 lzma-rust2.workspace = true
 rars.workspace = true
 ruzstd.workspace = true
+zstd-codec.workspace = true
 sevenz-rust2 = { workspace = true, features = ["compress", "aes256"] }
 
 [target.'cfg(unix)'.dependencies]

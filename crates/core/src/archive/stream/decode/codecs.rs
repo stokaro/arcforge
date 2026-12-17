@@ -6,8 +6,8 @@ use std::io::{self, BufRead as _, Read as _};
 use super::super::lzw;
 use super::{
     CHUNK, DecodeBudget, Input, LZIP_SIGNATURE, LZMA_STATE, Output, StreamFailure, StreamFormat,
-    XZ_MAGIC, ZSTD_MAGIC, ZstdFrame, copy_member, grown_window, lzip_dictionary, lzip_memory,
-    lzma_header, lzma_lc_lp, next_member, xz_check,
+    XZ_MAGIC, ZSTD_MAGIC, ZstdDictionary, ZstdFrame, copy_member, grown_window, lzip_dictionary,
+    lzip_memory, lzma_header, lzma_lc_lp, next_member, xz_check,
 };
 
 /// Decode one of these formats, as [`super::decode`] does.
@@ -16,12 +16,13 @@ pub(super) fn decode(
     input: &mut Input<'_>,
     output: &mut Output<'_>,
     dictionary_window: Option<u64>,
+    zstd_dictionary: Option<&ZstdDictionary>,
 ) -> Result<(u64, bool), StreamFailure> {
     match format {
         StreamFormat::Bzip2 => bzip2(input, output),
         StreamFormat::Xz => xz(input, output, dictionary_window),
         StreamFormat::LzmaAlone => lzma_alone(input, output),
-        StreamFormat::Zstd => zstd(input, output),
+        StreamFormat::Zstd => zstd(input, output, zstd_dictionary),
         StreamFormat::Brotli => brotli(input, output),
         StreamFormat::Lzip => lzip(input, output, dictionary_window),
         StreamFormat::Compress => compress(input, output),
@@ -415,6 +416,14 @@ fn lzip(
 
 // Zstandard -------------------------------------------------------------
 
+/// Whether the tables of a dictionary with the right magic number and ID
+/// decode, as ruzstd reads them.
+pub(super) fn check_zstd_dictionary(bytes: &[u8]) -> Result<(), String> {
+    ruzstd::decoding::Dictionary::decode_dict(bytes)
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
 fn zstd_error(error: &ruzstd::decoding::errors::FrameDecoderError) -> StreamFailure {
     use ruzstd::decoding::errors::FrameDecoderError as E;
     let message = error.to_string();
@@ -473,12 +482,29 @@ fn zstd_read_error(error: &io::Error) -> StreamFailure {
 fn zstd_start(
     input: &mut Input<'_>,
     budget: &DecodeBudget<'_>,
+    dictionary: Option<&ZstdDictionary>,
 ) -> Result<ruzstd::decoding::FrameDecoder, StreamFailure> {
     let mut decoder = ruzstd::decoding::FrameDecoder::new();
     let frame = ZstdFrame::parse(input.peek(ZstdFrame::MAX_LENGTH)?);
+    // The chosen dictionary, for a frame that names it. A frame naming
+    // another one fails as needing it.
+    let dictionary = dictionary.filter(|dictionary| {
+        frame.is_some_and(|frame| frame.dictionary_id == Some(dictionary.id()))
+    });
+    if let Some(dictionary) = dictionary {
+        let parsed = ruzstd::decoding::Dictionary::decode_dict(dictionary.bytes())
+            .map_err(|error| StreamFailure::damaged(error.to_string()))?;
+        decoder
+            .add_dict(parsed)
+            .map_err(|error| StreamFailure::damaged(error.to_string()))?;
+    }
     let reset = match frame {
         Some(frame) => {
-            budget.take(frame.memory())?;
+            budget.take(
+                frame
+                    .memory()
+                    .saturating_add(dictionary.map_or(0, ZstdDictionary::memory)),
+            )?;
             decoder.set_max_window_size(frame.window_kept());
             let rewrite =
                 !frame.single_segment && frame.content_size.is_some_and(|size| size < frame.window);
@@ -508,7 +534,11 @@ fn zstd_start(
         .map_err(|error| input.take_stop().unwrap_or_else(|| zstd_error(&error)))
 }
 
-fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
+fn zstd(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    dictionary: Option<&ZstdDictionary>,
+) -> Result<(u64, bool), StreamFailure> {
     let mut frames = 0;
     let mut checked = true;
     let mut first = true;
@@ -562,7 +592,7 @@ fn zstd(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
             .get(4)
             .is_some_and(|&descriptor| descriptor >> 6 != 0 || descriptor & 0x20 != 0);
         let frame_start = output.written;
-        let mut decoder = zstd_start(input, &output.budget)?;
+        let mut decoder = zstd_start(input, &output.budget, dictionary)?;
         let mut chunk = vec![0; CHUNK];
         loop {
             if !decoder.is_finished()
