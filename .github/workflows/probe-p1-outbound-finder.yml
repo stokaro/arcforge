@@ -100,7 +100,10 @@ jobs:
       - name: Stop a large folder drop while Finder receives it
         if: ${{ !cancelled() }}
         env:
-          ARCFORGE_STOP_PART_BYTES: '268435456'
+          # The App Store edition is a release build and writes 1 GiB of
+          # zeros in under a second, faster than the replay polls the status
+          # row. Larger parts keep a part in progress long enough to stop.
+          ARCFORGE_STOP_PART_BYTES: ${{ inputs.app_store && '1073741824' || '268435456' }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-finder-evidence/stop-during-write"

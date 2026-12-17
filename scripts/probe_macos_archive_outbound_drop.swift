@@ -885,16 +885,24 @@ private func inventory(_ root: URL) throws -> [Output] {
     try drag(from)
     try authorize()
     let total: Int
+    // Each distinct reading of the status row, to tell a drop that ran
+    // past the window from one that never showed its progress.
+    var seen = [String]()
     do {
         // Stop once a part is complete and the next one is still written.
         total = try wait("ArcForge did not show the drop writing its second part", timeout: 60) {
-            guard let (done, total) = dropProgress(window), total == 4, (1..<total).contains(done)
+            let progress = dropProgress(window)
+            if let (done, total) = progress, seen.last != "\(done) of \(total)" {
+                seen.append("\(done) of \(total)")
+            }
+            guard let (done, total) = progress, total == 4, (1..<total).contains(done)
             else { return nil as (Int, Int)? }
             return (done, total)
         }.1
     } catch {
         try? capture(output, "01-stop-not-reached")
-        throw Failure("\(error). Texts: \(texts(window).filter { $0.contains("drop") })")
+        let kept = (try? inventory(target))?.map { "\($0.path) \($0.size)" } ?? []
+        throw Failure("\(error). Progress seen: \(seen). Texts: \(texts(window)). Destination: \(kept)")
     }
     try capture(output, "01-arcforge-writing-dropped-items")
     let stop = try wait("The status row had no Stop button") { button(window, "Stop") }
