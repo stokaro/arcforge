@@ -274,12 +274,19 @@ private func verifyPromisedFiles(in target: URL) throws {
                 return sourceFrame.contains(point) && hit(point, owner: application.processIdentifier) ? point : nil
             }
         }
+        let existingGuide = target.appendingPathComponent("Guide.txt")
+        let originalGuide = Data("original destination bytes\n".utf8)
         let guide = try point("Guide.txt")
         if stopDuringWrite {
             try stopWhileWriting(window: window, application: application, finder: finder,
                                  from: try point("Large Payload"), small: guide, goal: goal,
                                  heldAt: &heldAt,
-                                 target: target, archive: archive, source: source, output: output)
+                                 target: target, archive: archive, source: source, output: output) {
+                if bundled {
+                    try resolveFolderGrant("Allow", requirePanel: true, frame: "00-sandbox-allow-folder",
+                                           existing: false)
+                }
+            }
             return
         }
         func drag(cancel: Bool, captureHeld: Bool = false,
@@ -426,8 +433,6 @@ private func verifyPromisedFiles(in target: URL) throws {
 
         }
 
-        let existingGuide = target.appendingPathComponent("Guide.txt")
-        let originalGuide = Data("original destination bytes\n".utf8)
         try originalGuide.write(to: existingGuide)
         let unusedFile = target.appendingPathComponent("Unused.txt")
         if !bundled { try FileManager.default.removeItem(at: unusedFile) }
@@ -853,7 +858,8 @@ private func inventory(_ root: URL) throws -> [Output] {
 @MainActor private func stopWhileWriting(
     window: AXUIElement, application: NSRunningApplication, finder: NSRunningApplication,
     from: CGPoint, small: CGPoint, goal: CGPoint, heldAt: inout CGPoint?,
-    target: URL, archive: URL, source: Data, output: URL
+    target: URL, archive: URL, source: Data, output: URL,
+    authorize: () throws -> Void
 ) throws {
     guard let partBytes = ProcessInfo.processInfo.environment["ARCFORGE_STOP_PART_BYTES"].flatMap(UInt64.init)
     else { throw Failure("Set ARCFORGE_STOP_PART_BYTES to the size of each fixture part") }
@@ -877,6 +883,7 @@ private func inventory(_ root: URL) throws -> [Output] {
         heldAt = nil
     }
     try drag(from)
+    try authorize()
     let total: Int
     do {
         // Stop once a part is complete and the next one is still written.
