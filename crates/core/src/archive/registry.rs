@@ -204,6 +204,14 @@ pub trait ArchiveProvider: Send + Sync {
         None
     }
 
+    /// Whether a `format` this provider reads keeps its contents in other
+    /// files that it names, such as a CUE sheet's track files. An open of
+    /// such a file, selected by itself, goes through
+    /// [`Self::open_with_sidecars`] even when the provider reads windows.
+    fn needs_sidecars(&self, _format: &str) -> bool {
+        false
+    }
+
     /// Whether [`Self::open_window`] reads a part of a file, such as an
     /// archive after a program or a stored entry. The registry gives a
     /// window only to a provider that reads them, and copies the window

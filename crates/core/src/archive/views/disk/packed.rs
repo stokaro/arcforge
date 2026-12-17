@@ -10,6 +10,8 @@ use crate::archive::{
 use std::time::Instant;
 
 pub(super) const WORKSPACE: u64 = 1 << 20;
+/// What a bzip2 decoder of 900 kB blocks holds, as for DMG images.
+const BZIP2_WORKSPACE: u64 = 6 << 20;
 const MAX: u64 = 1 << 20;
 
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +20,9 @@ pub(in crate::archive::views) struct Block {
     decoded: u32,
     start: u32,
     size: u32,
+    /// An ISZ bzip2 chunk, a bzip2 stream whose "BZh" signature was
+    /// overwritten. Otherwise a zlib stream.
+    bzip2: bool,
 }
 
 impl Block {
@@ -36,6 +41,17 @@ impl Block {
             decoded: decoded as u32,
             start: start as u32,
             size: size as u32,
+            bzip2: false,
+        })
+    }
+    /// The same block of an ISZ bzip2 chunk.
+    pub fn isz_bzip2(self) -> Result<Self, ArchiveError> {
+        if self.source.len < 4 {
+            return Err(bad("short bzip2 chunk"));
+        }
+        Ok(Self {
+            bzip2: true,
+            ..self
         })
     }
     pub fn len(&self) -> u64 {
@@ -45,7 +61,12 @@ impl Block {
         u64::from(self.decoded - self.size)
     }
     pub fn memory(&self) -> u64 {
-        self.source.len + u64::from(self.decoded) + WORKSPACE
+        let workspace = if self.bzip2 {
+            BZIP2_WORKSPACE
+        } else {
+            WORKSPACE
+        };
+        self.source.len + u64::from(self.decoded) + workspace
     }
 
     pub fn copy(
@@ -70,14 +91,29 @@ impl Block {
         }
         let mut decoded = Vec::with_capacity(self.decoded as usize);
         let before = *out.written;
-        let result = inflate(
-            &bytes,
-            &mut decoded,
-            u64::from(self.decoded),
-            u64::MAX,
-            out.cancel,
-            out.deadline,
-        )
+        let result = if self.bzip2 {
+            // UltraISO overwrites the signature; libmirage restores it.
+            bytes[..3].copy_from_slice(b"BZh");
+            unpack(
+                StreamFormat::Bzip2,
+                BZIP2_WORKSPACE,
+                &bytes,
+                &mut decoded,
+                u64::from(self.decoded),
+                u64::MAX,
+                out.cancel,
+                out.deadline,
+            )
+        } else {
+            inflate(
+                &bytes,
+                &mut decoded,
+                u64::from(self.decoded),
+                u64::MAX,
+                out.cancel,
+                out.deadline,
+            )
+        }
         .and_then(|()| {
             if decoded.len() != self.decoded as usize {
                 return Err(bad("wrong file block length"));
@@ -104,7 +140,30 @@ pub(super) fn inflate(
     cancel: &CancellationToken,
     deadline: Option<Instant>,
 ) -> Result<(), ArchiveError> {
-    backends::require_stream(StreamFormat::Zlib)?;
+    unpack(
+        StreamFormat::Zlib,
+        WORKSPACE,
+        bytes,
+        output,
+        block_limit,
+        allowance,
+        cancel,
+        deadline,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn unpack(
+    format: StreamFormat,
+    workspace: u64,
+    bytes: &[u8],
+    output: &mut Vec<u8>,
+    block_limit: u64,
+    allowance: u64,
+    cancel: &CancellationToken,
+    deadline: Option<Instant>,
+) -> Result<(), ArchiveError> {
+    backends::require_stream(format)?;
     let limits = DecodeBudget {
         max_input: bytes.len() as u64,
         input_limit: "file block input",
@@ -119,16 +178,10 @@ pub(super) fn inflate(
         time_limit: "file block decode time",
         cancel,
         deadline,
-        memory: DecoderMemory::Allowed(WORKSPACE),
+        memory: DecoderMemory::Allowed(workspace),
         recorded_size: Some(block_limit),
     };
-    let decoded = decode(
-        StreamFormat::Zlib,
-        &mut &bytes[..],
-        output,
-        &limits,
-        &mut |_| {},
-    )?;
+    let decoded = decode(format, &mut &bytes[..], output, &limits, &mut |_| {})?;
     if decoded.input_bytes != bytes.len() as u64 || decoded.members != 1 {
         return Err(bad("invalid compressed block boundary"));
     }

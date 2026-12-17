@@ -563,6 +563,204 @@ fn corpus_references(fixtures: &[Value], source_path: &str, data: &str) -> Resul
         .collect()
 }
 
+/// The bytes of a committed file-backed fixture: a whole file, or a
+/// compressed disk fixture (`path.gz#disk`) inflated.
+fn file_backed(source: &str) -> Result<Vec<u8>> {
+    let bytes: &[u8] = match source {
+        "tests/fixtures/compound/storage-v3.cfb" => {
+            include_bytes!("../../../tests/fixtures/compound/storage-v3.cfb")
+        }
+        "tests/fixtures/compound/storage-v4.cfb" => {
+            include_bytes!("../../../tests/fixtures/compound/storage-v4.cfb")
+        }
+        "tests/fixtures/compound/module.msm" => {
+            include_bytes!("../../../tests/fixtures/compound/module.msm")
+        }
+        "tests/fixtures/object-views/bitmap.bin" => {
+            include_bytes!("../../../tests/fixtures/object-views/bitmap.bin")
+        }
+        "tests/fixtures/object-views/linux.bin" => {
+            include_bytes!("../../../tests/fixtures/object-views/linux.bin")
+        }
+        "tests/fixtures/disk/fat12.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/fat12.img.gz")
+        }
+        "tests/fixtures/disk/fat16.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/fat16.img.gz")
+        }
+        "tests/fixtures/disk/fat32.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/fat32.img.gz")
+        }
+        "tests/fixtures/disk/exfat.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/exfat.img.gz")
+        }
+        "tests/fixtures/disk/ntfs.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/ntfs.img.gz")
+        }
+        "tests/fixtures/disk/ext2-1024.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/ext2-1024.img.gz")
+        }
+        "tests/fixtures/disk/ext3-1024.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/ext3-1024.img.gz")
+        }
+        "tests/fixtures/disk/ext4-1024.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz")
+        }
+        "tests/fixtures/disk/vdi-dynamic.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/vdi-dynamic.img.gz")
+        }
+        "tests/fixtures/disk/vdi-fixed.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/vdi-fixed.img.gz")
+        }
+        "tests/fixtures/disk/vhd-dynamic.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/vhd-dynamic.img.gz")
+        }
+        "tests/fixtures/disk/vhd-fixed.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/vhd-fixed.img.gz")
+        }
+        "tests/fixtures/disk/qcow-v1.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/qcow-v1.img.gz")
+        }
+        "tests/fixtures/disk/qcow2-v2.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/qcow2-v2.img.gz")
+        }
+        "tests/fixtures/disk/qcow2-v3.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/qcow2-v3.img.gz")
+        }
+        "tests/fixtures/disk/vmdk-sparse.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/vmdk-sparse.img.gz")
+        }
+        "tests/fixtures/disk/vhdx-dynamic.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/vhdx-dynamic.img.gz")
+        }
+        "tests/fixtures/disk/vhdx-fixed.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/vhdx-fixed.img.gz")
+        }
+        "tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz")
+        }
+        "tests/fixtures/disk/optical-hdiutil-udf150.iso.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-hdiutil-udf150.iso.gz")
+        }
+        "tests/fixtures/disk/optical-newfs-udf250.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-newfs-udf250.img.gz")
+        }
+        "tests/fixtures/disk/udro.dmg" => {
+            include_bytes!("../../../tests/fixtures/disk/udro.dmg")
+        }
+        "tests/fixtures/disk/udzo.dmg" => {
+            include_bytes!("../../../tests/fixtures/disk/udzo.dmg")
+        }
+        "tests/fixtures/disk/udbz.dmg" => {
+            include_bytes!("../../../tests/fixtures/disk/udbz.dmg")
+        }
+        "tests/fixtures/disk/ulfo.dmg" => {
+            include_bytes!("../../../tests/fixtures/disk/ulfo.dmg")
+        }
+        "tests/fixtures/disk/ulmo.dmg" => {
+            include_bytes!("../../../tests/fixtures/disk/ulmo.dmg")
+        }
+        "tests/fixtures/disk/little.cramfs" => {
+            include_bytes!("../../../tests/fixtures/disk/little.cramfs")
+        }
+        "tests/fixtures/disk/big.cramfs" => {
+            include_bytes!("../../../tests/fixtures/disk/big.cramfs")
+        }
+        "tests/fixtures/disk/fragment.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/fragment.sqfs")
+        }
+        "tests/fixtures/disk/stored.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/stored.sqfs")
+        }
+        "tests/fixtures/disk/export.sqfs" => {
+            include_bytes!("../../../tests/fixtures/disk/export.sqfs")
+        }
+        "tests/fixtures/disk/mbr-extended.img" => {
+            include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
+        }
+        "tests/fixtures/disk/gpt-512.img" => {
+            include_bytes!("../../../tests/fixtures/disk/gpt-512.img")
+        }
+        "tests/fixtures/disk/apple.img" => {
+            include_bytes!("../../../tests/fixtures/disk/apple.img")
+        }
+        "tests/fixtures/firmware/notes.ihex" => {
+            include_bytes!("../../../tests/fixtures/firmware/notes.ihex")
+        }
+        "tests/fixtures/firmware/nested.fv" => {
+            include_bytes!("../../../tests/fixtures/firmware/nested.fv")
+        }
+        "tests/fixtures/apple-archive/plain.aar" => {
+            include_bytes!("../../../tests/fixtures/apple-archive/plain.aar")
+        }
+        "tests/fixtures/inno/solid-zip.bin" => {
+            include_bytes!("../../../tests/fixtures/inno/solid-zip.bin")
+        }
+        "tests/fixtures/nsis/solid-lzma.bin" => {
+            include_bytes!("../../../tests/fixtures/nsis/solid-lzma.bin")
+        }
+        "tests/fixtures/disk/optical-cue-bare.cue.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-cue-bare.cue.gz")
+        }
+        "tests/fixtures/disk/optical-cue-bare.bin.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-cue-bare.bin.gz")
+        }
+        "tests/fixtures/disk/optical-nrg-tao.nrg.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-nrg-tao.nrg.gz")
+        }
+        "tests/fixtures/disk/optical-mds-sessions.mds.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-mds-sessions.mds.gz")
+        }
+        "tests/fixtures/disk/optical-mds-sessions.mdf.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-mds-sessions.mdf.gz")
+        }
+        "tests/fixtures/disk/optical-isz-zlib.isz.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/optical-isz-zlib.isz.gz")
+        }
+        _ => return Err(format!("unregistered file-backed fixture {source}").into()),
+    };
+    if !source.ends_with(".gz#disk") {
+        return Ok(bytes.to_vec());
+    }
+    use std::io::Read;
+    let mut disk = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take((64 << 20) + 1)
+        .read_to_end(&mut disk)?;
+    if disk.len() > 64 << 20 {
+        return Err(format!("{source} exceeds the disk fixture limit").into());
+    }
+    Ok(disk)
+}
+
+/// The files a manifest fixture names beside it, held to their digests.
+fn sidecars(fixture: &Value, source: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    let Some(list) = fixture.get("sidecars") else {
+        return Ok(Vec::new());
+    };
+    let list = list
+        .as_array()
+        .ok_or_else(|| format!("{source}: sidecars is not a list"))?;
+    list.iter()
+        .map(|sidecar| {
+            let (Some(name), Some(from), Some(digest)) = (
+                sidecar["name"].as_str(),
+                sidecar["source"].as_str(),
+                sidecar["sha256"].as_str(),
+            ) else {
+                return Err(format!("{source}: malformed sidecar {sidecar}").into());
+            };
+            let bytes = file_backed(from)?;
+            if sha256(&bytes) != digest {
+                return Err(
+                    format!("{source}: the sidecar {name} differs from {MANIFEST_PATH}").into(),
+                );
+            }
+            Ok((name.to_owned(), bytes))
+        })
+        .collect()
+}
+
 fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<Reference> {
     let field = |key: &str| {
         fixture[key]
@@ -638,8 +836,9 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
     })
 }
 
-/// The core's manifest fixtures contain one file each. The native package
-/// cases also open MakeCab sets from the second volume. The corpus records
+/// A manifest fixture is one file, with the sidecars it names, such as a
+/// CUE sheet's BIN file. The native package cases also open MakeCab sets
+/// from the second volume. The corpus records
 /// the member digests for the whole set under its first volume name.
 fn cabinet_set_references() -> Result<Vec<Reference>> {
     let corpus = corpus(CAB_CORPUS);
@@ -734,155 +933,10 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         let source = fixture["source"]
             .as_str()
             .ok_or("missing file-backed source")?;
-        let bytes: &[u8] = match source {
-            "tests/fixtures/compound/storage-v3.cfb" => {
-                include_bytes!("../../../tests/fixtures/compound/storage-v3.cfb")
-            }
-            "tests/fixtures/compound/storage-v4.cfb" => {
-                include_bytes!("../../../tests/fixtures/compound/storage-v4.cfb")
-            }
-            "tests/fixtures/compound/module.msm" => {
-                include_bytes!("../../../tests/fixtures/compound/module.msm")
-            }
-            "tests/fixtures/object-views/bitmap.bin" => {
-                include_bytes!("../../../tests/fixtures/object-views/bitmap.bin")
-            }
-            "tests/fixtures/object-views/linux.bin" => {
-                include_bytes!("../../../tests/fixtures/object-views/linux.bin")
-            }
-            "tests/fixtures/disk/fat12.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/fat12.img.gz")
-            }
-            "tests/fixtures/disk/fat16.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/fat16.img.gz")
-            }
-            "tests/fixtures/disk/fat32.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/fat32.img.gz")
-            }
-            "tests/fixtures/disk/exfat.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/exfat.img.gz")
-            }
-            "tests/fixtures/disk/ntfs.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/ntfs.img.gz")
-            }
-            "tests/fixtures/disk/ext2-1024.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/ext2-1024.img.gz")
-            }
-            "tests/fixtures/disk/ext3-1024.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/ext3-1024.img.gz")
-            }
-            "tests/fixtures/disk/ext4-1024.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz")
-            }
-            "tests/fixtures/disk/vdi-dynamic.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/vdi-dynamic.img.gz")
-            }
-            "tests/fixtures/disk/vdi-fixed.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/vdi-fixed.img.gz")
-            }
-            "tests/fixtures/disk/vhd-dynamic.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/vhd-dynamic.img.gz")
-            }
-            "tests/fixtures/disk/vhd-fixed.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/vhd-fixed.img.gz")
-            }
-            "tests/fixtures/disk/qcow-v1.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/qcow-v1.img.gz")
-            }
-            "tests/fixtures/disk/qcow2-v2.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/qcow2-v2.img.gz")
-            }
-            "tests/fixtures/disk/qcow2-v3.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/qcow2-v3.img.gz")
-            }
-            "tests/fixtures/disk/vmdk-sparse.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/vmdk-sparse.img.gz")
-            }
-            "tests/fixtures/disk/vhdx-dynamic.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/vhdx-dynamic.img.gz")
-            }
-            "tests/fixtures/disk/vhdx-fixed.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/vhdx-fixed.img.gz")
-            }
-            "tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz")
-            }
-            "tests/fixtures/disk/optical-hdiutil-udf150.iso.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/optical-hdiutil-udf150.iso.gz")
-            }
-            "tests/fixtures/disk/optical-newfs-udf250.img.gz#disk" => {
-                include_bytes!("../../../tests/fixtures/disk/optical-newfs-udf250.img.gz")
-            }
-            "tests/fixtures/disk/udro.dmg" => {
-                include_bytes!("../../../tests/fixtures/disk/udro.dmg")
-            }
-            "tests/fixtures/disk/udzo.dmg" => {
-                include_bytes!("../../../tests/fixtures/disk/udzo.dmg")
-            }
-            "tests/fixtures/disk/udbz.dmg" => {
-                include_bytes!("../../../tests/fixtures/disk/udbz.dmg")
-            }
-            "tests/fixtures/disk/ulfo.dmg" => {
-                include_bytes!("../../../tests/fixtures/disk/ulfo.dmg")
-            }
-            "tests/fixtures/disk/ulmo.dmg" => {
-                include_bytes!("../../../tests/fixtures/disk/ulmo.dmg")
-            }
-            "tests/fixtures/disk/little.cramfs" => {
-                include_bytes!("../../../tests/fixtures/disk/little.cramfs")
-            }
-            "tests/fixtures/disk/big.cramfs" => {
-                include_bytes!("../../../tests/fixtures/disk/big.cramfs")
-            }
-            "tests/fixtures/disk/fragment.sqfs" => {
-                include_bytes!("../../../tests/fixtures/disk/fragment.sqfs")
-            }
-            "tests/fixtures/disk/stored.sqfs" => {
-                include_bytes!("../../../tests/fixtures/disk/stored.sqfs")
-            }
-            "tests/fixtures/disk/export.sqfs" => {
-                include_bytes!("../../../tests/fixtures/disk/export.sqfs")
-            }
-            "tests/fixtures/disk/mbr-extended.img" => {
-                include_bytes!("../../../tests/fixtures/disk/mbr-extended.img")
-            }
-            "tests/fixtures/disk/gpt-512.img" => {
-                include_bytes!("../../../tests/fixtures/disk/gpt-512.img")
-            }
-            "tests/fixtures/disk/apple.img" => {
-                include_bytes!("../../../tests/fixtures/disk/apple.img")
-            }
-            "tests/fixtures/firmware/notes.ihex" => {
-                include_bytes!("../../../tests/fixtures/firmware/notes.ihex")
-            }
-            "tests/fixtures/firmware/nested.fv" => {
-                include_bytes!("../../../tests/fixtures/firmware/nested.fv")
-            }
-            "tests/fixtures/apple-archive/plain.aar" => {
-                include_bytes!("../../../tests/fixtures/apple-archive/plain.aar")
-            }
-            "tests/fixtures/inno/solid-zip.bin" => {
-                include_bytes!("../../../tests/fixtures/inno/solid-zip.bin")
-            }
-            "tests/fixtures/nsis/solid-lzma.bin" => {
-                include_bytes!("../../../tests/fixtures/nsis/solid-lzma.bin")
-            }
-            _ => return Err(format!("unregistered file-backed fixture {source}").into()),
-        };
-        let input = if source.ends_with(".img.gz#disk") || source.ends_with(".iso.gz#disk") {
-            use std::io::Read;
-            let mut disk = Vec::new();
-            flate2::read::GzDecoder::new(bytes)
-                .take((64 << 20) + 1)
-                .read_to_end(&mut disk)?;
-            if disk.len() > 64 << 20 {
-                return Err(format!("{source} exceeds the disk fixture limit").into());
-            }
-            disk
-        } else {
-            bytes.to_vec()
-        };
-        references.push(manifest_reference(fixture, source, input)?);
+        let input = file_backed(source)?;
+        let mut reference = manifest_reference(fixture, source, input)?;
+        reference.sidecars = sidecars(fixture, source)?;
+        references.push(reference);
     }
     // Each packaged read uses the same bytes and creator as the manifest.
     for reference in &mut references {

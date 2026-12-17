@@ -21,6 +21,7 @@ SHA-256.
   dmg       hdiutil and diskutil round trips to the partitioned FAT disk
   squashfs, cramfs  files verified by unsquashfs and fsck.cramfs
   iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
+  cue, nrg, mds, isz  generator tracks, each read back by libmirage
   nsis             7-Zip payload files and Python lzma header bytes
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
@@ -82,7 +83,7 @@ def hex_bytes(text):
 def source_bytes(source):
     path, _, member = source.partition("#")
     file = ROOT / path
-    if member == "disk" and path.endswith((".img.gz", ".iso.gz")):
+    if member == "disk" and path.endswith(".gz"):
         with gzip.open(file, "rb") as stream:
             data = stream.read((64 << 20) + 1)
         if len(data) > 64 << 20:
@@ -638,6 +639,23 @@ def read_optical(fixture):
     return readers.get(fixture["id"]) or readers[fixture["format"]], entries
 
 
+def read_disc(fixture):
+    """research/optical-fixtures/wrappers.py wrapped the optical images in
+    tracks, and libmirage read each track back as the image it holds
+    before the files were compressed. ArcForge names track N `Track NN.iso`
+    and an ISZ image's one track `Image.iso`."""
+    disk = ROOT / "tests" / "fixtures" / "disk"
+    image = lambda name: source_bytes(f"{(disk / name).relative_to(ROOT)}#disk")
+    tracks = {
+        "cue/mode2-2336": [("Track 01.iso", "optical-plain.iso.gz")],
+        "nrg/track-at-once": [("Track 01.iso", "optical-plain.iso.gz")],
+        "mds/two-sessions": [("Track 01.iso", "optical-plain.iso.gz"), ("Track 02.iso", "optical-session2.iso.gz")],
+        "isz/zlib": [("Image.iso", "optical-hdiutil-joliet.iso.gz")],
+    }[fixture["id"]]
+    entries = [entry(name, "file", image(source)) for name, source in tracks]
+    return {"name": "libmirage", "version": "3.2.10"}, entries
+
+
 def read_partitions(fixture, data):
     """Use the generator's fixed geometry, independently of any table fields."""
     family = fixture["format"]
@@ -882,6 +900,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_filesystem(fixture)
     elif format_id in ("iso9660", "udf"):
         reader, entries = read_optical(fixture)
+    elif format_id in ("cue", "nrg", "mds", "isz"):
+        reader, entries = read_disc(fixture)
     elif format_id in ("mbr", "gpt", "apm", "raw-disk"):
         reader, entries = read_partitions(fixture, data)
     elif format_id in ("ihex", "uefi"):
@@ -965,6 +985,8 @@ def main():
             scratch.mkdir()
             data, reader, entries = expectations(fixture, manifest, scratch)
             fixture["input_sha256"] = sha256(data)
+            for sidecar in fixture.get("sidecars", []):
+                sidecar["sha256"] = sha256(source_bytes(sidecar["source"]))
             known = fixture["expected_by"]
             if not (arguments.check and known["name"] == reader["name"]):
                 fixture["expected_by"] = reader

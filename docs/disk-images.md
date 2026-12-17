@@ -5,6 +5,7 @@ For the disk inside a virtual machine image, see [Virtual disks](#virtual-disks-
 For Linux compressed images, see [Compressed file systems](#compressed-file-systems-118).
 For Apple disk images, see [DMG images](#dmg-images-116).
 For CD, DVD and Blu-ray images, see [Optical images](#optical-images-106).
+For CUE/BIN, NRG, MDS/MDF and ISZ images, see [Disc images with tracks](#disc-images-with-tracks-106).
 
 Open a regular image file in ArcForge. The table view shows data partitions
 as files. Select one to see its partition number, type, logical sector size,
@@ -412,3 +413,79 @@ arcforge-cli extract rock-ridge.iso --entry 7 --output selected
 
 genisoimage writes the current time into its descriptors, so the bridge
 image differs from run to run; the other images follow the tree.
+
+## Disc images with tracks (#106)
+
+Open a `.cue` sheet, an `.nrg` Nero image, an `.mds` Alcohol 120%
+descriptor or an `.isz` UltraISO image to see the tracks of the disc. Each
+track is one file. A data track, `Track 01.iso`, holds the track's
+2048-byte user sectors and opens as its ISO 9660 or UDF file system. A
+track of Mode 2 Form 2 sectors, as on a Video CD, is `Track NN.dat` with
+2324 bytes a sector. An audio track is a WAV file, or AIFF when the image
+stores big-endian samples. An ISZ image holds one track, `Image.iso`. The
+[decision record](decisions/disc-tracks.md) explains this choice.
+
+| Image | Read | Not read |
+| --- | --- | --- |
+| CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | `CDG` tracks. Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
+| NRG | Nero 5.5 and later (`NER5`) and older (`NERO`) images, disc at once (`DAOX`, `DAOI`) and track at once (`ETN2`, `ETNF`), with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes, and several sessions. | |
+| MDS | Version 1 descriptors with one MDF, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). Data split over several MDF files. |
+| ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. | Encrypted images and images split into segments. |
+
+The CUE sheet or MDS descriptor names its files; ArcForge looks for each
+one beside the selected file only, under the same rules as the volumes of
+a multi-part archive, and reads them as one source. A name with a folder,
+a link or a device name is refused. Changing any of the files ends the
+document.
+
+The inspector shows each track's number, mode, sector count, stored bytes,
+pregap and **Start sector**, the disc sector of its index 1. A file
+system on a disc counts sectors from the start of the disc, and ArcForge
+counts it from the track's start sector. A file system written in a later
+session also lists files of the earlier sessions, which lie in other
+tracks; ArcForge leaves those out of the track's listing and says how many
+it skipped. Video CD items stored as Form 2 sectors inside the data track
+are skipped the same way.
+
+Opening checks the track layout: track numbers, modes and sector sizes,
+and that every track lies inside its file. Reading a raw data track checks
+each sector's sync pattern, address and mode, the two Mode 2 subheaders and
+its EDC; a Form 2 sector may leave its EDC zero. A damaged sector fails
+the read and names its number. Audio and 2048-byte sectors carry no
+checks. Reading an ISZ image checks each zlib chunk's Adler-32 and each
+bzip2 chunk's CRCs. ECMA-130 describes the CD sector layouts.
+
+### Reproduce the disc image checks
+
+The [wrapper generator](../research/optical-fixtures/wrappers.py) writes
+every image itself, around the ISO 9660 images from the optical
+generator: `optical-plain.iso` from genisoimage, `optical-hdiutil-joliet.iso`
+and, for the second session of `mds-sessions`, an image that xorriso 1.5.6
+writes with `-C 0,11596 -M optical-plain.iso`. It encodes sectors as
+ECMA-130 describes, and its output is the same on macOS and Debian. The
+checks run in Debian trixie: libmirage 3.2.10 (through its GObject
+bindings) must return each track's bytes and disc sector and pass its own
+sector check on every raw sector, and bchunk, nrg2iso, mdf2iso, libcdio's
+cd-read and isoinfo read the images they support.
+
+The fixtures cover a CUE sheet with a raw Mode 1 track and an audio track
+with its stored pregap, one split over two files, `MODE1/2048`,
+`MODE2/2336`, and a `MOTOROLA` file with a `CDI/2352` Form 2 track (half
+its sectors without EDC) and big-endian audio; NRG disc at once with
+stored pregaps, with subchannel bytes, and track at once; MDS with a CD
+session, with two sessions and with a DVD track; ISZ with zlib and with
+bzip2 chunks. NRG images with several sessions or 2336-byte tracks, and
+MDS CD tracks of 2048 or 2324 bytes, use the same code as the covered
+layouts but have no fixture of their own.
+
+```sh
+# Debian trixie with gir1.2-mirage-3.2, python3-gi, bchunk, nrg2iso, mdf2iso,
+# libcdio-utils, genisoimage and xorriso
+python3 research/optical-fixtures/wrappers.py session2 optical-plain.iso optical-session2.iso
+python3 research/optical-fixtures/wrappers.py write optical-plain.iso optical-hdiutil-joliet.iso optical-session2.iso wrap-out
+python3 research/optical-fixtures/wrappers.py check wrap-out
+python3 research/optical-fixtures/wrappers.py pack wrap-out
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::discs::
+arcforge-cli list wrap-out/cue-mode1.cue --json
+arcforge-cli list wrap-out/mds-sessions.mds --inner 1 --json
+```

@@ -1946,6 +1946,59 @@
         {"id": 19, "path": "A/B/C/D/E/F/G/H/I/deep.txt", "kind": "file", "size": 18, "sha256": "96441f7408222b0e52fb29bfc6ddab18ad521c5d66d32874bdccbe5cc67a3a21"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "cue/mode2-2336",
+      "provider": "disk-images-rs",
+      "format": "cue",
+      "source": "tests/fixtures/disk/optical-cue-bare.cue.gz#disk",
+      "name": "cue-bare.cue",
+      "sidecars": [{"source": "tests/fixtures/disk/optical-cue-bare.bin.gz#disk", "name": "cue-bare.bin", "sha256": "a6a3e37be6566cdb394bc13a61bc5dab4213720897166ac5b40314090ad38d64"}],
+      "creator": {"name": "CPython", "version": "3", "generator": "research/optical-fixtures/wrappers.py"},
+      "input_sha256": "b75ad84157998cf6da30a431b82598cc7af0a1a0773da9e799bef944b5f9b2fb",
+      "expected_by": {"name": "libmirage", "version": "3.2.10"},
+      "entries": [{"id": 0, "path": "Track 01.iso", "kind": "file", "size": 401408, "sha256": "1e1b60a947337545408ebbfdb1da0503f3535014f8b5806824073ee4819e430b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "nrg/track-at-once",
+      "provider": "disk-images-rs",
+      "format": "nrg",
+      "source": "tests/fixtures/disk/optical-nrg-tao.nrg.gz#disk",
+      "name": "nrg-tao.nrg",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/optical-fixtures/wrappers.py"},
+      "input_sha256": "54c349d99e2fe5c7d892fd82bfbfb96f6867d7f522fff9091a27d8ce7f2a5ed2",
+      "expected_by": {"name": "libmirage", "version": "3.2.10"},
+      "entries": [{"id": 0, "path": "Track 01.iso", "kind": "file", "size": 401408, "sha256": "1e1b60a947337545408ebbfdb1da0503f3535014f8b5806824073ee4819e430b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "mds/two-sessions",
+      "provider": "disk-images-rs",
+      "format": "mds",
+      "source": "tests/fixtures/disk/optical-mds-sessions.mds.gz#disk",
+      "name": "mds-sessions.mds",
+      "sidecars": [{"source": "tests/fixtures/disk/optical-mds-sessions.mdf.gz#disk", "name": "mds-sessions.mdf", "sha256": "c4824cba35c8033c7632212309a9329f500116c83e34212ee6452168f9bcfbb6"}],
+      "creator": {"name": "CPython", "version": "3", "generator": "research/optical-fixtures/wrappers.py"},
+      "input_sha256": "7ef17798215d0e7d8641b2b3ac0ccb947e4ea2edd0ddcda77c733027292f0023",
+      "expected_by": {"name": "libmirage", "version": "3.2.10"},
+      "entries": [
+        {"id": 0, "path": "Track 01.iso", "kind": "file", "size": 401408, "sha256": "1e1b60a947337545408ebbfdb1da0503f3535014f8b5806824073ee4819e430b"},
+        {"id": 1, "path": "Track 02.iso", "kind": "file", "size": 413696, "sha256": "d91300b00ac021c5797c52cd6441f20c41544d4256618b56cddf73d03535682c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "isz/zlib",
+      "provider": "disk-images-rs",
+      "format": "isz",
+      "source": "tests/fixtures/disk/optical-isz-zlib.isz.gz#disk",
+      "name": "isz-zlib.isz",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/optical-fixtures/wrappers.py"},
+      "input_sha256": "7dafb142c51121a6aa66eeb00350549bc79e12173115b4f6c2c99bc4f15bd913",
+      "expected_by": {"name": "libmirage", "version": "3.2.10"},
+      "entries": [{"id": 0, "path": "Image.iso", "kind": "file", "size": 921600, "sha256": "fc9679ab72943695f2c64e52f66a950e4446e8eee5744950ea64c9b33a79a52a"}],
+      "test": "unverified"
     }
   ],
   "negative": [

@@ -88,11 +88,15 @@ impl Volume {
     }
 }
 
-pub(super) fn read(ix: &mut Index<'_>, disk: Span) -> Result<(), ArchiveError> {
-    let (block, anchor) = anchor(ix, disk)?;
-    let sequence = match descriptors(ix, disk, block, le32(&anchor, 16), le32(&anchor, 20)) {
+/// `base` is the disc sector of the image's first 2048-byte sector, for a
+/// data track of a CD image: descriptor tags and extents count sectors
+/// from the start of the disc.
+pub(super) fn read(ix: &mut Index<'_>, disk: Span, base: u64) -> Result<(), ArchiveError> {
+    let (block, anchor) = anchor(ix, disk, base)?;
+    let base = base * 2048 / block;
+    let sequence = match descriptors(ix, disk, block, base, le32(&anchor, 16), le32(&anchor, 20)) {
         Ok(found) => found,
-        Err(_) => descriptors(ix, disk, block, le32(&anchor, 24), le32(&anchor, 28))?,
+        Err(_) => descriptors(ix, disk, block, base, le32(&anchor, 24), le32(&anchor, 28))?,
     };
     let lvd = sequence
         .logical
@@ -150,15 +154,16 @@ pub(super) fn read(ix: &mut Index<'_>, disk: Span) -> Result<(), ArchiveError> {
 }
 
 /// The Anchor Volume Descriptor Pointer at sector 256 or at the end.
-fn anchor(ix: &mut Index<'_>, disk: Span) -> Result<(u64, Vec<u8>), ArchiveError> {
+fn anchor(ix: &mut Index<'_>, disk: Span, base: u64) -> Result<(u64, Vec<u8>), ArchiveError> {
     for block in [2048, 512, 4096, 1024] {
+        let first = base * 2048 / block;
         let last = disk.len / block;
         for sector in [256, last.saturating_sub(1), last.saturating_sub(257)] {
             if sector < 256 || (sector + 1) * block > disk.len {
                 continue;
             }
             let b = ix.read(disk.part(sector * block, 512)?)?;
-            if entry::tag(&b, 2, Some(sector)).is_ok() {
+            if entry::tag(&b, 2, Some(first + sector)).is_ok() {
                 return Ok((block, b));
             }
         }
@@ -176,9 +181,12 @@ fn descriptors(
     ix: &mut Index<'_>,
     disk: Span,
     block: u64,
+    base: u64,
     length: u64,
-    mut start: u64,
+    start: u64,
 ) -> Result<Sequence, ArchiveError> {
+    let before = || bad("UDF volume descriptors before their track");
+    let mut start = start.checked_sub(base).ok_or_else(before)?;
     let mut found = Sequence::default();
     let mut numbers = (None, HashSet::new());
     let mut count = length / block;
@@ -191,14 +199,18 @@ fn descriptors(
         if id == 8 || b.iter().all(|&x| x == 0) {
             break;
         }
-        entry::tag(&b, id, Some(at))?;
+        entry::tag(&b, id, Some(base + at))?;
         match id {
             3 => {
                 pointers += 1;
                 if pointers > POINTERS {
                     return Err(bad("looping UDF volume descriptor pointers"));
                 }
-                (count, start, i) = (le32(&b, 20) / block, le32(&b, 24), 0);
+                (count, start, i) = (
+                    le32(&b, 20) / block,
+                    le32(&b, 24).checked_sub(base).ok_or_else(before)?,
+                    0,
+                );
                 continue;
             }
             5 => {
@@ -211,7 +223,9 @@ fn descriptors(
                 if numbers.1.insert(number) {
                     found.partitions.push(Partition {
                         number,
-                        start: le32(&b, 188),
+                        start: le32(&b, 188)
+                            .checked_sub(base)
+                            .ok_or_else(|| bad("UDF partition before its track"))?,
                         length: le32(&b, 192),
                         access: le32(&b, 184),
                     });

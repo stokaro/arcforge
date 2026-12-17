@@ -51,6 +51,7 @@ impl Rock {
         ix: &mut Index<'_>,
         volume: Span,
         block: u64,
+        base: u64,
         record: &[u8],
         skip: usize,
     ) -> Result<Self, ArchiveError> {
@@ -67,6 +68,8 @@ impl Rock {
                 return Err(bad("invalid or looping SUSP continuation area"));
             }
             let start = at
+                .checked_sub(base)
+                .ok_or_else(|| bad("SUSP continuation area before its track"))?
                 .checked_mul(block)
                 .and_then(|n| n.checked_add(offset))
                 .ok_or_else(|| bad("SUSP continuation offset overflow"))?;

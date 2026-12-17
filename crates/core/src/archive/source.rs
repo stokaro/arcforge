@@ -100,6 +100,13 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The disc sector where these bytes start, for a data track of a CD
+    /// image. A file system on a track that does not start the disc
+    /// addresses sectors from the start of the disc.
+    fn disc_sector(&self) -> Option<u64> {
+        None
+    }
+
     /// Backing bytes read for an in-bounds logical range. Sparse
     /// sources exclude holes. The output and metadata limits still
     /// apply to all bytes returned to the caller.
@@ -609,6 +616,9 @@ impl ImageOrigin {
 impl ReadSource for SourceSlice {
     fn logical_sector(&self) -> Option<u64> {
         self.parent.logical_sector()
+    }
+    fn disc_sector(&self) -> Option<u64> {
+        self.parent.disc_sector().filter(|_| self.offset == 0)
     }
     fn stored_bytes(&self, offset: u64, length: u64) -> u64 {
         self.parent

@@ -38,11 +38,14 @@ impl ArchiveSession for Session {
         Ok(self.item(id)?.workspace)
     }
     fn map_bytes(&self) -> u64 {
-        match self.items.first().map(|item| item.parts.as_slice()) {
-            Some([Piece::Disk(map)]) => map.retained(),
-            Some([Piece::Udif(image)]) => image.retained(),
-            _ => 0,
-        }
+        self.items
+            .iter()
+            .map(|item| match item.parts.as_slice() {
+                [Piece::Disk(map)] => map.retained(),
+                [Piece::Udif(image)] => image.retained(),
+                _ => 0,
+            })
+            .sum()
     }
     fn mapped_entry(
         &self,
@@ -59,8 +62,15 @@ impl ArchiveSession for Session {
         }
         if let [Piece::Disk(map)] = self.item(id)?.parts.as_slice() {
             self.check()?;
+            // The tracks of a CUE sheet or an MDS descriptor are in the
+            // files it names, which only the session's own source joins.
+            let backing = if super::disk::is_disc_set(&self.format) {
+                &self.source
+            } else {
+                parent
+            };
             return Ok(Some(map.source(
-                Arc::clone(parent),
+                Arc::clone(backing),
                 identity,
                 Arc::clone(&self.origin),
             )));
@@ -105,6 +115,12 @@ impl ArchiveSession for Session {
             }
             super::disk::UDF => {
                 "Descriptor tags, their CRCs and file extents are checked. UDF does not verify the contents of files."
+            }
+            super::disk::CUE | super::disk::NRG | super::disk::MDS => {
+                "Track layout was checked on open. Reading a raw data track checks each sector's sync, address and EDC; audio and 2048-byte tracks carry no checks."
+            }
+            super::disk::ISZ => {
+                "The chunk table was checked on open. Reading checks each zlib chunk's Adler-32 and each bzip2 chunk's CRCs; stored chunks and the ISZ checksums are not checked."
             }
             super::disk::DMG => {
                 "Reading the disk checks the data fork and the CRC-32 of each allocated region. The checks do not cover skipped sectors."

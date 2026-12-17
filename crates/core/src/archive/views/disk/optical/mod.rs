@@ -49,11 +49,15 @@ pub(super) fn identify(
     Ok(found)
 }
 
+/// Read the file system. On a data track of a CD image, sector numbers
+/// count from the start of the disc, so the track's first disc sector is
+/// subtracted from each of them.
 pub(super) fn read(ix: &mut Index<'_>, whole: Span, format: &str) -> Result<(), ArchiveError> {
+    let base = ix.disc_sector().unwrap_or(0);
     if format == UDF {
-        udf::read(ix, whole)
+        udf::read(ix, whole, base)
     } else {
-        iso::read(ix, whole)
+        iso::read(ix, whole, base)
     }
 }
 

@@ -26,7 +26,10 @@ struct Tree {
     names: Names,
 }
 
-pub(super) fn read(ix: &mut Index<'_>, whole: Span) -> Result<(), ArchiveError> {
+/// `base` is the disc sector of the image's first 2048-byte sector, for a
+/// data track of a CD image.
+pub(super) fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), ArchiveError> {
+    let on_disc = ix.disc_sector().is_some();
     let mut primary = None;
     let mut joliet = None;
     let mut revised = None;
@@ -63,6 +66,11 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span) -> Result<(), ArchiveError> 
         ix,
         volume: whole,
         block,
+        base: base
+            .checked_mul(SECTOR / block)
+            .ok_or_else(|| bad("ISO 9660 track position overflow"))?,
+        on_disc,
+        outside: 0,
         skip: None,
         names: Names::Plain,
         directories: HashSet::new(),
@@ -104,7 +112,13 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span) -> Result<(), ArchiveError> 
     walk.skip = rock::sharing(&first);
     walk.list(&tree.root)?;
     let associated = walk.associated;
+    let outside = walk.outside;
     facts(ix, &primary, &tree, joliet.is_some(), torito);
+    if outside != 0 {
+        ix.warnings.push(format!(
+            "ArcForge skipped {outside} files whose data is in other tracks or sessions of the disc."
+        ));
+    }
     if associated {
         ix.warnings.push(
             "ArcForge skipped ISO 9660 associated files, such as Apple resource forks.".into(),
@@ -165,6 +179,14 @@ struct Walk<'a, 'b> {
     ix: &'a mut Index<'b>,
     volume: Span,
     block: u64,
+    /// The logical block of the volume's first byte, counted from the
+    /// start of the disc.
+    base: u64,
+    /// Whether the volume is one track of a disc image, so files may lie
+    /// in its other tracks.
+    on_disc: bool,
+    /// Files whose data is in other tracks or sessions.
+    outside: u64,
     skip: Option<usize>,
     names: Names,
     directories: HashSet<u64>,
@@ -198,6 +220,8 @@ impl Record {
 impl Walk<'_, '_> {
     fn span(&self, extent: u64, len: u64) -> Result<Span, ArchiveError> {
         let at = extent
+            .checked_sub(self.base)
+            .ok_or_else(|| bad("ISO 9660 extent before its track"))?
             .checked_mul(self.block)
             .ok_or_else(|| bad("ISO 9660 extent overflow"))?;
         self.volume.part(at, len)
@@ -249,9 +273,16 @@ impl Walk<'_, '_> {
     fn has_names(&mut self, root: &[u8], skip: usize) -> Result<bool, ArchiveError> {
         for record in self.records(le32(root, 2), le32(root, 10))? {
             if !record.special()
-                && Rock::parse(self.ix, self.volume, self.block, &record.bytes, skip)?
-                    .name
-                    .is_some()
+                && Rock::parse(
+                    self.ix,
+                    self.volume,
+                    self.block,
+                    self.base,
+                    &record.bytes,
+                    skip,
+                )?
+                .name
+                .is_some()
             {
                 return Ok(true);
             }
@@ -261,7 +292,14 @@ impl Walk<'_, '_> {
 
     fn rock(&mut self, record: &Record) -> Result<Rock, ArchiveError> {
         match self.skip {
-            Some(skip) => Rock::parse(self.ix, self.volume, self.block, &record.bytes, skip),
+            Some(skip) => Rock::parse(
+                self.ix,
+                self.volume,
+                self.block,
+                self.base,
+                &record.bytes,
+                skip,
+            ),
             None => Ok(Rock::default()),
         }
     }
@@ -296,7 +334,22 @@ impl Walk<'_, '_> {
                 let extent_data = record.flags() & 2 == 0 && rock.child.is_none();
                 if extent_data {
                     let ear = u64::from(record.bytes[1]);
-                    let part = self.span(record.extent().saturating_add(ear), record.size())?;
+                    let first = record.extent().saturating_add(ear);
+                    let outside = self.on_disc
+                        && pending.is_none()
+                        && record.flags() & 0x80 == 0
+                        && self.span(first, record.size()).is_err();
+                    let part = if outside && record.size() == 0 {
+                        // An empty file needs none of its sectors.
+                        self.volume.part(0, 0)?
+                    } else if outside {
+                        // A Video CD's MPEG files, or files an earlier
+                        // session wrote, are in other tracks.
+                        self.outside += 1;
+                        continue;
+                    } else {
+                        self.span(first, record.size())?
+                    };
                     let parts = match pending.take() {
                         Some((name, mut parts)) if name == original => {
                             parts.push(Piece::Source(part));

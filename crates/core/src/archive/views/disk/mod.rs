@@ -27,11 +27,15 @@ mod mbr;
 mod ntfs;
 mod optical;
 pub(super) use optical::{ISO, UDF};
+mod disc;
+pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
 
 use super::super::registry::{
-    ArchiveProvider, OpenedArchive, ProviderSource, RawView, SignatureProbe,
+    ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource, RawView, SignatureProbe,
 };
-use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource, SourceWindow};
+use super::super::source::{
+    HostFile, ImageOrigin, ReadMeter, ReadSource, SidecarAccess, SourceWindow,
+};
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
     FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
@@ -89,6 +93,10 @@ pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
     match found? {
         ISO => Some("ISO 9660 image"),
         UDF => Some("UDF image"),
+        CUE => Some("CUE sheet"),
+        NRG => Some("Nero image"),
+        MDS => Some("Alcohol 120% image"),
+        ISZ => Some("ISZ image"),
         DMG => Some("DMG (UDIF)"),
         CRAMFS => Some("CramFS volume"),
         SQUASHFS => Some("SquashFS volume"),
@@ -133,6 +141,15 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     }
     if prefix.len() >= 8 && prefix.starts_with(b"QFI\xfb") {
         return Some(if be32(prefix, 4) == 1 { QCOW } else { QCOW2 });
+    }
+    if disc::mds::recognizes(prefix) {
+        return Some(MDS);
+    }
+    if disc::isz::recognizes(prefix) {
+        return Some(ISZ);
+    }
+    if disc::cue::recognizes(prefix) {
+        return Some(CUE);
     }
     if prefix.len() < 512 {
         return None;
@@ -189,6 +206,8 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
 fn variant(id: &str, label: &str) -> FormatCapabilities {
     let codecs = if id == SQUASHFS || id == ISO {
         vec!["stored".into(), "deflate".into()]
+    } else if id == ISZ {
+        vec!["stored".into(), "deflate".into(), "bzip2".into()]
     } else if id == CRAMFS {
         vec!["deflate".into()]
     } else if id == DMG {
@@ -220,7 +239,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         write_encryption: Vec::new(),
         encrypted_content: false,
         encrypted_headers: false,
-        multi_disk: false,
+        // A CUE sheet or an MDS descriptor reads the files it names.
+        multi_disk: disc::is_set(id),
         solid_streams: false,
         metadata_policies: vec![POLICY],
         write: false,
@@ -229,6 +249,30 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
 
 impl DiskProvider {
     pub(in crate::archive) const TABLE: Self = Self { raw: false };
+
+    /// The format of a selected file whose tracks are in other files.
+    fn set_format(&self, source: &ProviderSource) -> Result<Option<&'static str>, ArchiveError> {
+        if self.raw {
+            return Ok(None);
+        }
+        let length = source.file.metadata()?.len();
+        let mut head = vec![0; 512.min(length) as usize];
+        let mut at = 0;
+        while at < head.len() {
+            let n = super::super::source::read_file_at(
+                &source.file,
+                length,
+                at as u64,
+                &mut head[at..],
+            )?;
+            if n == 0 {
+                return Err(ArchiveError::SourceChanged);
+            }
+            at += n;
+        }
+        source.meter.add(head.len() as u64);
+        Ok(signature(&head).filter(|format| disc::is_set(format)))
+    }
 
     fn open_region(
         &self,
@@ -286,6 +330,13 @@ impl DiskProvider {
             };
             match format {
                 ISO | UDF => optical::read(&mut ix, whole, format)?,
+                NRG => disc::nrg::read(&mut ix, whole)?,
+                ISZ => disc::isz::read(&mut ix, whole)?,
+                CUE | MDS => {
+                    return Err(ArchiveError::Unsupported(
+                        "This disc image keeps its tracks in files beside it. Open it from its own folder.".into(),
+                    ));
+                }
                 SQUASHFS => {
                     ix.track_memory()?;
                     squashfs::read(&mut ix, whole, &head)?
@@ -335,6 +386,10 @@ impl ArchiveProvider for DiskProvider {
                 variant(SQUASHFS, "SquashFS volume"),
                 variant(ISO, "ISO 9660 image"),
                 variant(UDF, "UDF image"),
+                variant(CUE, "CUE sheet"),
+                variant(NRG, "Nero image"),
+                variant(MDS, "Alcohol 120% image"),
+                variant(ISZ, "ISZ image"),
                 variant(VDI, "VirtualBox disk image"),
                 variant(VHD, "Virtual hard disk"),
                 variant(VHDX, "Hyper-V disk image"),
@@ -356,12 +411,15 @@ impl ArchiveProvider for DiskProvider {
         }
         Some(SignatureProbe {
             offset: len - 512,
-            length: 64,
+            length: 512,
             // A guest's final sector may begin with the cookie. Only
             // a plausible VHD header should take precedence over it.
             identify: |b| {
                 if b.starts_with(b"koly") && be32(b, 4) == 4 && be32(b, 8) == 512 {
                     return Some(DMG);
+                }
+                if disc::nrg::trailer(b) {
+                    return Some(NRG);
                 }
                 (b.starts_with(b"conectix")
                     && be32(b, 12) == 0x10000
@@ -445,6 +503,9 @@ impl ArchiveProvider for DiskProvider {
     fn reads_windows(&self) -> bool {
         true
     }
+    fn needs_sidecars(&self, format: &str) -> bool {
+        disc::is_set(format)
+    }
     fn open(
         &self,
         source: ProviderSource,
@@ -453,8 +514,35 @@ impl ArchiveProvider for DiskProvider {
         cancel: &CancellationToken,
         _: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
+        let progress = OpenProgressSink::default();
+        if let Some(format) = self.set_format(&source)? {
+            return disc::open_set(source, format, None, limits, cancel, &progress);
+        }
         let window = SourceWindow::whole(source.file.metadata()?.len());
-        self.open_region(source, window, limits, cancel, &OpenProgressSink::default())
+        self.open_region(source, window, limits, cancel, &progress)
+    }
+    /// A CUE sheet or an MDS descriptor resolves the files that hold its
+    /// tracks through `sidecars`.
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        placement: ArchivePlacement,
+        sidecars: Option<&SidecarAccess>,
+        _: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        if matches!(placement, ArchivePlacement::AfterProgram { .. }) {
+            return Ok(None);
+        }
+        if let Some(format) = self.set_format(&source)? {
+            return disc::open_set(source, format, sidecars, limits, cancel, progress).map(Some);
+        }
+        let window = SourceWindow::whole(source.file.metadata()?.len());
+        self.open_region(source, window, limits, cancel, progress)
+            .map(Some)
     }
     fn open_window(
         &self,

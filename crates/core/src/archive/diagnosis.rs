@@ -562,6 +562,10 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "tar" => "tar-ustar",
         "ISO disk image" | "ISO 9660 image" => "iso9660",
         "UDF image" => "udf",
+        "CUE sheet" => "cue",
+        "Nero image" => "nrg",
+        "Alcohol 120% image" => "mds",
+        "ISZ image" => "isz",
         _ => return None,
     };
     super::support::format_record(id)
@@ -1085,7 +1089,9 @@ mod tests {
                 "uefi" => "UEFI firmware files",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "vdi" | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg"
-                | "cramfs" | "squashfs" | "iso9660" | "udf" => "disk images",
+                | "cramfs" | "squashfs" | "iso9660" | "udf" | "cue" | "nrg" | "mds" | "isz" => {
+                    "disk images"
+                }
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }
