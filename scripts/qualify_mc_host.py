@@ -325,6 +325,81 @@ def verify_adapter(root, mc, cli, evidence):
             "concurrent_distinct_encodings", "copy_crc_rejected"]
 
 
+def view_profiles():
+    """Session profiles of `mc open-view`; the launcher keeps them in /tmp."""
+    return set(Path("/tmp").glob("arcforge-mc-view-*"))
+
+
+def start_view(profile, report):
+    """Start a qualified session on the profile's archive in a new PTY."""
+    report_path = profile.base / "candidate-report.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    argv = [profile.cli, "mc", "open-view", profile.prepare(), "--mc", profile.mc,
+            "--qualification", str(report_path)]
+    before = view_profiles()
+    child, master = pty.fork()
+    if child == 0:
+        try:
+            os.chdir(profile.dest)
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 36, 240, 0, 0))
+            os.execve(argv[0], argv, profile.env)
+        finally:
+            os._exit(127)
+    trace = bytearray(await_terminal(master, (b"\x1b]0;mc ", b"Raw", b"Cannot open")))
+    deadline = time.monotonic() + 10
+    while b"same.txt" not in trace and time.monotonic() < deadline:
+        trace.extend(read_terminal(master, 0.4))
+    assert b"same.txt" in trace, "the qualified session did not list the view"
+    created = view_profiles() - before
+    assert len(created) == 1, "the session did not make exactly one profile"
+    return child, master, created.pop()
+
+
+def wait_for_terminal_end(master):
+    """Read until every process has closed the terminal's other side."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            if not os.read(master, 4096):
+                return
+        except OSError:
+            return
+    raise AssertionError("the session kept its terminal open")
+
+
+def closed_terminal_case(profile, report):
+    """Closing the terminal ends MC; the launcher removes its profile."""
+    child, master, created = start_view(profile, report)
+    os.close(master)
+    deadline = time.monotonic() + 10
+    while not os.waitpid(child, os.WNOHANG)[0]:
+        if time.monotonic() >= deadline:
+            os.kill(child, 9)
+            os.waitpid(child, 0)
+            raise AssertionError("the launcher did not end with its terminal")
+        time.sleep(0.05)
+    assert not created.exists(), "a closed terminal left the session profile"
+
+
+def killed_launcher_case(profile, report):
+    """A launcher that is killed cannot clean up: the next launch must."""
+    child, master, created = start_view(profile, report)
+    os.kill(child, 9)
+    os.waitpid(child, 0)
+    try:
+        os.write(master, F10)
+    except OSError:
+        pass  # MC may already have ended with its session leader.
+    wait_for_terminal_end(master)
+    os.close(master)
+    assert created.exists(), "nothing was left to test: the profile is gone"
+    # The next launch removes only a profile more than a minute old, so a
+    # session that has just started is never mistaken for a leftover.
+    old = time.time() - 120
+    os.utime(created, (old, old))
+    return created
+
+
 def verify_qualified_launch(profile, report):
     payload = b"QUALIFIED_SESSION_PAYLOAD"
     member = "qualified.txt"
@@ -425,8 +500,15 @@ def qualify(root, mc, cli, evidence):
               "adapter_error": adapter_error, "matrix": results}
     if result["qualified"]:
         try:
+            before = view_profiles()
+            closed_terminal_case(Profile(root / "closed-terminal", mc, cli, evidence), result)
+            leftover = killed_launcher_case(Profile(root / "killed-launcher", mc, cli, evidence),
+                                            result)
             verify_qualified_launch(Profile(root / "qualified-launch", mc, cli, evidence), result)
-            adapter_checks.append("qualified_frontend_launch")
+            assert not leftover.exists(), "the next launch kept a profile no session held"
+            assert not view_profiles() - before, "a session left its profile"
+            adapter_checks.extend(["qualified_frontend_launch", "closed_terminal_profile_removed",
+                                   "leftover_profile_removed"])
         except (AssertionError, OSError, subprocess.SubprocessError) as error:
             result.update(qualified=False, adapter_error=str(error))
     if identities(mc, cli) != original_identities:
