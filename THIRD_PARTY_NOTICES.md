@@ -270,6 +270,8 @@ groups.
 
 ArcForge also embeds unmodified **Open Sans Regular and Semibold, internal Version 1.10**, from the fixed Debian `fonts-open-sans 1.11-2` source distribution as readable proportional fallbacks. These specific files are **Apache-2.0**, with original Google Corporation copyright records retained in [OpenSans-NOTICE.txt](licenses/fonts/OpenSans-NOTICE.txt) and the complete original [Apache license](licenses/fonts/OpenSans-Apache-2.0.txt). [Typography provenance](docs/reference/typography.md) records exact source URLs, hashes, actual weights, and the system-font selection boundary. Installed Apple/Microsoft fonts are read only at runtime on the corresponding user's system and are not redistributed in ArcForge.
 
+On Windows, `arcforge-sfx.exe`, the program at the start of each self-extracting 7z archive ArcForge creates, is ArcForge's own MIT code built with **sevenz-rust2 0.27.0** and **lzma-rust2 0.26.0** (Apache-2.0, vendored with ArcForge's changes, see [vendor/sevenz-rust2](vendor/sevenz-rust2)), **crc32fast** and **cfg-if** (MIT) and the Rust standard library (MIT). Such an archive leaves the bundle with its user, so the program carries these licenses in full: `arcforge-sfx.exe --licenses` prints [crates/sfx-windows/LICENSES.txt](crates/sfx-windows/LICENSES.txt), and a test checks its versions against `Cargo.lock`.
+
 On Linux, the `arcforge-alert-gtk` helper links dynamically against the system's **GTK 4** and **libadwaita** libraries, both **LGPL-2.1-or-later**. The bundles do not contain them: the user's distribution supplies them, and the helper uses only their public interfaces through the MIT-licensed gtk-rs bindings listed in the dependency notices.
 
 The development AppImage uses the MIT-licensed

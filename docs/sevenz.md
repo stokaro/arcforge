@@ -8,7 +8,7 @@ The reader checks the signature and next-header ranges, and checks the memory of
 
 A 7z stored in another archive, such as a ZIP or a TAR, opens through a private copy of that entry (`--inner` in the CLI), and `--open-as 7z` names it among a file's interpretations.
 
-The list can describe entries outside this read subset: a file in a method ArcForge does not decode is listed, and a read of it names the method. Links and special records need separate coverage. Volumes as 7-Zip writes them (name.7z.001, name.7z.002, …) are numbered byte splits of one archive: they open from any part as the joined 7z, as any byte split does, and a missing or misordered part is named or refused there (#84). `arcforge-cli split` writes them from a 7z; New Archive does not offer 7z volumes. A split 7z opens read-only and saves only as a new file. ArcForge never writes a self-extracting 7z, and a 7z it writes is never presented as one (#120).
+The list can describe entries outside this read subset: a file in a method ArcForge does not decode is listed, and a read of it names the method. Links and special records need separate coverage. Volumes as 7-Zip writes them (name.7z.001, name.7z.002, …) are numbered byte splits of one archive: they open from any part as the joined 7z, as any byte split does, and a missing or misordered part is named or refused there (#84). `arcforge-cli split` writes them from a 7z; New Archive does not offer 7z volumes. A split 7z opens read-only and saves only as a new file. ArcForge writes a self-extracting 7z only when asked, on Windows ([below](#self-extracting-archives-for-windows)); an ordinary 7z it writes is never one.
 
 ## Methods, filters and encryption
 
@@ -84,6 +84,38 @@ The writer preserves names, empty files, directories and representable modificat
 A save that would put new bytes into an existing plaintext block of an
 encrypted archive is refused before a stage file is created. This keeps
 replacement data from being published without the archive's password.
+
+## Self-extracting archives for Windows
+
+A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z archive** (`.exe`) as the type in New Archive's save panel, then LZMA2 or Store as for a 7z, or run
+
+```sh
+arcforge-cli create --format 7z --self-extracting --output Photos.exe -- Photos
+```
+
+with `--level` and `--solid` as for a 7z. The file starts with `arcforge-sfx.exe`, the program the Windows package installs beside `arcforge.exe`, copied byte for byte; the 7z follows the program's image. `--json` reports the program, its processor, size and SHA-256, and where the archive starts.
+
+The program is a console program. Run without options, it extracts into a new folder named after itself, next to the `.exe`: `Photos`, or `Photos (2)` and so on when that name is taken, as File Explorer names copies. `-o FOLDER` puts that folder in another one, `-l` lists the archive and `-t` tests it, `-y` does not wait for Enter at the end, and `--licenses` prints the licenses of the program and of the code it includes. It exits 0 when it succeeds, 1 when the archive is damaged or holds something it does not extract, 2 for a wrong option or no archive, and 3 when it cannot write.
+
+Before it writes anything, the program checks every entry and refuses the archive when an entry is a link, a reparse point, a device or a deletion mark, when a name is absolute, has `..`, a drive, a reserved device name such as `CON`, a character Windows does not allow or a trailing dot or space, when two names differ only in case, or when a file stands where a folder must go. It never overwrites: each file is created new, checked against its size and CRC as it is written, and removed when it does not match. It starts nothing it extracts, runs no command, changes no setting and asks for no administrator rights.
+
+New Archive and the CLI refuse before writing anything:
+
+- a password: the program decodes storing, LZMA and LZMA2 with their filters, and does not decrypt;
+- a name that does not end in `.exe`;
+- a missing program, or a file in its place that is not a bare, unsigned x64 or Arm64 console program.
+
+The creation is the same staged transaction as a 7z's: Stop or a failure leaves nothing, and an existing file keeps its bytes. Before publishing, ArcForge checks the new file as the program will read it: its first bytes are the program's, the program finds the archive where it was written with nothing after it, and every block uses a method the program decodes.
+
+ArcForge opens a self-extracting 7z, its own or another writer's, as the program first, with the archive a choice of Open As (`--open-as 7z@OFFSET`), as a ZIP after a program opens. The archive counts when its start header and next header match their CRCs within 64 KiB of the end of the program's image; the 7z signature alone, which every 7z reader holds, never counts. Info shows where the archive starts. Editing is off, as a save would leave the program out.
+
+Limitations, open:
+
+- The Arm64 package carries an Arm64 program, so its self-extracting archives run only on Arm64 Windows. The x64 program also runs there through emulation; shipping it in the Arm64 package, or offering the processor as a choice, is open.
+- Signing: once ArcForge's Windows builds are signed (#572), sign the finished self-extracting archive, never `arcforge-sfx.exe` itself. ArcForge refuses a signed program, because the archive after its image would break the signature.
+- There is no window with a folder picker, no creation on macOS or Linux, and no encrypted self-extracting archive.
+
+The [decision](decisions/sevenz-sfx.md) records why ArcForge has its own program.
 
 ## Reference fixtures
 
