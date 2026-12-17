@@ -31,6 +31,9 @@ const STEP: Duration = Duration::from_millis(20);
 /// How long the output may stay open, with nothing on it, after the program
 /// ended. A process it left behind can hold it open forever.
 const OUTPUT_GRACE: Duration = Duration::from_millis(500);
+/// The most output that may still arrive after the program ended: what the
+/// reading thread and the pipe can hold. More comes from a process it left.
+const LATE_OUTPUT: u64 = 2 * (DEPTH * CHUNK) as u64;
 /// The end of the error output that is kept, where the reason is.
 pub(super) const ERRORS_KEPT: usize = 16 * 1024;
 
@@ -288,8 +291,10 @@ fn supervise(
     let mut pending: Option<Vec<u8>> = None;
     let (mut fed, mut written) = (0u64, 0u64);
     let mut output_open = from_program.is_some();
-    // When the program ended, or when output last came after that.
+    // When the program ended, or when output last came after that, and how
+    // much came after it ended.
     let mut quiet_since: Option<Instant> = None;
+    let mut late = 0u64;
     loop {
         budget.check()?;
         // Give the program what it can take now, without waiting for it.
@@ -334,9 +339,17 @@ fn supervise(
                     }
                     output.write_all(&chunk)?;
                     // What it wrote before it ended may still be on its
-                    // way; the grace counts from the last of it.
+                    // way; the grace counts from the last of it. More than
+                    // that comes from a process it left behind.
                     if let Some(since) = &mut quiet_since {
                         *since = Instant::now();
+                        late += chunk.len() as u64;
+                        if late > LATE_OUTPUT {
+                            running.end_left();
+                            return Err(ArchiveError::Io(
+                                "the helper program ended and left a process that keeps writing to its output".into(),
+                            ));
+                        }
                     }
                 }
                 Ok(Err(error)) => return Err(error.into()),

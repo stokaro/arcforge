@@ -50,7 +50,7 @@ Neither program is linked into ArcForge or shipped with it.
    output in text mode.
 3. **Convert.** `bsdtar -c -P -f - --format pax @-` reads the archive on
    standard input and writes a PAX TAR to standard output. The archive's
-   bytes reach the program only through the pipe: no file name, and no
+   bytes reach the program only through its standard input: no file name, and no
    option from the archive, is ever on its command line. ArcForge reads
    the stream as it passes to a private copy. It checks every header
    checksum, the size each member takes and the end marker, and computes
@@ -110,14 +110,17 @@ ZIP and `.tar.gz`, does not include the helper.
 
 The App Sandbox allows this. A child process inherits the parent's
 sandbox, and the helper gives `bsdtar` nothing but its standard input and
-output: it opens no file, and the archive reaches it through the pipe.
+output: it opens no file, and the archive reaches it through its standard
+input, a socket pair on macOS.
 Evidence, macOS 27.2.1 arm64 with bsdtar 3.5.3 (libarchive 3.7.4): a probe
 signed ad hoc with `com.apple.security.app-sandbox` and
 `com.apple.security.files.user-selected.read-only`, whose `HOME` was its
 container, started `/usr/bin/bsdtar` with `posix_spawn` and the two
-argument lists the helper uses. Both runs exited with status 0 and
-nothing on standard error; the PAX TAR had 10,240 bytes and the extracted
-data the 138 bytes of `test_read_format_lha_lh6.lzh`.
+argument lists the helper uses, its input a socket pair with
+`SO_NOSIGPIPE` as the helper makes it (and, in a first run, a pipe). Both
+runs exited with status 0 and nothing on standard error; the PAX TAR had
+10,240 bytes and the extracted data the 138 bytes of
+`test_read_format_lha_lh6.lzh`.
 
 App Review guideline 2.5.2 says an app may not "download, install, or
 execute code which introduces or changes features or functionality of the

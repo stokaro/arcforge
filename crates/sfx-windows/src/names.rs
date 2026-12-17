@@ -126,21 +126,30 @@ pub fn components(name: &str) -> Result<Vec<&str>, NameError> {
 /// The key two names share when Windows takes them for the same file:
 /// their parts, compared without case.
 ///
-/// NTFS compares names through its upcase table, one UTF-16 unit to one,
-/// so this maps each character to its single uppercase character and keeps
-/// one whose uppercase is longer, such as `ß`. `str::to_lowercase` would
-/// tell `ς` from `σ`, which NTFS both takes for `Σ`.
+/// NTFS compares names through its upcase table, one UTF-16 unit to one:
+/// characters outside the Basic Multilingual Plane stay as they are, and
+/// every other one maps to a single character. This comes close with what
+/// std offers: a BMP character goes to its single lowercase and then its
+/// single uppercase, and keeps itself where either is longer. So `ς` and
+/// `σ` are both `Σ`, `ᾀ` and `ᾈ` are one key, and `ß` stays itself.
+/// `str::to_lowercase` would tell `ς` from `σ`.
 pub fn folded(parts: &[&str]) -> String {
+    fn single(mut mapped: impl Iterator<Item = char>, otherwise: char) -> char {
+        match (mapped.next(), mapped.next()) {
+            (Some(one), None) if u32::from(one) <= 0xFFFF => one,
+            _ => otherwise,
+        }
+    }
     parts
         .iter()
         .map(|part| {
             part.chars()
                 .map(|character| {
-                    let mut upper = character.to_uppercase();
-                    match (upper.next(), upper.next()) {
-                        (Some(single), None) => single,
-                        _ => character,
+                    if u32::from(character) > 0xFFFF {
+                        return character;
                     }
+                    let lower = single(character.to_lowercase(), character);
+                    single(lower.to_uppercase(), lower)
                 })
                 .collect::<String>()
         })
@@ -221,6 +230,15 @@ mod tests {
         assert_ne!(
             folded(&components("straße").unwrap()),
             folded(&components("strasse").unwrap())
+        );
+        assert_eq!(
+            folded(&components("\u{1f80}").unwrap()),
+            folded(&components("\u{1f88}").unwrap())
+        );
+        // Outside the BMP, NTFS's table keeps case: Deseret.
+        assert_ne!(
+            folded(&components("\u{10400}").unwrap()),
+            folded(&components("\u{10428}").unwrap())
         );
     }
 }

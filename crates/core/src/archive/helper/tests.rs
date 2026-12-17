@@ -480,6 +480,22 @@ mod runs {
         assert!(!marker.exists(), "the child was ended with the run");
     }
 
+    /// A process the program left that keeps writing to its output cannot
+    /// hold a run that has no deadline: past what may still be on its way
+    /// when the program ended, the run fails and ends it.
+    #[test]
+    fn a_child_left_writing_to_the_output_is_an_error_and_is_ended() {
+        let (result, _, elapsed) = shell(
+            "yes & exit 0",
+            b"",
+            u64::MAX,
+            None,
+            &CancellationToken::new(),
+        );
+        assert!(matches!(result, Err(ArchiveError::Io(_))), "{result:?}");
+        assert!(elapsed < Duration::from_secs(20), "{elapsed:?}");
+    }
+
     /// A process the program left with its output closed ends with a run
     /// that succeeds, too: the program is reaped only after its group was
     /// ended, so no signal reaches a process that took its ID.

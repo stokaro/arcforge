@@ -183,6 +183,11 @@ pub(super) fn verify(
     // The program's own checks of the entries, which a file system that
     // tells case apart, or names Windows rejects, can fail: such an archive
     // would refuse to extract on the PC it is made for.
+    // The size of the 7z next header, which that check reads too.
+    file.seek(SeekFrom::Start(payload.start + 20))?;
+    let mut size = [0; 8];
+    file.read_exact(&mut size)?;
+    let next_header = u64::from_le_bytes(size);
     file.seek(SeekFrom::Start(0))?;
     if let Err(failure) = arcforge_sfx::Archive::open(&mut *file) {
         return Err(ArchiveError::Unsupported(format!(
@@ -190,9 +195,10 @@ pub(super) fn verify(
             failure.message()
         )));
     }
-    // The program and the start of its image, read twice, and the 7z
-    // start header.
-    Ok(program.len() + (pe::HEAD_BYTES as u64).min(program.len()) + 32)
+    // The program, the start of its image and the 7z start header, each
+    // read again by the program's check, and the next header it parses.
+    let head = (pe::HEAD_BYTES as u64).min(program.len());
+    Ok(program.len() + 2 * (head + 32) + 8 + next_header)
 }
 
 /// Whether the program decodes every coder of every block of `archive`.
