@@ -67,7 +67,7 @@ cargo xtask package
 
 `formats` lists every tracked format family with the status of each operation, the provider that implements it and the issues that own the rest; [docs/formats.md](docs/formats.md) is generated from the same records. `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). The CLI creates verified ZIP and ZIP64 archives from disk inputs. Desktop creation and adding or replacing entries are tracked in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
 
-Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md).
+Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md). Other programs can use the same operations through `libarcforge`, a C library, or its Rust facade `arcforge-sdk`; see [the library](docs/library.md).
 
 ## Workspace
 
@@ -77,6 +77,7 @@ Scripts can use the headless CLI with native arguments and structured results. S
 | `crates/ui-egui` | egui presentation over the shared core |
 | `apps/arcforge` | Thin eframe desktop entry point |
 | `apps/arcforge-cli` | Standalone CLI without GUI dependencies |
+| `crates/sdk`, `crates/ffi` | The library for other programs: a Rust facade and the C library over it |
 | `xtask` | Checks, builds, tests, and development packaging |
 
 The core and CLI cannot depend on UI/windowing libraries. `cargo xtask layers` checks the resolved dependency graph, including transitive, development, build, and target-specific dependencies. New workspace crates must be registered in that checker. `cargo xtask notices` checks that dependency and font notices match their recorded inputs; the same gate runs before packaging. See [architecture.md](docs/architecture.md) and [CONTRIBUTING.md](CONTRIBUTING.md).

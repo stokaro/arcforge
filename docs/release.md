@@ -1441,6 +1441,59 @@ commit, package metadata, runtime library versions, and a checksum in the
 workflow artifact. The packages use Debian's system libraries and install
 to `/usr/libexec/arcforge`. See the [companion setup](../crates/platform-linux/README.md#debian-13-companion-package).
 
+## C library packages
+
+Each unsandboxed target also delivers `libarcforge`, the [C library](library.md),
+from the build that made its bundle: `cargo xtask package` adds `-p arcforge-ffi`
+to the bundle's Cargo build and writes
+`arcforge-library-{version}-{target}{variant}.{zip|tar.gz}` with its `.sha256`.
+The App Store variant and the universal bundle have no library package. A macOS
+package in an unsigned build carries `-free` like the bundle, and its library
+reports what the free edition does.
+
+| Target | Shared library | Static library | Also |
+| --- | --- | --- | --- |
+| Linux | `lib/libarcforge.so.0`, soname `libarcforge.so.0`; `lib/libarcforge.so` is a linker script that names it | `lib/libarcforge.a` | `lib/pkgconfig/arcforge.pc` |
+| macOS | `lib/libarcforge.0.dylib`, install name `@rpath/libarcforge.0.dylib` | `lib/libarcforge.a` | `ArcForge.xcframework` with the static library and a module map |
+| Windows | `bin/libarcforge.dll` with the import library `lib/libarcforge.lib` | `lib/libarcforge_static.lib` | |
+
+Every package also holds `include/arcforge.h`, the guide as `README.md`,
+`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/`, `DEPENDENCIES.json`
+and the bundle's `BUILD-INFO.json`. The bundle writer accepts regular files only,
+so Linux gets a one-line GNU ld script, `INPUT(libarcforge.so.0)`, instead of a
+development symlink. The packager checks the soname of the Linux library and, on
+Windows, that the DLL exports every function the header declares.
+
+`cargo xtask verify-library --target TARGET [--variant VARIANT]` runs on the
+native target after `verify-package`, Rosetta counting as native for the x86_64
+macOS leg. It unpacks the package, checks its checksum, its exact file set, that
+the header, guide and notices are the repository's and that `BUILD-INFO.json`
+is the bundle's. Then it:
+
+1. builds `crates/ffi/tests/c/arcforge_test.c` as C11 with all warnings as errors
+   against the shared library (through `pkg-config` on Linux) and against the
+   static library, and runs both: listing, extraction under limits, cancellation
+   from the progress callback, error paths, a refused path escape, and a source
+   archive left unchanged by a failed update;
+2. on x86_64 Linux, builds and runs it once more with AddressSanitizer and leak
+   detection;
+3. compares the library's capability report with `formats --json` of the
+   bundle's CLI;
+4. builds `crates/sdk/examples/archive.rs` as a program outside the workspace,
+   with the locked dependency versions, and runs it.
+
+It writes `{package}.evidence.json` (schema 1, class
+`native-library-programs`) with the package digest, the build, and each step's
+result. `verify-release` requires the package, checksum and evidence of each
+target, checks the package again without running it, and refuses evidence whose
+digest, build or step results do not match, or that lacks AddressSanitizer on
+x86_64 Linux or has it elsewhere.
+
+The library files are not signed with a Developer ID, in a signed build as
+well: the macOS linker signs them ad hoc. A program that ships the library signs
+it with its own identity; signing the package itself is left to the signing
+work of #61.
+
 ## Complete artifact set
 
 For every manifest target, the expected assets are:
@@ -1449,17 +1502,23 @@ For every manifest target, the expected assets are:
 2. The archive's exact filename followed by `.sha256`.
 3. `arcforge-{version}-{target}.evidence.json`.
 
+Each target except the App Store variant also delivers its [C library package](#c-library-packages):
+
+4. `arcforge-library-{version}-{target}{variant}.{zip|tar.gz}`.
+5. The package's exact filename followed by `.sha256`.
+6. The package's exact filename followed by `.evidence.json`.
+
 Each Windows target adds:
 
-4. `arcforge-{version}-{target}.msi`.
-5. `arcforge-{version}-{target}.msi.sha256`.
-6. `arcforge-{version}-{target}.msi.evidence.json`.
+7. `arcforge-{version}-{target}.msi`.
+8. `arcforge-{version}-{target}.msi.sha256`.
+9. `arcforge-{version}-{target}.msi.evidence.json`.
 
 An unsigned build also adds, for each macOS target:
 
-4. `arcforge-{version}-{target}-unsigned.dmg`.
-5. The image's exact filename followed by `.sha256`.
-6. The image's exact filename followed by `.evidence.json`.
+7. `arcforge-{version}-{target}-unsigned.dmg`.
+8. The image's exact filename followed by `.sha256`.
+9. The image's exact filename followed by `.evidence.json`.
 
 In an unsigned build the macOS files are the free edition, so every macOS asset name includes `-free` after the target, including universal. Signed macOS files use the full edition.
 
@@ -1469,7 +1528,7 @@ The universal macOS bundle is one more archive with its checksum, and it has one
 2. `arcforge-{version}-universal-apple-darwin.{x86_64|aarch64}.evidence.json`.
 3. In an unsigned build, `arcforge-{version}-universal-apple-darwin-unsigned.dmg`, its `.sha256` and its `.{x86_64|aarch64}.evidence.json`.
 
-A release therefore requires **38 files** in an unsigned build, 30 of them for the six targets, and **28 files** with `--sign-macos`, 24 of them for the six targets. `--sign-macos` refuses any unsigned image. A run that does not merge the universal bundle, such as a pull request, says so with `--without-universal`; then its files are unexpected, and a signed release cannot use the option. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, missing or inconsistent native command or disk image evidence, and MSI evidence that does not match the installer, the bundle or the required checks. It validates packages without executing binaries for other operating systems and without attaching the images.
+A release therefore requires **56 files** in an unsigned build, 48 of them for the six targets, and **46 files** with `--sign-macos`, 42 of them for the six targets. `--sign-macos` refuses any unsigned image. A run that does not merge the universal bundle, such as a pull request, says so with `--without-universal`; then its files are unexpected, and a signed release cannot use the option. `verify-release` rejects missing or extra files, incorrect checksums, mismatched target/version/manifest/source metadata, dirty builds, missing or inconsistent native command, disk image or library evidence, and MSI evidence that does not match the installer, the bundle or the required checks. It validates packages without executing binaries for other operating systems and without attaching the images.
 
 ```sh
 cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA
@@ -1483,13 +1542,13 @@ CI selects a Rust host toolchain matching each native target, runs the per-targe
 
 The tag workflow requires `v{workspace-version}`, waits for native CI and
 complete-set validation (including signed and notarized macOS bundles), downloads
-the artifacts, and verifies all 28 against the checked-out tag commit again with
+the artifacts, and verifies all 46 against the checked-out tag commit again with
 `verify-release --sign-macos`.
 
 Only after that gate, [release_assets.py](../scripts/release_assets.py)
-partitions the exact manifest inventory into 18 Windows/Linux files for GitHub
-and ten macOS files for the direct channel, four of them for the universal
-bundle. It rejects missing, additional or symlinked assets and requires fresh
+partitions the exact manifest inventory into 30 Windows/Linux files for GitHub
+and 16 macOS files for the direct channel, four of them for the universal
+bundle. The macOS library packages go with the macOS bundles. It rejects missing, additional or symlinked assets and requires fresh
 output directories. GitHub release creation receives an explicit NUL-delimited
 public file list rather than the complete `dist/*`. The macOS handoff is an
 Actions artifact named `macos-direct-delivery-{tag}`, retained for 14 days; it
@@ -1504,9 +1563,9 @@ publication; it is not replaced with a reduced target matrix.
 
 ```mermaid
 flowchart TD
-    C["Verify all 28 build assets"] --> P{"Distribution destination"}
-    P --> G["18 Windows/Linux assets"]
-    P --> M["10 signed macOS assets"]
+    C["Verify all 46 build assets"] --> P{"Distribution destination"}
+    P --> G["30 Windows/Linux assets"]
+    P --> M["16 signed macOS assets"]
     G --> R["GitHub draft: download and compare"]
     M --> A["Actions handoff for website work"]
 ```

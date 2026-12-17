@@ -73,6 +73,10 @@ No version has been released yet. Development bundles contain the following.
 
 - Actions after an archive was created or extracted run in the background with Stop in the status bar. When one fails, an alert says which sources were kept and why, and Try Again repeats only what failed. Notifications use Notification Center on macOS, the notification area on Windows and the desktop's service on Linux. [Actions after compression and extraction](post-actions.md) has the rules.
 
+### Library
+
+- Other programs can list, test, extract, create, and delete or rename entries into a new copy through `libarcforge`, a C library, or `arcforge-sdk`, its Rust facade, with progress, cancellation and limits, and with the app's safety guarantees. Each release target has a library package with the header, shared and static libraries, a pkg-config file on Linux and an XCFramework on macOS. Its capability report is the app's. [The library](library.md)
+
 ### Command line
 
 - `arcforge-cli` lists, previews, tests, hashes and extracts archives, and renames, deletes, moves, copies, adds files and sets the comment by saving a verified copy, without a display server.
