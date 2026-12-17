@@ -8,6 +8,7 @@ pub(crate) mod debian;
 pub(crate) mod disk_image;
 pub(crate) mod exclusions;
 pub(crate) mod extensions;
+mod library;
 mod linux_package;
 pub(crate) mod macos_signing;
 mod manifest;
@@ -29,6 +30,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+pub(crate) use library::verify as verify_library;
 pub(crate) use manifest::{Manifest, Target, UNIVERSAL, VERSION};
 use unpack::{Directory, read_small, regular_file};
 
@@ -474,6 +476,7 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     for target in &manifest.targets {
         let delivery = inspect(root, &dist, &manifest, target, Some(commit), false)?;
         verify_delivery(&dist, target, &delivery, options)?;
+        library::validate(root, &dist, target, &delivery.build)?;
         // Kept unpacked for the comparison with the universal bundle.
         if with_universal
             && manifest
@@ -598,6 +601,7 @@ fn verify_inventory(
         .chain(with_universal.then_some(&manifest.universal))
     {
         expected.extend(target.asset_names());
+        expected.extend(target.library_asset_names());
         if disk_images {
             expected.extend(target.disk_image_asset_names());
         }

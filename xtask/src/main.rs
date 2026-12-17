@@ -45,6 +45,7 @@ Usage: cargo xtask <command> [options]
   ci-matrix  Print native target/runner matrix from release/targets.json
   ci-universal-matrix  Print the runners that check the universal macOS bundle
   verify-package  Inspect and smoke-test an unpacked native development bundle
+  verify-library  Build a C and a Rust program against the C library package and run them
   bench-package  Time the packaged CLI on a fixed corpus and write a report (report only)
   verify-dmg  Inspect a macOS development disk image and record native evidence (macOS)
   verify-release  Check the exact complete release assets and native evidence
@@ -66,6 +67,8 @@ verify-package: [--target TARGET] [--directory DIR] (default: the variant's fold
                 [--sevenz-write-evidence NEW_DIR] [--sign-macos]
                 [--conformance-evidence NEW_DIR] (independent readers for the
                                                   TAR, stream and RAR writes; needs Python)
+verify-library: [--target TARGET] [--directory DIR] [--variant VARIANT] (after package;
+                needs a C compiler, and pkg-config on Linux)
 bench-package: --report NEW_DIR [--target TARGET] [--directory DIR] [--variant VARIANT]
 verify-dmg: [--target TARGET] [--directory DIR] [--variant VARIANT] (after verify-package)
                 --sign-macos the macOS packages are the full variant, without it the
@@ -194,6 +197,7 @@ fn execute() -> Result<()> {
         Some("ci-matrix") => release::matrix(&root),
         Some("ci-universal-matrix") => release::universal_matrix(&root),
         Some("verify-package") => release::verify_package(&root, &options),
+        Some("verify-library") => release::verify_library(&root, &options),
         Some("bench-package") => release::bench::bench_package(&root, &options),
         Some("verify-dmg") => release::disk_image::verify(&root, &options),
         Some("verify-release") => release::verify_release(&root, &options),
@@ -396,6 +400,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "package-rpm"
             | "package-appimage"
             | "verify-package"
+            | "verify-library"
             | "bench-package"
             | "verify-dmg"
             | "verify-msi"
@@ -406,6 +411,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_directory = matches!(
         command,
         "verify-package"
+            | "verify-library"
             | "package-deb"
             | "package-rpm"
             | "package-appimage"
@@ -427,6 +433,7 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             | "package"
             | "package-universal"
             | "verify-package"
+            | "verify-library"
             | "verify-dmg"
             | "bench-package"
             | "package-store-installer-dev"

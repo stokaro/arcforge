@@ -6040,6 +6040,7 @@ name = "xtask"
 version = "0.1.0-dev"
 dependencies = [
  "cbindgen",
+ "cc",
  "flate2",
  "png",
  "roxmltree",
