@@ -1423,6 +1423,66 @@ jobs:
           path: ${{ runner.temp }}/filename-conformance/
           if-no-files-found: warn
           retention-days: 14
+  # Reports changes of the arcforge-sdk API that semantic versioning calls
+  # breaking (#397), against the branch the pull request merges into. Until
+  # 1.0 a minor version may break, so it informs the version number and never
+  # fails the run (docs/decisions/library.md). The tool's own build of the
+  # crate cannot apply the workspace's [patch.crates-io], so both rustdoc JSON
+  # files are built here, in the workspace.
+  library-api:
+    if: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+    name: Rust library API changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          # The merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: library-api
+      - name: Install cargo-semver-checks
+        run: cargo install cargo-semver-checks --version 0.52.0 --locked
+      - name: Compare the arcforge-sdk API with the base branch
+        continue-on-error: true
+        run: |
+          base=$(git rev-parse HEAD^1)
+          if ! git cat-file -e "${base}:crates/sdk/Cargo.toml" 2>/dev/null; then
+            echo "The base branch has no arcforge-sdk yet: nothing to compare." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git worktree add --detach "$RUNNER_TEMP/library-base" "$base"
+          rustdoc_json() {
+            (cd "$1" && RUSTC_BOOTSTRAP=1 cargo rustdoc --locked -p arcforge-sdk --lib -- -Z unstable-options --output-format json)
+            cp "$CARGO_TARGET_DIR/doc/arcforge_sdk.json" "$2"
+          }
+          rustdoc_json "$RUNNER_TEMP/library-base" "$RUNNER_TEMP/sdk-base.json"
+          rustdoc_json "$GITHUB_WORKSPACE" "$RUNNER_TEMP/sdk-current.json"
+          # The version is a pre-release on both sides; minor asks what a
+          # compatible release may not change.
+          status=0
+          cargo semver-checks check-release --release-type minor \
+            --baseline-rustdoc "$RUNNER_TEMP/sdk-base.json" \
+            --current-rustdoc "$RUNNER_TEMP/sdk-current.json" > "$RUNNER_TEMP/sdk-api.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/sdk-api.txt"
+          {
+            echo '### arcforge-sdk API against the base branch'
+            echo '```'
+            cat "$RUNNER_TEMP/sdk-api.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" == 100 ]]; then
+            echo "::warning title=arcforge-sdk API::This change breaks the Rust library API; the next release raises its minor version."
+            exit 0
+          fi
+          exit "$status"
   stream-interop:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     name: Stream interoperability

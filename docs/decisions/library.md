@@ -55,9 +55,13 @@ does not load the new one. Within one ABI version, new functions, statuses and
 enum values may be added; a program treats an unknown status as `OTHER`.
 Structures do not grow without an ABI change, so they carry no size field. The
 Rust facade follows semantic versioning for 0.x: a minor version may break.
-`cargo-semver-checks` runs in CI against the base branch once the facade exists
-there; it reports breaking changes, which a 0.x minor version may contain, so it
-informs the version number rather than blocking.
+`cargo-semver-checks` 0.52.0 runs on each pull request against the branch it
+merges into, once the facade exists there; it reports breaking changes, which a
+0.x minor version may contain, so it informs the version number rather than
+blocking. The tool's own build of the crate cannot apply the workspace's
+`[patch.crates-io]`, so CI builds the rustdoc JSON of both sides in the
+workspace and passes the files; the version is a pre-release on both sides, so
+`--release-type minor` asks what a compatible release may not change.
 
 ## Not on crates.io yet
 
