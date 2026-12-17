@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2_foundation::NSOperationQueue;
@@ -38,65 +37,112 @@ fn importer() -> Option<Importer> {
     Some(Importer::new(&app, &home))
 }
 
-/// How long Spotlight may take to load a new importer or let go of a
-/// removed one. It took about 20 seconds on macOS 15 and 26.
-const LISTING_WAIT: Duration = Duration::from_secs(120);
+/// The later reindex, run by `/bin/sh` in a process of its own so that it
+/// still happens when ArcForge quits, or is moved to the Trash, while it
+/// waits. Spotlight loads a new importer, and lets go of a removed one, some
+/// time after the file changes: about 20 seconds on macOS 15 and 26, minutes
+/// on a busy Mac. An archive indexed before that is read by the removed
+/// importer once more and keeps its names until it changes, or is read
+/// without the new one. So it waits until `mdimport -L` lists `$1` (`$3` is
+/// `yes`) or no longer does (`no`), checking every 2 seconds for at most `$4`
+/// seconds, or waits all of them for anything else; then `mdimport -r $2`
+/// asks Spotlight to index again the files of the types that importer
+/// claims, and `$5`, when given, is deleted. `$6` is the `mdimport` to run.
+const REINDEX: &str = r#"installed=$1 claims=$2 want=$3 limit=$4 cleanup=$5 mdimport=$6 waited=0
+while [ "$waited" -lt "$limit" ]; do
+  if "$mdimport" -L 2>&1 | /usr/bin/grep -qF "\"$installed\""; then listed=yes; else listed=no; fi
+  [ "$listed" = "$want" ] && break
+  /bin/sleep 2
+  waited=$((waited + 2))
+done
+"$mdimport" -r "$claims" >/dev/null 2>&1
+[ -n "$cleanup" ] && /bin/rm -rf "$cleanup"
+exit 0
+"#;
 
-/// Whether `mdimport -L` output lists the importer at `bundle`.
-fn lists(output: &str, bundle: &Path) -> bool {
-    output.contains(&format!("\"{}\"", bundle.display()))
+const MDIMPORT: &str = "/usr/bin/mdimport";
+
+/// The longest wait for Spotlight to load or let go of the importer.
+const LISTING_WAIT: u32 = 600;
+/// An update keeps the importer's path, so the listing shows no change;
+/// this is the time Spotlight is given to load the new copy.
+const UPDATE_WAIT: u32 = 30;
+
+/// What the reindex waits for before it asks Spotlight.
+#[derive(Clone, Copy)]
+enum Until {
+    Listed,
+    Unlisted,
+    Updated,
 }
 
-/// Whether Spotlight lists the importer at `bundle`, as `mdimport -L` shows.
-fn listed(bundle: &Path) -> bool {
-    Command::new("/usr/bin/mdimport")
-        .arg("-L")
-        .stdin(Stdio::null())
-        .output()
-        .is_ok_and(|output| {
-            lists(&String::from_utf8_lossy(&output.stdout), bundle)
-                || lists(&String::from_utf8_lossy(&output.stderr), bundle)
-        })
-}
-
-/// Wait until Spotlight lists the importer at `installed`, or no longer
-/// does, for at most `LISTING_WAIT`, then ask it to index again the files
-/// the importer at `claims` claims. Indexed before Spotlight lets go of a
-/// removed importer, an archive is read by it once more and keeps its
-/// names until it changes; indexed before Spotlight loads a new one, it
-/// is read without it.
-fn reindex_once(installed: &Path, wanted: bool, claims: &Path) {
-    let deadline = Instant::now() + LISTING_WAIT;
-    while listed(installed) != wanted && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_secs(1));
+impl Until {
+    /// The longest wait, in seconds.
+    fn limit(self) -> u32 {
+        match self {
+            Self::Listed | Self::Unlisted => LISTING_WAIT,
+            Self::Updated => UPDATE_WAIT,
+        }
     }
-    if !reindex(claims) {
-        eprintln!("arcforge: Spotlight did not start indexing archives again");
-    }
 }
 
-/// `reindex_once` on a thread of its own, so that the report does not wait.
-fn reindex_later(installed: PathBuf, wanted: bool, claims: PathBuf) {
-    let started = std::thread::Builder::new()
-        .name("arcforge-spotlight-index".into())
-        .spawn(move || reindex_once(&installed, wanted, &claims));
-    if started.is_err() {
-        eprintln!("arcforge: could not wait for Spotlight to index archives again");
-    }
-}
-
-/// Ask Spotlight to index again the files of every type the importer at
-/// `bundle` claims. After an install the importer reads them; after a
-/// removal, none does, and their names leave the index.
-fn reindex(bundle: &Path) -> bool {
-    Command::new("/usr/bin/mdimport")
-        .arg("-r")
-        .arg(bundle)
+/// Start the reindex of `REINDEX`, waiting at most `limit` seconds, and
+/// return without waiting for it.
+fn reindex_later(
+    installed: &Path,
+    claims: &Path,
+    until: Until,
+    limit: u32,
+    cleanup: Option<&Path>,
+    mdimport: &Path,
+) -> std::io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    let want = match until {
+        Until::Listed => "yes",
+        Until::Unlisted => "no",
+        Until::Updated => "later",
+    };
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg(REINDEX)
+        .arg("arcforge-spotlight-index")
+        .arg(installed)
+        .arg(claims)
+        .arg(want)
+        .arg(limit.to_string())
+        .arg(cleanup.map(Path::as_os_str).unwrap_or_default())
+        .arg(mdimport)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        // Not ended by a terminal's hangup or interrupt with ArcForge.
+        .process_group(0)
+        .spawn()
+}
+
+/// `reindex_later` for the app: a thread reaps the process while ArcForge
+/// runs; launchd does once ArcForge has quit.
+fn reindex(installed: &Path, claims: &Path, until: Until, cleanup: Option<&Path>) {
+    match reindex_later(
+        installed,
+        claims,
+        until,
+        until.limit(),
+        cleanup,
+        Path::new(MDIMPORT),
+    ) {
+        Ok(mut child) => {
+            let _ = std::thread::Builder::new()
+                .name("arcforge-spotlight-index".into())
+                .spawn(move || child.wait());
+        }
+        Err(error) => {
+            eprintln!("arcforge: could not ask Spotlight to index archives again: {error}");
+            if let Some(cleanup) = cleanup {
+                let _ = std::fs::remove_dir_all(cleanup);
+            }
+        }
+    }
 }
 
 /// Replace an installed importer of another ArcForge version with this
@@ -110,7 +156,12 @@ pub(super) fn refresh() {
             .spawn(|| {
                 let Some(importer) = importer() else { return };
                 if importer.state() == Ok(State::Outdated) && importer.install() == Ok(true) {
-                    reindex_once(&importer.installed, true, &importer.installed);
+                    reindex(
+                        &importer.installed,
+                        &importer.installed,
+                        Until::Updated,
+                        None,
+                    );
                 }
             });
     });
@@ -151,7 +202,12 @@ fn prepare(task: Task) -> Result<Reply, Problem> {
                     format!("{DISPLAY_PATH} is the importer of this copy of ArcForge."),
                 ));
             }
-            reindex_later(importer.installed.clone(), true, importer.installed);
+            reindex(
+                &importer.installed,
+                &importer.installed,
+                Until::Listed,
+                None,
+            );
             Ok(Reply::Report(
                 "The Spotlight importer is installed.",
                 "Once macOS has loaded it, usually within a minute, Spotlight indexes your archives in the background. It can take a while before a search finds the files inside them.".into(),
@@ -176,7 +232,28 @@ fn remove() -> Result<Reply, Problem> {
             format!("Nothing is installed at {DISPLAY_PATH}."),
         ));
     }
-    reindex_later(importer.installed, false, importer.bundled);
+    // A copy of the importer in the temporary folder tells Spotlight the
+    // types; the one in the app may be in the Trash by the time it asks.
+    let copy = std::env::temp_dir().join(format!(
+        "arcforge-spotlight-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos())
+    ));
+    let claims = copy.join(files::NAME);
+    match std::fs::create_dir(&copy).and_then(|()| files::copy_tree(&importer.bundled, &claims)) {
+        Ok(()) => reindex(&importer.installed, &claims, Until::Unlisted, Some(&copy)),
+        Err(_) => {
+            let _ = std::fs::remove_dir_all(&copy);
+            reindex(
+                &importer.installed,
+                &importer.bundled,
+                Until::Unlisted,
+                None,
+            );
+        }
+    }
     Ok(Reply::Report(
         "The Spotlight importer was removed.",
         "Once macOS has let go of it, usually within a minute, ArcForge asks Spotlight to index your archives again without it. Until Spotlight finishes, a search can still find files inside them.".into(),
@@ -275,20 +352,88 @@ fn show(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
+    use super::{Until, reindex_later};
+
+    /// A stand-in for `mdimport`: `-L` lists the installed path for the
+    /// first `$LISTED` calls, then not; `-r` is recorded.
+    fn fake_mdimport(folder: &Path, installed: &Path, listed_calls: u32) -> std::path::PathBuf {
+        let tool = folder.join("mdimport");
+        fs::write(
+            &tool,
+            format!(
+                "#!/bin/sh\nlog={log}\nif [ \"$1\" = -L ]; then\n  n=$(/usr/bin/grep -c L \"$log\" 2>/dev/null || echo 0)\n  echo L >> \"$log\"\n  if [ \"$n\" -lt {listed_calls} ]; then echo '    \"{installed}\",'; fi\n  echo '    \"/System/Library/Spotlight/PDF.mdimporter\",'\nelse\n  echo \"$1 $2\" >> \"$log\"\nfi\n",
+                log = folder.join("log").display(),
+                installed = installed.display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        tool
+    }
+
+    fn calls(folder: &Path) -> Vec<String> {
+        fs::read_to_string(folder.join("log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
     #[test]
-    fn the_listing_names_the_importer_by_its_whole_path() {
-        let output = "Paths: id(501) (\n    \"/System/Library/Spotlight/PDF.mdimporter\",\n    \"/Users/a/Library/Spotlight/ArcForgeSpotlight.mdimporter\"\n)\n";
-        let installed = Path::new("/Users/a/Library/Spotlight/ArcForgeSpotlight.mdimporter");
-        assert!(super::lists(output, installed));
-        assert!(!super::lists(
-            output,
-            Path::new("/Applications/ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter")
-        ));
-        assert!(!super::lists(
-            output,
-            Path::new("/Users/a/Library/Spotlight/ArcForgeSpotlight")
-        ));
+    fn a_removal_asks_spotlight_once_it_no_longer_lists_the_importer() {
+        let folder = tempfile::tempdir().unwrap();
+        let installed = folder
+            .path()
+            .join("Library/Spotlight/ArcForgeSpotlight.mdimporter");
+        let copy = folder.path().join("copy");
+        fs::create_dir_all(copy.join("ArcForgeSpotlight.mdimporter")).unwrap();
+        let claims = copy.join("ArcForgeSpotlight.mdimporter");
+        let tool = fake_mdimport(folder.path(), &installed, 2);
+        let status = reindex_later(&installed, &claims, Until::Unlisted, 60, Some(&copy), &tool)
+            .unwrap()
+            .wait()
+            .unwrap();
+        assert!(status.success());
+        // Listed twice, then gone: -r only after the third look.
+        assert_eq!(
+            calls(folder.path()),
+            ["L", "L", "L", &format!("-r {}", claims.display())]
+        );
+        assert!(!copy.exists(), "the temporary copy is deleted");
+    }
+
+    #[test]
+    fn an_install_asks_once_spotlight_lists_it_and_a_wait_that_runs_out_still_asks() {
+        let folder = tempfile::tempdir().unwrap();
+        let installed = folder.path().join("ArcForgeSpotlight.mdimporter");
+        let tool = fake_mdimport(folder.path(), &installed, 1);
+        // Listed at the first look.
+        reindex_later(&installed, &installed, Until::Listed, 60, None, &tool)
+            .unwrap()
+            .wait()
+            .unwrap();
+        assert_eq!(
+            calls(folder.path()),
+            ["L", &format!("-r {}", installed.display())]
+        );
+
+        // Never listed: the wait ends at its limit, here 4 seconds, and
+        // still asks. An update waits its whole time the same way.
+        for until in [Until::Listed, Until::Updated] {
+            let other = tempfile::tempdir().unwrap();
+            let tool = fake_mdimport(other.path(), &installed, 0);
+            reindex_later(&installed, &installed, until, 4, None, &tool)
+                .unwrap()
+                .wait()
+                .unwrap();
+            assert_eq!(
+                calls(other.path()),
+                ["L", "L", &format!("-r {}", installed.display())]
+            );
+        }
     }
 }

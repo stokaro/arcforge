@@ -134,7 +134,7 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 
 /// Copy a bundle of folders and regular files; a link or any other kind of
 /// file is an error, since the importer has none.
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;

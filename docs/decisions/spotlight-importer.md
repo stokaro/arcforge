@@ -38,12 +38,19 @@ preview listing ([crate README](../../crates/spotlight-macos/README.md)).
   with no importer, which takes their names out. An item ArcForge did not put
   there is left alone and reported.
 - **Ask once Spotlight has caught up.** Spotlight loads a new importer, and
-  lets go of a removed one, some seconds after the file changes; about 20 on
-  macOS 15 and 26. An archive indexed before that is read by the removed
-  importer once more and keeps its names until it changes. So ArcForge reports
-  the install or removal at once, waits on a thread of its own until
+  lets go of a removed one, some time after the file changes: about 20 seconds
+  in fresh macOS 15 and 26 VMs, minutes on a busy macOS 27.2 Mac. An archive
+  indexed before that is read by the removed importer once more and keeps its
+  names until it changes. So ArcForge reports the install or removal at once
+  and starts a short `/bin/sh` process of its own, which waits until
   `mdimport -L` lists the new importer or no longer lists the removed one, for
-  up to two minutes, and only then runs `mdimport -r`. BetterZip's way, an importer inside the app,
+  up to ten minutes, and only then runs `mdimport -r`. The process outlives
+  ArcForge, so quitting it or moving it to the Trash right after Remove, as
+  the uninstall steps do, still takes the names out; after a removal it uses a
+  copy of the importer in the temporary folder, which it deletes. An update
+  keeps the path, so the listing shows nothing; it waits 30 seconds. Nothing
+  reports a failure of this later `mdimport -r`; the archive is then indexed
+  again when it changes. BetterZip's way, an importer inside the app,
   would be active as soon as the app is opened, which #104 rules out.
 - **Updates.** A newer ArcForge replaces an older importer of its own when it
   starts; a removed importer stays removed.
