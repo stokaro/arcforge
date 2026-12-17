@@ -99,9 +99,12 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
         if prog_id.len() > 39 || prog_id.len() == "ArcForge.".len() {
             return Err(format!("format {id:?} gives an invalid ProgID {prog_id:?}").into());
         }
+        // The label goes unescaped into a WiX attribute and an MSI
+        // formatted value, where `&`, quotes, `<` and brackets mean
+        // something; a percent sign means something only inside brackets.
         if !label
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " .()-".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || " .()-%".contains(c))
         {
             return Err(format!("format label {label:?} is not a plain type name").into());
         }
@@ -640,6 +643,29 @@ mod tests {
 
     fn listing(formats: Vec<Value>) -> Value {
         json!({"kind": "formats", "data": {"formats": formats}})
+    }
+
+    #[test]
+    fn a_product_name_with_a_percent_sign_is_a_type_name_but_markup_is_not() -> Result<()> {
+        let alcohol = associations(&listing(vec![format(
+            "mds",
+            "Alcohol 120% image",
+            &["mds"],
+            "verified",
+        )]))?;
+        assert_eq!(alcohol[0].type_name, "Alcohol 120% image archive");
+        for label in [
+            "Tom & Jerry",
+            "A \"quoted\" name",
+            "[ProgramFilesFolder]",
+            "<b>",
+        ] {
+            let error = associations(&listing(vec![format("x", label, &["x"], "verified")]))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("not a plain type name"), "{label}: {error}");
+        }
+        Ok(())
     }
 
     #[test]
