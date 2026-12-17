@@ -134,3 +134,67 @@ fn the_empty_window_offers_no_new_archive() {
         );
     }
 }
+
+/// A dropped file meets the same two readers as one opened from the menu.
+/// In the edition's own build a RAR named like a ZIP, a gzip file without a
+/// TAR archive in it and an encrypted ZIP are refused with the reason, and
+/// nothing opens (#643). The full build reads RAR, so only that build runs
+/// this.
+#[cfg(arcforge_variant = "unpacker-free")]
+#[test]
+fn a_drop_of_what_the_unpacker_does_not_open_is_refused() {
+    use std::io::Write;
+
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gzip.write_all(b"plain text\n").unwrap();
+    // The fixture's ZIP with the encryption flag set in its headers.
+    let mut encrypted = fs::read(&fixture.path).unwrap();
+    for (signature, flags) in [(b"PK\x03\x04", 6), (b"PK\x01\x02", 8)] {
+        let at = encrypted
+            .windows(4)
+            .position(|window| window == signature)
+            .unwrap();
+        encrypted[at + flags] |= 1;
+    }
+    // The alert's reason, and the start of what the window says without a
+    // desktop to hand the file to.
+    const SCOPE: &str = "ArcForge Unpacker Free opens ZIP archives and TAR archives";
+    let password = "ArcForge Unpacker Free opens archives without a password only.";
+    for (name, bytes, says, inline) in [
+        (
+            "Field Data.zip",
+            b"Rar!\x1a\x07\x01\x00more".to_vec(),
+            "which ArcForge Unpacker Free does not open",
+            SCOPE,
+        ),
+        (
+            "Notes.tar.gz",
+            gzip.finish().unwrap(),
+            "holds no TAR archive",
+            SCOPE,
+        ),
+        ("Sealed.zip", encrypted, "is encrypted", password),
+    ] {
+        let dropped = fixture.directory.join(name);
+        fs::write(&dropped, &bytes).unwrap();
+        let mut workspace = ArchiveWorkspace {
+            edition: BuildVariant::UnpackerFree,
+            ..ArchiveWorkspace::default()
+        };
+        super::disk_drop::drop_from_disk(&mut workspace, &context, [dropped.clone()]);
+        finish_job(&mut workspace);
+        let message = workspace
+            .open_failure_alert()
+            .map(|alert| format!("{} {}", alert.question, alert.detail))
+            .or_else(|| workspace.error.clone())
+            .unwrap_or_else(|| panic!("{name}: nothing was said"));
+        assert!(
+            message.contains(says) || message.starts_with(inline),
+            "{name}: {message}"
+        );
+        assert!(workspace.document.is_none(), "{name} opened");
+        assert_eq!(fs::read(&dropped).unwrap(), bytes, "{name} changed");
+    }
+}

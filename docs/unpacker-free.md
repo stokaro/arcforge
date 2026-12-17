@@ -34,11 +34,17 @@ ArcForge Unpacker Free looks at the content of a file, not at its name. A ZIP
 archive named `archive.dat` opens, and a RAR archive named `archive.zip` does
 not. Open As offers TAR for a TAR archive in gzip and nothing else.
 
+Finder offers the application for ZIP files and for gzip files. macOS gives
+`.tar.gz` the type of a gzip file, `org.gnu.gnu-zip-archive`, from its last
+extension, and `.tgz` its own TAR-in-gzip type, so both types are declared, as a
+viewer. A `.gz` file without a TAR archive in it therefore opens too, and the
+window says that ArcForge Unpacker Free does not open a gzip file alone.
+
 ## What it leaves out
 
 | Left out | What happens instead |
 | --- | --- |
-| RAR, 7z, TAR without gzip, TAR with bzip2, xz, Zstandard or another compression, and a gzip file without a TAR archive in it | The window says which format the file is in and that ArcForge Unpacker Free does not open it. The same applies to Open As and to an archive inside another one. |
+| RAR, 7z, TAR without gzip, TAR with bzip2, xz, Zstandard or another compression, and a gzip file without a TAR archive in it | The window says which format the file is in and that ArcForge Unpacker Free does not open it. The same applies to a dropped file, to Open As and to an archive inside another one. |
 | Encrypted ZIP archives | The window says that the archive is encrypted. There is no password prompt, and no password is remembered. |
 | Encrypted PDF files | The preview says that this edition does not open them. Hex shows their bytes. |
 | New Archive, Add Files, Add Folder, New Folder, Delete, Rename, moving entries, Edit Comment, Save, Save As, Convert Filenames to UTF-8, Portable Cleanup, Repair Archive and Rebuild Volumes | No menu item, toolbar button, shortcut or drop does these. A file dropped on an open archive opens as an archive and is not added. |
