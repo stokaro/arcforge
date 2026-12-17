@@ -27,8 +27,8 @@ production assets are made if that is much later.
 
 The mark itself is a wide arch shaped like a capital A without a crossbar:
 two thick straight legs, a flat top and a pointed opening, with a small
-rounded block, an ingot, standing in the opening on the baseline. Arc and
-forge: the name in one shape.
+rounded block, an ingot, standing in the opening on the baseline. It is one
+candidate for the new icons, not a requirement (see below).
 
 ## Platform rules
 
@@ -139,28 +139,47 @@ lettering (7-Zip). ArcForge uses none of them.
 
 ### The app mark
 
-**Direction A, recommended: keep the mark, rebuild the icons.** The arch and
-ingot are already in the store pages, the screenshots and the DMG, they read
-at 16 px and in one color, and they are ArcForge's own. The work is to
-redraw the platform icons by the rules above: a layered `.icon` with a flat
-mark over an Icon Composer gradient on macOS, an unplated Fluent icon on
-Windows, a GNOME-style icon and the existing symbolic one on Linux. On macOS
-the layers come straight from `arcforge.svg`; image generation there is for
-exploring the look, not for the final layers.
+The current mark, the arch with the ingot, is not required (owner,
+2026-12-17). The mark is chosen first: new candidates and the current mark
+side by side. The platform icons, the Unpacker Free icon and the document
+icons all follow from that choice, so nothing else is generated before it.
 
-**Direction B: a new mark.** Explore it with prompt B below only if the owner
-wants to change the brand; the store materials would change with it.
+What a mark has to do, from the platform rules above:
 
-The ingot can take a warm accent (forge heat, amber `#FF9F2E`) while the arch
-stays cobalt. That is a second color for one small part, still a single
-metaphor; the prompts ask for both versions.
+- One simple silhouette that reads at 16 px and in a single color, because
+  macOS draws it tinted and clear, Linux needs a symbolic version and Windows
+  a high contrast one.
+- No lettering. Apple keeps text for where it is essential and Microsoft's
+  guidance has no typography in app icons, so a monogram is a weak choice.
+- One metaphor, two at most.
+- None of the category's usual symbols: a box, a zipper, books bound by a
+  strap, lettering, a folder. They would make ArcForge look like the apps it
+  should stand apart from.
+- Readable on light and dark backgrounds.
+
+The prompts set a direction and leave the concrete marks to the image
+model, which proposes its own concepts and explains each in a sentence; the
+owner chooses and asks for more (owner, 2026-12-17). The direction:
+
+- Character: precise, calm and trustworthy, a good system utility rather than
+  a toy. Crafted rather than flat clip art.
+- Meaning: the name joins "arc" and "forge"; the app opens, looks inside and
+  takes out. A mark can show one of these ideas or the name.
+- Inspiration, to be read loosely: forged and machined objects (an anvil, an
+  ingot, a die), architecture (an arch, a keystone, a vault), things that hold
+  layers (strata, a stack of plates, a lens or a window into contents), and
+  the way the platforms' own utilities read as tools at a glance, without
+  borrowing any of their shapes.
+
+A new mark means new store icons and a new DMG background as well; the
+production work in #863 covers them. Store screenshots show the app window
+and stay valid.
 
 ### ArcForge Unpacker Free
 
-The same mark in teal (`#30D8C8`, as in the current Unpacker icon), so the
-family is clear and the two apps cannot be confused in the Dock or the
-taskbar. No other change: a second shape for a free edition would split the
-brand.
+The same mark in a second color (now teal, `#30D8C8`), so the family is
+clear and the two apps cannot be confused in the Dock or the taskbar. A
+second shape for a free edition would split the brand.
 
 ### Document icons
 
@@ -170,29 +189,31 @@ with its own glyph and color, and the format name is added as a label where it
 stays legible (32 px and up). At 16 px only the page, the glyph and the color
 remain.
 
-| Family | Formats (examples) | Glyph | Color |
-| --- | --- | --- | --- |
-| Archive | ZIP, 7Z, RAR, TAR, CAB, AR, CPIO, XAR, LHA | three ingots stacked | cobalt `#2D46F5` |
-| Compressed file | GZ, BZ2, XZ, LZMA, ZST, BR, LZ, Z | one ingot pressed between two inward chevrons | violet `#7B4DFF` |
-| Disk image | ISO, DMG, IMG, VHD, VHDX, VMDK, VDI, QCOW2, NRG, file systems | a disc with a center hole | graphite `#5B6578` |
-| Package | MSI, MSM, PKG, DEB, RPM | an open box with a downward arrow | amber `#E8912D` |
+| Family | Formats (examples) | What it holds |
+| --- | --- | --- |
+| Archive | ZIP, 7Z, RAR, TAR, CAB, AR, CPIO, XAR, LHA | many files packed together |
+| Compressed file | GZ, BZ2, XZ, LZMA, ZST, BR, LZ, Z | one file made smaller |
+| Disk image | ISO, DMG, IMG, VHD, VHDX, VMDK, VDI, QCOW2, NRG, file systems | the contents of a whole disk |
+| Package | MSI, MSM, PKG, DEB, RPM | software to install |
 
-The family glyphs reuse the ingot of the app mark, so a file tells which app
-it belongs to without a badge. Labels ("ZIP", "TAR.GZ", "ISO") are drawn by
-the build from text, never by the image model: generated lettering is often
-misspelled, and one template serves every format. On macOS the system may
-draw the page and the label itself (see above); there only the glyph is
-needed.
+The glyphs and colors are proposed by the image model (prompt D), drawn in
+the shape language of the chosen mark, so a file tells which app it belongs
+to without a badge. The archive family uses the mark's main color. Labels ("ZIP", "TAR.GZ", "ISO") are drawn by the build from
+text, never by the image model: generated lettering is often misspelled, and
+one template serves every format. On macOS the system may draw the page and
+the label itself (see above); there only the glyph is needed.
 
 ## Prompts
 
 ### How to use them
 
-1. Open a new ChatGPT chat for each asset, so earlier images do not leak into
+1. Choose the mark first: run M1 a few times, refine the favorites with M2,
+   and compare them with the current mark (`assets/brand/arcforge.svg`). The
+   other prompts start once the mark is chosen.
+2. Open a new ChatGPT chat for each asset, so earlier images do not leak into
    the next one.
-2. Attach the current mark when the prompt says so: export
-   `assets/brand/arcforge.svg` to a 1024 px PNG.
-3. Paste the shared blocks first, then the asset prompt.
+3. Paste the shared blocks first, then the asset prompt. Attach the chosen
+   mark as an image where a prompt says so.
 4. Exploration prompts ask for a grid of variants on a plain background. Final
    prompts ask for one image with a transparent background. If the image shows
    a gray-and-white checkerboard, that is a drawn pattern, not transparency:
@@ -201,18 +222,13 @@ needed.
 5. Record each kept image in [the record](#record-of-generations): date,
    prompt, the model ChatGPT names, the settings and the file.
 
-### Shared block: the brand
+### Shared block: the product
 
 ```text
 Context: ArcForge is a desktop archive manager for macOS, Windows and Linux.
-It opens, browses and extracts ZIP, 7Z, RAR, TAR and disk images.
-
-The mark (attached): a wide arch shaped like a capital A without a crossbar.
-Two thick straight legs, a flat top, a pointed opening between the legs.
-A small rounded rectangular block, an ingot, stands in the opening on the
-baseline, centered. The legs are about as thick as the ingot is wide.
-Brand color: cobalt blue #2D46F5. Accent for the ingot: white, or warm amber
-#FF9F2E when asked.
+It opens, browses and extracts ZIP, 7Z, RAR, TAR and disk images. Its name
+joins "arc" and "forge". It should feel precise, calm and trustworthy, like
+a good system utility, not playful.
 ```
 
 ### Shared block: the rules
@@ -222,63 +238,100 @@ Rules for every image:
 - Square image, 1024 x 1024 pixels.
 - One centered subject. No scene, no device, no mockup, no frame, no
   watermark, no signature.
-- No text, letters or numbers anywhere, apart from the A-shaped mark itself.
+- No text, letters or numbers anywhere.
 - Clean vector-like shapes with crisp edges; it must still read at 16 pixels,
   so no thin lines and no small details.
 - One light direction as stated in the prompt.
 - Do not imitate any existing product's icon, logo or trademark.
 ```
 
-### A1. App mark, exploration
+### M1. New marks, exploration
 
 ```text
-Using the brand and the rules above, show a 2 x 2 grid of four app icon
-explorations of the attached mark on a plain light gray background:
-1. the mark in solid cobalt with a white ingot;
-2. the mark in solid cobalt with an amber ingot;
-3. the mark with a subtle cobalt gradient, lighter at the top left, and a
-   soft inner shadow under the ingot;
-4. the mark carved from a single slab, with a slight sense of thickness.
-Keep the silhouette of the mark exactly as attached in all four.
+You are the designer of the app icon for ArcForge (see the product above).
+Propose four app marks of your own, as different from each other as you can
+make them, and show them in a 2 x 2 grid on a plain light gray background.
+Under the image, give each a short name and one sentence on what it means.
+
+Direction:
+- Character: precise, calm and trustworthy, a crafted system utility, not a
+  toy and not generic clip art.
+- Meaning: "arc" and "forge"; opening an archive, looking inside, taking
+  things out. Show one idea clearly rather than several at once.
+- Inspiration, to use loosely or not at all: forged and machined objects,
+  arches and keystones, things that hold layers, the look of the utilities
+  macOS and Windows ship.
+
+Requirements:
+- A simple silhouette that still reads at 16 pixels and in one flat color.
+- None of the usual archive symbols: no box, no zipper, no books bound by a
+  strap, no folder, no letters.
+- Show the marks flat (one main color, at most one accent, no gradients, no
+  shadows) so that the shapes can be judged; the platform styles come later.
 ```
 
-### A2. macOS layers
+Continue in the same chat with "four more, different from all before", or
+"more in the spirit of number 2", until there are candidates worth refining.
+Judge the shapes; colors can change later.
 
-The final layers are drawn from `arcforge.svg`; these prompts show what a
-layer should look like before it is redrawn, or give a raster layer if the
-look cannot be drawn by hand.
+### M2. Refine a mark
+
+Attach the chosen mark.
 
 ```text
-Using the brand and the rules above, make one foreground layer for a macOS 26
-Icon Composer app icon. The system adds the rounded mask, the glass, the
-highlights, the shadows and the blur, so draw none of them.
-- The attached mark alone, flat solid cobalt #2D46F5, no gradient, no shadow,
-  no outline.
-- The ingot as a separate flat white shape (it will be its own layer).
-- Centered, the mark about 62% of the canvas width.
+Using the product and the rules above, refine the attached mark. Keep its
+idea and silhouette, and propose four refinements of your own in a 2 x 2 grid
+on a plain light gray background: for example cleaner proportions, a weight
+that holds at small sizes, a color pair that suits the character. Include one
+version in a single flat color (black on light gray) to check that the
+silhouette reads alone. Explain each in one sentence.
+```
+
+### Shared block: the chosen mark
+
+Once the mark is chosen, describe it here in one or two sentences and paste
+the block before the platform prompts, with the mark attached.
+
+```text
+The mark (attached): [shapes and proportions, e.g. "a thick arc over a
+rounded block, the arc as wide as the image, the block a third of its
+width"]. Main color: [hex]. Accent: [hex or none].
+```
+
+### P1. macOS layers
+
+The final layers are drawn as SVG from the chosen mark. This prompt shows a
+layer before it is redrawn, or gives a raster layer if a shape cannot be
+drawn by hand.
+
+```text
+Using the chosen mark and the rules above, make the foreground layers of a
+macOS 26 Icon Composer app icon. The system adds the rounded mask, the glass,
+the highlights, the shadows and the blur, so draw none of them.
+- Each shape of the mark as its own flat layer in its own color: no
+  gradient, no shadow, no outline. Show the layers side by side in a 2 x 1
+  grid if the mark has two shapes.
+- Centered, the mark about 62% of the canvas width, in the same position on
+  every layer.
 - Transparent background (real alpha).
 ```
 
-```text
-Same as before, but only the ingot: one flat amber #FF9F2E rounded block in
-the exact position it has in the mark, everything else transparent.
-```
+Background: set a two-stop gradient in Icon Composer from a light tint of the
+main color at the top to a slightly deeper tint at the bottom for light
+appearance, and a near-black version of the main color for dark (for cobalt:
+`#EEF1FF` to `#C9D2FB`, and `#1B2147` to `#0B0F26`). No image is needed.
 
-Background: set a two-stop gradient in Icon Composer, `#EEF1FF` at the top to
-`#C9D2FB` at the bottom for light, `#1B2147` to `#0B0F26` for dark. No image is
-needed.
-
-### A3. Windows 11 app icon
+### P2. Windows 11 app icon
 
 ```text
-Using the brand and the rules above, make a Windows 11 Fluent style app icon
-of the attached mark.
+Using the chosen mark and the rules above, make a Windows 11 Fluent style app
+icon of it.
 - Unplated: the mark itself is the icon, there is no tile behind it.
 - Straight-on front view, no perspective.
-- The arch has a subtle gradient at 120 degrees, from #4A63FF at the top left
-  to #1F33C8 at the bottom right. The ingot is [white | amber #FF9F2E].
-- Light from the top left. A soft, short drop shadow under the ingot separates
-  it from the arch, and a faint shadow under the whole mark.
+- Each shape has a subtle gradient at 120 degrees, a little lighter at the top
+  left and a little deeper at the bottom right of its own color.
+- Light from the top left. A soft, short drop shadow separates the shapes
+  where they overlap, and a faint shadow sits under the whole mark.
 - The mark fills about 88% of the canvas width.
 - It must keep 3:1 contrast against both a white and a near-black background.
 - Transparent background (real alpha).
@@ -287,69 +340,59 @@ of the attached mark.
 The ICO is made from this image at 64 px and up; the 16, 20, 24, 32, 40 and
 48 px images are redrawn from the SVG with the shadows left out.
 
-### A4. Linux app icon (GNOME and KDE)
+### P3. Linux app icon (GNOME and KDE)
 
 ```text
-Using the brand and the rules above, make a GNOME (Adwaita) style app icon of
-the attached mark.
-- Simple geometric shapes, not flat: the mark stands on its baseline and shows
+Using the chosen mark and the rules above, make a GNOME (Adwaita) style app
+icon of it.
+- Simple geometric shapes, not flat: the mark stands on a baseline and shows
   a darker front face below its top surface, about 3% of the image height.
-- Light straight from above. Flat colors on flat surfaces. No drop shadow, no
-  outline, no glow.
-- The arch is cobalt #2D46F5 with a darker front face #1F33C8; the ingot is
-  [white with a light gray front face | amber #FF9F2E with a #D97A14 front
-  face].
-- The mark does not fill the canvas: about 80% of the width, bottom on a
+- Light straight from above. Flat colors on flat surfaces, gradients only on
+  curved ones. No drop shadow, no outline, no glow.
+- The mark does not fill the canvas: about 80% of the width, its bottom on a
   baseline at about 88% of the height.
 - Transparent background (real alpha).
 ```
 
-The symbolic icon stays `arcforge-symbolic.svg`: the mark in one flat color,
-no image generation needed.
+The symbolic icon is the mark in one flat color, drawn from the SVG; no image
+generation is needed.
 
-### A5. ArcForge Unpacker Free
+### P4. ArcForge Unpacker Free
 
-Repeat A2, A3 and A4 with this line added:
-
-```text
-Use teal #30D8C8 instead of cobalt, #1FB5A6 instead of #1F33C8 and #6CE8DC
-instead of #4A63FF. Everything else stays the same.
-```
-
-### B. A new mark (only if the owner wants one)
+Repeat P1, P2 and P3 with this line added:
 
 ```text
-Using the rules above, explore a new mark for ArcForge, a desktop archive
-manager whose name joins "arc" and "forge". Show a 2 x 2 grid of four
-different marks on a plain light gray background. Each mark is one simple
-geometric shape that still reads at 16 pixels and in a single color. Avoid
-the usual archive symbols: no box, no zipper, no books bound by a strap, no
-lettering, no folder. Cobalt blue #2D46F5 as the main color.
+Use teal #30D8C8 in place of the main color, a deeper teal #1FB5A6 where the
+main color is darker and #6CE8DC where it is lighter. Everything else stays
+the same.
 ```
 
 ### D. Document icons
 
-Use the brand and the rules blocks, then:
+Use the product and the rules blocks, attach the chosen mark, then:
 
 ```text
-Make a set of four file-type icons in one shared style for an archive
-manager, shown side by side in a 2 x 2 grid on a plain light gray background
-for review.
-- Each icon is a portrait page with proportions 3:4 and a small folded top
-  right corner. The page is white with a very light gray edge and a soft,
-  short shadow below. Front view, light from the top left.
-- Leave the top third of each page empty: a format label is added there later.
-  Do not draw any text.
-- In the lower middle of each page, one glyph, flat with a subtle gradient,
-  about 45% of the page width:
-  1. Archive: three ingots stacked, cobalt #2D46F5.
-  2. Compressed file: one ingot pressed between two chevrons pointing inward,
-     violet #7B4DFF.
-  3. Disk image: a disc with a center hole, graphite #5B6578.
-  4. Package: an open box with a downward arrow, amber #E8912D.
-- The ingot is the same rounded block as in the attached ArcForge mark.
-- The four icons must look like one family and be told apart at 16 pixels by
+Design the file-type icons that ArcForge (attached: its app mark) gives the
+files it opens. There are four families:
+1. Archive: many files packed together (ZIP, 7Z, RAR, TAR).
+2. Compressed file: one file made smaller (GZ, XZ, ZST).
+3. Disk image: the contents of a whole disk (ISO, DMG, VHD).
+4. Package: software to install (MSI, PKG, DEB, RPM).
+
+Propose a glyph and a color for each family yourself, and show the four icons
+side by side in a 2 x 2 grid on a plain light gray background. Under the
+image, explain each choice in one sentence.
+
+Requirements:
+- Each icon is a document page in portrait with a small folded corner, front
+  view, light from the top left; the glyph sits in its lower half.
+- Leave the top third of the page empty: a format label such as "ZIP" is
+  added there later. Do not draw any text.
+- The glyphs share the shape language of the attached mark (corner radius,
+  weight, character); the archive family uses the mark's main color.
+- The four must look like one family and be told apart at 16 pixels by
   glyph and color alone.
+- No box for archives, no zipper, no books bound by a strap.
 ```
 
 Then, for each chosen family:
