@@ -219,11 +219,13 @@ jobs:
     # Both Windows hosts hit the 105-minute limit during the MSI lifecycle
     # while installation and upgrade scenarios were still succeeding in run
     # 49347179933. Allow time for the rest of the installer scenarios and the
-    # evidence upload. The Apple silicon leg keeps its 75-minute budget.
+    # evidence upload. Rosetta reached 90 minutes during working desktop
+    # checks in runs 49880640649 and 49890144777. Allow the same headroom
+    # as a signed job without changing any individual observation timeout.
     timeout-minutes: >-
       ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
       || endsWith(matrix.target, '-pc-windows-msvc') && 135
-      || matrix.target == 'x86_64-apple-darwin' && 90
+      || matrix.target == 'x86_64-apple-darwin' && 135
       || matrix.target == 'aarch64-apple-darwin' && 75 || 60 }}
     strategy:
       fail-fast: false

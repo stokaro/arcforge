@@ -3,6 +3,7 @@
 mod sections;
 
 use super::super::{ArchiveError, FormatDetail};
+use super::index::guid;
 use super::index::{Index, Piece, Span};
 use std::sync::Arc;
 
@@ -54,23 +55,6 @@ pub(super) fn recognizes(prefix: &[u8]) -> bool {
         && size(&prefix[20..]) >= 24
         && header_ok(&prefix[..24])
         && (prefix[19] & 0x40 != 0 || prefix[17] == 0xaa)
-}
-
-fn guid(b: &[u8]) -> String {
-    format!(
-        "{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
-        dword(b),
-        word(&b[4..]),
-        word(&b[6..]),
-        b[8],
-        b[9],
-        b[10],
-        b[11],
-        b[12],
-        b[13],
-        b[14],
-        b[15]
-    )
 }
 
 struct Layout {

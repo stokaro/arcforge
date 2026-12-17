@@ -7,6 +7,27 @@ use super::{
 use std::io::{self, Write};
 use std::time::Instant;
 
+/// The DOS date and time a file record has, as seconds of a clock whose
+/// zone the format does not record, and as text.
+pub(super) fn dos_time(date: u16, time: u16) -> (Option<i64>, Option<String>) {
+    let year = 1980 + (date >> 9);
+    let month = ((date >> 5) & 0x0f) as u8;
+    let day = (date & 0x1f) as u8;
+    let hour = (time >> 11) as u8;
+    let minute = ((time >> 5) & 0x3f) as u8;
+    let second = ((time & 0x1f) * 2) as u8;
+    let Some(seconds) = super::provider::civil_seconds(year, month, day, hour, minute, second)
+    else {
+        return (None, None);
+    };
+    (
+        Some(seconds),
+        Some(format!(
+            "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}"
+        )),
+    )
+}
+
 pub(super) fn entry(
     id: EntryId,
     path: String,

@@ -473,6 +473,10 @@ fn value(document: &PreparedDocument, row: ViewRow, column: Column) -> Option<Va
     }
 }
 
+pub(super) fn has_modified_time(document: &PreparedDocument, row: ViewRow) -> bool {
+    value(document, row, Column::Modified).is_some()
+}
+
 pub(super) fn cell(document: &PreparedDocument, row: ViewRow, column: Column) -> String {
     value(document, row, column).map_or_else(|| "—".into(), Value::display)
 }

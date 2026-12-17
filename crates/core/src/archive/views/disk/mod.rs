@@ -1,0 +1,497 @@
+//! Read-only disk images. Each reader receives just the selected window.
+//! Partition labels describe the table's claim, not a filesystem verdict.
+mod apple;
+mod cramfs;
+mod squashfs;
+pub(super) const SQUASHFS: &str = "squashfs";
+mod packed;
+mod unix;
+pub(super) use packed::Block;
+pub(super) const CRAMFS: &str = "cramfs";
+mod udif;
+pub(super) use udif::Image as Udif;
+pub(super) const DMG: &str = "dmg";
+mod image;
+mod qcow;
+mod vdi;
+mod vhd;
+mod vhdx;
+mod vmdk;
+pub(super) use image::Mapping;
+mod exfat;
+mod ext;
+mod fat;
+mod filesystem;
+mod gpt;
+mod mbr;
+mod ntfs;
+
+use super::super::registry::{
+    ArchiveProvider, OpenedArchive, ProviderSource, RawView, SignatureProbe,
+};
+use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource, SourceWindow};
+use super::super::{
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
+    FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
+    OpenProgressSink, ProviderDescriptor,
+};
+use super::index::{Index, Span, bad, component, le32};
+use std::sync::Arc;
+
+pub(in crate::archive) const PROVIDER: &str = "disk-images-rs";
+pub(super) const RAW: &str = "raw-disk";
+const RAW_LABEL: &str = "Raw disk image";
+const VDI: &str = "vdi";
+const VHD: &str = "vhd";
+const VHDX: &str = "vhdx";
+const VMDK: &str = "vmdk";
+const QCOW: &str = "qcow";
+const QCOW2: &str = "qcow2";
+pub(super) fn is_virtual(format: &str) -> bool {
+    matches!(format, VDI | VHD | VHDX | VMDK | QCOW | QCOW2)
+}
+const FAT: &str = "fat";
+const EXFAT: &str = "exfat";
+const NTFS: &str = "ntfs";
+const EXT2: &str = "ext2";
+const EXT3: &str = "ext3";
+const EXT4: &str = "ext4";
+
+pub(super) fn is_volume(format: &str) -> bool {
+    matches!(format, FAT | EXFAT | NTFS | EXT2 | EXT3 | EXT4)
+}
+const MBR: &str = "mbr";
+const GPT: &str = "gpt";
+const APM: &str = "apm";
+
+const POLICY: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::Extract,
+    "Copy the selected data to regular files with filesystem defaults. Leave disk layout, permissions and device settings alone.",
+    &[super::EXTRACT_DEFAULT],
+);
+
+pub(super) fn is_table(format: &str) -> bool {
+    matches!(format, MBR | GPT | APM)
+}
+
+pub(in crate::archive) struct DiskProvider {
+    raw: bool,
+}
+
+pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
+    match signature(prefix).or_else(|| ext::identify(prefix.get(1024..)?))? {
+        DMG => Some("DMG (UDIF)"),
+        CRAMFS => Some("CramFS volume"),
+        SQUASHFS => Some("SquashFS volume"),
+        VDI => Some("VirtualBox disk image"),
+        VHD => Some("Virtual hard disk"),
+        VHDX => Some("Hyper-V disk image"),
+        VMDK => Some("VMware disk image"),
+        QCOW => Some("QCOW disk image"),
+        QCOW2 => Some("QCOW2 disk image"),
+        MBR => Some("MBR partition table"),
+        GPT => Some("GUID partition table"),
+        APM => Some("Apple partition map"),
+        FAT => Some("FAT volume"),
+        EXFAT => Some("exFAT volume"),
+        NTFS => Some("NTFS volume"),
+        EXT2 => Some("ext2 volume"),
+        EXT3 => Some("ext3 volume"),
+        EXT4 => Some("ext4 volume"),
+        _ => None,
+    }
+}
+
+fn signature(prefix: &[u8]) -> Option<&'static str> {
+    if prefix.starts_with(b"hsqs") || prefix.starts_with(b"sqsh") {
+        return Some(SQUASHFS);
+    }
+    if cramfs::recognizes(prefix) {
+        return Some(CRAMFS);
+    }
+    if prefix.starts_with(b"encrcdsa") {
+        return Some(DMG);
+    }
+    if prefix.len() >= 8 && prefix.starts_with(b"QFI\xfb") {
+        return Some(if be32(prefix, 4) == 1 { QCOW } else { QCOW2 });
+    }
+    if prefix.len() < 512 {
+        return None;
+    }
+    if prefix.starts_with(b"vhdxfile") {
+        return Some(VHDX);
+    }
+    if prefix.starts_with(b"KDMV") {
+        return Some(VMDK);
+    }
+    if prefix.starts_with(b"conectix") {
+        return Some(VHD);
+    }
+    if le32(prefix, 64) == 0xbeda107f {
+        return Some(VDI);
+    }
+    if prefix.starts_with(b"\xeb\x76\x90EXFAT   ") && prefix[510..512] == [0x55, 0xaa] {
+        return Some(EXFAT);
+    }
+    if prefix[0] == 0xeb
+        && prefix[2] == 0x90
+        && &prefix[3..11] == b"NTFS    "
+        && prefix[510..512] == [0x55, 0xaa]
+    {
+        return Some(NTFS);
+    }
+    if fat::recognizes(prefix) {
+        return Some(FAT);
+    }
+    if prefix.starts_with(b"ER")
+        && matches!(be16(prefix, 2), 512 | 2048 | 4096)
+        && be32(prefix, 4) > 1
+    {
+        return Some(APM);
+    }
+    if prefix[510..512] != [0x55, 0xaa] || prefix.starts_with(b"MZ") {
+        return None;
+    }
+    let slots = &prefix[446..510];
+    if slots.as_chunks::<16>().0.iter().any(|s| s[4] == 0xee) {
+        return Some(GPT);
+    }
+    // A boot record has the very same two-byte trailer. Require evidence
+    // of a table, even when it contains no partitions.
+    let used = slots
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .any(|s| s[4] != 0 && matches!(s[0], 0 | 0x80));
+    let empty = slots == [0; 64] && prefix[440..444] != [0; 4] && prefix[444..446] == [0; 2];
+    (used || empty).then_some(MBR)
+}
+
+fn variant(id: &str, label: &str) -> FormatCapabilities {
+    let codecs = if id == SQUASHFS {
+        vec!["stored".into(), "deflate".into()]
+    } else if id == CRAMFS {
+        vec!["deflate".into()]
+    } else if id == DMG {
+        vec![
+            "stored".into(),
+            "deflate".into(),
+            "bzip2".into(),
+            "lzfse".into(),
+            "lzma2".into(),
+        ]
+    } else {
+        vec!["stored".into()]
+    };
+    FormatCapabilities {
+        id: id.into(),
+        label: label.into(),
+        extension: String::new(),
+        operations: vec![
+            ArchiveCapability::List,
+            ArchiveCapability::Info,
+            ArchiveCapability::Preview,
+            ArchiveCapability::Extract,
+            ArchiveCapability::Test,
+            ArchiveCapability::Hash,
+        ],
+        preview_compression: codecs.clone(),
+        extraction_compression: codecs,
+        write_compression: Vec::new(),
+        write_encryption: Vec::new(),
+        encrypted_content: false,
+        encrypted_headers: false,
+        multi_disk: false,
+        solid_streams: false,
+        metadata_policies: vec![POLICY],
+        write: false,
+    }
+}
+
+impl DiskProvider {
+    pub(in crate::archive) const TABLE: Self = Self { raw: false };
+
+    fn open_region(
+        &self,
+        source: ProviderSource,
+        window: SourceWindow,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        cancel.check()?;
+        let origin = Arc::new(ImageOrigin {
+            path: source.path.clone(),
+            file: source.file.try_clone()?,
+        });
+        let host = Arc::new(HostFile::from_open(source.path, source.file, None, true)?);
+        let ix = Index::new(host, source.meter, limits, cancel, progress).within(window)?;
+        self.open_index(ix, Span::whole(window.len()), origin)
+    }
+    fn open_index(
+        &self,
+        mut ix: Index<'_>,
+        whole: Span,
+        origin: Arc<ImageOrigin>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let format = if self.raw {
+            ix.raw(
+                "Disk image.bin".into(),
+                b"",
+                whole,
+                vec![FormatDetail::new("Length", whole.len.to_string())],
+            )?;
+            RAW
+        } else {
+            let head = ix.read(whole.part(0, 512.min(whole.len))?)?;
+            let trailer = if let Some(probe) = self.trailer_signature(whole.len) {
+                (probe.identify)(&ix.read(whole.part(probe.offset, probe.length as u64)?)?)
+            } else {
+                None
+            };
+            let Some(format) = trailer.or_else(|| signature(&head)) else {
+                let found = ext::read(&mut ix, whole)?;
+                return ix.finish_from(origin, found);
+            };
+            match format {
+                SQUASHFS => {
+                    ix.track_memory()?;
+                    squashfs::read(&mut ix, whole, &head)?
+                }
+                CRAMFS => {
+                    ix.track_memory()?;
+                    cramfs::read(&mut ix, whole, &head)?
+                }
+                DMG => udif::read(&mut ix, whole, &head)?,
+                VDI => vdi::read(&mut ix, whole, &head)?,
+                VHD => vhd::read(&mut ix, whole, &head)?,
+                VHDX => vhdx::read(&mut ix, whole)?,
+                VMDK => vmdk::read(&mut ix, whole, &head)?,
+                QCOW | QCOW2 => qcow::read(&mut ix, whole, &head)?,
+                MBR => mbr::read(&mut ix, whole, &head)?,
+                GPT => gpt::read(&mut ix, whole, &head)?,
+                APM => apple::read(&mut ix, whole, &head)?,
+                FAT => fat::read(&mut ix, whole, &head)?,
+                EXFAT => exfat::read(&mut ix, whole, &head)?,
+                NTFS => ntfs::read(&mut ix, whole, &head)?,
+                _ => unreachable!(),
+            }
+            format
+        };
+        ix.finish_from(origin, format)
+    }
+}
+
+impl ArchiveProvider for DiskProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: PROVIDER.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            variants: vec![
+                variant(MBR, "MBR partition table"),
+                variant(GPT, "GUID partition table"),
+                variant(APM, "Apple partition map"),
+                variant(RAW, RAW_LABEL),
+                variant(FAT, "FAT volume"),
+                variant(EXFAT, "exFAT volume"),
+                variant(NTFS, "NTFS volume"),
+                variant(EXT2, "ext2 volume"),
+                variant(EXT3, "ext3 volume"),
+                variant(EXT4, "ext4 volume"),
+                variant(DMG, "DMG (UDIF)"),
+                variant(CRAMFS, "CramFS volume"),
+                variant(SQUASHFS, "SquashFS volume"),
+                variant(VDI, "VirtualBox disk image"),
+                variant(VHD, "Virtual hard disk"),
+                variant(VHDX, "Hyper-V disk image"),
+                variant(VMDK, "VMware disk image"),
+                variant(QCOW, "QCOW disk image"),
+                variant(QCOW2, "QCOW2 disk image"),
+            ],
+        }
+    }
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        signature(prefix).is_some()
+    }
+    fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
+        signature(prefix).map(String::from)
+    }
+    fn trailer_signature(&self, len: u64) -> Option<SignatureProbe> {
+        if len < 1024 {
+            return None;
+        }
+        Some(SignatureProbe {
+            offset: len - 512,
+            length: 64,
+            // A guest's final sector may begin with the cookie. Only
+            // a plausible VHD header should take precedence over it.
+            identify: |b| {
+                if b.starts_with(b"koly") && be32(b, 4) == 4 && be32(b, 8) == 512 {
+                    return Some(DMG);
+                }
+                (b.starts_with(b"conectix")
+                    && be32(b, 12) == 0x10000
+                    && be32(b, 8) & !3 == 0
+                    && matches!(be32(b, 60), 2..=4))
+                .then_some(VHD)
+            },
+        })
+    }
+    fn embeds_first_stream(&self, format: &str) -> bool {
+        format == DMG
+    }
+    fn signature_at(&self, prefix: &[u8]) -> Option<SignatureProbe> {
+        (prefix.len() == 512 && signature(prefix).is_none()).then_some(SignatureProbe {
+            offset: 1024,
+            length: 104,
+            identify: ext::identify,
+        })
+    }
+    fn raw_view(&self) -> Option<RawView> {
+        Some(RawView {
+            format: RAW,
+            evidence: "All bytes of the image, including unallocated space.",
+            reader: || Box::new(Self { raw: true }),
+        })
+    }
+    fn meters_reads(&self) -> bool {
+        true
+    }
+    fn reads_mapped(&self) -> bool {
+        true
+    }
+    fn open_mapped(
+        &self,
+        source: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let origin = Arc::clone(
+            source
+                .image_origin()
+                .ok_or_else(|| bad("missing disk origin"))?,
+        );
+        let whole = Span::whole(source.len());
+        let ix = Index::from_source(
+            source,
+            origin.path.clone(),
+            meter.clone(),
+            limits,
+            cancel,
+            progress,
+        );
+        self.open_index(ix, whole, origin)
+    }
+    fn reads_windows(&self) -> bool {
+        true
+    }
+    fn open(
+        &self,
+        source: ProviderSource,
+        _: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _: Option<&ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let window = SourceWindow::whole(source.file.metadata()?.len());
+        self.open_region(source, window, limits, cancel, &OpenProgressSink::default())
+    }
+    fn open_window(
+        &self,
+        mut source: ProviderSource,
+        window: SourceWindow,
+        meter: &ReadMeter,
+        _: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        source.meter = meter.clone();
+        self.open_region(source, window, limits, cancel, progress)
+    }
+}
+
+const CRC32C: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut r = i as u32;
+        let mut n = 0;
+        while n < 8 {
+            r = if r & 1 != 0 {
+                (r >> 1) ^ 0x82f6_3b78
+            } else {
+                r >> 1
+            };
+            n += 1;
+        }
+        table[i] = r;
+        i += 1;
+    }
+    table
+};
+
+/// Update the uncomplemented CRC-32C state (ext4 and VHDX).
+fn crc32c(seed: u32, bytes: &[u8]) -> u32 {
+    bytes
+        .iter()
+        .fold(seed, |v, &b| CRC32C[usize::from(v as u8 ^ b)] ^ (v >> 8))
+}
+
+fn be64(b: &[u8], i: usize) -> u64 {
+    u64::from_be_bytes(b[i..i + 8].try_into().expect("eight-byte field"))
+}
+
+fn be16(b: &[u8], i: usize) -> u64 {
+    u16::from_be_bytes(b[i..i + 2].try_into().expect("two-byte field")).into()
+}
+fn be32(b: &[u8], i: usize) -> u64 {
+    u32::from_be_bytes(b[i..i + 4].try_into().expect("four-byte field")).into()
+}
+
+fn blocks(image: Span, start: u64, count: u64, width: u64) -> Result<Span, ArchiveError> {
+    if count == 0 || start == 0 {
+        return Err(bad("empty partition or reserved block zero"));
+    }
+    let at = start
+        .checked_mul(width)
+        .ok_or_else(|| bad("partition table offset overflow"))?;
+    image.table(at, count, width)
+}
+
+struct Partition<'a> {
+    number: u64,
+    label: &'a str,
+    original: &'a [u8],
+    kind: String,
+    sector: u64,
+    span: Span,
+}
+
+impl Partition<'_> {
+    fn publish(&self, ix: &mut Index<'_>, extra: Vec<FormatDetail>) -> Result<(), ArchiveError> {
+        let mut path = format!("Partition {}", self.number);
+        if !self.label.is_empty() {
+            path.push_str(" - ");
+            path.push_str(&component(self.label.as_bytes()).replace("%20", " "));
+        }
+        path.push_str(".img");
+        let mut details = vec![
+            FormatDetail::new("Partition", self.number.to_string()),
+            FormatDetail::new("Type", self.kind.clone()),
+            FormatDetail::new("Sector size", self.sector.to_string()),
+            FormatDetail::new("First sector", (self.span.at / self.sector).to_string()),
+            FormatDetail::new("Byte offset", self.span.at.to_string()),
+            FormatDetail::new("Length", self.span.len.to_string()),
+        ];
+        if !self.label.is_empty() {
+            details.push(FormatDetail::new("Label", self.label.into()));
+        }
+        details.extend(extra);
+        ix.raw(path, self.original, self.span, details)?;
+        Ok(())
+    }
+}

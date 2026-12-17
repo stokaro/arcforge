@@ -1375,6 +1375,478 @@
           {"member": "Files/001/Sections/002/Section.bin", "describes": "Files/001/Sections/002/Decoded/001/Data.bin"}
         ]
       }
+    },
+    {
+      "id": "mbr/extended",
+      "provider": "disk-images-rs",
+      "format": "mbr",
+      "source": "tests/fixtures/disk/mbr-extended.img",
+      "name": "mbr-extended.img",
+      "creator": {"name": "sfdisk", "version": "2.42.2", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "3b16971f134486cab3c8fea07689265c10355c227498830f9817df0f01203bf0",
+      "expected_by": {"name": "sfdisk", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Partition 1.img", "kind": "file", "size": 4096, "sha256": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7"},
+        {"id": 1, "path": "Partition 5.img", "kind": "file", "size": 8192, "sha256": "9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47"},
+        {"id": 2, "path": "Partition 6.img", "kind": "file", "size": 20480, "sha256": "c5d303269d32d576c10ff07befa7b51055104c653c893477a08f89b5e3a15867"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "gpt/primary",
+      "provider": "disk-images-rs",
+      "format": "gpt",
+      "source": "tests/fixtures/disk/gpt-512.img",
+      "name": "gpt-512.img",
+      "creator": {"name": "sfdisk", "version": "2.42.2", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "9ca1d996c181c70af02bdd6d75b276dc55f3f0ea52de4f922eecad506b769f45",
+      "expected_by": {"name": "sfdisk", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Partition 1 - North.img", "kind": "file", "size": 4096, "sha256": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7"},
+        {"id": 1, "path": "Partition 2 - Files.img", "kind": "file", "size": 4096, "sha256": "f7259efae0a2f3a9d2c5144a4d0f91a1b26e5a56c2e6dac13ff75e9ca4ff5d20"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "apm/apple",
+      "provider": "disk-images-rs",
+      "format": "apm",
+      "source": "tests/fixtures/disk/apple.img",
+      "name": "apple.img",
+      "creator": {"name": "GNU Parted", "version": "3.8", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "36b62100d7b820a708f2128a920a4adbd87dbd6b1c5d59db458457a1fbcc3732",
+      "expected_by": {"name": "mmls", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "Partition 2 - Archive.img", "kind": "file", "size": 18432, "sha256": "69826aacd617c90988e2d52b5e61472bf2a2e0fc2cb86a417d728eef75c7d6cf"},
+        {"id": 1, "path": "Partition 3 - Data.img", "kind": "file", "size": 30720, "sha256": "4c7eea521d2218c5965fd3666c694a967a939e29a6928d528b6ed1101176b8ac"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "raw-disk/whole",
+      "provider": "disk-images-rs",
+      "format": "raw-disk",
+      "source": "tests/fixtures/disk/gpt-512.img",
+      "name": "gpt-512.img",
+      "creator": {"name": "sfdisk", "version": "2.42.2", "generator": "research/disk-fixtures/partitions.py"},
+      "input_sha256": "9ca1d996c181c70af02bdd6d75b276dc55f3f0ea52de4f922eecad506b769f45",
+      "expected_by": {"name": "whole input", "version": "1"},
+      "entries": [{"id": 0, "path": "Disk image.bin", "kind": "file", "size": 98304, "sha256": "9ca1d996c181c70af02bdd6d75b276dc55f3f0ea52de4f922eecad506b769f45"}],
+      "test": "unverified",
+      "entry_point": "explicit"
+    },
+    {
+      "id": "fat/fat12",
+      "provider": "disk-images-rs",
+      "format": "fat",
+      "source": "tests/fixtures/disk/fat12.img.gz#disk",
+      "name": "fat12.img",
+      "creator": {"name": "mkfs.fat and mtools", "version": "4.2 and 4.0.49", "generator": "research/disk-fixtures/fat.py"},
+      "input_sha256": "7b690cc4399a18b732d4cb9fedcd3580aebf760847be7fa5bff939c7e9851200",
+      "expected_by": {"name": "7-Zip", "version": "26.02"},
+      "entries": [
+        {"id": 0, "path": "Documents", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "BLANK.BIN", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Documents/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Documents/Palette.bin", "kind": "file", "size": 1280, "sha256": "d414b085826eb06778483ba35564dc849e643359f69ed9747878ba6e54985bed"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "fat/fat16",
+      "provider": "disk-images-rs",
+      "format": "fat",
+      "source": "tests/fixtures/disk/fat16.img.gz#disk",
+      "name": "fat16.img",
+      "creator": {"name": "mkfs.fat and mtools", "version": "4.2 and 4.0.49", "generator": "research/disk-fixtures/fat.py"},
+      "input_sha256": "d22b63091398e2b6c99b785e7b871747520bd2bf323829b1de802f5191100cfa",
+      "expected_by": {"name": "7-Zip", "version": "26.02"},
+      "entries": [
+        {"id": 0, "path": "Documents", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "BLANK.BIN", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Documents/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Documents/Palette.bin", "kind": "file", "size": 1280, "sha256": "d414b085826eb06778483ba35564dc849e643359f69ed9747878ba6e54985bed"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "fat/fat32",
+      "provider": "disk-images-rs",
+      "format": "fat",
+      "source": "tests/fixtures/disk/fat32.img.gz#disk",
+      "name": "fat32.img",
+      "creator": {"name": "mkfs.fat and mtools", "version": "4.2 and 4.0.49", "generator": "research/disk-fixtures/fat.py"},
+      "input_sha256": "1584c6ef94cabad7afa1583826aaec005f4018f6d91513806dd3f036536aba43",
+      "expected_by": {"name": "7-Zip", "version": "26.02"},
+      "entries": [
+        {"id": 0, "path": "Documents", "kind": "directory"},
+        {"id": 1, "path": "Empty", "kind": "directory"},
+        {"id": 2, "path": "BLANK.BIN", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 3, "path": "Documents/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 4, "path": "Documents/Palette.bin", "kind": "file", "size": 1280, "sha256": "d414b085826eb06778483ba35564dc849e643359f69ed9747878ba6e54985bed"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "exfat/volume",
+      "provider": "disk-images-rs",
+      "format": "exfat",
+      "source": "tests/fixtures/disk/exfat.img.gz#disk",
+      "name": "exfat.img",
+      "creator": {"name": "mkfs.exfat and original file records", "version": "1.4.3", "generator": "research/disk-fixtures/exfat.py"},
+      "input_sha256": "7919d31dd5f42a47a9bef0f3fd4291e494f5a5166d653d09cb06b8acc9bcba2e",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "Notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 1, "path": "Blocks.bin", "kind": "file", "size": 4624, "sha256": "55653017a2bfda87ae26bf1335b0693ff3f07bb31277d6a692f9fefb41767c96"},
+        {"id": 2, "path": "Cards", "kind": "directory"},
+        {"id": 3, "path": "Cards/Card.txt", "kind": "file", "size": 13, "sha256": "03d089c64b1348cef4e98d5ffb72dde0a1ad8462b97f8256c39146514038bb85"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ntfs/volume",
+      "provider": "disk-images-rs",
+      "format": "ntfs",
+      "source": "tests/fixtures/disk/ntfs.img.gz#disk",
+      "name": "ntfs.img",
+      "creator": {"name": "mkntfs and ntfscp", "version": "2026.7.7", "generator": "research/disk-fixtures/ntfs.py"},
+      "input_sha256": "2f5a9b66e25ef0634280627ee7f0e464b20f01345eee9829b577cfd05b155d77",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 1, "path": "Palette.bin", "kind": "file", "size": 12544, "sha256": "6992e1401d776263df73ac88cad06e66a5f4874af7cfd6b45061d905accfa32f"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ext2/1024",
+      "provider": "disk-images-rs",
+      "format": "ext2",
+      "source": "tests/fixtures/disk/ext2-1024.img.gz#disk",
+      "name": "ext2-1024.img",
+      "creator": {"name": "mke2fs", "version": "1.47.4", "generator": "research/disk-fixtures/ext.py"},
+      "input_sha256": "e3b60a0252c087bdbc930e0719e0ab269cebd24781f120ebd09a01df81135701",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "lost+found", "kind": "directory"},
+        {"id": 1, "path": "Cards", "kind": "directory"},
+        {"id": 2, "path": "Palette.bin", "kind": "file", "size": 24832, "sha256": "3fa934dbd083eb2804470a43d08871f30e882fc17f0ec654ff43f7a5b6b66981"},
+        {"id": 3, "path": "Sparse", "kind": "file", "size": 18436, "sha256": "19011ecc990acd52a67e88dd3ec96b880e42b01cd512821c67c1f732df8fdf54"},
+        {"id": 4, "path": "Unused", "kind": "directory"},
+        {"id": 5, "path": "Cards/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ext3/1024",
+      "provider": "disk-images-rs",
+      "format": "ext3",
+      "source": "tests/fixtures/disk/ext3-1024.img.gz#disk",
+      "name": "ext3-1024.img",
+      "creator": {"name": "mke2fs", "version": "1.47.4", "generator": "research/disk-fixtures/ext.py"},
+      "input_sha256": "0a7b0fa6d992b9fd493de1fa74f2f32072f38aedd7b4dca33e3e287cc0c8b1da",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "lost+found", "kind": "directory"},
+        {"id": 1, "path": "Cards", "kind": "directory"},
+        {"id": 2, "path": "Palette.bin", "kind": "file", "size": 24832, "sha256": "3fa934dbd083eb2804470a43d08871f30e882fc17f0ec654ff43f7a5b6b66981"},
+        {"id": 3, "path": "Sparse", "kind": "file", "size": 18436, "sha256": "19011ecc990acd52a67e88dd3ec96b880e42b01cd512821c67c1f732df8fdf54"},
+        {"id": 4, "path": "Unused", "kind": "directory"},
+        {"id": 5, "path": "Cards/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "ext4/1024",
+      "provider": "disk-images-rs",
+      "format": "ext4",
+      "source": "tests/fixtures/disk/ext4-1024.img.gz#disk",
+      "name": "ext4-1024.img",
+      "creator": {"name": "mke2fs", "version": "1.47.4", "generator": "research/disk-fixtures/ext.py"},
+      "input_sha256": "3e31de5b97c6e12017e1d219964ff1c5c92dad2e6020224a6d5ffd4e655739b2",
+      "expected_by": {"name": "icat", "version": "4.14.0"},
+      "entries": [
+        {"id": 0, "path": "lost+found", "kind": "directory"},
+        {"id": 1, "path": "Cards", "kind": "directory"},
+        {"id": 2, "path": "Palette.bin", "kind": "file", "size": 24832, "sha256": "3fa934dbd083eb2804470a43d08871f30e882fc17f0ec654ff43f7a5b6b66981"},
+        {"id": 3, "path": "Sparse", "kind": "file", "size": 18436, "sha256": "19011ecc990acd52a67e88dd3ec96b880e42b01cd512821c67c1f732df8fdf54"},
+        {"id": 4, "path": "Unused", "kind": "directory"},
+        {"id": 5, "path": "Cards/Field notes.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "vdi/dynamic",
+      "provider": "disk-images-rs",
+      "format": "vdi",
+      "source": "tests/fixtures/disk/vdi-dynamic.img.gz#disk",
+      "name": "vdi-dynamic.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "4f28ed285cc0b1554e17624e47dba5fa90818052ac4b11c8a1a1692ab16a48e7",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vdi/fixed",
+      "provider": "disk-images-rs",
+      "format": "vdi",
+      "source": "tests/fixtures/disk/vdi-fixed.img.gz#disk",
+      "name": "vdi-fixed.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "afb63ea0acecf38d9a4f5163bb92694fc7289e052c68f29dc4bbb82f137993a0",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhd/dynamic",
+      "provider": "disk-images-rs",
+      "format": "vhd",
+      "source": "tests/fixtures/disk/vhd-dynamic.img.gz#disk",
+      "name": "vhd-dynamic.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "0e06c0f2770faedffc3af47cd190fba48bd487be66b09a11badd7226665a2a7c",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhd/fixed",
+      "provider": "disk-images-rs",
+      "format": "vhd",
+      "source": "tests/fixtures/disk/vhd-fixed.img.gz#disk",
+      "name": "vhd-fixed.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "0978f07f42819b938276d2943d1f0eaa8ddc37684e196d2b9199e6ee12f3f986",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "qcow/v1",
+      "provider": "disk-images-rs",
+      "format": "qcow",
+      "source": "tests/fixtures/disk/qcow-v1.img.gz#disk",
+      "name": "qcow-v1.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "5e6082ba04a46e95d10a349a4e540d19cbb773d7cd44666b201aa48d3d8e5eae",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "qcow2/v2",
+      "provider": "disk-images-rs",
+      "format": "qcow2",
+      "source": "tests/fixtures/disk/qcow2-v2.img.gz#disk",
+      "name": "qcow2-v2.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "beda64c16c3cc8a1c5b25b92d3f46dd7ab320bc3e25ea0e4b24ea30e14c0368e",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "qcow2/v3",
+      "provider": "disk-images-rs",
+      "format": "qcow2",
+      "source": "tests/fixtures/disk/qcow2-v3.img.gz#disk",
+      "name": "qcow2-v3.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "786cef295b564a38d561232c9719e49e430d7ec1b186e48b10bae066e4077d5c",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vmdk/sparse",
+      "provider": "disk-images-rs",
+      "format": "vmdk",
+      "source": "tests/fixtures/disk/vmdk-sparse.img.gz#disk",
+      "name": "vmdk-sparse.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "9e8e29cb0a02d6a2bb4fb04bdf87a0f4af30ef71d3d74a44b4b316e327f6d001",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhdx/dynamic",
+      "provider": "disk-images-rs",
+      "format": "vhdx",
+      "source": "tests/fixtures/disk/vhdx-dynamic.img.gz#disk",
+      "name": "vhdx-dynamic.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "74ca8ed3c8c8d1449a016909814b1d7bf3b8713d1edb87e59754bd183dcdac4a",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "vhdx/fixed",
+      "provider": "disk-images-rs",
+      "format": "vhdx",
+      "source": "tests/fixtures/disk/vhdx-fixed.img.gz#disk",
+      "name": "vhdx-fixed.img.gz#disk",
+      "creator": {"name": "qemu-img", "version": "11.0.3", "generator": "research/disk-fixtures/virtual.py"},
+      "input_sha256": "bd9279450be0fdc8310bd2c61950f43cb95eec6d00ad88f1a624706dd46f3998",
+      "expected_by": {"name": "qemu-img", "version": "11.0.3"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 8388608, "sha256": "c79900f0110cb3b79a5b3691dbdf9a1d68c5ff41e84dc35d0c22391b1d32c029"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/udro",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/udro.dmg",
+      "name": "udro.dmg",
+      "creator": {"name": "hdiutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "23677ce8567ca3881217ad887f2400fd7b12c14db46cd2ac5490ce4c523144cf",
+      "expected_by": {"name": "hdiutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/udzo",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/udzo.dmg",
+      "name": "udzo.dmg",
+      "creator": {"name": "hdiutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "f426c4989467f984374d5fd4fc05d0cf077addbcdd9e5b2e1a392ce4e17aa07f",
+      "expected_by": {"name": "hdiutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/udbz",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/udbz.dmg",
+      "name": "udbz.dmg",
+      "creator": {"name": "hdiutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "75de9d0ccb77ea326a3d154a5c39fb2d9ae9869774b3f20988ce52e4fdbfe000",
+      "expected_by": {"name": "hdiutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/ulfo",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/ulfo.dmg",
+      "name": "ulfo.dmg",
+      "creator": {"name": "diskutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "8a12fddd17e354a94b000f477f5eaf3803cc2a209ea5e594752eb22852ed0a60",
+      "expected_by": {"name": "diskutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "dmg/ulmo",
+      "provider": "disk-images-rs",
+      "format": "dmg",
+      "source": "tests/fixtures/disk/ulmo.dmg",
+      "name": "ulmo.dmg",
+      "creator": {"name": "diskutil", "version": "macOS 27.2.1", "generator": "research/disk-fixtures/udif.py"},
+      "input_sha256": "d49f0529816469faed165362a8b637cd094a5ef6bbe4de74f67ec5f328f533d6",
+      "expected_by": {"name": "diskutil", "version": "macOS 27.2.1"},
+      "entries": [{"id": 0, "path": "Logical disk.img", "kind": "file", "size": 2523136, "sha256": "3ce38a7fc1f967a055873f84b798ac56bf5c46fe05ba9f00f4d7d94afd7e348b"}],
+      "test": "unverified"
+    },
+    {
+      "id": "cramfs/little",
+      "provider": "disk-images-rs",
+      "format": "cramfs",
+      "source": "tests/fixtures/disk/little.cramfs",
+      "name": "little.cramfs",
+      "creator": {"name": "mkfs.cramfs", "version": "2.42.2", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "f4ef8318baa361a230963400be45c5a20d97dece5b69aceb93d042aa9f5cc967",
+      "expected_by": {"name": "fsck.cramfs", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "cramfs/big",
+      "provider": "disk-images-rs",
+      "format": "cramfs",
+      "source": "tests/fixtures/disk/big.cramfs",
+      "name": "big.cramfs",
+      "creator": {"name": "mkfs.cramfs", "version": "2.42.2", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "f5e15f9b3dafb85c7d88009ed3b9115be24132250dad7f375c51f1b1e01baf65",
+      "expected_by": {"name": "fsck.cramfs", "version": "2.42.2"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/fragment",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/fragment.sqfs",
+      "name": "fragment.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.7.5", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "4408cfebf5b4a94a9bf89c64690c005d0fecfea469de2bd2565a09bbd58b80be",
+      "expected_by": {"name": "unsquashfs", "version": "4.7.5"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/stored",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/stored.sqfs",
+      "name": "stored.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.7.5", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "bbb9be898fb1719377a6ad2d91baa9cc6df099b0fb6486a999e26db8aff4c0fd",
+      "expected_by": {"name": "unsquashfs", "version": "4.7.5"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "squashfs/export",
+      "provider": "disk-images-rs",
+      "format": "squashfs",
+      "source": "tests/fixtures/disk/export.sqfs",
+      "name": "export.sqfs",
+      "creator": {"name": "mksquashfs", "version": "4.7.5", "generator": "research/disk-fixtures/compressed.py"},
+      "input_sha256": "1a84c43624409e973a6db64a6089c12cddfc20ff34a6c0bf2f02a6ddfd514e82",
+      "expected_by": {"name": "unsquashfs", "version": "4.7.5"},
+      "entries": [
+        {"id": 0, "path": "Guide.txt", "kind": "file", "size": 22, "sha256": "484b2ad25e5129aac44e26c465c5823aa44898b9f61ca50ea99e1a747eddcaf4"},
+        {"id": 1, "path": "Notes", "kind": "directory"},
+        {"id": 2, "path": "Notes/Blue.txt", "kind": "file", "size": 12, "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"},
+        {"id": 3, "path": "Notes/Empty", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 4, "path": "Notes/Samples.bin", "kind": "file", "size": 12299, "sha256": "4bb853718f9e70d653b125c34d8d4bea978ba6d2f324d3d34f64442da552c9a6"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -2074,6 +2546,63 @@
       "mutation": [{"set": {"offset": 89, "hex": "c0"}}, {"set": {"offset": 104, "hex": "01"}}],
       "expect": {"operation": "list", "contained": true, "listed": 6},
       "note": "The first section uses the unsupported PI compression format. Its raw entry remains available with a warning and its two child entries are absent. The second section still opens."
+    },
+    {
+      "id": "gpt/primary/truncated",
+      "category": "truncated",
+      "from": "gpt/primary",
+      "mutation": [{"truncate": 97792}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Remove the backup header."
+    },
+    {
+      "id": "gpt/primary/corrupt_header",
+      "category": "corrupt_header",
+      "from": "gpt/primary",
+      "mutation": [{"set": {"offset": 568, "hex": "ff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The primary header checksum no longer covers the disk GUID."
+    },
+    {
+      "id": "apm/apple/unsupported_method",
+      "category": "unsupported_method",
+      "from": "apm/apple",
+      "mutation": [{"set": {"offset": 16, "hex": "0001"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "The image declares a driver descriptor."
+    },
+    {
+      "id": "apm/apple/duplicate_name",
+      "category": "duplicate_name",
+      "from": "apm/apple",
+      "mutation": [{"set": {"offset": 1040, "hex": "4461746100"}}],
+      "expect": {"operation": "raw_extract", "contained": true, "written": {"Partition 2 - Data.img": "Partition 2 - Archive.img", "Partition 3 - Data.img": "Partition 3 - Data.img"}},
+      "note": "Two equal labels retain distinct map numbers."
+    },
+    {
+      "id": "apm/apple/path_traversal",
+      "category": "path_traversal",
+      "from": "apm/apple",
+      "mutation": [{"set": {"offset": 1040, "hex": "2e2e2f6e6f746500"}}],
+      "expect": {"operation": "raw_extract", "contained": true, "written": {"Partition 2 - ..%2Fnote.img": "Partition 2 - Archive.img", "Partition 3 - Data.img": "Partition 3 - Data.img"}},
+      "note": "A separator in a label stays in one escaped component."
+    },
+    {
+      "id": "mbr/extended/oversized_entry",
+      "category": "oversized_entry",
+      "from": "mbr/extended",
+      "max_entry_bytes": 128,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "The primary partition exceeds the entry limit."
+    },
+    {
+      "id": "mbr/extended/missing_volume",
+      "category": "missing_volume",
+      "from": "mbr/extended",
+      "name": "disk.img.002",
+      "mutation": [{"drop_first": 100}],
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "Only a second split file is present."
     }
   ],
   "not_applicable": [
@@ -2100,7 +2629,8 @@
       "provider": "object-views-rs",
       "category": "path_traversal",
       "reason": "No file paths are read. Each resource label becomes one escaped component. Unit tests cover separators, device names and long labels."
-    }
+    },
+    {"provider": "disk-images-rs", "category": "wrong_password", "reason": "Partition maps and the whole disk view have no password operation."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

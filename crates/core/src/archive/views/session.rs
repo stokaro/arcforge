@@ -1,23 +1,22 @@
 //! Copy raw and reconstructed content through the same stream budget.
 use super::super::derived::Output;
 use super::super::registry::{ArchiveSession, EntryAccess};
-use super::super::source::HostFile;
-use super::super::source::ReadSource;
+use super::super::source::SourceWindow;
+use super::super::source::{ImageOrigin, ReadSource, SourceIdentity};
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
     EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
     ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::index::{Item, Piece, bad};
-use std::fs::File;
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Debug)]
 pub(super) struct Session {
-    pub source: Arc<HostFile>,
-    pub marked: File,
+    pub source: Arc<dyn ReadSource>,
+    pub origin: Arc<ImageOrigin>,
     pub format: String,
     pub read: u64,
     pub items: Vec<Item>,
@@ -35,8 +34,51 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
+        Ok(self.item(id)?.workspace)
+    }
+    fn map_bytes(&self) -> u64 {
+        match self.items.first().map(|item| item.parts.as_slice()) {
+            Some([Piece::Disk(map)]) => map.retained(),
+            Some([Piece::Udif(image)]) => image.retained(),
+            _ => 0,
+        }
+    }
+    fn mapped_entry(
+        &self,
+        id: EntryId,
+        parent: &Arc<dyn ReadSource>,
+        identity: &SourceIdentity,
+        request: &super::super::source::OpenRequest<'_>,
+    ) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+        if let [Piece::Udif(image)] = self.item(id)?.parts.as_slice() {
+            self.check()?;
+            return image
+                .child(parent, identity, Arc::clone(&self.origin), request)
+                .map(Some);
+        }
+        if let [Piece::Disk(map)] = self.item(id)?.parts.as_slice() {
+            self.check()?;
+            return Ok(Some(map.source(
+                Arc::clone(parent),
+                identity,
+                Arc::clone(&self.origin),
+            )));
+        }
+        Ok(None)
+    }
+    fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
+        if super::disk::is_table(&self.format) {
+            self.check()?;
+            if let [Piece::Source(span)] = self.item(id)?.parts.as_slice() {
+                return Ok(Some(SourceWindow::new(span.at, span.len)?));
+            }
+        }
+        Ok(None)
+    }
     fn unlisted_part(&self) -> Option<String> {
-        Some("the exported views do not contain the whole original file".into())
+        (self.format != super::disk::RAW)
+            .then(|| "the exported views do not contain the whole original file".into())
     }
     fn source_length(&self) -> Option<u64> {
         Some(self.source.len())
@@ -49,6 +91,27 @@ impl ArchiveSession for Session {
     }
     fn checks(&self) -> Vec<String> {
         let note = match self.format.as_str() {
+            super::disk::RAW => {
+                "The whole image is available as raw bytes. No partition metadata was checked."
+            }
+            super::disk::SQUASHFS => {
+                "Opening checks directory and block references. Reading checks each compressed block. There is no checksum for stored file data."
+            }
+            super::disk::CRAMFS => {
+                "Opening checks the image CRC-32 and file layout. Reading a file checks each zlib block."
+            }
+            super::disk::DMG => {
+                "Reading the disk checks the data fork and the CRC-32 of each allocated region. The checks do not cover skipped sectors."
+            }
+            format if super::disk::is_virtual(format) => {
+                "ArcForge checked the logical block map. The image provides no checksum for the contents of the guest disk."
+            }
+            format if super::disk::is_table(format) => {
+                "Partition bounds and overlaps were checked. GPT also checks both headers, both arrays and their checksums. File contents have no partition-level checksum."
+            }
+            format if super::disk::is_volume(format) => {
+                "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."
+            }
             super::IHEX => {
                 "Each line's length and checksum and the decoded address ranges were checked on open."
             }
@@ -91,7 +154,7 @@ impl ArchiveSession for Session {
     }
     fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
         self.item(id).is_ok_and(|item| {
-            item.size <= limits.max_preview_bytes
+            item.size.saturating_add(item.discarded) <= limits.max_preview_bytes
                 && item.input
                     <= limits
                         .max_read_bytes
@@ -184,11 +247,19 @@ impl Reader<'_> {
         let limits = &self.limits;
         if totals.entries >= limits.max_entries
             || item.size > limits.max_entry_bytes
-            || item.size > limits.max_total_bytes.saturating_sub(totals.bytes_written)
+            || item.size.saturating_add(item.discarded)
+                > limits
+                    .max_total_bytes
+                    .saturating_sub(totals.bytes_written)
+                    .saturating_sub(totals.bytes_discarded)
             || item.input > limits.max_read_bytes.saturating_sub(totals.bytes_read)
         {
             return Err(ArchiveError::LimitExceeded("object export".into()));
         }
+        if item.workspace != 0 {
+            limits.decoder_memory.check(item.workspace)?;
+        }
+        totals.bytes_discarded += item.discarded;
         totals.entries += 1;
         totals.bytes_read += item.input;
         totals.bytes_written += item.size;
@@ -222,14 +293,42 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
+                    Piece::Packed(block) => {
+                        block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
+                    Piece::Udif(image) => image.copy(
+                        session.source.as_ref(),
+                        &self.limits,
+                        &mut self.totals.bytes_read,
+                        &mut output,
+                    )?,
+                    Piece::Disk(map) => {
+                        let mut at = 0;
+                        while at < map.len {
+                            output.check()?;
+                            let (n, cost) = map.read(session.source.as_ref(), at, &mut buffer)?;
+                            self.totals.bytes_read += cost;
+                            output.send(&buffer[..n], self.totals.bytes_discarded)?;
+                            at += n as u64;
+                        }
+                    }
+                    Piece::Zero(length) => {
+                        buffer.fill(0);
+                        let mut remaining = *length;
+                        while remaining != 0 {
+                            let n = remaining.min(buffer.len() as u64) as usize;
+                            output.send(&buffer[..n], self.totals.bytes_discarded)?;
+                            remaining -= n as u64;
+                        }
+                    }
                     Piece::Ready(data) => {
                         for bytes in data.chunks(buffer.len()) {
-                            output.send(bytes, 0)?;
+                            output.send(bytes, self.totals.bytes_discarded)?;
                         }
                     }
                     Piece::Shared(data, range) => {
                         for bytes in data[range.clone()].chunks(buffer.len()) {
-                            output.send(bytes, 0)?;
+                            output.send(bytes, self.totals.bytes_discarded)?;
                         }
                     }
                     Piece::Source(span) => {
@@ -241,8 +340,8 @@ impl Reader<'_> {
                             if n == 0 {
                                 return Err(bad("short object read"));
                             }
-                            self.totals.bytes_read += n as u64;
-                            output.send(&buffer[..n], 0)?;
+                            self.totals.bytes_read += session.source.stored_bytes(at, n as u64);
+                            output.send(&buffer[..n], self.totals.bytes_discarded)?;
                             at += n as u64;
                         }
                     }
@@ -296,10 +395,7 @@ impl EntryStream for Reader<'_> {
         self.totals
     }
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
-        Ok(DownloadMark::read(
-            &self.session.marked,
-            self.session.source.path(),
-        )?)
+        self.session.origin.mark()
     }
     fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;

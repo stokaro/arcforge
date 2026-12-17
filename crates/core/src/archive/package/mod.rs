@@ -49,6 +49,9 @@ mod session;
 mod tests;
 mod xar;
 mod xml;
+pub(super) use input::lzfse_block;
+pub(super) use xar::decode_base64;
+pub(super) use xml::{Step, read_preserving_text};
 
 use input::{Layer, WindowReader};
 use model::{Built, Contents};

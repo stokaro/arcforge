@@ -558,7 +558,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 10);
+        assert_eq!(report.archive_provider_count, 11);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -595,7 +595,26 @@ mod tests {
                 "pe",
                 "object-files",
                 "ihex",
-                "uefi"
+                "uefi",
+                "mbr",
+                "gpt",
+                "apm",
+                "raw-disk",
+                "fat",
+                "exfat",
+                "ntfs",
+                "ext2",
+                "ext3",
+                "ext4",
+                "dmg",
+                "cramfs",
+                "squashfs",
+                "vdi",
+                "vhd",
+                "vhdx",
+                "vmdk",
+                "qcow",
+                "qcow2"
             ]
         );
         assert_eq!(
@@ -687,6 +706,25 @@ mod tests {
                 "msi",
                 "nsis",
                 "inno",
+                "mbr",
+                "gpt",
+                "apm",
+                "raw-disk",
+                "vdi",
+                "vhd",
+                "vhdx",
+                "vmdk",
+                "qcow",
+                "qcow2",
+                "dmg",
+                "fat",
+                "ntfs",
+                "ext2",
+                "ext3",
+                "ext4",
+                "cramfs",
+                "squashfs",
+                "exfat",
                 "ihex",
                 "uefi",
                 "ole-cfb"

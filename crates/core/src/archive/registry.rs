@@ -105,7 +105,17 @@ pub struct WrittenArchive {
 pub struct SignatureProbe {
     pub offset: u64,
     pub length: usize,
-    pub matches: fn(&[u8]) -> bool,
+    /// Identify the actual variant at the requested offset. The initial
+    /// prefix alone need not contain any format-specific bytes.
+    pub identify: fn(&[u8]) -> Option<&'static str>,
+}
+
+/// A second, original-byte view of a recognized source. Its reader only
+/// becomes available after identification, unlike a headerless stream.
+pub struct RawView {
+    pub format: &'static str,
+    pub evidence: &'static str,
+    pub reader: fn() -> Box<dyn ArchiveProvider>,
 }
 
 /// Trusted in-process adapter interface. A future external provider can sit
@@ -120,8 +130,25 @@ pub trait ArchiveProvider: Send + Sync {
         None
     }
 
+    /// A separate way to inspect the whole source of a recognized format.
+    fn raw_view(&self) -> Option<RawView> {
+        None
+    }
+
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
     fn recognizes(&self, prefix: &[u8]) -> bool;
+
+    /// A container trailer can identify a wrapper before its guest's
+    /// boot sector. The detector first bounds this read to the source.
+    fn trailer_signature(&self, _length: u64) -> Option<SignatureProbe> {
+        None
+    }
+
+    /// A recognized container may start with a compressed chunk. Its
+    /// signature does not identify a stream spanning the entire source.
+    fn embeds_first_stream(&self, _trailer_format: &str) -> bool {
+        false
+    }
 
     /// An additional signature check, for example after a long DOS stub.
     fn signature_at(&self, _prefix: &[u8]) -> Option<SignatureProbe> {
@@ -213,6 +240,24 @@ pub trait ArchiveProvider: Send + Sync {
     ) -> Result<OpenedArchive, ArchiveError> {
         Err(ArchiveError::Unsupported(
             "provider does not read a set of files".into(),
+        ))
+    }
+
+    /// Accept random reads from a logical disk without materializing it.
+    fn reads_mapped(&self) -> bool {
+        false
+    }
+
+    fn open_mapped(
+        &self,
+        _source: std::sync::Arc<dyn super::source::ReadSource>,
+        _meter: &super::source::ReadMeter,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "This provider requires a file.".into(),
         ))
     }
 
@@ -462,6 +507,39 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// Only a retained file handle can establish this identity.
     fn matches_host_file(&self, _file: &super::source::HostFile) -> bool {
         false
+    }
+
+    /// A validated logical disk and its allocated runs. Other file
+    /// entries use a direct window or the ordinary streamed copy.
+    fn mapped_entry(
+        &self,
+        _entry: EntryId,
+        _parent: &std::sync::Arc<dyn super::source::ReadSource>,
+        _identity: &super::source::SourceIdentity,
+        _request: &super::source::OpenRequest<'_>,
+    ) -> Result<Option<std::sync::Arc<dyn super::source::ReadSource>>, ArchiveError> {
+        Ok(None)
+    }
+
+    /// Largest transient buffer the provider must hold to decode the
+    /// entry into a nested source. The reservation ends with the copy.
+    fn copy_workspace(&self, _entry: EntryId) -> Result<u64, ArchiveError> {
+        Ok(0)
+    }
+
+    /// Retained disk map bytes that are not entry names or comments.
+    fn map_bytes(&self) -> u64 {
+        0
+    }
+
+    /// A strictly smaller, stored region to open directly as a child.
+    /// Only return this after validating the layout and source identity.
+    /// Entries with a codec or a payload checksum go through the stream.
+    fn entry_window(
+        &self,
+        _entry: EntryId,
+    ) -> Result<Option<super::source::SourceWindow>, ArchiveError> {
+        Ok(None)
     }
 
     /// The length of every file this session reads, when the archive is
@@ -958,15 +1036,18 @@ impl RegisteredProvider {
                     _ => None,
                 });
         match id {
-            Some(id) => {
-                let label = variants
-                    .iter()
-                    .find(|variant| variant.id == id)
-                    .map_or_else(|| id.to_uppercase(), |variant| variant.label.clone());
-                (id, label)
-            }
+            Some(id) => self.named(id),
             None => (self.descriptor.id.clone(), self.descriptor.id.clone()),
         }
+    }
+    pub(in crate::archive) fn named(&self, id: String) -> (String, String) {
+        let label = self
+            .descriptor
+            .variants
+            .iter()
+            .find(|variant| variant.id == id)
+            .map_or_else(|| id.to_uppercase(), |variant| variant.label.clone());
+        (id, label)
     }
 }
 
@@ -1014,6 +1095,9 @@ impl ProviderRegistry {
             registry
                 .register(super::views::ObjectProvider)
                 .expect("the object view descriptor is valid");
+            registry
+                .register(super::views::disk::DiskProvider::TABLE)
+                .expect("the disk image descriptor is valid");
         }
         registry
     }

@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::super::derived::entry;
 use super::super::registry::{ArchiveContents, OpenedArchive};
-use super::super::source::{HostFile, ReadMeter, ReadSource};
+use super::super::source::{HostFile, ImageOrigin, ReadMeter, ReadSource};
 use super::super::{
     ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryId, FormatDetail, OpenPhase,
     OpenProgress, OpenProgressSink,
@@ -18,12 +18,16 @@ use super::session::Session;
 use sha2::{Digest, Sha256};
 
 pub(super) fn bad(reason: &str) -> ArchiveError {
-    ArchiveError::InvalidArchive(format!("Invalid object file: {reason}"))
+    ArchiveError::InvalidArchive(format!("Invalid file layout: {reason}"))
 }
 
 pub(super) fn le16(b: &[u8], i: usize) -> u64 {
     u16::from_le_bytes([b[i], b[i + 1]]).into()
 }
+pub(super) fn le64(b: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(b[at..at + 8].try_into().expect("fixed 64-bit field"))
+}
+
 pub(super) fn le32(b: &[u8], i: usize) -> u64 {
     u32::from_le_bytes(b[i..i + 4].try_into().expect("fixed 32-bit field")).into()
 }
@@ -59,6 +63,23 @@ impl Span {
     }
 }
 
+pub(super) fn guid(b: &[u8]) -> String {
+    format!(
+        "{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
+        le32(b, 0),
+        le16(b, 4),
+        le16(b, 6),
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
+
 /// One map per level. A resource belongs inside its section, but two
 /// independent section payloads may never overlap.
 #[derive(Default)]
@@ -84,6 +105,11 @@ impl Ranges {
 #[derive(Debug)]
 pub(super) enum Piece {
     Source(Span),
+    Disk(Arc<super::disk::Mapping>),
+    Udif(Arc<super::disk::Udif>),
+    Packed(super::disk::Block),
+    /// Logical bytes without backing storage, including unwritten file tails.
+    Zero(u64),
     Ready(Vec<u8>),
     /// A slice of an already checked, budgeted buffer shared by parent
     /// sections and their children. Never charge or copy it twice.
@@ -95,6 +121,8 @@ pub(super) struct Item {
     pub details: Vec<FormatDetail>,
     pub size: u64,
     pub input: u64,
+    pub discarded: u64,
+    pub workspace: u64,
 }
 
 /// Preserve the original name bytes alongside this single, portable
@@ -130,14 +158,17 @@ pub(super) fn component(raw: &[u8]) -> String {
 }
 
 pub(super) struct Index<'a> {
-    source: Arc<HostFile>,
+    source: Arc<dyn ReadSource>,
+    mark_path: std::path::PathBuf,
     meter: ReadMeter,
     limits: &'a ArchiveLimits,
     cancel: &'a CancellationToken,
     progress: &'a OpenProgressSink,
     started: Instant,
-    read: u64,
+    metadata_read: u64,
     retained: u64,
+    decoded: u64,
+    memory: Option<super::super::source::Reservation>,
     hash: Sha256,
     entries: Vec<ArchiveEntry>,
     items: Vec<Item>,
@@ -154,15 +185,29 @@ impl<'a> Index<'a> {
         cancel: &'a CancellationToken,
         progress: &'a OpenProgressSink,
     ) -> Self {
+        let path = source.path().to_owned();
+        Self::from_source(source, path, meter, limits, cancel, progress)
+    }
+    pub fn from_source(
+        source: Arc<dyn ReadSource>,
+        mark_path: std::path::PathBuf,
+        meter: ReadMeter,
+        limits: &'a ArchiveLimits,
+        cancel: &'a CancellationToken,
+        progress: &'a OpenProgressSink,
+    ) -> Self {
         Self {
             meter,
             limits,
             cancel,
             progress,
             started: Instant::now(),
-            read: 0,
+            metadata_read: 0,
             retained: 0,
+            decoded: 0,
+            memory: None,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
+            mark_path,
             source,
             entries: Vec::new(),
             items: Vec::new(),
@@ -171,6 +216,24 @@ impl<'a> Index<'a> {
             warnings: Vec::new(),
         }
     }
+    /// Restrict every read and export to a checked part of the file.
+    pub fn within(
+        mut self,
+        window: super::super::source::SourceWindow,
+    ) -> Result<Self, ArchiveError> {
+        self.source = Arc::new(super::super::source::SourceSlice::new(
+            self.source,
+            window.start(),
+            window.len(),
+        )?);
+        self.hash.update(window.start().to_le_bytes());
+        self.hash.update(window.len().to_le_bytes());
+        Ok(self)
+    }
+    pub(super) fn logical_sector(&self) -> Option<u64> {
+        self.source.logical_sector()
+    }
+
     pub fn check(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         if self.started.elapsed() >= self.limits.operation_timeout {
@@ -183,7 +246,52 @@ impl<'a> Index<'a> {
             .retained
             .checked_add(n)
             .ok_or_else(|| bad("index size overflow"))?;
-        self.limits.decoder_memory.check(self.retained)
+        self.limits.decoder_memory.check(self.retained)?;
+        if let Some(held) = &mut self.memory {
+            held.grow(self.retained.saturating_sub(held.bytes()))?;
+        }
+        Ok(())
+    }
+
+    /// Keep a high-water reservation for the live tables and decoder
+    /// scratch until a compressed file system finishes opening.
+    pub(super) fn track_memory(&mut self) -> Result<(), ArchiveError> {
+        if let Some(b) = &self.meter.traversal {
+            self.memory = Some(b.reserve_memory(self.retained)?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn remaining_decode(&self) -> u64 {
+        let remaining = self
+            .meter
+            .traversal
+            .as_ref()
+            .map_or(u64::MAX, |b| b.remaining_decoded());
+        self.remaining_metadata().min(remaining)
+    }
+
+    pub(super) fn decoded_metadata(&mut self, count: u64) -> Result<(), ArchiveError> {
+        if let Some(b) = &self.meter.traversal {
+            b.charge_decoded(count)?;
+        }
+        if count > self.remaining_metadata() {
+            return Err(ArchiveError::LimitExceeded("decoded metadata bytes".into()));
+        }
+        self.decoded += count;
+        Ok(())
+    }
+    /// Charge a transient buffer only while the caller owns it. Any
+    /// entries retained by the operation stay in the cumulative count.
+    pub fn with_scratch<T>(
+        &mut self,
+        n: u64,
+        f: impl FnOnce(&mut Self) -> Result<T, ArchiveError>,
+    ) -> Result<T, ArchiveError> {
+        self.retain(n)?;
+        let result = f(self);
+        self.retained -= n;
+        result
     }
     pub(super) fn remaining_memory(&self) -> u64 {
         self.limits
@@ -204,7 +312,10 @@ impl<'a> Index<'a> {
         }
     }
     pub(super) fn remaining_metadata(&self) -> u64 {
-        self.limits.max_metadata_bytes.saturating_sub(self.read)
+        self.limits
+            .max_metadata_bytes
+            .saturating_sub(self.metadata_read)
+            .saturating_sub(self.decoded)
     }
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.limits.deadline(self.started)
@@ -226,20 +337,41 @@ impl<'a> Index<'a> {
         Ok(())
     }
     pub fn read(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
-        self.check()?;
-        Span::whole(self.source.len()).part(span.at, span.len)?;
-        if span.len
-            > self
-                .limits
-                .max_metadata_bytes
-                .min(self.limits.max_read_bytes)
-                .saturating_sub(self.read)
-        {
+        if span.len > self.remaining_metadata() {
             return Err(ArchiveError::LimitExceeded("object metadata bytes".into()));
         }
         self.limits
             .decoder_memory
             .check(self.retained.saturating_add(span.len))?;
+        let bytes = self.read_span(span)?;
+        self.metadata_read += span.len;
+        Ok(bytes)
+    }
+
+    // A whole-image checksum also reads the file payload. Charge the
+    // input and live buffer without counting file bytes as metadata.
+    pub(super) fn visit_payload(
+        &mut self,
+        span: Span,
+        visit: impl FnOnce(&mut [u8]),
+    ) -> Result<(), ArchiveError> {
+        self.with_scratch(span.len, |ix| {
+            visit(&mut ix.read_span(span)?);
+            Ok(())
+        })
+    }
+
+    fn read_span(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
+        self.check()?;
+        Span::whole(self.source.len()).part(span.at, span.len)?;
+        if self.source.stored_bytes(span.at, span.len)
+            > self
+                .limits
+                .max_read_bytes
+                .saturating_sub(self.meter.total())
+        {
+            return Err(ArchiveError::LimitExceeded("object input bytes".into()));
+        }
         let limit = || ArchiveError::LimitExceeded("object record allocation".into());
         let len = usize::try_from(span.len).map_err(|_| limit())?;
         let mut bytes = Vec::new();
@@ -253,17 +385,22 @@ impl<'a> Index<'a> {
                 .source
                 .read_at(span.at + position as u64, &mut bytes[position..end])?;
             if n == 0 {
-                return Err(bad("short metadata read"));
+                return Err(bad("short object read"));
             }
-            self.meter.add(n as u64);
-            self.read += n as u64;
+            self.meter.add(
+                self.source
+                    .stored_bytes(span.at + position as u64, n as u64),
+            );
             position += n;
         }
         self.hash.update(span.at.to_le_bytes());
         self.hash.update(span.len.to_le_bytes());
         self.hash.update(&bytes);
-        self.progress
-            .report(OpenProgress::bytes(OpenPhase::Reading, self.read, None));
+        self.progress.report(OpenProgress::bytes(
+            OpenPhase::Reading,
+            self.meter.total(),
+            None,
+        ));
         Ok(bytes)
     }
     pub fn fact(&mut self, name: &'static str, value: impl Into<String>) {
@@ -288,14 +425,45 @@ impl<'a> Index<'a> {
     ) -> Result<EntryId, ArchiveError> {
         self.check_count(1)?;
         let mut size = 0u64;
-        let mut input = 0;
+        let mut input = 0u64;
         let mut generated = 0u64;
+        let mut discarded = 0u64;
+        let mut workspace = 0u64;
         for piece in &parts {
             let n = match piece {
                 Piece::Source(span) => {
                     Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("entry size overflow"))?;
                     span.len
                 }
+                Piece::Packed(block) => {
+                    let span = block.source;
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("compressed length overflow"))?;
+                    discarded = discarded
+                        .checked_add(block.extra())
+                        .ok_or_else(|| bad("fragment size overflow"))?;
+                    workspace = workspace.max(block.memory());
+                    block.len()
+                }
+                Piece::Udif(image) => {
+                    workspace = workspace.max(image.working_memory());
+                    input = input
+                        .checked_add(self.source.stored_bytes(0, image.stored))
+                        .ok_or_else(|| bad("DMG input length overflow"))?;
+                    image.len()
+                }
+                Piece::Disk(map) => {
+                    input = input
+                        .checked_add(map.stored_bytes(self.source.as_ref(), 0, map.len))
+                        .ok_or_else(|| bad("entry size overflow"))?;
+                    map.len
+                }
+                Piece::Zero(length) => *length,
                 Piece::Ready(bytes) => {
                     generated = generated.saturating_add(bytes.len() as u64);
                     bytes.len() as u64
@@ -308,9 +476,6 @@ impl<'a> Index<'a> {
             size = size
                 .checked_add(n)
                 .ok_or_else(|| bad("entry size overflow"))?;
-            if matches!(piece, Piece::Source(_)) {
-                input += n
-            }
         }
         let cost = size_of::<ArchiveEntry>()
             + size_of::<Item>()
@@ -329,7 +494,11 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("listing size overflow"))?;
         let raw = name.iter().map(|b| format!("{b:02x}")).collect();
         let mut row = entry(id, path, raw, size, false, at);
-        if input != size {
+        if parts.iter().any(|piece| matches!(piece, Piece::Packed(_))) {
+            row.container.codec = Some("deflate".into());
+            row.container.packed_size = (discarded == 0).then_some(input);
+            row.compressed_size = row.container.packed_size.unwrap_or_default();
+        } else if input != size {
             row.container.codec = None;
             row.container.packed_size = None;
             row.compressed_size = 0;
@@ -339,12 +508,30 @@ impl<'a> Index<'a> {
             details,
             size,
             input,
+            discarded,
+            workspace,
         });
         self.entries.push(row);
         Ok(id)
     }
 
-    pub fn finish(mut self, marked: File, format: &str) -> Result<OpenedArchive, ArchiveError> {
+    /// Only IDs returned by this index can refer to an entry being built.
+    pub fn row_mut(&mut self, id: EntryId) -> &mut ArchiveEntry {
+        &mut self.entries[id as usize]
+    }
+
+    pub fn finish(self, marked: File, format: &str) -> Result<OpenedArchive, ArchiveError> {
+        let origin = Arc::new(ImageOrigin {
+            path: self.mark_path.clone(),
+            file: marked,
+        });
+        self.finish_from(origin, format)
+    }
+    pub fn finish_from(
+        mut self,
+        origin: Arc<ImageOrigin>,
+        format: &str,
+    ) -> Result<OpenedArchive, ArchiveError> {
         let mut first = BTreeMap::new();
         for i in 0..self.entries.len() {
             self.check()?;
@@ -381,9 +568,9 @@ impl<'a> Index<'a> {
             },
             session: Arc::new(Session {
                 source: self.source,
-                marked,
+                origin,
                 format: format.into(),
-                read: self.read,
+                read: self.meter.total(),
                 items: self.items,
                 info: self.info,
             }),

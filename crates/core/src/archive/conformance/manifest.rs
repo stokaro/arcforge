@@ -368,7 +368,20 @@ pub(super) fn source_bytes(source: &str) -> Vec<u8> {
     };
     let file = repository().join(path);
     let hex_of = |text: &str| -> Vec<u8> { decode_hex(source, text) };
-    if path.ends_with(".hex") {
+    if path.ends_with(".img.gz") && member == Some("disk") {
+        use std::io::Read;
+        let mut disk = Vec::new();
+        let packed = std::fs::File::open(&file).unwrap();
+        flate2::read::GzDecoder::new(packed)
+            .take((64 << 20) + 1)
+            .read_to_end(&mut disk)
+            .unwrap();
+        assert!(
+            disk.len() <= 64 << 20,
+            "{path} exceeds the disk fixture limit"
+        );
+        disk
+    } else if path.ends_with(".hex") {
         let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{path}: {error}"));
         match member {
             None => hex_of(&text),

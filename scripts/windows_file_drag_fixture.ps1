@@ -39,6 +39,18 @@ public static class ArcForgeDragFixture
             label.Dock = DockStyle.Fill;
             form.Controls.Add(label);
 
+            // The top-level window can exist before its child accepts mouse
+            // input. Signal both steps on the thread that runs DoDragDrop.
+            form.Shown += (sender, args) =>
+                File.AppendAllText(status, "shown" + Environment.NewLine);
+            bool pointed = false;
+            label.MouseMove += (sender, args) =>
+            {
+                if (pointed || args.Button != MouseButtons.None)
+                    return;
+                pointed = true;
+                File.AppendAllText(status, "over-label" + Environment.NewLine);
+            };
             bool copied = false;
             label.GiveFeedback += (sender, args) =>
             {

@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
+use super::super::derived::dos_time;
 use super::super::tar::part;
 use super::super::{
     ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind, FilenamePolicy,
     FormatDetail, ModifiedTime, NameProvenance, OpenPhase, OpenProgress, OpenProgressSink,
 };
-use super::format::{Method, NAME_IS_UTF8, attribute_names, dos_time};
+use super::format::{Method, NAME_IS_UTF8, attribute_names};
 use super::set::{CabinetSet, SetFile};
 
 fn hex(bytes: &[u8]) -> String {

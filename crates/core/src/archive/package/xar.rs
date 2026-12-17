@@ -498,7 +498,7 @@ fn seconds(text: &str) -> Option<i64> {
     Some(time.as_second())
 }
 
-fn decode_base64(text: &str) -> Option<Vec<u8>> {
+pub(in crate::archive) fn decode_base64(text: &str) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
     let (mut bits, mut count) = (0_u32, 0);
     for byte in text.bytes().filter(|byte| !byte.is_ascii_whitespace()) {

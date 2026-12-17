@@ -8,6 +8,7 @@
 
 mod blocks;
 pub(super) use blocks::Frame;
+pub(in crate::archive) use blocks::lzfse_block;
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};

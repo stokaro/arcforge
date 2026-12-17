@@ -14482,14 +14482,16 @@ fn table_columns(
         .and_then(|(previous, widths)| (previous == signature).then_some(widths))
         .unwrap_or_else(|| {
             let scale = METRICS.body / 13.0;
+            // A timestamp outside the sample still needs a full column.
+            let use_date_template = !fit_metadata || rows.len() > columns::AUTO_SIZE_SAMPLE_ROWS;
+            let undated = !use_date_template
+                && mask & Column::Modified.bit() != 0
+                && !rows
+                    .iter()
+                    .any(|&row| columns::has_modified_time(document, row));
             let widths: Vec<_> = order
                 .shown(mask)
                 .map(|column| {
-                    // If every row will be measured, an archive with no dates
-                    // only needs room for the header and the dash. Otherwise a
-                    // timestamp beyond the sample still needs a full column.
-                    let use_date_template =
-                        !fit_metadata || rows.len() > columns::AUTO_SIZE_SAMPLE_ROWS;
                     let mut content = if column == Column::Modified && use_date_template {
                         measure("8888-88-88 88:88:88".into(), body_font.clone())
                     } else {
@@ -14527,7 +14529,13 @@ fn table_columns(
                         content = content
                             .max(f32::from(arcforge_core::settings::MIN_ARCHIVE_COLUMN_WIDTH));
                     }
-                    let preferred = (column.width() * scale).round().max(content);
+                    // If none of the rows has a date, give Name all the
+                    // room left after the measured headers and values.
+                    let preferred = if can_fit && undated {
+                        content
+                    } else {
+                        (column.width() * scale).round().max(content)
+                    };
                     let minimum = if !can_fit {
                         preferred
                     } else if rows.len() <= columns::AUTO_SIZE_SAMPLE_ROWS

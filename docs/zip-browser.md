@@ -111,8 +111,11 @@ has the same choices as a list, with **Move Up** and **Move Down**, for the
 keyboard. **Name** always stays visible and is the first column. Auto sizing samples the
 filtered list and holds widths steady while you scroll.
 On Windows and Linux, Outline and Flat List with the standard columns let
-metadata columns use less space when the pane narrows. Name keeps its usual
-width. If the columns still overflow, scroll sideways to reach them.
+metadata columns use less space when the pane narrows. Name keeps at least
+its usual width. When auto sizing measures every row and none has a date,
+the standard metadata columns fit their headings, sort arrows and values.
+Name gets the extra space.
+If the columns still overflow, scroll sideways to reach them.
 
 **Size** shows the entry's uncompressed bytes, or the sum for an Outline
 folder. **Packed** shows the stored compressed bytes. **Total Size** adds
@@ -267,8 +270,10 @@ another name or inside other content. A preferred editor chosen for an
 archive's extension keeps the double-click too, and Open Archive moves
 below Open in Default App.
 
-The entry's content decides how it opens, as for a file: ArcForge copies
-the entry to a private copy in its session folder and detects the copy.
+The entry's content decides how it opens. For a [disk partition](disk-images.md),
+ArcForge can inspect the selected range directly, including a supported
+[file system](disk-images.md#file-systems-108) inside that partition. It makes a private copy
+in its session folder for other entries or readers that need a separate file.
 The copy runs on the worker with the open's progress in the status bar
 and **Stop**; the parent stays on screen and holds still until the child
 opens, as for any file operation. Back, Forward, the path bar, search, the
@@ -1118,7 +1123,7 @@ ArcForge cannot detect either one. Both report unchecked data.
 
 `--open-as INTERPRETATION` chooses one, by the ID the error or `info` gives (`zip@4096`), or by a format, label or provider that names exactly one. When none of those match, a format family names the interpretations whose ID starts with it, before the first `-` or `@`: `--open-as tar` chooses `tar-pax@0`, and `zip`, `rar`, `gzip` or `split` work the same way. Case does not matter. A choice that names none, or more than one, such as `zip` for two ZIP archives at different offsets, exits with 16 and lists them again.
 
-`--inner ID[=INTERPRETATION]` opens entry `ID` of the archive as an archive and runs the command on it. Repeat it to go one archive deeper each time; each step can choose its own interpretation after `=`. Only that entry is decoded, into a private temporary copy that is removed when the command ends, so listing an archive inside a large one does not unpack the rest. The copy is kept in a private folder of the process's temporary session (see [temporary copies](#temporary-copies-and-recovery)): mode 0600 in a 0700 folder on Unix, and on Windows a folder whose protected access list grants only its owner, which the copy inherits. If the process is killed, the desktop's next start offers to delete what it left, without naming the file. Ctrl+C, SIGTERM and closing the console window stop the command and remove the copies before it ends; on Unix it then ends by the signal, which a shell reports as 130 for Ctrl+C, and on Windows it exits with 130 ([work over an opened archive](#work-over-an-opened-archive) describes the two steps). The command then also removes its own session folder in the private temporary folder, as it does when it ends normally, so running the CLI leaves nothing there.
+`--inner ID[=INTERPRETATION]` opens entry `ID` of the archive as an archive and runs the command on it. Repeat it to go one archive deeper each time; each step can choose its own interpretation after `=`. A [disk partition](disk-images.md) can open as a bounded byte range. Other entries and readers that require a separate file use a private temporary copy of just the selected entry. The command removes the copy when it ends. The copy is kept in a private folder of the process's temporary session (see [temporary copies](#temporary-copies-and-recovery)): mode 0600 in a 0700 folder on Unix, and on Windows a folder whose protected access list grants only its owner, which the copy inherits. If the process is killed, the desktop's next start offers to delete what it left, without naming the file. Ctrl+C, SIGTERM and closing the console window stop the command and remove the copies before it ends; on Unix it then ends by the signal, which a shell reports as 130 for Ctrl+C, and on Windows it exits with 130 ([work over an opened archive](#work-over-an-opened-archive) describes the two steps). The command then also removes its own session folder in the private temporary folder, as it does when it ends normally, so running the CLI leaves nothing there.
 
 Opening an entry as an archive is work the user started and can stop, so by default it has no size, time or depth limit. A copy stops, with an error that names the temporary folder and the reserve, while the volume of the temporary folder keeps 256 MiB free, or a twentieth of a volume under 5 GiB, the same rule as [extraction](#default-extraction-limits): before writing when the entry's recorded size would not fit, and every 32 MiB while writing. Two protections stay: buffers held in memory at once are capped at 64 MiB, and an entry whose copy has the same length and CRC-32 as an archive it is inside is refused, so no chain of opens can go round forever. A solid RAR decodes the members before the entry; that work counts as decoded bytes and can be canceled at any point. `--max-spool-bytes N` bounds one copy for a script; it is off by default, and nothing in the chain, a retry or a failed attempt resets it. `--max-read-bytes` and `--time-limit-seconds`, when a script gives them, bound the outer open, each copy and each inner open together, and the command's operation gets what they left ([bounded format support](#bounded-format-support)). The copy keeps the enclosing file's download mark where the system has one. If the enclosing file changes while the command runs, the command fails with `source_changed`.
 
