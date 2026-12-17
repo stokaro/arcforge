@@ -6,9 +6,11 @@
 //! changes are saved or discarded through an alert before the mode turns on
 //! or off; the mode never writes them by itself.
 
-use super::ArchiveWorkspace;
+use std::collections::HashSet;
+
 use super::jobs::SaveDestination;
 use super::lifecycle::{PendingTransition, Prompt, Stage, Transition};
+use super::{ArchiveWorkspace, RowKey};
 
 /// What the window says while Direct Mode is on: the macOS subtitle, and
 /// the status bar elsewhere.
@@ -84,6 +86,63 @@ impl ArchiveWorkspace {
     pub(super) fn end_direct_mode(&mut self) {
         self.direct_mode = false;
         self.direct_save_due = false;
+        self.direct_reselect.clear();
+    }
+
+    /// The paths of the selected items as the list shows them, staged
+    /// names included; removed items have none.
+    fn selected_paths(&self) -> Vec<String> {
+        let Some(document) = &self.document else {
+            return Vec::new();
+        };
+        self.selected_entries
+            .iter()
+            .filter_map(|id| document.entry(*id))
+            .map(|entry| entry.name.display.clone())
+            .chain(self.selected_folders.iter().cloned())
+            .chain(self.selected_staged.iter().cloned())
+            .collect()
+    }
+
+    /// Select again, in the archive a Direct Mode save wrote, the items that
+    /// were selected when it started, as a file manager keeps a renamed
+    /// item selected. A normal Save starts with no selection. One item is
+    /// selected, shown and previewed on the next frame, as a reveal is.
+    pub(super) fn reselect_after_direct_save(&mut self) {
+        let paths: HashSet<String> = std::mem::take(&mut self.direct_reselect)
+            .into_iter()
+            .collect();
+        if paths.is_empty() || !self.direct_mode {
+            return;
+        }
+        let Some(document) = self.document.clone() else {
+            return;
+        };
+        // Folders are listed by path, files by entry.
+        let mut keys: Vec<RowKey> = document
+            .folders
+            .iter()
+            .filter(|folder| paths.contains(*folder))
+            .map(|folder| RowKey::Folder(folder.to_owned()))
+            .collect();
+        keys.extend(
+            document
+                .snapshot
+                .entries
+                .iter()
+                .filter(|entry| !entry.is_directory && paths.contains(&entry.name.display))
+                .map(|entry| RowKey::Entry(entry.id)),
+        );
+        match keys.as_slice() {
+            [] => {}
+            [key] => self.reveal_after_filter = Some(key.clone()),
+            [first, ..] => {
+                for key in &keys {
+                    self.mark_row(key, true);
+                }
+                self.selection_anchor = Some(first.clone());
+            }
+        }
     }
 
     /// Save the change Direct Mode waits to write, once nothing else runs
@@ -130,6 +189,7 @@ impl ArchiveWorkspace {
             return;
         }
         self.direct_save_due = false;
+        self.direct_reselect = self.selected_paths();
         self.start_save(SaveDestination::ReplaceSource, context);
     }
 }

@@ -156,6 +156,55 @@ fn each_edit_is_saved_over_the_archive_at_once_without_undo() {
     assert_eq!(files, [std::ffi::OsString::from("fixture.zip")]);
 }
 
+/// A file manager keeps a renamed item selected. Direct Mode saves and
+/// reopens the archive after each change; the items stay selected under
+/// their new names, and a deleted one is not selected again.
+#[test]
+fn the_selection_stays_on_the_changed_items_after_a_direct_save() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    turn_on(&mut workspace, &context);
+
+    select_entry(&mut workspace, 0);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "renamed.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.service_direct_save(&context);
+    finish_job(&mut workspace);
+    assert_eq!(names_on_disk(&fixture), ["renamed.txt", "drop.txt"]);
+    // The next frame selects it, as a reveal does.
+    workspace.finish_reveal(&context);
+    let document = workspace.document.clone().unwrap();
+    let selected: Vec<_> = workspace
+        .selected_entries
+        .iter()
+        .map(|id| document.entry(*id).unwrap().name.display.clone())
+        .collect();
+    assert_eq!(selected, ["renamed.txt"]);
+    assert_eq!(
+        workspace
+            .selected
+            .and_then(|id| document.entry(id))
+            .map(|entry| entry.name.display.as_str()),
+        Some("renamed.txt")
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.preview.is_some(), "the renamed file is previewed");
+
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    workspace.service_direct_save(&context);
+    finish_job(&mut workspace);
+    assert_eq!(names_on_disk(&fixture), ["drop.txt"]);
+    assert_eq!(workspace.selection_count(), 0);
+}
+
 #[test]
 fn staged_changes_are_saved_or_discarded_before_direct_mode_turns_on() {
     let fixture = Fixture::new(b"unused.txt");

@@ -849,6 +849,9 @@ pub struct ArchiveWorkspace {
     direct_mode: bool,
     /// An edit was staged in Direct Mode and waits for its save.
     direct_save_due: bool,
+    /// The paths of the items selected when a Direct Mode save started,
+    /// under their new names, to select again in the saved archive.
+    direct_reselect: Vec<String>,
     /// Test and the chosen presets under the drop area of an empty window.
     drop_bar: drop_bar::DropBar,
     /// The files Collect Mode gathered, while it is on.
@@ -1432,6 +1435,7 @@ impl ArchiveWorkspace {
             inline_rename: None,
             direct_mode: false,
             direct_save_due: false,
+            direct_reselect: Vec::new(),
             drop_bar: drop_bar::DropBar::default(),
             collection: None,
             pending_text_history: None,
@@ -4745,6 +4749,7 @@ impl ArchiveWorkspace {
                 let moved = self.report_saved_transfers();
                 let before = self.document.clone();
                 self.apply_save(report, &path, view);
+                self.reselect_after_direct_save();
                 if let Some((before, saved)) = before.zip(self.document.clone()) {
                     self.temporary
                         .editors
