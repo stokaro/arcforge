@@ -434,6 +434,7 @@ fn write_cabinet(
             post_commit_warnings: warnings,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
+            self_extracting: None,
         },
         snapshot,
         metadata_policy: CAB_CREATE_POLICY,

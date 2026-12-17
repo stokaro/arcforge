@@ -30,6 +30,32 @@ use command::Action;
 /// with every self-extracting archive.
 pub const LICENSES: &str = include_str!("../LICENSES.txt");
 
+/// The 7z methods this program decodes: storing, LZMA and LZMA2, and the
+/// filters that come with them. It is built without the other codecs and
+/// without AES, so an archive for it uses only these.
+pub const METHODS: [sevenz_rust2::EncoderMethod; 12] = {
+    use sevenz_rust2::EncoderMethod as Method;
+    [
+        Method::COPY,
+        Method::LZMA,
+        Method::LZMA2,
+        Method::BCJ_X86_FILTER,
+        Method::BCJ_PPC_FILTER,
+        Method::BCJ_IA64_FILTER,
+        Method::BCJ_ARM_FILTER,
+        Method::BCJ_ARM64_FILTER,
+        Method::BCJ_ARM_THUMB_FILTER,
+        Method::BCJ_SPARC_FILTER,
+        Method::BCJ_RISCV_FILTER,
+        Method::DELTA_FILTER,
+    ]
+};
+
+/// Whether this program decodes the 7z method with the ID `id`.
+pub fn decodes(id: &[u8]) -> bool {
+    METHODS.iter().any(|method| method.id() == id)
+}
+
 /// Run `action` on the archive after `program`, the path of this program,
 /// whose name without its extension is `stem`. Results go to `out`. The
 /// exit code is the result: 0 when the run succeeds, else the failure's.

@@ -294,6 +294,7 @@ pub(in crate::archive) fn create_guarded(
         post_commit_warnings,
         volumes: Vec::new(),
         recovery_volumes: Vec::new(),
+        self_extracting: None,
     };
     Ok((
         CreatedArchive {

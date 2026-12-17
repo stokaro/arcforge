@@ -5,6 +5,7 @@ mod create;
 mod options;
 mod program;
 mod rewrite;
+mod sfx;
 mod stream;
 
 pub(super) use create::{check_creation, create_archive, create_guarded, new_destination};
@@ -14,6 +15,9 @@ pub use options::{
 #[cfg(test)]
 pub(in crate::archive) use rewrite::before_next_publish;
 pub use rewrite::{SEVENZ_REWRITE_POLICY, SEVENZ_UPDATE_POLICY};
+pub(super) use sfx::check_destination as check_self_extracting_destination;
+#[cfg(test)]
+pub(in crate::archive) use sfx::with_program as with_self_extracting_program;
 
 use std::fmt::Write as _;
 use std::fs::File;

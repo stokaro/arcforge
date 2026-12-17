@@ -5,9 +5,13 @@
 //! with AES-256, the key derived as 7-Zip derives it, with 2^19 rounds of
 //! SHA-256, one random salt for the archive and a random IV for each block;
 //! the header is encrypted too when the names are to be hidden.
+//!
+//! A self-extracting archive for Windows (#120) starts with the program
+//! the Windows package carries; the 7z follows it, written as it would be
+//! alone, with no password.
 
 use std::cell::Cell;
-use std::io::{self, Read};
+use std::io::{self, Read, Write as _};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -33,6 +37,7 @@ use super::super::{
 use super::options::{
     SEVENZ_CREATE_POLICY, SEVENZ_LEVELS, SOLID_BLOCK_BYTES, SevenZipWriteOptions,
 };
+use super::sfx;
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
     ProviderSource, SevenZipProvider, header_error, header_password, open_source,
@@ -158,6 +163,9 @@ pub(in crate::archive) fn check_creation(
             "7z level must be 0 through 9".into(),
         ));
     }
+    if options.self_extracting {
+        sfx::program()?;
+    }
     let summary = inputs.preview().summary();
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()
@@ -251,6 +259,17 @@ pub(in crate::archive) fn create_guarded(
         remaining_time().map(|_| ())
     };
     check_creation(inputs, options, skip_problems, limits, cancel)?;
+    let program = if options.self_extracting {
+        if encryption.is_some() {
+            return Err(ArchiveError::Unsupported(
+                "a self-extracting archive cannot have a password: the program that unpacks it does not decrypt".into(),
+            ));
+        }
+        sfx::check_destination(&target.path)?;
+        Some(sfx::program()?)
+    } else {
+        None
+    };
     let blocks = encryption
         .map(|encryption| BlockEncryption::new(&encryption.password))
         .transpose()?;
@@ -260,8 +279,15 @@ pub(in crate::archive) fn create_guarded(
     guard.set_mark(&stage, &file)?;
     // With no limit set nothing else bounds the write: the stage keeps the
     // free-space reserve of its volume, as extraction does.
-    let mut writer =
-        ArchiveWriter::new(SpaceChecked::new(file.into_std())).map_err(header_error)?;
+    let mut output = SpaceChecked::new(file.into_std());
+    let start = match &program {
+        Some(program) => {
+            output.write_all(&program.bytes)?;
+            program.len()
+        }
+        None => 0,
+    };
+    let mut writer = ArchiveWriter::new(sfx::Offset::new(output, start)).map_err(header_error)?;
     let summary = inputs.preview().summary();
     let sample = Cell::new(CreateProgress {
         phase: CreatePhase::Writing,
@@ -369,9 +395,13 @@ pub(in crate::archive) fn create_guarded(
         encryption.is_some_and(|encryption| encryption.encrypt_names),
         &mut writer,
     )?;
-    let file = writer.finish()?.finish()?;
+    let mut file = writer.finish()?.into_inner().finish()?;
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
+    let program_reads = match &program {
+        Some(program) => sfx::verify(&mut file, program, bytes_written - start)?,
+        None => 0,
+    };
     // Taken after writing, through the handle written: see create_file.
     let identity = Handle::from_file(file.try_clone()?)?;
     drop(file);
@@ -387,7 +417,7 @@ pub(in crate::archive) fn create_guarded(
     let (contents, mut session, metadata_reads) = open_source(
         ProviderSource::new(stage.path(), stage.open_file()?),
         Some(&stage),
-        0,
+        start,
         &archive_limits,
         cancel,
         encryption.map(|encryption| &encryption.password),
@@ -401,6 +431,11 @@ pub(in crate::archive) fn create_guarded(
             != encryption.is_some_and(|encryption| encryption.encrypt_names)
     {
         return Err(mismatch("entry count or header encryption"));
+    }
+    if program.is_some() && !sfx::decodes(&session.archive) {
+        return Err(ArchiveError::Unsupported(
+            "the new archive uses a method the self-extracting program does not decode".into(),
+        ));
     }
 
     let mut current = sample.get();
@@ -458,7 +493,7 @@ pub(in crate::archive) fn create_guarded(
     current.phase = CreatePhase::Publishing;
     sample.set(current);
     report();
-    guard.check(metadata_reads + verification_reads)?;
+    guard.check(metadata_reads + verification_reads + program_reads)?;
     control()?;
     let staged_file = stage.open_file()?;
     if Handle::from_file(staged_file.try_clone()?)? != identity
@@ -496,6 +531,7 @@ pub(in crate::archive) fn create_guarded(
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
             post_commit_warnings,
+            self_extracting: program.as_ref().map(sfx::Program::report),
         },
         metadata_policy: SEVENZ_CREATE_POLICY,
         snapshot,

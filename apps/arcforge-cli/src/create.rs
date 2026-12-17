@@ -852,7 +852,11 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     .filter(|level| SEVENZ_LEVELS.contains(level))
                     .ok_or_else(|| "7z --level must be an integer from 0 to 9".to_owned())?,
             };
-            options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
+            options.format = CreateFormat::SevenZip(SevenZipWriteOptions {
+                level,
+                solid,
+                self_extracting: false,
+            });
         }
         Some(Requested::Rar(version)) => {
             if stored.is_some() || size {

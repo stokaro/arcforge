@@ -99,7 +99,11 @@ impl CreateFormat {
 
     /// What the provider that writes this format says about it.
     fn capabilities(self) -> Option<&'static FormatCapabilities> {
-        written_format(self.extension())
+        written_format(match self {
+            // A self-extracting archive is a 7z after a program.
+            Self::SevenZip(_) => "7z",
+            other => other.extension(),
+        })
     }
 
     /// Whether a new archive in this format can have a password.
@@ -111,7 +115,14 @@ impl CreateFormat {
     /// Why a new archive in this format cannot have a password, or, with
     /// `names`, one that hides the names of its entries too.
     pub fn encryption_problem(self, names: bool) -> Option<String> {
-        if !self.encrypts() {
+        if let Self::SevenZip(options) = self
+            && options.self_extracting
+        {
+            Some(
+                "a self-extracting archive cannot have a password: the program that unpacks it does not decrypt"
+                    .into(),
+            )
+        } else if !self.encrypts() {
             Some(format!(
                 "ArcForge writes passwords only into {} archives, not into .{}",
                 password_formats(),
@@ -142,6 +153,7 @@ impl CreateFormat {
             Self::Cab => "cab",
             Self::Stream(options) => options.format.extension(),
             Self::Rar(_) => "rar",
+            Self::SevenZip(options) if options.self_extracting => "exe",
             Self::SevenZip(_) => "7z",
             Self::Tar(options) => options.extension(),
         }
@@ -256,6 +268,25 @@ pub struct CreateReport {
         serialize_with = "super::inventory::native_paths"
     )]
     pub recovery_volumes: Vec<std::path::PathBuf>,
+    /// The program a self-extracting archive starts with, and where its
+    /// archive starts (#120).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub self_extracting: Option<Box<SelfExtractingReport>>,
+}
+
+/// The program a new self-extracting archive starts with.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct SelfExtractingReport {
+    /// The program's file name in the package, `arcforge-sfx.exe`.
+    pub program: String,
+    /// The processor it runs on, as a Rust target names it: `x86_64` or
+    /// `aarch64`.
+    pub architecture: String,
+    pub program_bytes: u64,
+    /// The SHA-256 of the program's bytes, in lowercase hex.
+    pub program_sha256: String,
+    /// Where the 7z archive starts in the new file: the program's length.
+    pub archive_offset: u64,
 }
 
 #[derive(Debug)]
@@ -332,7 +363,13 @@ pub fn check_creation(
         CreateFormat::Cab => super::cab::new_destination(destination).map(|_| ()),
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
         CreateFormat::Rar(rar) => super::rar::new_rar_destination(destination, &rar).map(|_| ()),
-        CreateFormat::SevenZip(_) => super::sevenz::new_destination(destination).map(|_| ()),
+        CreateFormat::SevenZip(sevenz) => {
+            super::sevenz::new_destination(destination)?;
+            if sevenz.self_extracting {
+                super::sevenz::check_self_extracting_destination(destination)?;
+            }
+            Ok(())
+        }
         CreateFormat::Tar(_) => super::tar::new_tar_destination(destination).map(|_| ()),
     }
 }

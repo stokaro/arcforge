@@ -8,7 +8,9 @@
 //! default view and the checked archive is a choice of Open As.
 
 use super::sevenz::sevenz_of;
+use super::sevenz_codecs::{password, sha256};
 use super::*;
+use crate::archive::sevenz::SevenZipWriteOptions;
 
 const SIGNATURE: &[u8] = b"7z\xbc\xaf\x27\x1c";
 
@@ -290,4 +292,269 @@ fn the_search_reaches_64_kib_past_the_program_and_counts_against_the_read_limit(
         .open_request(&path, &request)
         .unwrap_err();
     assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+}
+
+/// The inputs of a new archive: a folder with a text file, a compressible
+/// file, an empty file and an empty folder.
+fn new_inputs(place: &TempArchive) -> NewArchiveInputs {
+    let input = place.directory.join("Photos");
+    fs::create_dir_all(input.join("raw/empty")).unwrap();
+    fs::write(input.join("notes.txt"), b"holiday notes\n").unwrap();
+    fs::write(input.join("raw/frames.bin"), vec![3_u8; 90_000]).unwrap();
+    fs::write(input.join("raw/blank.txt"), b"").unwrap();
+    plan_new_archive_inputs(
+        std::slice::from_ref(&input),
+        &InputLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+fn self_extracting(solid: bool) -> CreateOptions {
+    CreateOptions {
+        format: CreateFormat::SevenZip(SevenZipWriteOptions {
+            solid,
+            self_extracting: true,
+            ..SevenZipWriteOptions::level(5)
+        }),
+        ..CreateOptions::default()
+    }
+}
+
+/// The program the Windows package would carry, as a file.
+fn packaged_program(place: &TempArchive, bytes: &[u8]) -> PathBuf {
+    let path = place.directory.join("package/arcforge-sfx.exe");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn create_with(
+    program: &Path,
+    inputs: &NewArchiveInputs,
+    destination: &Path,
+    options: &CreateOptions,
+    encryption: Option<&NewArchiveEncryption>,
+    cancel: &CancellationToken,
+) -> Result<CreatedArchive, ArchiveError> {
+    crate::archive::sevenz::with_self_extracting_program(program, || {
+        create_archive_encrypted(
+            inputs,
+            destination,
+            options,
+            encryption,
+            &StreamLimits::user_started(),
+            cancel,
+            &mut |_| {},
+        )
+    })
+}
+
+/// The names in `directory`, which a failed creation leaves as it was.
+fn listing(directory: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_new_self_extracting_archive_is_the_program_then_a_7z_the_program_extracts() {
+    let place = TempArchive::new(b"");
+    let inputs = new_inputs(&place);
+    let stub = arcforge_sfx::pe::test_program(0x8664, 0x600, b"stub");
+    let program = packaged_program(&place, &stub);
+    for solid in [false, true] {
+        let destination = place.directory.join(format!("Photos-{solid}.exe"));
+        let created = create_with(
+            &program,
+            &inputs,
+            &destination,
+            &self_extracting(solid),
+            None,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let report = created.report.self_extracting.clone().unwrap();
+        assert_eq!(report.program, "arcforge-sfx.exe");
+        assert_eq!(report.architecture, "x86_64");
+        assert_eq!(report.program_bytes, stub.len() as u64);
+        assert_eq!(report.archive_offset, stub.len() as u64);
+        assert_eq!(report.program_sha256, sha256(&stub));
+        assert_eq!(created.report.format, "7z");
+        let bytes = fs::read(&destination).unwrap();
+        assert_eq!(created.report.bytes_written, bytes.len() as u64);
+        assert_eq!(&bytes[..stub.len()], stub.as_slice());
+
+        // The program finds the archive and extracts it into a new folder.
+        let mut archive =
+            arcforge_sfx::Archive::open(fs::File::open(&destination).unwrap()).unwrap();
+        let unpacked = place.directory.join(format!("unpacked-{solid}"));
+        let summary = archive.extract(&unpacked, "Photos").unwrap();
+        assert_eq!((summary.files, summary.bytes), (3, 90_014));
+        let folder = unpacked.join("Photos/Photos");
+        assert_eq!(
+            fs::read(folder.join("notes.txt")).unwrap(),
+            b"holiday notes\n"
+        );
+        assert_eq!(
+            fs::read(folder.join("raw/frames.bin")).unwrap(),
+            vec![3_u8; 90_000]
+        );
+        assert_eq!(fs::read(folder.join("raw/blank.txt")).unwrap(), b"");
+        assert!(folder.join("raw/empty").is_dir());
+
+        // ArcForge opens the new file as a program with the 7z after it.
+        let start = stub.len();
+        let (found, _) = detected(&destination);
+        assert!(found.contains(&format!("7z@{start}")), "{found:?}");
+        let reopened = open_sfx(&destination, start);
+        let mut names: Vec<String> = reopened
+            .entries
+            .iter()
+            .map(|entry| entry.name.display.clone())
+            .collect();
+        names.sort();
+        let mut expected: Vec<String> = created
+            .snapshot
+            .entries
+            .iter()
+            .map(|entry| entry.name.display.clone())
+            .collect();
+        expected.sort();
+        assert_eq!(names, expected);
+        assert_eq!(
+            detail(&created.snapshot, "Self-extracting").as_deref(),
+            Some("Yes")
+        );
+    }
+}
+
+#[test]
+fn a_self_extracting_archive_is_refused_before_anything_is_written() {
+    let place = TempArchive::new(b"");
+    let inputs = new_inputs(&place);
+    let stub = arcforge_sfx::pe::test_program(0x8664, 0x600, b"stub");
+    let program = packaged_program(&place, &stub);
+    let cancel = CancellationToken::new();
+    let before = listing(&place.directory);
+    let refused = |program: &Path, name: &str, encryption: Option<&NewArchiveEncryption>| {
+        let destination = place.directory.join(name);
+        let error = create_with(
+            program,
+            &inputs,
+            &destination,
+            &self_extracting(false),
+            encryption,
+            &cancel,
+        )
+        .unwrap_err();
+        let ArchiveError::Unsupported(reason) = error else {
+            panic!("{name}: {error:?}");
+        };
+        reason
+    };
+    assert!(refused(&program, "Photos.7z", None).contains("must end in .exe"));
+    let encryption = NewArchiveEncryption {
+        password: password("secret"),
+        encrypt_names: false,
+    };
+    assert!(refused(&program, "Photos.exe", Some(&encryption)).contains("cannot have a password"));
+    assert!(
+        refused(
+            &place.directory.join("missing/arcforge-sfx.exe"),
+            "Photos.exe",
+            None
+        )
+        .contains("is missing")
+    );
+    let mut overlay = stub.clone();
+    overlay.extend_from_slice(b"7z after it");
+    let damaged = packaged_program(&place, &overlay);
+    assert!(refused(&damaged, "Photos.exe", None).contains("data after its image"));
+    fs::write(&damaged, b"MZ but nothing else").unwrap();
+    assert!(refused(&damaged, "Photos.exe", None).contains("not a Windows program"));
+    assert_eq!(listing(&place.directory), before);
+
+    // The shared check refuses the same before a creation starts.
+    let options = self_extracting(false);
+    assert!(options.format.encryption_problem(false).is_some());
+    assert_eq!(options.format.extension(), "exe");
+    assert!(
+        check_creation(
+            &inputs,
+            &place.directory.join("Photos.7z"),
+            &options,
+            false,
+            &StreamLimits::user_started(),
+            &cancel,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_canceled_or_refused_self_extracting_creation_leaves_no_file_and_keeps_an_existing_one() {
+    let place = TempArchive::new(b"");
+    let inputs = new_inputs(&place);
+    let stub = arcforge_sfx::pe::test_program(0x8664, 0x600, b"stub");
+    let program = packaged_program(&place, &stub);
+    let existing = place.directory.join("Photos.exe");
+    fs::write(&existing, b"an older program").unwrap();
+    let before = listing(&place.directory);
+    let error = create_with(
+        &program,
+        &inputs,
+        &existing,
+        &self_extracting(false),
+        None,
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(!matches!(error, ArchiveError::Unsupported(_)), "{error:?}");
+    assert_eq!(fs::read(&existing).unwrap(), b"an older program");
+
+    let cancel = CancellationToken::new();
+    let destination = place.directory.join("Photos (2).exe");
+    let error = crate::archive::sevenz::with_self_extracting_program(&program, || {
+        create_archive(
+            &inputs,
+            &destination,
+            &self_extracting(true),
+            &StreamLimits::user_started(),
+            &cancel,
+            &mut |progress| {
+                if progress.entries_done > 0 {
+                    cancel.cancel();
+                }
+            },
+        )
+    })
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::Cancelled), "{error:?}");
+    assert_eq!(listing(&place.directory), before);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn only_arcforge_for_windows_creates_self_extracting_archives() {
+    let place = TempArchive::new(b"");
+    let inputs = new_inputs(&place);
+    let destination = place.directory.join("Photos.exe");
+    let error = create_archive(
+        &inputs,
+        &destination,
+        &self_extracting(false),
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    let ArchiveError::Unsupported(reason) = error else {
+        panic!("{error:?}");
+    };
+    assert!(reason.contains("only ArcForge for Windows"), "{reason}");
+    assert!(!destination.exists());
 }

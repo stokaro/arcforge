@@ -2419,7 +2419,11 @@ impl ArchiveWorkspace {
                 // A preset's solid blocks stay.
                 let solid = creation.sevenz().is_some_and(|sevenz| sevenz.solid);
                 creation.options.format =
-                    CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
+                    CreateFormat::SevenZip(SevenZipWriteOptions {
+                        level,
+                        solid,
+                        self_extracting: false,
+                    });
                 creation.problem = None;
                 creation.step = Step::Review;
             }

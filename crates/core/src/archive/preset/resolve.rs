@@ -808,6 +808,7 @@ fn create_options(resolved: &CreatePreset) -> CreateOptions {
             PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
                 level: narrow,
                 solid: resolved.solid.unwrap_or(false),
+                self_extracting: false,
             }),
             PresetFormat::Rar(version) => CreateFormat::Rar(RarWriteOptions {
                 version,

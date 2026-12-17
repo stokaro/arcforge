@@ -452,3 +452,27 @@ fn the_built_program_extracts_the_archive_appended_to_it() {
     let output = Command::new(&trailing).args(["-t", "-y"]).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
 }
+
+#[test]
+fn the_program_decodes_storing_and_lzma_but_no_other_codec_or_aes() {
+    for method in [
+        EncoderMethod::COPY,
+        EncoderMethod::LZMA,
+        EncoderMethod::LZMA2,
+        EncoderMethod::BCJ_X86_FILTER,
+        EncoderMethod::BCJ_ARM64_FILTER,
+        EncoderMethod::DELTA_FILTER,
+    ] {
+        assert!(arcforge_sfx::decodes(method.id()), "{method:?}");
+    }
+    for method in [
+        EncoderMethod::AES256_SHA256,
+        EncoderMethod::PPMD,
+        EncoderMethod::BZIP2,
+        EncoderMethod::DEFLATE,
+        EncoderMethod::ZSTD,
+        EncoderMethod::BCJ2_FILTER,
+    ] {
+        assert!(!arcforge_sfx::decodes(method.id()), "{method:?}");
+    }
+}
