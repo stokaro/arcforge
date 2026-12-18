@@ -1,9 +1,10 @@
 use super::*;
+use std::ffi::OsStr;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn fixture(root: &Path) -> Link {
-    let source = root.join("Builder's Sample.app/Contents/MacOS/arcforge-cli");
+    let source = root.join("Builder's Sample.app/Contents/MacOS/afc");
     fs::create_dir_all(source.parent().unwrap()).unwrap();
     fs::write(&source, b"example").unwrap();
     fs::set_permissions(&source, fs::Permissions::from_mode(0o755)).unwrap();
@@ -49,7 +50,7 @@ fn files_directories_and_manual_links_even_to_this_bundle_are_conflicts() {
     fs::remove_dir(&path).unwrap();
     for target in [
         &link.source,
-        &root.path().join("Missing.app/Contents/MacOS/arcforge-cli"),
+        &root.path().join("Missing.app/Contents/MacOS/afc"),
     ] {
         symlink(target, &path).unwrap();
         assert_eq!(link.inspect(), Err(Problem::Conflict));
@@ -86,7 +87,7 @@ fn repair_only_after_the_user_chooses_the_moved_app() {
     let old = fixture(root.path());
     old.apply(&Change::Install).unwrap();
     let new = Link {
-        source: root.path().join("New.app/Contents/MacOS/arcforge-cli"),
+        source: root.path().join("New.app/Contents/MacOS/afc"),
         ..old.clone()
     };
     fs::create_dir_all(new.source.parent().unwrap()).unwrap();
@@ -125,7 +126,7 @@ fn a_missing_or_translocated_executable_does_not_leave_a_link() {
     let root = tempfile::tempdir().unwrap();
     let mut link = fixture(&root.path().join("AppTranslocation/session"));
     assert_eq!(link.apply(&Change::Install), Err(Problem::Transient));
-    link.source = root.path().join("Missing.app/Contents/MacOS/arcforge-cli");
+    link.source = root.path().join("Missing.app/Contents/MacOS/afc");
     assert_eq!(link.apply(&Change::Install), Err(Problem::NoTool));
     assert!(!link.folder.exists());
 }
@@ -217,10 +218,110 @@ fn the_system_prompt_cancellation_uses_the_canceled_reply() {
 fn the_install_report_uses_the_short_home_relative_link_for_the_user() {
     let dir = tempfile::tempdir().unwrap();
     let link = fixture(dir.path());
-    let super::super::Reply::Report(_, message) = super::super::installed(&link, "Done") else {
-        panic!("expected an installation report")
-    };
-    assert!(message.contains("~/.local/bin/arcforge-cli"));
+    let message = super::super::installed_detail(&link, OsStr::new("/usr/bin:/bin"), false);
+    assert!(message.contains("~/.local/bin/afc"));
     assert!(!message.contains(dir.path().to_str().unwrap()));
     assert!(message.contains("export PATH=\"$HOME/.local/bin:$PATH\""));
+    assert!(!message.contains("arcforge-cli"));
+}
+
+/// A link as an earlier version made it under the old name, with its receipt.
+fn old_link(link: &Link, target: &Path) -> PathBuf {
+    fs::create_dir_all(&link.folder).unwrap();
+    let path = link.old_path();
+    symlink(target, &path).unwrap();
+    let stamp = Command::new("/usr/bin/stat")
+        .args(["-f", "%i:%B"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    let stamp = String::from_utf8(stamp.stdout).unwrap();
+    let written = Command::new("/usr/bin/xattr")
+        .args(["-s", "-w", "com.stokaro.arcforge.cli-link", stamp.trim()])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(written.success());
+    path
+}
+
+#[test]
+fn the_link_of_an_earlier_version_goes_and_only_that_one() {
+    let root = tempfile::tempdir().unwrap();
+    let link = fixture(root.path());
+    let previous = root.path().join("Old.app/Contents/MacOS/arcforge-cli");
+    let old = old_link(&link, &previous);
+    let State::Old(id) = link.inspect().unwrap() else {
+        panic!("the old link is not seen")
+    };
+    assert_eq!(
+        link.apply(&Change::Retire("1:1".into())),
+        Err(Problem::Conflict)
+    );
+    assert!(old.is_symlink());
+    assert_eq!(link.apply(&Change::Retire(id)), Ok(true));
+    assert!(!old.is_symlink());
+    assert_eq!(link.inspect(), Ok(State::Missing));
+
+    // An install takes it away too.
+    let old = old_link(&link, &previous);
+    assert_eq!(link.apply(&Change::Install), Ok(true));
+    assert!(!old.is_symlink());
+    assert_eq!(fs::read_link(link.path()).unwrap(), link.source);
+    let State::Current(id) = link.inspect().unwrap() else {
+        panic!("not ours")
+    };
+    assert_eq!(link.apply(&Change::Remove(id)), Ok(false));
+
+    // A link of the same name that somebody else made stays.
+    symlink(&previous, &old).unwrap();
+    assert_eq!(link.inspect(), Ok(State::Missing));
+    assert_eq!(link.apply(&Change::Install), Ok(false));
+    assert_eq!(fs::read_link(&old).unwrap(), previous);
+    let copy = link.folder.join("copy");
+    fs::rename(&old, &copy).unwrap();
+    fs::write(&old, "another program").unwrap();
+    let State::Current(id) = link.inspect().unwrap() else {
+        panic!("not ours")
+    };
+    assert_eq!(link.apply(&Change::Remove(id)), Ok(false));
+    assert_eq!(fs::read_to_string(&old).unwrap(), "another program");
+}
+
+#[test]
+fn another_afc_is_named_and_left_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let link = fixture(root.path());
+    fs::create_dir_all(&link.folder).unwrap();
+    fs::write(link.path(), "#!/bin/sh\n").unwrap();
+    assert_eq!(link.occupant().as_deref(), Some("a file"));
+    fs::remove_file(link.path()).unwrap();
+    symlink("/opt/other/afc", link.path()).unwrap();
+    assert_eq!(link.occupant().as_deref(), Some("a link to /opt/other/afc"));
+    assert_eq!(link.apply(&Change::Install), Err(Problem::Conflict));
+    fs::remove_file(link.path()).unwrap();
+    assert_eq!(link.occupant(), None);
+}
+
+#[test]
+fn another_afc_earlier_in_path_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let link = fixture(root.path());
+    link.apply(&Change::Install).unwrap();
+    let other = root.path().join("Other bin");
+    fs::create_dir(&other).unwrap();
+    let program = other.join("afc");
+    fs::write(&program, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = |folders: &[&Path]| std::env::join_paths(folders).unwrap();
+    let first = path(&[&other, &link.folder]);
+    assert_eq!(link.shadowed_by(&first), Some(program.clone()));
+    assert_eq!(link.shadowed_by(&path(&[&link.folder, &other])), None);
+    let message = super::super::installed_detail(&link, &first, true);
+    assert!(message.contains(program.to_str().unwrap()), "{message}");
+    assert!(message.contains(link.source.to_str().unwrap()), "{message}");
+    assert!(message.contains("arcforge-cli link of an earlier version"));
+    // A file that cannot run is not a program.
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(link.shadowed_by(&first), None);
 }

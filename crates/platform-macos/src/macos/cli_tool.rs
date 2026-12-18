@@ -25,8 +25,8 @@ pub(super) fn available() -> bool {
 
 pub(super) fn choose(task: Task, appearance: Appearance) {
     let question = match task {
-        Task::Install => "Where do you want to install arcforge-cli?",
-        Task::Remove => "Where do you want to remove arcforge-cli?",
+        Task::Install => "Where do you want to install the command-line tool afc?",
+        Task::Remove => "Where do you want to remove the command-line tool afc?",
     };
     let detail = "Only for Me uses ~/.local/bin. All Users uses /usr/local/bin and requires administrator approval. Only the link changes. The tool stays inside ArcForge.";
     show(
@@ -52,11 +52,15 @@ enum Reply {
     Confirm(Link, Change, &'static str),
 }
 
-fn display_path(scope: Scope) -> &'static str {
+fn display_folder(scope: Scope) -> &'static str {
     match scope {
-        Scope::User => "~/.local/bin/arcforge-cli",
-        Scope::System => "/usr/local/bin/arcforge-cli",
+        Scope::User => "~/.local/bin",
+        Scope::System => "/usr/local/bin",
     }
+}
+
+fn display_path(scope: Scope) -> String {
+    format!("{}/afc", display_folder(scope))
 }
 
 fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
@@ -66,7 +70,16 @@ fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
     }
     let state = link.inspect()?;
     let (id, description) = match state {
-        State::Missing if task == Task::Install => return apply(&link, &Change::Install),
+        State::Missing | State::Old(_) if task == Task::Install => {
+            return apply(&link, &Change::Install);
+        }
+        State::Old(id) => {
+            return Ok(Reply::Confirm(
+                link,
+                Change::Retire(id),
+                "There is no afc link. This is the arcforge-cli link that an earlier version of ArcForge made.",
+            ));
+        }
         State::Missing => {
             return Ok(Reply::Report(
                 "There’s no link to remove.",
@@ -74,7 +87,7 @@ fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
             ));
         }
         State::Current(_) if task == Task::Install => {
-            return Ok(installed(&link, "arcforge-cli is already installed."));
+            return Ok(installed(&link, "afc is already installed.", false));
         }
         State::Current(id) => (id, "This link points to the current copy of ArcForge."),
         State::Stale(id) => (
@@ -90,35 +103,78 @@ fn prepare(task: Task, scope: Scope) -> Result<Reply, Problem> {
     Ok(Reply::Confirm(link, change, description))
 }
 
+/// The sentence about the link of an earlier version, when it went.
+const RETIRED: &str = "\n\nThe arcforge-cli link of an earlier version of ArcForge was removed. The program is called afc now.";
+
 fn apply(link: &Link, change: &Change) -> Result<Reply, Problem> {
-    link.apply(change)?;
+    let retired = link.apply(change)?;
     Ok(match change {
         Change::Remove(_) => Reply::Report(
             "The command-line link was removed.",
             format!(
-                "Removed {}. The tool is still in the app.",
-                display_path(link.scope)
+                "Removed {}. The tool is still in the app.{}",
+                display_path(link.scope),
+                if retired { RETIRED } else { "" }
             ),
         ),
-        Change::Repair(_) => installed(link, "The command-line link was repaired."),
-        Change::Install => installed(link, "arcforge-cli is installed."),
+        Change::Retire(_) => Reply::Report(
+            "The old command-line link was removed.",
+            format!(
+                "Removed {}/{}. The tool is still in the app, and its name is afc now.",
+                display_folder(link.scope),
+                link::OLD_TOOL
+            ),
+        ),
+        Change::Repair(_) => installed(link, "The command-line link was repaired.", retired),
+        Change::Install => installed(link, "afc is installed.", retired),
     })
 }
 
-fn installed(link: &Link, title: &'static str) -> Reply {
+fn installed(link: &Link, title: &'static str, retired: bool) -> Reply {
+    Reply::Report(
+        title,
+        installed_detail(link, &std::env::var_os("PATH").unwrap_or_default(), retired),
+    )
+}
+
+fn installed_detail(link: &Link, path: &std::ffi::OsStr, retired: bool) -> String {
     let mut detail = format!(
         "Linked {} to this copy of ArcForge.",
         display_path(link.scope)
     );
-    if !link.in_path(&std::env::var_os("PATH").unwrap_or_default()) {
-        let folder = match link.scope {
-            Scope::User => "$HOME/.local/bin",
-            Scope::System => "/usr/local/bin",
-        };
-        detail.push_str(&format!("\n\n{folder} isn’t on ArcForge’s PATH. If your shell also needs it, add this line to ~/.zshrc for zsh:\n\nexport PATH=\"{folder}:$PATH\""));
+    if retired {
+        detail.push_str(RETIRED);
     }
-    detail.push_str("\n\nOpen a new Terminal window and run arcforge-cli --version.");
-    Reply::Report(title, detail)
+    let folder = match link.scope {
+        Scope::User => "$HOME/.local/bin",
+        Scope::System => "/usr/local/bin",
+    };
+    if !link.in_path(path) {
+        detail.push_str(&format!("\n\n{folder} isn’t on ArcForge’s PATH. If your shell also needs it, add this line to ~/.zshrc for zsh:\n\nexport PATH=\"{folder}:$PATH\""));
+    } else if let Some(other) = link.shadowed_by(path) {
+        detail.push_str(&format!(
+            "\n\nAnother program called afc comes first on ArcForge’s PATH:\n\n{}\n\nA shell with the same PATH runs that one. Put {folder} before its folder in PATH, or run ArcForge’s tool by its full path:\n\n{}",
+            other.display(),
+            link.source().display()
+        ));
+    }
+    detail.push_str("\n\nOpen a new Terminal window and run afc --version.");
+    detail
+}
+
+/// Why the link was not made: the place is taken. The report names what is
+/// there and the program that works without a link.
+fn conflict(scope: Scope) -> Option<Reply> {
+    let link = Link::new(scope).ok()?;
+    let occupant = link.occupant()?;
+    Some(Reply::Report(
+        "Another afc is already there.",
+        format!(
+            "{} is {occupant}, which ArcForge didn’t create. ArcForge doesn’t replace it.\n\nRun ArcForge’s tool by its full path:\n\n{}\n\nOr remove or rename the other afc, then try again.",
+            display_path(scope),
+            link.source().display()
+        ),
+    ))
 }
 
 fn work(
@@ -130,9 +186,12 @@ fn work(
         return;
     }
     let started = std::thread::Builder::new()
-        .name("arcforge-cli-link".into())
+        .name("afc-link".into())
         .spawn(move || {
-            let answer = job();
+            let answer = match job() {
+                Err(Problem::Conflict) => conflict(scope).ok_or(Problem::Conflict),
+                answer => answer,
+            };
             let finish = RcBlock::new(move || {
                 WORKING.store(false, Ordering::Release);
                 present(appearance, scope, answer.clone());
@@ -150,16 +209,23 @@ fn work(
 fn present(appearance: Appearance, scope: Scope, result: Result<Reply, Problem>) {
     let (title, detail) = match result {
         Ok(Reply::Confirm(link, change, reason)) => {
-            let removing = matches!(change, Change::Remove(_));
+            let removing = matches!(change, Change::Remove(_) | Change::Retire(_));
             let (question, action) = if removing {
                 ("Remove this command-line link?", "Remove")
             } else {
-                ("Link arcforge-cli to this copy of ArcForge?", "Repair Link")
+                ("Link afc to this copy of ArcForge?", "Repair Link")
             };
             show(
                 appearance,
                 question,
-                &format!("{reason}\n\n{}", display_path(link.scope)),
+                &format!(
+                    "{reason}\n\n{}",
+                    match change {
+                        Change::Retire(_) =>
+                            format!("{}/{}", display_folder(link.scope), link::OLD_TOOL),
+                        _ => display_path(link.scope),
+                    }
+                ),
                 &[action],
                 removing,
                 move |answer| {
@@ -185,7 +251,7 @@ fn present(appearance: Appearance, scope: Scope, result: Result<Reply, Problem>)
                 Problem::NotInApplications => {
                     "To install for all users, first move ArcForge to /Applications and open it there."
                 }
-                Problem::NoTool => "Open the installed ArcForge app that includes arcforge-cli.",
+                Problem::NoTool => "Open the installed ArcForge app that includes afc.",
                 Problem::Failed => {
                     "Check that the folder is writable and allows links, then try again."
                 }
