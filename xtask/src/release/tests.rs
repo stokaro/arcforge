@@ -1528,10 +1528,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let doctor = json!({"schema_version":1,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":12,
+        "archive_provider_count":13,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2"],
+            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1597,6 +1597,11 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "operations":["list","info","preview","extract","test","hash"],
             "write":false,
             "encrypted_content":false,
+        }, {
+            "name":"libarchive-helper",
+            "operations":["list","info","preview","extract","hash"],
+            "write":false,
+            "encrypted_content":false,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;
@@ -1640,6 +1645,14 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let mut not_decrypting = doctor.clone();
     not_decrypting["data"]["providers"][2]["encrypted_content"] = json!(false);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&not_decrypting)?).is_err());
+    // A build that does not list the LHA provider fails.
+    let mut without_lha = doctor.clone();
+    without_lha["data"]["archive_provider_count"] = json!(12);
+    without_lha["data"]["providers"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(12);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&without_lha)?).is_err());
     // A build without the TAR provider fails.
     let mut without_tar = doctor.clone();
     without_tar["data"]["archive_provider_count"] = json!(4);

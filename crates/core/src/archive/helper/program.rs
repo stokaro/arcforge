@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::run::{Budget, run};
+use super::run::{Budget, Input, run};
 use super::tar_data::TarData;
 use super::{CONVERT_ARGUMENTS, VERIFY_ARGUMENTS, lha};
 use crate::BuildVariant;
@@ -214,7 +214,7 @@ pub(crate) fn check(path: &Path) -> Result<Program, String> {
     let ended = run(
         path,
         &[OsStr::new("--version")],
-        &mut std::io::empty(),
+        Input::Stream(std::io::empty()),
         &mut version,
         &budget(4096),
     )
@@ -245,7 +245,7 @@ pub(crate) fn check(path: &Path) -> Result<Program, String> {
     let ended = run(
         path,
         &CONVERT_ARGUMENTS.map(OsStr::new),
-        &mut probe.as_slice(),
+        probe_input(&probe)?,
         &mut data,
         &budget(lha::PROBE_LIMIT),
     )
@@ -279,7 +279,7 @@ pub(crate) fn check(path: &Path) -> Result<Program, String> {
     let ended = run(
         path,
         &VERIFY_ARGUMENTS.map(OsStr::new),
-        &mut probe.as_slice(),
+        probe_input(&probe)?,
         &mut extracted,
         &budget(lha::PROBE_LIMIT),
     )
@@ -296,6 +296,46 @@ pub(crate) fn check(path: &Path) -> Result<Program, String> {
         path: path.to_owned(),
         banner,
         libarchive,
+    })
+}
+
+/// The probe as the program gets an archive here.
+#[cfg(not(windows))]
+#[expect(clippy::unnecessary_wraps)]
+fn probe_input(probe: &[u8]) -> Result<Input<&[u8]>, String> {
+    Ok(Input::Stream(probe))
+}
+
+/// The probe as the program gets an archive here: a file, which Windows
+/// removes once the last handle, the program's, is closed.
+#[cfg(windows)]
+fn probe_input(probe: &[u8]) -> Result<Input<&'static [u8]>, String> {
+    use std::io::{Seek, Write};
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "arcforge-lha-check-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let file = || {
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .custom_flags(DELETE_ON_CLOSE)
+            .open(&path)?;
+        file.write_all(probe)?;
+        file.rewind()?;
+        Ok(file)
+    };
+    file().map(Input::File).map_err(|error: std::io::Error| {
+        format!(
+            "a small LHA archive to check it with could not be written to {}: {error}",
+            path.display()
+        )
     })
 }
 

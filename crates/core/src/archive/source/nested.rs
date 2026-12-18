@@ -1626,10 +1626,24 @@ fn open_through_helper(
         },
     };
     let mark_warning = keep_download_mark(mark, &writer);
+    #[cfg(windows)]
+    let file = helper_input(source, name, request)?;
     let deadline = std::time::Instant::now().checked_add(budget.remaining_time());
     helper::copy_checked(
         &program,
-        || SourceCursor::new(Arc::clone(source), budget),
+        || {
+            #[cfg(windows)]
+            {
+                Ok(helper::Input::<std::io::Empty>::File(file.rewound()?))
+            }
+            #[cfg(not(windows))]
+            {
+                Ok(helper::Input::Stream(SourceCursor::new(
+                    Arc::clone(source),
+                    budget,
+                )))
+            }
+        },
         &mut writer,
         &helper::Limits {
             cancel: budget.cancellation(),
@@ -1663,6 +1677,33 @@ fn open_through_helper(
     opened.format = chosen.format.clone();
     opened.contents.warnings.extend(mark_warning);
     Ok((copy, opened))
+}
+
+/// A private copy of the archive for the program to read as its standard
+/// input, which on Windows must be a file (see [`Input`]). It counts
+/// against the same temporary-disk budget and free-space reserve as the
+/// TAR, and is removed when the open ends.
+///
+/// [`Input`]: super::super::helper::Input
+#[cfg(windows)]
+fn helper_input(
+    source: &Arc<dyn ReadSource>,
+    name: &str,
+    request: &OpenRequest<'_>,
+) -> Result<super::Spool, ArchiveError> {
+    let mut writer = SpoolWriter::create(
+        request.budget,
+        name,
+        Some(source.len()),
+        request.spool_limit(),
+    )?
+    .with_progress(&request.progress);
+    std::io::copy(
+        &mut SourceCursor::new(Arc::clone(source), request.budget),
+        &mut writer,
+    )?;
+    source.check_unchanged()?;
+    writer.finish(source.identity().clone(), None)
 }
 
 #[cfg(arcforge_variant = "unpacker-free")]

@@ -104,6 +104,7 @@ impl LhaFacts {
 }
 pub use program::{PROGRAM_VARIABLE, Program};
 pub(crate) use program::{known_missing_reason, missing_reason, program};
+pub(crate) use run::Input;
 use run::{Budget, Ended, run};
 use tar_data::{Listed, TarData};
 
@@ -135,7 +136,7 @@ pub(crate) struct Limits<'a> {
 /// must give the archive from its start each time.
 pub(crate) fn copy_checked<R: Read>(
     program: &Program,
-    mut input: impl FnMut() -> R,
+    mut input: impl FnMut() -> Result<Input<R>, ArchiveError>,
     copy: &mut dyn Write,
     limits: &Limits<'_>,
 ) -> Result<Listed, ArchiveError> {
@@ -152,7 +153,7 @@ pub(crate) fn copy_checked<R: Read>(
     let ended = run(
         &program.path,
         &CONVERT_ARGUMENTS.map(OsStr::new),
-        &mut input(),
+        input()?,
         &mut data,
         &budget(u64::MAX, "helper output"),
     )?;
@@ -162,7 +163,7 @@ pub(crate) fn copy_checked<R: Read>(
     let ended = run(
         &program.path,
         &VERIFY_ARGUMENTS.map(OsStr::new),
-        &mut input(),
+        input()?,
         &mut extracted,
         // More than the copy's files hold is already a difference.
         &budget(listed.data.saturating_add(1), "checked helper output"),

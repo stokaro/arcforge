@@ -368,7 +368,7 @@ mod runs {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    use super::super::run::{Budget, Ended, run};
+    use super::super::run::{Budget, Ended, Input, run};
     use crate::archive::{ArchiveError, CancellationToken};
 
     fn shell(
@@ -383,7 +383,7 @@ mod runs {
         let result = run(
             Path::new("/bin/sh"),
             &[OsStr::new("-c"), OsStr::new(command)],
-            &mut &input[..],
+            Input::Stream(input),
             &mut output,
             &Budget {
                 cancel,
@@ -411,6 +411,37 @@ mod runs {
         assert_eq!(output, b"through the pipe");
         assert_eq!(ended.status.code(), Some(3));
         assert_eq!(ended.errors.trim(), "done");
+    }
+
+    /// As on Windows, where the program reads the archive from a file.
+    #[test]
+    fn a_file_is_read_by_the_program_from_its_position() {
+        use std::io::{Seek, SeekFrom};
+        let path = std::env::temp_dir().join(format!("arcforge-input-{}", std::process::id()));
+        std::fs::write(&path, b"skipped, then read").unwrap();
+        let mut file = std::fs::File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        file.seek(SeekFrom::Start(9)).unwrap();
+        let mut output = Vec::new();
+        let cancel = CancellationToken::new();
+        let ended = run(
+            Path::new("/bin/cat"),
+            &[],
+            Input::<std::io::Empty>::File(file),
+            &mut output,
+            &Budget {
+                cancel: &cancel,
+                deadline: None,
+                time_limit: "test time",
+                max_input: 0,
+                input_limit: "test input",
+                max_output: u64::MAX,
+                output_limit: "test output",
+            },
+        )
+        .unwrap();
+        assert!(ended.status.success());
+        assert_eq!(output, b"then read");
     }
 
     #[test]

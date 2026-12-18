@@ -50,8 +50,8 @@ Neither program is linked into ArcForge or shipped with it.
    output in text mode.
 3. **Convert.** `bsdtar -c -P -f - --format pax @-` reads the archive on
    standard input and writes a PAX TAR to standard output. The archive's
-   bytes reach the program only through its standard input: no file name, and no
-   option from the archive, is ever on its command line. ArcForge reads
+   bytes reach the program only through its standard input: no file name,
+   and no option from the archive, is ever on its command line. ArcForge reads
    the stream as it passes to a private copy. It checks every header
    checksum, the size each member takes and the end marker, and computes
    the SHA-256 of the regular files' data in member order.
@@ -88,6 +88,15 @@ it keeps as raw bytes. A method libarchive does not decode, such as
   while a write waits. A socket fails that write with `EPIPE`: std writes
   with `MSG_NOSIGNAL` on Linux, and the socket has `SO_NOSIGPIPE` on
   macOS.
+- On Windows the program's standard input is a file: a second private copy,
+  of the archive itself, under the same temporary-disk limit and free-space
+  reserve, removed when the open ends. libarchive's ZIP reader seeks to the
+  end of the input while libarchive tells formats apart. On a Windows pipe
+  that seek does not fail, and what was already read is lost: `tar.exe`
+  3.8.4 on Windows Server 2022 listed an LHA archive from `type x.lzh |
+  tar -tf -` as empty with exit status 0, and the same file through
+  `< x.lzh` correctly. TAR input is not affected, because libarchive skips
+  the ZIP reader once it has recognized a TAR.
 - The first check of a program runs without holding the cache's lock, so
   the list of files, which asks only what is known, never waits for it,
   and the Formats pane builds its full report on another thread.
@@ -100,8 +109,8 @@ it keeps as raw bytes. A method libarchive does not decode, such as
   space reserve. The extraction pass may write at most the copy's data
   plus one byte. The last 16 KiB of standard error are kept, and the
   check runs are bounded to 64 KiB.
-- The threads that write and read own only their own ends. The run waits in 20 ms steps
-  that check cancellation and the deadline.
+- The threads that write and read own only their own ends. The run waits in
+  20 ms steps that check cancellation and the deadline.
 - LHA has no encryption, so no password ever reaches the program.
 
 ## Editions

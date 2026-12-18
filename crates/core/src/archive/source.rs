@@ -1018,6 +1018,17 @@ impl Spool {
     pub fn crc32(&self) -> u32 {
         self.crc32
     }
+
+    /// The copy's file at its start, for a program to read as its standard
+    /// input. It shares its position with the copy's own handle, so only
+    /// one program at a time may read it, and the copy not at all.
+    #[cfg(windows)]
+    pub(in crate::archive) fn rewound(&self) -> io::Result<File> {
+        use std::io::Seek;
+        let mut file = self.file.try_clone()?;
+        file.rewind()?;
+        Ok(file)
+    }
 }
 
 impl ReadSource for Spool {

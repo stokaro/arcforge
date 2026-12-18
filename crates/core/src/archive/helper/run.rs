@@ -78,15 +78,30 @@ pub(super) struct Ended {
     pub errors: String,
 }
 
-/// Run `program` with `arguments`, write `input` to it and pass what it
+/// What the program reads on its standard input.
+///
+/// Windows needs the file. While libarchive tells formats apart, its ZIP
+/// reader seeks to the end of the input; on a Windows pipe that seek
+/// succeeds and drops what was read, so `tar.exe` takes an LHA archive that
+/// comes through a pipe for an empty one, with exit status 0.
+pub(crate) enum Input<R> {
+    /// Written to the program as it takes it.
+    #[cfg_attr(windows, allow(dead_code))]
+    Stream(R),
+    /// Read by the program itself, from where the file is positioned.
+    #[cfg(any(windows, test))]
+    File(std::fs::File),
+}
+
+/// Run `program` with `arguments`, give it `input` and pass what it
 /// writes to `output`. Fails without waiting for the program, after ending
 /// it and what it started, when the work is canceled, a limit is passed,
 /// `input` or `output` fails, or the program leaves its output open after
 /// it ended.
-pub(super) fn run(
+pub(super) fn run<R: Read>(
     program: &Path,
     arguments: &[&OsStr],
-    input: &mut dyn Read,
+    input: Input<R>,
     output: &mut dyn Write,
     budget: &Budget<'_>,
 ) -> Result<Ended, ArchiveError> {
@@ -110,8 +125,18 @@ pub(super) fn run(
             command.env(name, value);
         }
     }
-    let (stdin, ours) = input_channel().map_err(ArchiveError::from)?;
-    command.stdin(stdin);
+    let (mut stream, ours) = match input {
+        Input::Stream(stream) => {
+            let (stdin, ours) = input_channel().map_err(ArchiveError::from)?;
+            command.stdin(stdin);
+            (Some(stream), ours)
+        }
+        #[cfg(any(windows, test))]
+        Input::File(file) => {
+            command.stdin(file);
+            (None, None)
+        }
+    };
     let started = Running::start(&mut command);
     // The command keeps the program's end of the input until it is
     // replaced; the program alone must hold it, or its end would not end
@@ -128,7 +153,9 @@ pub(super) fn run(
         &mut running,
         to_program,
         from_program,
-        input,
+        stream
+            .as_mut()
+            .map_or(&mut io::empty() as &mut dyn Read, |stream| stream),
         output,
         budget,
     );
