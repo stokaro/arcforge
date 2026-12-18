@@ -9,7 +9,7 @@ description = "Research prototype of ArcForge's provider protocol and a host for
 
 # Not a member of the ArcForge workspace: nothing here is part of the product.
 [workspace]
-members = []
+members = ["wcx-module"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

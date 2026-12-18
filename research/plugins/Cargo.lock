@@ -14,6 +14,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-toy-wcx"
+version = "0.0.0"
+dependencies = [
+ "arcforge-plugins-research",
+ "windows-sys",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -19,7 +19,9 @@ use windows_sys::Win32::Security::Authorization::{
     EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT,
     SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
-use windows_sys::Win32::Security::Isolation::DeriveAppContainerSidFromAppContainerName;
+use windows_sys::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeleteAppContainerProfile,
+};
 use windows_sys::Win32::Security::{
     DACL_SECURITY_INFORMATION, FreeSid, PSID, SECURITY_CAPABILITIES,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT,
@@ -36,12 +38,12 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
+    CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, InitializeProcThreadAttributeList,
-    LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
+    LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-    STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 use super::wide;
@@ -65,7 +67,7 @@ pub enum Isolation {
 /// `module`, which the worker may read, and `work`, which it may change.
 pub struct Folders {
     root: PathBuf,
-    container: Option<Sid>,
+    container: Option<Container>,
 }
 
 impl Folders {
@@ -83,7 +85,7 @@ impl Folders {
         let root = std::env::temp_dir().join(&name);
         fs::create_dir(&root)?;
         let container = match isolation {
-            Isolation::AppContainer => Some(Sid::for_container(&name)?),
+            Isolation::AppContainer => Some(Container::new(&name)?),
             Isolation::Job { .. } => None,
         };
         let folders = Self { root, container };
@@ -131,35 +133,53 @@ impl Drop for Folders {
     }
 }
 
-/// The identity of an AppContainer, derived from its name alone: no profile
-/// is registered, and the next session has another one.
-struct Sid(PSID);
+/// The identity of an AppContainer and its registered profile. The profile
+/// has a folder and registry keys of its own, which go with it. Windows
+/// starts no process for an identity that is only derived from a name: the
+/// start fails with error 2.
+struct Container {
+    name: Vec<u16>,
+    sid: PSID,
+}
 
-impl Sid {
-    fn for_container(name: &str) -> io::Result<Self> {
+impl Container {
+    fn new(name: &str) -> io::Result<Self> {
         let name = wide(name);
         let mut sid: PSID = ptr::null_mut();
-        // SAFETY: The name ends with a NUL and `sid` receives a pointer that
-        // `FreeSid` frees.
-        let result = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+        // SAFETY: The strings end with a NUL, no capability is given, and
+        // `sid` receives a pointer that `FreeSid` frees.
+        let result = unsafe {
+            CreateAppContainerProfile(
+                name.as_ptr(),
+                name.as_ptr(),
+                name.as_ptr(),
+                ptr::null(),
+                0,
+                &mut sid,
+            )
+        };
         if result < 0 || sid.is_null() {
             return Err(io::Error::other(format!(
-                "no AppContainer identity ({result:#010x})"
+                "no AppContainer profile ({result:#010x})"
             )));
         }
-        Ok(Self(sid))
+        Ok(Self { name, sid })
     }
 }
 
-impl Drop for Sid {
+impl Drop for Container {
     fn drop(&mut self) {
-        // SAFETY: The pointer came from the call above and is freed once.
-        unsafe { FreeSid(self.0) };
+        // SAFETY: The name ends with a NUL; the pointer came from the call
+        // above and is freed once.
+        unsafe {
+            DeleteAppContainerProfile(self.name.as_ptr());
+            FreeSid(self.sid);
+        }
     }
 }
 
-/// Add `access` for `sid` to the folder's own list, for all that will be in it.
-fn grant(folder: &Path, sid: &Sid, access: u32) -> io::Result<()> {
+/// Add `access` for `container` to the folder's own list, for all that will be in it.
+fn grant(folder: &Path, container: &Container, access: u32) -> io::Result<()> {
     let name = wide(folder);
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
@@ -170,7 +190,7 @@ fn grant(folder: &Path, sid: &Sid, access: u32) -> io::Result<()> {
             MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
             TrusteeForm: TRUSTEE_IS_SID,
             TrusteeType: TRUSTEE_IS_UNKNOWN,
-            ptstrName: sid.0.cast(),
+            ptstrName: container.sid.cast(),
         },
     };
     let check = |code: u32| {
@@ -214,9 +234,12 @@ fn grant(folder: &Path, sid: &Sid, access: u32) -> io::Result<()> {
     }
 }
 
-/// Start the session's worker with `arguments`.
+/// Start the session's worker with `arguments`. The folders go when it ended.
+///
+/// The worker has no console. A hidden one needs a `conhost` process, which
+/// the limit of one process forbids, and the worker would end at its start.
 pub fn start(
-    folders: &Folders,
+    folders: Folders,
     arguments: &[&OsStr],
     isolation: Isolation,
     memory: Option<usize>,
@@ -230,10 +253,24 @@ pub fn start(
 struct Worker {
     process: OwnedHandle,
     job: OwnedHandle,
+    _folders: Folders,
+}
+
+/// Whether the process `id` still runs.
+pub fn runs(id: u32) -> bool {
+    // SAFETY: The calls take numbers and the handle just opened.
+    unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, id);
+        if handle.is_null() {
+            return false;
+        }
+        let handle = OwnedHandle::from_raw_handle(handle);
+        WaitForSingleObject(handle.as_raw_handle(), 0) != WAIT_OBJECT_0
+    }
 }
 
 fn spawn(
-    folders: &Folders,
+    folders: Folders,
     arguments: &[&OsStr],
     isolation: Isolation,
     memory: Option<usize>,
@@ -260,7 +297,7 @@ fn spawn(
         AppContainerSid: folders
             .container
             .as_ref()
-            .map_or(ptr::null_mut(), |sid| sid.0),
+            .map_or(ptr::null_mut(), |container| container.sid),
         // No capability: no network, no library of the user.
         Capabilities: ptr::null_mut(),
         CapabilityCount: 0,
@@ -305,7 +342,7 @@ fn spawn(
             ptr::null(),
             ptr::null(),
             1,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS,
             environment.as_ptr().cast(),
             folder.as_ptr(),
             &startup.StartupInfo,
@@ -323,7 +360,11 @@ fn spawn(
         )
     };
     Ok((
-        Worker { process, job },
+        Worker {
+            process,
+            job,
+            _folders: folders,
+        },
         Pipes {
             input: Box::new(to_worker),
             output: Box::new(from_worker),
@@ -445,6 +486,11 @@ fn environment(work: &Path) -> Vec<u16> {
         block.push(0);
     };
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    // Windows points it at the AppContainer's own folder, and starts no
+    // process without it.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        add("LOCALAPPDATA", &local);
+    }
     add("SystemRoot", &system);
     add("TEMP", work.as_os_str());
     add("TMP", work.as_os_str());

@@ -35,7 +35,20 @@ impl Machine {
 
 const IS_LIBRARY: u16 = 0x2000;
 
+/// The machine of a library, which a module must be.
 pub fn library_machine(file: &[u8]) -> Result<Machine, String> {
+    match header(file)? {
+        (machine, true) => Ok(machine),
+        (_, false) => Err("it is a Windows program and not a library".into()),
+    }
+}
+
+/// The machine of a program, for the worker.
+pub fn machine(file: &[u8]) -> Result<Machine, String> {
+    header(file).map(|(machine, _)| machine)
+}
+
+fn header(file: &[u8]) -> Result<(Machine, bool), String> {
     let not = || "it is not a Windows library".to_owned();
     let word = |at: usize| {
         let bytes = file.get(at..at.checked_add(2)?)?;
@@ -52,15 +65,16 @@ pub fn library_machine(file: &[u8]) -> Result<Machine, String> {
     {
         return Err(not());
     }
-    if word(header + 22).ok_or_else(not)? & IS_LIBRARY == 0 {
-        return Err(not());
-    }
-    match word(header + 4).ok_or_else(not)? {
-        0x014c => Ok(Machine::X86),
-        0x8664 => Ok(Machine::X86_64),
-        0xaa64 => Ok(Machine::Aarch64),
-        other => Err(format!(
-            "it is for the machine {other:#06x}, which has no worker"
-        )),
-    }
+    let library = word(header + 22).ok_or_else(not)? & IS_LIBRARY != 0;
+    let machine = match word(header + 4).ok_or_else(not)? {
+        0x014c => Machine::X86,
+        0x8664 => Machine::X86_64,
+        0xaa64 => Machine::Aarch64,
+        other => {
+            return Err(format!(
+                "it is for the machine {other:#06x}, which has no worker"
+            ));
+        }
+    };
+    Ok((machine, library))
 }

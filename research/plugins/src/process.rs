@@ -21,7 +21,7 @@ const END_GRACE: Duration = Duration::from_millis(500);
 /// The end of the worker's standard error that is kept.
 pub const DIAGNOSTICS: usize = 16 * 1024;
 
-pub trait Process: Send {
+pub trait Process {
     /// The exit code once the process ended.
     fn exited(&mut self) -> io::Result<Option<u32>>;
     /// End the process and everything it started, and wait for it.
