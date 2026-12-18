@@ -7,57 +7,39 @@ import AppIntents
 import Foundation
 import UniformTypeIdentifiers
 
-/// The format of a new archive. The raw values are the names presets and
-/// the command line use (`PresetFormat::name` in the core).
-enum ArchiveFormat: String, AppEnum {
-    case zip = "zip"
-    case sevenZip = "7z"
-    case rar = "rar"
-    case tar = "tar"
-    case tarGzip = "tar.gz"
-    case tarBzip2 = "tar.bz2"
-    case tarXz = "tar.xz"
-    case tarZstandard = "tar.zst"
+// The choices are strings and booleans, not AppEnum types: on macOS 26.6
+// Shortcuts showed an AppEnum parameter's cases in the editor, but a run
+// passed the extension no value for it (docs/decisions/shortcuts.md).
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Archive Format"
-    static let caseDisplayRepresentations: [ArchiveFormat: DisplayRepresentation] = [
-        .zip: "ZIP",
-        .sevenZip: "7z",
-        .rar: "RAR",
-        .tar: "TAR",
-        .tarGzip: "TAR, gzip",
-        .tarBzip2: "TAR, bzip2",
-        .tarXz: "TAR, XZ",
-        .tarZstandard: "TAR, Zstandard",
-    ]
+/// The formats Create Archive offers: those this edition writes, from the
+/// library. The value is the word presets and the command line use.
+struct FormatOptions: DynamicOptionsProvider {
+    struct Choice: Decodable {
+        let value: String
+        let title: String
+    }
+
+    func results() async throws -> IntentItemCollection<String> {
+        let text = arcforge_shortcuts_formats()
+        defer { arcforge_shortcuts_string_free(text) }
+        let json = text.map { String(cString: $0) } ?? "[]"
+        let choices = (try? JSONDecoder().decode([Choice].self, from: Data(json.utf8))) ?? []
+        return IntentItemCollection(sections: [
+            IntentItemSection(items: choices.map { IntentItem($0.value, title: "\($0.title)") }),
+        ])
+    }
 }
 
-/// What an action does when the archive or folder it would make exists.
-enum ExistingItemChoice: String, AppEnum {
-    case stop = "stop"
-    case keepBoth = "keep_both"
-
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "If It Exists"
-    static let caseDisplayRepresentations: [ExistingItemChoice: DisplayRepresentation] = [
-        .stop: DisplayRepresentation(title: "Stop", subtitle: "Write nothing and stop the shortcut"),
-        .keepBoth: DisplayRepresentation(title: "Keep Both", subtitle: "Add a number to the new name"),
-    ]
-}
-
-/// What a test found.
-enum ArchiveTestStatus: String, AppEnum {
-    case verified = "verified"
-    case damaged = "damaged"
-    case unverified = "unverified"
-    case incomplete = "incomplete"
-
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Test Status"
-    static let caseDisplayRepresentations: [ArchiveTestStatus: DisplayRepresentation] = [
-        .verified: DisplayRepresentation(title: "Intact", subtitle: "Every item matched its checksum"),
-        .damaged: DisplayRepresentation(title: "Damaged", subtitle: "Some items failed the check"),
-        .unverified: DisplayRepresentation(title: "Not Checked", subtitle: "Nothing is damaged; some items have no checksum"),
-        .incomplete: DisplayRepresentation(title: "Incomplete", subtitle: "A limit stopped the test"),
-    ]
+/// What a test found, as the result's Status shows it.
+enum TestStatus {
+    static func title(_ outcome: String) -> String {
+        switch outcome {
+        case "verified": "Intact"
+        case "damaged": "Damaged"
+        case "incomplete": "Incomplete"
+        default: "Not Checked"
+        }
+    }
 }
 
 /// The result of Test Archive. Shortcuts offers each property as a value
@@ -65,8 +47,10 @@ enum ArchiveTestStatus: String, AppEnum {
 struct ArchiveTestResult: TransientAppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Archive Test Result"
 
+    /// Intact, Damaged, Not Checked (nothing is damaged, but some items
+    /// have no checksum) or Incomplete (a limit stopped the test).
     @Property(title: "Status")
-    var status: ArchiveTestStatus
+    var status: String
 
     @Property(title: "Message")
     var message: String
@@ -81,7 +65,7 @@ struct ArchiveTestResult: TransientAppEntity {
     var damagedCount: Int
 
     init() {
-        status = .verified
+        status = ""
         message = ""
         damagedItems = []
         checkedCount = 0
@@ -121,9 +105,10 @@ struct CreateArchiveIntent: AppIntent, ProgressReportingIntent {
 
     @Parameter(
         title: "Format",
-        description: "Leave it empty for the preset's format, or ZIP."
+        description: "Leave it empty for the preset's format, or ZIP.",
+        optionsProvider: FormatOptions()
     )
-    var format: ArchiveFormat?
+    var format: String?
 
     @Parameter(
         title: "Level",
@@ -144,15 +129,19 @@ struct CreateArchiveIntent: AppIntent, ProgressReportingIntent {
     )
     var preset: String?
 
-    @Parameter(title: "If It Exists", default: .stop)
-    var ifExists: ExistingItemChoice
+    @Parameter(
+        title: "Keep Both",
+        description: "If an item of that name exists, add a number to the new name. When off, the action stops and writes nothing.",
+        default: false
+    )
+    var keepBoth: Bool
 
     static var parameterSummary: some ParameterSummary {
         Summary("Create \(\.$format) archive from \(\.$files) in \(\.$folder)") {
             \.$name
             \.$level
             \.$preset
-            \.$ifExists
+            \.$keepBoth
         }
     }
 
@@ -161,10 +150,10 @@ struct CreateArchiveIntent: AppIntent, ProgressReportingIntent {
             "operation": "create",
             "inputs": try paths(files),
             "folder": try path(folder),
-            "if_exists": ifExists.rawValue,
+            "if_exists": keepBoth ? "keep_both" : "stop",
         ]
         request["name"] = name
-        request["format"] = format?.rawValue
+        request["format"] = format
         request["level"] = level
         request["preset"] = preset
         request["settings"] = Runner.settingsPath
@@ -211,8 +200,12 @@ struct ExtractArchiveIntent: AppIntent, ProgressReportingIntent {
     )
     var preset: String?
 
-    @Parameter(title: "If It Exists", default: .stop)
-    var ifExists: ExistingItemChoice
+    @Parameter(
+        title: "Keep Both",
+        description: "If an item of that name exists, add a number to the new name. When off, the action stops and writes nothing.",
+        default: false
+    )
+    var keepBoth: Bool
 
     @Parameter(
         title: "Keep Partial Result",
@@ -224,7 +217,7 @@ struct ExtractArchiveIntent: AppIntent, ProgressReportingIntent {
     static var parameterSummary: some ParameterSummary {
         Summary("Extract \(\.$archive) into \(\.$folder)") {
             \.$name
-            \.$ifExists
+            \.$keepBoth
             \.$keepPartial
             \.$preset
         }
@@ -235,7 +228,7 @@ struct ExtractArchiveIntent: AppIntent, ProgressReportingIntent {
             "operation": "extract",
             "archive": try path(archive),
             "folder": try path(folder),
-            "if_exists": ifExists.rawValue,
+            "if_exists": keepBoth ? "keep_both" : "stop",
             "keep_partial": keepPartial,
         ]
         request["name"] = name
@@ -287,12 +280,11 @@ struct TestArchiveIntent: AppIntent, ProgressReportingIntent {
         guard outcome.status == "completed", let test = outcome.test else {
             throw ArchiveActionError(outcome.message)
         }
-        let status = ArchiveTestStatus(rawValue: test.outcome) ?? .unverified
-        if status == .damaged && stopIfDamaged {
+        if test.outcome == "damaged" && stopIfDamaged {
             throw ArchiveActionError(outcome.message)
         }
         let result = ArchiveTestResult()
-        result.status = status
+        result.status = TestStatus.title(test.outcome)
         result.message = outcome.message
         result.damagedItems = test.problems
         result.checkedCount = Int(test.verified)

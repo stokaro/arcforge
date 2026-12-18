@@ -252,7 +252,7 @@ pub(crate) fn destination(
             return Err(Failure::new(
                 "destination_exists",
                 format!(
-                    "“{}” already exists in “{}”. Nothing was written. Choose another name, or set If It Exists to Keep Both.",
+                    "“{}” already exists in “{}”. Nothing was written. Choose another name, or turn on Keep Both.",
                     escape_display(&name.to_string_lossy()),
                     escape_display(&folder.to_string_lossy())
                 ),

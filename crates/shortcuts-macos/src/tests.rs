@@ -293,23 +293,30 @@ fn the_free_edition_refuses_7z_and_the_full_one_writes_it() {
 }
 
 #[test]
-fn every_format_of_the_action_is_a_preset_format() {
-    let source = include_str!("../swift/Intents.swift");
-    let formats: Vec<_> = source
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("case "))
-        .filter_map(|case| case.split('"').nth(1))
-        .filter(|value| value.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'))
-        .filter(|value| arcforge_core::archive::preset::PresetFormat::parse(value).is_some())
-        .collect();
-    for name in [
-        "zip", "7z", "rar", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst",
-    ] {
+fn the_offered_formats_are_the_ones_the_edition_writes() {
+    use arcforge_core::archive::preset::PresetFormat;
+    let offered = crate::formats();
+    let values: Vec<_> = offered.iter().map(|choice| choice.value.as_str()).collect();
+    for format in &offered {
+        let parsed = PresetFormat::parse(&format.value).expect("a preset format");
+        assert_eq!(parsed.label(), format.title);
         assert!(
-            formats.contains(&name),
-            "{name} is not a case of ArchiveFormat"
+            !matches!(parsed, PresetFormat::Stream(_)),
+            "{}",
+            format.value
         );
     }
+    for name in ["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
+        assert!(values.contains(&name), "{name} is not offered: {values:?}");
+    }
+    let full = arcforge_core::BuildVariant::CURRENT
+        .has(arcforge_core::EditionFeature::RarSevenZipAndCabWriting);
+    for name in ["7z", "rar", "rar4"] {
+        assert_eq!(values.contains(&name), full, "{name}: {values:?}");
+    }
+    assert!(!values.contains(&"gzip"));
+    let json: serde_json::Value = serde_json::from_str(&crate::formats_json()).unwrap();
+    assert_eq!(json[0], serde_json::json!({"value": "zip", "title": "ZIP"}));
 }
 
 #[test]

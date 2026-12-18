@@ -147,6 +147,15 @@ pub unsafe extern "C" fn arcforge_shortcuts_job_priority(
     i32::from(canceled)
 }
 
+/// The formats Create Archive offers, as a JSON array of objects with
+/// `value` and `title`. Free it with `arcforge_shortcuts_string_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn arcforge_shortcuts_formats() -> *mut c_char {
+    CString::new(crate::formats_json())
+        .unwrap_or_default()
+        .into_raw()
+}
+
 /// Free a string a function here returned.
 ///
 /// # Safety
@@ -228,7 +237,7 @@ mod tests {
             .filter_map(|rest| rest.split('(').next())
             .filter(|name| name.starts_with("arcforge_shortcuts_"))
             .collect();
-        assert_eq!(exported.len(), 8);
+        assert_eq!(exported.len(), 9);
         for name in exported {
             assert!(header.contains(&format!("{name}(")), "{name}");
         }

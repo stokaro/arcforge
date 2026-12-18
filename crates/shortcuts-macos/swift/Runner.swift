@@ -57,6 +57,14 @@ struct Outcome: Decodable {
 /// The path of a file Shortcuts handed over. Shortcuts gives an action
 /// the file itself, with access to it, for a file the user chose or a
 /// previous action made.
+/// A choice as the log may show it: a short word, or "other" for any other
+/// text, which a variable may have filled with a name.
+func choice(_ value: Any) -> String {
+    let text = "\(value)"
+    let word = text.count <= 12 && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_") }
+    return word ? text : "other"
+}
+
 func path(_ file: IntentFile) throws -> String {
     guard let url = file.fileURL, url.isFileURL else {
         throw ArchiveActionError("“\(file.filename)” is not a file on this Mac. Save it to a folder first.")
@@ -149,7 +157,7 @@ enum Runner {
         progress.cancellationHandler = { job.cancel() }
         // The choices, never a name or a path.
         let choices = ["format", "level", "if_exists", "keep_partial"]
-            .compactMap { key in request[key].map { "\(key)=\($0)" } }
+            .compactMap { key in request[key].map { "\(key)=\(choice($0))" } }
             .joined(separator: " ")
         let preset = request["preset"] == nil ? "" : " preset"
         log.notice("\(operation, privacy: .public) starts with \(files.count) files \(choices, privacy: .public)\(preset, privacy: .public)")

@@ -264,6 +264,44 @@ pub fn run_json(request: &str, job: &Job) -> String {
     })
 }
 
+/// A format Create Archive offers: the word the request uses and the name
+/// Shortcuts shows.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct FormatChoice {
+    pub value: String,
+    pub title: String,
+}
+
+/// The formats Create Archive offers: every archive format this edition
+/// writes, in the order of ArcForge's menus. A single compressed file, such
+/// as a `.gz`, holds one file, not the items of a shortcut, so it is left
+/// out.
+pub fn formats() -> Vec<FormatChoice> {
+    use arcforge_core::archive::preset::PresetFormat;
+    use arcforge_core::{BuildVariant, EditionFeature};
+    PresetFormat::writable()
+        .into_iter()
+        .filter(|format| match format {
+            PresetFormat::Stream(_) => false,
+            PresetFormat::Zip | PresetFormat::Tar(_) => {
+                BuildVariant::CURRENT.has(EditionFeature::Creating)
+            }
+            PresetFormat::SevenZip | PresetFormat::Rar(_) | PresetFormat::Cab => {
+                BuildVariant::CURRENT.has(EditionFeature::RarSevenZipAndCabWriting)
+            }
+        })
+        .map(|format| FormatChoice {
+            value: format.name(),
+            title: format.label(),
+        })
+        .collect()
+}
+
+/// [`formats`] as JSON, the form the C ABI passes.
+pub fn formats_json() -> String {
+    serde_json::to_string(&formats()).unwrap_or_else(|_| "[]".into())
+}
+
 /// The settings to resolve presets and defaults with. A preset needs the
 /// file; without one the defaults apply.
 pub(crate) fn settings(

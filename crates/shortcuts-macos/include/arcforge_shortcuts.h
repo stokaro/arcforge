@@ -35,6 +35,10 @@ int32_t arcforge_shortcuts_job_progress(const ArcforgeShortcutsJob *job);
 /* 1 once the job counts as canceled in Shortcuts, which cancels it. */
 int32_t arcforge_shortcuts_job_priority(const ArcforgeShortcutsJob *job, int32_t priority, uint64_t milliseconds);
 
+/* The formats Create Archive offers, as JSON: [{"value": "zip",
+ * "title": "ZIP"}, ...]. Free it with arcforge_shortcuts_string_free. */
+char *arcforge_shortcuts_formats(void);
+
 void arcforge_shortcuts_string_free(char *text);
 
 #endif
