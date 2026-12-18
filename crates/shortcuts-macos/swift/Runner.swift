@@ -147,7 +147,12 @@ enum Runner {
         let job = JobHandle()
         progress.totalUnitCount = 1000
         progress.cancellationHandler = { job.cancel() }
-        log.notice("\(operation, privacy: .public) starts with \(files.count) files")
+        // The choices, never a name or a path.
+        let choices = ["format", "level", "if_exists", "keep_partial"]
+            .compactMap { key in request[key].map { "\(key)=\($0)" } }
+            .joined(separator: " ")
+        let preset = request["preset"] == nil ? "" : " preset"
+        log.notice("\(operation, privacy: .public) starts with \(files.count) files \(choices, privacy: .public)\(preset, privacy: .public)")
         let started = DispatchTime.now()
         let watcher = Thread {
             watch(job, progress: progress, started: started)

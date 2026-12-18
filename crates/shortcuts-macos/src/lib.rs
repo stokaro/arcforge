@@ -237,6 +237,9 @@ impl Outcome {
 /// Do what `request` asks, to its end. A cancel through `job` stops the
 /// work at the core's next check and removes what it wrote.
 pub fn run(request: &Request, job: &Job) -> Outcome {
+    // The extension runs in the App Sandbox with the files and folders the
+    // shortcut passed, and not the folders they are in.
+    arcforge_core::archive::assume_files_only();
     let outcome = match request {
         Request::Create(request) => create::run(request, job),
         Request::Extract(request) => extract::run(request, job),
