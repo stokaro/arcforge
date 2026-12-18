@@ -4129,12 +4129,13 @@ pub(super) fn validate_new_archive_panel(value: &Value) -> Result<()> {
         || !value["workspace_error"].is_null()
         || panel["name"] != "Agenda.txt.zip"
         || panel["selected"] != 0
-        || formats.len() != 19 + usize::from(windows)
+        || formats.len() != 20 + usize::from(windows)
         || !sfx
         || formats.first() != Some(&json!({"name": "ZIP archive", "extension": "zip"}))
         || !offered("7z archive", "7z")
         || !offered("RAR archive", "rar")
         || !offered("CAB archive", "cab")
+        || !offered("WIM image", "wim")
         || !offered("TAR archive", "tar")
         || !offered("TAR archive with gzip", "tar.gz")
         || !offered("XZ file", "xz")
@@ -7817,6 +7818,7 @@ mod tests {
             ("7z archive", "7z"),
             ("RAR archive", "rar"),
             ("CAB archive", "cab"),
+            ("WIM image", "wim"),
             ("TAR archive", "tar"),
         ]
         .map(|(name, extension)| (name.to_owned(), extension.to_owned()))
