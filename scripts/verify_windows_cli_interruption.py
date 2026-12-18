@@ -128,7 +128,7 @@ def check_ctrl_c_extraction(cli, root, temporary, environment, report):
     partial_size = partial.stat().st_size
     report["partial_file_bytes"] = partial_size
     if not (
-        process.returncode == 130 and stdout == b"" and document["schema_version"] == 1
+        process.returncode == 130 and stdout == b"" and document["schema_version"] == 2
         and document["kind"] == "error" and data["exit_code"] == 130 and data["error"]["kind"] == "cancelled"
         and extracted["status"] == "cancelled" and extracted["completed_entries"] == [0]
         and extracted["files_written"] == 1 and report["source_unchanged"] and report["private_sessions"] == 0
@@ -179,7 +179,7 @@ def run(cli, report):
         document = json.loads(stderr)
         data = document["data"]
         report["error_document"] = document
-        if not (process.returncode == 130 and stdout == b"" and document["schema_version"] == 1
+        if not (process.returncode == 130 and stdout == b"" and document["schema_version"] == 2
                 and document["kind"] == "error" and data["exit_code"] == 130
                 and data["error"]["kind"] == "cancelled" and report["source_unchanged"]
                 and report["destination_empty"] and report["private_sessions"] == 0):

@@ -69,7 +69,7 @@ def interrupt(context, inputs, evidence, signal, expected):
             status != expected
             or output.stdout
             or error.get("kind") != "error"
-            or error.get("schema_version") != 1
+            or error.get("schema_version") != 2
             or error["data"]["exit_code"] != expected
             or error["data"]["error"]["kind"] != "cancelled"
         ):
