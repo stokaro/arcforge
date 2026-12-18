@@ -286,8 +286,11 @@ pub fn formats() -> Vec<FormatChoice> {
             PresetFormat::Zip | PresetFormat::Tar(_) => {
                 BuildVariant::CURRENT.has(EditionFeature::Creating)
             }
-            PresetFormat::SevenZip | PresetFormat::Rar(_) | PresetFormat::Cab => {
-                BuildVariant::CURRENT.has(EditionFeature::RarSevenZipAndCabWriting)
+            PresetFormat::SevenZip
+            | PresetFormat::Rar(_)
+            | PresetFormat::Cab
+            | PresetFormat::Wim => {
+                BuildVariant::CURRENT.has(EditionFeature::RarSevenZipCabAndWimWriting)
             }
         })
         .map(|format| FormatChoice {

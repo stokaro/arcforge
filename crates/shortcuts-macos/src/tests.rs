@@ -286,7 +286,7 @@ fn the_free_edition_refuses_7z_and_the_full_one_writes_it() {
     request.format = Some("7z".into());
     let outcome = run(&Request::Create(request), &Job::new());
     if arcforge_core::BuildVariant::CURRENT
-        .has(arcforge_core::EditionFeature::RarSevenZipAndCabWriting)
+        .has(arcforge_core::EditionFeature::RarSevenZipCabAndWimWriting)
     {
         assert_eq!(outcome.outputs, [out.join("Photos.7z")]);
     } else {
@@ -313,8 +313,8 @@ fn the_offered_formats_are_the_ones_the_edition_writes() {
         assert!(values.contains(&name), "{name} is not offered: {values:?}");
     }
     let full = arcforge_core::BuildVariant::CURRENT
-        .has(arcforge_core::EditionFeature::RarSevenZipAndCabWriting);
-    for name in ["7z", "rar", "rar4"] {
+        .has(arcforge_core::EditionFeature::RarSevenZipCabAndWimWriting);
+    for name in ["7z", "rar", "rar4", "wim"] {
         assert_eq!(values.contains(&name), full, "{name}: {values:?}");
     }
     assert!(!values.contains(&"gzip"));
