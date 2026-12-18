@@ -307,6 +307,8 @@ inputs`: ArcForge leaves out symbolic links when it creates an archive
 (`links_and_special_files` is `unsupported` in its metadata policy). The two
 links in `src/tools/clippy/rustc_tools_util` are missing from the archive,
 so the row is a failure. That is a difference of function, not of speed.
+[Follow-up task 1](#follow-up-tasks) has since made `afc create` store
+them as links.
 
 Timed apart from the comparison with the same hyperfine settings, it took
 2.079 s ± 92.8 ms (1.953–2.192 s, 10 runs) on the laptop
@@ -557,11 +559,13 @@ input.zip` takes 231 ms, against 29 ms for `afc list input.zip`.
 Each task names the measurement that should change. None of them changes
 what ArcForge checks; they change how often it checks the same thing.
 
-1. **Store symbolic links in created TAR and ZIP archives.** `afc create`
-   leaves out the two links of the Rust tree, so its TAR fails the round
-   trip that ouch and `tar` pass. Store a link as a link and say so in the
-   creation review. Done when the TAR create row of this page passes its
-   round trip.
+1. **Store symbolic links in created TAR and ZIP archives.** Done after
+   these measurements: `afc create` now stores a link as a link in a ZIP or
+   TAR and names, in the review and after the save, each link whose target
+   leads out of the archive
+   ([links in created archives](../zip-browser.md#links-in-created-archives)).
+   The tables above are for `efa0c12f`, before the change; the TAR create
+   row passes its round trip when this page is measured again.
 2. **Walk the destination once per extraction, not once per entry.** For
    every entry `afc extract` opens and checks the working folder and the
    destination again, then opens every folder of the entry's path from the
