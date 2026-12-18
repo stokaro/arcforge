@@ -52,6 +52,7 @@
    }
   }
  },
+ "check_note": "entries_with_other_mode compares each restored mode with the header's mode. For GNU tar's archive every entry differs only in group write (0664 to 0644, 0775 to 0755): --preserve-metadata strips group and other write by design (docs/zip-browser.md, Restoring extraction metadata).",
  "hyperfine": {
   "GNU tar archive": {
    "schema_version": 2,
