@@ -188,14 +188,15 @@ nothing it was writing is kept. Two examples:
   Finder) → Create Archive, with a folder → Test Archive. Test Archive takes
   the new archive; with Stop If Damaged on, the shortcut ends if it is
   damaged.
-- **Extract into a chosen folder.** Select File → Extract Archive with a
-  folder → Open File, which shows the new folder in Finder.
+- **Extract into a chosen folder.** Select File → Extract Archive, with the
+  folder to extract into. The action gives the new folder to the next
+  action.
 
 An action never replaces anything. If the archive or folder already exists,
-it stops and says so, unless **If It Exists** is set to **Keep Both**, which
-adds a number to the new name. An extraction is complete or not there at
-all; turn on **Keep Partial Result** to keep what could be extracted from a
-damaged archive. Either way the shortcut stops and names what is missing.
+it stops and says so, unless **Keep Both** is on, which adds a number to the
+new name. An extraction is complete or not there at all; turn on **Keep
+Partial Result** to keep the files that could be extracted from a damaged
+archive. Either way the shortcut stops and names what is missing.
 
 The actions cannot ask questions while a shortcut runs, so some work stays in
 the app:
@@ -212,7 +213,9 @@ the app:
 Shortcuts gives the actions the files and folders you pass, and nothing
 else, so the archive or the extracted folder goes to the folder you choose
 in the action. The actions read presets from ArcForge's settings and change
-nothing there. To see what an action did, run
+nothing there. macOS marks the files they write as coming from a sandboxed
+program, so an application inside an extracted archive asks before its
+first start, as a downloaded one does. To see what an action did, run
 `log show --last 10m --predicate 'subsystem == "com.stokaro.arcforge.shortcuts"'`;
 it logs counts and results, not file names. The
 [decision record](decisions/shortcuts.md) explains the limits.

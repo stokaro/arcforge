@@ -46,8 +46,8 @@ work are in Rust, with unit tests.
 
 | Action | Takes | Returns |
 | --- | --- | --- |
-| Create Archive | Files and folders; the folder for the archive; Format and Level, or a Preset; Archive Name; If It Exists | The archive, or its volumes |
-| Extract Archive | An archive; the folder to extract into; Folder Name; Preset; If It Exists; Keep Partial Result | The new folder |
+| Create Archive | Files and folders; the folder for the archive; Format and Level, or a Preset; Archive Name; Keep Both | The archive, or its volumes |
+| Extract Archive | An archive; the folder to extract into; Folder Name; Preset; Keep Both; Keep Partial Result | The new folder |
 | Test Archive | An archive; Stop If Damaged | An Archive Test Result: Status (Intact, Damaged, Not Checked, Incomplete), Message, Damaged Items, Checked Items, Damaged Item Count |
 
 The results are `IntentFile` values, which the next action takes as files.
@@ -55,6 +55,17 @@ On macOS 26.6 a result entity with file properties failed when a later action
 read them: Shortcuts' runner crashed (`WFPropertyVariableAggrandizement`) or
 could not convert the value. Text and number properties work, so the test
 result is an entity and the archive and folder are files.
+
+The choices are strings and switches, not `AppEnum` types. With an `AppEnum`
+Format and If It Exists, the Shortcuts editor on macOS 26.6 listed the cases
+and saved the choice, but a run passed the extension no value: the log of
+the extension showed both as empty, every archive became a ZIP, and Keep
+Both never applied. Format is therefore a string whose menu
+(`DynamicOptionsProvider`) the library fills with the formats the edition
+writes, under the names of ArcForge's menus ("ZIP", "TAR, gzip"); the value
+is the word that presets and `--format` use (`zip`, `tar.gz`), and the
+library checks it like any other request. Keep Both is a switch. The test
+result's Status is text for the same reason.
 
 ### Results and failures
 
@@ -65,17 +76,18 @@ stable code (`destination_exists`, `password_unavailable`, `edition`,
 `preset`, `invalid_archive`, `canceled` and the SDK's other error codes); the
 extension's log records the code, never a name or path.
 
-- **Nothing is overwritten.** If It Exists is Stop by default: the action
-  fails before writing and names the existing item. Keep Both adds a number
+- **Nothing is overwritten.** Keep Both is off by default: the action fails
+  before writing and names the existing item. Keep Both adds a number
   ("Photos 2.zip", "Photos-extracted 2"), as Finder does. There is no
   Replace.
 - **Extraction is all or nothing by default.** The archive is extracted into
   a hidden folder (`.arcforge-shortcuts-…`) in the destination and moved to
   its name only when it is complete; the move refuses to replace anything.
   A canceled or failed extraction removes the hidden folder. With Keep
-  Partial Result, a failed extraction keeps what was written under the
-  final name, and the shortcut still stops with a message that names up to
-  50 missing items and their count.
+  Partial Result, a failed extraction keeps the complete files under the
+  final name, removes the file it was writing when it failed, and the
+  shortcut still stops with a message that names up to 50 missing items and
+  their count.
 - **Creation publishes complete archives only.** The core writes beside the
   destination and renames at the end; a stop or a failure removes the
   temporary file.
@@ -117,6 +129,10 @@ The extension is sandboxed. Shortcuts gives it read and write access to each
 file or folder passed in a parameter, for the run, and to nothing else: not
 the parent folder, not the siblings (error 513 on both systems). Therefore:
 
+- The library works as in the sandboxed editions
+  (`arcforge_core::archive::assume_files_only`): it opens an input file or
+  folder by its own path and never the folder above it, which the core
+  otherwise does to read an input without following links.
 - The archive and the extracted folder go to a **Folder** parameter, never
   beside the input.
 - The other volumes of a multi-volume archive are not reachable through the
@@ -126,6 +142,9 @@ the parent folder, not the siblings (error 513 on both systems). Therefore:
   file. It writes nothing there.
 - The file URLs live as long as the action. The extension takes the sandbox
   access when the job starts and gives it back at the end.
+- macOS marks each file the extension writes with `com.apple.quarantine`,
+  as for any sandboxed program. Documents open as usual; a program from an
+  extracted archive gets the first-start check of a downloaded one.
 
 ### Passwords
 
