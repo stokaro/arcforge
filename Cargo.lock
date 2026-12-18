@@ -329,12 +329,14 @@ dependencies = [
  "ferrosys-lzfse",
  "flate2",
  "getrandom",
+ "html5gum",
  "jiff",
  "lz4_flex",
  "lzma-rust2",
  "lzxd",
  "md-5",
  "ppmd-rust",
+ "pulldown-cmark",
  "quick-xml",
  "rars",
  "regex-automata",
@@ -477,6 +479,25 @@ version = "0.1.0-dev"
 dependencies = [
  "crc32fast",
  "sevenz-rust2",
+ "tempfile",
+]
+
+[[package]]
+name = "arcforge-share-macos"
+version = "0.1.0-dev"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "arcforge-spotlight-macos"
+version = "0.1.0-dev"
+dependencies = [
+ "arcforge-core",
  "tempfile",
 ]
 
@@ -2666,6 +2687,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "html5gum"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ab2ccf7fd3df0a813616f38ff8f557cdae34f06664ceb81a67241cc54bc2626"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4083,6 +4110,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5156,6 +5194,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
+
+[[package]]
 name = "unicode-bidi"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5882,7 +5926,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/stokaro/winit?rev=081b92fceb706d173281f8488f537de16d11c7c1#081b92fceb706d173281f8488f537de16d11c7c1"
+source = "git+https://github.com/stokaro/winit?rev=70cde13936531bc53e1024ab3874fb63e2dacc66#70cde13936531bc53e1024ab3874fb63e2dacc66"
 dependencies = [
  "ahash",
  "android-activity",

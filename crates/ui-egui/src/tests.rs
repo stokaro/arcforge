@@ -12653,12 +12653,15 @@ mod add_inputs;
 mod appearance;
 mod apple_double;
 mod archive_passwords;
+mod collect;
 mod commands;
 mod context_menus;
 mod copying;
+mod direct_mode;
 mod disk_drop;
 mod drag_targets;
 mod drawn_forms;
+mod drop_bar;
 mod editions;
 mod extraction_sheet;
 mod file_access;
@@ -16324,5 +16327,182 @@ fn conversion_resumes_with_the_approved_decoder_memory() {
             .unwrap()
             .agreed_memory()
             .is_some()
+    );
+}
+
+/// Every text a frame painted, for checking what a view shows.
+fn painted_texts(output: &egui::FullOutput) -> Vec<String> {
+    fn collect(shape: &egui::epaint::Shape, texts: &mut Vec<String>) {
+        match shape {
+            egui::epaint::Shape::Text(text) => texts.push(text.galley.job.text.clone()),
+            egui::epaint::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, texts);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut texts = Vec::new();
+    for shape in &output.shapes {
+        collect(&shape.shape, &mut texts);
+    }
+    texts
+}
+
+const README: &[u8] = b"# Title\n\nSome **bold** text <script>alert(1)</script>.\n\n\
+<img src=\"https://example.com/pixel.gif\" onerror=\"alert(2)\">\n\n[docs](https://example.com/docs)\n";
+
+#[test]
+fn a_markdown_entry_opens_rendered_and_switches_to_its_text() {
+    let fixture = Fixture::new(b"readme.md");
+    fs::write(&fixture.path, stored_zip(b"readme.md", README)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = false;
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let preview = workspace.preview.as_ref().expect("the preview loaded");
+    let document = Arc::clone(preview.formatted.as_ref().expect("a Rendered view"));
+    assert_eq!(
+        document.plain_text(),
+        "Title\nSome bold text .\n[Image]\ndocs"
+    );
+    assert!(
+        workspace.preview_show_image,
+        "the Rendered view comes first"
+    );
+
+    workspace.open_preview_window(&context);
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let texts = painted_texts(&output);
+    for shown in [
+        "Rendered",
+        "Text (UTF-8)",
+        "Hex",
+        "Title",
+        "Some bold text .",
+        "docs",
+    ] {
+        assert!(
+            texts.iter().any(|text| text == shown),
+            "{shown} in {texts:?}"
+        );
+    }
+    assert!(
+        !texts
+            .iter()
+            .any(|text| text.contains("alert") || text.contains("# Title")),
+        "{texts:?}"
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(
+        output
+            .platform_output
+            .commands
+            .contains(&egui::OutputCommand::CopyText(document.plain_text())),
+        "Copy takes the rendered text"
+    );
+
+    let (text_tab, _) = painted_text_rect(&output, "Text (UTF-8)").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        text_tab.center(),
+        egui::PointerButton::Primary,
+        4,
+    );
+    assert!(!workspace.preview_show_image && !workspace.preview_hex);
+    let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    let texts = painted_texts(&output);
+    assert!(texts.iter().any(|text| text == "# Title"), "{texts:?}");
+
+    let (rendered_tab, _) = painted_text_rect(&output, "Rendered").unwrap();
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        rendered_tab.center(),
+        egui::PointerButton::Primary,
+        7,
+    );
+    assert!(workspace.preview_show_image);
+}
+
+#[test]
+fn the_inspector_shows_an_html_entry_rendered_with_a_text_choice() {
+    let fixture = Fixture::new(b"page.html");
+    fs::write(
+        &fixture.path,
+        stored_zip(
+            b"page.html",
+            b"<html><body onload=\"steal()\"><h2>Report</h2><p>Line <b>one</b></p>\
+              <script>document.write('injected')</script></body></html>",
+        ),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    configure_style(&context);
+    let size = egui::vec2(1280.0, 800.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let texts = painted_texts(&output);
+    for shown in ["Rendered", "Text (UTF-8)", "Report", "Line one"] {
+        assert!(
+            texts.iter().any(|text| text == shown),
+            "{shown} in {texts:?}"
+        );
+    }
+    assert!(
+        !texts
+            .iter()
+            .any(|text| text.contains("injected") || text.contains("steal")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn only_utf8_html_and_markdown_entries_have_a_rendered_view() {
+    let prepare = |name: &str, bytes: &[u8]| {
+        PreparedPreview::new(
+            EntryPreviewPayload {
+                entry_id: 0,
+                bytes: Arc::new(bytes.to_vec()),
+                crc32_verified: true,
+            },
+            Some(name),
+            None,
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    };
+    assert!(prepare("notes.txt", b"# Not markdown").formatted.is_none());
+    assert!(prepare("page.html", b"<p>caf\xe9</p>").formatted.is_none());
+    let with_mark = prepare("page.htm", b"\xef\xbb\xbf<p>Text</p>");
+    assert_eq!(with_mark.formatted.unwrap().plain_text(), "Text");
+    let canceled = CancellationToken::new();
+    canceled.cancel();
+    assert!(
+        PreparedPreview::new(
+            EntryPreviewPayload {
+                entry_id: 0,
+                bytes: Arc::new(b"<p>x</p>".repeat(8192)),
+                crc32_verified: true,
+            },
+            Some("big.html"),
+            None,
+            &canceled,
+        )
+        .is_err()
     );
 }

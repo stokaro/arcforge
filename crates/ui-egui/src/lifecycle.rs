@@ -311,6 +311,9 @@ pub(super) enum Transition {
     /// Move, rename or trash the archive file. The document and its edits
     /// stay until the file has moved.
     Move(super::relocation::Move),
+    /// Turn Direct Mode on (`true`) or off (#102). Staged changes are saved
+    /// or discarded first, never written by the mode itself.
+    DirectMode(bool),
 }
 
 /// The answer to a transition's alert.
@@ -334,6 +337,8 @@ impl Transition {
             Self::CloseArchive | Self::Revert => "kept the archive open",
             Self::CloseWindow => "kept the window open",
             Self::Move(_) => "did not move the archive",
+            Self::DirectMode(true) => "left Direct Mode off",
+            Self::DirectMode(false) => "left Direct Mode on",
         }
     }
 }
@@ -347,6 +352,11 @@ pub(super) enum Prompt {
     Discard { source_changed: bool },
     /// Revert, Cancel.
     Revert { source_changed: bool },
+    /// Turn On, Cancel: what Direct Mode does, before it starts (#102).
+    EnterDirectMode,
+    /// Save, Don't Save, Cancel, before Direct Mode turns on or off with
+    /// staged changes.
+    SaveBeforeDirectMode { entering: bool },
 }
 
 pub(super) enum Stage {
@@ -396,6 +406,10 @@ const DONT_SAVE: &str = "Don't Save";
 const CANCEL: &str = "Cancel";
 const DISCARD: &str = "Discard Changes";
 const REVERT: &str = "Revert";
+const TURN_ON: &str = "Turn On";
+
+/// What Direct Mode does, in the alert before it turns on.
+pub(super) const DIRECT_MODE_DETAIL: &str = "Each change you make is saved to the archive on disk at once, with the same checks as Save. Undo is not available while Direct Mode is on.";
 
 /// The alert's question, its consequence, and its buttons.
 pub(super) struct AlertText {
@@ -427,6 +441,22 @@ impl Prompt {
                     "Your current changes will be lost."
                 },
             ),
+            Self::EnterDirectMode => (
+                format!("Turn on Direct Mode for “{name}”?"),
+                DIRECT_MODE_DETAIL,
+            ),
+            Self::SaveBeforeDirectMode { entering: true } => (
+                format!(
+                    "Do you want to save the changes you made to “{name}” before turning on Direct Mode?"
+                ),
+                "Direct Mode saves each change at once and has no Undo, so it starts without staged changes. Changes you don't save are lost.",
+            ),
+            Self::SaveBeforeDirectMode { entering: false } => (
+                format!(
+                    "Do you want to save the changes you made to “{name}” before turning off Direct Mode?"
+                ),
+                "Direct Mode did not save these changes. Changes you don't save are lost.",
+            ),
         };
         AlertText {
             question,
@@ -435,11 +465,17 @@ impl Prompt {
         }
     }
 
+    /// Save, Don't Save and Cancel, the standard document alert.
+    pub(super) fn offers_save(self) -> bool {
+        matches!(self, Self::SaveChanges | Self::SaveBeforeDirectMode { .. })
+    }
+
     fn buttons(self) -> MessageButtons {
         let affirmative = match self {
-            Self::SaveChanges => None,
+            Self::SaveChanges | Self::SaveBeforeDirectMode { .. } => None,
             Self::Discard { .. } => Some(DISCARD),
             Self::Revert { .. } => Some(REVERT),
+            Self::EnterDirectMode => Some(TURN_ON),
         };
         match affirmative {
             // AppKit lays out an alert's first button at the right as the
@@ -460,7 +496,7 @@ impl Prompt {
     pub(super) fn native_alert(self, name: &str) -> NativeAlert {
         let text = self.text(name);
         let actions = match self {
-            Self::SaveChanges => vec![
+            Self::SaveChanges | Self::SaveBeforeDirectMode { .. } => vec![
                 AlertAction {
                     label: SAVE.into(),
                     access_key: 'S',
@@ -478,7 +514,13 @@ impl Prompt {
                 label: REVERT.into(),
                 access_key: 'R',
             }],
+            Self::EnterDirectMode => vec![AlertAction {
+                label: TURN_ON.into(),
+                access_key: 'T',
+            }],
         };
+        // Turning Direct Mode on loses nothing: Return turns it on.
+        let loses_data = matches!(self, Self::Discard { .. } | Self::Revert { .. });
         NativeAlert {
             question: text.question,
             detail: text.detail.to_owned(),
@@ -486,14 +528,17 @@ impl Prompt {
             actions,
             // Saving loses nothing; discarding and reverting do.
             close_requested: None,
-            loses_data: self != Self::SaveChanges,
+            loses_data,
             // Don't Save, Discard and Revert each drop the staged edits.
-            destructive: Some(usize::from(self == Self::SaveChanges)),
+            destructive: match self {
+                Self::EnterDirectMode => None,
+                prompt => Some(usize::from(prompt.offers_save())),
+            },
             document_close: self == Self::SaveChanges,
-            kind: if self == Self::SaveChanges {
-                AlertKind::Question
-            } else {
+            kind: if loses_data {
                 AlertKind::Warning
+            } else {
+                AlertKind::Question
             },
             dismiss: Dismiss::Cancel,
             appearance: arcforge_core::settings::Appearance::System,
@@ -504,11 +549,12 @@ impl Prompt {
     /// keeps the document.
     pub(super) fn decide_native(self, answer: &NativeAlertAnswer) -> Decision {
         match (self, answer) {
-            (Self::SaveChanges, NativeAlertAnswer::Action(0)) => Decision::Save,
-            (Self::SaveChanges, NativeAlertAnswer::Action(1))
-            | (Self::Discard { .. } | Self::Revert { .. }, NativeAlertAnswer::Action(0)) => {
-                Decision::Proceed
-            }
+            (prompt, NativeAlertAnswer::Action(0)) if prompt.offers_save() => Decision::Save,
+            (prompt, NativeAlertAnswer::Action(1)) if prompt.offers_save() => Decision::Proceed,
+            (
+                Self::Discard { .. } | Self::Revert { .. } | Self::EnterDirectMode,
+                NativeAlertAnswer::Action(0),
+            ) => Decision::Proceed,
             (_, NativeAlertAnswer::Unavailable(_)) => Decision::Unavailable,
             _ => Decision::Cancel,
         }
@@ -524,21 +570,22 @@ impl Prompt {
             // continue to preserve the document on Windows.
             MessageDialogResult::Cancel if !cfg!(windows) => return Decision::Unavailable,
             MessageDialogResult::Yes => {
-                return if self == Self::SaveChanges {
+                return if self.offers_save() {
                     Decision::Save
                 } else {
                     Decision::Proceed
                 };
             }
-            MessageDialogResult::No if self == Self::SaveChanges => return Decision::Proceed,
-            MessageDialogResult::Ok if self != Self::SaveChanges => return Decision::Proceed,
+            MessageDialogResult::No if self.offers_save() => return Decision::Proceed,
+            MessageDialogResult::Ok if !self.offers_save() => return Decision::Proceed,
             _ => return Decision::Cancel,
         };
         match (self, label) {
-            (Self::SaveChanges, SAVE) => Decision::Save,
-            (Self::SaveChanges, DONT_SAVE)
-            | (Self::Discard { .. }, DISCARD)
-            | (Self::Revert { .. }, REVERT) => Decision::Proceed,
+            (prompt, SAVE) if prompt.offers_save() => Decision::Save,
+            (prompt, DONT_SAVE) if prompt.offers_save() => Decision::Proceed,
+            (Self::Discard { .. }, DISCARD)
+            | (Self::Revert { .. }, REVERT)
+            | (Self::EnterDirectMode, TURN_ON) => Decision::Proceed,
             _ => Decision::Cancel,
         }
     }
@@ -595,6 +642,9 @@ impl ArchiveWorkspace {
         let source_changed = self.source_changed;
         let prompt = match transition {
             Transition::Revert => Prompt::Revert { source_changed },
+            Transition::DirectMode(entering) if self.can_save_for_transition() => {
+                Prompt::SaveBeforeDirectMode { entering }
+            }
             _ if self.can_save_for_transition() => Prompt::SaveChanges,
             _ => Prompt::Discard { source_changed },
         };
@@ -627,6 +677,7 @@ impl ArchiveWorkspace {
             }
             Transition::Revert => self.reload_document(None, context),
             Transition::Move(target) => self.start_move(target, context),
+            Transition::DirectMode(on) => self.set_direct_mode(on, context),
         }
     }
 
@@ -656,6 +707,17 @@ impl ArchiveWorkspace {
                 // Without a way to ask, repeating the action is the explicit
                 // choice; otherwise the window could not be closed at all.
                 self.alert_unavailable = Some(self.generation);
+                if pending.prompt() == Some(Prompt::EnterDirectMode) {
+                    self.error = Some(format!(
+                        "ArcForge could not show what Direct Mode does{}, so it left Direct Mode off. Choose Direct Mode again to turn it on: each change is then saved at once, without Undo.",
+                        if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+                            " (the alert needs the zenity program)"
+                        } else {
+                            ""
+                        }
+                    ));
+                    return;
+                }
                 self.error = Some(format!(
                     "ArcForge could not ask whether to save your changes{}, so it {}. Save the archive, or repeat the action to discard the changes.",
                     if cfg!(any(target_os = "linux", target_os = "freebsd")) {

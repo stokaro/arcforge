@@ -45,6 +45,10 @@ MEMORY_ACTIONS = {
 }
 
 
+# The alert before Direct Mode turns on for scene 151's copy.
+DIRECT_MODE_HEADING = "Turn on Direct Mode for “workspace-direct.zip”?"
+
+
 PORTAL_NAME = "org.freedesktop.impl.portal.desktop.gtk"
 # ArcForge's GTK alert, installed next to the application executable.
 ALERT_HELPER = "arcforge-alert-gtk"
@@ -508,7 +512,8 @@ def capture(arguments):
         raise CaptureError("native capture requires Linux X11")
     if ((arguments.open_agenda or arguments.stage_changes or arguments.update_archive
          or arguments.creation_action or arguments.extract_with_metadata or arguments.extraction_report
-         or arguments.extraction_progress or arguments.memory_action)
+         or arguments.extraction_progress or arguments.memory_action
+         or arguments.turn_on_direct_mode)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
         raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
     if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
@@ -556,6 +561,10 @@ def capture(arguments):
         elif arguments.extraction_progress == "background":
             session.press(window, observed, "key", "--clearmodifiers", "alt+c")
             cancellation = session.wait_for_close(window, CANCEL_SECONDS, "GTK Continue in Background")
+        elif arguments.turn_on_direct_mode:
+            cancellation = session.activate_alert_action(
+                window, observed, DIRECT_MODE_HEADING, "action-0:suggested:_Turn On", "t",
+                "GTK Turn On", default="action-0")
         elif arguments.memory_action:
             heading, response, label = MEMORY_ACTIONS[arguments.memory_action]
             cancellation = session.activate_alert_action(
@@ -608,6 +617,7 @@ def main():
     completion.add_argument("--extraction-report", action="store_true")
     completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
     completion.add_argument("--memory-action", choices=MEMORY_ACTIONS)
+    completion.add_argument("--turn-on-direct-mode", action="store_true")
     completion.add_argument("--extraction-progress", choices=("cancel", "background"))
     parser.add_argument("--expected-helper-pid", type=int)
     # Observe ArcForge's password prompt and cancel it; nothing is typed.
@@ -632,6 +642,8 @@ def main():
         parser.error("native mnemonics require the shipped ArcForge alert")
     if arguments.memory_action and (arguments.kind != "message-box" or arguments.title != "ArcForge"):
         parser.error("memory consent requires the shipped ArcForge alert")
+    if arguments.turn_on_direct_mode and (arguments.kind != "message-box" or arguments.title != "ArcForge"):
+        parser.error("Turn On requires the shipped ArcForge alert")
     if arguments.password_prompt and (arguments.kind != "message-box" or arguments.title != "ArcForge"):
         parser.error("the password prompt is the shipped ArcForge alert")
     try:

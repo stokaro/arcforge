@@ -21,13 +21,17 @@ pub(crate) const LIST_LIMIT: usize = 16 << 20;
 /// What happens to a drag of files over one surface. The surface is the
 /// address of its `wl_surface` proxy, as `ObjectId::as_ptr` and the
 /// window's raw handle give it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FileDrag {
     /// A drag entered the surface. The handler's answer says whether the
     /// surface takes files; the other events are not answered.
     Entered { surface: usize },
     /// The files of the drag over the surface, once their list was read.
     Hovered { surface: usize, paths: Vec<PathBuf> },
+    /// Where the drag is over the surface, in its coordinates, after the
+    /// handler took the drag. The compositor sends no pointer motion to the
+    /// surface during a drag, so this is the only way to know.
+    Moved { surface: usize, x: f64, y: f64 },
     /// The drag left the surface, or was canceled, after `Hovered`.
     Left { surface: usize },
     /// The files were dropped on the surface.

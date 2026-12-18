@@ -484,8 +484,8 @@ impl DataDeviceHandler for State {
         _: &Connection,
         _: &QueueHandle<Self>,
         data_device: &WlDataDevice,
-        _: f64,
-        _: f64,
+        x: f64,
+        y: f64,
         surface: &WlSurface,
     ) {
         // A new drag replaces one whose list is still being read; the data
@@ -566,6 +566,7 @@ impl DataDeviceHandler for State {
         offer.accept_mime_type(offer.serial, Some(URI_LIST.to_owned()));
         offer.set_actions(DndAction::Copy, DndAction::Copy);
         self.drag = Some(Drag { generation, surface, offer, paths: None, dropped: false });
+        crate::drag::report(FileDrag::Moved { surface, x, y });
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
@@ -579,7 +580,11 @@ impl DataDeviceHandler for State {
         }
     }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, x: f64, y: f64) {
+        if let Some(drag) = self.drag.as_ref().filter(|drag| !drag.dropped) {
+            crate::drag::report(FileDrag::Moved { surface: drag.surface, x, y });
+        }
+    }
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
         let Some(drag) = &mut self.drag else {

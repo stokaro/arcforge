@@ -4346,6 +4346,32 @@ SHA-256: `9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba`.
 
 [Full notice](#notice-9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba).
 
+## html5gum@0.9.2
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/untitaker/html5gum>.
+
+Manifest authors (not a substituted copyright notice): Markus Unterwaditzer <markus-honeypot@unterwaditzer.net>.
+
+### Packaged source: LICENSE
+
+SHA-256: `d8c0537cc294880316b3a28a7fd4eeccf1254fa955851582cac46fd048f9e8db`.
+
+[Full notice](#notice-d8c0537cc294880316b3a28a7fd4eeccf1254fa955851582cac46fd048f9e8db).
+
+### Packaged source: tests/html5lib-tests/LICENSE
+
+SHA-256: `ff512aac9ef231d504be5afaf4429005024e4b2aaf257be39524f37b8402aaf2`.
+
+[Full notice](#notice-ff512aac9ef231d504be5afaf4429005024e4b2aaf257be39524f37b8402aaf2).
+
+### Packaged source: tests/html5lib-tests/lint_lib/_vendor/funcparserlib/LICENSE
+
+SHA-256: `2b38372de6b025165cae5a526cb83aa99fba2d851e0f01e69b8ce43add9e6139`.
+
+[Full notice](#notice-2b38372de6b025165cae5a526cb83aa99fba2d851e0f01e69b8ce43add9e6139).
+
 ## hybrid-array@0.4.15
 
 Declared license: `MIT OR Apache-2.0`.
@@ -6752,6 +6778,20 @@ Source: <https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd9
 
 [Full notice](#notice-e64891b51361725890d69bafa508ad013bc92aeef99054caecb6f5ce5f7dfd51).
 
+## pulldown-cmark@0.13.6
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/raphlinus/pulldown-cmark>.
+
+Manifest authors (not a substituted copyright notice): Raph Levien <raph.levien@gmail.com>; Marcus Klaas de Vries <mail@marcusklaas.nl>.
+
+### Packaged source: LICENSE
+
+SHA-256: `c4f10f55904bdb9f27d3fbf94c354926d6cfe8b982276e556238c258941b243b`.
+
+[Full notice](#notice-c4f10f55904bdb9f27d3fbf94c354926d6cfe8b982276e556238c258941b243b).
+
 ## pxfm@0.1.30
 
 Declared license: `BSD-3-Clause OR Apache-2.0`.
@@ -8733,6 +8773,26 @@ SHA-256: `27ebda9d51f0a56b7e281ccd8230a27236dcb51c05f64b07869ecf6e965d68b0`.
 SHA-256: `943312cc53d8eb84176f7b2a62568bf4fa0d9cf9d66713d7b0cafae0b2086f40`.
 
 [Full notice](#notice-943312cc53d8eb84176f7b2a62568bf4fa0d9cf9d66713d7b0cafae0b2086f40).
+
+## unicase@2.10.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/seanmonstar/unicase>.
+
+Manifest authors (not a substituted copyright notice): Sean McArthur <sean@seanmonstar.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
+
+[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `4f6bd11a0f17fe5b085ace1daaedb7b002a08316850dd9577c246c6a68a68e8c`.
+
+[Full notice](#notice-4f6bd11a0f17fe5b085ace1daaedb7b002a08316850dd9577c246c6a68a68e8c).
 
 ## unicode-bidi@0.3.18
 
@@ -15684,6 +15744,29 @@ SOFTWARE.
 
 ````
 
+## Notice 2b38372de6b025165cae5a526cb83aa99fba2d851e0f01e69b8ce43add9e6139
+
+````text
+Copyright © 2009/2021 Andrey Vlasovskikh
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NON-INFRINGEMENT.  IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT
+OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+````
+
 ## Notice 2b78eb7fdd1f5aa1ecef5850cc22a1db6a963e6a6107a34b2879f7d8b1e090f3
 
 ````text
@@ -17536,6 +17619,31 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
+
+## Notice 4f6bd11a0f17fe5b085ace1daaedb7b002a08316850dd9577c246c6a68a68e8c
+
+````text
+Copyright (c) 2014-2026 Sean McArthur
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
 ````
 
 ## Notice 4fdd78942927003a95e2a2f334d52fb4b78514fb6799e1d090a2799a9c9601f6
@@ -29491,6 +29599,32 @@ this CC0 or use of the Work.
   </copyright>
 ````
 
+## Notice c4f10f55904bdb9f27d3fbf94c354926d6cfe8b982276e556238c258941b243b
+
+````text
+The MIT License
+
+Copyright 2015 Google Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
 ## Notice c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08
 
 ````text
@@ -31525,6 +31659,30 @@ in the Software without restriction, including without limitation the rights
 to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Notice d8c0537cc294880316b3a28a7fd4eeccf1254fa955851582cac46fd048f9e8db
+
+````text
+Copyright (c) 2021 Markus Unterwaditzer
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
@@ -38025,6 +38183,32 @@ either expressed or implied, of this project.
 </details>
 
 `````
+
+## Notice ff512aac9ef231d504be5afaf4429005024e4b2aaf257be39524f37b8402aaf2
+
+````text
+Copyright (c) 2006-2013 James Graham, Geoffrey Sneddon, and
+other contributors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+````
 
 ## Notice ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2
 

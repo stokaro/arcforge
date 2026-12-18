@@ -20,7 +20,10 @@ impl WorkspaceCommand {
             Self::NewArchiveWith(_)
             | Self::ExtractWith(_)
             | Self::OpenPresetSettings
-            | Self::SelectByFilter(_) => EditionFeature::Automation,
+            | Self::SelectByFilter(_)
+            | Self::ToggleCollectMode
+            | Self::NewArchiveFromCollection
+            | Self::ClearCollection => EditionFeature::Automation,
             Self::ConvertArchive => EditionFeature::Conversion,
             Self::ArchivePassword => EditionFeature::ProtectedArchives,
             Self::RenameSelected => EditionFeature::Renaming,
@@ -42,7 +45,8 @@ impl WorkspaceCommand {
             | Self::Save
             | Self::SaveAs
             | Self::ConvertFilenamesToUtf8
-            | Self::ToggleStagedChanges => EditionFeature::Editing,
+            | Self::ToggleStagedChanges
+            | Self::ToggleDirectMode => EditionFeature::Editing,
             Self::ForgetRememberedPassword | Self::ForgetAllRememberedPasswords => {
                 EditionFeature::Passwords
             }

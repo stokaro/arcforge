@@ -991,6 +991,15 @@ pub enum Command {
     ToggleAutoSizeColumns,
     OpenArchivePathLevel(usize),
     ToggleStagedChanges,
+    /// File > Direct Mode (#102).
+    ToggleDirectMode,
+    /// File > Collect Copied Files (#103).
+    ToggleCollectMode,
+    /// File > New Archive from Collection…, and the window's Create
+    /// Archive… button while it collects.
+    NewArchiveFromCollection,
+    /// File > Clear Collection.
+    ClearCollection,
     GoBack,
     GoForward,
     OpenSelectedFolder,
@@ -1052,6 +1061,9 @@ pub struct Edition<'a> {
     pub application: &'a str,
     /// Only direct-download bundles may install a link outside the app.
     pub command_line_tool: bool,
+    /// Only direct-download bundles carry the Spotlight importer, which the
+    /// user installs in `~/Library/Spotlight` from the ArcForge menu.
+    pub spotlight_importer: bool,
     pub offers: &'a dyn Fn(&Command) -> bool,
 }
 
@@ -1061,6 +1073,7 @@ impl Default for Edition<'_> {
             name: None,
             application: "ArcForge",
             command_line_tool: true,
+            spotlight_importer: true,
             offers: &|_| true,
         }
     }
@@ -1245,6 +1258,17 @@ pub struct State {
     pub auto_size_columns: bool,
     pub can_show_changes: bool,
     pub showing_changes: bool,
+    pub can_toggle_direct_mode: bool,
+    /// Direct Mode is on: File > Direct Mode is checked and its toolbar
+    /// segment selected.
+    pub direct_mode: bool,
+    pub can_toggle_collect: bool,
+    /// Collect Mode is on: File > Collect Copied Files is checked, its
+    /// toolbar segment selected, and the window's second button creates the
+    /// archive of the collection.
+    pub collecting: bool,
+    pub can_create_from_collection: bool,
+    pub can_clear_collection: bool,
     pub search_query: String,
     pub appearance: Appearance,
     pub hidden_files_visible: bool,
@@ -1353,6 +1377,12 @@ impl Default for State {
             auto_size_columns: true,
             can_show_changes: false,
             showing_changes: false,
+            can_toggle_direct_mode: false,
+            direct_mode: false,
+            can_toggle_collect: false,
+            collecting: false,
+            can_create_from_collection: false,
+            can_clear_collection: false,
             search_query: String::new(),
             appearance: Appearance::System,
             hidden_files_visible: false,

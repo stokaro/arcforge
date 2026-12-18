@@ -92,6 +92,10 @@ fn inner_opens_an_entry_read_only_and_reports_its_nesting_path() {
         text.contains("Read-only: yes: This archive is inside “outer.zip”."),
         "{text}"
     );
+    assert!(
+        text.contains("Direct Mode: not available: This archive is inside “outer.zip”."),
+        "{text}"
+    );
 
     // Extracting from the inner archive writes its files only.
     let destination = fixture.0.join("out");

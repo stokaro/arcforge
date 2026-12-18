@@ -23,6 +23,36 @@ const HASHED_FILES: [&str; 7] = [
     "ArcForge.app/Contents/_CodeSignature/CodeResources",
     "ArcForge.app/Contents/CodeResources",
 ];
+/// The bundles that a variant may leave out. The report hashes the executable
+/// and the signature of each one the package holds, as
+/// `scripts/macos_sign.py` writes it.
+const OPTIONAL_HASHED: [(&str, [&str; 2]); 2] = [
+    (
+        "ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter",
+        [
+            "ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter/Contents/MacOS/ArcForgeSpotlight",
+            "ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter/Contents/_CodeSignature/CodeResources",
+        ],
+    ),
+    (
+        "ArcForge.app/Contents/PlugIns/ArcForgeShare.appex",
+        [
+            "ArcForge.app/Contents/PlugIns/ArcForgeShare.appex/Contents/MacOS/arcforge-share",
+            "ArcForge.app/Contents/PlugIns/ArcForgeShare.appex/Contents/_CodeSignature/CodeResources",
+        ],
+    ),
+];
+
+/// The files whose hashes the report of the package in `staging` holds.
+fn hashed_files(staging: &Path) -> Result<Vec<&'static str>> {
+    let mut names = HASHED_FILES.to_vec();
+    for (bundle, files) in OPTIONAL_HASHED {
+        if staging.join(bundle).try_exists()? {
+            names.extend(files);
+        }
+    }
+    Ok(names)
+}
 
 pub(crate) fn sign(root: &Path, staging: &Path) -> Result<()> {
     if !cfg!(target_os = "macos") {
@@ -69,12 +99,13 @@ pub(crate) fn validate(staging: &Path, expected_build: &Value) -> Result<bool> {
     let hashes = report["sha256"]
         .as_object()
         .ok_or("macOS signing evidence has no payload hashes")?;
-    let expected: BTreeSet<_> = HASHED_FILES.into_iter().collect();
+    let names = hashed_files(staging)?;
+    let expected: BTreeSet<_> = names.iter().copied().collect();
     let actual: BTreeSet<_> = hashes.keys().map(String::as_str).collect();
     if expected != actual {
         return Err("macOS signing evidence has an unexpected payload inventory".into());
     }
-    for name in HASHED_FILES {
+    for name in names {
         super::unpack::regular_file(&staging.join(name))?;
         if hashes[name] != crate::package::hash_file(&staging.join(name))? {
             return Err(format!("signed macOS payload changed: {name}").into());
@@ -143,6 +174,43 @@ mod tests {
         fs::write(directory.0.join(HASHED_FILES[0]), b"changed after signing")?;
         assert!(validate(&directory.0, &build).is_err());
         fs::remove_file(directory.0.join(HASHED_FILES[4]))?;
+        assert!(validate(&directory.0, &build).is_err());
+        Ok(())
+    }
+
+    /// A package with the Share extension and the Spotlight importer needs
+    /// their hashes in the report, and a swapped executable is refused.
+    #[test]
+    fn signing_evidence_covers_the_share_extension_and_the_importer() -> Result<()> {
+        let directory = crate::release::unpack::Directory::new()?;
+        let build = serde_json::json!({"source_commit": "a".repeat(40), "source_dirty": false});
+        let mut hashes = serde_json::Map::new();
+        let optional = OPTIONAL_HASHED.iter().flat_map(|(_, files)| files);
+        for name in HASHED_FILES.iter().chain(optional) {
+            let path = directory.0.join(name);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(&path, name)?;
+            hashes.insert((*name).to_owned(), crate::package::hash_file(&path)?.into());
+        }
+        let mut report = serde_json::json!({
+            "schema_version": 1,
+            "team_id": "G663WAP3L2",
+            "build": build,
+            "submission_id": "5e1fc3a3-37d1-4cc7-989f-098ae0257b71",
+            "status": "Accepted",
+            "stapled": true,
+            "sha256": hashes,
+        });
+        let report_path = directory.0.join(REPORT);
+        fs::write(&report_path, serde_json::to_vec(&report)?)?;
+        assert!(validate(&directory.0, &build)?);
+
+        let share = OPTIONAL_HASHED[1].1[0];
+        fs::write(directory.0.join(share), b"swapped after notarization")?;
+        assert!(validate(&directory.0, &build).is_err());
+        // A report without the extension does not cover a package with it.
+        report["sha256"].as_object_mut().unwrap().remove(share);
+        fs::write(&report_path, serde_json::to_vec(&report)?)?;
         assert!(validate(&directory.0, &build).is_err());
         Ok(())
     }

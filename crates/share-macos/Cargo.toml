@@ -1,0 +1,34 @@
+[package]
+name = "arcforge-share-macos"
+description = "ArcForge Share extension: shared files into a new archive on macOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
+repository.workspace = true
+
+# The extension executable inside ArcForge.app/Contents/PlugIns/ArcForgeShare.appex.
+[[bin]]
+name = "arcforge-share"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "=0.6.2"
+dispatch2 = "=0.3.1"
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSView", "NSViewController", "NSWorkspace"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSCoder", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSExtensionContext", "NSExtensionItem", "NSGeometry", "NSItemProvider", "NSObject", "NSRunLoop", "NSString", "NSURL"] }
+
+# The private macos module is the only native FFI boundary. It documents and
+# locally permits the objc2 class, selector, block and framework-entry calls;
+# portable code denies unsafe code. See README.md.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+# As in the workspace's lints, which this crate cannot inherit.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

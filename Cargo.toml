@@ -22,6 +22,8 @@ arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
 arcforge-sfx = { path = "crates/sfx-windows" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
+html5gum = { version = "=0.9.2", default-features = false }
+pulldown-cmark = { version = "=0.13.6", default-features = false }
 egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
 eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
@@ -118,7 +120,7 @@ eframe = { path = "vendor/eframe" }
 # Keep transactional presentation across the lifetime of the macOS root surface.
 egui-wgpu = { path = "vendor/egui-wgpu" }
 # Preserve native X11 and Windows input, and expose the held Wayland drag press. See THIRD_PARTY_NOTICES.md.
-winit = { git = "https://github.com/stokaro/winit", rev = "081b92fceb706d173281f8488f537de16d11c7c1" }
+winit = { git = "https://github.com/stokaro/winit", rev = "70cde13936531bc53e1024ab3874fb63e2dacc66" }
 # Files dropped from other applications under Wayland, on the clipboard's data device (#55).
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
 # PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.

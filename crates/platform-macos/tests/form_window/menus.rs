@@ -14,6 +14,7 @@ pub(crate) const TESTS: &[Test] = &[
     ("every_command_is_in_the_menu_bar", every_command),
     ("no_two_items_share_a_shortcut", shortcuts),
     ("command_line_tool", command_line_tool),
+    ("spotlight_importer", spotlight_importer),
     ("commands_document_lists_the_menu_bar", document),
     ("the_move_menu_lists_the_folders_the_user_added", places),
     ("the_preset_menus_list_the_saved_presets", presets),
@@ -69,6 +70,31 @@ fn command_line_tool(_: MainThreadMarker) {
         store
             .iter()
             .all(|[_, title, _]| !title.contains("Command-Line Tool"))
+    );
+}
+
+/// The direct-download editions offer the Spotlight importer in the
+/// application menu; the sandboxed ones do not (#104).
+fn spotlight_importer(_: MainThreadMarker) {
+    let titles = |edition| {
+        let (items, _) = menu_bar_items(edition).unwrap();
+        items
+            .into_iter()
+            .filter(|[menu, title, _]| menu == "ArcForge" && title.contains("Spotlight"))
+            .map(|[_, title, _]| title)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        titles(Edition::default()),
+        ["Install Spotlight Importer…", "Remove Spotlight Importer…"]
+    );
+    assert!(
+        titles(Edition {
+            command_line_tool: false,
+            spotlight_importer: false,
+            ..Edition::default()
+        })
+        .is_empty()
     );
 }
 
@@ -148,6 +174,7 @@ fn unpacker(_: MainThreadMarker) {
     let edition = Edition {
         application: "ArcForge Unpacker Free",
         command_line_tool: false,
+        spotlight_importer: false,
         ..Edition::default()
     };
     let (items, _) = menu_bar_items(edition).unwrap();

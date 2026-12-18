@@ -324,7 +324,11 @@ pub(crate) struct Session {
     /// Scene 40: the file it right-clicks once the first file is selected,
     /// and whether the click was sent.
     unselected_menu_row: Option<(String, bool)>,
+    /// Scenes 13 and 152 have typed their new name.
     rename_input_sent: bool,
+    direct_rename_input_sent: bool,
+    /// Scenes 153 and 154 were given the platform's file clipboard.
+    collect_clipboard_installed: bool,
     /// Where the move drag is held; the button is released there after the
     /// drag scene is saved.
     move_drop_position: Option<egui::Pos2>,
@@ -405,6 +409,8 @@ impl Session {
             dark_menu_click_sent: false,
             unselected_menu_row: None,
             rename_input_sent: false,
+            direct_rename_input_sent: false,
+            collect_clipboard_installed: false,
             move_drop_position: None,
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
@@ -880,6 +886,16 @@ impl Session {
                 }
             }
         }
+        // The capture window has no file clipboard, so no scene reads or
+        // changes the runner's clipboard. Collect Mode watches the system
+        // clipboard: its scenes, the last of the run, get the platform's
+        // file clipboard, as a desktop window does.
+        if matches!(scene, Scene::CollectMode | Scene::ArchiveFromCollection)
+            && !self.collect_clipboard_installed
+        {
+            self.collect_clipboard_installed = true;
+            workspace.set_file_clipboard(crate::file_clipboard::support());
+        }
         let prepared = match workspace.prepare_native_capture(scene, context, &self.saved_copy) {
             Ok(_) if !workspace.capture_panes_settled() => {
                 context.request_repaint_after(Duration::from_millis(25));
@@ -1018,13 +1034,22 @@ impl Session {
                         ));
                     }
                 }
-                if scene == Scene::StagedRename
-                    && !self.rename_input_sent
-                    && workspace.capture_rename_active()
-                {
-                    self.rename_input_sent = true;
-                    self.pending_input
-                        .push_back(egui::Event::Text("Handbook".into()));
+                // The editor selects the name without its extension: the
+                // typed name replaces it, and Return commits it.
+                let typed = match scene {
+                    _ if !workspace.capture_rename_active() => None,
+                    Scene::StagedRename if !self.rename_input_sent => {
+                        self.rename_input_sent = true;
+                        Some("Handbook")
+                    }
+                    Scene::DirectModeRename if !self.direct_rename_input_sent => {
+                        self.direct_rename_input_sent = true;
+                        Some("Changes")
+                    }
+                    _ => None,
+                };
+                if let Some(name) = typed {
+                    self.pending_input.push_back(egui::Event::Text(name.into()));
                     for pressed in [true, false] {
                         self.pending_input.push_back(egui::Event::Key {
                             key: egui::Key::Enter,
@@ -1627,6 +1652,7 @@ fn scene_metadata(
             value["preview_bytes"] = json!(preview.preview_bytes);
             value["preview_crc32_verified"] = json!(true);
             value["preview_image_size"] = json!(preview.image_size);
+            value["preview_rendered"] = json!(preview.rendered);
             if preview.entry_menu_open {
                 value["entry_context_menu_open"] = json!(true);
                 value["entry_context_menu"] = json!({
@@ -1992,6 +2018,50 @@ fn scene_metadata(
                 "total_bytes": open.total,
                 "decoded_bytes": open.decoded,
             });
+        }
+        ReadyScene::DirectMode(direct) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(direct.archive_name);
+            value["snapshot_id"] = json!(direct.snapshot_id);
+            value["direct_mode"] = json!(direct.on);
+            value["direct_mode_indicator"] = json!(direct.indicator);
+            value["window_subtitle"] = json!(direct.subtitle);
+            value["archive_entries"] = json!(direct.entries);
+            value["selected_entry_name"] = json!(direct.selected);
+            value["preview_rendered"] = json!(direct.preview_rendered);
+            value["document_dirty"] = json!(direct.dirty);
+            value["workspace_status"] = json!(direct.status);
+            value["workspace_error"] = json!(direct.error);
+            if let Some(alert) = &direct.alert {
+                value["direct_mode_alert"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "actions": alert.actions,
+                    "default_button": alert.default_button,
+                    "kind": alert.kind,
+                });
+            }
+        }
+        ReadyScene::Collect(collect) => {
+            value["archive_open"] = json!(false);
+            value["collected_items"] = json!(collect.items);
+            value["collect_indicator"] = json!(collect.indicator);
+            // The capture controller put the files on the system clipboard
+            // through ArcForge's file clipboard, as a file manager's Copy
+            // does; Collect Mode's own look at the clipboard took them.
+            value["collect_clipboard_source"] = json!("capture-controller");
+            value["workspace_status"] = json!(collect.status);
+            value["workspace_error"] = json!(collect.error);
+            if let Some(alert) = &collect.alert {
+                value["new_archive_review"] = json!({
+                    "question": alert.question,
+                    "detail": alert.detail,
+                    "details": alert.details,
+                    "actions": alert.actions,
+                    "default_button": alert.default_button,
+                    "kind": alert.kind,
+                });
+            }
         }
         ReadyScene::Nested(nested) => {
             value["archive_open"] = json!(true);

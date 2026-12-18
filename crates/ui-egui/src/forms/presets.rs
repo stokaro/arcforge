@@ -184,9 +184,10 @@ impl ArchiveWorkspace {
                     }),
                     Control::Table(Table {
                         columns: vec![
-                            column("Name", 30),
-                            column("Default", 14),
-                            column("Sets", 56),
+                            column("Name", 28),
+                            column("Default", 12),
+                            column("Drop Bar", 12),
+                            column("Sets", 48),
                         ],
                         rows: items
                             .iter()
@@ -195,6 +196,11 @@ impl ArchiveWorkspace {
                                 cells: vec![
                                     escape_display(&item.name),
                                     if default == Some(item.id.as_str()) {
+                                        "Yes".into()
+                                    } else {
+                                        String::new()
+                                    },
+                                    if self.stored.in_drop_bar(&item.id) {
                                         "Yes".into()
                                     } else {
                                         String::new()
