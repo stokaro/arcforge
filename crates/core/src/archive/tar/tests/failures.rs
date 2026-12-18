@@ -345,3 +345,56 @@ fn a_folder_header_checked_in_passing_still_finds_a_change() {
         .expect("the changed header fails a read");
     assert_eq!(error, ArchiveError::SourceChanged);
 }
+
+#[test]
+fn a_raw_tar_read_in_one_pass_still_finds_a_changed_header() {
+    use super::fixtures::Header;
+
+    // Eight small members, read in large reads that hold several of them.
+    // The sixth gets another time in place: the length stays and the
+    // file's time is set back, so only its header records show it.
+    let archive = |sixth_time: u64| {
+        let mut raw = Raw::default();
+        for index in 0..8_u64 {
+            let name = format!("file-{index}.txt");
+            let data = format!("data {index}\n");
+            let time = if index == 5 {
+                sixth_time
+            } else {
+                1_700_000_000
+            };
+            let header = Header::new(Magic::Ustar, name.as_bytes(), b'0', data.len() as u64)
+                .octal(136, 12, time);
+            raw.header(&header).data(data.as_bytes());
+        }
+        raw.end()
+    };
+    let bytes = archive(1_700_000_000);
+    let changed = archive(1_700_000_001);
+    assert_eq!(bytes.len(), changed.len());
+    let folder = Folder::new();
+    let path = folder.write("changed.tar", &bytes);
+    let snapshot = open(&path).unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.write_all(&changed).unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    let ids: Vec<u64> = snapshot.entries.iter().map(|entry| entry.id).collect();
+    let mut stream = begin_stream(
+        &snapshot,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    stream.preflight_entries(&mut ids.iter().copied()).unwrap();
+    for &id in &ids[..5] {
+        let mut data = Vec::new();
+        stream.copy_entry(id, &mut data, &mut |_| {}).unwrap();
+        assert_eq!(data, format!("data {id}\n").into_bytes());
+    }
+    let error = stream
+        .copy_entry(ids[5], &mut std::io::sink(), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+}
