@@ -329,16 +329,20 @@ impl Reader {
     /// content, so a caller can report them and the work done for them.
     /// On the way it checks the header records of the members in `headers`
     /// it passes, the same way, and moves them to `headers.checked`.
+    /// `through` is where the bytes the caller reads in order from the
+    /// member's header on end: a raw TAR reads up to there in large reads.
     fn seek_member(
         &mut self,
         session: &TarSession,
         member: &Member,
+        through: u64,
         headers: &mut AheadHeaders,
         passed: &mut dyn FnMut(u64),
     ) -> Result<&mut dyn TarInput, ArchiveError> {
         let (input, decoded_from): (&mut dyn TarInput, _) = match self {
             Self::Raw(input) => {
                 input.seek_to(member.header_offset)?;
+                input.read_through(through);
                 (input, None)
             }
             Self::Pipe {
@@ -445,6 +449,49 @@ struct AheadHeaders {
     ahead: BTreeMap<u64, (u64, u32)>,
     /// The header offsets of those whose records were checked.
     checked: HashSet<u64>,
+}
+
+/// The runs of members a raw TAR extraction reads one after another, as
+/// [`TarEntries::preflight_entries`] hears them.
+#[derive(Default)]
+struct Runs {
+    done: Vec<(u64, u64)>,
+    /// The run being built, and whether it holds more than one member.
+    current: Option<(u64, u64, bool)>,
+}
+
+impl Runs {
+    /// Add the member whose bytes read in order are `start..end`.
+    fn add(&mut self, start: u64, end: u64) {
+        match &mut self.current {
+            Some((_, last, many)) if *last == start => {
+                *last = end;
+                *many = true;
+            }
+            current => {
+                if let Some((start, end, true)) = current.replace((start, end, false)) {
+                    self.done.push((start, end));
+                }
+            }
+        }
+    }
+
+    /// The runs of more than one member, by start. A member alone needs
+    /// no run: its own bytes are read in order anyway.
+    fn finish(mut self) -> Vec<(u64, u64)> {
+        if let Some((start, end, true)) = self.current {
+            self.done.push((start, end));
+        }
+        self.done.sort_unstable();
+        self.done
+    }
+}
+
+/// Where the run that holds the member starting at `start` ends.
+fn run_end(runs: &[(u64, u64)], start: u64) -> Option<u64> {
+    let index = runs.partition_point(|&(run_start, _)| run_start <= start);
+    let &(_, end) = runs.get(index.checked_sub(1)?)?;
+    (start < end).then_some(end)
 }
 
 impl ArchiveSession for TarSession {
@@ -727,11 +774,16 @@ impl ArchiveSession for TarSession {
                 .decoded(decoded, to_reach)
         };
         let mut decoded = 0;
-        let input =
-            reader.seek_member(self, &member, &mut AheadHeaders::default(), &mut |passed| {
+        let input = reader.seek_member(
+            self,
+            &member,
+            member.end_offset(),
+            &mut AheadHeaders::default(),
+            &mut |passed| {
                 decoded = passed;
                 progress.report(copying(0, passed));
-            })?;
+            },
+        )?;
         let mut bytes = Vec::with_capacity(member.size as usize);
         parse::copy_content(input, &member, &self.listing.maps, &mut |chunk| {
             bytes.extend_from_slice(chunk);
@@ -777,6 +829,7 @@ impl ArchiveSession for TarSession {
             damage: None,
             entry_error: false,
             headers: AheadHeaders::default(),
+            runs: Vec::new(),
         }))
     }
 }
@@ -798,6 +851,10 @@ struct TarEntries<'a> {
     /// The last failure was in an entry's own data.
     entry_error: bool,
     headers: AheadHeaders,
+    /// For a raw TAR, the runs of members the caller announced that are
+    /// stored one after another, in the order it reads them: where each
+    /// starts and ends, by start.
+    runs: Vec<(u64, u64)>,
 }
 
 /// Counts what a sink accepted, for the totals of a failed entry.
@@ -882,19 +939,32 @@ impl TarEntries<'_> {
         // like the members before an entry in a solid archive.
         let discarded_before = self.totals.bytes_discarded;
         let mut discarded = 0;
+        // The bytes read in order from here: the member's own, or those of
+        // the run of announced members it starts or continues.
+        let own_end = if content {
+            member.end_offset()
+        } else {
+            member.data_offset
+        };
+        let through =
+            run_end(&self.runs, member.header_offset).map_or(own_end, |end| end.max(own_end));
         let result = (|| {
-            let input =
-                self.reader
-                    .seek_member(session, &member, &mut self.headers, &mut |passed| {
-                        discarded = passed;
-                        progress(StreamProgress {
-                            entry_id: entry,
-                            bytes_discarded: discarded_before + passed,
-                            entry_bytes_written: 0,
-                            total_bytes_written: before,
-                            entry_size,
-                        });
-                    })?;
+            let input = self.reader.seek_member(
+                session,
+                &member,
+                through,
+                &mut self.headers,
+                &mut |passed| {
+                    discarded = passed;
+                    progress(StreamProgress {
+                        entry_id: entry,
+                        bytes_discarded: discarded_before + passed,
+                        entry_bytes_written: 0,
+                        total_bytes_written: before,
+                        entry_size,
+                    });
+                },
+            )?;
             if !content {
                 return Ok(0);
             }
@@ -988,14 +1058,23 @@ impl EntryStream for TarEntries<'_> {
             self.check()?;
             let mut count = 0_u64;
             let mut total = 0_u64;
+            let raw = matches!(self.reader, Reader::Raw(_));
+            let mut runs = Runs::default();
             for id in entries {
                 let member = self.session.member(id)?;
                 if matches!(member.kind, MemberKind::File) {
                     total = total.saturating_add(member.size);
                 }
                 self.expect_header(id, &member)?;
+                if raw {
+                    match self.session.content_member(id)? {
+                        Some(read) => runs.add(read.header_offset, read.end_offset()),
+                        None => runs.add(member.header_offset, member.data_offset),
+                    }
+                }
                 count += 1;
             }
+            self.runs = runs.finish();
             if count > self.limits.max_entries {
                 return Err(ArchiveError::LimitExceeded("extraction entries".into()));
             }

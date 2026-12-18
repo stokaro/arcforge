@@ -98,7 +98,7 @@ impl ReadBudget {
 }
 
 /// A raw TAR file. Seeks pass data without reading it, so listing reads
-/// only headers.
+/// only headers. Every read names its offset, so a seek costs no call.
 pub(in crate::archive) struct FileInput {
     file: File,
     length: u64,
@@ -108,15 +108,25 @@ pub(in crate::archive) struct FileInput {
     /// Where an open adds each read as it is made, so a failed open is
     /// charged what it read.
     meter: Option<ReadMeter>,
+    /// Bytes read ahead of the position, from `ahead_at` on.
+    ahead: Vec<u8>,
+    ahead_at: u64,
+    /// The caller reads every byte before this offset, in order, from the
+    /// position on: a read may take up to [`READ_AHEAD`] bytes of them at
+    /// once. Nothing after it is read ahead.
+    reading_to: u64,
 }
+
+/// The most bytes one read takes ahead of what the caller asked for,
+/// within [`FileInput::read_through`].
+const READ_AHEAD: usize = 256 * 1024;
 
 impl FileInput {
     pub(in crate::archive) fn new(
-        mut file: File,
+        file: File,
         length: u64,
         budget: ReadBudget,
     ) -> Result<Self, ArchiveError> {
-        file.seek(SeekFrom::Start(0))?;
         Ok(Self {
             file,
             length,
@@ -124,7 +134,37 @@ impl FileInput {
             read: 0,
             budget,
             meter: None,
+            ahead: Vec::new(),
+            ahead_at: 0,
+            reading_to: 0,
         })
+    }
+
+    /// Say that the caller reads every byte from the position up to `end`
+    /// in order next, so that the headers and data of members stored one
+    /// after another come in a few large reads instead of one or two each.
+    /// A seek elsewhere ends it.
+    pub(in crate::archive) fn read_through(&mut self, end: u64) {
+        self.reading_to = end.min(self.length);
+    }
+
+    /// Read into `buffer` from the file at `at`. Returns the bytes read,
+    /// fewer only where the system reads fewer, and 0 at the file's end.
+    fn read_file(file: &File, at: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match read_at(file, buffer, at) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                result => return result,
+            }
+        }
+    }
+
+    /// Note `count` bytes read from the file.
+    fn charge(&mut self, count: usize) {
+        self.read += count as u64;
+        if let Some(meter) = &self.meter {
+            meter.add(count as u64);
+        }
     }
 
     /// Add each read to `meter` as well.
@@ -163,48 +203,87 @@ impl FileInput {
                 "the TAR file ends before an entry it lists".into(),
             ));
         }
-        self.file.seek(SeekFrom::Start(offset))?;
+        if offset < self.position || offset > self.reading_to {
+            self.reading_to = 0;
+        }
         self.position = offset;
         Ok(())
     }
+}
+
+/// Read at `offset` without moving a position another reader relies on.
+#[cfg(unix)]
+fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
+}
+
+/// Read at `offset`. Windows moves the handle's position too, which no
+/// reader of this handle relies on.
+#[cfg(windows)]
+fn read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn read_at(mut file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    file.seek(SeekFrom::Start(offset))?;
+    file.read(buffer)
 }
 
 impl TarInput for FileInput {
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
         self.budget.check()?;
         let left = self.length.saturating_sub(self.position);
-        let wanted = (buffer.len() as u64).min(left);
+        let wanted = (buffer.len() as u64).min(left) as usize;
         if wanted == 0 {
             return Ok(0);
         }
-        if self.read.saturating_add(wanted) > self.budget.max_read {
+        // What an earlier read took ahead.
+        if let Some(offset) = self.position.checked_sub(self.ahead_at)
+            && let Some(held) = self.ahead.get(offset as usize..)
+            && !held.is_empty()
+        {
+            let count = wanted.min(held.len());
+            buffer[..count].copy_from_slice(&held[..count]);
+            self.position += count as u64;
+            return Ok(count);
+        }
+        if self.read.saturating_add(wanted as u64) > self.budget.max_read {
             return Err(ArchiveError::LimitExceeded(self.budget.read_limit.clone()));
         }
-        let count = loop {
-            match self.file.read(&mut buffer[..wanted as usize]) {
-                Ok(count) => break count,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error.into()),
-            }
+        // Take more than asked only of the bytes the caller said it reads,
+        // and only what the read budget still allows.
+        let ahead = self
+            .reading_to
+            .saturating_sub(self.position)
+            .min(READ_AHEAD as u64)
+            .min(self.budget.max_read.saturating_sub(self.read)) as usize;
+        let count = if ahead > wanted {
+            self.ahead.resize(ahead, 0);
+            let count = Self::read_file(&self.file, self.position, &mut self.ahead)?;
+            self.ahead.truncate(count);
+            self.ahead_at = self.position;
+            self.charge(count);
+            let given = count.min(wanted);
+            buffer[..given].copy_from_slice(&self.ahead[..given]);
+            given
+        } else {
+            let count = Self::read_file(&self.file, self.position, &mut buffer[..wanted])?;
+            self.charge(count);
+            count
         };
         if count == 0 {
             // The file is shorter than when it was opened.
             return Err(ArchiveError::SourceChanged);
         }
         self.position += count as u64;
-        self.read += count as u64;
-        if let Some(meter) = &self.meter {
-            meter.add(count as u64);
-        }
         Ok(count)
     }
 
     fn skip(&mut self, count: u64) -> Result<u64, ArchiveError> {
         self.budget.check()?;
         let step = count.min(self.length.saturating_sub(self.position));
-        let target = self.position + step;
-        self.file.seek(SeekFrom::Start(target))?;
-        self.position = target;
+        self.position += step;
         Ok(step)
     }
 
