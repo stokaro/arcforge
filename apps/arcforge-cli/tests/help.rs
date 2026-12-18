@@ -237,6 +237,29 @@ fn run(folder: &Folder, args: &[String]) -> Output {
         .unwrap()
 }
 
+/// Run an example that asks for a password where nobody can answer it: on
+/// Windows without a console, which is the terminal there, and elsewhere only
+/// when this test has no terminal either. A developer's terminal would wait.
+fn run_unasked(folder: &Folder, args: &[String]) -> Option<Output> {
+    #[cfg(unix)]
+    if fs::File::open("/dev/tty").is_ok() {
+        eprintln!("a terminal is here; afc {} is not run", args.join(" "));
+        return None;
+    }
+    let mut command = afc();
+    command
+        .args(args)
+        .current_dir(&folder.0)
+        .env(PORTABLE_HOME, folder.path("settings"));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        command.creation_flags(DETACHED_PROCESS);
+    }
+    Some(command.output().unwrap())
+}
+
 fn good(folder: &Folder, line: &str) -> Vec<u8> {
     let (words, _) = shell(line, &BTreeMap::new());
     let output = run(folder, &words);
@@ -328,14 +351,17 @@ fn the_examples_work() {
             }
             let (words, target) = shell(&example, &values);
             assert_eq!(words[0], "afc", "{example}");
-            let output = run(&folder, &words[1..]);
-            let error = String::from_utf8_lossy(&output.stderr);
             if example.contains("--ask-") {
                 // It is accepted, and stops only because nobody can be asked.
-                assert!(matches!(output.status.code(), Some(2 | 15)), "{example}");
-                assert!(error.contains("terminal"), "{example}: {error}");
+                if let Some(output) = run_unasked(&folder, &words[1..]) {
+                    let error = String::from_utf8_lossy(&output.stderr);
+                    assert!(matches!(output.status.code(), Some(2 | 15)), "{example}");
+                    assert!(error.contains("terminal"), "{example}: {error}");
+                }
                 continue;
             }
+            let output = run(&folder, &words[1..]);
+            let error = String::from_utf8_lossy(&output.stderr);
             if !output.status.success() || error.contains("error") {
                 failures.push(format!("{path}: {example}: {error}"));
                 continue;
