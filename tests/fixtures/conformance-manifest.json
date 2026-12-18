@@ -2248,7 +2248,7 @@
         {"id": 4, "path": "file1", "kind": "file", "size": 60, "sha256": "d0c504f06bbd64d183524eb35e5482ee5d966d456b905a24147165b2904d301b"},
         {"id": 5, "path": "file2", "kind": "file", "size": 78, "sha256": "60f47caf717b06cf21b3bbb7775e49269a1b5cd6b94bba62da29a2ecb048ccf2"}
       ],
-      "test": "unverified"
+      "test": "not_offered"
     }
   ],
   "negative": [

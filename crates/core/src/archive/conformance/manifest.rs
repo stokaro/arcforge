@@ -123,8 +123,9 @@ pub(super) struct Fixture {
     /// The reader that found `entries`; never ArcForge.
     pub expected_by: Tool,
     pub entries: Vec<ExpectedEntry>,
-    /// The test outcome: `verified`, or `unverified` for a format that
-    /// records no check.
+    /// The test outcome: `verified`, `unverified` for a format that
+    /// records no check, or `not_offered` for a format whose record offers
+    /// no Test.
     pub test: String,
     /// Members that extraction turns into another representation.
     #[serde(default)]
