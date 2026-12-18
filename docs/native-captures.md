@@ -786,9 +786,13 @@ its two endpoints. The other pane must stay in place. A changed reading
 counts only when the next read repeats it: a read taken while a
 software-rendered frame is still reaching the screen can mix two frames, and
 the ARM64 runner once read an opening Inspector as 19 pixels, then closed.
-The trace records how many readings were not repeated, and the artifact keeps
-the first such strip as `<transition>-unconfirmed-read.png`. The script
-restores the original session preference in `finally`. The artifact includes the width
+Such a read is skipped only when each row of its strip appears, at the same
+height, in a read just before or after it. A frame the window shows for a
+moment has rows of its own and fails the check, as a repeated wrong reading
+does. The trace records how many readings were not repeated, and the artifact
+keeps the first such strip as `<transition>-unconfirmed-read.png` (and one
+that failed as `<transition>-unexplained-read.png`). The script restores the
+original session preference in `finally`. The artifact includes the width
 traces, a frame during the live Inspector transition, and a frame with Files
 closed after each disabled phase.
 

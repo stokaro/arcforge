@@ -438,6 +438,70 @@ public sealed class ArcForgeMarquee
         return widths;
     }
 
+    static byte[] StripPixels(Bitmap strip)
+    {
+        var data = strip.LockBits(new Rectangle(Point.Empty, strip.Size), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var pixels = new byte[data.Stride * strip.Height];
+            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            return pixels;
+        }
+        finally
+        {
+            strip.UnlockBits(data);
+        }
+    }
+
+    void SaveStrip(byte[] pixels, string name)
+    {
+        using (var bitmap = new Bitmap(frame.Width, MotionSampleHeight, PixelFormat.Format24bppRgb))
+        {
+            var data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                Marshal.Copy(pixels, 0, data.Scan0, Math.Min(pixels.Length, data.Stride * bitmap.Height));
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
+            }
+            bitmap.Save(Path.Combine(output, name + ".png"), ImageFormat.Png);
+        }
+    }
+
+    // A read taken during a frame copy holds rows of the frames on screen
+    // before and after it, so each of its rows appears, at the same height, in
+    // another read around it. A frame drawn wrong for a moment has rows of its
+    // own: the check fails on it, as it would on a repeated wrong reading.
+    void ExplainSkippedReads(List<byte[]> skipped, List<byte[]> around, string label)
+    {
+        int stride = skipped[0].Length / MotionSampleHeight, length = frame.Width * 3;
+        foreach (var read in skipped)
+        {
+            for (int row = 0; row < MotionSampleHeight; row++)
+            {
+                bool seen = false;
+                foreach (var other in around)
+                    seen = seen || SameRow(read, other, row * stride, length);
+                foreach (var other in skipped)
+                    seen = seen || (!ReferenceEquals(other, read) && SameRow(read, other, row * stride, length));
+                if (!seen)
+                {
+                    SaveStrip(read, label + "-unexplained-read");
+                    throw new InvalidOperationException($"A read during {label} that the next read did not repeat has row {row} of the strip in no read around it: the window showed a frame of its own.");
+                }
+            }
+        }
+    }
+
+    static bool SameRow(byte[] a, byte[] b, int offset, int length)
+    {
+        for (int i = offset; i < offset + length; i++)
+            if (a[i] != b[i]) return false;
+        return true;
+    }
+
     PaneTransition TrackMotion(Bitmap strip, Graphics graphics, MotionEvidence evidence,
         Point toggle, string phase, int pane, bool closing, bool enabled)
     {
@@ -464,30 +528,45 @@ public sealed class ArcForgeMarquee
         transition.Samples.Add(new[] { 0, start });
         int previous = start, previousTime = 0, maxGap = 0, intermediate = 0, endpoint = -1;
         bool needsIntermediateFrame = enabled && closing && pane == 1, savedIntermediate = false;
+        // The strip still holds the initial read.
+        byte[] last = StripPixels(strip);
+        var skipped = new List<byte[]>();
+        var around = new List<byte[]>();
         while (clock.ElapsedMilliseconds < 550)
         {
             var widths = PaneWidths(strip, graphics);
+            var pixels = StripPixels(strip);
             int now = (int)clock.ElapsedMilliseconds;
             maxGap = Math.Max(maxGap, now - previousTime);
             previousTime = now;
             if (widths[pane] != previous || widths[1 - pane] != other)
             {
                 // A read can land while a software-rendered frame is still
-                // being copied to the screen. It then holds parts of two
+                // being copied to the screen. It then holds rows of two
                 // frames, no column of the strip is all divider, and the pane
                 // reads as closed: ARM64 once read 19 px, then 0, while opening.
                 // Take a changed reading only when the next read repeats it.
-                var seen = (Bitmap)strip.Clone();
                 var again = PaneWidths(strip, graphics);
+                var againPixels = StripPixels(strip);
                 if (again[0] != widths[0] || again[1] != widths[1])
                 {
                     if (transition.UnconfirmedReads++ == 0)
-                        seen.Save(Path.Combine(output, label + "-unconfirmed-read.png"), ImageFormat.Png);
-                    seen.Dispose();
+                        SaveStrip(pixels, label + "-unconfirmed-read");
+                    if (skipped.Count == 0) around.Add(last);
+                    skipped.Add(pixels);
+                    around.Add(againPixels);
+                    last = againPixels;
                     continue;
                 }
-                seen.Dispose();
             }
+            if (skipped.Count > 0)
+            {
+                around.Add(pixels);
+                ExplainSkippedReads(skipped, around, label);
+                skipped.Clear();
+                around.Clear();
+            }
+            last = pixels;
             if (widths[1 - pane] != other)
                 throw new InvalidOperationException($"The other pane moved during {label}: {string.Join(", ", widths)}.");
             int width = widths[pane];
@@ -508,6 +587,8 @@ public sealed class ArcForgeMarquee
             }
             Thread.Sleep(4);
         }
+        if (skipped.Count > 0)
+            throw new InvalidOperationException($"The pane widths did not settle by the end of {label}: {skipped.Count} reads were not repeated.");
         transition.EndpointMilliseconds = endpoint;
         transition.LargestSampleGapMilliseconds = maxGap;
         // The disabled transition still waits for input processing and the next
