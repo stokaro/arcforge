@@ -193,8 +193,21 @@ On macOS 26.6.2 (25G83) and 15.7.7 (24G720), arm64 Tart VMs, with probe
 extensions built the same way: registration after one launch, the action
 list under Apps, file access per parameter, the 65-second end without an
 activity, the priority drop after a stop, the result shapes and the keychain
-refusal above. The packaged extension's runs are in the
-[screenshots](../../screenshots/shortcuts/README.md).
+refusal above.
+
+The free package of `29324f05c` (Xcode 27.2), installed on both systems, ran
+every case of the [screenshots](../../screenshots/shortcuts/README.md) from the
+editor and from the `shortcuts` command: make and check in ZIP and `.tar.gz`,
+extraction, Keep Both, an existing name, a damaged archive with and without
+Keep Partial Result, an encrypted archive, choices the free edition does not
+have, a name with a path, a stop during creation and during extraction (no
+output and no hidden folder left), a 195-second job, removal and reinstall.
+Its archives were byte-identical to those of the same package's CLI, and the
+extracted files matched the CLI's and the sources.
+
+The build was checked with Xcode 27.2 only. CI builds with Xcode 26.3, which
+was not available on the build or VM hosts; the CI package job is the check
+of its compiler and metadata processor.
 
 ## Follow-up
 
