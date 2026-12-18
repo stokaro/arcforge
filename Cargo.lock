@@ -494,6 +494,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-shortcuts-macos"
+version = "0.1.0-dev"
+dependencies = [
+ "arcforge-core",
+ "arcforge-sdk",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "arcforge-spotlight-macos"
 version = "0.1.0-dev"
 dependencies = [
