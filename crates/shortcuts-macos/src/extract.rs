@@ -22,6 +22,20 @@ use arcforge_core::archive::{
 };
 
 use crate::create::{count, destination, folder};
+
+/// Move `from` to `to`, failing with `AlreadyExists` when `to` is taken.
+#[cfg(unix)]
+fn rename_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
+}
+
+/// Shortcuts is a Mac feature; the workspace builds this crate on Windows
+/// too, where nothing calls it.
+#[cfg(not(unix))]
+fn rename_without_replacing(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
 use crate::{ExtractRequest, Failure, IfExists, Job, LISTED, Outcome, Status};
 
 /// The name of a stage starts with this, then the process ID and a number.
@@ -321,25 +335,16 @@ impl Stage {
                 Ok(target) => target,
                 Err(failure) => return Err(self.discard(failure)),
             };
-            match rustix::fs::renameat_with(
-                rustix::fs::CWD,
-                staged,
-                rustix::fs::CWD,
-                &target,
-                rustix::fs::RenameFlags::NOREPLACE,
-            ) {
+            match rename_without_replacing(staged, &target) {
                 Ok(()) => {
                     let _ = std::fs::remove_dir(&self.path);
                     return Ok(target);
                 }
-                Err(rustix::io::Errno::EXIST) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => {
                     return Err(self.discard(Failure::new(
                         "io",
-                        format!(
-                            "ArcForge could not put the extracted folder in place: {}.",
-                            std::io::Error::from(error)
-                        ),
+                        format!("ArcForge could not put the extracted folder in place: {error}."),
                     )));
                 }
             }
