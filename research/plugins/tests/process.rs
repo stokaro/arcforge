@@ -30,21 +30,25 @@ fn the_toy_provider_passes_its_fixture_and_a_changed_one_does_not_start() {
         .unwrap();
     assert!(manifest.status.success());
     std::fs::write(folder.join("provider.json"), manifest.stdout).unwrap();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/toy.json");
-    let check = || {
+    let check = |fixture: &str| {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join(fixture);
         Command::new(PROBE)
             .arg("conformance")
             .arg(folder.join("provider.json"))
-            .arg(&fixture)
+            .arg(fixture)
             .output()
             .unwrap()
     };
-    let passed = check();
-    assert!(passed.status.success(), "{passed:?}");
+    for fixture in ["toy.json", "minimal.json"] {
+        let passed = check(fixture);
+        assert!(passed.status.success(), "{passed:?}");
+    }
     let mut changed = std::fs::read(&program).unwrap();
     changed.push(0);
     std::fs::write(&program, changed).unwrap();
-    let refused = check();
+    let refused = check("toy.json");
     assert_eq!(refused.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("changed since"));
     std::fs::remove_dir_all(&folder).unwrap();
