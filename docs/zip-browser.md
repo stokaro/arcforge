@@ -1766,7 +1766,9 @@ its external attributes and the target as its stored data, as Info-ZIP's
 out, and so does adding files to an existing archive: the review lists each
 one with "is a link; ArcForge stores links only when it creates a ZIP or TAR
 archive". A file with several hard links is stored under each name as an
-ordinary file.
+ordinary file. A new ZIP that holds links opens, tests and extracts, but
+ZIP Save does not write link entries yet, so editing it is refused; a TAR
+with links can be edited.
 
 ArcForge never follows a link while it creates an archive:
 
@@ -1820,7 +1822,9 @@ too. For example:
 The warnings go where creation warnings go. `create` prints a `Warning:` line
 for each in `--dry-run` and after the save, and `--json` lists them in
 `warnings` and gives each planned link its `link` target and `warning` kind
-(`absolute`, `outside`, `after_name` or `not_in_archive`). The review of New
+(`absolute`, `outside`, `after_name` or `not_in_archive`); a link left out
+has the skip kind `link`, a junction `reparse_point`, and a target that
+cannot be stored `link_target` with its reason. The review of New
 Archive shows each link's target and warning in its row and the first three
 warnings in full, and the window says them again after the save.
 
