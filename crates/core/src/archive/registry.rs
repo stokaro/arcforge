@@ -767,6 +767,17 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// Check that new files and folders may go into `folder`, a path without
+    /// its last slash, or the top of the archive when it is empty.
+    fn check_new_entries(&self, _folder: &str) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+
+    /// Check that `entry` may be deleted from an archive whose entries can be.
+    fn check_deletion(&self, _entry: EntryId) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+
     /// Check that `comment` can be written as this archive's comment.
     fn check_archive_comment(&self, _comment: &str) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::EditComment))

@@ -191,3 +191,67 @@ fn edits_change_one_image_and_keep_the_other() {
     assert!(!output.status.success());
     assert!(!refused.exists());
 }
+
+/// The system refuses to write past a size that the new file does not fit in.
+#[cfg(unix)]
+#[test]
+fn a_write_error_leaves_the_source_and_no_partial_file() {
+    let fixture = Fixture::new();
+    notes(&fixture);
+    fs::copy(
+        env!("CARGO_BIN_EXE_arcforge-cli"),
+        fixture.0.join("Notes/Program"),
+    )
+    .unwrap();
+    let source = two_images(&fixture);
+    let before = fs::read(&source).unwrap();
+    let names = |folder: &Path| -> Vec<std::ffi::OsString> {
+        let mut names: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let beside_source = names(source.parent().unwrap());
+    let beside_inputs = names(&fixture.0);
+    let id = entry_id(&source, "Image 1 - Notes/Empty.txt");
+    let edited = fixture.0.join("edited.wim");
+    let created = fixture.0.join("created.wim");
+    let limited = |arguments: &[&std::ffi::OsStr]| {
+        // 40 blocks are at most 40 KiB. Without the trap the signal of the
+        // limit would end the program before it sees the error.
+        Command::new("/bin/sh")
+            .args(["-c", "trap '' XFSZ; ulimit -f 40; exec \"$@\"", "sh"])
+            .arg(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let delete = ["delete", "--json", "--entry", &id].map(std::ffi::OsStr::new);
+    for arguments in [
+        [&delete[..], &["--in-place".as_ref(), source.as_os_str()]].concat(),
+        [
+            &delete[..],
+            &["--output".as_ref(), edited.as_os_str(), source.as_os_str()],
+        ]
+        .concat(),
+        vec![
+            "create".as_ref(),
+            "--json".as_ref(),
+            "--format".as_ref(),
+            "wim".as_ref(),
+            "--output".as_ref(),
+            created.as_os_str(),
+            fixture.0.join("Notes").as_os_str(),
+        ],
+    ] {
+        let output = limited(&arguments);
+        assert!(!output.status.success(), "{arguments:?}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.to_lowercase().contains("too large"), "{error}");
+        assert_eq!(fs::read(&source).unwrap(), before);
+        assert_eq!(names(source.parent().unwrap()), beside_source);
+        assert_eq!(names(&fixture.0), beside_inputs);
+    }
+}

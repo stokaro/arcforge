@@ -288,6 +288,14 @@ impl ArchiveSession for WimSession {
         rewrite::check_rename(self, entry, name)
     }
 
+    fn check_new_entries(&self, folder: &str) -> Result<(), ArchiveError> {
+        rewrite::check_new_entries(self, folder)
+    }
+
+    fn check_deletion(&self, entry: EntryId) -> Result<(), ArchiveError> {
+        rewrite::check_deletion(self, entry)
+    }
+
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
         rewrite::EDITING
             .contains(&capability)

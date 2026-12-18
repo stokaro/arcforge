@@ -15,7 +15,7 @@ use super::super::super::{
     FREE_SPACE_RESERVE, InputLimits, InputRequest, IntegrityMode, NewFolders, Renames, SaveTarget,
     SavedArchive, StagedFiles, StreamLimits, TestOutcome, UpdateMode, Utf8Conversions,
     WorkProgressSink, create_archive, free_space, plan_inputs, plan_new_archive_inputs,
-    save_archive_with_progress,
+    plan_new_folder, save_archive_with_progress,
 };
 use super::super::blobs::{Record, parse as parse_records};
 use super::super::metadata;
@@ -959,6 +959,32 @@ fn a_stopped_or_failed_save_leaves_the_source_and_no_stage() {
 }
 
 #[test]
+fn a_save_that_cannot_replace_the_source_reports_its_verified_copy() {
+    let folder = Folder::new();
+    let source = folder.fixture("two-images.wim");
+    let before = fs::read(&source).unwrap();
+    let snapshot = open(&source).unwrap();
+    let path = "Image 1 - Notes/long.txt";
+    let change = changes_to(&snapshot).remove(path);
+    crate::archive::provider::fail_next_replace(std::io::ErrorKind::StorageFull);
+    let error = change
+        .save_with(SaveTarget::ReplaceSource, &CancellationToken::new())
+        .unwrap_err();
+    let ArchiveError::SaveNotPublished { recovery_path, .. } = error else {
+        panic!("expected the path of the copy, got {error:?}");
+    };
+    assert_eq!(fs::read(&source).unwrap(), before);
+    let recovered = open(std::path::Path::new(&recovery_path)).unwrap();
+    assert_eq!(recovered.entries.len(), snapshot.entries.len() - 1);
+    assert!(
+        recovered
+            .entries
+            .iter()
+            .all(|entry| entry.name.display != path)
+    );
+}
+
+#[test]
 fn files_arcforge_only_reads_say_why_they_cannot_be_edited() {
     let folder = Folder::new();
     for (name, reason) in [
@@ -1023,6 +1049,31 @@ fn the_folder_of_an_image_is_not_edited() {
         )
         .unwrap_err();
     assert!(error.to_string().contains("stands for an image"), "{error}");
+    // Both are refused as soon as they are asked for.
+    let cancel = CancellationToken::new();
+    let error = snapshot.check_deletion(&change.removed).unwrap_err();
+    assert!(error.to_string().contains("stands for an image"), "{error}");
+    let empty = changes_to(&snapshot);
+    let new_folder =
+        |parent: &str| plan_new_folder(&snapshot, empty.edits(), parent, "New", &cancel);
+    let error = new_folder("").unwrap_err();
+    assert!(error.to_string().contains("is an image"), "{error}");
+    new_folder(&image.name.display).unwrap();
+    let source = folder.0.join("two-images.wim");
+    let error = plan_inputs(
+        &snapshot,
+        empty.edits(),
+        &InputRequest {
+            sources: std::slice::from_ref(&source),
+            destination: "",
+            mode: UpdateMode::AddReplace,
+            filter: None,
+        },
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("is an image"), "{error}");
     let change = changes_to(&snapshot).folder("Beside the images/");
     let error = change
         .save_with(

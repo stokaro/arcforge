@@ -3178,14 +3178,12 @@ pub(super) fn execute(
                     folders,
                     staged,
                 } => {
-                    document.snapshot.require(ArchiveCapability::Delete)?;
+                    let removed =
+                        document.expand_selection(ids.clone(), folders.clone(), &request.cancel)?;
+                    document.snapshot.check_deletion(&removed)?;
                     let kept = document.new_folders_outside(ids, folders);
                     let files = document.files_outside(ids, folders, staged);
-                    edits.delete(
-                        document.expand_selection(ids.clone(), folders.clone(), &request.cancel)?,
-                        kept,
-                        files,
-                    );
+                    edits.delete(removed, kept, files);
                     None
                 }
                 EditAction::Rename { key, name } => {

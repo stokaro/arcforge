@@ -101,6 +101,7 @@ pub fn plan_new_folder(
             "enter a folder name without a folder separator".into(),
         ));
     }
+    snapshot.session.check_new_entries(parent)?;
     let path = if parent.is_empty() {
         name.to_owned()
     } else {

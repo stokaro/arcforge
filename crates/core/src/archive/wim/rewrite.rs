@@ -41,7 +41,7 @@ use super::WimProvider;
 use super::blobs::{self, NO_HASH, Record, Sha1Hash};
 use super::codec::Codec;
 use super::header::{FLAG_READ_ONLY, FLAG_WRITE_IN_PROGRESS, Header, Resource};
-use super::listing::component;
+use super::listing::{Image, component};
 use super::metadata::{Dentry, Metadata};
 use super::resource::Decoding;
 use super::session::WimSession;
@@ -159,6 +159,29 @@ fn image_of<'p>(session: &WimSession, path: &'p str) -> Result<(usize, &'p str),
                 "“{path}” is in none of the images: each top-level folder of this WIM is an image, so choose a place inside one"
             ))
         })
+}
+
+/// Whether new entries can go into `folder`: in a file of several images, only
+/// into an image.
+pub(super) fn check_new_entries(session: &WimSession, folder: &str) -> Result<(), ArchiveError> {
+    let images = &session.listing.images;
+    let in_image = |image: &Image| {
+        image
+            .folder
+            .as_deref()
+            .and_then(|image| folder.strip_prefix(image.trim_end_matches('/')))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    if images.len() == 1 || images.iter().any(in_image) {
+        return Ok(());
+    }
+    Err(ArchiveError::Unsupported(
+        "each top-level folder of this WIM is an image: choose a folder in one of them for the new items".into(),
+    ))
+}
+
+pub(super) fn check_deletion(session: &WimSession, id: EntryId) -> Result<(), ArchiveError> {
+    editable_node(session, id).map(drop)
 }
 
 pub(super) fn check_rename(

@@ -581,6 +581,17 @@ impl ArchiveSnapshot {
         )))
     }
 
+    /// Check that the entries can be deleted, before the deletion is staged.
+    pub fn check_deletion<'a>(
+        &self,
+        entries: impl IntoIterator<Item = &'a EntryId>,
+    ) -> Result<(), ArchiveError> {
+        self.require(ArchiveCapability::Delete)?;
+        entries
+            .into_iter()
+            .try_for_each(|&id| self.session.check_deletion(id))
+    }
+
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
         self.entries
             .get(usize::try_from(id).ok()?)
