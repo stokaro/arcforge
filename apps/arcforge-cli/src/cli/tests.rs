@@ -642,7 +642,12 @@ fn every_command_in_the_docs_is_accepted() {
                 fenced = !fenced;
                 continue;
             }
-            if !fenced {
+            // A Markdown code block is fenced or indented by four spaces.
+            let indented = line.starts_with("    ")
+                && ["afc ", "$ afc "]
+                    .iter()
+                    .any(|start| line.trim_start().starts_with(start));
+            if !fenced && !indented {
                 continue;
             }
             if let Some(start) = line.strip_suffix('\\') {

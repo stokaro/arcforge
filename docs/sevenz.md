@@ -58,8 +58,10 @@ readable and how many files are encrypted or decrypted.
 
 The CLI uses the same operation as the desktop.
 
-    afc password private.7z --ask-password --ask-new-password --encrypt-names --output rekeyed.7z
-    afc password private.7z --ask-password --remove-password --output readable.7z
+```sh
+afc password private.7z --ask-password --ask-new-password --encrypt-names --output rekeyed.7z
+afc password private.7z --ask-password --remove-password --output readable.7z
+```
 
 Use --no-encrypt-names with a new password to leave the names readable.
 Without either name option, a new password preserves the source's header

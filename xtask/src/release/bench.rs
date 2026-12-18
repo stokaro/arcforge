@@ -461,9 +461,7 @@ fn run(bundle: &Path, target: &Target) -> Result<Measured> {
         let created = timed(
             &work,
             &cli,
-            &[
-                "create", "--format", format, "--output", archive, "--json", "--", ROOT,
-            ],
+            &["create", "--format", format, "--json", "--", archive, ROOT],
         )?;
         let archive_bytes = fs::metadata(work.join(archive))?.len();
         results.push(result(format, "create", archive_bytes, bytes, &[created]));
