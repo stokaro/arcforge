@@ -53,10 +53,6 @@ pub(super) fn is_v7(listing: &Listing) -> bool {
     !listing.members.is_empty() && listing.members.all_v7
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// Leading `./` components carry no name: `./a` is `a`. A leading `/`
 /// stays, so extraction refuses the absolute path.
 pub(super) fn trim_current(raw: &[u8]) -> &[u8] {
@@ -335,13 +331,16 @@ pub(super) fn build(
         };
         let mode = member.mode.unwrap_or(0);
         let seconds = member.mtime.map(|time| time.seconds);
+        // A TAR header has one name: the central and the local name are the
+        // same bytes, encoded once.
+        let raw_name_hex = crate::settings::hex_encode(&member.name);
         let entry = ArchiveEntry {
             id,
-            raw_name_hex: hex(&member.name),
+            raw_local_name_hex: raw_name_hex.clone(),
+            raw_name_hex,
             raw_extra_hex: String::new(),
             raw_comment_hex: String::new(),
             flags: 0,
-            raw_local_name_hex: hex(&member.name),
             raw_local_extra_hex: String::new(),
             local_flags: 0,
             compressed_size: if outer.is_none() { member.stored_size } else { 0 },
