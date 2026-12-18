@@ -43,6 +43,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Share → ArcForge](share-extension/README.md) | The macOS Share extension off by default, ArcForge in the Share menu, New Archive from a cold start and with three shared items on macOS 15 and 26 |
 | [Shortcuts actions](shortcuts/README.md) | ArcForge's Create, Extract and Test Archive actions in Shortcuts on macOS 15 and 26: the format menu, a made and checked archive, an extraction, and the stops for an existing name, a password and a damaged archive |
 | [Rendered HTML and Markdown](formatted-preview/README.md) | The inspector's Rendered view of a Markdown and an HTML entry: structure kept, scripts and remote content dropped, on macOS 15 and 26 |
+| [Self-extracting 7z on Windows](sevenz-sfx/README.md) | The Self-extracting 7z type in the native New Archive save panel on Windows x64 and Arm64 |
 | [Direct Mode](direct-mode/README.md) | The native alert that turns Direct Mode on, and a rename saved over the archive at once with the file still selected, on macOS 15 and 26 |
 | [Drop Bar and Collect Mode](drop-bar-collect/README.md) | The Test tile in the empty window, and Collect Mode gathering files copied in Finder into New Archive, on macOS 15 and 26 |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
