@@ -719,7 +719,10 @@ fn mc_installer_replaces_and_removes_the_action_of_arcforge_cli() {
     let upgrade = text(profile.command("menu install").output().unwrap());
     assert!(upgrade.contains("Backup at "), "{upgrade}");
     let upgraded = fs::read_to_string(&menu).unwrap();
-    assert!(!upgraded.contains("/usr/local/bin/arcforge-cli"), "{upgraded}");
+    assert!(
+        !upgraded.contains("/usr/local/bin/arcforge-cli"),
+        "{upgraded}"
+    );
     assert!(upgraded.contains("Run afc mc menu install."), "{upgraded}");
 
     fs::write(&menu, &before).unwrap();
@@ -759,7 +762,10 @@ fn mc_installer_replaces_and_removes_the_view_rule_of_arcforge_cli() {
             .unwrap(),
     );
     let upgraded = fs::read_to_string(&associations).unwrap();
-    assert!(!upgraded.contains("/usr/local/bin/arcforge-cli"), "{upgraded}");
+    assert!(
+        !upgraded.contains("/usr/local/bin/arcforge-cli"),
+        "{upgraded}"
+    );
     assert!(upgraded.contains(" mc view open %p --host "), "{upgraded}");
 
     fs::write(&associations, &before).unwrap();
