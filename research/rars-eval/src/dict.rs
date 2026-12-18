@@ -442,14 +442,7 @@ pub fn run(tools: &Tools, args: &[String]) -> Result<()> {
         }
         if let Some(cli) = &cli {
             for command in ["info", "test"] {
-                let row = tool_step(
-                    &work,
-                    id,
-                    command,
-                    "afc",
-                    &cli.path,
-                    &[&command, &archive],
-                )?;
+                let row = tool_step(&work, id, command, "afc", &cli.path, &[&command, &archive])?;
                 record(row, &mut steps);
             }
             if large {
