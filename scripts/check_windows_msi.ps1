@@ -582,12 +582,8 @@ public static class ArcForgeWindows
     }
 
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr window);
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint to, bool join);
-    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint process);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetCloaked(IntPtr window, int attribute, out int value, int size);
 
     // Every top-level window of the processes, shown or not, for the report
@@ -613,28 +609,14 @@ public static class ArcForgeWindows
         return found;
     }
 
-    // Bring the shown windows of the processes to the front. Windows keeps a
-    // window that a process in the background opens behind the others and
-    // only flashes its taskbar button; joining the input of the window in
-    // front lets this process hand the front to it.
-    public static int Activate(int[] processes) {
-        int activated = 0;
-        EnumWindows((window, data) => {
-            GetWindowThreadProcessId(window, out uint process);
-            if (Array.IndexOf(processes, (int)process) < 0 || !IsWindowVisible(window)) return true;
-            if (IsIconic(window)) ShowWindow(window, 9);
-            uint front = GetWindowThreadProcessId(GetForegroundWindow(), out uint _);
-            uint self = GetCurrentThreadId();
-            bool joined = front != 0 && front != self && AttachThreadInput(self, front, true);
-            try {
-                BringWindowToTop(window);
-                if (SetForegroundWindow(window)) activated++;
-            } finally {
-                if (joined) AttachThreadInput(self, front, false);
-            }
-            return true;
-        }, IntPtr.Zero);
-        return activated;
+    // Let the next window any process opens take the foreground. Windows
+    // gives it only to a process that may set it, such as the one that had
+    // the last input; pressing Alt releases the lock on it. Returns whether
+    // this process could pass the right on.
+    public static bool UnlockForeground() {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);  // VK_MENU down
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);  // KEYEVENTF_KEYUP
+        return AllowSetForegroundWindow(0xFFFFFFFF);  // ASFW_ANY
     }
 
     public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
@@ -1692,22 +1674,23 @@ Invoke-Check 'open-archive-through-registration' {
 
 Invoke-Check 'open-with-dialog' {
     if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
+    # Windows 11 24H2 shows the dialog only to a process that may take the
+    # foreground. Otherwise OpenWith puts a minimized 'Pick an app' button on
+    # the taskbar and waits for a click on it, and on CI nobody clicks. Which
+    # process may take it depends on who had the last input, so the check
+    # passed or failed by chance (#866).
+    $unlocked = [ArcForgeWindows]::UnlockForeground()
     $since = Get-Date
     $dialog = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\rundll32.exe') -ArgumentList "shell32.dll,OpenAs_RunDLL $Archive" -PassThru
     # The dialog belongs to a process started for it: rundll32 itself, or
     # OpenWith.exe on Windows 10 and 11. It may have no title.
     $found = $null
     $started = @()
-    $activated = 0
     $deadline = (Get-Date).AddSeconds(30)
     while (-not $found -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 500
         $started = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -and $_.StartTime -ge $since })
-        $ids = [int[]]@($started | ForEach-Object { $_.Id })
-        $found = [ArcForgeWindows]::FindDialog($ids)
-        # The dialog can open behind the windows of earlier checks, with only
-        # its taskbar button flashing. Give it the front after a few seconds.
-        if (-not $found -and (Get-Date) -gt $since.AddSeconds(5)) { $activated += [ArcForgeWindows]::Activate($ids) }
+        $found = [ArcForgeWindows]::FindDialog([int[]]@($started | ForEach-Object { $_.Id }))
     }
     $file = Join-Path $Output '06-open-with-dialog.png'
     try {
@@ -1715,7 +1698,7 @@ Invoke-Check 'open-with-dialog' {
             [ArcForgeWindows]::CaptureScreen([IntPtr]::Zero, $file) | Out-Null
             $processes = @($started | ForEach-Object { "$($_.Id) $($_.Name)" })
             $windows = @([ArcForgeWindows]::Describe([int[]]@($started | ForEach-Object { $_.Id })))
-            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Windows brought to the front: $activated."
+            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Foreground unlocked: $unlocked."
         }
         # Let the list fill and the opening animation end, then read it again.
         Start-Sleep -Seconds 4
@@ -1733,7 +1716,7 @@ Invoke-Check 'open-with-dialog' {
         if (-not $dialog.HasExited) { $dialog.Kill() }
     }
     Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
-    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; brought_to_front = $activated; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; texts = $texts }
+    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; foreground_unlocked = $unlocked; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; texts = $texts }
 } -KeepInstalled
 
 Invoke-Check 'per-user-uninstall' {
