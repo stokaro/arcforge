@@ -301,7 +301,7 @@ pub(crate) fn stage(
     target: &crate::release::Target,
 ) -> Result<()> {
     let source = binary_dir.join(EXECUTABLE);
-    verify_executable(&source, target)?;
+    crate::package::verify_packaged_binary(&source, target)?;
     let contents = staging.join(APPEX).join("Contents");
     fs::create_dir_all(contents.join("MacOS"))?;
     fs::copy(&source, contents.join("MacOS").join(EXECUTABLE))?;
@@ -317,14 +317,6 @@ pub(crate) fn stage(
     Ok(())
 }
 
-/// The checks of a packaged executable, held to the extension's own
-/// minimum macOS instead of the app's.
-fn verify_executable(path: &Path, target: &crate::release::Target) -> Result<()> {
-    crate::package::verify_binary(path, &target.target)?;
-    crate::package::verify_complete(path, &target.target)?;
-    crate::package::verify_macos_executable(path, MINIMUM_MACOS, false)
-}
-
 /// Check the delivered extension: its Info.plist, executable and metadata.
 /// This runs on any host; the signature check needs macOS.
 pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Result<()> {
@@ -338,7 +330,8 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
     if text != info_plist(&sdk) {
         return Err("Shortcuts extension Info.plist differs from the package contract".into());
     }
-    verify_executable(&contents.join("MacOS").join(EXECUTABLE), target)?;
+    // Held to the extension's own minimum macOS.
+    crate::package::verify_packaged_binary(&contents.join("MacOS").join(EXECUTABLE), target)?;
     let actions = fs::read_to_string(
         contents
             .join("Resources")

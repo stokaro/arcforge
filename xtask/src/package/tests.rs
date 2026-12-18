@@ -248,6 +248,19 @@ fn macos_executables_run_on_exactly_the_published_minimum() -> Result<()> {
             "{error}"
         );
     }
+    // The Shortcuts extension runs on macOS 15 and later, the app on 11.
+    let shortcuts = directory.0.join(super::shortcuts::EXECUTABLE);
+    let macos_15 = mach_o(0x0100_000c, 0x000f_0000, SDK_26, &system);
+    fs::write(&shortcuts, &macos_15)?;
+    verify_packaged_binary(&shortcuts, target)?;
+    fs::write(&cli, &macos_15)?;
+    assert!(verify_packaged_binary(&cli, target).is_err());
+    fs::write(&shortcuts, mach_o(0x0100_000c, MACOS_11, SDK_26, &system))?;
+    let error = verify_packaged_binary(&shortcuts, target).expect_err("macOS 11 accepted");
+    assert!(
+        error.to_string().contains("MACOSX_DEPLOYMENT_TARGET=15.0"),
+        "{error}"
+    );
     // A library a clean Mac lacks.
     fs::write(
         &cli,

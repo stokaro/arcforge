@@ -716,6 +716,16 @@ pub(crate) fn verify_packaged_binary(path: &Path, target: &crate::release::Targe
     verify_complete(path, &target.target)?;
     if let Some(minimum) = &target.minimum_macos {
         let gui = path.file_name().is_some_and(|name| name == "arcforge");
+        // The Shortcuts extension has a minimum of its own
+        // (docs/decisions/shortcuts.md).
+        let minimum = if path
+            .file_name()
+            .is_some_and(|name| name == shortcuts::EXECUTABLE)
+        {
+            shortcuts::MINIMUM_MACOS
+        } else {
+            minimum
+        };
         verify_macos_executable(path, minimum, gui)?;
     }
     if target.target.contains("windows") {
