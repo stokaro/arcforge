@@ -684,8 +684,10 @@ $Previewed = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\SystemF
 $formatList = & (Join-Path $Bundle 'arcforge-cli.exe') formats --json | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw "arcforge-cli formats --json returned $LASTEXITCODE." }
 $bundledProviders = @($formatList.data.providers | Where-Object { $_.distribution -eq 'bundled' } | ForEach-Object { $_.id })
-$HelperExtensions = @($formatList.data.formats | Where-Object { $_.provider -and $bundledProviders -notcontains $_.provider } |
-    ForEach-Object { $_.extensions } | ForEach-Object { ".$_" })
+# A format no provider reads yet has no provider field.
+$HelperExtensions = @($formatList.data.formats |
+    Where-Object { $_.PSObject.Properties['provider'] -and $_.provider -and $bundledProviders -notcontains $_.provider } |
+    ForEach-Object { if ($_.PSObject.Properties['extensions']) { $_.extensions } } | ForEach-Object { ".$_" })
 $PreviewExpected = @($Extensions | Where-Object { $HelperExtensions -notcontains $_ })
 # The rows of the ExplorerPreview feature, and the rest.
 $PreviewRows = @($Owned | Where-Object { $_[4] -like 'ExplorerPreview*' })
