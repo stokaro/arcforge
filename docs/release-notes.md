@@ -82,6 +82,22 @@ No version has been released yet. Development bundles contain the following.
 ### Command line
 
 - The command-line program is `afc`, and `arcforge-cli` is gone. One command tree has help at every level (`afc`, `afc -h`, `afc COMMAND --help`, `afc help TOPIC`), offline and for the installed version; a mistake names the one next step, and `afc completion bash|zsh|fish|powershell` writes a completion script. The archive comes first: `afc create photos.zip photos/`, and the name of a new archive says its format. Several commands have new names, such as `afc names convert` for `convert-filenames` and `afc mc menu install` for `mc install`; [the decision](decisions/cli.md#old-and-new-commands) lists every old command and option with the new one. JSON documents have `schema_version` 2. Nothing that installs ArcForge replaces another program called `afc`: macOS names it, the DEB and RPM stop, and `afc doctor` says which `afc` a shell runs.
+
+  | Before | Now |
+  | --- | --- |
+  | `arcforge-cli create INPUT... --output ARCHIVE` | `afc create ARCHIVE INPUT...` |
+  | `arcforge-cli create INPUT... --separate-into DIR` | `afc create --each DIR --format FORMAT INPUT...` |
+  | `arcforge-cli convert ARCHIVE --to FORMAT --output FILE` | `afc convert ARCHIVE -o FILE` |
+  | `arcforge-cli new-folder ARCHIVE --name NAME --parent FOLDER` | `afc mkdir ARCHIVE FOLDER/NAME` |
+  | `arcforge-cli filename-preview`, `filename-profile`, `convert-filenames` | `afc names preview`, `names export-profile`, `names convert` |
+  | `arcforge-cli portable-cleanup` | `afc cleanup` |
+  | `arcforge-cli export-listing`, `export-entry` | `afc export listing`, `export entry` |
+  | `arcforge-cli check-volumes`, `rebuild-volumes` | `afc volumes check`, `volumes rebuild` |
+  | `arcforge-cli mc plan`, `install`, `plan --remove`, `uninstall` | `afc mc menu install --dry-run`, `install`, `uninstall --dry-run`, `uninstall` |
+  | `arcforge-cli mc plan-view`, `install-view`, `uninstall-view` | `afc mc view install --dry-run`, `install`, `uninstall` |
+  | `arcforge-cli mc prepare-view DIR ZIP`, `open-view`, `prune-views` | `afc mc view prepare ZIP DIR`, `view open`, `view prune` |
+  | any other `arcforge-cli COMMAND` | `afc COMMAND` |
+
 - `afc` lists, previews, tests, hashes and extracts archives, and renames, deletes, moves, copies, adds files and sets the comment by saving a verified copy, without a display server.
 - A file that does not open exits with its own code: 5 empty, 6 not an archive, 7 unsupported format, 8 incomplete, 9 damaged; `--scan-entries` lists and extracts the entries of an incomplete or damaged ZIP.
 - `list`, `test`, `hash`, `extract`, `delete`, `create` and `update` take the same filters: `--include`, `--exclude`, `--kind`, sizes and dates, or `--filter FILE`. `--list-affected` prints the entries and does nothing else. `--gitignore` leaves out of a new archive what Git ignores.
