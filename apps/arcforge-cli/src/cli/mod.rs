@@ -11,6 +11,8 @@ mod pages;
 pub(crate) mod rules;
 mod scan;
 pub(crate) mod style;
+#[cfg(test)]
+mod tests;
 mod topics;
 pub(crate) mod usage;
 pub(crate) mod values;

@@ -1,0 +1,14 @@
+$ afc -h
+-   Tools     hash, split, join, repair, preset, formats, mc, quicklook
++   Tools     hash, split, join, repair, preset, formats, mc
+
+$ afc --help
+-   quicklook status      Say whether the extension is used
+
+$ afc extract --help
+-           apply    Set it on the extracted item, and write no ._ file (default)
+-           keep     Write each ._ file as it is
+-           skip     Leave the metadata out
++           keep    Write each ._ file as it is
++           skip    Leave the metadata out (default)
+

@@ -1,0 +1,71 @@
+$ afc -h
+-   Tools     hash, split, join, repair, preset, formats, mc, quicklook
++   Tools     hash, split, join, repair, preset, formats
+
+$ afc --help
+-   mc menu install       Add or update the F2 action
+-   mc menu uninstall     Remove the F2 action
+-   mc view install       Open prepared views with Enter
+-   mc view uninstall     Remove the rule for prepared views
+-   mc view prepare       Write a view file for one ZIP
+-   mc view open          Show a prepared view
+-   mc view prune         Remove views that no longer work
+-   quicklook status      Say whether the extension is used
+
+$ afc create --help
+-       --after-notify
+-           Show a notification.
++       --self-extracting
++           Write a program that extracts the 7z archive in it. A Windows program
++           (.exe) that extracts into a new folder beside it. Needs --format 7z.
++           It cannot have a password.
+
+$ afc extract --help
+-           apply    Set it on the extracted item, and write no ._ file (default)
+-           keep     Write each ._ file as it is
+-           skip     Leave the metadata out
+-       --after-notify
+-           Show a notification.
++           keep    Write each ._ file as it is
++           skip    Leave the metadata out (default)
+
+$ afc update --help
+-       --after-notify
+-           Show a notification.
+
+$ afc delete --help
+-       --after-notify
+-           Show a notification.
+
+$ afc rename --help
+-       --after-notify
+-           Show a notification.
+
+$ afc move --help
+-       --after-notify
+-           Show a notification.
+
+$ afc copy --help
+-       --after-notify
+-           Show a notification.
+
+$ afc mkdir --help
+-       --after-notify
+-           Show a notification.
+
+$ afc comment --help
+-       --after-notify
+-           Show a notification.
+
+$ afc password --help
+-       --after-notify
+-           Show a notification.
+
+$ afc names convert --help
+-       --after-notify
+-           Show a notification.
+
+$ afc cleanup --help
+-       --after-notify
+-           Show a notification.
+
