@@ -26,7 +26,7 @@ const HASHED_FILES: [&str; 7] = [
 /// The bundles that a variant may leave out. The report hashes the executable
 /// and the signature of each one the package holds, as
 /// `scripts/macos_sign.py` writes it.
-const OPTIONAL_HASHED: [(&str, [&str; 2]); 2] = [
+const OPTIONAL_HASHED: [(&str, [&str; 2]); 3] = [
     (
         "ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter",
         [
@@ -39,6 +39,13 @@ const OPTIONAL_HASHED: [(&str, [&str; 2]); 2] = [
         [
             "ArcForge.app/Contents/PlugIns/ArcForgeShare.appex/Contents/MacOS/arcforge-share",
             "ArcForge.app/Contents/PlugIns/ArcForgeShare.appex/Contents/_CodeSignature/CodeResources",
+        ],
+    ),
+    (
+        "ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex",
+        [
+            "ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex/Contents/MacOS/arcforge-shortcuts",
+            "ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex/Contents/_CodeSignature/CodeResources",
         ],
     ),
 ];

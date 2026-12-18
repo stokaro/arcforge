@@ -435,6 +435,8 @@ fn the_bundle_text_names_the_preview_handler_and_the_edition() -> Result<()> {
         "{macos}"
     );
     assert!(!macos.contains("No file associations"), "{macos}");
+    assert!(macos.contains("Shortcuts offers ArcForge's"), "{macos}");
+    assert!(!linux.contains("Shortcuts") && !windows.contains("Shortcuts"));
     let free = development_bundle_text("0.1.0", &target.for_variant(Variant::Free)?);
     assert!(free.starts_with("ArcForge 0.1.0, free edition\n"), "{free}");
     assert!(!macos.contains("edition") && !windows.contains("edition"));

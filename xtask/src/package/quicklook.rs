@@ -376,6 +376,14 @@ pub(crate) fn verify_signatures(
             directory.join(super::share::APPEX).as_os_str(),
         ])?;
     }
+    if target.variant.has_shortcuts_extension() {
+        codesign(&[
+            "--verify".as_ref(),
+            "--strict".as_ref(),
+            "--verbose=2".as_ref(),
+            directory.join(super::shortcuts::APPEX).as_os_str(),
+        ])?;
+    }
     for (code, committed) in committed_entitlements(target.variant, developer_id) {
         for &cpu in super::macho::cpus(&target.target) {
             let architecture = super::macho::architecture(cpu)?.1;
@@ -388,7 +396,8 @@ pub(crate) fn verify_signatures(
 
 /// The signed code of the app and its committed entitlements, empty for
 /// none. ArcForge Unpacker Free uses its own profile for files the user
-/// selects. The Share extension has the same entitlements in every signature.
+/// selects. The Share and Shortcuts extensions have the same entitlements in
+/// every signature.
 fn committed_entitlements(
     variant: Variant,
     developer_id: bool,
@@ -399,12 +408,14 @@ fn committed_entitlements(
         Variant::Full if developer_id => vec![
             (APPEX, DEVELOPER_APPEX_ENTITLEMENTS),
             (super::share::APPEX, super::share::ENTITLEMENTS),
+            (super::shortcuts::APPEX, super::shortcuts::ENTITLEMENTS),
             (APP, DEVELOPER_APP_ENTITLEMENTS),
             (CLI, ""),
         ],
         Variant::Full | Variant::Free => vec![
             (APPEX, COMMITTED_ENTITLEMENTS),
             (super::share::APPEX, super::share::ENTITLEMENTS),
+            (super::shortcuts::APPEX, super::shortcuts::ENTITLEMENTS),
             (APP, ""),
             (CLI, ""),
         ],
@@ -448,6 +459,11 @@ fn check_entitlements(variant: Variant, code: &str, signed: &str, committed: &st
     }
     if code == super::share::APPEX && !sandboxed(signed) {
         return Err("the Share extension is not signed with the App Sandbox entitlement".into());
+    }
+    if code == super::shortcuts::APPEX && !sandboxed(signed) {
+        return Err(
+            "the Shortcuts extension is not signed with the App Sandbox entitlement".into(),
+        );
     }
     if entitlement_entries(signed) != entitlement_entries(committed) {
         return Err(format!(
@@ -747,10 +763,12 @@ mod tests {
 
     #[test]
     fn the_signatures_of_one_variant_do_not_pass_for_the_other() -> Result<()> {
-        // The App Store edition has no Share extension.
+        // The App Store edition has no Share or Shortcuts extension.
         let full = committed_entitlements(Variant::Full, false)
             .into_iter()
-            .filter(|(code, _)| *code != crate::package::share::APPEX);
+            .filter(|(code, _)| {
+                *code != crate::package::share::APPEX && *code != crate::package::shortcuts::APPEX
+            });
         let store = committed_entitlements(Variant::AppStore, false);
         for ((code, direct), (same, sandboxed)) in full.zip(store) {
             assert_eq!(code, same);
@@ -772,8 +790,8 @@ mod tests {
                 assert!(signed.is_empty());
                 continue;
             }
-            // The Share extension reads no preview group.
-            if code == crate::package::share::APPEX {
+            // The Share and Shortcuts extensions read no preview group.
+            if code == crate::package::share::APPEX || code == crate::package::shortcuts::APPEX {
                 assert_eq!(ad_hoc, signed);
                 assert!(!signed.contains("application-groups"));
                 continue;

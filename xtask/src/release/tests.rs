@@ -90,9 +90,16 @@ fn mac_fixture_code(name: &str, cpu: u32, variant: Variant) -> String {
 fn mac_executable(target: &str, path: &Path, variant: Variant) -> Vec<u8> {
     use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
     let name = path.file_name().unwrap().to_string_lossy();
+    // The Shortcuts extension runs on macOS 15 and later.
+    let minimum = if name == crate::package::shortcuts::EXECUTABLE {
+        0x000f_0000
+    } else {
+        0x000b_0000
+    };
     let image = |cpu: u32| {
-        fixtures::signed(
+        fixtures::signed_for(
             cpu,
+            minimum,
             mac_fixture_code(&name, cpu, variant).as_bytes(),
             format!("signature of {target}").as_bytes(),
         )
@@ -219,6 +226,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             .into_iter()
             .chain(crate::package::spotlight::bundle_files(target.variant))
             .chain(crate::package::share::bundle_files(target.variant))
+            .chain(crate::package::shortcuts::bundle_files(target.variant))
         {
             let destination = staging.0.join(relative);
             fs::create_dir_all(destination.parent().unwrap())?;
@@ -248,6 +256,31 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         let executable_path = extension
             .join("Contents/MacOS")
             .join(crate::package::share::EXECUTABLE);
+        fs::write(
+            &executable_path,
+            variant_executable(target, &executable_path),
+        )?;
+    }
+    if target.target.contains("apple") && target.variant.has_shortcuts_extension() {
+        let contents = staging
+            .0
+            .join(crate::package::shortcuts::APPEX)
+            .join("Contents");
+        fs::write(
+            contents.join("Info.plist"),
+            crate::package::shortcuts::info_plist(&fixture_sdk()),
+        )?;
+        let actions: serde_json::Map<String, Value> = crate::package::shortcuts::ACTIONS
+            .iter()
+            .map(|action| ((*action).to_owned(), serde_json::json!({})))
+            .collect();
+        fs::write(
+            contents.join("Resources/Metadata.appintents/extract.actionsdata"),
+            serde_json::to_vec(&serde_json::json!({ "actions": actions }))?,
+        )?;
+        let executable_path = contents
+            .join("MacOS")
+            .join(crate::package::shortcuts::EXECUTABLE);
         fs::write(
             &executable_path,
             variant_executable(target, &executable_path),
@@ -2662,12 +2695,18 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
 
     let records = universal::compare(&merged, &parts)?;
     // Two slices each of the app, its CLI, the standalone CLI, the Quick
-    // Look extension, the Spotlight importer and the Share extension.
-    assert_eq!(records.len(), 12);
-    assert_eq!(records[0]["file"], GUI);
-    assert_eq!(records[0]["architecture"], "x86_64");
-    assert_eq!(records[1]["architecture"], "arm64");
-    assert_ne!(records[0]["code_sha256"], records[1]["code_sha256"]);
+    // Look extension, the Spotlight importer, and the Share and Shortcuts
+    // extensions.
+    assert_eq!(records.len(), 14);
+    // The records follow the paths; the Shortcuts extension's comes first.
+    let gui = records
+        .iter()
+        .position(|record| record["file"] == GUI)
+        .ok_or("no record of the application")?;
+    assert_eq!(records[gui]["architecture"], "x86_64");
+    assert_eq!(records[gui + 1]["file"], GUI);
+    assert_eq!(records[gui + 1]["architecture"], "arm64");
+    assert_ne!(records[gui]["code_sha256"], records[gui + 1]["code_sha256"]);
 
     let refused = |expected: &str| {
         let error = universal::compare(&merged, &parts)
@@ -2692,8 +2731,8 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
         ]),
     )?;
     let signed = universal::compare(&merged, &parts)?;
-    assert_eq!(signed[0]["code_sha256"], records[0]["code_sha256"]);
-    assert_ne!(signed[0]["bytes"], records[0]["bytes"]);
+    assert_eq!(signed[gui]["code_sha256"], records[gui]["code_sha256"]);
+    assert_ne!(signed[gui]["bytes"], records[gui]["bytes"]);
 
     // One architecture's code from another build.
     let mut other = code(CPU_ARM64);

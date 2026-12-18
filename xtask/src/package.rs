@@ -18,6 +18,7 @@ pub(crate) mod macho;
 pub(crate) mod msi;
 pub(crate) mod quicklook;
 pub(crate) mod share;
+pub(crate) mod shortcuts;
 pub(crate) mod spotlight;
 #[cfg(test)]
 mod tests;
@@ -83,6 +84,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         }
         if delivery.variant.has_share_extension() {
             build.args(["-p", share::PACKAGE]);
+        }
+        if delivery.variant.has_shortcuts_extension() {
+            build.args(["-p", shortcuts::PACKAGE]);
         }
         // The published minimum is the one the linker records, so the
         // check below can hold every executable to it.
@@ -170,6 +174,10 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         }
         if delivery.variant.has_share_extension() {
             share::stage(&binary_dir, &staging, delivery)?;
+        }
+        if delivery.variant.has_shortcuts_extension() {
+            shortcuts::build(root, &binary_dir, &target)?;
+            shortcuts::stage(&binary_dir, &staging, delivery)?;
         }
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
@@ -338,7 +346,7 @@ fn remove_if_present_all(image: &Path) -> Result<()> {
 pub(crate) fn development_bundle_text(version: &str, delivery: &crate::release::Target) -> String {
     let target = &delivery.target;
     let installation = if target.contains("apple") {
-        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. Moved to Applications, the app is offered in Open With for those formats without replacing any default app; see docs/install-macos.md."
+        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. Moved to Applications, the app is offered in Open With for those formats without replacing any default app; see docs/install-macos.md.\nOn macOS 15 and later, Shortcuts offers ArcForge's Create Archive, Extract Archive and Test Archive actions once the app has been opened."
     } else {
         "Unsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed."
     };
@@ -602,6 +610,7 @@ pub(crate) fn mode(path: &Path) -> u32 {
                 | "arcforge-alert-gtk"
                 | "arcforge-quicklook"
                 | "arcforge-share"
+                | "arcforge-shortcuts"
         )
     ) {
         0o755
