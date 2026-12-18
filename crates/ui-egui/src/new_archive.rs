@@ -2230,7 +2230,7 @@ impl ArchiveWorkspace {
             let Some(present) = &mut self.native_passwords else {
                 creation.step = Step::Review;
                 creation.problem = Some(
-                    "ArcForge cannot show a password prompt on this desktop. Use arcforge-cli create with --ask-password."
+                    "ArcForge cannot show a password prompt on this desktop. Use afc create with --ask-password."
                         .into(),
                 );
                 return;
@@ -2284,7 +2284,7 @@ impl ArchiveWorkspace {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
             creation.step = Step::Review;
             creation.problem = Some(
-                "ArcForge could not show a password prompt. Use arcforge-cli create with --ask-password."
+                "ArcForge could not show a password prompt. Use afc create with --ask-password."
                     .into(),
             );
             context.request_repaint();

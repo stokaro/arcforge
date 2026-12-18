@@ -348,7 +348,7 @@ pub struct ListingLimits {
 
 impl ListingLimits {
     /// Limits for an export the user started, watches and can cancel, from
-    /// the desktop's Export Listing and `arcforge-cli export-listing`: no
+    /// the desktop's Export Listing and `afc export listing`: no
     /// entry, output size or time limit. The listing streams to its file,
     /// so memory grows only with the opened listing.
     pub fn user_started() -> Self {

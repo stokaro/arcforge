@@ -3358,7 +3358,7 @@ struct ChainRun {
     entries: usize,
 }
 
-/// Open `chain` as `arcforge-cli --inner` does with no script limits: the
+/// Open `chain` as `afc --inner` does with no script limits: the
 /// selected file, then each entry through `open_nested`, under one
 /// unlimited budget, keeping only the last snapshot.
 fn open_chain(path: &Path, chain: &[&str]) -> ChainRun {
@@ -3478,7 +3478,7 @@ fn chain_runs(runs: usize, open: impl Fn() -> Option<ChainRun>) -> serde_json::V
 }
 
 /// What opening each chain of the #331 fixtures reads, decodes and holds
-/// on disk, through `open_nested` as `arcforge-cli --inner` does, and, for
+/// on disk, through `open_nested` as `afc --inner` does, and, for
 /// a chain of stored ZIP entries, through windows of the selected file
 /// with and without a CRC-32 pass. `scripts/measure_nested_archives.py
 /// --core` writes the fixtures and runs it in release:

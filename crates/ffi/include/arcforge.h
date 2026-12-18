@@ -494,7 +494,7 @@ arcforge_status arcforge_create(arcforge_job *job,
                                 arcforge_create_result *out);
 
 // The capability report of this build on this machine, as JSON: the
-// `data` member of `arcforge-cli formats --json` from the same build. On
+// `data` member of `afc formats --json` from the same build. On
 // success `*out` is a new string; free it with `arcforge_string_free`.
 //
 // # Safety

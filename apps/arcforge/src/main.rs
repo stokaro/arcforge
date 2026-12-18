@@ -168,7 +168,7 @@ fn main() -> ExitCode {
         Startup::Help => {
             attach_command_line_console();
             println!(
-                "Usage: arcforge [ARCHIVE ...]\n       arcforge -- PATH [PATH ...]\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with zero or more archive paths.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use arcforge-cli for command discovery.\nPaths may also be entered in the window or dropped into the workspace."
+                "Usage: arcforge [ARCHIVE ...]\n       arcforge -- PATH [PATH ...]\n       arcforge --help | --version\n\nLaunch the ArcForge desktop with zero or more archive paths.\nDouble-click a file to open it in the default app. ZIP browsing, previews, and extraction are available.\nSingle-disk ZIP and ZIP64 support staged edits with Save and Save As. Use afc for the command line; afc help lists its commands.\nPaths may also be entered in the window or dropped into the workspace."
             );
             #[cfg(any(windows, target_os = "linux"))]
             println!(

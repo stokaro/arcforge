@@ -22,7 +22,7 @@ pub const DISPLAY_NAME: &str = "ArcForge archive preview";
 
 /// The extensions the handler previews, as Explorer spells them: every
 /// extension of a format this build lists, lowercase, with its dot,
-/// sorted and without repeats. `arcforge-cli formats` shows the same
+/// sorted and without repeats. `afc formats` shows the same
 /// formats as readable. Explorer looks a file up by its last extension
 /// only, so `.tar.gz` is `.gz`; the format records list single extensions.
 pub fn extensions() -> Vec<String> {

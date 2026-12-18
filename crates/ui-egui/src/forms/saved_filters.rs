@@ -175,7 +175,7 @@ impl ArchiveWorkspace {
                 if let Ok(rules) = &item.value {
                     context.copy_text(rules.to_json());
                     self.status =
-                        "Copied the filter. arcforge-cli reads it from a file after --filter."
+                        "Copied the filter. afc reads it from a file after --filter."
                             .into();
                 }
             }
