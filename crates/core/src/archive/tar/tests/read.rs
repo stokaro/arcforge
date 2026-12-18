@@ -784,6 +784,20 @@ fn undeclared_names_are_utf8_or_need_an_encoding() {
     );
 }
 
+#[test]
+fn raw_names_are_the_stored_bytes_in_lowercase_hex() {
+    // Bytes below 0x10 keep their leading zero, and bytes above 0x7f are
+    // not decoded: the raw name is what the header stores, `./` included.
+    let stored = b"./d\x01r/caf\xe9\x0a\xff.TXT";
+    let mut raw = Raw::default();
+    raw.header(&Header::new(Magic::Ustar, stored, b'0', 0));
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("raw.tar", &raw.end())).unwrap();
+    let expected = "2e2f6401722f636166e90aff2e545854";
+    assert_eq!(snapshot.entries[0].raw_name_hex, expected);
+    assert_eq!(snapshot.entries[0].raw_local_name_hex, expected);
+}
+
 /// `bytes` in Unix compress (LZW, block mode) as `compress(1)` reads it:
 /// literal 9-bit codes only, with a clear code before the code width would
 /// grow. After a clear the reader skips to the end of the current group of
