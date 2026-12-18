@@ -2720,7 +2720,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 CAB_PROVIDER,
-                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused (#105).",
+                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused.",
             ),
             offered(
                 O::List,
@@ -2836,7 +2836,7 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         pending: &[828],
-        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another format (#105), and the cabinets inside an MSI package are read through the MSI record (#90).",
+        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another [planned format](research/installers.md), and the cabinets inside an MSI package are read through the MSI record (#90).",
     },
     pending(
         "wim",
