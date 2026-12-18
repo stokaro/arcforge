@@ -4,10 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(unix)]
+use crate::TestRequest;
 use crate::watch::{BACKGROUND, STEADY};
 use crate::{
-    CancelWatch, CreateRequest, ExtractRequest, IfExists, Job, Outcome, Request, Status,
-    TestRequest, run,
+    CancelWatch, CreateRequest, ExtractRequest, IfExists, Job, Outcome, Request, Status, run,
 };
 
 fn inputs(root: &Path) -> Vec<PathBuf> {
@@ -60,7 +61,10 @@ fn created(root: &Path) -> (PathBuf, Outcome) {
     (out.join("Photos.zip"), outcome)
 }
 
+/// Extraction moves its folder into place without replacing, which only
+/// Unix systems offer here; Shortcuts runs on macOS alone.
 #[test]
+#[cfg(unix)]
 fn create_test_and_extract_round_trip() {
     let root = tempfile::tempdir().unwrap();
     let (archive, outcome) = created(root.path());
@@ -123,6 +127,7 @@ fn an_existing_destination_stops_before_anything_is_written() {
 }
 
 #[test]
+#[cfg(unix)]
 fn keep_both_numbers_the_new_name() {
     let root = tempfile::tempdir().unwrap();
     let (archive, _) = created(root.path());
@@ -162,6 +167,7 @@ fn a_canceled_job_leaves_nothing() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_damaged_archive_fails_the_test_and_the_extraction_leaves_nothing() {
     let root = tempfile::tempdir().unwrap();
     let out = root.path().join("out");
