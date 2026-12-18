@@ -72,12 +72,20 @@ fn shell_words(line: &str) -> Vec<OsString> {
         .into_iter()
         .take_while(|word| word != ">")
         .map(|word| match word.as_str() {
-            "$host" | "$report" | "$view" => "/absolute/path".into(),
+            "$host" | "$report" | "$view" => ABSOLUTE.into(),
             "$plan" | "$revision" => "0123456789abcdef".repeat(4).into(),
             _ => word.into(),
         })
         .collect()
 }
+
+/// A path from the root of the system the tests run on, for the examples'
+/// `$host`, `$report` and `$view`.
+const ABSOLUTE: &str = if cfg!(windows) {
+    r"C:\absolute\path"
+} else {
+    "/absolute/path"
+};
 
 #[test]
 fn every_command_has_one_page_and_every_page_a_command() {
@@ -587,6 +595,12 @@ fn placeholders(words: Vec<OsString>) -> Vec<OsString> {
     let mut previous = OsString::new();
     let mut result = Vec::new();
     for word in words {
+        // A path from the root of a Unix system is not one on Windows,
+        // where the tests may run.
+        let word = match word.to_str() {
+            Some(path) if cfg!(windows) && path.starts_with('/') => format!("C:{path}").into(),
+            _ => word,
+        };
         let text = word.to_string_lossy();
         let open = text.starts_with('$')
             || text.len() > 2
