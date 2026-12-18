@@ -156,14 +156,15 @@ fn a_windows_junction_cannot_supply_an_input_identity() {
         let creation =
             plan_new_archive_inputs(std::slice::from_ref(&path), &limits, &cancel).unwrap();
         let add = update(&path, UpdateMode::AddReplace).unwrap();
-        for preview in [creation.preview(), &add] {
+        // A new archive stores symbolic links, not junctions; an edit
+        // leaves out every link.
+        for (preview, reason) in [
+            (creation.preview(), InputSkip::ReparsePoint),
+            (&add, InputSkip::Link),
+        ] {
             assert_eq!(preview.summary().added, 0);
-            assert!(matches!(
-                preview.items[0].action,
-                InputAction::Skip {
-                    reason: InputSkip::Link,
-                }
-            ));
+            assert_eq!(preview.summary().problems, 0);
+            assert_eq!(preview.items[0].action, InputAction::Skip { reason });
         }
         assert!(matches!(
             update(&path, UpdateMode::Synchronize),

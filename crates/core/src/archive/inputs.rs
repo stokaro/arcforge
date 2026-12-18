@@ -19,7 +19,7 @@ use serde::{Serialize, Serializer};
 use unicode_normalization::UnicodeNormalization;
 
 use super::editing::{effective_name, prefixes, rewrites_encrypted};
-use super::extraction::{portable_collision_key, validate_portable_path};
+use super::extraction::{LinkRefusal, LinkTarget, portable_collision_key, validate_portable_path};
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
@@ -33,17 +33,26 @@ use super::{
 /// The largest file a classic ZIP entry holds.
 pub const MAX_CLASSIC_FILE_BYTES: u64 = u32::MAX as u64 - 1;
 
-/// A file or folder on disk that the next save writes into the archive.
+/// The permissions a new archive gives a symbolic link.
+pub(super) const LINK_MODE: u32 = 0o777;
+
+/// A file, folder or symbolic link on disk that the next save writes into
+/// the archive.
 ///
 /// Staging does not copy the file. The save opens it again by its path,
 /// without following a link, and stops before publishing anything if the
 /// file is gone, is another file now, or has a different size or
 /// modification time than when it was staged, before or after it is read.
+/// A link is read again without following it, and must still be a link
+/// with the same target.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StagedInput {
     /// The native path, with the platform's own bytes.
     pub source: PathBuf,
     pub directory: bool,
+    /// For a symbolic link, its target as the archive stores it: Unicode in
+    /// NFC, with `/` between its components. The link is not followed.
+    pub link: Option<String>,
     /// The size when it was staged; 0 for a folder.
     pub size: u64,
     pub modified: Option<SystemTime>,
@@ -224,6 +233,7 @@ impl StagedInput {
         Self {
             source,
             directory,
+            link: None,
             size: if directory { 0 } else { metadata.len() },
             modified: modified_time(metadata),
             mode: permissions.stored_mode(directory),
@@ -233,6 +243,24 @@ impl StagedInput {
             private_folder: None,
             recovery_save: None,
             saved_child_parent: None,
+        }
+    }
+
+    /// A symbolic link to `target`, with the link's own time. Its mode is
+    /// 0777, as Linux reports for every link: the system ignores a link's
+    /// permissions, so the archive does not depend on how one reports them.
+    fn symbolic_link(
+        source: PathBuf,
+        metadata: &Metadata,
+        zone: &TimeZone,
+        stamp: InputStamp,
+        target: String,
+    ) -> Self {
+        Self {
+            link: Some(target),
+            size: 0,
+            mode: LINK_MODE,
+            ..Self::new(source, metadata, zone, stamp)
         }
     }
 
@@ -584,8 +612,17 @@ pub enum KeepReason {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InputSkip {
-    /// Links are not followed or stored.
+    /// A symbolic link where links are not stored: in a format that holds
+    /// none, and in an archive that is edited rather than created. Links are
+    /// never followed.
     Link,
+    /// A Windows junction, mount point or another reparse point that is not
+    /// a symbolic link.
+    ReparsePoint,
+    /// A link whose target cannot be stored as it is.
+    LinkTarget {
+        reason: String,
+    },
     /// A device, pipe or socket.
     Special,
     /// Freshen adds nothing new.
@@ -654,7 +691,13 @@ impl std::fmt::Display for KeepReason {
 impl std::fmt::Display for InputSkip {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Link => f.write_str("is a link; links are not added"),
+            Self::Link => f.write_str(
+                "is a link; ArcForge stores links only when it creates a ZIP or TAR archive",
+            ),
+            Self::ReparsePoint => f.write_str(
+                "is a junction or another reparse point, not a symbolic link, and is not added",
+            ),
+            Self::LinkTarget { reason } => write!(f, "is a link that cannot be stored: {reason}"),
             Self::Special => f.write_str("is a device, pipe or socket"),
             Self::NotInArchive => f.write_str("is not in the archive, and Freshen only replaces"),
             Self::Missing => f.write_str("does not exist"),
@@ -712,12 +755,18 @@ impl std::fmt::Display for InputSkip {
 
 impl InputSkip {
     /// A skip the user should see before adding: the input exists but
-    /// cannot be added as asked. Links, special files, Freshen's new files
-    /// and what a filter leaves out are skipped by policy.
+    /// cannot be added as asked. Links where they are not stored, other
+    /// reparse points, special files, Freshen's new files and what a filter
+    /// leaves out are skipped by policy.
     pub fn is_problem(&self) -> bool {
         !matches!(
             self,
-            Self::Link | Self::Special | Self::NotInArchive | Self::Filtered | Self::Ignored
+            Self::Link
+                | Self::ReparsePoint
+                | Self::Special
+                | Self::NotInArchive
+                | Self::Filtered
+                | Self::Ignored
         )
     }
 }
@@ -736,6 +785,14 @@ pub struct PlannedInput {
     pub action: InputAction,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replacement_metadata: Option<ZipReplacementMetadata>,
+    /// A symbolic link stored as a link: its target, and what the user
+    /// should know about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<PlannedLink>,
+    /// A symbolic link or another reparse point on disk, whatever happens
+    /// to it.
+    #[serde(skip)]
+    is_link: bool,
     #[serde(
         rename = "metadata",
         serialize_with = "serialize_planned_metadata",
@@ -753,10 +810,45 @@ impl PlannedInput {
         self.modified
     }
 
+    /// Whether the input is a symbolic link or another reparse point.
+    pub(super) fn is_link(&self) -> bool {
+        self.is_link
+    }
+
+    /// What the user should know about a link the plan stores, in a
+    /// sentence, or `None`.
+    pub fn link_warning(&self) -> Option<String> {
+        let link = self.link.as_ref()?;
+        let (path, target) = (&self.path, &link.target);
+        Some(match link.warning? {
+            LinkWarning::Absolute => format!(
+                "{path:?} is a link to the absolute path {target:?}. It is stored as it is, as tar \
+                 stores it, so the archive shows a path of this computer. ArcForge's extraction \
+                 does not create it as a link; other tools may, and it then points to that path \
+                 on their system."
+            ),
+            LinkWarning::Outside => format!(
+                "{path:?} is a link to {target:?}, which leads out of the archive. It is stored as \
+                 it is, as tar stores it. ArcForge's extraction does not create it as a link; \
+                 other tools may, and it then points outside the folder they extract into."
+            ),
+            LinkWarning::AfterName => format!(
+                "{path:?} is a link to {target:?}, which has `..` after a folder name. It is \
+                 stored as it is, as tar stores it. ArcForge's extraction does not create it as \
+                 a link, since another link in that folder's place could lead it elsewhere; \
+                 other tools may."
+            ),
+            LinkWarning::NotInArchive => {
+                format!("{path:?} is a link to {target:?}, which is not in the archive.")
+            }
+        })
+    }
+
     /// Do `action` instead, which adds or replaces nothing.
     pub(super) fn leave_out(&mut self, action: InputAction) {
         self.action = action;
         self.staged = None;
+        self.link = None;
     }
 
     /// The version of the disk item the plan writes, if it writes one.
@@ -779,6 +871,49 @@ impl PlannedInput {
             ),
             None => input.to_string(),
         })
+    }
+}
+
+/// A symbolic link on disk that the plan stores as a link.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct PlannedLink {
+    /// The target as the archive stores it, with `/` between components.
+    pub target: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<LinkWarning>,
+}
+
+/// Why a stored link needs the user's attention. The first three are links
+/// ArcForge's extraction refuses to create, as tar stores them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkWarning {
+    /// The target is an absolute path, a place on this computer.
+    Absolute,
+    /// The target, read from the link's folder in the archive, leads out
+    /// of the archive.
+    Outside,
+    /// The target has `..` after a folder name.
+    AfterName,
+    /// The target stays inside the archive, but nothing in it has that
+    /// path: the link dangles, on disk or because its target is left out.
+    NotInArchive,
+}
+
+impl LinkWarning {
+    /// A few words for a row of a review.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Absolute => "absolute target",
+            Self::Outside => "leads out of the archive",
+            Self::AfterName => "`..` after a folder name",
+            Self::NotInArchive => "target not in the archive",
+        }
+    }
+
+    /// Whether ArcForge's extraction refuses to create the link.
+    pub const fn extraction_refuses(self) -> bool {
+        !matches!(self, Self::NotInArchive)
     }
 }
 
@@ -872,6 +1007,43 @@ impl InputPlan {
         })
     }
 
+    /// One sentence for each stored link the user should know about.
+    pub fn warnings(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .filter(|item| item.staged.is_some())
+            .filter_map(PlannedInput::link_warning)
+            .collect()
+    }
+
+    /// The plan for a format that does not store links: each link that
+    /// would be stored, or is a problem as a link, is left out instead.
+    fn without_links(&self) -> Self {
+        let mut plan = self.clone();
+        for item in &mut plan.items {
+            let as_link = match &item.action {
+                InputAction::Add => item.is_link,
+                InputAction::Skip { reason } => {
+                    item.is_link
+                        && matches!(
+                            reason,
+                            InputSkip::LinkTarget { .. }
+                                | InputSkip::NotPortable { .. }
+                                | InputSkip::Unreadable { .. }
+                                | InputSkip::Missing
+                        )
+                }
+                _ => false,
+            };
+            if as_link {
+                item.leave_out(InputAction::Skip {
+                    reason: InputSkip::Link,
+                });
+            }
+        }
+        plan
+    }
+
     /// Items that exist but cannot be added as asked.
     pub fn problems(&self) -> impl Iterator<Item = &PlannedInput> {
         self.items.iter().filter(
@@ -955,6 +1127,8 @@ impl NewArchiveInputs {
                     size: input.size,
                     action: InputAction::Add,
                     replacement_metadata: None,
+                    link: None,
+                    is_link: false,
                     modified: input.modified_time(),
                     staged: Some(input),
                 }
@@ -973,12 +1147,35 @@ impl NewArchiveInputs {
         &self.0
     }
 
+    /// The plan as `format` writes it. ZIP and TAR store symbolic links as
+    /// links; the other formats leave them out, and the plan says why.
+    pub fn for_format(&self, format: &super::CreateFormat) -> std::borrow::Cow<'_, Self> {
+        if format.stores_links() || !self.0.items.iter().any(|item| item.is_link) {
+            std::borrow::Cow::Borrowed(self)
+        } else {
+            std::borrow::Cow::Owned(Self(self.0.without_links()))
+        }
+    }
+
+    /// The plan for a format that does not store links: each link is left
+    /// out, and the plan says why.
+    #[must_use]
+    pub fn without_links(self) -> Self {
+        if self.0.items.iter().any(|item| item.is_link) {
+            Self(self.0.without_links())
+        } else {
+            self
+        }
+    }
+
     /// The selected file when the plan holds exactly one file and nothing
     /// else, the only plan a single-file stream can be written from.
     pub fn single_file(&self) -> Option<&std::path::Path> {
         let mut staged = self.staged();
         match (staged.next(), staged.next()) {
-            (Some((_, input)), None) if !input.directory => Some(&input.source),
+            (Some((_, input)), None) if !input.directory && input.link.is_none() => {
+                Some(&input.source)
+            }
             _ => None,
         }
     }
@@ -1033,6 +1230,7 @@ pub fn plan_filtered_archive_inputs(
         cancel,
     );
     planner.filter = filter;
+    planner.store_links = true;
     planner.roots = roots(&children);
     planner.visit("", children, None)?;
     Ok(NewArchiveInputs(
@@ -1067,6 +1265,8 @@ pub(super) fn plan_archive_roots(
             cancel,
         );
         planner.files_only = files_only;
+        // A ZIP stores links; a single-file stream holds one file.
+        planner.store_links = !files_only;
         planner.filter = filter;
         planner.roots = vec![source.clone()];
         planner.visit("", vec![(name, source)], None)?;
@@ -1252,6 +1452,17 @@ impl<'a> DiskLocation<'a> {
         }
     }
 
+    /// Read the link at `source` without following it.
+    fn read_link(self, source: &Path, metadata: &Metadata) -> io::Result<DiskLink> {
+        match self {
+            Self::Ambient => {
+                let (parent, leaf) = link_parent(source)?;
+                read_disk_link(&parent, leaf, metadata)
+            }
+            Self::Child(parent, name) => read_disk_link(parent, name, metadata),
+        }
+    }
+
     fn open_directory(self, source: &Path) -> io::Result<Dir> {
         match self {
             Self::Ambient => match (source.parent(), source.file_name()) {
@@ -1291,6 +1502,119 @@ impl<'a> DiskLocation<'a> {
             ));
         }
         Ok(stamp)
+    }
+}
+
+/// What a link on disk holds, read without following it.
+pub(super) enum DiskLink {
+    /// A symbolic link: its target as the system stores it, and a stamp of
+    /// the link itself.
+    Symbolic(PathBuf, InputStamp),
+    /// A Windows junction, mount point or another reparse point that is not
+    /// a symbolic link.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    OtherReparsePoint,
+}
+
+/// The folder that holds `source`, opened, and the name of `source` in it.
+pub(super) fn link_parent(source: &Path) -> io::Result<(Dir, &OsStr)> {
+    let (Some(parent), Some(leaf)) = (source.parent(), source.file_name()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "is not a path to a link",
+        ));
+    };
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    Ok((super::folder::open(parent)?, leaf))
+}
+
+/// Read the link `name` in `parent`, whose `metadata` was read without
+/// following it, as `readlinkat` does: relative to the open folder, never
+/// following the link and never resolving its target. On Windows the
+/// reparse point is opened itself first, to tell a symbolic link from a
+/// junction.
+pub(super) fn read_disk_link(
+    parent: &Dir,
+    name: &OsStr,
+    metadata: &Metadata,
+) -> io::Result<DiskLink> {
+    #[cfg(windows)]
+    {
+        use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+        use cap_std::fs::{OpenOptions, OpenOptionsExt};
+        // FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS
+        const OPEN_LINK_ITSELF: u32 = 0x0020_0000 | 0x0200_0000;
+        let mut options = OpenOptions::new();
+        options
+            .access_mode(arcforge_platform_fs::INPUT_METADATA_ACCESS)
+            .custom_flags(OPEN_LINK_ITSELF)
+            .follow(FollowSymlinks::No);
+        let link = parent.open_with(name, &options)?.into_std();
+        let identity = match arcforge_platform_fs::opened_link(&link)? {
+            arcforge_platform_fs::OpenedLink::Symbolic(identity) => identity,
+            arcforge_platform_fs::OpenedLink::OtherReparsePoint => {
+                return Ok(DiskLink::OtherReparsePoint);
+            }
+            arcforge_platform_fs::OpenedLink::NotReparsePoint => {
+                return Err(io::Error::other("is no longer a link"));
+            }
+        };
+        let target = parent.read_link_contents(name)?;
+        Ok(DiskLink::Symbolic(
+            target,
+            InputStamp::new(metadata, identity, None),
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        let target = parent.read_link_contents(name)?;
+        Ok(DiskLink::Symbolic(target, InputStamp::from_stat(metadata)))
+    }
+}
+
+/// A link's target as an archive stores it: Unicode in NFC, as names are,
+/// with `/` between its components. Windows writes `\`; an absolute target
+/// on a network share reads as `UNC\server\share`.
+pub(super) fn link_text(target: &Path) -> Result<String, String> {
+    let text = target
+        .to_str()
+        .ok_or_else(|| "its target is not valid Unicode".to_owned())?;
+    #[cfg(windows)]
+    let text = match text.strip_prefix("UNC\\") {
+        Some(share) => format!("//{share}").replace('\\', "/"),
+        None => text.replace('\\', "/"),
+    };
+    let text: String = text.nfc().collect();
+    if text.contains('\0') {
+        return Err("its target has a NUL character".into());
+    }
+    Ok(text)
+}
+
+/// Check a link target as ArcForge's extraction checks it, for a link
+/// `depth` folders below the top of the archive. A target extraction
+/// refuses for where it leads is stored with a warning, as tar stores it;
+/// one that is not portable is not stored.
+pub(super) fn link_warning(
+    text: &str,
+    depth: usize,
+    max_bytes: usize,
+) -> Result<Option<LinkWarning>, String> {
+    let first = text.split('/').next().unwrap_or_default();
+    let drive =
+        first.len() == 2 && first.ends_with(':') && first.as_bytes()[0].is_ascii_alphabetic();
+    match LinkTarget::check(text, depth, max_bytes) {
+        Ok(_) => Ok(None),
+        Err(LinkRefusal::Outside) if text.starts_with('/') || drive => {
+            Ok(Some(LinkWarning::Absolute))
+        }
+        Err(LinkRefusal::Outside) => Ok(Some(LinkWarning::Outside)),
+        Err(LinkRefusal::AfterName) => Ok(Some(LinkWarning::AfterName)),
+        Err(LinkRefusal::Unsupported(reason)) => Err(reason.to_owned()),
     }
 }
 
@@ -1608,6 +1932,9 @@ struct Planner<'a> {
     read: BTreeSet<String>,
     /// Skip a folder without reading it, for an output that holds one file.
     files_only: bool,
+    /// Store symbolic links as links, for a new archive. An edit leaves
+    /// them out: ArcForge adds links only when it creates an archive.
+    store_links: bool,
     filter: Option<&'a InputFilter>,
     /// The selected files and folders, for the filter.
     roots: Vec<PathBuf>,
@@ -1633,6 +1960,7 @@ impl<'a> Planner<'a> {
             found: BTreeSet::new(),
             read: BTreeSet::new(),
             files_only: false,
+            store_links: false,
             filter: None,
             roots: Vec::new(),
         }
@@ -1653,6 +1981,7 @@ impl<'a> Planner<'a> {
                 self.cancel,
             )?;
         }
+        self.mark_dangling_links();
         // An implicit destination folder is created only for an actual edit.
         let holds_change = self.items.iter().any(|item| match item.action {
             InputAction::Add | InputAction::Replace { .. } => item.source.is_some(),
@@ -1777,6 +2106,8 @@ impl<'a> Planner<'a> {
                             size: 0,
                             action: InputAction::Add,
                             replacement_metadata: None,
+                            link: None,
+                            is_link: false,
                             staged: None,
                             modified: ModifiedTime::default(),
                         });
@@ -1858,7 +2189,11 @@ impl<'a> Planner<'a> {
         };
         let file_type = metadata.file_type();
         if file_type.is_symlink() {
-            self.skip(path, source, false, InputSkip::Link);
+            if self.store_links {
+                self.visit_link(path, source, location, &metadata);
+            } else {
+                self.skip_link(path, source, &metadata, InputSkip::Link);
+            }
             return Ok(());
         }
         if let Err(error) = validate_portable_path(0, &path, &self.path_limits) {
@@ -1934,6 +2269,8 @@ impl<'a> Planner<'a> {
             size: 0,
             action,
             replacement_metadata: None,
+            link: None,
+            is_link: false,
             staged,
             modified: staged_time(modified_time(metadata)),
         });
@@ -2029,9 +2366,137 @@ impl<'a> Planner<'a> {
             size: metadata.len(),
             action,
             replacement_metadata: None,
+            link: None,
+            is_link: false,
             staged,
             modified: staged_time(modified_time(metadata)),
         });
+    }
+
+    /// Plan a symbolic link as a link. Its target is read without following
+    /// it, through the folder already opened for the walk; nothing it points
+    /// to is read, so a link to a folder is not descended into and a loop
+    /// cannot form. A target that leads out of the archive is stored as tar
+    /// stores it, with a warning.
+    fn visit_link(
+        &mut self,
+        path: String,
+        source: PathBuf,
+        location: DiskLocation<'_>,
+        metadata: &Metadata,
+    ) {
+        if let Err(error) = validate_portable_path(0, &path, &self.path_limits) {
+            let reason = path_reason(error);
+            self.skip_link(path, source, metadata, InputSkip::NotPortable { reason });
+            return;
+        }
+        let (target, stamp) = match location.read_link(&source, metadata) {
+            Ok(DiskLink::Symbolic(target, stamp)) => (target, stamp),
+            Ok(DiskLink::OtherReparsePoint) => {
+                self.skip_link(path, source, metadata, InputSkip::ReparsePoint);
+                return;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.skip_link(path, source, metadata, InputSkip::Missing);
+                return;
+            }
+            Err(error) => {
+                let reason = error.to_string();
+                self.skip_link(path, source, metadata, InputSkip::Unreadable { reason });
+                return;
+            }
+        };
+        let depth = path.matches('/').count();
+        let checked = link_text(&target).and_then(|text| {
+            link_warning(&text, depth, self.path_limits.max_path_bytes)
+                .map(|warning| (text, warning))
+        });
+        let (text, warning) = match checked {
+            Ok(checked) => checked,
+            Err(reason) => {
+                self.skip_link(path, source, metadata, InputSkip::LinkTarget { reason });
+                return;
+            }
+        };
+        let input =
+            StagedInput::symbolic_link(source.clone(), metadata, self.zone, stamp, text.clone());
+        self.items.push(PlannedInput {
+            path,
+            source: Some(source),
+            directory: false,
+            size: 0,
+            action: InputAction::Add,
+            replacement_metadata: None,
+            link: Some(PlannedLink {
+                target: text,
+                warning,
+            }),
+            is_link: true,
+            staged: Some(input),
+            modified: staged_time(modified_time(metadata)),
+        });
+    }
+
+    fn skip_link(&mut self, path: String, source: PathBuf, metadata: &Metadata, reason: InputSkip) {
+        self.items.push(PlannedInput {
+            path,
+            source: Some(source),
+            directory: false,
+            size: 0,
+            action: InputAction::Skip { reason },
+            replacement_metadata: None,
+            link: None,
+            is_link: true,
+            staged: None,
+            modified: staged_time(modified_time(metadata)),
+        });
+    }
+
+    /// Warn about each stored link whose target stays inside the archive
+    /// but names nothing it gets: a dangling link, or one whose target is
+    /// left out. Only the plan is consulted; nothing on disk is followed.
+    fn mark_dangling_links(&mut self) {
+        let unchecked = |item: &PlannedInput| {
+            item.action == InputAction::Add
+                && item
+                    .link
+                    .as_ref()
+                    .is_some_and(|link| link.warning.is_none())
+        };
+        if !self.items.iter().any(unchecked) {
+            return;
+        }
+        let written: BTreeSet<String> = self
+            .items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item.action,
+                    InputAction::Add | InputAction::Replace { .. } | InputAction::Merge
+                )
+            })
+            .map(|item| item.path.trim_end_matches('/').to_owned())
+            .collect();
+        let max_bytes = self.path_limits.max_path_bytes;
+        for item in &mut self.items {
+            if !unchecked(item) {
+                continue;
+            }
+            let parent = item.path.rsplit_once('/').map_or("", |(parent, _)| parent);
+            let depth = item.path.matches('/').count();
+            let Some(link) = &mut item.link else {
+                continue;
+            };
+            if let Ok(target) = LinkTarget::check(&link.target, depth, max_bytes) {
+                let resolved = target.resolve(parent);
+                if !resolved.is_empty()
+                    && !written.contains(&resolved)
+                    && self.index.get(&resolved).is_none()
+                {
+                    link.warning = Some(LinkWarning::NotInArchive);
+                }
+            }
+        }
     }
 
     /// Why the archive's copy stays, or `None` to replace it.
@@ -2108,6 +2573,8 @@ impl<'a> Planner<'a> {
                     size,
                     action,
                     replacement_metadata: None,
+                    link: None,
+                    is_link: false,
                     staged: None,
                     modified,
                 });
@@ -2169,6 +2636,8 @@ impl<'a> Planner<'a> {
             size: 0,
             action: InputAction::Skip { reason },
             replacement_metadata: None,
+            link: None,
+            is_link: false,
             staged: None,
             modified: ModifiedTime::default(),
         });
@@ -2183,6 +2652,8 @@ impl<'a> Planner<'a> {
             size: if directory { 0 } else { metadata.len() },
             action: InputAction::Skip { reason },
             replacement_metadata: None,
+            link: None,
+            is_link: false,
             staged: None,
             modified: staged_time(modified_time(metadata)),
         });

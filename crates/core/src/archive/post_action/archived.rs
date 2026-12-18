@@ -6,7 +6,8 @@
 //! size, time and permissions, before and after the read), and its SHA-256
 //! compared with the entry of the same path. A folder must hold what went
 //! into the archive and nothing else: a link, a filtered file or a file that
-//! appeared since keeps the whole folder.
+//! appeared since keeps the whole folder. A link stored as a link is not
+//! compared, so it keeps its folder too.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,6 +66,10 @@ impl ArchivedInputs {
             };
             let path = item.path.clone();
             let placed = match (&item.action, item.staged()) {
+                // The comparison reads files; a link keeps its folder.
+                (InputAction::Add, Some(input)) if input.link.is_some() => {
+                    Placed::Left("is a link, which is not compared with the archive".into())
+                }
                 (InputAction::Add | InputAction::Replace { .. }, Some(input)) => Placed::Written {
                     path,
                     input: Box::new(input.clone()),

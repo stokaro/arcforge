@@ -20,14 +20,16 @@ use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveProvider,
     ArchiveSnapshot, CancellationToken, CreateCompression, CreateOptions, CreatePhase,
-    CreateProgress, CreateReport, CreatedArchive, FilenamePolicy, MAX_CLASSIC_FILE_BYTES,
-    NameState, NewArchiveEncryption, NewArchiveInputs, StagedInput, StreamLimits,
-    ZIP_DEFLATE_LEVELS, ZipSizeMode,
+    CreateProgress, CreateReport, CreatedArchive, EntryKind, FilenamePolicy,
+    MAX_CLASSIC_FILE_BYTES, NameState, NewArchiveEncryption, NewArchiveInputs, StagedInput,
+    StreamLimits, ZIP_DEFLATE_LEVELS, ZipSizeMode,
 };
 use super::crypt::AesField;
 use super::headers::{checked_write_end, u16_at, u32_at, u64_at};
 use super::payload::SessionPassword;
-use super::rewrite::{PlainCrc32, StagingZip, archive_footer, external_attributes};
+use super::rewrite::{
+    PlainCrc32, StagingZip, archive_footer, external_attributes, link_external_attributes,
+};
 use super::stream::begin_zip_stream;
 use super::{OpenedZip, ProviderRecord, ZipProvider, added, hex, read_zip};
 use crate::archive::registry::snapshot_id;
@@ -135,6 +137,13 @@ pub(in crate::archive) fn create_guarded(
                 .add_directory(name, file_options)
                 .map_err(zip_error)?;
             0
+        } else if input.link.is_some() {
+            // A link made on Unix stores its target as its data, as
+            // Info-ZIP writes it. It is read again, not followed.
+            let target = added::verify_link(input)?;
+            writer.start_file(name, file_options).map_err(zip_error)?;
+            writer.write_all(target.as_bytes())?;
+            crc32fast::hash(target.as_bytes())
         } else {
             writer.start_file(name, file_options).map_err(zip_error)?;
             added::copy_verified(input, cancel, |chunk| {
@@ -145,7 +154,7 @@ pub(in crate::archive) fn create_guarded(
                 Ok(())
             })?
         };
-        let method = if input.directory {
+        let method = if input.directory || input.link.is_some() {
             added::STORED
         } else {
             match options.compression {
@@ -585,10 +594,17 @@ fn entry_options<'a>(
         })?
     };
     let (method, level) = match options.compression {
+        // A link's target is short and stays readable as it is.
+        _ if input.link.is_some() => (CompressionMethod::Stored, None),
         CreateCompression::Stored => (CompressionMethod::Stored, None),
         CreateCompression::Deflate { level } => {
             (CompressionMethod::Deflated, Some(i64::from(level)))
         }
+    };
+    let attributes = if input.link.is_some() {
+        link_external_attributes(input.mode)
+    } else {
+        external_attributes(input.mode, input.directory)
     };
     // The uncompressed size is already known. In Auto mode the descriptor
     // can still widen if the compressed size turns out to require it.
@@ -599,7 +615,7 @@ fn entry_options<'a>(
         .last_modified_time(modified)
         // The high half of the external attributes encodes Unix permissions on every host.
         .system(System::Unix)
-        .external_attributes(external_attributes(input.mode, input.directory))
+        .external_attributes(attributes)
         .large_file(options.size_mode == ZipSizeMode::AllowZip64 && needs_wide_size);
     #[cfg(arcforge_variant = "unpacker-free")]
     if password.is_some() {
@@ -654,28 +670,44 @@ fn verify_contents(
         .zip(entries)
         .zip(checksums)
     {
+        // A link's data is its target.
+        let size = input
+            .link
+            .as_ref()
+            .map_or(input.size, |target| target.len() as u64);
+        let metadata_matches = if input.link.is_some() {
+            added::link_metadata_matches(entry, record, expected.time, input.mode)
+        } else {
+            entry.kind != EntryKind::Symlink
+                && added::metadata_matches(entry, record, expected.time, input.mode)
+        };
         if entry.name.state != NameState::Resolved
             || entry.name.display != name
             || entry.is_directory != input.directory
-            || entry.size != input.size
+            || entry.size != size
             || entry.encrypted != expected.encrypted
             // An AE-2 entry records no CRC-32; its data is compared below.
             || entry.crc32 != if expected.encrypted { 0 } else { expected.crc32 }
             || record.method() != expected.method
             || entry.posix_permissions != Some(input.mode)
             || creation_versions(record).needs_patch()
-            || !added::metadata_matches(entry, record, expected.time, input.mode)
+            || !metadata_matches
         {
             return Err(ArchiveError::InvalidArchive(format!(
                 "written ZIP entry differs from the plan: {name:?}"
             )));
         }
         let mut found = PlainCrc32::default();
-        stream
-            .copy_entry(entry.id, &mut found, &mut |sample| {
-                progress(entry.id, checked_bytes + sample.entry_bytes_written);
-            })
-            .map_err(staged_error)?;
+        let mut report = |sample: super::super::StreamProgress| {
+            progress(entry.id, checked_bytes + sample.entry_bytes_written);
+        };
+        if input.link.is_some() {
+            // A link is read as its target, never followed.
+            stream.verify_entry(entry.id, &mut found, &mut report)
+        } else {
+            stream.copy_entry(entry.id, &mut found, &mut report)
+        }
+        .map_err(staged_error)?;
         if found.finalize() != expected.crc32 {
             return Err(ArchiveError::InvalidArchive(format!(
                 "written ZIP entry holds other data than its file: {name:?}"
