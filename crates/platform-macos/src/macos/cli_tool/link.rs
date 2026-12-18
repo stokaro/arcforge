@@ -9,7 +9,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 
-const TOOL: &str = "arcforge-cli";
+const TOOL: &str = "afc";
+/// The name of the link before #860. Only one with ArcForge's receipt is
+/// removed.
+pub(super) const OLD_TOOL: &str = "arcforge-cli";
 const SCRIPT: &str = include_str!("link.sh");
 const AUTHORIZE: &str = include_str!("authorize.applescript");
 
@@ -43,6 +46,8 @@ pub(super) enum State {
     Current(String),
     Stale(String),
     Other(String),
+    /// No link, and the `arcforge-cli` link of an earlier version.
+    Old(String),
 }
 
 #[derive(Clone)]
@@ -50,6 +55,8 @@ pub(super) enum Change {
     Install,
     Repair(String),
     Remove(String),
+    /// Remove only the `arcforge-cli` link of an earlier version.
+    Retire(String),
 }
 
 impl Link {
@@ -69,9 +76,49 @@ impl Link {
         })
     }
 
-    #[cfg(test)]
     pub fn path(&self) -> PathBuf {
         self.folder.join(TOOL)
+    }
+
+    #[cfg(test)]
+    pub fn old_path(&self) -> PathBuf {
+        self.folder.join(OLD_TOOL)
+    }
+
+    /// The program in the app, which works without a link.
+    pub fn source(&self) -> &std::path::Path {
+        &self.source
+    }
+
+    /// The first `afc` that a shell with this `PATH` runs, when it is not
+    /// this link.
+    pub fn shadowed_by(&self, path: &OsStr) -> Option<PathBuf> {
+        let own = self.path();
+        std::env::split_paths(path)
+            .map(|folder| folder.join(TOOL))
+            .find(|candidate| {
+                *candidate == own
+                    || fs::metadata(candidate)
+                        .is_ok_and(|info| info.is_file() && info.permissions().mode() & 0o111 != 0)
+            })
+            .filter(|first| *first != own)
+    }
+
+    /// What is in the place of the link, in a few words, when it is not
+    /// ArcForge's.
+    pub fn occupant(&self) -> Option<String> {
+        let path = self.path();
+        let info = fs::symlink_metadata(&path).ok()?;
+        Some(if info.is_symlink() {
+            match fs::read_link(&path) {
+                Ok(target) => format!("a link to {}", target.display()),
+                Err(_) => "a link".into(),
+            }
+        } else if info.is_dir() {
+            "a folder".into()
+        } else {
+            "a file".into()
+        })
     }
 
     pub fn in_path(&self, path: &OsStr) -> bool {
@@ -88,6 +135,7 @@ impl Link {
             "current" => Ok(State::Current(id.into())),
             "stale" => Ok(State::Stale(id.into())),
             "other" => Ok(State::Other(id.into())),
+            "old" => Ok(State::Old(id.into())),
             _ => Err(Problem::Failed),
         }
     }
@@ -111,17 +159,21 @@ impl Link {
         Ok(())
     }
 
-    pub fn apply(&self, change: &Change) -> Result<(), Problem> {
-        if !matches!(change, Change::Remove(_)) {
+    /// Make the change. `true` when the `arcforge-cli` link of an earlier
+    /// version was removed with it.
+    pub fn apply(&self, change: &Change) -> Result<bool, Problem> {
+        if matches!(change, Change::Install | Change::Repair(_)) {
             self.check_source()?;
         }
         let (action, expected) = match change {
             Change::Install => ("install", ""),
             Change::Repair(id) => ("repair", id.as_str()),
             Change::Remove(id) => ("remove", id.as_str()),
+            Change::Retire(id) => ("retire", id.as_str()),
         };
         match self.run(action, expected)?.as_str() {
-            "done" => Ok(()),
+            "done" => Ok(false),
+            "done old" => Ok(true),
             _ => Err(Problem::Failed),
         }
     }

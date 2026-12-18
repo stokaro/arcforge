@@ -13,7 +13,8 @@ use sha2::{Digest as _, Sha256};
 use super::super::{MC_VERSION, require_foreground};
 use super::descriptor::{private_directory, verify_mc_path};
 use super::session;
-use super::{Descriptor, Output, escape_display, usage_error};
+use super::{Descriptor, Output, escape_display};
+use crate::cli::commands::McViewOpen;
 
 const SCHEMA: &str = "arcforge.mc-host-qualification.v1";
 const CALLBACK: &[u8] = include_bytes!(concat!(
@@ -79,23 +80,15 @@ impl QualifiedLaunch {
     }
 }
 
-pub(crate) fn open_view(args: &[OsString]) -> Output {
-    let [descriptor, mc_flag, mc, report_flag, report] = args else {
-        return usage_error("expected mc open-view DESCRIPTOR --mc PATH --qualification REPORT");
-    };
-    if mc_flag != "--mc" || report_flag != "--qualification" || !Path::new(mc).is_absolute() {
-        return usage_error(
-            "expected mc open-view DESCRIPTOR --mc ABSOLUTE-PATH --qualification REPORT",
-        );
-    }
-    match launch(Path::new(descriptor), Path::new(mc), Path::new(report)) {
+pub(crate) fn open_view(open: &McViewOpen) -> Output {
+    match launch(&open.view, &open.host, &open.qualification) {
         Ok(code) => Output {
             code,
             text: String::new(),
         },
         Err(error) => Output {
             code: 1,
-            text: format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
+            text: format!("error: {}\n", escape_display(&error.to_string())),
         },
     }
 }
@@ -133,7 +126,7 @@ fn launch(descriptor: &Path, mc: &Path, report: &Path) -> io::Result<u8> {
     )?;
     stage_executable(
         &build.cli,
-        &root.join("bin/arcforge-cli"),
+        &root.join("bin/afc"),
         "ArcForge CLI",
         &build.digests.cli,
     )?;
@@ -222,7 +215,7 @@ fn read_report(path: &Path) -> io::Result<Build> {
     let report: Report = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
     if report.schema != SCHEMA || !report.qualified {
         return Err(io::Error::other(
-            "the report did not qualify this host; run scripts/qualify_mc_host.py",
+            "the report does not qualify this host. 'afc help mc view install' says how to make a report",
         ));
     }
     let build = report.build.ok_or_else(|| {

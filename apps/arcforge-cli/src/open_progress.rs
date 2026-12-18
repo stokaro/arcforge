@@ -1,11 +1,13 @@
 //! Progress of opening an archive, on stderr when it is a terminal.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink};
+
+use crate::cli::style;
 
 /// An open that ends within this time shows no progress line.
 const QUIET_START: Duration = Duration::from_millis(300);
@@ -21,7 +23,7 @@ pub(crate) struct TerminalProgress {
 impl TerminalProgress {
     pub(crate) fn new() -> Self {
         let shown = Arc::new(AtomicUsize::new(0));
-        if !io::stderr().is_terminal() {
+        if !style::shows_progress() {
             return Self {
                 sink: OpenProgressSink::default(),
                 shown,

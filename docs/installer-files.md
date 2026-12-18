@@ -10,9 +10,9 @@ In the CLI, `info` shows the interpretation IDs. For example, from the project
 root, try the [solid sample](../tests/fixtures/nsis/solid-lzma.bin).
 
 ```sh
-arcforge-cli info tests/fixtures/nsis/solid-lzma.bin
-arcforge-cli list --json tests/fixtures/nsis/solid-lzma.bin
-arcforge-cli list --json --open-as pe@0 tests/fixtures/nsis/solid-lzma.bin
+afc info tests/fixtures/nsis/solid-lzma.bin
+afc list --json tests/fixtures/nsis/solid-lzma.bin
+afc list --json --open-as pe@0 tests/fixtures/nsis/solid-lzma.bin
 ```
 
 All views are read-only. Files with the same name keep separate IDs.

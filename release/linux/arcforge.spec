@@ -26,10 +26,19 @@ Browse, preview, extract, and edit archives with ArcForge.
 mkdir -p "%{buildroot}"
 cp -a -- "$ARCFORGE_RPM_PAYLOAD/." "%{buildroot}/"
 
+%pre
+# /usr/bin/afc is ArcForge's command-line program. Another program of that
+# name is never replaced: RPM refuses one of another package, and this
+# refuses one that no package owns.
+if { [ -e /usr/bin/afc ] || [ -L /usr/bin/afc ]; } && ! rpm -qf /usr/bin/afc >/dev/null 2>&1; then
+    echo "arcforge: /usr/bin/afc is another program, which no package owns. ArcForge does not replace it. Move it away, then install ArcForge again." >&2
+    exit 1
+fi
+
 %files
 %defattr(-,root,root,-)
 /usr/bin/arcforge
-/usr/bin/arcforge-cli
+/usr/bin/afc
 /usr/bin/arcforge-alert-gtk
 /usr/share/applications/org.stokaro.arcforge.desktop
 %dir /usr/share/kio

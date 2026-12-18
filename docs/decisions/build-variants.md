@@ -77,7 +77,7 @@ name `arcforge_variant`, because they would select a variant behind the option.
 | `channel` in `BUILD-INFO.json` | `direct-download` on macOS, `github-release` on Windows and Linux | `github-release` | `mac-app-store` | `mac-app-store` |
 | Text in each macOS executable | `arcforge-build-variant=full;` | `arcforge-build-variant=free;` | `arcforge-build-variant=app-store;` | `arcforge-build-variant=unpacker-free;` |
 | Application | ArcForge.app, `com.stokaro.arcforge` | The same | The same | ArcForge Unpacker Free.app, `com.stokaro.arcforge.unpacker`, its own icon |
-| In the bundle | The app, `arcforge-cli` beside it and inside it, the Quick Look extension, the Spotlight importer, the Share extension | As the full one | The app and its Quick Look extension | The app alone |
+| In the bundle | The app, `afc` beside it and inside it, the Quick Look extension, the Spotlight importer, the Share extension | As the full one | The app and its Quick Look extension | The app alone |
 | About | Name and version | Also "Free edition" | Also "Mac App Store edition" | Name and version |
 | Signed entitlements | [Developer ID entitlements](../../release/developer-id) give the application and Quick Look extension their shared App Group. Ad-hoc development bundles use the Free entitlements. The Share extension has its [sandbox entitlement](../../crates/share-macos/ArcForgeShare.entitlements) in every signature. | The extension's [sandbox entitlements](../../crates/quicklook-macos/ArcForgeQuickLook.entitlements), and the Share extension's | Exactly the files in [`release/app-store`](../../release/app-store) | The App Store application's [`ArcForgeUnpackerFree.entitlements`](../../release/app-store/ArcForgeUnpackerFree.entitlements) |
 | Folder of settings and cached files | `ArcForge` | `ArcForge` | `ArcForge`, in the container | `ArcForge Unpacker Free`, in its own container |
@@ -202,4 +202,4 @@ part of the window, with the cases that the list leaves open:
 | Settings | No Filters and no Presets page. A default preset is ignored, so New Archive starts with ZIP. Formats says "not in this edition" where the full edition creates or changes a format. |
 | Files left by the full edition | The settings are the same file. The free edition does not change the saved presets, filters, default preset or choices of its missing parts, and Reset Settings keeps the presets and filters. Recovery after a crash only moves a finished or temporary file that it finds and writes no archive, so it is the same. |
 | Toolbar | The same buttons. None of them is for something on the list, so a layout saved by either edition fits the other. |
-| `arcforge-cli` | Complete. |
+| `afc` | Complete. |

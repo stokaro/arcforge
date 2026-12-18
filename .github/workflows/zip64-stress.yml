@@ -39,7 +39,7 @@ jobs:
       - name: Verify the materialized ZIP64 boundaries
         timeout-minutes: 25
         run: |
-          cli="target/$TARGET/release/arcforge-cli"
+          cli="target/$TARGET/release/afc"
           report="$RUNNER_TEMP/arcforge-zip64-stress-report"
           directory="$RUNNER_TEMP/arcforge-zip64-stress"
           mkdir "$report"

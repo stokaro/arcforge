@@ -20,9 +20,11 @@ ZIP64_ENTRY_COUNT = 1 << 16
 
 
 def create(cli, destination, inputs=(), *, options=(), expected=0, separate=False):
-    destination_option = "--separate-into" if separate else "--output"
+    # afc create ARCHIVE INPUT..., or --each DIR with a format for each input.
+    folder = ("--each", destination, "--format", "zip") if separate else ()
+    archive = () if separate else (destination,)
     process = subprocess.run(
-        [cli, "create", "--json", destination_option, destination, *options, "--", *inputs],
+        [cli, "create", "--json", *folder, *options, "--", *archive, *inputs],
         capture_output=True,
         timeout=300,
         check=False,
@@ -339,10 +341,10 @@ def verify_small(cli, directory):
     assert failure["kind"] == "destination_exists"
     assert destination.read_bytes() == original
     assert content.read_bytes() == b"ArcForge ZIP creation\n"
+    # A new archive needs something to put into it; the mistake writes nothing.
     empty = directory / "empty.zip"
-    assert create(cli, empty)["report"]["files"] == 0
-    with zipfile.ZipFile(empty) as result:
-        assert result.namelist() == []
+    assert create(cli, empty, expected=2)["reason"] == "missing_argument"
+    assert not empty.exists()
 
 
 def verify_separate(cli, directory):
@@ -399,13 +401,13 @@ def verify_portable_cleanup(cli, directory):
         archive.writestr("__MACOSX/", b"")
         archive.writestr("__MACOSX/._notes.txt", sidecar)
     original = source.read_bytes()
-    plan = edit(cli, "portable-cleanup", source, "--dry-run")
+    plan = edit(cli, "cleanup", source, "--dry-run")
     assert [entry["path"] for entry in plan["removals"]] == ["__MACOSX/", "__MACOSX/._notes.txt"]
     loss = plan["removals"][1]["metadata_loss"]
     assert loss == {"kind": "apple_double", "entry_ids": [2]}
     assert plan["retained_candidates"][0]["path"] == ".DS_Store"
     assert not destination.exists()
-    report = edit(cli, "portable-cleanup", source, "--output", destination, "--expect-plan", plan["id"])
+    report = edit(cli, "cleanup", source, "--output", destination, "--expect-plan", plan["id"])
     assert report["report"]["entries_removed"] == 2
     with zipfile.ZipFile(destination) as archive:
         assert archive.namelist() == ["notes.txt", ".DS_Store"]

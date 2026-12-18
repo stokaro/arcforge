@@ -2289,7 +2289,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::Volumes,
                 S::Unsupported,
                 &[],
-                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes.",
+                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `afc split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes.",
             ),
             feature(
                 F::Comments,

@@ -127,7 +127,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     };
     for (name, destination) in [
         ("arcforge", Some(&delivery.gui)),
-        ("arcforge-cli", delivery.cli.as_ref()),
+        ("afc", delivery.cli.as_ref()),
     ] {
         let Some(destination) = destination else {
             continue;
@@ -153,7 +153,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         let app = staging.join(application.bundle).join("Contents");
         fs::create_dir_all(app.join("Resources"))?;
         if let Some(cli) = &delivery.cli {
-            let bundled_cli = app.join("MacOS/arcforge-cli");
+            let bundled_cli = app.join("MacOS/afc");
             if staging.join(cli) != bundled_cli {
                 copy_file(&staging.join(cli), &bundled_cli)?;
             }
@@ -345,7 +345,7 @@ pub(crate) fn development_bundle_text(version: &str, delivery: &crate::release::
     let (edition, left_out) = if delivery.variant == Variant::Free {
         (
             ", free edition",
-            "The free edition of the application opens and extracts every format that ArcForge reads and creates ZIP and TAR archives. docs/install-macos.md lists what it leaves out. arcforge-cli is complete.\n",
+            "The free edition of the application opens and extracts every format that ArcForge reads and creates ZIP and TAR archives. docs/install-macos.md lists what it leaves out. The command-line program afc is complete.\n",
         )
     } else {
         ("", "")
@@ -595,9 +595,9 @@ pub(crate) fn mode(path: &Path) -> u32 {
         path.file_name().and_then(|name| name.to_str()),
         Some(
             "arcforge"
-                | "arcforge-cli"
+                | "afc"
                 | "arcforge.exe"
-                | "arcforge-cli.exe"
+                | "afc.exe"
                 | "arcforge-sfx.exe"
                 | "arcforge-alert-gtk"
                 | "arcforge-quicklook"
@@ -1264,7 +1264,7 @@ fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Resul
         Some("arcforge.exe") => 2_u16, // IMAGE_SUBSYSTEM_WINDOWS_GUI
         // IMAGE_SUBSYSTEM_WINDOWS_CUI: the self-extracting program runs in
         // a console window too.
-        Some("arcforge-cli.exe" | "arcforge-sfx.exe") => 3_u16,
+        Some("afc.exe" | "arcforge-sfx.exe") => 3_u16,
         _ => return Ok(true),
     };
     // The PE signature and COFF file header precede the optional header.

@@ -1,0 +1,12 @@
+#!/bin/sh
+# /usr/bin/afc is ArcForge's command-line program. dpkg refuses a file of
+# another package by itself; this refuses one that no package owns, which
+# dpkg would replace without a word.
+set -e
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    if { [ -e /usr/bin/afc ] || [ -L /usr/bin/afc ]; } && ! dpkg-query -S /usr/bin/afc >/dev/null 2>&1; then
+        echo "arcforge: /usr/bin/afc is another program, which no package owns. ArcForge does not replace it. Move it away, then install ArcForge again." >&2
+        exit 1
+    fi
+fi
+exit 0

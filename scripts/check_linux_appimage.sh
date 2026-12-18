@@ -42,7 +42,7 @@ app_cli() {
 
 app_cli --version
 printf 'ArcForge AppImage lifecycle fixture\n' > message.txt
-app_cli create message.txt --output fixture.zip
+app_cli create fixture.zip message.txt
 
 # Hold both CLI processes on separate synthetic inputs while inspecting the
 # paths they are running from. One launch relies on the command-line flag.
@@ -77,12 +77,12 @@ remaining=("$TMPDIR"/appimage_extracted_*)
 [[ $isolated == true && $pair_status == 0 && ${#remaining[@]} == 0 ]]
 
 cp message.txt -- --appimage-extract-and-run
-app_cli create --output literal.zip -- --appimage-extract-and-run
+app_cli create -- literal.zip --appimage-extract-and-run
 app_cli extract literal.zip --output extracted-literal
 cmp message.txt extracted-literal/--appimage-extract-and-run
 
-app_cli create message.txt --output fixture.7z --format 7z
-app_cli create message.txt --output fixture.tar --format tar
+app_cli create fixture.7z message.txt
+app_cli create fixture.tar message.txt
 app_cli test fixture.zip
 app_cli test fixture.7z
 for extension in zip 7z tar; do

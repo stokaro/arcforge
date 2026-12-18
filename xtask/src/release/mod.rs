@@ -716,7 +716,7 @@ fn inspect_package(
         if let Some(cli) = &target.cli {
             same_file(
                 &directory.0.join(cli),
-                &directory.0.join(application.contents("MacOS/arcforge-cli")),
+                &directory.0.join(application.contents("MacOS/afc")),
             )?;
         }
         let plist = directory.0.join(application.contents("Info.plist"));
@@ -809,7 +809,7 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         let application = target.variant.application();
         expected.insert(application.contents("Info.plist"));
         if target.cli.is_some() {
-            expected.insert(application.contents("MacOS/arcforge-cli"));
+            expected.insert(application.contents("MacOS/afc"));
         }
         expected.extend(crate::package::quicklook::bundle_files(target.variant));
         expected.extend(crate::package::spotlight::bundle_files(target.variant));
@@ -951,10 +951,9 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "create",
                 "--compression",
                 "stored",
-                "--output",
-                SMOKE_CREATED_ZIP,
                 "--json",
                 "--",
+                SMOKE_CREATED_ZIP,
                 SMOKE_CREATE_INPUT,
             ],
         ),
@@ -970,10 +969,9 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "7z",
                 "--level",
                 "5",
-                "--output",
-                SMOKE_CREATED_SEVENZ,
                 "--json",
                 "--",
+                SMOKE_CREATED_SEVENZ,
                 SMOKE_SEVENZ_INPUT,
             ],
         ),
@@ -1324,50 +1322,66 @@ fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
     }
 }
 
-/// The commands an unpacked CLI lists as implemented on this system: the
-/// shared catalog's and the program's own.
+/// The commands an unpacked `afc` lists on this system, by their words
+/// after `afc`. ArcForge's own entry points are not among them.
 fn smoke_implemented_commands() -> Vec<&'static str> {
     let mut commands = vec![
-        "version",
-        "commands",
-        "doctor",
-        "formats",
+        "create",
+        "extract",
+        "convert",
+        "update",
         "list",
-        "inventory",
         "info",
         "preview",
-        "extract",
-        "export-entry",
+        "test",
+        "hash",
         "delete",
         "rename",
         "move",
         "copy",
-        "update",
-        "new-folder",
+        "mkdir",
         "comment",
         "password",
-        "test",
-        "hash",
-        "export-listing",
-        "filename-preview",
-        "filename-profile",
-        "convert-filenames",
-        "convert",
-        "create",
-        "portable-cleanup",
-        "check-volumes",
-        "rebuild-volumes",
+        "names preview",
+        "names export-profile",
+        "names convert",
+        "cleanup",
+        "export listing",
+        "export entry",
+        "inventory",
+        "volumes check",
+        "volumes rebuild",
         "repair",
         "split",
         "join",
-        "preset",
-        "editor-saved",
+        "preset list",
+        "preset show",
+        "preset import",
+        "preset export",
+        "preset rename",
+        "preset duplicate",
+        "preset remove",
+        "preset default",
+        "formats",
+        "commands",
+        "doctor",
+        "version",
+        "completion",
+        "help",
     ];
     if cfg!(any(target_os = "linux", target_os = "macos")) {
-        commands.push("mc");
+        commands.extend([
+            "mc menu install",
+            "mc menu uninstall",
+            "mc view install",
+            "mc view uninstall",
+            "mc view prepare",
+            "mc view open",
+            "mc view prune",
+        ]);
     }
     if cfg!(target_os = "macos") {
-        commands.push("quicklook");
+        commands.push("quicklook status");
     }
     commands
 }
@@ -1383,8 +1397,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
     } else {
         let value: Value = serde_json::from_slice(stdout)?;
         // The command-line contract's version (docs/automation.md).
-        if value["schema_version"] != 1 {
-            return Err("unpacked CLI wrote a JSON document without schema_version 1".into());
+        if value["schema_version"] != 2 {
+            return Err("unpacked CLI wrote a JSON document without schema_version 2".into());
         }
         if matches!(
             index,
@@ -1393,20 +1407,19 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             return validate_reference_sevenz_output(index, &value);
         }
         if index == 1 {
-            let commands = value["data"]
+            let commands = value["data"]["commands"]
                 .as_array()
                 .ok_or("commands response has no array")?;
             let implemented = smoke_implemented_commands();
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
+                || value["data"]["program"] != "afc"
                 || commands.len() != implemented.len()
                 || commands.iter().any(|command| {
-                    let Some(name) = command["name"].as_str() else {
+                    let Some(name) = command["path"].as_str() else {
                         return true;
                     };
-                    !names.insert(name)
-                        || !implemented.contains(&name)
-                        || command["availability"] != "implemented"
+                    !names.insert(name) || !implemented.contains(&name)
                 })
             {
                 return Err("unpacked CLI violated command discovery contract".into());

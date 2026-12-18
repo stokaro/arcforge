@@ -112,13 +112,13 @@ cargo run --locked -p arcforge-cli -- list example.zip --json
 cargo run --locked -p arcforge-cli -- info example.zip --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
-cargo run --locked -p arcforge-cli -- export-listing example.zip --format csv --output listing.csv --json
-cargo run --locked -p arcforge-cli -- filename-preview legacy.zip --filename-encoding cp850 --json
-cargo run --locked -p arcforge-cli -- filename-profile legacy.zip --filename-encoding cp850 --output decisions.json --json
-cargo run --locked -p arcforge-cli -- convert-filenames legacy.zip --filename-profile decisions.json --comment-encoding cp850 --dry-run --json
+cargo run --locked -p arcforge-cli -- export listing example.zip --format csv --output listing.csv --json
+cargo run --locked -p arcforge-cli -- names preview legacy.zip --filename-encoding cp850 --json
+cargo run --locked -p arcforge-cli -- names export-profile legacy.zip --filename-encoding cp850 --output decisions.json --json
+cargo run --locked -p arcforge-cli -- names convert legacy.zip --filename-profile decisions.json --comment-encoding cp850 --dry-run --json
 ```
 
-The desktop opens a ZIP/ZIP64 browser with selected/all extraction into a new or existing folder. It accepts one native path at startup, a selection in the native Open panel, or a file drop; use `-- PATH` for a startup path beginning with a dash. On macOS it also opens the files Finder, the Dock, `open -a` and `NSWorkspace` send as an open-documents event, at launch and while it runs ([policy](zip-browser.md#opening-files-from-the-system)). Search, filename interpretation, archive reads, preview preparation and listing export run on a bounded worker outside the UI thread. The CLI implements `version`, `commands`, `doctor`, `list`, `info`, bounded `preview`, `extract`, `delete`, `rename`, `test`, `hash` and `export-listing` through the shared core. `doctor` reports compiled capabilities without probing the machine or opening an archive. Planned commands still return explicit not-implemented errors. See [the ZIP contract](zip-browser.md) for limits, filename options, metadata revisions, and unsupported cases, and [archive listings](archive-listings.md) for export scopes and formats.
+The desktop opens a ZIP/ZIP64 browser with selected/all extraction into a new or existing folder. It accepts one native path at startup, a selection in the native Open panel, or a file drop; use `-- PATH` for a startup path beginning with a dash. On macOS it also opens the files Finder, the Dock, `open -a` and `NSWorkspace` send as an open-documents event, at launch and while it runs ([policy](zip-browser.md#opening-files-from-the-system)). Search, filename interpretation, archive reads, preview preparation and listing export run on a bounded worker outside the UI thread. The CLI implements `version`, `commands`, `doctor`, `list`, `info`, bounded `preview`, `extract`, `delete`, `rename`, `test`, `hash` and `export listing` through the shared core. `doctor` reports compiled capabilities without probing the machine or opening an archive. Planned commands still return explicit not-implemented errors. See [the ZIP contract](zip-browser.md) for limits, filename options, metadata revisions, and unsupported cases, and [archive listings](archive-listings.md) for export scopes and formats.
 
 ## Primary target matrix
 

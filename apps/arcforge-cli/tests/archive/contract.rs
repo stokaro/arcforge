@@ -10,7 +10,7 @@ use std::process::Stdio;
 use super::*;
 
 fn run_in(folder: &Path, args: &[&OsStr]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(args)
         .current_dir(folder)
         .env_remove("DISPLAY")
@@ -58,7 +58,7 @@ fn envelopes(output: &Output, what: &str) -> Option<Value> {
                 ["data", "kind", "schema_version"].map(String::from).into(),
                 "{what}: {document}"
             );
-            assert_eq!(document["schema_version"], 1, "{what}");
+            assert_eq!(document["schema_version"], 2, "{what}");
             assert!(document["kind"].is_string(), "{what}");
             if document["kind"] == "error" {
                 assert!(!one, "{what}: an error on standard output");
@@ -131,18 +131,8 @@ fn every_json_document_has_one_versioned_envelope() {
             ],
             0,
         ),
-        (
-            &[
-                "create",
-                "--json",
-                "--dry-run",
-                "note.txt",
-                "--output",
-                "c.zip",
-            ],
-            0,
-        ),
-        (&["create", "--json", "note.txt", "--output", "c.zip"], 0),
+        (&["create", "--json", "--dry-run", "c.zip", "note.txt"], 0),
+        (&["create", "--json", "c.zip", "note.txt"], 0),
         (
             &[
                 "list",
@@ -208,7 +198,7 @@ fn invalid_usage_is_an_error_document_with_json_and_text_without() {
         &["create", "sample.zip"],
         &["preset", "rename"],
         &["split", "sample.zip"],
-        &["check-volumes"],
+        &["volumes", "check"],
         &["version", "extra"],
         &["invented-command"],
     ];
@@ -217,7 +207,7 @@ fn invalid_usage_is_an_error_document_with_json_and_text_without() {
         assert_eq!(text.status.code(), Some(2), "{args:?}");
         assert!(text.stdout.is_empty(), "{args:?}");
         let message = String::from_utf8(text.stderr).unwrap();
-        assert!(message.starts_with("arcforge-cli: "), "{args:?}: {message}");
+        assert!(message.starts_with("error: "), "{args:?}: {message}");
 
         let mut with_json = args.to_vec();
         with_json.insert(1.min(with_json.len()), "--json");
@@ -228,9 +218,12 @@ fn invalid_usage_is_an_error_document_with_json_and_text_without() {
         assert_eq!(error["data"]["error"]["kind"], "usage", "{error}");
         let detail = error["data"]["error"]["message"].as_str().unwrap();
         assert!(
-            !detail.is_empty() && !detail.starts_with("arcforge-cli"),
+            !detail.is_empty() && !detail.starts_with("error:"),
             "{error}"
         );
+        // One of the kinds that docs/automation.md lists, and what to do.
+        assert!(error["data"]["error"]["reason"].is_string(), "{error}");
+        assert!(error["data"]["error"]["next"].is_string(), "{error}");
     }
 }
 
@@ -258,7 +251,7 @@ fn an_option_like_name_after_double_dash_is_a_path() {
     }
     let refused = run(folder, &["list", "-x.zip"]);
     assert_eq!(refused.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("use --"));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("goes after '--'"));
 }
 
 /// A name that is not UTF-8 reaches the file system byte for byte, as the
@@ -335,7 +328,7 @@ fn a_reader_that_closes_standard_output_does_not_change_the_status() {
         let (reader, writer) = UnixStream::pair().unwrap();
         drop(reader);
         let writer: OwnedFd = writer.into();
-        let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let output = Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(args)
             .current_dir(folder)
             .stdout(Stdio::from(writer))
@@ -372,7 +365,7 @@ fn a_failed_write_to_standard_output_is_exit_code_1() {
     ];
     for args in cases {
         let json = args.contains(&"--json");
-        let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let output = Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(args)
             .current_dir(&fixture.0)
             .stdout(fs::File::create("/dev/full").unwrap())
@@ -413,62 +406,61 @@ fn a_format_without_a_provider_fails_as_unsupported_and_is_not_offered() {
     assert_eq!(installer["summary"], "planned", "{installer}");
 }
 
-/// The command lines of `--help`, by name.
+/// The commands in the index of `--help`, with their groups.
 fn help_commands() -> BTreeSet<String> {
     let output = run(Path::new("."), &["--help"]);
     let help = String::from_utf8(output.stdout).unwrap();
-    let commands = help.split("\nOptions:").next().unwrap();
-    commands
+    let start = help.find("\nWork with archives\n").unwrap();
+    let end = help.find("\nGlobal options\n").unwrap();
+    help[start..end]
         .lines()
-        .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
-        .filter_map(|line| line.split_whitespace().next())
-        // "edits with --dry-run" describes the edit commands.
-        .filter(|name| *name != "edits")
-        .map(str::to_owned)
+        .filter_map(|line| line.strip_prefix("  "))
+        .filter(|line| !line.starts_with(' '))
+        .map(|line| line.split("  ").next().unwrap().to_owned())
         .collect()
 }
 
-/// Help, discovery and dispatch agree: help shows every implemented
-/// command and nothing else, each one runs (here, refuses missing
-/// arguments as invalid usage), and a planned one fails with exit code 3
-/// before it reads anything.
+/// Help, discovery and the parser agree: help shows every command and
+/// nothing else, and each one runs (here, refuses missing arguments as
+/// invalid usage). What only ArcForge calls is in neither.
 #[test]
 fn help_discovery_and_dispatch_list_the_same_commands() {
     let discovered = success(run(Path::new("."), &["commands", "--json"]));
-    let mut implemented = BTreeSet::new();
-    let mut planned = BTreeSet::new();
-    for command in discovered["data"].as_array().unwrap() {
-        let name = command["name"].as_str().unwrap().to_owned();
-        let fresh = match command["availability"].as_str().unwrap() {
-            "implemented" => implemented.insert(name),
-            "planned" => planned.insert(name),
-            other => panic!("{other}"),
-        };
-        assert!(fresh, "{command} is listed twice");
+    let mut listed = BTreeSet::new();
+    for command in discovered["data"]["commands"].as_array().unwrap() {
+        let path = command["path"].as_str().unwrap().to_owned();
+        assert!(listed.insert(path), "{command} is listed twice");
         assert!(
-            command["description"]
+            command["summary"]
                 .as_str()
                 .is_some_and(|text| !text.is_empty())
         );
+        assert!(!command["usage"].as_array().unwrap().is_empty());
     }
-    assert_eq!(help_commands(), implemented);
+    assert_eq!(help_commands(), listed);
     let fixture = Fixture::new();
-    for name in &implemented {
-        let output = run(&fixture.0, &[name.as_str()]);
+    // Without MC, HOME or a program to ask, nothing of the user is touched.
+    for path in &listed {
+        let words: Vec<_> = path.split(' ').collect();
+        let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(&words)
+            .arg("--no-such-option")
+            .current_dir(&fixture.0)
+            .output()
+            .unwrap();
         let message = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{path}: {message}");
         assert!(
-            matches!(output.status.code(), Some(0 | 2)),
-            "{name}: {message}"
+            message.contains(&format!("unknown option '--no-such-option' for '{path}'")),
+            "{path}: {message}"
         );
-        assert!(!message.contains("unknown command"), "{name}: {message}");
     }
-    for name in &planned {
-        let output = run(&fixture.0, &[name.as_str(), "--json", "missing.zip"]);
-        assert_eq!(output.status.code(), Some(3), "{name}");
-        let error = envelopes(&output, name).unwrap();
-        assert_eq!(error["data"]["error"]["kind"], "not_implemented");
+    assert!(listed.contains("convert"));
+    let text = String::from_utf8(run(Path::new("."), &["commands"]).stdout).unwrap();
+    for private in ["editor-saved", "__mc-extract", "__mc-extfs"] {
+        assert!(!listed.iter().any(|path| path.contains(private)));
+        assert!(!text.contains(private), "{text}");
     }
-    assert!(implemented.contains("convert"));
 }
 
 /// Start `args` with standard error piped, wait until `ready` says the
@@ -480,7 +472,7 @@ fn interrupted(
     ready: impl Fn() -> bool,
     signal: rustix::process::Signal,
 ) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
     command.args(args).current_dir(folder);
     interrupt_command(&mut command, ready, signal)
 }
@@ -572,9 +564,8 @@ fn a_stopped_create_or_save_reports_what_it_kept() {
             &[
                 "create",
                 "--json",
-                "large.bin",
-                "--output",
                 &format!("created-{number}/large.zip"),
+                "large.bin",
             ],
             || staging(&out),
             signal,
@@ -627,9 +618,9 @@ fn a_stopped_conversion_removes_its_spool_without_publishing() {
     let original = gzip.finish().unwrap();
     fs::write(&source, &original).unwrap();
 
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
     command
-        .args(["convert", "--json", "--to", "tar", "--output"])
+        .args(["convert", "--json", "--format", "tar", "--output"])
         .arg(destination.join("converted.tar"))
         .arg(&source)
         .env("TMPDIR", &temporary)
@@ -680,12 +671,7 @@ fn a_stopped_batch_names_the_archives_it_kept() {
     let output = interrupted(
         folder,
         &[
-            "create",
-            "--json",
-            "a.txt",
-            "b.bin",
-            "--separate-into",
-            "out",
+            "create", "--json", "--format", "zip", "--each", "out", "a.txt", "b.bin",
         ],
         || out.join("a.txt.zip").exists() && staging(&out),
         rustix::process::Signal::INT,
@@ -720,7 +706,7 @@ fn envelopes_of_a_signal(output: &Output, code: i32) -> Value {
     );
     let error = lines.into_iter().next().unwrap();
     assert_eq!(error["kind"], "error");
-    assert_eq!(error["schema_version"], 1);
+    assert_eq!(error["schema_version"], 2);
     assert_eq!(error["data"]["exit_code"], code, "{error}");
     error
 }

@@ -4,7 +4,7 @@ use std::path::Path;
 use super::super::extfs::QualifiedLaunch;
 use super::discovery::Profile;
 use super::ownership::{Edit, Tag, hash};
-use super::{display, escape, read_first, storage};
+use super::{Change, display, escape, outcome, read_first, storage};
 
 pub(super) const FILE: &str = "mc.ext.ini";
 const SECTION: &str = "ArcForge prepared view";
@@ -69,19 +69,28 @@ pub(super) fn configure(
         );
     }
     if let Some(backup) = &backup {
-        let _ = writeln!(text, "Backup at {}", display(&profile.config.join(backup)));
+        let label = if apply {
+            "Backup at"
+        } else {
+            "A backup would be at"
+        };
+        let _ = writeln!(text, "{label} {}", display(&profile.config.join(backup)));
     }
-    let description = match edit {
-        Edit::None => "The profile already matches this action.",
-        Edit::Write(_) if launch.is_some() => {
-            "Write the ArcForge descriptor rule and preserve the other associations."
-        }
-        Edit::Write(_) => "Remove the ArcForge descriptor rule and retain the other associations.",
-        Edit::Remove => {
-            "Remove ArcForge's unchanged user override to restore the stock associations."
-        }
+    let change = match edit {
+        Edit::None => None,
+        Edit::Write(_) if launch.is_some() => Some(Change {
+            done: "Wrote the ArcForge rule for prepared views and kept the other associations.",
+            planned: "Would write the ArcForge rule for prepared views and keep the other associations.",
+        }),
+        Edit::Write(_) => Some(Change {
+            done: "Removed the ArcForge rule for prepared views and kept the other associations.",
+            planned: "Would remove the ArcForge rule for prepared views and keep the other associations.",
+        }),
+        Edit::Remove => Some(Change {
+            done: "Removed the file that only ArcForge had written. The stock associations are in use again.",
+            planned: "Would remove the file that only ArcForge wrote. The stock associations would be in use again.",
+        }),
     };
-    let _ = writeln!(text, "{description}");
     if apply {
         storage::apply(
             &profile.config,
@@ -91,11 +100,9 @@ pub(super) fn configure(
             backup.as_deref(),
         )
         .map_err(|error| format!("could not update Midnight Commander associations: {error}"))?;
-        if !matches!(edit, Edit::None) {
-            text.push_str("Restart Midnight Commander to load the updated file associations.\n");
-        }
     }
-    Ok(text)
+    let next = "Restart Midnight Commander to load the updated file associations.";
+    Ok(outcome(text, change.as_ref(), apply, next))
 }
 
 fn plan(
@@ -222,7 +229,7 @@ fn render(launch: &QualifiedLaunch) -> Result<String, String> {
     let host = quote(&launch.host)?;
     let report = quote(&launch.report)?;
     Ok(format!(
-        "[{SECTION}]\nRegex=\\\\Aarcforge-v1-[0-9a-f]{{64}}[.]afview\\\\z\nOpen={cli} mc open-view %p --mc {host} --qualification {report}\n"
+        "[{SECTION}]\nRegex=\\\\Aarcforge-v1-[0-9a-f]{{64}}[.]afview\\\\z\nOpen={cli} mc view open %p --host {host} --qualification {report}\n"
     ))
 }
 

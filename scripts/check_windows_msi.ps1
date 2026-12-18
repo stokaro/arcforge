@@ -1102,7 +1102,7 @@ function Invoke-ExplorerAction([string]$Path, [string]$Label) {
     $match[0].DoIt()
 }
 function Invoke-Cli([string]$Folder, [string[]]$Arguments) {
-    $cli = Join-Path $Folder 'arcforge-cli.exe'
+    $cli = Join-Path $Folder 'afc.exe'
     $stdout = Join-Path $Output 'cli-stdout.txt'; $stderr = Join-Path $Output 'cli-stderr.txt'
     $quoted = ($Arguments | ForEach-Object { if ($_ -match '[\s"]') { '"' + $_ + '"' } else { $_ } }) -join ' '
     $process = Start-WithWindowsPath @{
@@ -1126,8 +1126,8 @@ function Test-ArchiveWorkflow([string]$Folder) {
     $extracted = Join-Path $Documents 'Извлечено extracted'
     Remove-Item -LiteralPath $extracted -Recurse -ErrorAction SilentlyContinue
     $about = Invoke-Cli $Folder @('--version')
-    Assert ($about.exit_code -eq 0 -and $about.stdout -match [regex]::Escape($Version)) "arcforge-cli --version: $($about.exit_code) $($about.stdout)"
-    $create = Invoke-Cli $Folder @('create', '--output', $Archive, '--json', '--', $Sample)
+    Assert ($about.exit_code -eq 0 -and $about.stdout -match [regex]::Escape($Version)) "afc --version: $($about.exit_code) $($about.stdout)"
+    $create = Invoke-Cli $Folder @('create', '--json', '--', $Archive, $Sample)
     Assert ($create.exit_code -eq 0 -and (Test-Path -LiteralPath $Archive)) "create failed: $($create.exit_code) $($create.stderr)"
     $list = Invoke-Cli $Folder @('list', $Archive, '--json')
     Assert ($list.exit_code -eq 0 -and $list.stdout -match 'notes\.txt') "list failed: $($list.exit_code) $($list.stderr)"
@@ -1140,7 +1140,7 @@ function Test-ArchiveWorkflow([string]$Folder) {
     $usage = Invoke-Cli $Folder @('list')
     Assert ($usage.exit_code -eq 2 -and $usage.stderr -and -not $usage.stdout) "A usage error gave $($usage.exit_code) with stdout '$($usage.stdout)'"
     $missing = Invoke-Cli $Folder @('list', (Join-Path $Documents 'нет missing.zip'), '--json')
-    # 4 is an input/output failure (arcforge-cli --help).
+    # 4 is an input/output failure (afc help exit-codes).
     Assert ($missing.exit_code -eq 4) "A missing archive gave exit code $($missing.exit_code)"
     Remove-Item -LiteralPath $extracted -Recurse
     [ordered]@{ version = $about.stdout.Trim(); path = $WindowsPath; exit_codes = [ordered]@{ success = 0; usage = $usage.exit_code; missing_archive = $missing.exit_code } }
@@ -1473,12 +1473,12 @@ Invoke-Check 'per-user-install' {
     Assert ($listed.Count -gt 0 -and $listed.Count -lt $Extensions.Count) "ArcForge listed itself for $($listed.Count) of $($Extensions.Count) types."
     if (-not $NoDesktop) { Save-ProgramsAndFeatures '02-programs-and-features' }
     $gui = Get-Machine (Join-Path $UserPrograms 'arcforge.exe')
-    $cli = Get-Machine (Join-Path $UserPrograms 'arcforge-cli.exe')
+    $cli = Get-Machine (Join-Path $UserPrograms 'afc.exe')
     # The program ArcForge copies into each self-extracting 7z it creates (#120).
     $sfx = Get-Machine (Join-Path $UserPrograms 'arcforge-sfx.exe')
-    Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3 -and $sfx.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), arcforge-cli.exe $($cli.subsystem), arcforge-sfx.exe $($sfx.subsystem)."
+    Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3 -and $sfx.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), afc.exe $($cli.subsystem), arcforge-sfx.exe $($sfx.subsystem)."
     Assert ($sfx.machine -eq $gui.machine) "arcforge-sfx.exe is for $($sfx.machine), ArcForge for $($gui.machine)."
-    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; arcforge_sfx = $sfx; opens_in_arcforge = $decided }
+    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; afc = $cli; arcforge_sfx = $sfx; opens_in_arcforge = $decided }
 }
 
 Invoke-Check 'open-with-lists-arcforge' {
@@ -1926,8 +1926,8 @@ Invoke-Check 'cli-path-opt-in' {
     Assert ($on.exit_code -eq 0) "Adding to PATH returned $($on.exit_code)."
     Assert (Get-PathEntries 'User' | Where-Object { $_.TrimEnd('\') -eq $folder }) 'PATH does not list ArcForge.'
     $environment = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
-    $found = & cmd.exe /d /c "set `"PATH=$environment`" && where arcforge-cli"
-    Assert ($LASTEXITCODE -eq 0 -and $found -like "$folder*") "A new shell does not find arcforge-cli: $found"
+    $found = & cmd.exe /d /c "set `"PATH=$environment`" && where afc"
+    Assert ($LASTEXITCODE -eq 0 -and $found -like "$folder*") "A new shell does not find afc: $found"
     $off = Invoke-Msiexec "/i `"$Msi`" ADD_CLI_TO_PATH=0 REINSTALL=ALL REINSTALLMODE=omus" 'path-off'
     Assert ($off.exit_code -eq 0) "Removing from PATH returned $($off.exit_code)."
     Assert (-not (Get-PathEntries 'User' | Where-Object { $_.TrimEnd('\') -eq $folder })) 'PATH still lists ArcForge.'

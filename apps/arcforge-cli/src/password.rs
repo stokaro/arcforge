@@ -13,6 +13,9 @@ use std::io::{self, IsTerminal, Read};
 use arcforge_core::archive::{ArchivePassword, PasswordChange};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::cli::args::Password;
+use crate::cli::commands::NewEncryption;
+
 /// The most bytes accepted as a password. RAR uses at most 127 characters.
 /// ZIP has no limit.
 const MAX_PASSWORD_BYTES: usize = 1024;
@@ -32,23 +35,25 @@ pub(super) enum PasswordSource {
     Stdin,
 }
 
-impl PasswordSource {
-    /// The source a flag names, if it is a password flag.
-    pub(super) fn from_flag(flag: &str) -> Option<Self> {
-        match flag {
-            "--ask-password" => Some(Self::Terminal),
-            "--password-stdin" => Some(Self::Stdin),
-            _ => None,
+impl From<Password> for PasswordSource {
+    fn from(password: Password) -> Self {
+        // The parser refuses both together.
+        if password.ask_password {
+            Self::Terminal
+        } else if password.password_stdin {
+            Self::Stdin
+        } else {
+            Self::None
         }
     }
+}
 
-    /// Set this source from `flag`, refusing a second password flag.
-    pub(super) fn choose(&mut self, flag: Self) -> Result<(), String> {
-        if *self != Self::None && *self != flag {
-            return Err("choose either --ask-password or --password-stdin".into());
-        }
-        *self = flag;
-        Ok(())
+impl From<NewEncryption> for PasswordSource {
+    fn from(encryption: NewEncryption) -> Self {
+        Self::from(Password {
+            ask_password: encryption.ask_password,
+            password_stdin: encryption.password_stdin,
+        })
     }
 }
 
@@ -65,15 +70,6 @@ pub(super) enum NewPassword {
 }
 
 impl NewPassword {
-    pub(super) fn from_flag(flag: &str) -> Option<Self> {
-        match flag {
-            "--ask-new-password" => Some(Self::Terminal),
-            "--new-password-stdin" => Some(Self::Stdin),
-            "--remove-password" => Some(Self::Remove),
-            _ => None,
-        }
-    }
-
     /// The change to save, or `None` when the user typed no password.
     pub(super) fn read(self) -> Result<Option<PasswordChange>, String> {
         Ok(match self {
@@ -524,17 +520,32 @@ mod tests {
 
     #[test]
     fn only_the_two_password_flags_choose_a_source() {
-        assert_eq!(
-            PasswordSource::from_flag("--ask-password"),
-            Some(PasswordSource::Terminal)
-        );
-        assert_eq!(
-            PasswordSource::from_flag("--password-stdin"),
-            Some(PasswordSource::Stdin)
-        );
-        assert_eq!(PasswordSource::from_flag("--password"), None);
-        let mut source = PasswordSource::None;
-        source.choose(PasswordSource::Stdin).unwrap();
-        assert!(source.choose(PasswordSource::Terminal).is_err());
+        let of = |ask_password, password_stdin| {
+            PasswordSource::from(Password {
+                ask_password,
+                password_stdin,
+            })
+        };
+        assert_eq!(of(true, false), PasswordSource::Terminal);
+        assert_eq!(of(false, true), PasswordSource::Stdin);
+        assert_eq!(of(false, false), PasswordSource::None);
+        let refused = |args: &[&str]| {
+            let args: Vec<_> = args.iter().map(std::ffi::OsString::from).collect();
+            match crate::cli::read(&args, crate::cli::System::CURRENT) {
+                Err(error) => error.output().text,
+                Ok(_) => panic!("{args:?} was accepted"),
+            }
+        };
+        let both = refused(&["list", "--ask-password", "--password-stdin", "a.zip"]);
+        assert!(both.contains("cannot be combined"), "{both}");
+        // A password is never an argument, and is not shown when it is one.
+        for args in [
+            ["list", "--password", "swordfish", "a.zip"],
+            ["list", "--password=swordfish", "a.zip", "b"],
+        ] {
+            let text = refused(&args);
+            assert!(text.contains("unknown option '--password'"), "{text}");
+            assert!(!text.contains("swordfish"), "{text}");
+        }
     }
 }

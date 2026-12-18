@@ -537,7 +537,7 @@ Native verification runs these twenty-four commands from the unpacked bundle and
 | Executable | Arguments | Evidence |
 | --- | --- | --- |
 | CLI | `--version` | Expected application/version output |
-| CLI | `commands --json` | Valid command catalog with truthful availability |
+| CLI | `commands --json` | Valid command catalog: program `afc` and the path of every command this system has |
 | CLI | `doctor --json` | Valid capability report for the compiled archive providers |
 | GUI | `--version` | Expected version output without opening a window |
 | CLI | `list arcforge-smoke.zip --json` | Expected entries and metadata from the independent ZIP fixture |
@@ -551,9 +551,9 @@ Native verification runs these twenty-four commands from the unpacked bundle and
 | CLI | `test arcforge-smoke.zip --json` | Complete data verification of both entry IDs |
 | CLI | `hash arcforge-smoke.zip --entry 0 --expect DIGEST --json` | SHA-256 of the Stored entry matches the known digest and the CRC is verified |
 | CLI | `list arcforge-smoke.zip --csv` | UTF-8 CSV with exact entry IDs, sizes, names, raw bytes and shared revision |
-| CLI | `create --compression stored --output arcforge-smoke-created.zip --json -- arcforge-smoke-create.txt` | Created ZIP from the disk fixture |
+| CLI | `create --compression stored --json -- arcforge-smoke-created.zip arcforge-smoke-create.txt` | Created ZIP from the disk fixture |
 | CLI | `preview arcforge-smoke-created.zip --entry 0 --json` | Exact created payload, verified CRC, and unchanged disk input |
-| CLI | `create --format 7z --level 5 --output arcforge-smoke-created.7z --json -- "ArcForge Привет.txt"` | Level-5 creation returns an archive with the 7z signature, using an empty `PATH` |
+| CLI | `create --format 7z --level 5 --json -- arcforge-smoke-created.7z "ArcForge Привет.txt"` | Level-5 creation returns an archive with the 7z signature, using an empty `PATH` |
 | CLI | `test arcforge-smoke-created.7z --json` | Whole-archive verification of the Unicode-named entry with an empty `PATH` |
 | CLI | `extract arcforge-smoke-created.7z --output arcforge-smoke-7z-output --json` | Exact extracted filename and bytes with an empty `PATH`, with both the archive and its input unchanged |
 | CLI | `list arcforge-smoke-reference.7z --json` | Exact entry names, kinds, and sizes in the independently produced solid 7z archive, using an empty `PATH` |
@@ -816,7 +816,7 @@ later; `dotnet tool restore` installs WiX 5.0.2 from
 [`.config/dotnet-tools.json`](../.config/dotnet-tools.json), and the packager
 checks the NuGet package's SHA-256 and runs WiX's ICE validation. The MSI
 installs the bundle's files except `DEVELOPMENT-BUNDLE.txt`, so
-`arcforge-sfx.exe` lands beside `arcforge.exe` and `arcforge-cli.exe`, where
+`arcforge-sfx.exe` lands beside `arcforge.exe` and `afc.exe`, where
 both look for it; the MSI check compares the installed files with the
 bundle's and checks that program's machine and console subsystem.
 
@@ -830,7 +830,7 @@ bundle's and checks that program's machine and console subsystem.
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # current user, no elevation
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi MSIINSTALLPERUSER=""     # all users, as administrator
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi INSTALLFOLDER="D:\Tools\ArcForge"
-msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADD_CLI_TO_PATH=1         # arcforge-cli on PATH
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADD_CLI_TO_PATH=1         # afc on PATH
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ArcForge         # install without archive previews in File Explorer
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi REMOVE=ExplorerPreview    # turn the previews of an installed ArcForge off
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ExplorerPreview  # and on again

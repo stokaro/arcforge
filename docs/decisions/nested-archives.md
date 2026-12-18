@@ -172,7 +172,7 @@ the child must be opened again from it.
 
 `scripts/measure_nested_archives.py` builds the fixtures with independent
 writers (CPython 3.15.2 `zipfile`, `tarfile` and `gzip`, Info-ZIP Zip 3.0,
-RAR 7.23 as CI downloads it) and runs a release `arcforge-cli list --json
+RAR 7.23 as CI downloads it) and runs a release `afc list --json
 --inner …` on each. With `--core` it also runs the ignored test
 `measure_nested_chains` in `source/tests.rs`, which opens the same chains
 through `open_nested` with the CLI's budget and reports the budget's
@@ -191,7 +191,7 @@ byte counts do not depend on it:
 
 ```sh
 cargo build --locked --release -p arcforge-cli
-python3 scripts/measure_nested_archives.py --cli target/release/arcforge-cli \
+python3 scripts/measure_nested_archives.py --cli target/release/afc \
     --rar /path/to/rar --runs 5 --core
 ```
 
@@ -260,7 +260,7 @@ in-process opens, without process start.
   at 9.0 to 10.9 MiB for chains of ZIP and TAR and a RAR inside a ZIP, and
   at 18.6 to 19.0 MiB with a RAR enclosing them. The solid RAR's 146.6 MiB
   is the rars decoder with a 32 MiB dictionary, not the nesting:
-  writing the same entry from the RAR file with `export-entry` peaks at
+  writing the same entry from the RAR file with `export entry` peaks at
   141 to 142 MiB, testing it at 138 to 145 MiB and listing the RAR at
   8.8 MiB, in three runs each.
 - **A bomb costs disk, not memory or reads.** 1 GiB came out of a 1 MiB file
@@ -295,7 +295,7 @@ For #53 this gives three changes, none needed for the first desktop slice:
 
 ## Edge cases
 
-The script's edge fixtures, run with `arcforge-cli list --json --inner ID`
+The script's edge fixtures, run with `afc list --json --inner ID`
 (and `info`, `extract` where named). "As a file" is the same bytes opened as
 the selected file. Nothing was left in the run's temporary folder in any
 case.

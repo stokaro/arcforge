@@ -1070,24 +1070,24 @@ return "absent"''', timeout=120)
         bin_folder = folder / "bin"
         bin_folder.mkdir(parents=True)
         # The documented route: a link to the CLI inside the app.
-        (bin_folder / "arcforge-cli").symlink_to(INSTALLED / "Contents/MacOS/arcforge-cli")
+        (bin_folder / "afc").symlink_to(INSTALLED / "Contents/MacOS/afc")
         env = {"PATH": str(bin_folder), "HOME": str(Path.home()), "TMPDIR": str(folder)}
         (folder / "note.txt").write_text("Created by the installed CLI.\n")
         steps = []
 
         def step(*arguments):
-            result = run("arcforge-cli", *arguments, check=False, env=env, cwd=folder, timeout=120)
+            result = run("afc", *arguments, check=False, env=env, cwd=folder, timeout=120)
             steps.append({"arguments": list(arguments), "exit_code": result.returncode,
                           "stderr": result.stderr.strip()[:2000]})
-            self.require(scene, result.returncode == 0, f"arcforge-cli {' '.join(arguments)} failed")
+            self.require(scene, result.returncode == 0, f"afc {' '.join(arguments)} failed")
             return result
 
         # Started by name through PATH, as a shell does.
-        run_name = shutil.which("arcforge-cli", path=env["PATH"])
+        run_name = shutil.which("afc", path=env["PATH"])
         self.require(scene, run_name is not None, "the link is not found on PATH")
         version = step("--version")
-        for archive, extra in (("created.zip", []), ("created.7z", ["--format", "7z"])):
-            step("create", *extra, "--output", archive, "--json", "--", "note.txt")
+        for archive in ("created.zip", "created.7z"):
+            step("create", "--json", "--", archive, "note.txt")
             step("list", archive, "--json")
             step("test", archive, "--json")
             destination = f"out-{archive.replace('.', '-')}"

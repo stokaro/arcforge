@@ -39,17 +39,6 @@ pub(super) fn save(
     saved
 }
 
-pub(super) fn parse_id(value: &str) -> Result<String, String> {
-    if value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        Ok(value.to_ascii_lowercase())
-    } else {
-        Err(
-            "--expect-rewrite requires the 64-character hexadecimal review_id from --dry-run"
-                .into(),
-        )
-    }
-}
-
 /// The review of a save of `snapshot`'s archive.
 pub(super) fn output(
     snapshot: &ArchiveSnapshot,

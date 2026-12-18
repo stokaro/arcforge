@@ -40,7 +40,7 @@ Notarization covers both signatures. See [release](../../docs/release.md#quick-l
 ## Content types
 
 `QLSupportedContentTypes` names a type for each readable format that
-`arcforge-cli formats` lists. Fifteen are declared by macOS; their
+`afc formats` lists. Fifteen are declared by macOS; their
 extensions were checked with `mdls -name kMDItemContentType` on real files
 on macOS 27.2:
 

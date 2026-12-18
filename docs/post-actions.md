@@ -57,7 +57,7 @@ published archive again and compares it with the disk:
 
 A link, a file that a filter left out or a file that appeared in the meantime
 keeps the whole folder it is in. Each selected item is judged alone, so one that
-changed does not keep the others. With `--separate-into`, an input is compared
+changed does not keep the others. With `--each`, an input is compared
 with its own archive.
 
 ### An archive that was extracted
@@ -238,9 +238,9 @@ them as invalid usage. `update --mode sync` refuses to move the sources, since i
 archive follows the folder.
 
 ```sh
-arcforge-cli create Reports --output Reports.zip --after-move-sources Archived
-arcforge-cli extract Photos.part1.rar --output Photos --after-trash-sources --dry-run
-arcforge-cli create Site --output site.7z --format 7z \
+afc create Reports.zip Reports --after-move-sources Archived
+afc extract Photos.part1.rar --output Photos --after-trash-sources --dry-run
+afc create site.7z Site \
   --after-run ./upload.sh --after-run-argument --quiet --after-run-argument '{archive}'
 ```
 

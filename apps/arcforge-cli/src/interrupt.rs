@@ -148,8 +148,7 @@ fn tell_the_terminal(after: Duration) {
             }
             let mut stderr = std::io::stderr().lock();
             if stderr.is_terminal() {
-                let _ = stderr
-                    .write_all(b"\narcforge-cli: stopping; press Ctrl+C again to end at once.\n");
+                let _ = stderr.write_all(b"\nnote: stopping; press Ctrl+C again to end at once.\n");
             }
         });
 }
@@ -405,7 +404,6 @@ pub fn install(_tell: bool) {}
     any(target_os = "linux", target_os = "macos", target_os = "freebsd")
 ))]
 mod tests {
-    use std::ffi::OsString;
     use std::fs;
     use std::io::Read as _;
     use std::os::unix::process::ExitStatusExt as _;
@@ -423,14 +421,13 @@ mod tests {
     const CHILD_FIXTURE: &str = "ARCFORGE_TEST_INTERRUPTED_LISTING_FIXTURE";
 
     fn write_zip(input: &Path, output: &Path) {
-        let result = crate::run(
+        let result = crate::run_line(
             &[
-                OsString::from("create"),
-                input.as_os_str().to_owned(),
-                OsString::from("--output"),
-                output.as_os_str().to_owned(),
-                OsString::from("--compression"),
-                OsString::from("stored"),
+                "create".as_ref(),
+                output.as_os_str(),
+                input.as_os_str(),
+                "--compression".as_ref(),
+                "stored".as_ref(),
             ],
             &mut Vec::new(),
         );

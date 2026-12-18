@@ -76,7 +76,7 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
         command
             .args(args)
             .current_dir(&self.0)
@@ -195,6 +195,7 @@ fn the_desktop_and_the_command_line_resolve_one_plan() {
         &work,
         "--preset",
         "release",
+        "--preset-destination",
         "--size",
         "classic",
         "--dry-run",
@@ -221,7 +222,13 @@ fn the_desktop_and_the_command_line_resolve_one_plan() {
     assert_eq!(origins, ["option", "preset", "settings", "default"]);
     assert!(!destination.exists());
 
-    fixture.ok(&["create", &work, "--preset", "Release"]);
+    fixture.ok(&[
+        "create",
+        &work,
+        "--preset",
+        "Release",
+        "--preset-destination",
+    ]);
     assert_eq!(
         fixture.listed(destination.to_str().unwrap()),
         ["work/", "work/log/", "work/log/more.txt", "work/notes.txt"]
@@ -275,7 +282,14 @@ fn a_dry_run_says_where_each_value_came_from() {
             ..CreatePreset::default()
         }),
     );
-    let text = fixture.ok(&["create", "work", "--preset", "Release", "--dry-run"]);
+    let text = fixture.ok(&[
+        "create",
+        "work",
+        "--preset",
+        "Release",
+        "--preset-destination",
+        "--dry-run",
+    ]);
     for line in [
         "Preset: Release",
         "  Format: ZIP (default)",
@@ -311,7 +325,14 @@ fn the_folders_of_a_preset_are_written_as_the_system_does() {
         "{shown}"
     );
     assert!(shown.contains(program), "{shown}");
-    let plan = fixture.ok(&["create", "work", "--preset", "Shelf", "--dry-run"]);
+    let plan = fixture.ok(&[
+        "create",
+        "work",
+        "--preset",
+        "Shelf",
+        "--preset-destination",
+        "--dry-run",
+    ]);
     assert!(plan.contains(&format!("  Destination: {folder}")), "{plan}");
     assert!(plan.matches(program).count() >= 2, "{plan}");
 }
@@ -332,11 +353,10 @@ fn an_option_wins_over_the_preset() {
     // Its own destination and number of archives.
     fixture.ok(&[
         "create",
+        "one.zip",
         "work",
         "--preset",
         "Each",
-        "--output",
-        "one.zip",
         "--exclude",
         "*.txt",
     ]);
@@ -345,19 +365,25 @@ fn an_option_wins_over_the_preset() {
         ["work/", "work/log/", "work/log/trace.log"]
     );
     // The preset's: one for each item, beside them.
-    fixture.ok(&["create", "work/notes.txt", "work/log", "--preset", "Each"]);
+    fixture.ok(&[
+        "create",
+        "work/notes.txt",
+        "work/log",
+        "--preset",
+        "Each",
+        "--preset-destination",
+    ]);
     assert_eq!(fixture.listed("work/notes.txt.zip"), ["notes.txt"]);
     assert_eq!(fixture.listed("work/log.zip"), ["log/", "log/more.txt"]);
     // Its own format, without the options of the preset's.
     let plan = fixture.json(&[
         "create",
+        "a.7z",
         "work",
         "--preset",
         "Each",
         "--format",
         "7z",
-        "--output",
-        "a.7z",
         "--dry-run",
         "--json",
     ]);
@@ -367,7 +393,7 @@ fn an_option_wins_over_the_preset() {
 #[test]
 fn an_extraction_takes_the_folder_the_conflicts_and_the_filter() {
     let fixture = Fixture::new();
-    fixture.ok(&["create", "work", "--output", "a.zip"]);
+    fixture.ok(&["create", "a.zip", "work"]);
     fs::create_dir_all(fixture.path("out/work")).unwrap();
     fs::write(fixture.path("out/work/notes.txt"), "mine").unwrap();
     fixture.save(
@@ -414,7 +440,16 @@ fn what_cannot_work_is_said_before_anything_is_written() {
             ..CreatePreset::default()
         }),
     );
-    let said = fixture.refused(&["create", "work", "--preset", "Broken"], 2);
+    let said = fixture.refused(
+        &[
+            "create",
+            "work",
+            "--preset",
+            "Broken",
+            "--preset-destination",
+        ],
+        2,
+    );
     for reason in [
         "Level: ZIP has levels 1 to 9, not 12",
         "a ZIP archive cannot hide the names of its entries",
@@ -423,16 +458,48 @@ fn what_cannot_work_is_said_before_anything_is_written() {
         assert!(said.contains(reason), "{reason}: {said}");
     }
     fixture.save("Open", Preset::Create(CreatePreset::default()));
+    let said = fixture.refused(
+        &["create", "work", "--preset", "Open", "--preset-destination"],
+        2,
+    );
+    assert!(
+        said.contains("the preset asks for the destination"),
+        "{said}"
+    );
+    // One path alone is the new archive, with nothing to put into it.
     let said = fixture.refused(&["create", "work", "--preset", "Open"], 2);
-    assert!(said.contains("add --output"), "{said}");
-    let said = fixture.refused(&["create", "work", "--preset", "Nothing"], 2);
+    assert!(
+        said.contains("'create' needs at least one file or folder to put into work"),
+        "{said}"
+    );
+    let said = fixture.refused(
+        &[
+            "create",
+            "work",
+            "--preset",
+            "Nothing",
+            "--preset-destination",
+        ],
+        2,
+    );
     assert!(said.contains("no preset named “Nothing”"), "{said}");
     let said = fixture.refused(&["extract", "a.zip", "--preset", "Open"], 2);
     assert!(said.contains("a preset for creating archives"), "{said}");
     let said = fixture.refused(&["list", "a.zip", "--preset", "Open"], 2);
-    assert!(said.contains("create and extract options"), "{said}");
-    let said = fixture.refused(&["create", "work", "--allow-programs"], 2);
-    assert!(said.contains("--preset"), "{said}");
+    assert!(
+        said.contains("unknown option '--preset' for 'list'"),
+        "{said}"
+    );
+    let said = fixture.refused(&["create", "a.zip", "work", "--allow-programs"], 2);
+    assert!(
+        said.contains("'--allow-programs' is about the programs of a '--preset'"),
+        "{said}"
+    );
+    let said = fixture.refused(&["create", "work", "--preset-destination"], 2);
+    assert!(
+        said.contains("'--preset-destination' needs '--preset' or '--preset-file'"),
+        "{said}"
+    );
     let mut left: Vec<_> = fs::read_dir(&fixture.0)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -468,6 +535,7 @@ fn a_password_comes_with_the_command_or_is_asked_for() {
         "work",
         "--preset",
         "Stored",
+        "--preset-destination",
         "--dry-run",
         "--json",
     ];
@@ -484,6 +552,7 @@ fn a_password_comes_with_the_command_or_is_asked_for() {
         "work",
         "--preset",
         "Ask",
+        "--preset-destination",
         "--password-stdin",
         "--json",
     ]);
@@ -543,8 +612,8 @@ fn without_a_terminal_a_missing_password_is_a_failure() {
     );
     let output = Command::new("setsid")
         .arg("--wait")
-        .arg(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["create", "work", "--preset", "Ask"])
+        .arg(env!("CARGO_BIN_EXE_afc"))
+        .args(["create", "work", "--preset", "Ask", "--preset-destination"])
         .current_dir(&fixture.0)
         .env(settings::PORTABLE_HOME, fixture.path("home"))
         .stdin(Stdio::null())
@@ -585,7 +654,16 @@ fn programs_of_a_preset_need_a_word_from_the_user() {
             ..CreatePreset::default()
         }),
     );
-    let said = fixture.refused(&["create", "work", "--preset", "Upload"], 2);
+    let said = fixture.refused(
+        &[
+            "create",
+            "work",
+            "--preset",
+            "Upload",
+            "--preset-destination",
+        ],
+        2,
+    );
     assert!(said.contains("--allow-programs"), "{said}");
     assert!(said.contains("upload"), "{said}");
     assert!(!fixture.path("work.zip").exists());
@@ -595,6 +673,7 @@ fn programs_of_a_preset_need_a_word_from_the_user() {
         "work",
         "--preset",
         "Upload",
+        "--preset-destination",
         "--dry-run",
         "--json",
     ]);
@@ -606,7 +685,14 @@ fn programs_of_a_preset_need_a_word_from_the_user() {
         plan["data"]["post_actions"]["plan"]["sources"]["action"],
         "move"
     );
-    let text = fixture.ok(&["create", "work", "--preset", "Upload", "--dry-run"]);
+    let text = fixture.ok(&[
+        "create",
+        "work",
+        "--preset",
+        "Upload",
+        "--preset-destination",
+        "--dry-run",
+    ]);
     assert!(text.contains("not run without --allow-programs"), "{text}");
     assert_eq!(ran(), None);
     assert!(fixture.path("work/notes.txt").exists());
@@ -614,11 +700,10 @@ fn programs_of_a_preset_need_a_word_from_the_user() {
     // Actions given for this create take the place of the preset's.
     fixture.ok(&[
         "create",
+        "own.zip",
         "work",
         "--preset",
         "Upload",
-        "--output",
-        "own.zip",
         "--after-run",
         program.to_str().unwrap(),
         "--after-run-argument",
@@ -633,15 +718,32 @@ fn programs_of_a_preset_need_a_word_from_the_user() {
         "work/log",
         "--preset",
         "Upload",
+        "--preset-destination",
         "--allow-programs",
     ]);
     assert_eq!(ran().as_deref(), Some("typed\ncreate\n"));
     assert!(fixture.path("done/log/trace.log").exists());
-    fixture.refused(&["create", "work", "--preset", "Upload"], 2);
+    fixture.refused(
+        &[
+            "create",
+            "work",
+            "--preset",
+            "Upload",
+            "--preset-destination",
+        ],
+        2,
+    );
 
     // The approval of the desktop.
     fixture.change(|settings| settings.approve_preset_programs(&id));
-    let done = fixture.json(&["create", "work", "--preset", "Upload", "--json"]);
+    let done = fixture.json(&[
+        "create",
+        "work",
+        "--preset",
+        "Upload",
+        "--preset-destination",
+        "--json",
+    ]);
     assert_eq!(done["data"]["post_actions"]["succeeded"], true, "{done}");
     assert_eq!(done["data"]["preset"]["unapproved_programs"], json!([]));
     assert_eq!(ran().as_deref(), Some("typed\ncreate\ncreate\n"));
@@ -651,7 +753,7 @@ fn programs_of_a_preset_need_a_word_from_the_user() {
 #[test]
 fn an_extraction_moves_its_archive_as_the_preset_says() {
     let fixture = Fixture::new();
-    fixture.ok(&["create", "work", "--output", "a.zip"]);
+    fixture.ok(&["create", "a.zip", "work"]);
     fs::create_dir(fixture.path("done")).unwrap();
     let preset = |folder: &str| {
         Preset::Extract(ExtractPreset {
@@ -704,38 +806,26 @@ fn a_preset_can_come_from_a_file() {
 
     let plan = fixture.json(&[
         "create",
+        "a.zip",
         "work",
         "--preset-file",
         &small,
-        "--output",
-        "a.zip",
         "--dry-run",
         "--json",
     ]);
     assert_eq!(plan["data"]["preset"]["name"], "Small");
-    let said = fixture.refused(
-        &[
-            "create",
-            "work",
-            "--preset-file",
-            &both,
-            "--output",
-            "a.zip",
-        ],
-        2,
-    );
+    let said = fixture.refused(&["create", "a.zip", "work", "--preset-file", &both], 2);
     assert!(said.contains("name one with --preset"), "{said}");
     // A file never brings the approval of its programs.
     let said = fixture.refused(
         &[
             "create",
+            "a.zip",
             "work",
             "--preset-file",
             &both,
             "--preset",
             "Fast",
-            "--output",
-            "a.zip",
         ],
         2,
     );
@@ -750,13 +840,12 @@ fn a_preset_can_come_from_a_file() {
     let create = |name: &str| {
         [
             "create",
+            "a.tar",
             "work",
             "--preset-file",
             &twins,
             "--preset",
             name,
-            "--output",
-            "a.tar",
             "--dry-run",
         ]
         .map(str::to_owned)
@@ -768,10 +857,10 @@ fn a_preset_can_come_from_a_file() {
     assert!(!fixture.settings().exists());
 }
 
-/// The name of the archive decides nothing about its format, so a name that
-/// says something else gets a warning, from a preset and without one.
+/// The name of the archive says the format. Where a preset or `--format`
+/// says another one, nothing is written; a name that says none is fine.
 #[test]
-fn a_name_with_the_suffix_of_another_format_gets_a_warning() {
+fn a_name_with_the_suffix_of_another_format_is_refused() {
     let fixture = Fixture::new();
     fixture.save(
         "Release",
@@ -780,42 +869,46 @@ fn a_name_with_the_suffix_of_another_format_gets_a_warning() {
             ..CreatePreset::default()
         }),
     );
-    let warning = "the name ends in .zip, but the format is RAR 5 (.rar)";
-    for (number, chosen) in [["--preset", "Release"], ["--format", "rar"]]
-        .iter()
-        .enumerate()
-    {
-        let create = |output: &str, more: &[&str]| {
-            let mut args = vec!["create", "work", "--output", output];
-            args.extend(chosen);
-            args.extend(more);
-            args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()
-        };
-        let run = |output: &str, more: &[&str]| {
-            let args = create(output, more);
-            fixture.ok(&args.iter().map(String::as_str).collect::<Vec<_>>())
-        };
+    for (option, value) in [("--preset", "Release"), ("--format", "rar")] {
         for more in [&["--dry-run"][..], &[]] {
-            let said = run(&format!("text-{number}.zip"), more);
-            assert!(said.contains(&format!("Warning: {warning}\n")), "{said}");
+            let args = [&["create", "text.zip", "work", option, value], more].concat();
+            let said = fixture.refused(&args, 2);
+            assert!(
+                said.contains(&format!(
+                    "'{option}' says rar, and the name of the new archive ends in .zip"
+                )),
+                "{said}"
+            );
+            assert!(said.contains("Give a name that ends in .rar"), "{said}");
         }
-        for more in [&["--json", "--dry-run"][..], &["--json"]] {
-            let said: Value =
-                serde_json::from_str(&run(&format!("json-{number}.zip"), more)).unwrap();
-            assert_eq!(said["data"]["warnings"], json!([warning]), "{said}");
-        }
+        assert!(!fixture.path("text.zip").exists());
         for fine in ["good.rar", "good", "good.backup"] {
-            let said = run(&format!("{number}-{fine}"), &["--dry-run"]);
+            let said = fixture.ok(&["create", fine, "work", option, value, "--dry-run"]);
             assert!(!said.contains("Warning"), "{said}");
         }
     }
-    let said = fixture.ok(&["create", "work", "--output", "plain.7z"]);
+    // An option wins over the preset, also about the format.
+    let args = ["create", "own.7z", "work", "--preset", "Release"];
+    let plan = fixture.json(&[&args[..], &["--format", "7z", "--dry-run", "--json"]].concat());
+    assert_eq!(plan["data"]["preset"]["name"], "Release");
+    assert!(!fixture.path("own.7z").exists());
+
+    // Without either, the name chooses, and one that says nothing is asked
+    // about.
+    fixture.ok(&["create", "plain.7z", "work"]);
     assert!(
-        said.contains("Warning: the name ends in .7z, but the format is ZIP (.zip)"),
+        fs::read(fixture.path("plain.7z"))
+            .unwrap()
+            .starts_with(b"7z\xbc\xaf\x27\x1c")
+    );
+    let said = fixture.ok(&["create", "plain.zip", "work"]);
+    assert!(!said.contains("Warning"), "{said}");
+    let said = fixture.refused(&["create", "plain", "work"], 2);
+    assert!(
+        said.contains("\"plain\" does not say the format of the new archive: add '--format'"),
         "{said}"
     );
-    let said = fixture.ok(&["create", "work", "--output", "plain.zip"]);
-    assert!(!said.contains("Warning"), "{said}");
+    assert!(!fixture.path("plain").exists());
 }
 
 /// What is not a list would be lost with the next import.
@@ -902,9 +995,9 @@ fn the_list_is_managed_by_name() {
     let text = fixture.ok(&["preset", "list"]);
     assert_eq!(text.lines().count(), 2, "{text}");
     assert!(!text.contains("default"), "{text}");
+    assert!(fixture.ok(&["preset"]).contains("afc preset list"));
     for wrong in [
-        &["preset"][..],
-        &["preset", "edit"],
+        &["preset", "edit"][..],
         &["preset", "rename", "a"],
         &["preset", "list", "--output", "x"],
         &["preset", "import"],
@@ -1011,7 +1104,16 @@ fn a_preset_of_a_newer_version_is_shown_kept_and_exported() {
     for shown in [&text, &list] {
         assert!(!shown.contains(SECRET), "{shown}");
     }
-    let said = fixture.refused(&["create", "work", "--preset", "Newer"], 2);
+    let said = fixture.refused(
+        &[
+            "create",
+            "work",
+            "--preset",
+            "Newer",
+            "--preset-destination",
+        ],
+        2,
+    );
     assert!(said.contains("newer ArcForge"), "{said}");
     fixture.ok(&["preset", "rename", "Newer", "Later"]);
     let exported: Value =

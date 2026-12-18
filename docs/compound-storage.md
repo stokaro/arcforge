@@ -78,7 +78,7 @@ the system file picker. A selection change alone never opens the picker.
 Canceling or choosing a file that cannot supply the entry keeps the original
 document open. In the CLI, supply `--sidecar NAME=PATH` for the expected name.
 For example, to supply a cabinet saved under another name, run
-`arcforge-cli list external.msi --sidecar notes.cab=media/part.cab`.
+`afc list external.msi --sidecar notes.cab=media/part.cab`.
 An approved loose file must have the declared length. That does not establish
 authenticity. ArcForge protects external inputs from output placement and
 refuses to automatically move or trash an installer with shared inputs.

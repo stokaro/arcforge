@@ -30,7 +30,7 @@ fn vendored(name: &str, fixture: &Fixture) -> PathBuf {
 
 /// Run the CLI with `input` on its standard input.
 pub(super) fn with_stdin(args: &[&std::ffi::OsStr], input: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(args)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
@@ -231,13 +231,12 @@ fn create_writes_an_encrypted_rar_from_a_password_on_standard_input() {
     let created = with_stdin(
         &[
             "create".as_ref(),
+            output.as_os_str(),
             "--json".as_ref(),
             "--format".as_ref(),
             "rar".as_ref(),
             "--password-stdin".as_ref(),
             "--encrypt-names".as_ref(),
-            "--output".as_ref(),
-            output.as_os_str(),
             input.as_os_str(),
         ],
         format!("{SENTINEL}\n").as_bytes(),
@@ -406,11 +405,10 @@ fn encrypted_files_behind_readable_headers_are_edited_with_the_password() {
         let created = with_stdin(
             &[
                 "create".as_ref(),
+                path.as_os_str(),
                 "--format".as_ref(),
                 format.as_ref(),
                 "--password-stdin".as_ref(),
-                "--output".as_ref(),
-                path.as_os_str(),
                 input.as_os_str(),
             ],
             format!("{SENTINEL}\n").as_bytes(),
@@ -568,7 +566,7 @@ mod terminal {
             .split(|&byte| byte == SEPARATOR)
             .map(std::ffi::OsStr::from_bytes)
             .collect();
-        let error = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let error = Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(args)
             .env_remove(SLAVE_ENV)
             .env_remove(ARGS_ENV)
@@ -601,7 +599,7 @@ mod terminal {
             .split(|&byte| byte == SEPARATOR)
             .map(std::ffi::OsStr::from_bytes)
             .collect();
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(args)
             .env_remove(SLAVE_ENV)
             .env_remove(ARGS_ENV)
@@ -794,11 +792,10 @@ mod terminal {
         let path = fixture.0.join("secret.zip");
         let input = fixture.0.join("note.txt");
         fs::write(&input, b"a note").unwrap();
-        let args: [&std::ffi::OsStr; 5] = [
+        let args: [&std::ffi::OsStr; 4] = [
             "create".as_ref(),
-            "--password-stdin".as_ref(),
-            "--output".as_ref(),
             path.as_os_str(),
+            "--password-stdin".as_ref(),
             input.as_os_str(),
         ];
         assert!(with_stdin(&args, b"old-typed\n").status.success());
@@ -1159,14 +1156,13 @@ mod terminal {
         let created = with_stdin(
             &[
                 "create".as_ref(),
+                first.as_os_str(),
                 "--format".as_ref(),
                 "rar".as_ref(),
                 "--password-stdin".as_ref(),
                 "--encrypt-names".as_ref(),
                 "--volume-size".as_ref(),
                 "8KiB".as_ref(),
-                "--output".as_ref(),
-                first.as_os_str(),
                 input.as_os_str(),
             ],
             format!("{SENTINEL}\n").as_bytes(),
@@ -1318,11 +1314,10 @@ mod terminal {
             &pty.slave,
             &[
                 "create".as_ref(),
+                output_path.as_os_str(),
                 "--format".as_ref(),
                 "rar4".as_ref(),
                 "--ask-password".as_ref(),
-                "--output".as_ref(),
-                output_path.as_os_str(),
                 input.as_os_str(),
             ],
         );

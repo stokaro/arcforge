@@ -9,44 +9,23 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::AtomicBool};
 
-use arcforge_core::ArchiveOperation;
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, CancellationToken, McArchiveTree, McTemporaryOutput, StreamLimits,
     escape_display, export_entry_to_mc_temporary, load_filename_profile, open_archive, reinterpret,
 };
 
-use super::super::{Output, archive_error_with_warnings, archive_options, usage_error};
+use super::super::cli::commands::{McViewPrepare, McViewPrune};
+use super::super::options::view;
+use super::super::{Output, archive_error_with_warnings, usage_error};
 use descriptor::{Descriptor, SourceStamp};
 pub(super) use launch::QualifiedLaunch;
 pub(crate) use launch::open_view;
 
-pub(crate) fn prepare(args: &[OsString]) -> Output {
-    let [directory, archive, choices @ ..] = args else {
-        return usage_error("expected mc prepare-view PRIVATE-DIRECTORY ZIP [filename options]");
-    };
-    let supported = [
-        "--filename-encoding",
-        "--filename-encoding-mode",
-        "--filename-profile",
-        "--metadata-revision",
-        "--entry-encoding",
-        "--recover-entry",
-        "--entry-name",
-    ];
-    let (pairs, remainder) = choices.as_chunks::<2>();
-    if pairs.iter().any(|pair| {
-        !pair[0]
-            .to_str()
-            .is_some_and(|flag| supported.contains(&flag))
-    }) || !remainder.is_empty()
-    {
-        return usage_error("prepare-view accepts only filename decision options");
-    }
-    let mut archive_args = vec![archive.clone()];
-    archive_args.extend_from_slice(choices);
-    let options = match archive_options(ArchiveOperation::Inventory, &archive_args) {
+pub(crate) fn prepare(prepare: McViewPrepare) -> Output {
+    let directory = prepare.directory;
+    let options = match view(prepare.archive, prepare.names) {
         Ok(options) => options,
-        Err(error) => return usage_error(&error),
+        Err(error) => return error.output(),
     };
     with_cancel(|cancel, _| {
         let path = std::fs::canonicalize(&options.path)?;
@@ -74,18 +53,13 @@ pub(crate) fn prepare(args: &[OsString]) -> Output {
             return Err(ArchiveError::Cancelled);
         }
         let descriptor = Descriptor::new(path, stamp, policy, tree.revision().into());
-        let saved = descriptor.save(Path::new(directory))?;
+        let saved = descriptor.save(&directory)?;
         Ok(format!("{}\n", saved.display()))
     })
 }
 
-pub(crate) fn prune(args: &[OsString]) -> Output {
-    let (directory, all) = match args {
-        [directory] => (directory, false),
-        [directory, flag] if flag == "--all" => (directory, true),
-        _ => return usage_error("expected mc prune-views PRIVATE-DIRECTORY [--all]"),
-    };
-    match descriptor::prune(Path::new(directory), all) {
+pub(crate) fn prune(prune: &McViewPrune) -> Output {
+    match descriptor::prune(&prune.directory, prune.all) {
         Ok(pruned) => Output {
             code: 0,
             text: format!(
@@ -95,7 +69,7 @@ pub(crate) fn prune(args: &[OsString]) -> Output {
         },
         Err(error) => Output {
             code: 1,
-            text: format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
+            text: format!("error: {}\n", escape_display(&error.to_string())),
         },
     }
 }
@@ -185,7 +159,7 @@ fn with_cancel(
     match result {
         Ok(text) => {
             for warning in warnings {
-                eprintln!("arcforge-cli: {}", escape_display(&warning));
+                eprintln!("warning: {}", escape_display(&warning));
             }
             Output { code: 0, text }
         }
@@ -195,7 +169,7 @@ fn with_cancel(
             // the way to give the memory is the command line's extract.
             if let Some(hint) = super::memory_hint(&error) {
                 output.text = format!(
-                    "arcforge-cli: {}\n{hint}\n",
+                    "error: {}\n{hint}\n",
                     arcforge_core::archive::escape_display(&error.to_string())
                 );
             }

@@ -10,7 +10,7 @@ writes fails the run unless it is a difference that docs/packages.md
 describes, such as a device that ArcForge does not create or the RPM
 headers that ArcForge shows as files; the report names each one.
 
-    python3 -I scripts/verify_package_interop.py --cli target/debug/arcforge-cli \\
+    python3 -I scripts/verify_package_interop.py --cli target/debug/afc \\
         --corpus tests/fixtures/package-corpus.txt --directory /tmp/package-interop
 
 Run it as root in a throwaway container to let the tools create devices and

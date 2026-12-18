@@ -180,7 +180,7 @@ impl ArchiveWorkspace {
                     LIST,
                     "Presets",
                     state.note.clone().unwrap_or_else(|| {
-                        "Named choices for new archives and for extracting. arcforge-cli uses them after --preset.".into()
+                        "Named choices for new archives and for extracting. afc uses them after --preset.".into()
                     }),
                     Control::Table(Table {
                         columns: vec![

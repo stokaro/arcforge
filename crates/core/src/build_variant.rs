@@ -35,7 +35,7 @@ pub enum BuildVariant {
 /// A part of the desktop app that an edition can leave out. The window asks
 /// [`BuildVariant::has`] where it makes a command, a menu or a page, and
 /// the worker asks again before it writes. The core's own operations and
-/// `arcforge-cli` have every feature in every build but the unpacker.
+/// `afc` have every feature in every build but the unpacker.
 ///
 /// The unpacker has none of these, and its executable must not hold their
 /// code. The libraries of the formats it lacks are not among its
@@ -130,7 +130,7 @@ impl BuildVariant {
 
     /// Whether Help offers Install Command-Line Tool. The tool and its
     /// Midnight Commander setup are written outside the container, and the
-    /// store editions do not carry `arcforge-cli`.
+    /// store editions do not carry `afc`.
     pub const fn installs_command_line_tool(self) -> bool {
         !self.is_sandboxed()
     }

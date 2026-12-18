@@ -1,5 +1,6 @@
 //! The formats a preset can name, and what each can be set to.
 
+use std::ffi::OsStr;
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -140,19 +141,46 @@ impl PresetFormat {
         }
     }
 
+    /// The format that the name of a new archive says, from its longest
+    /// suffix: `src.tar.gz` and `src.tgz` are a TAR in gzip, `notes.gz` is
+    /// one file in gzip, `set.rar` is RAR 5. It can be a format that is only
+    /// read: see [`Self::writes`].
+    pub fn of_file_name(path: &Path) -> Option<Self> {
+        let suffix = path.extension()?.to_str()?;
+        let is_tar = |suffix: &OsStr| suffix.eq_ignore_ascii_case("tar");
+        Some(match Self::of_last_suffix(suffix)? {
+            Self::Stream(stream)
+                if stream
+                    .tar_suffixes()
+                    .iter()
+                    .any(|own| own.eq_ignore_ascii_case(suffix))
+                    || path
+                        .file_stem()
+                        .and_then(|stem| Path::new(stem).extension())
+                        .is_some_and(is_tar) =>
+            {
+                Self::Tar(Some(stream))
+            }
+            format => format,
+        })
+    }
+
+    /// The format of a file that ends in `suffix`. For a compressed stream
+    /// it is the one of a single file, also after a short TAR suffix.
+    fn of_last_suffix(suffix: &str) -> Option<Self> {
+        Self::all()
+            .into_iter()
+            .filter(|format| !matches!(format, Self::Stream(_)))
+            .find(|format| format.extension().eq_ignore_ascii_case(suffix))
+            .or_else(|| StreamFormat::of_suffix(suffix).map(Self::Stream))
+    }
+
     /// The suffix of `path` when it is the one of another format, so that
     /// the name would say the wrong thing about the archive. A missing
     /// suffix, or one that no format here has, says nothing.
     pub fn suffix_of_another(self, path: &Path) -> Option<String> {
         let suffix = path.extension()?.to_str()?;
-        let named = match suffix.to_ascii_lowercase().as_str() {
-            "zip" => Self::Zip,
-            "cab" => Self::Cab,
-            "7z" => Self::SevenZip,
-            "rar" => Self::Rar(RarVersion::default()),
-            "tar" => Self::Tar(None),
-            _ => Self::Stream(StreamFormat::of_suffix(suffix)?),
-        };
+        let named = Self::of_last_suffix(suffix)?;
         // What the last suffix tells: not the version of a RAR, and not
         // whether a compressed file is a TAR.
         let own = match self {

@@ -1627,7 +1627,7 @@ pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String 
     );
     let _ = writeln!(
         out,
-        "Schema `{SUPPORT_SCHEMA}` version {SUPPORT_SCHEMA_VERSION}. The records cover every row of the format matrix in {MATRIX_SOURCE}. `arcforge-cli formats --json` prints the same records with this machine's provider availability, and `doctor --json` summarizes them.\n"
+        "Schema `{SUPPORT_SCHEMA}` version {SUPPORT_SCHEMA_VERSION}. The records cover every row of the format matrix in {MATRIX_SOURCE}. `afc formats --json` prints the same records with this machine's provider availability, and `doctor --json` summarizes them.\n"
     );
     let _ = writeln!(out, "## Statuses\n\n| Status | Meaning |\n| --- | --- |");
     for status in SupportStatus::ALL {

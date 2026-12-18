@@ -402,6 +402,42 @@ SHA-256: `80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e`.
 
 [Full notice](#notice-80f275e90d799911ed3830a7f242a2ef5a4ade2092fe0aa07bfb2d2cf2f2b95e).
 
+## anstyle-query@1.1.6
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/rust-cli/anstyle.git>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08`.
+
+[Full notice](#notice-c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
+## anstyle@1.0.15
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/rust-cli/anstyle.git>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08`.
+
+[Full notice](#notice-c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
 ## arboard@3.7.0
 
 Declared license: `MIT OR Apache-2.0`.
@@ -1767,6 +1803,96 @@ SHA-256: `a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5`.
 SHA-256: `950d712c518a02fcb7cff96950aee304a1cc5283361712c980ea21e8d6d669a5`.
 
 [Full notice](#notice-950d712c518a02fcb7cff96950aee304a1cc5283361712c980ea21e8d6d669a5).
+
+## clap@4.6.10
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/clap-rs/clap>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
+
+[Full notice](#notice-249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
+## clap_builder@4.6.10
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/clap-rs/clap>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
+
+[Full notice](#notice-249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
+## clap_complete@4.6.12
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/clap-rs/clap>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
+
+[Full notice](#notice-249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
+## clap_derive@4.6.9
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/clap-rs/clap>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
+
+[Full notice](#notice-249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
+## clap_lex@1.1.2
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/clap-rs/clap>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
+
+[Full notice](#notice-249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
+
+[Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
 
 ## clipboard-win@5.4.3
 
@@ -8084,6 +8210,20 @@ SHA-256: `a07450fd4496cb8b58466e6d529f1f502444eee4a235659337e9194d694739d6`.
 
 [Full notice](#notice-a07450fd4496cb8b58466e6d529f1f502444eee4a235659337e9194d694739d6).
 
+## strsim@0.11.1
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/rapidfuzz/strsim-rs>.
+
+Manifest authors (not a substituted copyright notice): Danny Guo <danny@dannyguo.com>; maxbachmann <oss@maxbachmann.de>.
+
+### Packaged source: LICENSE
+
+SHA-256: `1e697ce8d21401fbf1bddd9b5c3fd4c4c79ae1e3bdf51f81761c85e11d5a89cd`.
+
+[Full notice](#notice-1e697ce8d21401fbf1bddd9b5c3fd4c4c79ae1e3bdf51f81761c85e11d5a89cd).
+
 ## syn@2.0.119
 
 Declared license: `MIT OR Apache-2.0`.
@@ -8285,6 +8425,26 @@ SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
 SHA-256: `8b427f5bc501764575e52ba4f9d95673cf8f6d80a86d0d06599852e1a9a20a36`.
 
 [Full notice](#notice-8b427f5bc501764575e52ba4f9d95673cf8f6d80a86d0d06599852e1a9a20a36).
+
+## terminal_size@0.4.4
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/eminence/terminal-size>.
+
+Manifest authors (not a substituted copyright notice): Andrew Chin <achin@eminence32.net>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08`.
+
+[Full notice](#notice-c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `bc8dcbbd559a61b8a8c0c89d5c3e15d0dc47c6fae94e78ac428d6a7b7da3c4f9`.
+
+[Full notice](#notice-bc8dcbbd559a61b8a8c0c89d5c3e15d0dc47c6fae94e78ac428d6a7b7da3c4f9).
 
 ## thiserror-impl@1.0.69
 
@@ -13789,6 +13949,34 @@ The `cfg_aliases!` macro uses a lot of the code from [`tectonic_cfg_support::tar
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 ---
+````
+
+## Notice 1e697ce8d21401fbf1bddd9b5c3fd4c4c79ae1e3bdf51f81761c85e11d5a89cd
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2015 Danny Guo
+Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) 2018 Akash Kurdekar
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice 1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5
@@ -29088,6 +29276,30 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+````
+
+## Notice bc8dcbbd559a61b8a8c0c89d5c3e15d0dc47c6fae94e78ac428d6a7b7da3c4f9
+
+````text
+Copyright (c) 2015 The terminal-size Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice bcc5a9686f0b62f4e78d6d4c12ba5b99bbfdf6a75bbc00435e65cd7f6c89a390

@@ -17,7 +17,7 @@ fn packet(source: &Path, other: &[u8], selection: &[u8]) -> Vec<u8> {
 }
 
 fn start_menu_action(fixture: &Fixture, options: &[&std::ffi::OsStr], packet: &[u8]) -> Child {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
     command.arg("__mc-extract").args(options);
     start_action(fixture, command, packet)
 }
@@ -118,7 +118,7 @@ fn mc_extract_requires_a_terminal_for_interactive_choices() {
     let fixture = Fixture::new();
     let source = fs::canonicalize(&fixture.0).unwrap();
     // The preflight rejects the action before it reads any selection data.
-    let result = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let result = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["__mc-extract", "--interactive"])
         .current_dir(&source)
         .env("XDG_STATE_HOME", source.join("state"))
@@ -228,7 +228,7 @@ fn mc_extract_ctrl_c_leaves_a_report_and_skips_remaining_archives() {
         settings.special_codes[rustix::termios::SpecialCodeIndex::VINTR] = 3;
         rustix::termios::tcsetattr(&terminal, rustix::termios::OptionalActions::Now, &settings)
             .unwrap();
-        let error = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let error = Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(["__mc-extract", "--other-panel"])
             .exec();
         panic!("could not launch CLI in the test terminal: {error}");
@@ -393,7 +393,7 @@ fn mc_extract_names_the_memory_a_decoder_needs_and_the_option() {
     );
     assert!(
         report.contains(
-            "To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2149842945 or more."
+            "To decode it anyway, extract it with 'afc extract' and --max-memory-bytes 2149842945 or more."
         ),
         "{report}"
     );

@@ -1002,6 +1002,68 @@ fn a_file_that_is_no_preset_file_is_refused_whole() {
     assert!(PresetFile::from_json(deep.as_bytes()).is_err());
 }
 
+/// What `afc create` and `afc convert` write when nothing names a format.
+#[test]
+fn the_name_of_a_new_archive_says_its_format() {
+    let said = |name: &str| PresetFormat::of_file_name(Path::new(name)).map(PresetFormat::name);
+    for (name, format) in [
+        ("photos.zip", "zip"),
+        ("PHOTOS.ZIP", "zip"),
+        ("a.b.7z", "7z"),
+        ("set.cab", "cab"),
+        ("set.rar", "rar"),
+        ("set.part1.rar", "rar"),
+        ("src.tar", "tar"),
+        ("src.tar.gz", "tar.gz"),
+        ("src.TAR.GZ", "tar.gz"),
+        ("src.tgz", "tar.gz"),
+        ("src.tbz2", "tar.bz2"),
+        ("src.txz", "tar.xz"),
+        ("src.tar.zst", "tar.zst"),
+        ("notes.gz", "gzip"),
+        ("notes.txt.xz", "xz"),
+        // A folder in front of the name says nothing about it.
+        ("old.tar/notes.gz", "gzip"),
+    ] {
+        assert_eq!(said(name).as_deref(), Some(format), "{name}");
+    }
+    for name in [
+        "photos",
+        ".zip",
+        "photos.",
+        "photos.jar",
+        "photos.2026",
+        ".",
+    ] {
+        assert_eq!(said(name), None, "{name}");
+    }
+    // A format that is only read is known too, and is not written.
+    let compress = PresetFormat::of_file_name(Path::new("src.tar.Z")).unwrap();
+    assert!(!compress.writes());
+    // Each format that can be written has a name that says it, except RAR 4.
+    for format in PresetFormat::writable() {
+        let named = said(&format!("reports.{}", format.extension())).unwrap();
+        let expected = if format.name() == "rar4" {
+            "rar".to_owned()
+        } else {
+            format.name()
+        };
+        assert_eq!(named, expected);
+    }
+}
+
+/// A name that is not UTF-8 still has its suffix.
+#[cfg(unix)]
+#[test]
+fn a_name_that_is_not_utf8_says_its_format() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let name = std::ffi::OsStr::from_bytes(b"caf\xe9.tar.gz");
+    assert_eq!(
+        PresetFormat::of_file_name(Path::new(name)).map(PresetFormat::name),
+        Some("tar.gz".into())
+    );
+}
+
 #[test]
 fn a_suffix_of_another_format_is_noticed_and_one_of_no_format_is_not() {
     let wrong = |format: &str, name: &str| {

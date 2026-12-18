@@ -228,7 +228,7 @@ impl ArchiveWorkspace {
                 let Some(present) = &mut self.native_passwords else {
                     self.archive_password = None;
                     self.error = Some(
-                        "ArcForge cannot show a password prompt on this desktop. Use arcforge-cli password with --ask-new-password."
+                        "ArcForge cannot show a password prompt on this desktop. Use afc password with --ask-new-password."
                             .into(),
                     );
                     return;
@@ -298,7 +298,7 @@ impl ArchiveWorkspace {
         if let PasswordAnswer::Unavailable(reason) = &answer {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
             self.error = Some(
-                "ArcForge could not show a password prompt. Use arcforge-cli password with --ask-new-password."
+                "ArcForge could not show a password prompt. Use afc password with --ask-new-password."
                     .into(),
             );
             return;

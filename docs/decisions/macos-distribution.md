@@ -27,7 +27,7 @@ and Linux use the `full` variant.
 
 The permissions of macOS and the guarantees of extraction and of transactional
 writes are the same in all of them. The limits of the free GitHub build concern
-the desktop application: the `arcforge-cli` beside it is complete.
+the desktop application: the `afc` beside it is complete.
 
 ## What the free GitHub build leaves out
 

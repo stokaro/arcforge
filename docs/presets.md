@@ -30,7 +30,7 @@ A preset fills in what the window would otherwise ask. Everything can still be c
 - **A new archive** asks for the files as always. Its review then names the preset, the filter, the place of the new archive and what follows. With a folder in the preset the review has **Create Archive** in place of **Choose Destination…**, which moves into **Options…**. If the name is taken, the save panel asks for another one. **Skip Actions Afterward** in **Options…** leaves the actions out this once. A type that is written without a password does not drop the one the preset wants: the review says so, and nothing is written until you choose ZIP or RAR again or **No Password** in **Options…**. ZIP keeps the password for the files only; when the preset also encrypts the names, the review asks for RAR or for **Encrypt Files…** in **Options…**, **Password…**.
 - **An extraction** opens its window with the folder and the choices of the preset, and names the preset, the filter and what follows. The choices are gone with that extraction: the next one starts with what you chose before. A preset that says whether times and permissions are restored answers the question about metadata. Entries that stay out because the filter needs a value the archive does not have are counted in the result. **Extract…** in [Select by Filter](filters.md#in-the-window) leaves out the filter of the default preset and uses its other choices, so it extracts what you saw in the list.
 
-One preset of each kind can be the default, on its page in Settings or with `arcforge-cli preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.
+One preset of each kind can be the default, on its page in Settings or with `afc preset default`. **New Archive…**, **Extract All…** and **Extract Selected…** start with it, and **No Preset** in the menus starts without it.
 
 A preset that cannot be used, or whose programs nobody has allowed on this computer, starts nothing. Its window opens and says what is wrong, at the page **Afterward** when its programs wait for you to allow them. A default preset like that is left out, and the window of the operation says so.
 
@@ -39,30 +39,30 @@ Settings > Presets makes, edits, duplicates, removes, imports and exports them.
 ## Use one on the command line
 
 ```sh
-arcforge-cli create ~/Reports --preset Release --dry-run
-arcforge-cli create ~/Reports --preset Release --level 5 --output reports.rar
-arcforge-cli extract archive.zip --preset Inbox
-arcforge-cli create ~/Reports --preset-file release.json --output reports.rar
+afc create --preset Release --preset-destination ~/Reports --dry-run
+afc create reports.rar ~/Reports --preset Release --level 5
+afc extract archive.zip --preset Inbox
+afc create reports.rar ~/Reports --preset-file release.json
 ```
 
 `--preset-file` uses a preset from an exported file without saving it. Add `--preset NAME` when the file has several. Names are compared without regard to case in the settings, and exactly in a file. A name that the file has twice is refused.
 
-The name after `--output` does not choose the format: with a preset for RAR, `reports.zip` would be a RAR archive with the wrong suffix, and its volumes `reports.zip.part01.rar`. `create` prints a warning when the name has the suffix of another format, with `--json` in `data.warnings`, and goes on. A name without a suffix, or with one that no format has, is fine.
+Without an archive name, `--preset-destination` says that every argument is an input and that the preset names the folder and the file. With a name, the preset's format must match its suffix: with a preset for RAR, `reports.zip` is refused with exit code 2 before anything is written. A name without a suffix, or with one that no format has, takes the preset's format.
 
 The command line uses a preset only when it is named. The default presets are for the desktop's windows; a script must not change when someone chooses another one there. A command without a preset reads no settings at all, and works as it did before presets existed.
 
 There are options only for turning things on, such as `--solid` and `--flat`. Use another preset to leave out what a preset turns on.
 
 ```sh
-arcforge-cli preset list
-arcforge-cli preset show Release
-arcforge-cli preset import release.json
-arcforge-cli preset export Release --output release.json
-arcforge-cli preset rename Release "Release 2.1"
-arcforge-cli preset duplicate Release Nightly
-arcforge-cli preset remove Nightly
-arcforge-cli preset default Release
-arcforge-cli preset default --clear create
+afc preset list
+afc preset show Release
+afc preset import release.json
+afc preset export Release --output release.json
+afc preset rename Release "Release 2.1"
+afc preset duplicate Release Nightly
+afc preset remove Nightly
+afc preset default Release
+afc preset default --clear create
 ```
 
 Each takes `--json`, except `export`, which writes JSON already. A `preset` command that fails exits with 4 and leaves the settings file as it was. `remove` with several names removes all of them or none. A preset that cannot be used in a `create` or `extract` exits with 2, as a wrong option does.

@@ -1,42 +1,41 @@
-use std::collections::BTreeSet;
-use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use arcforge_core::archive::cab::CAB_CREATE_POLICY;
 use arcforge_core::archive::post_action::{
-    ArchivedInputs, PostActionOperation, PreparedPostActions, WrittenArchive,
+    ArchivedInputs, PostActionOperation, PreparedPostActions, WrittenArchive, display_path,
 };
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, Destination as Resolved, PasswordPolicy,
     PresetFormat, PresetLevel, ZipCompression,
 };
 use arcforge_core::archive::rar::{
-    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL,
-    RarRecoveryVolumes, RarVersion, RarWriteOptions,
+    RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions,
 };
 use arcforge_core::archive::sevenz::{
-    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SevenZipWriteOptions,
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
     CreateProgress, InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase,
-    WorkProgress, WorkProgressSink, ZIP_DEFLATE_LEVELS, ZipSizeMode, check_create_batch,
-    check_creation, create_archive_batch_encrypted, create_archive_encrypted, escape_display,
-    plan_create_batch, plan_filtered_archive_inputs,
+    WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch, check_creation,
+    create_archive_batch_encrypted, create_archive_encrypted, escape_display, plan_create_batch,
+    plan_filtered_archive_inputs,
 };
-use arcforge_core::settings::ZipWriteProfile;
 
+use super::cli::commands::Create;
+use super::cli::usage::Usage;
+use super::cli::{rules, style};
 use super::filter::FilterArguments;
+use super::options::{contradiction, limited, sets_zip_limits, unknown_suffix};
 use super::password::{self, PasswordSource};
-use super::post_actions;
 use super::preset::{self, PresetArguments};
 use super::{
-    Output, STREAM_LIMIT_OPTIONS, ZIP_WRITE_LIMITS, archive_error, json_output, plan_rows,
-    set_stream_limit, sets_zip_limits, usage_error, write_metadata_policy, zip_write_profile,
+    Output, archive_error, envelope, json_output, plan_rows, post_actions, usage_error,
+    warning_lines, write_metadata_policy,
 };
 
 struct Request {
@@ -99,9 +98,9 @@ impl Request {
             PasswordSource::Terminal => {
                 if !password::terminal_available() {
                     return Err(usage_error(if self.preset.is_some() {
-                        "the password of the new archive has to be asked for, which needs a terminal; in a script use --password-stdin"
+                        "the password of the new archive has to be asked for, which needs a terminal. In a script use '--password-stdin'"
                     } else {
-                        "--ask-password needs a terminal; in a script use --password-stdin"
+                        "'--ask-password' needs a terminal. In a script use '--password-stdin'"
                     }));
                 }
                 match password::ask_new("Password for the new archive: ")
@@ -111,8 +110,7 @@ impl Request {
                     password::Typed::Nothing => {
                         return Err(Output {
                             code: 4,
-                            text: "arcforge-cli: no password was given; nothing was created.\n"
-                                .into(),
+                            text: "error: no password was given; nothing was created.\n".into(),
                         });
                     }
                 }
@@ -130,10 +128,10 @@ enum Destination {
     Separate(PathBuf),
 }
 
-pub(super) fn run(args: &[OsString]) -> Output {
-    let request = match parse(args) {
+pub(super) fn run(create: Create) -> Output {
+    let request = match request(create) {
         Ok(request) => request,
-        Err(error) => return usage_error(&error),
+        Err(error) => return error.output(),
     };
     if let Some(plan) = &request.preset
         && !request.dry_run
@@ -251,7 +249,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                     "plan": plan_json,
                     "metadata_policy": policy,
                     "summary": summary,
-                    "warnings": warnings(&request.options, output),
+                    "warnings": warnings(&request.options),
                 }
             }))
         } else {
@@ -277,7 +275,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
-            for warning in warnings(&request.options, output) {
+            for warning in warnings(&request.options) {
                 let _ = writeln!(text, "Warning: {}", escape_display(&warning));
             }
             write_metadata_policy(&mut text, policy);
@@ -328,7 +326,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "names_encrypted": request.encrypt_names,
                 "report": created.report,
                 "metadata_policy": created.metadata_policy,
-                "warnings": warnings(&request.options, output),
+                "warnings": warnings(&request.options),
             },
         })),
         Ok(created) => {
@@ -408,38 +406,26 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
-            for warning in warnings(&request.options, output) {
+            for warning in warnings(&request.options) {
                 let _ = writeln!(text, "Warning: {}", escape_display(&warning));
             }
             if report.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
             }
             let _ = writeln!(text, "{}", created.metadata_policy.summary);
-            for warning in &report.post_commit_warnings {
-                let _ = writeln!(text, "{}", escape_display(warning));
-            }
+            text.push_str(&warning_lines(&report.post_commit_warnings));
             Output { code: 0, text }
         }
         Err(error) => archive_error(error, request.json),
     }
 }
 
-/// Warnings about the chosen format and the name of `output` that do not
-/// stop the creation.
-fn warnings(options: &CreateOptions, output: &Path) -> Vec<String> {
-    let mut warnings = Vec::new();
-    if let CreateFormat::Rar(rar) = options.format {
-        warnings.extend(rar.warning().map(str::to_owned));
+/// Warnings about the chosen format that do not stop the creation.
+fn warnings(options: &CreateOptions) -> Vec<String> {
+    match options.format {
+        CreateFormat::Rar(rar) => rar.warning().map(str::to_owned).into_iter().collect(),
+        _ => Vec::new(),
     }
-    let format = PresetFormat::of(&options.format);
-    if let Some(suffix) = format.suffix_of_another(output) {
-        warnings.push(format!(
-            "the name ends in .{suffix}, but the format is {} (.{})",
-            format.label(),
-            format.extension()
-        ));
-    }
-    warnings
 }
 
 /// One ZIP, or with a stream `--format` one compressed file, for each
@@ -592,9 +578,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                     escape_display(&report.destination),
                     report.bytes_written
                 );
-                for warning in &report.post_commit_warnings {
-                    let _ = writeln!(text, "{}", escape_display(warning));
-                }
+                text.push_str(&warning_lines(&report.post_commit_warnings));
             }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
@@ -609,690 +593,409 @@ fn separate(request: &Request, directory: &Path) -> Output {
     }
 }
 
-fn parse(args: &[OsString]) -> Result<Request, String> {
-    let mut args = args.iter();
-    let mut sources = Vec::new();
-    let mut output = None;
-    let mut options = CreateOptions::default();
-    let mut limit_flags = Vec::new();
-    let mut zip_profile = None;
-    let mut stored = None;
-    let mut level = None;
-    // `--level smallest`: ArcForge's level past RAR's Best, for RAR 5 only.
-    let mut smallest = false;
-    let mut format = None;
-    let mut size = false;
-    let mut solid = false;
-    let mut self_extracting = false;
-    let mut tar_format = None;
-    let mut volume_size = None;
-    let mut recovery_record = None;
-    let mut recovery_volumes = None;
-    let mut json = false;
-    let mut dry_run = false;
-    let mut password = PasswordSource::None;
-    let mut encrypt_names = false;
-    let mut filter = FilterArguments::default();
-    let mut preset = PresetArguments::default();
-    let mut after = post_actions::Options::default();
-    let mut seen = BTreeSet::new();
-    while let Some(argument) = args.next() {
-        if argument == "--" {
-            sources.extend(args.map(PathBuf::from));
-            break;
+/// Where the new archives go, as the command says it.
+fn destination(create: &mut Create) -> Result<Option<Destination>, Usage> {
+    let all_inputs = |create: &mut Create| {
+        if let Some(first) = create.archive.take() {
+            create.inputs.insert(0, first);
         }
-        if !argument.as_encoded_bytes().starts_with(b"-") {
-            sources.push(PathBuf::from(argument));
-            continue;
+    };
+    let output = if let Some(folder) = create.each.take() {
+        all_inputs(create);
+        Some(Destination::Separate(folder))
+    } else if create.preset_destination.preset_destination {
+        if create.preset.preset.is_none() && create.preset.preset_file.is_none() {
+            return Err(Usage::prerequisite(
+                "'--preset-destination' needs '--preset' or '--preset-file'",
+            )
+            .about("--preset-destination"));
         }
-        let flag = argument
-            .to_str()
-            .ok_or_else(|| "use -- before an option-like input path".to_owned())?;
-        if after.take(flag, &mut args)? {
-            continue;
-        }
-        if !FilterArguments::REPEATABLE.contains(&flag) && !seen.insert(flag) {
-            return Err(format!("{flag} may be used once"));
-        }
-        let mut value = || {
-            args.next()
-                .filter(|value| !value.as_encoded_bytes().starts_with(b"-"))
-                .map(OsString::as_os_str)
-                .ok_or_else(|| format!("{flag} requires a value"))
-        };
-        match flag {
-            "--json" => json = true,
-            "--dry-run" => dry_run = true,
-            "--skip-problems" => options.skip_problems = true,
-            "--solid" => solid = true,
-            "--self-extracting" => self_extracting = true,
-            "--encrypt-names" => encrypt_names = true,
-            "--ask-password" | "--password-stdin" => {
-                password.choose(PasswordSource::from_flag(flag).expect("a password flag"))?;
-            }
-            "--output" | "--separate-into" => {
-                if output.is_some() {
-                    return Err("choose either --output ZIP or --separate-into DIR".into());
-                }
-                let path = PathBuf::from(value()?);
-                if path.as_os_str().is_empty() {
-                    return Err(format!("{flag} requires a path"));
-                }
-                output = Some(if flag == "--output" {
-                    Destination::Combined(path)
-                } else {
-                    Destination::Separate(path)
-                });
-            }
-            "--format" => format = Some(create_format(value()?.to_str())?),
-            "--tar-format" => {
-                tar_format = Some(match value()?.to_str() {
-                    Some("ustar") => TarVariant::Ustar,
-                    Some("pax") => TarVariant::Pax,
-                    Some("gnu") => TarVariant::Gnu,
-                    _ => return Err("--tar-format must be ustar, pax or gnu".into()),
-                });
-            }
-            "--volume-size" => volume_size = Some(parse_volume_size(value()?.to_str())?),
-            "--recovery-record" => {
-                recovery_record = Some(parse_recovery_record(value()?.to_str())?);
-            }
-            "--recovery-volumes" => {
-                recovery_volumes = Some(parse_recovery_volumes(value()?.to_str())?);
-            }
-            "--compression" => {
-                stored = Some(match value()?.to_str() {
-                    Some("stored") => true,
-                    Some("deflate") => false,
-                    _ => return Err("--compression must be stored or deflate".into()),
-                });
-            }
-            "--level" => {
-                let text = value()?.to_str();
-                smallest = text == Some("smallest");
-                level = if smallest {
-                    None
-                } else {
-                    Some(
-                        text.and_then(|text| text.parse::<u32>().ok())
-                            .ok_or_else(|| "--level must be an integer or smallest".to_owned())?,
-                    )
-                };
-            }
-            "--size" => {
-                size = true;
-                options.size_mode = match value()?.to_str() {
-                    Some("classic") => ZipSizeMode::Classic,
-                    Some("auto") => ZipSizeMode::AllowZip64,
-                    _ => return Err("--size must be classic or auto".into()),
-                };
-            }
-            "--list-affected" => {
-                return Err("create lists what goes into the archive with --dry-run".into());
-            }
-            _ if let Some(takes_value) = PresetArguments::takes_value(flag) => {
-                let value = match takes_value {
-                    true => value()?,
-                    false => OsStr::new(""),
-                };
-                preset.set(flag, value)?;
-            }
-            _ if let Some(takes_value) = FilterArguments::takes_value(flag) => {
-                let value = match takes_value {
-                    true => value()?,
-                    false => OsStr::new(""),
-                };
-                filter.set(flag, value)?;
-            }
-            _ if STREAM_LIMIT_OPTIONS.contains(&flag) => limit_flags.push((flag, value()?)),
-            ZIP_WRITE_LIMITS => zip_profile = Some(zip_write_profile(value()?)?),
-            _ => return Err(format!("unknown create option {flag:?}")),
-        }
+        all_inputs(create);
+        None
+    } else {
+        let archive = create.archive.take().ok_or_else(|| {
+            Usage::missing("'create' needs the new archive, and what to put into it")
+                .about("<archive>")
+        })?;
+        Some(Destination::Combined(archive))
+    };
+    if create.inputs.is_empty() {
+        return Err(Usage::missing(match &output {
+            Some(Destination::Combined(archive)) => format!(
+                "'create' needs at least one file or folder to put into {}",
+                display_path(archive)
+            ),
+            _ => "'create' needs at least one file or folder".to_owned(),
+        })
+        .about("<input>..."));
     }
+    Ok(output)
+}
 
-    if preset.is_used() && self_extracting {
-        return Err(
-            "--self-extracting is not part of a preset; use --format 7z without --preset".into(),
-        );
+/// The format of the new archive, unless only the preset has it, and where
+/// it is from, for an error. A name without a format in it needs `--format`.
+fn chosen_format(
+    format: Option<PresetFormat>,
+    preset: Option<PresetFormat>,
+    output: Option<&Destination>,
+) -> Result<Option<PresetFormat>, Usage> {
+    if let (Some(Destination::Combined(path)), Some((format, from))) = (
+        output,
+        format
+            .map(|format| (format, "--format"))
+            .or_else(|| preset.map(|format| (format, "--preset"))),
+    ) {
+        contradiction(format, path, from)?;
     }
+    if format.is_some() || preset.is_some() {
+        return Ok(format);
+    }
+    match output {
+        Some(Destination::Combined(path)) => match PresetFormat::of_file_name(path) {
+            Some(format) if format.writes() => Ok(Some(format)),
+            Some(format) => Err(Usage::invalid(format!(
+                "ArcForge reads {} and does not write it",
+                format.name()
+            ))
+            .about("<archive>")
+            .next("Run 'afc help formats' for the formats of new archives.")),
+            None => Err(unknown_suffix(path)),
+        },
+        Some(Destination::Separate(_)) => Err(Usage::missing(
+            "'--each' needs '--format', such as zip or gzip, because it names no archive",
+        )
+        .about("--format")),
+        // The preset names the folder, and the settings the format.
+        None => Ok(None),
+    }
+}
+
+/// Refuse an option that does nothing for `format`.
+fn check_options(create: &Create, format: PresetFormat, each: bool) -> Result<(), Usage> {
+    let given = [
+        ("compression", create.compression.is_some()),
+        ("size", create.size.is_some()),
+        ("level", create.level.is_some()),
+        ("tar-format", create.tar_format.is_some()),
+        ("solid", create.solid),
+        ("self-extracting", create.self_extracting),
+        ("volume-size", create.volume_size.is_some()),
+        ("recovery-record", create.recovery_record.is_some()),
+        ("recovery-volumes", create.recovery_volumes.is_some()),
+        // No limits is what every other format has too.
+        (
+            "zip-write-limits",
+            sets_zip_limits(create.zip.zip_write_limits),
+        ),
+        ("each", each),
+    ];
+    for (option, given) in given {
+        if given && !rules::applies(option, format) {
+            return Err(Usage::conflict(format!(
+                "'--{option}' does not apply to {}. It is for {}",
+                format.name(),
+                rules::listed(&rules::formats(option), "and")
+            ))
+            .about(format!("--{option}")));
+        }
+    }
+    let Some(level) = create.level else {
+        return Ok(());
+    };
+    let range = || {
+        Usage::invalid(format!(
+            "the level of {} is {}",
+            format.name(),
+            rules::levels(format).unwrap_or_default()
+        ))
+        .about("--level")
+    };
+    match level {
+        PresetLevel::Smallest if format != PresetFormat::Rar(RarVersion::Rar5) => {
+            return Err(range());
+        }
+        PresetLevel::Number(level)
+            if !format
+                .levels()
+                .is_some_and(|levels| levels.contains(&level)) =>
+        {
+            return Err(range());
+        }
+        _ => {}
+    }
+    if create.compression == Some(ZipCompression::Stored) {
+        return Err(Usage::conflict(
+            "'--compression stored' compresses nothing, so '--level' does not apply",
+        )
+        .about("--level"));
+    }
+    if create.solid && level == PresetLevel::Number(0) {
+        return Err(Usage::conflict(
+            "'--solid' needs a level above 0. Level 0 stores each file as it is",
+        )
+        .about("--solid"));
+    }
+    Ok(())
+}
+
+/// What `create` asks for, without a preset.
+fn create_format(create: &Create, format: PresetFormat) -> Result<CreateFormat, Usage> {
+    let number = |default: u8| match create.level {
+        None => default,
+        Some(PresetLevel::Smallest) => RAR_SMALLEST_LEVEL,
+        Some(PresetLevel::Number(level)) => {
+            u8::try_from(level).expect("the level is in the format's range")
+        }
+    };
+    let stream = |format: StreamFormat| StreamWriteOptions {
+        format,
+        level: match create.level {
+            Some(PresetLevel::Number(level)) => level,
+            _ => format.default_level().unwrap_or(0),
+        },
+    };
+    Ok(match format {
+        PresetFormat::Zip => CreateFormat::Zip,
+        PresetFormat::Cab => CreateFormat::Cab,
+        PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
+            level: number(SEVENZ_DEFAULT_LEVEL),
+            solid: create.solid,
+            self_extracting: create.self_extracting,
+        }),
+        PresetFormat::Rar(version) => {
+            if create.recovery_volumes.is_some() && create.volume_size.is_none() {
+                return Err(Usage::prerequisite(
+                    "'--recovery-volumes' is about a volume set and needs '--volume-size'",
+                )
+                .about("--recovery-volumes"));
+            }
+            let rar = RarWriteOptions {
+                version,
+                level: number(RAR_DEFAULT_LEVEL),
+                solid: create.solid,
+                volume_size: create.volume_size,
+                recovery_record: create.recovery_record,
+                recovery_volumes: create.recovery_volumes,
+            };
+            let encrypted = PasswordSource::from(create.encryption) != PasswordSource::None;
+            if let Some(problem) = rar
+                .encryption_problem(encrypted)
+                .map(str::to_owned)
+                .or_else(|| rar.recovery_problem())
+            {
+                return Err(Usage::conflict(problem));
+            }
+            CreateFormat::Rar(rar)
+        }
+        PresetFormat::Stream(format) => CreateFormat::Stream(stream(format)),
+        PresetFormat::Tar(compression) => CreateFormat::Tar(TarWriteOptions {
+            variant: create.tar_format.unwrap_or(TarVariant::Pax),
+            compression: compression.map(stream),
+        }),
+    })
+}
+
+fn request(mut create: Create) -> Result<Request, Usage> {
+    let output = destination(&mut create)?;
+    let each = matches!(output, Some(Destination::Separate(_)));
+    let preset = PresetArguments::from(create.preset.clone());
     if preset.is_used() {
-        let chosen = Chosen {
-            values: CreatePreset {
-                format: format.map(PresetFormat::from),
-                compression: stored.map(|stored| {
-                    if stored {
-                        ZipCompression::Stored
-                    } else {
-                        ZipCompression::Deflate
-                    }
-                }),
-                level: level
-                    .map(PresetLevel::Number)
-                    .or(smallest.then_some(PresetLevel::Smallest)),
-                zip64: size.then_some(options.size_mode == ZipSizeMode::AllowZip64),
-                tar_format,
-                solid: solid.then_some(true),
-                volume_size,
-                recovery_record,
-                recovery_volumes,
+        return with_preset(create, output, &preset.load()?);
+    }
+    let format = chosen_format(create.format, None, output.as_ref())?
+        .expect("without a preset the format is known");
+    note_format(&create, format);
+    check_options(&create, format, each)?;
+    let password = PasswordSource::from(create.encryption);
+    let encrypt_names = create.encryption.encrypt_names;
+    if encrypt_names && password == PasswordSource::None {
+        return Err(Usage::prerequisite(
+            "'--encrypt-names' needs a password: add '--ask-password' or '--password-stdin'",
+        )
+        .about("--encrypt-names"));
+    }
+    let mut options = CreateOptions {
+        format: create_format(&create, format)?,
+        skip_problems: create.skip_problems,
+        ..CreateOptions::default()
+    };
+    if let Some(size) = create.size {
+        options.size_mode = size;
+    }
+    if create.compression == Some(ZipCompression::Stored) {
+        options.compression = CreateCompression::Stored;
+    } else if let (PresetFormat::Zip, Some(PresetLevel::Number(level))) = (format, create.level) {
+        options.compression = CreateCompression::Deflate {
+            level: u8::try_from(level).expect("the level is in the range of ZIP"),
+        };
+    }
+    if password != PasswordSource::None
+        && let Some(problem) = options.format.encryption_problem(encrypt_names)
+    {
+        return Err(Usage::conflict(problem));
+    }
+    // A create has no write limits unless the command sets them: like
+    // extraction, it is work the user started, with progress, and it stops
+    // when interrupted. --zip-write-limits chooses another profile for a ZIP,
+    // and a limit option changes one value of it.
+    let base = if options.format == CreateFormat::Zip {
+        create.zip.zip_write_limits.unwrap_or_default().limits()
+    } else {
+        StreamLimits::user_started()
+    };
+    Ok(Request {
+        output: output.expect("without a preset the destination is given"),
+        options,
+        limits: limited(base, create.work, create.memory, create.entry_limits),
+        json: create.json.json,
+        dry_run: create.dry_run,
+        password,
+        encrypt_names,
+        filter: FilterArguments::new(create.filter, create.gitignore.gitignore, false)
+            .finish()?
+            .into_input(),
+        preset: None,
+        after: post_actions::Options::from(create.after)
+            .into_actions(create.json.json, create.dry_run)?,
+        sources: create.inputs,
+    })
+}
+
+/// With `--verbose`, say which format the name chose.
+fn note_format(create: &Create, format: PresetFormat) {
+    if create.format.is_none() && style::verbose() {
+        envelope::note(&format!("The name says the format: {}.", format.label()));
+    }
+}
+
+/// The options given beside a preset, resolved with it.
+fn with_preset(
+    create: Create,
+    output: Option<Destination>,
+    preset: &preset::Loaded,
+) -> Result<Request, Usage> {
+    let each = matches!(output, Some(Destination::Separate(_)));
+    let format = chosen_format(create.format, preset.format(), output.as_ref())?;
+    if let Some(format) = format.filter(|_| preset.format().is_none()) {
+        note_format(&create, format);
+    }
+    let filter = FilterArguments::new(create.filter.clone(), create.gitignore.gitignore, false);
+    let given = PasswordSource::from(create.encryption);
+    let (resolved, plan) = preset.create(
+        CreateRequest {
+            explicit: CreatePreset {
+                format,
+                compression: create.compression,
+                level: create.level,
+                zip64: create.size.map(|size| size == ZipSizeMode::AllowZip64),
+                tar_format: create.tar_format,
+                solid: create.solid.then_some(true),
+                volume_size: create.volume_size,
+                recovery_record: create.recovery_record,
+                recovery_volumes: create.recovery_volumes,
                 outputs: output.as_ref().map(|output| match output {
                     Destination::Combined(_) => CreateOutputs::One,
                     Destination::Separate(_) => CreateOutputs::Each,
                 }),
                 filter: filter.chosen_rules()?,
-                gitignore: filter.wants_inputs().then_some(true),
-                encrypt_names: encrypt_names.then_some(true),
-                after: after.into_plan()?,
+                gitignore: create.gitignore.gitignore.then_some(true),
+                encrypt_names: create.encryption.encrypt_names.then_some(true),
+                after: post_actions::Options::from(create.after.clone()).into_plan()?,
                 ..CreatePreset::default()
             },
-            output,
-            zip_profile,
-            limit_flags,
-            password,
-            skip_problems: options.skip_problems,
-            json,
-            dry_run,
-        };
-        return chosen.with_preset(preset, sources);
-    }
-    if sets_zip_limits(zip_profile) && !matches!(format, None | Some(Requested::Zip)) {
-        return Err(format!(
-            "{ZIP_WRITE_LIMITS} standard and large-archives set limits for a ZIP only; another format accepts no-limits and has no write limits unless a --max-* option sets one"
-        ));
-    }
-    if tar_format.is_some() && !matches!(format, Some(Requested::Tar(_))) {
-        return Err("--tar-format applies to TAR formats only (--format tar, tar.gz, ...)".into());
-    }
-    if solid && !matches!(format, Some(Requested::Rar(_) | Requested::SevenZip)) {
-        return Err("--solid applies to RAR and 7z only".into());
-    }
-    if self_extracting && !matches!(format, Some(Requested::SevenZip)) {
-        return Err("--self-extracting writes a 7z archive: add --format 7z".into());
-    }
-    if self_extracting && password != PasswordSource::None {
-        return Err(
-            "a self-extracting archive cannot have a password: the program that unpacks it does not decrypt"
-                .into(),
-        );
-    }
-    if volume_size.is_some() && !matches!(format, Some(Requested::Rar(_))) {
-        return Err("--volume-size writes RAR volume sets only (--format rar or rar4)".into());
-    }
-    if recovery_record.is_some() && !matches!(format, Some(Requested::Rar(_))) {
-        return Err("--recovery-record applies to RAR only (--format rar or rar4)".into());
-    }
-    if recovery_volumes.is_some()
-        && !(matches!(format, Some(Requested::Rar(RarVersion::Rar5))) && volume_size.is_some())
-    {
-        return Err(
-            "--recovery-volumes needs a RAR 5 volume set (--format rar with --volume-size)".into(),
-        );
-    }
-    if smallest && !matches!(format, Some(Requested::Rar(RarVersion::Rar5))) {
-        return Err(format!(
-            "--level smallest packs RAR 5 only (--format rar): {RAR_SMALLEST_CHOICE}"
-        ));
-    }
-    if encrypt_names && password == PasswordSource::None {
-        return Err(
-            "--encrypt-names needs a password: add --ask-password or --password-stdin".into(),
-        );
-    }
-    match format {
-        None | Some(Requested::Zip) => {
-            options.compression = if stored == Some(true) {
-                if level.is_some() {
-                    return Err("--level applies only to Deflate".into());
-                }
-                CreateCompression::Stored
-            } else {
-                CreateCompression::Deflate {
-                    level: match level {
-                        None => 6,
-                        Some(level) => u8::try_from(level)
-                            .ok()
-                            .filter(|level| ZIP_DEFLATE_LEVELS.contains(level))
-                            .ok_or_else(|| "--level must be an integer from 1 to 9".to_owned())?,
-                    },
-                }
-            };
-        }
-        Some(Requested::Cab) => {
-            if stored.is_some() || level.is_some() || size {
-                return Err("CAB stores files without compression. Omit --compression, --level, and --size.".into());
-            }
-            if matches!(output, Some(Destination::Separate(_))) {
-                return Err(SEPARATE_FORMATS.into());
-            }
-            options.format = CreateFormat::Cab;
-        }
-        Some(Requested::SevenZip) => {
-            if stored.is_some() || size {
-                return Err(
-                    "--compression and --size apply to ZIP only; 7z --level 0 stores".into(),
-                );
-            }
-            if matches!(output, Some(Destination::Separate(_))) {
-                return Err(SEPARATE_FORMATS.into());
-            }
-            let level = match level {
-                None => SEVENZ_DEFAULT_LEVEL,
-                Some(level) => u8::try_from(level)
-                    .ok()
-                    .filter(|level| SEVENZ_LEVELS.contains(level))
-                    .ok_or_else(|| "7z --level must be an integer from 0 to 9".to_owned())?,
-            };
-            options.format = CreateFormat::SevenZip(SevenZipWriteOptions {
-                level,
-                solid,
-                self_extracting,
-            });
-        }
-        Some(Requested::Rar(version)) => {
-            if stored.is_some() || size {
-                return Err(
-                    "--compression and --size apply to ZIP only; RAR --level 0 stores".into(),
-                );
-            }
-            if matches!(output, Some(Destination::Separate(_))) {
-                return Err(SEPARATE_FORMATS.into());
-            }
-            let level = match level {
-                None if smallest => RAR_SMALLEST_LEVEL,
-                None => RAR_DEFAULT_LEVEL,
-                Some(level) => u8::try_from(level)
-                    .ok()
-                    .filter(|level| RAR_LEVELS.contains(level))
-                    .ok_or_else(|| {
-                        format!(
-                            "RAR --level must be an integer from {} to {}",
-                            RAR_LEVELS.start(),
-                            RAR_LEVELS.end()
-                        )
-                    })?,
-            };
-            if solid && level == 0 {
-                return Err(
-                    "--solid needs --level 1 to 5; level 0 stores each file as it is".into(),
-                );
-            }
-            let rar = RarWriteOptions {
-                version,
-                level,
-                solid,
-                volume_size,
-                recovery_record,
-                recovery_volumes,
-            };
-            if let Some(problem) = rar.encryption_problem(password != PasswordSource::None) {
-                return Err(problem.trim_end_matches('.').to_owned());
-            }
-            if let Some(problem) = rar.recovery_problem() {
-                return Err(problem.trim_end_matches('.').to_owned());
-            }
-            options.format = CreateFormat::Rar(rar);
-        }
-        Some(Requested::Stream(stream)) => {
-            if stored.is_some() || size {
-                return Err("--compression and --size apply to ZIP only".into());
-            }
-            let levels = stream.levels().unwrap_or(0..=0);
-            let level = level.unwrap_or_else(|| stream.default_level().unwrap_or(0));
-            if !levels.contains(&level) {
-                return Err(if levels.start() == levels.end() {
-                    format!("{} offers --level {} only", stream.name(), levels.start())
-                } else {
-                    format!(
-                        "{} --level must be an integer from {} to {}",
-                        stream.name(),
-                        levels.start(),
-                        levels.end()
-                    )
-                });
-            }
-            options.format = CreateFormat::Stream(StreamWriteOptions {
-                format: stream,
-                level,
-            });
-        }
-        Some(Requested::Tar(compression)) => {
-            if stored.is_some() || size {
-                return Err(
-                    "--compression and --size apply to ZIP only; choose the TAR's compression with --format, such as tar.gz".into(),
-                );
-            }
-            if matches!(output, Some(Destination::Separate(_))) {
-                return Err(SEPARATE_FORMATS.into());
-            }
-            let compression = match compression {
-                None if level.is_some() => {
-                    return Err(
-                        "--level needs a compressed TAR format, such as tar.gz or tar.xz".into(),
-                    );
-                }
-                None => None,
-                Some(stream) => {
-                    let levels = stream.levels().unwrap_or(0..=0);
-                    let level = level.unwrap_or_else(|| stream.default_level().unwrap_or(0));
-                    if !levels.contains(&level) {
-                        return Err(format!(
-                            "{} --level must be an integer from {} to {}",
-                            stream.name(),
-                            levels.start(),
-                            levels.end()
-                        ));
-                    }
-                    Some(StreamWriteOptions {
-                        format: stream,
-                        level,
-                    })
-                }
-            };
-            options.format = CreateFormat::Tar(TarWriteOptions {
-                variant: tar_format.unwrap_or(TarVariant::Pax),
-                compression,
-            });
-        }
-    }
-    if password != PasswordSource::None
-        && let Some(problem) = options.format.encryption_problem(encrypt_names)
-    {
-        return Err(problem);
-    }
-    // A create has no write limits unless the command sets them: like
-    // extraction, it is work the user started, with progress, and it stops
-    // when interrupted. --zip-write-limits chooses another profile for a ZIP,
-    // and a limit flag changes one value of it.
-    let mut limits = if options.format == CreateFormat::Zip {
-        zip_profile.unwrap_or_default().limits()
+            path: output.map(|output| match output {
+                Destination::Combined(path) | Destination::Separate(path) => path,
+            }),
+            password_given: given != PasswordSource::None,
+            zip_limits: create.zip.zip_write_limits,
+            preset: None,
+            inputs: &create.inputs,
+        },
+        create.dry_run,
+    )?;
+    check_options(&create, PresetFormat::of(&resolved.options.format), each)?;
+    let base = if resolved.options.format == CreateFormat::Zip {
+        resolved.zip_limits.limits()
     } else {
         StreamLimits::user_started()
     };
-    for (flag, value) in limit_flags {
-        set_stream_limit(&mut limits, flag, value)?;
-    }
+    let output = match (resolved.destination, resolved.outputs) {
+        (Resolved::Path(path), CreateOutputs::One) => Destination::Combined(path),
+        (Resolved::Path(path), CreateOutputs::Each) => Destination::Separate(path),
+        (Resolved::Ask, _) => {
+            return Err(Usage::missing(
+                "the preset asks for the destination: name the new archive first, or use '--each' with a folder",
+            )
+            .about("--preset-destination"));
+        }
+    };
+    let mut filter = FilterArguments::default();
+    filter.resolve(resolved.filter, resolved.gitignore);
+    let mut after = post_actions::Options::default();
+    after.resolve(resolved.after);
     Ok(Request {
-        sources,
-        output: output
-            .ok_or_else(|| "create requires --output ZIP or --separate-into DIR".to_owned())?,
-        options,
-        limits,
-        json,
-        dry_run,
-        password,
-        encrypt_names,
-        filter: filter.finish()?.into_input(),
-        preset: None,
-        after: after.into_actions(json, dry_run)?,
-    })
-}
-
-/// The options given beside a preset.
-struct Chosen<'a> {
-    values: CreatePreset,
-    output: Option<Destination>,
-    zip_profile: Option<ZipWriteProfile>,
-    limit_flags: Vec<(&'a str, &'a OsStr)>,
-    password: PasswordSource,
-    skip_problems: bool,
-    json: bool,
-    dry_run: bool,
-}
-
-impl Chosen<'_> {
-    fn with_preset(
-        self,
-        preset: PresetArguments,
-        sources: Vec<PathBuf>,
-    ) -> Result<Request, String> {
-        let (resolved, plan) = preset.load()?.create(
-            CreateRequest {
-                explicit: self.values,
-                path: self.output.map(|output| match output {
-                    Destination::Combined(path) | Destination::Separate(path) => path,
-                }),
-                password_given: self.password != PasswordSource::None,
-                zip_limits: self.zip_profile,
-                preset: None,
-                inputs: &sources,
-            },
-            self.dry_run,
-        )?;
-        let zip = resolved.options.format == CreateFormat::Zip;
-        if sets_zip_limits(self.zip_profile) && !zip {
-            return Err(format!(
-                "{ZIP_WRITE_LIMITS} standard and large-archives set limits for a ZIP only, and the preset makes another format"
-            ));
-        }
-        let mut limits = if zip {
-            resolved.zip_limits.limits()
-        } else {
-            StreamLimits::user_started()
-        };
-        for (flag, value) in self.limit_flags {
-            set_stream_limit(&mut limits, flag, value)?;
-        }
-        let output = match (resolved.destination, resolved.outputs) {
-            (Resolved::Path(path), CreateOutputs::One) => Destination::Combined(path),
-            (Resolved::Path(path), CreateOutputs::Each) => Destination::Separate(path),
-            (Resolved::Ask, _) => {
-                return Err(
-                    "the preset asks for the destination: add --output ARCHIVE or --separate-into DIR"
-                        .into(),
-                );
+        output,
+        options: CreateOptions {
+            skip_problems: create.skip_problems,
+            ..resolved.options
+        },
+        limits: limited(base, create.work, create.memory, create.entry_limits),
+        json: create.json.json,
+        dry_run: create.dry_run,
+        password: match (given, resolved.password) {
+            (PasswordSource::None, PasswordPolicy::Ask | PasswordPolicy::Stored(_)) => {
+                PasswordSource::Terminal
             }
-        };
-        let mut filter = FilterArguments::default();
-        filter.resolve(resolved.filter, resolved.gitignore);
-        let mut after = post_actions::Options::default();
-        after.resolve(resolved.after);
-        Ok(Request {
-            sources,
-            output,
-            options: CreateOptions {
-                skip_problems: self.skip_problems,
-                ..resolved.options
-            },
-            limits,
-            json: self.json,
-            dry_run: self.dry_run,
-            password: match (self.password, resolved.password) {
-                (PasswordSource::None, PasswordPolicy::Ask | PasswordPolicy::Stored(_)) => {
-                    PasswordSource::Terminal
-                }
-                (given, _) => given,
-            },
-            encrypt_names: resolved.encrypt_names,
-            filter: filter.finish()?.into_input(),
-            preset: Some(plan),
-            after: after.into_actions(self.json, self.dry_run)?,
-        })
-    }
-}
-
-const SEPARATE_FORMATS: &str =
-    "--separate-into writes a ZIP, or with a stream --format a compressed file, for each input";
-
-impl From<Requested> for PresetFormat {
-    fn from(requested: Requested) -> Self {
-        match requested {
-            Requested::Zip => Self::Zip,
-            Requested::Cab => Self::Cab,
-            Requested::Rar(version) => Self::Rar(version),
-            Requested::SevenZip => Self::SevenZip,
-            Requested::Stream(stream) => Self::Stream(stream),
-            Requested::Tar(stream) => Self::Tar(stream),
-        }
-    }
-}
-
-enum Requested {
-    Zip,
-    Cab,
-    Rar(RarVersion),
-    SevenZip,
-    Stream(StreamFormat),
-    /// A TAR, raw or in the stream.
-    Tar(Option<StreamFormat>),
-}
-
-/// The compression a TAR format name asks for: `tar`, `tar.gz`, `tgz`,
-/// `tar.xz` and the like.
-fn tar_format(text: &str) -> Option<Result<Option<StreamFormat>, String>> {
-    let short = [
-        ("tgz", StreamFormat::Gzip),
-        ("tbz2", StreamFormat::Bzip2),
-        ("txz", StreamFormat::Xz),
-        ("tzst", StreamFormat::Zstd),
-    ];
-    let stream = if text == "tar" {
-        return Some(Ok(None));
-    } else if let Some(&(_, format)) = short.iter().find(|(name, _)| *name == text) {
-        format
-    } else {
-        let suffix = text.strip_prefix("tar.")?;
-        StreamFormat::automatic().find(|format| format.extension() == suffix)?
-    };
-    Some(if stream.writes() {
-        Ok(Some(stream))
-    } else {
-        Err(format!(
-            "ArcForge reads TARs in {}s and does not write them",
-            stream.label()
-        ))
+            (given, _) => given,
+        },
+        encrypt_names: resolved.encrypt_names,
+        filter: filter.finish()?.into_input(),
+        preset: Some(plan),
+        after: after.into_actions(create.json.json, create.dry_run)?,
+        sources: create.inputs,
     })
-}
-
-/// `zip`, `cab`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream format
-/// this build writes.
-fn create_format(text: Option<&str>) -> Result<Requested, String> {
-    let text = text.unwrap_or_default();
-    match text {
-        "zip" => return Ok(Requested::Zip),
-        "cab" => return Ok(Requested::Cab),
-        "7z" => return Ok(Requested::SevenZip),
-        "rar" | "rar5" => return Ok(Requested::Rar(RarVersion::Rar5)),
-        "rar4" => return Ok(Requested::Rar(RarVersion::Rar4)),
-        _ => {}
-    }
-    if let Some(tar) = tar_format(text) {
-        return tar.map(Requested::Tar);
-    }
-    let writable: Vec<_> = StreamFormat::ALL
-        .into_iter()
-        .filter(|format| format.writes())
-        .collect();
-    match StreamFormat::ALL
-        .into_iter()
-        .find(|format| format.id() == text)
-    {
-        Some(format) if format.writes() => Ok(Requested::Stream(format)),
-        Some(format) => Err(format!(
-            "ArcForge reads {}s and does not write them",
-            format.label()
-        )),
-        None => Err(format!(
-            "--format must be zip, cab, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
-            writable
-                .iter()
-                .map(|format| format.id())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-    }
-}
-
-/// `--recovery-record`: a percent of the archive, 1 to 100, with or
-/// without `%`, as `rar -rr3%` and `-rr3` give it.
-fn parse_recovery_record(text: Option<&str>) -> Result<u8, String> {
-    text.map(|text| text.strip_suffix('%').unwrap_or(text))
-        .and_then(|text| text.parse::<u8>().ok())
-        .filter(|percent| (1..=100).contains(percent))
-        .ok_or_else(|| "--recovery-record must be a percent from 1 to 100, such as 3%".into())
-}
-
-/// `--recovery-volumes`: a count, or a percent of the volumes with `%`, as
-/// `rar -rv2` and `-rv10%` give it.
-fn parse_recovery_volumes(text: Option<&str>) -> Result<RarRecoveryVolumes, String> {
-    let problem = || {
-        "--recovery-volumes must be a count such as 2, or a percent of the volumes from 1% to 100%"
-            .to_owned()
-    };
-    let text = text.ok_or_else(problem)?;
-    match text.strip_suffix('%') {
-        Some(percent) => percent
-            .parse::<u8>()
-            .ok()
-            .filter(|percent| (1..=100).contains(percent))
-            .map(RarRecoveryVolumes::Percent)
-            .ok_or_else(problem),
-        None => text
-            .parse::<u16>()
-            .ok()
-            .filter(|count| *count >= 1)
-            .map(RarRecoveryVolumes::Count)
-            .ok_or_else(problem),
-    }
-}
-
-/// `--volume-size`: bytes, or a number with k, m or g for 1,000, 1,000,000
-/// or 1,000,000,000 bytes as `rar -v` reads them, or with KiB, MiB or GiB
-/// for powers of 1,024.
-fn parse_volume_size(text: Option<&str>) -> Result<u64, String> {
-    parse_size(text, "--volume-size")
-}
-
-/// A positive byte count for `flag`, with an optional unit as
-/// [`parse_volume_size`] reads it.
-pub(super) fn parse_size(text: Option<&str>, flag: &str) -> Result<u64, String> {
-    let invalid = || {
-        format!(
-            "{flag} must be a positive number of bytes, optionally with k, m, g, KiB, MiB or GiB"
-        )
-    };
-    let text = text.ok_or_else(invalid)?.trim();
-    let split = text
-        .find(|character: char| !character.is_ascii_digit())
-        .unwrap_or(text.len());
-    let (digits, unit) = text.split_at(split);
-    let unit_size: u64 = match unit.to_ascii_lowercase().as_str() {
-        "" | "b" => 1,
-        "k" | "kb" => 1_000,
-        "m" | "mb" => 1_000_000,
-        "g" | "gb" => 1_000_000_000,
-        "kib" => 1 << 10,
-        "mib" => 1 << 20,
-        "gib" => 1 << 30,
-        _ => return Err(invalid()),
-    };
-    digits
-        .parse::<u64>()
-        .ok()
-        .and_then(|count| count.checked_mul(unit_size))
-        .filter(|&size| size > 0)
-        .ok_or_else(invalid)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
+    use super::super::cli::{self, System, commands::Command};
     use super::*;
 
     #[test]
     fn raw_decoders_are_not_tar_formats() {
-        for name in ["tar.deflate", "tar.lzma2"] {
-            assert!(tar_format(name).is_none(), "{name}");
+        for name in ["tar.deflate", "tar.lzma2", "tar.lzma"] {
+            assert!(
+                refused(&["--format", name, "a.out", "a"]).contains("'--format' takes"),
+                "{name}"
+            );
         }
-        assert!(tar_format("tar.lzma").unwrap().is_err());
+    }
+
+    /// The request of `afc create ARGS`, or what is wrong with it.
+    fn create(args: &[&str]) -> Result<Request, String> {
+        let args: Vec<OsString> = std::iter::once(&"create")
+            .chain(args)
+            .map(OsString::from)
+            .collect();
+        let parsed = match cli::read(&args, System::CURRENT) {
+            Ok(cli::Request::Run(parsed)) => parsed,
+            Ok(_) => panic!("{args:?} is not a command"),
+            Err(error) => return Err(error.output().text),
+        };
+        let Some(Command::Create(create)) = parsed.command else {
+            panic!("{args:?} is not a create");
+        };
+        request(*create).map_err(|error| error.output().text)
     }
 
     fn limits(args: &[&str]) -> StreamLimits {
-        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        parse(&args).unwrap().limits
+        create(args).unwrap().limits
     }
 
     fn refused(args: &[&str]) -> String {
-        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        match parse(&args) {
+        match create(args) {
             Err(error) => error,
             Ok(_) => panic!("{args:?} was accepted"),
         }
@@ -1300,12 +1003,12 @@ mod tests {
 
     #[test]
     fn a_create_has_no_write_limits_unless_the_command_sets_them() {
-        let zip = limits(&["--output", "a.zip", "--", "a"]);
+        let zip = limits(&["a.zip", "a"]);
         assert_eq!(zip.max_entries, u64::MAX);
         assert_eq!(zip.max_entry_bytes, u64::MAX);
         assert_eq!(zip.operation_timeout, std::time::Duration::MAX);
         for format in ["zip", "7z", "rar", "rar4", "gzip", "tar", "tar.gz"] {
-            let open = limits(&["--output", "a.out", "--format", format, "--", "a"]);
+            let open = limits(&["--format", format, "a.out", "a"]);
             assert_eq!(open.max_entry_bytes, u64::MAX, "{format}");
             assert_eq!(open.max_total_bytes, u64::MAX, "{format}");
             assert_eq!(open.max_entries, u64::MAX, "{format}");
@@ -1313,37 +1016,16 @@ mod tests {
         }
         // --zip-write-limits chooses one of the desktop's profiles for a ZIP.
         let standard = StreamLimits::default();
-        let chosen = limits(&[
-            "--zip-write-limits",
-            "standard",
-            "--output",
-            "a.zip",
-            "--",
-            "a",
-        ]);
+        let chosen = limits(&["--zip-write-limits", "standard", "a.zip", "a"]);
         assert_eq!(chosen.max_entries, standard.max_entries);
         assert_eq!(chosen.max_entry_bytes, standard.max_entry_bytes);
         assert_eq!(chosen.max_total_bytes, standard.max_total_bytes);
         assert_eq!(chosen.max_read_bytes, standard.max_read_bytes);
         assert_eq!(chosen.operation_timeout, standard.operation_timeout);
-        let large = limits(&[
-            "--zip-write-limits",
-            "large-archives",
-            "--output",
-            "a.zip",
-            "--",
-            "a",
-        ]);
+        let large = limits(&["--zip-write-limits", "large-archives", "a.zip", "a"]);
         assert_eq!(large.max_entries, u64::MAX);
         assert_eq!(large.max_entry_bytes, 16 << 30);
-        let none = limits(&[
-            "--zip-write-limits",
-            "no-limits",
-            "--output",
-            "a.zip",
-            "--",
-            "a",
-        ]);
+        let none = limits(&["--zip-write-limits", "no-limits", "a.zip", "a"]);
         assert_eq!(none.max_entries, u64::MAX);
         // A limit flag changes one value of the profile, before or after it.
         let changed = limits(&[
@@ -1351,23 +1033,14 @@ mod tests {
             "5",
             "--zip-write-limits",
             "standard",
-            "--output",
             "a.zip",
-            "--",
             "a",
         ]);
         assert_eq!(changed.max_entries, 5);
         assert_eq!(changed.max_entry_bytes, standard.max_entry_bytes);
         assert!(
-            refused(&[
-                "--zip-write-limits",
-                "large",
-                "--output",
-                "a.zip",
-                "--",
-                "a"
-            ])
-            .contains("no-limits, standard or large-archives")
+            refused(&["--zip-write-limits", "large", "a.zip", "a"])
+                .contains("no-limits, standard or large-archives")
         );
         // Another format refuses a profile that sets limits, which it would
         // not apply, and accepts no-limits, the default, which asks for none.
@@ -1379,12 +1052,10 @@ mod tests {
                         profile,
                         "--format",
                         format,
-                        "--output",
                         "a.out",
-                        "--",
                         "a",
                     ])
-                    .contains("set limits for a ZIP only"),
+                    .contains("'--zip-write-limits' does not apply to"),
                     "{format} {profile}"
                 );
             }
@@ -1393,9 +1064,7 @@ mod tests {
                 "no-limits",
                 "--format",
                 format,
-                "--output",
                 "a.out",
-                "--",
                 "a",
             ]);
             for value in [
@@ -1408,16 +1077,7 @@ mod tests {
             }
             assert_eq!(none.operation_timeout, std::time::Duration::MAX);
         }
-        let set = limits(&[
-            "--max-entry-bytes",
-            "4",
-            "--output",
-            "a.rar",
-            "--format",
-            "rar",
-            "--",
-            "a",
-        ]);
+        let set = limits(&["--max-entry-bytes", "4", "--format", "rar", "a.rar", "a"]);
         assert_eq!(set.max_entry_bytes, 4);
         assert_eq!(set.max_total_bytes, u64::MAX);
     }

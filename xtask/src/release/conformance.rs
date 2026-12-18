@@ -1246,10 +1246,9 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
             "create",
             "--format",
             write.argument,
-            "--output",
-            write.output,
             "--json",
             "--",
+            write.output,
             input,
         ];
         let context = format!("packaged create --format {}", write.argument);
@@ -1294,7 +1293,7 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
             case,
             &arguments,
             &output,
-            &format!("packaged arcforge-cli {}", super::VERSION),
+            &format!("packaged afc {}", super::VERSION),
         );
         record["created_sha256"] = json!(sha256(&bytes));
         record["created_bytes"] = json!(bytes.len());

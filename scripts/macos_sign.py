@@ -64,8 +64,8 @@ SIGNATURE_FILES = (
 )
 PAYLOADS = (
     f"{APP}/Contents/MacOS/arcforge",
-    f"{APP}/Contents/MacOS/arcforge-cli",
-    "arcforge-cli",
+    f"{APP}/Contents/MacOS/afc",
+    "afc",
 )
 # The executables and signatures of the bundles that a variant may leave out;
 # the report hashes those that the staging holds.
@@ -265,7 +265,7 @@ def sign_unpacker(staging):
     no extension, so its signature is the application's alone."""
     if any((staging / path).exists() for path in (APP, PAYLOADS[2], REPORT)):
         raise ValueError("this is a bundle of ArcForge, not of ArcForge Unpacker Free")
-    for code in ("Contents/MacOS/arcforge-cli", "Contents/PlugIns"):
+    for code in ("Contents/MacOS/afc", "Contents/PlugIns"):
         if (staging / UNPACKER_APP / code).exists():
             raise ValueError(f"ArcForge Unpacker Free has no {code}")
     command("codesign", "--force", "--options", "runtime", "--sign", "-", "--entitlements",

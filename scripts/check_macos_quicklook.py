@@ -109,7 +109,7 @@ BUNDLE_ID = "com.stokaro.arcforge.quicklook"
 EXTENSION_PROCESS = "arcforge-quicklook"
 APP_NAME = "ArcForge.app"
 APPEX = "Contents/PlugIns/ArcForgeQuickLook.appex"
-CLI = "Contents/MacOS/arcforge-cli"
+CLI = "Contents/MacOS/afc"
 LSREGISTER = (
     "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
     "LaunchServices.framework/Support/lsregister"
@@ -226,20 +226,20 @@ def write_fixtures(directory: Path, cli: Path) -> None:
             cwd=trip,
             check=True,
         )
-        run(cli, "create", trip, "--output", directory / "Sample.7z", "--format", "7z")
-        run(cli, "create", trip, "--output", directory / "Sample RAR5.rar", "--format", "rar")
-        run(cli, "create", trip, "--output", directory / "Sample RAR4.rar", "--format", "rar4")
+        run(cli, "create", "--format", "7z", "--", directory / "Sample.7z", trip)
+        run(cli, "create", "--format", "rar", "--", directory / "Sample RAR5.rar", trip)
+        run(cli, "create", "--format", "rar4", "--", directory / "Sample RAR4.rar", trip)
         run(
-            cli, "create", trip, "--output", directory / "Encrypted Names.rar",
-            "--format", "rar", "--password-stdin", "--encrypt-names",
+            cli, "create", "--password-stdin", "--encrypt-names", "--",
+            directory / "Encrypted Names.rar", trip,
             stdin=PASSWORD + "\n",
         )
         noise = scratch / "Noise"
         noise.mkdir()
         (noise / "noise.bin").write_bytes(random.Random(7).randbytes(300_000))
         run(
-            cli, "create", noise, "--output", directory / "Volumes.rar",
-            "--format", "rar", "--level", "0", "--volume-size", "100k",
+            cli, "create", "--level", "0", "--volume-size", "100k", "--",
+            directory / "Volumes.rar", noise,
         )
         (directory / "First Part").mkdir()
         shutil.copyfile(directory / "Volumes.part01.rar", directory / "First Part/Volumes.part01.rar")
@@ -248,13 +248,13 @@ def write_fixtures(directory: Path, cli: Path) -> None:
             ("tar.xz", "tar.xz"), ("tar.zst", "tar.zst"), ("tar.lz", "tar.lz"),
             ("tar.br", "tar.br"),
         ]:
-            run(cli, "create", trip, "--output", directory / f"Sample.{suffix}", "--format", format_name)
+            run(cli, "create", "--format", format_name, "--", directory / f"Sample.{suffix}", trip)
         readme = trip / "Readme.txt"
         for suffix, format_name in [
             ("gz", "gzip"), ("bz2", "bzip2"), ("xz", "xz"), ("zst", "zstd"),
             ("br", "brotli"), ("lz", "lzip"), ("zz", "zlib"),
         ]:
-            run(cli, "create", readme, "--output", directory / f"Readme.txt.{suffix}", "--format", format_name)
+            run(cli, "create", "--format", format_name, "--", directory / f"Readme.txt.{suffix}", readme)
         (directory / "Readme.txt.lzma").write_bytes(
             lzma.compress(readme.read_bytes(), format=lzma.FORMAT_ALONE)
         )

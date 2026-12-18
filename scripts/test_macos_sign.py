@@ -257,7 +257,7 @@ class SigningTests(unittest.TestCase):
     def test_tampering_is_rejected_before_native_verification(self):
         with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
             macos_sign.sign(self.staging, self.diagnostics)
-        (self.staging / "arcforge-cli").write_bytes(b"replaced after notarization")
+        (self.staging / "afc").write_bytes(b"replaced after notarization")
         with patch.object(subprocess, "run") as run:
             with self.assertRaisesRegex(ValueError, "signed payload changed"):
                 macos_sign.verify(self.staging)
@@ -412,10 +412,10 @@ class SigningTests(unittest.TestCase):
         executable = unpacker / macos_sign.UNPACKER_APP / "Contents/MacOS/arcforge"
         executable.parent.mkdir(parents=True)
         executable.write_bytes(b"executable")
-        cli = executable.with_name("arcforge-cli")
+        cli = executable.with_name("afc")
         cli.write_bytes(b"executable")
         with patch.object(subprocess, "run", side_effect=run):
-            with self.assertRaisesRegex(ValueError, "has no Contents/MacOS/arcforge-cli"):
+            with self.assertRaisesRegex(ValueError, "has no Contents/MacOS/afc"):
                 macos_sign.sign_unpacker(unpacker)
         cli.unlink()
         with patch.object(subprocess, "run", side_effect=run):

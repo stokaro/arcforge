@@ -745,7 +745,7 @@ func captureCliLink(_ archive: URL) throws {
     let account = output.appendingPathComponent("Account", isDirectory: true)
     try files.createDirectory(at: account, withIntermediateDirectories: false)
     let bin = account.appendingPathComponent(".local/bin", isDirectory: true)
-    let link = bin.appendingPathComponent("arcforge-cli")
+    let link = bin.appendingPathComponent("afc")
     let original = account.appendingPathComponent("ArcForge.app")
     let moved = account.appendingPathComponent("Editor's ArcForge.app")
     try files.copyItem(at: bundle, to: original)
@@ -789,7 +789,7 @@ func captureCliLink(_ archive: URL) throws {
 
     func checkUserLink(_ window: AXUIElement) throws {
         let detail = texts(window).joined(separator: " ")
-        try require(detail.contains("~/.local/bin/arcforge-cli") && !detail.contains(account.path),
+        try require(detail.contains("~/.local/bin/afc") && !detail.contains(account.path),
                     "The alert should name the user link without expanding the account path")
     }
 
@@ -802,14 +802,14 @@ func captureCliLink(_ archive: URL) throws {
 
     func checkShell(_ app: URL) throws {
         let target = try files.destinationOfSymbolicLink(atPath: link.path)
-        let cli = app.appendingPathComponent("Contents/MacOS/arcforge-cli").resolvingSymlinksInPath()
+        let cli = app.appendingPathComponent("Contents/MacOS/afc").resolvingSymlinksInPath()
         try require(target == cli.path, "The link does not name this app's CLI")
         let path = "PATH=\(bin.path):/usr/bin:/bin"
-        let version = run("/usr/bin/env", ["-i", "HOME=\(account.path)", path, "/bin/zsh", "-f", "-c", "arcforge-cli --version"])
+        let version = run("/usr/bin/env", ["-i", "HOME=\(account.path)", path, "/bin/zsh", "-f", "-c", "afc --version"])
         let direct = run(cli.path, ["--version"])
         try require(version.status == 0 && direct.status == 0 && !version.output.isEmpty && direct.output == version.output,
                     "The fresh shell did not run the bundled tool")
-        record("ran arcforge-cli --version from a fresh zsh", keys: "", ["version": version.output])
+        record("ran afc --version from a fresh zsh", keys: "", ["version": version.output])
     }
 
     try start(archive, from: original, overriding: environment)
@@ -847,7 +847,15 @@ func captureCliLink(_ archive: URL) throws {
     let manual = Data("a manually installed file".utf8)
     try manual.write(to: link, options: .withoutOverwriting)
     try choose(install)
-    try reportAndClose("couldn’t change", picture: "06-conflict")
+    // Another afc is named and left alone; the report gives the full path
+    // of the program in the app, which works without a link.
+    let conflict = try alert("OK", "doesn’t replace it")
+    let bundled = moved.appendingPathComponent("Contents/MacOS/afc").path
+    let said = texts(conflict).joined(separator: " ")
+    try require(said.contains("~/.local/bin/afc") && said.contains(bundled),
+                "The conflict should name the other afc and the program in the app")
+    try shoot("06-conflict", window: conflict)
+    try pressButton("OK", in: conflict)
     let after = try Data(contentsOf: link)
     try require(after == manual, "A manual installation changed")
     report["cli_link_checked"] = true
@@ -1313,10 +1321,10 @@ func makeSettingsOfTheFullEdition() throws {
     try JSONSerialization.data(withJSONObject: values).write(to: file)
     let preset = output.appendingPathComponent("weekly.json")
     try Data(#"{"version":1,"presets":[{"name":"Weekly 7z","preset":{"version":1,"kind":"create","format":"7z"}}]}"#.utf8).write(to: preset)
-    let tool = bundle.appendingPathComponent("Contents/MacOS/arcforge-cli").path
+    let tool = bundle.appendingPathComponent("Contents/MacOS/afc").path
     for arguments in [["preset", "import", preset.path], ["preset", "default", "Weekly 7z"]] {
         let result = run("/usr/bin/env", ["ARCFORGE_PORTABLE_HOME=\(home.path)", tool] + arguments)
-        try require(result.status == 0, "arcforge-cli \(arguments): \(result.output)")
+        try require(result.status == 0, "afc \(arguments): \(result.output)")
     }
     let stored = storedSettings()
     try require(stored.count == leftOutSettings.count, "The settings of the full edition are incomplete: \(stored)")

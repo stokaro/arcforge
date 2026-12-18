@@ -47,7 +47,7 @@ impl DirectMode {
 
 impl ArchiveSnapshot {
     /// Whether Direct Mode, which saves each edit over this archive's file
-    /// at once, is offered for it. The desktop app and `arcforge-cli info`
+    /// at once, is offered for it. The desktop app and `afc info`
     /// both ask here, so they agree.
     pub fn direct_mode(&self) -> DirectMode {
         let capabilities = self.capabilities();

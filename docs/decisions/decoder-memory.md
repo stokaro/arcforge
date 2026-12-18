@@ -79,7 +79,7 @@ checked before anything is allocated for it:
   available, and exists next to `--max-read-bytes` and
   `--time-limit-seconds` on every command that opens an archive. A smaller
   value is a bound the script chose. Midnight Commander's F2 extraction
-  refuses in the same way, names the option of `arcforge-cli extract`, and
+  refuses in the same way, names the option of `afc extract`, and
   takes `--max-memory-bytes` in its menu command too.
 - Work that runs on its own (the automatic preview, the inspector's reads
   on selection, sidebar scans) keeps a 256 MiB bound, and a 2 MiB bound for

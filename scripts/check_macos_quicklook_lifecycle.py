@@ -576,8 +576,8 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
             app = mount / APP_NAME
             plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
             appex = plistlib.loads((app / APPEX / "Contents/Info.plist").read_bytes())
-            run(app / "Contents/MacOS/arcforge-cli", "create", source, "--output",
-                self.fixtures / FIXTURES["7z"], "--format", "7z", cwd=self.work)
+            run(app / "Contents/MacOS/afc", "create", self.fixtures / FIXTURES["7z"], source,
+                cwd=self.work)
             self.image_tree = install.tree_digest(app)
         finally:
             run("hdiutil", "detach", mount, check=False)
@@ -705,26 +705,26 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
             found = {other["identifier"]: other for other in state["cli"].get("competitors") or []}
             shared = found.get(COMPETITOR_ID, {}).get("shared_content_types")
             self.require(scene, shared == COMPETITOR_TYPES,
-                         f"arcforge-cli quicklook status reports {shared} as the competitor's types")
+                         f"afc quicklook status reports {shared} as the competitor's types")
         self.unchanged(scene, state)
 
     def cli_status(self, scene: str, enabled: bool = True, executable: bool = True, step: str | None = None) -> dict:
-        """What the installed `arcforge-cli quicklook status` reports (#684):
+        """What the installed `afc quicklook status` reports (#684):
         the one copy in /Applications, as macOS has it, and `step` as the
         only next step besides the competitor's. macOS may take a copy
         without an executable off its list."""
-        answer = run(INSTALLED / "Contents/MacOS/arcforge-cli", "quicklook", "status", "--json", check=False)
+        answer = run(INSTALLED / "Contents/MacOS/afc", "quicklook", "status", "--json", check=False)
         if not self.require(scene, answer.returncode == 0,
-                            f"arcforge-cli quicklook status failed: {answer.stderr.strip()}"):
+                            f"afc quicklook status failed: {answer.stderr.strip()}"):
             return {"status": answer.returncode, "stderr": answer.stderr.strip()}
         status = json.loads(answer.stdout)["data"]
         copies = [(copy["path"], copy["enabled"], copy["executable_exists"]) for copy in status["copies"]]
         expected = [(str(INSTALLED / APPEX), enabled, executable)]
         self.require(scene, copies == expected or (not executable and not copies),
-                     f"arcforge-cli quicklook status reports the copies {copies}, not {expected}")
+                     f"afc quicklook status reports the copies {copies}, not {expected}")
         steps = [item["kind"] for item in status["steps"] if item["kind"] != "turn_off_competitor"]
         self.require(scene, steps == ([step] if step else []),
-                     f"arcforge-cli quicklook status names the steps {steps}, not {step}")
+                     f"afc quicklook status names the steps {steps}, not {step}")
         return status
 
     def unchanged(self, scene: str, state: dict, baseline: dict | None = None, installed: bool = True) -> None:

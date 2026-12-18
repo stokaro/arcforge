@@ -571,7 +571,7 @@ python3 -B scripts/probe_preview_spool.py --test-binary "$test_binary" --scratch
 ```
 
 Add `--ranges-only` for the Stored ZIP experiment alone. Pass
-`--arcforge-cli /path/to/arcforge-cli` to include the solid 7z experiment
+`--afc /path/to/afc` to include the solid 7z experiment
 with an ArcForge CLI built from the same product sources.
 
 Record the source revision, Rust version, OS, profile, and report when

@@ -131,7 +131,7 @@ def main():
     def run(command, archive, *options, expected=0, locale="C"):
         env = os.environ.copy()
         env.update({"LC_ALL": locale, "LANG": locale})
-        argv = [str(cli), command, str(archive), *map(str, options), "--json"]
+        argv = [str(cli), *command.split(), str(archive), *map(str, options), "--json"]
         result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=20, env=env)
         report["commands"].append({"argv": argv, "LC_ALL": locale, "exit_code": result.returncode})
         require(result.returncode == expected, f"{command}: expected {expected}, got {result.returncode}\n{result.stdout!r}\n{result.stderr!r}")
@@ -163,20 +163,20 @@ def main():
         require(all(item["result"] == "verified" for item in tested["report"]["entries"]), "whole archive CRC verification")
 
         profile = directory / f"{codec}.json"
-        run("filename-profile", source, "--filename-encoding", codec, "--output", profile)
+        run("names export-profile", source, "--filename-encoding", codec, "--output", profile)
         for locale in ["C", "en_US.UTF-8", "ru_RU.UTF-8"]:
             restored = run("list", source, "--filename-profile", profile, locale=locale)
             require([entry["name"]["display"] for entry in restored["entries"]] == [name, unicode_entry[0]], "locale-independent profile")
             require([entry["id"] for entry in restored["entries"]] == [0, 1], "stable ordinals")
-        preview = run("filename-preview", source, "--filename-encoding", codec)
+        preview = run("names preview", source, "--filename-encoding", codec)
         require(preview["can_place"], "name preview paths")
         require(preview["rows"][0]["proposed_path"] == name, "preview full legacy path")
-        before_conversion = run("convert-filenames", source, "--filename-profile", profile,
+        before_conversion = run("names convert", source, "--filename-profile", profile,
                                 "--comment-encoding", codec, "--dry-run", "--metadata-revision", revision)
         require(before_conversion["rows"][0]["comment_after"] == comment, "explicit comment preview")
         require(before_conversion["rows"][0]["representation_changed"], "same-visible-name representation change")
         converted = directory / f"{codec}-utf8.zip"
-        saved = run("convert-filenames", source, "--filename-profile", profile, "--comment-encoding", codec,
+        saved = run("names convert", source, "--filename-profile", profile, "--comment-encoding", codec,
                     "--metadata-revision", revision, "--output", converted)
         require(saved["report"]["entries_converted"] == 1, "only legacy representation changes")
         read_independently(converted, entries)
@@ -204,7 +204,7 @@ def main():
     duplicate.write_bytes(original)
     revision = run("list", duplicate)["metadata_revision"]
     selected = directory / "selected.zip"
-    run("convert-filenames", duplicate, "--entry", 0, "--entry-encoding", "0=cp850",
+    run("names convert", duplicate, "--entry", 0, "--entry-encoding", "0=cp850",
         "--metadata-revision", revision, "--output", selected)
     before, _ = raw_records(original)
     after, _ = raw_records(selected.read_bytes())

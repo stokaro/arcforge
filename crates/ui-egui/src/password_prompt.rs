@@ -612,7 +612,7 @@ impl ArchiveWorkspace {
         if self.native_passwords.is_none() {
             self.status = format!("“{name}” needs its password.");
             self.error = Some(
-                "ArcForge cannot show a password prompt on this desktop. Use arcforge-cli with --ask-password."
+                "ArcForge cannot show a password prompt on this desktop. Use afc with --ask-password."
                     .into(),
             );
             return;
@@ -985,8 +985,7 @@ impl ArchiveWorkspace {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
             self.status = format!("“{name}” needs its password.");
             self.error = Some(
-                "ArcForge could not show a password prompt. Use arcforge-cli with --ask-password."
-                    .into(),
+                "ArcForge could not show a password prompt. Use afc with --ask-password.".into(),
             );
             return;
         }

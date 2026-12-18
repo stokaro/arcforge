@@ -1,12 +1,14 @@
+mod cli;
 mod conversion;
 mod create;
-mod discovery;
 mod envelope;
 mod filter;
 mod interrupt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
+mod on_path;
 mod open_progress;
+mod options;
 mod password;
 mod portable_cleanup;
 mod post_actions;
@@ -22,517 +24,66 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use arcforge_core::archive::post_action::{PostActionOperation, PreparedPostActions};
-use arcforge_core::archive::preset::{Destination, ExtractPreset, ExtractRequest, PasswordPolicy};
 use arcforge_core::archive::{
-    AppleDoubleChoice, ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits,
-    ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile,
-    CommentChoice, ConflictChoice, DecoderMemory, EntryId, ExtractionLimits, ExtractionOptions,
-    ExtractionPreview, ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice,
-    FilenameEncoding, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
-    InputRequest, IntegrityMode, InventoryError, ListingFormat, ListingLimits, ListingRequest,
-    ListingScope, MAX_ARCHIVE_COMMENT_BYTES, MemoryLimit, MetadataAction, MetadataPolicy,
-    MetadataScope, NameCandidateId, NameState, NewFolders, OpenRequest, OutputAction,
-    PasswordChange, PasswordStatus, Placement, PlanSummary, Publication, RenameTarget,
+    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
+    CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile, EntryId,
+    ExtractionLimits, ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection,
+    ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
+    InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
+    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameState, NewFolders, OpenRequest,
+    OutputAction, PasswordChange, PasswordStatus, PlanSummary, Publication, RenameTarget,
     RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
-    TraversalBudget, TraversalLimits, UpdateMode, archive_properties, builtin_registry,
-    check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
-    export_entry, export_listing_with_progress, extract_archive_with, plan_copy, plan_inputs,
-    plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
-    write_archive_inventory,
+    TraversalBudget, archive_properties, builtin_registry, check_apple_double, container_listing,
+    diagnose_open, entry_properties, escape_display, export_entry, export_listing_with_progress,
+    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
+    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
+    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
-use arcforge_core::settings::ZipWriteProfile;
-use arcforge_core::{ArchiveOperation, Command, CommandError, CommandResult, diagnostics, execute};
+use arcforge_core::{
+    ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
+};
+use cli::commands::{Command, Export, NamesCommand, Private, Quicklook, Volumes};
+use cli::usage::Usage;
+use cli::{Request, System, style};
 use envelope::{Document, error_output, json_output, tagged_json};
-use password::{NewPassword, PasswordSource};
-
-const HELP: &str = "ArcForge command-line interface
-
-Usage: arcforge-cli <command> [arguments]
-
-  version                    Show application version
-  editor-saved FILE SHA256   Signal a completed save of an ArcForge editor copy
-  commands                   List commands and implementation status
-  doctor                     Report compiled capabilities (no system probes)
-  formats [--markdown]       Report each tracked format's operations, providers and issues
-  list ARCHIVE [--csv]       List every entry
-  list ARCHIVE --container --json  List entries in the provider-neutral model, with
-                             parents, synthetic folders and unknown values as null
-  inventory ARCHIVE          Write a versioned archive inventory as JSON
-{mc_commands}{quicklook_commands}  export-entry ARCHIVE --entry ID --view-revision SHA256 --output FILE
-                             Write one verified entry to a new file
-  info ARCHIVE               Inspect archive metadata and filename diagnostics; with
-                             --entry, read the selected AppleDouble files and say
-                             what each describes and holds
-  export-listing ARCHIVE --output FILE [--format csv|text] [--entry ID]
-  preview ARCHIVE --entry ID Read a small entry and verify it
-  filename-preview ZIP [--entry ID]   Review a filename policy without applying edits
-  filename-profile ZIP --output FILE  Export an explicit metadata-bound filename profile
-  convert-filenames ZIP (--output ZIP | --in-place) [--entry ID]   Save explicit UTF-8 names
-  convert ARCHIVE --to zip|7z|tar --output FILE [--dry-run]
-                             Convert to a verified new archive, or review the changes
-  convert-filenames ZIP --dry-run [--entry ID]      Review the complete filename plan
-  create [PATH...] (--output ZIP | --separate-into DIR) [--compression stored|deflate]
-         [--level 1-9] [--ask-password | --password-stdin]
-                             Create one ZIP or a ZIP for each selected input, every
-                             file encrypted with AES-256 when a password is given
-  create FILE --output FILE --format FORMAT [--level N]
-                             Compress one file into a gzip, zlib, bzip2, XZ, Zstandard,
-                             Brotli or lzip stream
-  create FILE... --separate-into DIR --format FORMAT [--level N]
-                             Compress each selected file into a stream of its own
-  create [PATH...] --output 7Z --format 7z [--level N] [--solid]
-         [--ask-password | --password-stdin] [--encrypt-names]
-                             Create a 7z archive, LZMA2 or stored, with solid blocks of
-                             up to 256 MiB when asked, and encrypted with AES-256 when a
-                             password is given
-  create [PATH...] --output EXE --format 7z --self-extracting [--level N] [--solid]
-                             On Windows, create a self-extracting 7z: a program that
-                             extracts the archive after it into a new folder beside it
-  create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
-         [--level N]         Create a TAR (PAX by default), raw or compressed
-  create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
-         [--volume-size SIZE] [--ask-password | --password-stdin] [--encrypt-names]
-         [--recovery-record PERCENT] [--recovery-volumes COUNT|PERCENT%]
-                             Create a RAR 5 or RAR 4 archive, encrypted with a password
-                             (AES-256 in RAR 5, AES-128 in RAR 4) when one is given, or
-                             a volume set (RAR 5: NAME.part01.rar on; RAR 4: NAME.rar,
-                             NAME.r00 on). A recovery record (1% to 100%, RAR's -rr)
-                             repairs damage of about that size; recovery volumes
-                             (RAR's -rv, RAR 5 sets only) rebuild as many missing or
-                             damaged volumes
-  check-volumes VOLUME       Check the RAR volume set VOLUME belongs to against its
-                             recovery volumes (.rev files), as RAR's rc does
-  rebuild-volumes VOLUME [--output DIR]
-                             Rebuild the set's missing and damaged volumes from its
-                             recovery volumes, into the set's folder by default; a
-                             damaged volume needs another folder, as no file is replaced
-  repair RAR --output FILE [--ask-password | --password-stdin]
-                             Repair a RAR archive or volume from its recovery record
-                             into a new FILE, as RAR's r does, and check the copy
-  split FILE --part-size SIZE [--output BASE]
-                             Split a file into BASE.001, BASE.002 and on (BASE is FILE
-                             by default), checking every part's length and the SHA-256
-  join PART --output FILE [--sidecar NAME=PATH]...
-                             Join the numbered parts PART belongs to into a new FILE,
-                             checking their lengths and the SHA-256 of the result
-  portable-cleanup ZIP --dry-run [--output ZIP | --in-place]
-  portable-cleanup ZIP (--output ZIP | --in-place) --expect-plan ID
-                             Remove only the reviewed portable metadata artifacts
-  extract ARCHIVE --output DIR  Extract all entries into a new directory
-  extract ARCHIVE --into DIR [--if-exists ACTION] [--folders ACTION] [--choice PATH=ACTION]...
-                             Extract into an existing directory
-  delete ARCHIVE --entry ID (--output PATH | --in-place)
-                             Save the archive without the selected records
-  rename ARCHIVE (--entry ID | --folder PATH) --name BASENAME (--output PATH | --in-place)
-  move ARCHIVE (--entry ID | --folder PATH)... --to FOLDER (--output PATH | --in-place)
-  copy ZIP (--entry ID | --folder PATH)... --to FOLDER (--output ZIP | --in-place)
-                             Copy files and folders inside the archive
-  edits with --dry-run       Preview archive fields and filesystem metadata for the chosen destination
-  new-folder ARCHIVE --name NAME [--parent FOLDER] (--output PATH | --in-place)
-  comment ARCHIVE (--text TEXT | --text-file FILE | --clear) (--output PATH | --in-place)
-  password ARCHIVE (--ask-new-password | --new-password-stdin | --remove-password)
-         [--encrypt-names | --no-encrypt-names]
-         [--ask-password | --password-stdin] (--output PATH | --in-place)
-                             Encrypt every file with AES-256 under a new password, or
-                             remove the password
-  update ARCHIVE PATH... [--to FOLDER] [--mode MODE] (--output PATH | --in-place | --dry-run)
-                             Add or replace files and folders from disk, or synchronize
-  test ARCHIVE [--entry ID]...  Read all or selected entries and report each one
-  hash ARCHIVE [--entry ID]...  Print a sha256sum list of all or selected files' contents
-  hash ARCHIVE --check FILE  Check a sha256sum list against the archive's files
-  preset list | show NAME    Show the presets the desktop and --preset use
-  preset import FILE [--keep-names]
-                             Add every preset of a file, or none; one whose name is in
-                             use gets a number, or with --keep-names the import fails
-  preset export [NAME]... [--output FILE]
-                             Write all or the named presets as JSON, to a new FILE. It
-                             has folders and program arguments in it, and no password
-  preset rename NAME NEW-NAME | duplicate NAME [NEW-NAME] | remove NAME...
-  preset default [NAME | --clear create|extract]
-                             Show, choose or clear the preset the desktop offers first
-
-Options:
-  -h, --help                 Show this help
-  -V, --version              Show application version
-  --json                     One JSON document per result on stdout, and every failure
-                             as one on a line of stderr; each has schema_version 1
-  --csv                      Stream a UTF-8 CSV listing to stdout (list and --list-affected)
-  --container                Provider-neutral entries (list --json only)
-  --filename-encoding NAME   {filename_encodings}
-  --filename-encoding-mode MODE  fallback (default) or force (explicit recovery)
-  --filename-profile FILE    Load only this explicit profile; cannot combine with policy flags
-  --entry-encoding ID=NAME   Override an entry's fallback; requires --metadata-revision
-  --recover-entry ID=NAME    Override an entry's declarations; requires --metadata-revision
-  --entry-name ID=CANDIDATE  Select a listed name representation; requires --metadata-revision
-  --metadata-revision SHA256  Require the metadata revision reported by list/info
-  --view-revision SHA256     Require the inventory revision for export-entry
-  --entry ID                 Select a record; repeat for info, export-listing,
-                             filename-preview, convert-filenames, extract, delete, test or hash
-  --include PATTERN          Instead of --entry, choose by rules (list, test, hash, extract,
-                             delete) or take only these files from disk (create, update).
-                             The pattern is a glob with *, ?, [a-z] and {a,b}, for the
-                             name, or for the whole path when it has a slash, where **
-                             is any folders. A slash at the end means folders only. A
-                             folder brings what it contains. Repeat for any of several
-  --exclude PATTERN          Leave these out of what the other filter options choose;
-                             repeatable
-  --kind KIND                file, folder, empty-folder, link or special; repeatable
-  --larger-than SIZE         Only files larger than SIZE (k, m, g; KiB, MiB, GiB)
-  --smaller-than SIZE        Only files smaller than SIZE
-  --older-than AGE|DATE      Only files changed before that: 12h, 30d, 2w or 2026-01-31
-  --newer-than AGE|DATE      Only files changed since then. A file without a date is
-                             neither older nor newer and is left out
-  --match-case               Tell capital from small letters in --include and --exclude
-  --filter FILE              Choose by the rules in this JSON file, instead of the filter
-                             options above
-  --list-affected            Print the exact entries the filter chooses, with their IDs,
-                             and stop; with --json or --csv for scripts. Create and
-                             update show what is left out with --dry-run
-  --gitignore                Leave out .git and what .gitignore files name (create, update).
-                             What you select yourself goes in all the same
-  --expect SHA256            Verify the expected digest (hash of one entry)
-  --check FILE               sha256sum list to check against the archive (hash)
-  --folder PATH              Rename, move or copy this folder and all its descendants;
-                             repeat for move and copy
-  --name BASENAME            New file or folder name within its current parent,
-                             or the name of the folder new-folder adds
-  --to FOLDER                Existing destination folder for move and copy, or the folder
-                             update adds into (created if missing); / is the archive root
-  --mode MODE                update: add (default) adds and replaces; update also adds but
-                             replaces only older copies; freshen only replaces older copies;
-                             sync makes FOLDER match one disk folder, deleting what it lacks
-  --skip-problems            Create or update using the inputs without problems
-  --size classic|auto        create: require classic ZIP or allow ZIP64 (default: auto)
-  --max-entries N            Maximum entries opened, and processed by the work after it
-  --max-entry-bytes N        Maximum uncompressed bytes per entry (create, edit, extract,
-                             export-entry)
-  --max-total-bytes N        Maximum uncompressed bytes in total (create, edit, extract, export-entry)
-  --max-read-bytes N         Maximum physical archive read bytes of the whole command
-  --time-limit-seconds N     Cooperative deadline of the whole command
-  --max-memory-bytes N       Most memory one decoder may take (an XZ, LZMA, lzip or
-                             Zstandard window, a 7z or RAR dictionary or a 7z
-                             header), whatever is available; without it a decoder
-                             takes what the data needs while that much memory is
-                             available, or up to 256 MiB where that cannot be
-                             measured, and a RAR dictionary up to 4 GiB
-                             Without these options a command has no entry, size, read
-                             or time limit, every create and save included; test and
-                             hash read at most four times the archive plus 8 GiB.
-                             Ctrl+C stops a command. A ZIP, RAR, TAR or 7z create or
-                             save honors the options given; a RAR, TAR or 7z write
-                             counts the archive bytes it reads from its source and
-                             from the archive it writes, read back to check it. Every
-                             command that opens an archive accepts --max-entries,
-                             --max-read-bytes, --time-limit-seconds and
-                             --max-memory-bytes; a read or time
-                             limit is one budget for the open, with every --inner
-                             layer, and the work after it
-  --preset NAME              Use the settings of this preset (create, extract). Every
-                             option given beside it wins over it, and what neither says
-                             comes from the settings of the desktop, then from the
-                             defaults here. --dry-run shows each value and its origin
-  --preset-file FILE         Use a preset from an exported file instead, without saving
-                             it; add --preset NAME when the file has several
-  --allow-programs           Run the programs of the preset, which nobody approved on
-                             this computer, once
-  --zip-write-limits NAME    Limits of a ZIP create or save only (create, edit commands,
-                             portable-cleanup): no-limits (default), standard (100,000
-                             entries, 1 GiB per entry, 4 GiB in total, 8 GiB of reads,
-                             five minutes) or large-archives (any number of entries,
-                             16 GiB per entry, 64 GiB in total, 160 GiB of reads, 30
-                             minutes); a --max-* option changes one of its values.
-                             Another format's create or edit accepts no-limits and
-                             refuses standard and large-archives, whose limits it
-                             would not apply
-  --parent FOLDER            Existing folder that new-folder adds to (default: the root)
-  --text TEXT                New archive comment, saved as UTF-8 (comment); a RAR 1.5
-                             to 4 comment takes ASCII only
-  --text-file FILE           Read the new archive comment from a UTF-8 text file
-  --clear                    Remove the archive comment
-  --format FORMAT            Listing format: csv (default) or text (escaped TSV);
-                             create: zip (default), cab, 7z, rar (RAR 5), rar4, tar, tar.gz
-                             (tgz), tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz,
-                             gzip, zlib, bzip2, xz, zstd, brotli or lzip
-  --tar-format NAME          create: ustar, pax (default) or gnu
-  --level N                  create: Deflate 1-9 (default 6); for a stream or a
-                             compressed TAR, the format's range: gzip, zlib, bzip2
-                             1-9; xz, lzip 0-6; zstd 1; brotli 0-11; RAR 0 (store)
-                             to 5 (default 3); RAR 5 also smallest, smaller than 5
-                             and several times slower
-  --solid                    create: compress RAR files as one stream, or 7z files in
-                             solid blocks
-  --self-extracting          create: put the 7z after ArcForge's program for Windows,
-                             in a .exe; no password
-  --volume-size SIZE         create: write a RAR volume set whose volumes hold at
-                             most SIZE bytes (k, m, g as rar -v; KiB, MiB, GiB)
-  --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
-  --comment-recovery        Override comment declarations using --comment-encoding
-  --dry-run                  Preview creation, extraction or archive edits without writing
-  --output PATH              Output path; parent must exist
-  --into DIR                 Existing extraction directory (extract)
-  --if-exists ACTION         For files that exist: stop (default), skip, replace,
-                             keep-both or keep-newer (extract)
-  --folders ACTION           For folders that exist: merge (default), skip, keep-both or stop
-  --choice PATH=ACTION       Action for one output path from --dry-run; repeatable
-  --flat                     Extract files without their folders (extract)
-  --skip-empty-folders       Leave out folders that would stay empty (extract)
-  --preserve-metadata        Restore supported UTC times and safe permissions (extract)
-  --leave-out-download-mark  Do not set the downloaded-from-the-internet mark of the
-                             archive on what is extracted, so the system does not
-                             check these files before they run (extract)
-  --apple-double CHOICE      AppleDouble files in any archive (._name beside name, or
-                             __MACOSX/folder/._name, the macOS metadata of name):
-                             apply sets it on the extracted item and writes no ._
-                             file (macOS only; the default there), keep writes each
-                             as an ordinary file with its bytes, skip writes and
-                             applies nothing (the default on Windows and Linux).
-                             Only a ._ file that holds nothing but metadata and
-                             names exactly one item counts; with apply, a selected
-                             file or folder brings its own (extract)
-  --overwrite                With --output, replace that archive atomically if it exists,
-                             or create it, for ordinary edit commands
-  --expect-rewrite ID        Require the rewrite review ID from the targeted dry run
-  --in-place                 Atomically replace the source archive instead of writing --output
-  --max-bytes BYTES          Preview limit: 1..1048576 (default 262144)
-  --scan-entries             Read entries from their local headers when the ZIP's end or
-                             directory is missing or damaged (list, info, preview, extract,
-                             test, hash)
-  --ask-password             Ask at the terminal, without showing what is typed, for the
-                             password of an encrypted archive when it is needed; a wrong
-                             one is asked again, 3 tries in all. Each --inner archive
-                             that needs another password asks for its own. create: ask
-                             for a new password twice
-  --password-stdin           Read the password from the first line of standard input,
-                             which must be a pipe or a file; every --inner archive is
-                             tried with it too
-  --ask-new-password         Ask at the terminal twice for the new password (password)
-  --new-password-stdin       Read the new password from standard input: the first line,
-                             or the second one when --password-stdin takes the first
-                             for the password the archive has now (password)
-  --remove-password          Write every file without encryption (password)
-  --encrypt-names            Encrypt the entry names (create RAR or 7z, password 7z)
-  --no-encrypt-names         Keep 7z entry names readable when setting a password
-  --open-as INTERPRETATION   Read the file as this interpretation: an ID such as zip@4096
-                             from info or an error, a format such as gzip, or a format
-                             family such as tar for tar-pax@0. For a file named as a
-                             split's part, split reads the parts joined, and any other
-                             choice the file alone. For a known headerless stream use
-                             deflate-raw or lzma2-raw (8 MiB dictionary), both unchecked
-  --inner ID[=INTERPRETATION]  Open entry ID as an archive, read-only, and run the command
-                             on it, read as INTERPRETATION as with --open-as; repeat to
-                             go one archive deeper each time
-  --max-spool-bytes N        The most the private copy of one --inner entry may hold
-  --max-inner-depth N        The most --inner levels the command may open
-  --max-inner-decoded-bytes N  Cap decoding when copying --inner entries from ZIP or 7z
-  --max-inner-temp-bytes N   The most private spool bytes the traversal may hold at once
-                             (default: no limit; the copy stops while its volume keeps
-                             256 MiB, or 5% of a volume under 5 GiB, free)
-  --sidecar NAME=PATH        Use the file at PATH for the file the archive needs under
-                             NAME, such as a volume of a set that is in another folder or
-                             has another name; repeat for each. On Linux NAME may be
-                             any bytes, as a file name there may be
-  --after-trash-sources      After create, extract or update: move the sources to the
-                             Trash (Windows: the Recycle Bin), never deleting them for
-                             good. The sources are the files and folders put into the
-                             archive, or with extract the archive with every volume
-  --after-move-sources DIR   The same, into the existing folder DIR; nothing in it is
-                             replaced, and to another volume a source is copied,
-                             compared and then removed
-  --after-run PROGRAM        After create, extract or a save: run PROGRAM, a path that is
-                             not looked up in PATH, without a shell. It gets a JSON
-                             document about the operation on standard input. The sources
-                             go only after it ended with exit code 0
-  --after-run-argument TEXT  One argument of PROGRAM; repeat in order. {archive}, {result}
-                             and {operation} as a whole argument stand for that value
-  --after-run-limit SECONDS  End PROGRAM and everything it started after this time
-                             (default 600)
-  --after-reveal             Show the result in the file manager
-  --after-notify             Show a notification (macOS and Linux)
-  --after-plan FILE          Read all of this from a JSON plan instead, which can also run
-                             several programs
-  --                         End options; use before an option-like archive path
-
-Format conversion:
-   --dry-run reviews names and changes without creating the output. Use
-   --allow-comment-loss or --allow-encryption-loss to approve the corresponding
-   loss before writing. Conversion always writes a new file and keeps the source.
-
-A preset is used only when it is named; no default preset applies here. Without one, no
-settings are read. They are in settings.json in ArcForge's folder of your configuration,
-or in the folder that ARCFORGE_PORTABLE_HOME names. A preset has no password in it: it
-says to ask for one, or where the system's credential store has one. Without a terminal
-such a create needs --password-stdin. A preset that cannot work here, such as one with a
-folder that is gone, exits with 2 and names each setting; a preset command that fails
-exits with 4 and changes nothing.
-
-Filter names are compared without regard to case or Unicode form. An entry whose name,
-size or date is missing where a rule needs it is never chosen, and is reported. A test,
-hash or extract whose filter chooses nothing fails with exit code 4; a delete changes
-nothing and succeeds.
-Entry IDs are listing ordinals (a ZIP's central-directory order) scoped to a snapshot,
-never filenames; two entries with the same name keep IDs of their own.
-Metadata revisions bind retained central/local metadata; they are not whole-file hashes.
-Use list --json to inspect original header evidence and selectable name candidates.
---entry-name selects a validated representation; --recover-entry decodes raw bytes.
-filename-preview starts from Automatic; --entry scopes its common choice to those IDs.
-Explicit profile loading supplies the proposed policy without consulting GUI history.
-Selected UTF-8 conversion requires --metadata-revision. Use --dry-run to inspect its
-full name/comment effects, then the same options with --output to publish a new copy.
-Unmarked non-ASCII names use a visible provisional CP437 fallback. Filename choices
-do not change file contents or the archive. Preview is complete and CRC-checked;
-oversized entries, encrypted content without its password and compression methods
-that formats does not list are rejected. A password is never taken from the command
-line or the environment; give it with --ask-password or --password-stdin. One
-password is used for the whole archive and tried once per entry.
-Extraction streams files and checks each one's CRC32 or, for AES without one, its
-authentication code. Names must be
-resolved; unsafe paths, collisions, symlinks and special files are rejected.
---output must not exist. --into checks every output first and writes nothing
-while one is blocked; links in it are never followed. Replace writes a complete
-copy before it takes the old name. Keep newer compares modification times and
-skips when the archive time zone is unknown. Failure retains created files and
-reports the incomplete entry. Delete uses exact entry IDs, including for directory records,
-and checks each retained payload before publishing the new archive. formats lists the
-formats each command reads and saves; an edit of another fails with exit code 4 before
-anything is written. A RAR 1.5 to 5 archive that is not locked or split into volumes
-is written again whole, and the result is read back and compared with the source
-before it is published. An encrypted one is saved with the password from
---ask-password or --password-stdin, which must open every file it keeps, and stays
-encrypted.
-An encrypted ZIP is saved with its password too. Files that stay keep their
-encryption byte for byte, and files added to it are encrypted with AES-256 and the
-same password. create and password write AES-256 only, never the weak ZipCrypto,
-which is read. The names in a ZIP are never encrypted.
-A 7z save copies blocks whose entries all stay. A block that loses or replaces
-a file is decoded, checked and encoded again. An encrypted 7z stays encrypted
-and uses the archive's password for new files.
-Test reads every selected entry to its end and checks its size and CRC32; it goes on
-past damaged entries. hash digests uncompressed file contents, not the ZIP file; use
-sha256sum on the ZIP itself for that. A digest identifies bytes, not who made them.
-test and hash print their report to stdout whatever the outcome, except that a
-digest that differs from --expect exits 4 with a hash_mismatch error.
-A file is read by the signature at its start. A program with exactly one checked ZIP
-or RAR archive after it opens that archive; another file with an archive inside, or
-one with more than one, needs --open-as. An archive after a program, other than a
-self-extracting RAR, and every --inner archive are read-only. --inner decodes only
-the chosen entry, into a private temporary copy that is removed when the command
-ends, also on Ctrl+C or SIGTERM; it fails if the enclosing file changes. Opening
-an --inner entry has no size, time or depth limit, apart from the free-space
-reserve and an entry that repeats an archive it is inside.
-
-Ctrl+C or SIGTERM (on Windows Ctrl+C or Ctrl+Break) stops a command at its next
-check; it then reports what it kept and removes its private copies, however long
-that takes. A second one ends it at once, reporting nothing. After SIGHUP, or when
-the console closes, a command that has not stopped within two seconds is ended so.
-
-Exit codes: 0 success, 1 output error, 2 invalid usage (also a --volume-size too
-small for a volume's headers), 3 operation not implemented, 4 archive operation
-failed, 130 stopped by Ctrl+C, 143 by SIGTERM and 129 by SIGHUP, when the terminal
-closes (on Unix the process ends by the signal, which a shell reports as that
-status; on Windows Ctrl+C, Ctrl+Break and closing the console exit with 130; JSON
-exit_code is the same). A reader that closes standard output early, such as head,
-does not change the status.
-A file that does not open exits with
-5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
-(--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13:
-the program the format needs is not available, such as libarchive's bsdtar for
-LHA (ARCFORGE_BSDTAR names another). 14: the password is wrong; in a format without a password check, such as
-RAR 4, the decrypted data failed its checksum, which damage would also cause. 15:
-the archive or an entry needs a password and none was given. 16: the file can be
-read in more than one way; choose one with --open-as, or with --inner ID=. 17: a file
-the archive needs beside it, such as its next volume, is missing; name it with
---sidecar NAME=PATH. 18: a file the archive refers to was refused: outside its folder,
-a device, a link or a cycle.
-19: the archive work succeeded, but an --after-* action was not done; the output says
-which, and what was kept.
-check-volumes exits with 10 when a volume is missing or damaged.
-test and hash exit with 10 when an entry is damaged or a listed digest differs, 11 when
-nothing is damaged but some entries could not be checked (encrypted, unsupported,
-missing from the archive, or a listing from --scan-entries, which no directory
-confirms) or hash had to leave a path out of its list, and 12 when a limit
-stopped them first. An entry the password does not decrypt is reported as
-Wrong password, apart from Encrypted (no password given) and Damaged.
-No --after-* action runs unless the archive work succeeded, and none is on by default.
-They are shown before the work, and with --dry-run. A source is moved only after the new
-archive was read back and compared with it, or after everything in the archive was
-extracted: an --entry selection or a skipped file keeps the archive. One that changed or
-was replaced meanwhile stays. Never put a password into an argument or a plan.
-No interactive prompts or stdin reads, except for the password that --ask-password
-or --password-stdin asks for.
-";
-
-fn filename_encoding_names(allow_auto: bool) -> String {
-    allow_auto
-        .then_some("auto")
-        .into_iter()
-        .chain(
-            FilenameEncoding::ALL
-                .iter()
-                .map(|encoding| encoding.as_str()),
-        )
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn help() -> String {
-    // Keep the selector list identical to GUI choices and parser diagnostics.
-    let names = filename_encoding_names(true);
-    let mut wrapped = String::new();
-    let mut width = 28;
-    for (index, name) in names.split(", ").enumerate() {
-        if index != 0 {
-            wrapped.push(',');
-            if width + 2 + name.len() > 85 {
-                wrapped.push_str("\n                            ");
-                width = 28;
-            } else {
-                wrapped.push(' ');
-                width += 2;
-            }
-        }
-        wrapped.push_str(name);
-        width += name.len();
-    }
-    let mc = if cfg!(any(target_os = "linux", target_os = "macos")) {
-        "  mc plan|install|uninstall  Manage ArcForge's Midnight Commander F2 action\n"
-    } else {
-        ""
-    };
-    let quicklook = if cfg!(target_os = "macos") {
-        "  quicklook status           Report where ArcForge's Quick Look extension stands\n"
-    } else {
-        ""
-    };
-    HELP.replace("{filename_encodings}", &wrapped)
-        .replace("{mc_commands}", mc)
-        .replace("{quicklook_commands}", quicklook)
-}
+use options::{ArchiveOptions, InnerLayer, Remaining, ZIP_WRITE_LIMITS, sets_zip_limits};
+use password::PasswordSource;
 
 fn main() -> ExitCode {
+    let started = Instant::now();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    // The Midnight Commander commands handle Ctrl+C themselves, as a
-    // cancellation that keeps what was already extracted.
-    let midnight_commander = args
-        .first()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "mc" || name.starts_with("__mc-"));
-    envelope::note_request(&args);
-    if !midnight_commander {
-        interrupt::install(!envelope::json_requested());
-    }
     let mut stdout = io::stdout().lock();
-    let output = run(&args, &mut stdout);
+    let output = match cli::read(&args, System::CURRENT) {
+        Err(mistake) => mistake.output(),
+        Ok(Request::Show(text)) => cli::shown(text),
+        Ok(request) => {
+            // The Midnight Commander commands handle Ctrl+C themselves, as a
+            // cancellation that keeps what was already extracted.
+            if !request.is_midnight_commander() {
+                interrupt::install(!envelope::json_requested());
+            }
+            let output = run(request, &mut stdout);
+            if style::verbose() {
+                envelope::note(&format!(
+                    "Finished in {:.1} s.",
+                    started.elapsed().as_secs_f64()
+                ));
+            }
+            output
+        }
+    };
     interrupt::finish();
     // With a failed action after it, the archive work still has its result.
     let result = if matches!(output.code, 0 | post_actions::EXIT_CODE) {
         stdout.write_all(output.text.as_bytes())
-    } else {
+    } else if envelope::json_requested() {
         io::stderr().lock().write_all(output.text.as_bytes())
+    } else {
+        let text = style::Palette::stderr().failure(&output.text);
+        io::stderr().lock().write_all(text.as_bytes())
     };
     // A signal that stopped the command ends the process as it would have
     // ended it, so nothing buffered may be left.
@@ -544,7 +95,7 @@ fn main() -> ExitCode {
         }
         let failure = envelope::as_json(Output {
             code: 1,
-            text: format!("arcforge-cli: output failed: {error}\n"),
+            text: format!("error: output failed: {error}\n"),
         });
         let _ = io::stderr().lock().write_all(failure.text.as_bytes());
         return ExitCode::FAILURE;
@@ -557,1473 +108,215 @@ struct Output {
     text: String,
 }
 
-/// Run the command `args` names. With JSON requested, a failure is an
-/// error document whichever part of the command reported it.
-fn run(args: &[OsString], stdout: &mut dyn Write) -> Output {
-    envelope::note_request(args);
-    envelope::as_json(dispatch(args, stdout))
+impl Output {
+    /// A command that did its work and has nothing to say.
+    fn silent() -> Self {
+        Self {
+            code: 0,
+            text: String::new(),
+        }
+    }
+
+    /// What is left of a confirmation with `--quiet`: the warnings, and what
+    /// the actions after the work did when one of them failed.
+    fn quiet(mut self) -> Self {
+        let failed = match self.code {
+            0 => "",
+            post_actions::EXIT_CODE => self
+                .text
+                .find(post_actions::REPORT)
+                .map_or("", |start| &self.text[start..]),
+            _ => return self,
+        };
+        let mut text: String = self.text[..self.text.len() - failed.len()]
+            .lines()
+            .filter(|line| line.starts_with("Warning: "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        text.push_str(failed);
+        self.text = text;
+        self
+    }
 }
 
-fn dispatch(args: &[OsString], stdout: &mut dyn Write) -> Output {
-    let Some(first) = args.first() else {
-        return Output {
-            code: 0,
-            text: help(),
-        };
-    };
-    let Some(name) = first.to_str() else {
-        return usage_error("the command name must be valid UTF-8");
-    };
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if name == "__mc-extract" {
-        return midnight_commander::run(&args[1..]);
-    }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if name == "mc" {
-        return match args.get(1).and_then(|argument| argument.to_str()) {
-            Some("prepare-view") => midnight_commander::extfs::prepare(&args[2..]),
-            Some("open-view") => midnight_commander::extfs::open_view(&args[2..]),
-            Some("prune-views") => midnight_commander::extfs::prune(&args[2..]),
-            _ => midnight_commander::installer::run(&args[1..]),
-        };
-    }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if name == "__mc-extfs" {
-        return midnight_commander::extfs::callback(&args[1..], stdout);
-    }
-    if matches!(name, "help" | "--help" | "-h") {
-        return if args.len() == 1 {
-            Output {
-                code: 0,
-                text: help(),
+/// Run what the command line asks for. With JSON requested, a failure is an
+/// error document whichever part of the command reported it.
+fn run(request: Request, stdout: &mut dyn Write) -> Output {
+    envelope::as_json(match request {
+        Request::Show(text) => cli::shown(text),
+        Request::Private(call) => private(call, stdout),
+        Request::Run(cli) => {
+            let Some(command) = cli.command else {
+                return version(false);
+            };
+            let confirms = style::quiet() && !envelope::json_requested() && command.confirms();
+            let output = dispatch(command, stdout);
+            if confirms { output.quiet() } else { output }
+        }
+    })
+}
+
+/// The entry points ArcForge calls itself.
+fn private(call: Private, stdout: &mut dyn Write) -> Output {
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let _ = stdout;
+    match call {
+        Private::EditorSaved(saved) => {
+            match arcforge_core::archive::temporary::record_editor_save(
+                &saved.file,
+                editor_digest(&saved.digest),
+                &interrupt::cancellation(),
+            ) {
+                Ok(_) => Output::silent(),
+                Err(error) => archive_error(error, false),
             }
-        } else {
-            usage_error("help does not accept arguments")
-        };
-    }
-    let name = if matches!(name, "--version" | "-V") {
-        "version"
-    } else {
-        name
-    };
-    if name == "quicklook" {
-        return quicklook::run(&args[1..]);
-    }
-    if matches!(name, "split" | "join") {
-        return split_join::run(name, &args[1..]);
-    }
-    if name == "preset" {
-        return preset::run(&args[1..]);
-    }
-    if matches!(name, "check-volumes" | "rebuild-volumes" | "repair") {
-        return recovery::run(name, &args[1..], stdout);
-    }
-    if name == "editor-saved" {
-        let [file, digest] = &args[1..] else {
-            return usage_error("editor-saved expects a file path and its saved SHA-256");
-        };
-        if file.is_empty() {
-            return usage_error("editor-saved expects a nonempty file path");
         }
-        let Some(digest) = editor_digest(digest) else {
-            return usage_error("editor-saved expects a 64-digit hexadecimal SHA-256");
-        };
-        return match arcforge_core::archive::temporary::record_editor_save(
-            Path::new(file),
-            digest,
-            &interrupt::cancellation(),
-        ) {
-            Ok(_) => Output {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Private::McExtract(extract) => midnight_commander::run(extract),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Private::McExtfs(callback) => {
+            midnight_commander::extfs::callback(&callback.arguments, stdout)
+        }
+    }
+}
+
+fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
+    use ArchiveOperation as Operation;
+    let (operation, options) = match command {
+        Command::Create(create) => return create::run(*create),
+        Command::Cleanup(cleanup) => return portable_cleanup::run(*cleanup),
+        Command::Split(split) => return split_join::split(split),
+        Command::Join(join) => return split_join::join(join),
+        Command::Volumes(Volumes::Check(check)) => return recovery::check(&check, stdout),
+        Command::Volumes(Volumes::Rebuild(rebuild)) => return recovery::rebuild(rebuild),
+        Command::Repair(repair) => return recovery::repair(&repair),
+        Command::Preset(command) => return preset::run(command),
+        Command::Quicklook(Quicklook::Status(report)) => return quicklook::run(report.json.json),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Command::Mc(command) => return midnight_commander::manage(command),
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        Command::Mc(_) => unreachable!("the command line has no mc here"),
+        Command::Formats(formats) if formats.markdown.markdown => {
+            return Output {
                 code: 0,
-                text: String::new(),
-            },
-            Err(error) => archive_error(error, false),
-        };
-    }
-    let command = match Command::parse(name) {
-        Ok(command) => command,
-        Err(error) => return usage_error(&error.to_string()),
+                text: arcforge_core::archive::support::render_markdown(),
+            };
+        }
+        Command::Formats(formats) => return report(CoreCommand::Formats, formats.json.json),
+        Command::Doctor(doctor) => return self::doctor(doctor.json.json),
+        Command::Version(asked) => return version(asked.json.json),
+        Command::Commands(commands) => return cli::discovery(commands.json.json),
+        Command::Completion(completion) => {
+            return cli::shown(cli::script(completion.shell, &cli::tree(System::CURRENT)));
+        }
+        Command::Help(_) => unreachable!("help is written while the command line is read"),
+        Command::List(list) => (Operation::List, options::list(*list)),
+        Command::Info(info) => (Operation::Info, options::info(*info)),
+        Command::Preview(preview) => (Operation::Preview, options::preview(*preview)),
+        Command::Test(test) => (Operation::Test, options::test(*test)),
+        Command::Hash(hash) => (Operation::Hash, options::hash(*hash)),
+        Command::Inventory(inventory) => (Operation::Inventory, options::inventory(*inventory)),
+        Command::Extract(extract) => (Operation::Extract, options::extract(*extract)),
+        Command::Convert(convert) => (Operation::Convert, options::convert(*convert)),
+        Command::Update(update) => (Operation::Update, options::update(*update)),
+        Command::Delete(delete) => (Operation::Delete, options::delete(*delete)),
+        Command::Rename(rename) => (Operation::Rename, options::rename(*rename)),
+        Command::Move(transfer) => (
+            Operation::Move,
+            options::transfer(Operation::Move, *transfer),
+        ),
+        Command::Copy(transfer) => (
+            Operation::Copy,
+            options::transfer(Operation::Copy, *transfer),
+        ),
+        Command::Mkdir(mkdir) => (Operation::NewFolder, options::mkdir(*mkdir)),
+        Command::Comment(comment) => (Operation::Comment, options::comment(*comment)),
+        Command::Password(change) => (Operation::Password, options::password(*change)),
+        Command::Names(NamesCommand::Preview(preview)) => {
+            (Operation::FilenamePreview, options::names_preview(*preview))
+        }
+        Command::Names(NamesCommand::ExportProfile(export)) => (
+            Operation::FilenameProfile,
+            options::names_export_profile(*export),
+        ),
+        Command::Names(NamesCommand::Convert(convert)) => (
+            Operation::ConvertFilenames,
+            options::names_convert(*convert),
+        ),
+        Command::Export(Export::Listing(export)) => {
+            (Operation::ExportListing, options::export_listing(*export))
+        }
+        Command::Export(Export::Entry(export)) => {
+            (Operation::ExportEntry, options::export_entry(*export))
+        }
     };
-    if command == Command::Archive(ArchiveOperation::Create) {
-        return create::run(&args[1..]);
-    }
-    if command == Command::Archive(ArchiveOperation::PortableCleanup) {
-        return portable_cleanup::run(&args[1..]);
-    }
-    if let Command::Archive(operation) = command
-        && operation.capability().is_some()
-    {
-        let options = match archive_options(operation, &args[1..]) {
-            Ok(options) => options,
-            Err(error) => return usage_error(&error),
-        };
-        if let Some(plan) = &options.preset
-            && !options.dry_run
-            && !options.json
-        {
-            plan.show();
-        }
-        let after = options.after.clone();
-        if let Err(refused) = options.prepare_post_actions(operation) {
-            return refused;
-        }
-        let output = archive_operation(operation, options, stdout);
-        return match after {
-            Some(after) => after.finish(output),
-            None => output,
-        };
-    }
-    // Planned commands reject before interpreting or opening any input paths.
-    let result = match execute(command) {
-        Ok(result) => result,
-        Err(error) => {
-            let json = args[1..]
-                .iter()
-                .take_while(|argument| *argument != "--")
-                .any(|argument| argument == "--json");
-            return command_error(error, json);
-        }
+    let options = match options {
+        Ok(options) => options,
+        Err(mistake) => return mistake.output(),
     };
-    if command == Command::Formats
-        && let [option] = &args[1..]
-        && option == "--markdown"
+    if let Some(plan) = &options.preset
+        && !options.dry_run
+        && !options.json
     {
+        plan.show();
+    }
+    let after = options.after.clone();
+    if let Err(refused) = options.prepare_post_actions(operation) {
+        return refused;
+    }
+    let output = archive_operation(operation, options, stdout);
+    match after {
+        Some(after) => after.finish(output),
+        None => output,
+    }
+}
+
+fn version(json: bool) -> Output {
+    report(CoreCommand::Version, json)
+}
+
+/// A report about the program itself.
+fn report(command: CoreCommand, json: bool) -> Output {
+    let result = execute(command).expect("a report takes no archive");
+    if !json {
         return Output {
-            code: 0,
-            text: arcforge_core::archive::support::render_markdown(),
-        };
-    }
-    let json = match &args[1..] {
-        [] => false,
-        [option] if option == "--json" => true,
-        _ if command == Command::Formats => {
-            return usage_error("formats accepts only --json or --markdown");
-        }
-        _ => return usage_error("this command accepts only the optional --json flag"),
-    };
-    if command == Command::Commands {
-        return discovery::output(json);
-    }
-    if json {
-        match serde_json::to_value(&result) {
-            Ok(document) => json_output(document),
-            Err(error) => Output {
-                code: 1,
-                text: format!("arcforge-cli: serialization failed: {error}\n"),
-            },
-        }
-    } else {
-        Output {
             code: 0,
             text: format!("{}\n", render_text(result)),
-        }
+        };
+    }
+    match serde_json::to_value(&result) {
+        Ok(document) => json_output(document),
+        Err(error) => Output {
+            code: 1,
+            text: format!("error: serialization failed: {error}\n"),
+        },
     }
 }
 
-const STREAM_LIMIT_OPTIONS: [&str; 6] = [
-    "--max-entries",
-    "--max-entry-bytes",
-    "--max-total-bytes",
-    "--max-read-bytes",
-    "--time-limit-seconds",
-    MAX_MEMORY_BYTES,
-];
-
-/// The limit options that bound opening the archive, which every command
-/// that opens one accepts. A read or time limit is one budget for the whole
-/// command: what the open used is gone for the operation that follows.
-const OPEN_LIMIT_OPTIONS: [&str; 4] = [
-    "--max-entries",
-    "--max-read-bytes",
-    "--time-limit-seconds",
-    MAX_MEMORY_BYTES,
-];
+/// The core's report, and which afc a shell runs.
+fn doctor(json: bool) -> Output {
+    let programs = on_path::Programs::find(
+        std::env::current_exe().ok(),
+        &std::env::var_os("PATH").unwrap_or_default(),
+    );
+    let mut output = report(CoreCommand::Doctor, json);
+    if output.code != 0 {
+        return output;
+    }
+    if json {
+        let Ok(mut document) = serde_json::from_str::<serde_json::Value>(&output.text) else {
+            return output;
+        };
+        document["data"]["program"] = programs.json();
+        return json_output(document);
+    }
+    output.text.push_str(&programs.text());
+    output
+}
 
 /// The option that sets the most memory one decoder may take, in place of
 /// the memory available when it starts.
 pub(crate) const MAX_MEMORY_BYTES: &str = "--max-memory-bytes";
-
-/// The read and time limits a script set, as one budget for the command.
-#[derive(Clone, Copy, Debug)]
-struct ScriptBudget {
-    started: Instant,
-    time: Option<Duration>,
-    read_bytes: Option<u64>,
-    /// The `--max-memory-bytes` value, which every decoder of the command
-    /// keeps to.
-    memory: Option<u64>,
-}
-
-/// What is left of a [`ScriptBudget`] once the archive is open.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Remaining {
-    pub time: Option<Duration>,
-    pub read_bytes: Option<u64>,
-    pub memory: Option<u64>,
-}
-
-impl Remaining {
-    /// `limits` held to what is left: the smaller of each, and the memory
-    /// the script set.
-    pub(crate) fn bound(self, mut limits: StreamLimits) -> StreamLimits {
-        if let Some(time) = self.time {
-            limits.operation_timeout = limits.operation_timeout.min(time);
-        }
-        if let Some(bytes) = self.read_bytes {
-            limits.max_read_bytes = limits.max_read_bytes.min(bytes);
-        }
-        if let Some(bytes) = self.memory {
-            limits.decoder_memory = DecoderMemory::Allowed(bytes);
-        }
-        limits
-    }
-}
-
-impl ScriptBudget {
-    /// The traversal budget of everything the command opens: the selected
-    /// file, each detection, and the copy and open of each --inner entry,
-    /// password retries included. The script's read and time limits share
-    /// this budget with its explicit nested limits.
-    fn traversal(
-        &self,
-        limits: &ArchiveLimits,
-        mut traversal: TraversalLimits,
-        cancel: &CancellationToken,
-    ) -> TraversalBudget {
-        if let Some(read_bytes) = self.read_bytes {
-            traversal.max_read_bytes = read_bytes;
-        }
-        if let Some(time) = self.time {
-            traversal.time_limit = time.saturating_sub(self.started.elapsed());
-        }
-        traversal.max_metadata_bytes = limits.max_metadata_bytes;
-        TraversalBudget::new(traversal, cancel)
-    }
-
-    /// What is left after an open of `snapshot`: the snapshot counts what
-    /// its whole open read, with every archive it is inside. A provider
-    /// that does not count what its open read is taken to have read the
-    /// whole file once.
-    fn after_open(&self, snapshot: &ArchiveSnapshot) -> Remaining {
-        Remaining {
-            memory: self.memory,
-            time: self
-                .time
-                .map(|time| time.saturating_sub(self.started.elapsed())),
-            read_bytes: self.read_bytes.map(|bytes| {
-                let opened = snapshot.bytes_read_opening().unwrap_or_else(|| {
-                    std::fs::metadata(snapshot.path()).map_or(bytes, |metadata| metadata.len())
-                });
-                bytes.saturating_sub(opened)
-            }),
-        }
-    }
-}
-
-/// The option that chooses the ZIP write profile of create and of a ZIP
-/// save, as ZIP Write Limits does in the desktop.
-pub(crate) const ZIP_WRITE_LIMITS: &str = "--zip-write-limits";
-
-/// The profile a `--zip-write-limits` value names.
-pub(crate) fn zip_write_profile(value: &OsStr) -> Result<ZipWriteProfile, String> {
-    match value.to_str() {
-        Some("no-limits") => Ok(ZipWriteProfile::NoLimits),
-        Some("standard") => Ok(ZipWriteProfile::Standard),
-        Some("large-archives") => Ok(ZipWriteProfile::LargeArchives),
-        _ => Err(format!(
-            "{ZIP_WRITE_LIMITS} must be no-limits, standard or large-archives"
-        )),
-    }
-}
-
-/// Whether a `--zip-write-limits` profile sets limits. Standard and
-/// large-archives do. No-limits, the default, asks for none, so a write of
-/// another format, which never applies a profile, accepts it and refuses the
-/// other two rather than ignore what they promise.
-pub(crate) fn sets_zip_limits(profile: Option<ZipWriteProfile>) -> bool {
-    profile.is_some_and(|profile| profile != ZipWriteProfile::NoLimits)
-}
-
-fn set_stream_limit(limits: &mut StreamLimits, flag: &str, value: &OsStr) -> Result<(), String> {
-    let number = value
-        .to_str()
-        .and_then(|text| text.parse::<u64>().ok())
-        .filter(|&number| number > 0)
-        .ok_or_else(|| format!("{flag} must be a positive integer"))?;
-    match flag {
-        "--max-entries" => limits.max_entries = number,
-        "--max-entry-bytes" => limits.max_entry_bytes = number,
-        "--max-total-bytes" => limits.max_total_bytes = number,
-        "--max-read-bytes" => limits.max_read_bytes = number,
-        "--time-limit-seconds" => limits.operation_timeout = Duration::from_secs(number),
-        MAX_MEMORY_BYTES => limits.decoder_memory = DecoderMemory::Allowed(number),
-        _ => unreachable!("checked stream limit option"),
-    }
-    Ok(())
-}
-
-struct ArchiveOptions {
-    path: PathBuf,
-    json: bool,
-    csv: bool,
-    /// List the provider-neutral container model instead of ZIP records.
-    container: bool,
-    policy: FilenamePolicy,
-    entries: Vec<u64>,
-    folders: Vec<String>,
-    name: Option<String>,
-    /// The destination folder of `move` or the parent of `new-folder`;
-    /// empty is the archive root.
-    destination: Option<String>,
-    output: Option<PathBuf>,
-    metadata_revision: Option<String>,
-    view_revision: Option<String>,
-    expected_rewrite: Option<String>,
-    limits: ArchiveLimits,
-    stream_limits: StreamLimits,
-    /// The ZIP write profile `--zip-write-limits` chose, the base of
-    /// `stream_limits`; it applies to a ZIP save only.
-    zip_profile: Option<ZipWriteProfile>,
-    /// The read and time limits a script set for the whole command.
-    budget: ScriptBudget,
-    /// What is left of `budget` once the archive is open.
-    remaining: Remaining,
-    format: ListingFormat,
-    expected_sha256: Option<String>,
-    /// The sha256sum list `hash --check` verifies, read before the archive
-    /// opens.
-    checksums: Option<PathBuf>,
-    filename_profile: Option<PathBuf>,
-    comment_choice: CommentChoice,
-    conversion: Option<(conversion::Format, conversion::Consent)>,
-    dry_run: bool,
-    publication: Publication,
-    /// The replacement archive comment for `comment`; empty removes it.
-    archive_comment: Option<String>,
-    /// What `password` does to the archive's password.
-    new_password: Option<NewPassword>,
-    encrypt_names: Option<bool>,
-    /// Placement, layout and conflict choices of `extract`.
-    extraction: ExtractionOptions,
-    /// Files and folders on disk for `update`.
-    sources: Vec<PathBuf>,
-    mode: UpdateMode,
-    skip_problems: bool,
-    /// Read the entries from their local headers (Scan for Entries).
-    scan_entries: bool,
-    /// Where the password of an encrypted archive comes from.
-    password: PasswordSource,
-    /// How to read the selected file (`--open-as`), when not by default.
-    open_as: Option<String>,
-    /// Entries to open as archives, one inside the other (`--inner`).
-    inner: Vec<InnerLayer>,
-    /// The most one private copy of an `--inner` entry may hold.
-    max_spool_bytes: Option<u64>,
-    /// Limits shared across all `--inner` levels, independent of each entry's size.
-    traversal_limits: TraversalLimits,
-    /// Files chosen for names the archive needs beside it (`--sidecar`),
-    /// such as the volumes of a set, by the name as the file system has
-    /// it.
-    sidecars: Vec<(OsString, PathBuf)>,
-    /// The entries to work on by rules instead of IDs, or for `update` the
-    /// files to take.
-    filter: filter::Filter,
-    /// The plan the preset of an extraction gave.
-    preset: Option<preset::Plan>,
-    /// What follows a successful extraction or save (`--after-*`).
-    after: Option<Rc<post_actions::Actions>>,
-}
-
-/// One `--inner ID[=INTERPRETATION]`: an entry of the archive before it,
-/// opened as an archive.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct InnerLayer {
-    entry: EntryId,
-    open_as: Option<String>,
-}
-
-fn archive_options(
-    operation: ArchiveOperation,
-    args: &[OsString],
-) -> Result<ArchiveOptions, String> {
-    let started = Instant::now();
-    let mut path = None;
-    let mut json = matches!(
-        operation,
-        ArchiveOperation::Inventory | ArchiveOperation::ExportEntry
-    );
-    let mut csv = false;
-    let mut container = false;
-    let mut policy = FilenamePolicy::default();
-    let mut entries = Vec::new();
-    let mut folders = Vec::new();
-    let mut name = None;
-    let mut destination = None;
-    let mut selected_ids = BTreeSet::new();
-    let mut output = None;
-    let mut metadata_revision = None;
-    let mut view_revision = None;
-    let mut expected_rewrite = None;
-    // The user started the command and can stop it, so opening the archive
-    // has no entry, metadata, read or time limit unless a flag sets one.
-    let mut limits = ArchiveLimits::user_started();
-    // Extraction, entry export and a ZIP save are started and watched by the
-    // user, so they have no entry, size, read or time limit unless a flag
-    // sets one or --zip-write-limits chooses a profile for the save.
-    let user_started = matches!(
-        operation,
-        ArchiveOperation::Extract | ArchiveOperation::ExportEntry | ArchiveOperation::Convert
-    );
-    let mut stream_limits = StreamLimits::user_started();
-    let mut zip_profile = None;
-    let mut limit_values = Vec::new();
-    let mut format = ListingFormat::default();
-    let mut expected_sha256 = None;
-    let mut filename_profile = None;
-    let mut policy_supplied = false;
-    let mut comment_choice = CommentChoice::default();
-    let mut conversion_consent = conversion::Consent::default();
-    let mut dry_run = false;
-    let mut archive_comment = None;
-    let mut new_password = None;
-    let mut encrypt_names = None;
-    let mut comment_file = None;
-    let mut checksum_file = None;
-    let mut in_place = false;
-    let mut overwrite = false;
-    let mut extraction = ExtractionOptions::default();
-    let mut sources = Vec::new();
-    let mut mode = UpdateMode::AddReplace;
-    let mut skip_problems = false;
-    let mut scan_entries = false;
-    let mut password = PasswordSource::None;
-    let mut open_as = None;
-    let mut inner = Vec::new();
-    let mut max_spool_bytes = None;
-    let mut traversal_limits = None;
-    let mut sidecars: Vec<(OsString, PathBuf)> = Vec::new();
-    let mut filter = filter::FilterArguments::default();
-    let mut preset = preset::PresetArguments::default();
-    let mut after = post_actions::Options::default();
-    let mut seen = BTreeSet::new();
-    let mut positional = false;
-    let mut args = args.iter();
-    while let Some(argument) = args.next() {
-        if !positional && argument == "--" {
-            positional = true;
-            continue;
-        }
-        let option = argument.to_str();
-        if !positional && option.is_some_and(|value| value.starts_with('-')) {
-            let option = option.expect("checked UTF-8 option");
-            if after.take(option, &mut args)? {
-                continue;
-            }
-            if !matches!(
-                option,
-                "--entry-encoding"
-                    | "--recover-entry"
-                    | "--entry-name"
-                    | "--entry"
-                    | "--folder"
-                    | "--choice"
-                    | "--inner"
-                    | "--sidecar"
-            ) && !filter::FilterArguments::REPEATABLE.contains(&option)
-                && !seen.insert(option)
-            {
-                return Err(format!("{option} may be supplied only once"));
-            }
-            if let Some(takes_value) = filter::FilterArguments::takes_value(option) {
-                let value = match takes_value {
-                    true => args
-                        .next()
-                        .ok_or_else(|| format!("{option} requires a value"))?
-                        .as_os_str(),
-                    false => OsStr::new(""),
-                };
-                filter.set(option, value)?;
-                continue;
-            }
-            if let Some(takes_value) = preset::PresetArguments::takes_value(option) {
-                let value = match takes_value {
-                    true => args
-                        .next()
-                        .ok_or_else(|| format!("{option} requires a value"))?
-                        .as_os_str(),
-                    false => OsStr::new(""),
-                };
-                preset.set(option, value)?;
-                continue;
-            }
-            if option == "--json" {
-                json = true;
-                continue;
-            }
-            if option == "--csv" {
-                csv = true;
-                continue;
-            }
-            if option == "--container" {
-                container = true;
-                continue;
-            }
-            if option == "--comment-recovery" {
-                comment_choice.recovery = true;
-                continue;
-            }
-            if matches!(option, "--allow-comment-loss" | "--allow-encryption-loss") {
-                if operation != ArchiveOperation::Convert {
-                    return Err(format!("{option} is a convert option"));
-                }
-                if option == "--allow-comment-loss" {
-                    conversion_consent.allow_comment_loss = true;
-                } else {
-                    conversion_consent.allow_encryption_loss = true;
-                }
-                continue;
-            }
-            if option == "--dry-run" {
-                dry_run = true;
-                continue;
-            }
-            if option == "--clear" {
-                archive_comment = Some(String::new());
-                continue;
-            }
-            if option == "--in-place" {
-                in_place = true;
-                continue;
-            }
-            if option == "--overwrite" {
-                overwrite = true;
-                continue;
-            }
-            if option == "--skip-problems" {
-                skip_problems = true;
-                continue;
-            }
-            if option == "--scan-entries" {
-                scan_entries = true;
-                continue;
-            }
-            if let Some(source) = PasswordSource::from_flag(option) {
-                password.choose(source)?;
-                continue;
-            }
-            if matches!(option, "--encrypt-names" | "--no-encrypt-names") {
-                if encrypt_names.replace(option == "--encrypt-names").is_some() {
-                    return Err("choose either --encrypt-names or --no-encrypt-names".into());
-                }
-                continue;
-            }
-            if let Some(change) = NewPassword::from_flag(option) {
-                if new_password.replace(change).is_some() {
-                    return Err(
-                        "choose one of --ask-new-password, --new-password-stdin and --remove-password"
-                            .into(),
-                    );
-                }
-                continue;
-            }
-            if option == "--flat" {
-                extraction.flatten = true;
-                continue;
-            }
-            if option == "--skip-empty-folders" {
-                extraction.skip_empty_folders = true;
-                continue;
-            }
-            if option == "--preserve-metadata" {
-                extraction.preserve_metadata = true;
-                continue;
-            }
-            if option == "--leave-out-download-mark" {
-                extraction.leave_out_download_mark = true;
-                continue;
-            }
-            if matches!(
-                option,
-                "--filename-encoding"
-                    | "--filename-encoding-mode"
-                    | "--entry-encoding"
-                    | "--recover-entry"
-                    | "--entry-name"
-            ) {
-                policy_supplied = true;
-            }
-            if STREAM_LIMIT_OPTIONS.contains(&option) {
-                let value = args
-                    .next()
-                    .ok_or_else(|| format!("{option} requires a value"))?;
-                limit_values.push((option, value));
-                continue;
-            }
-            if option == ZIP_WRITE_LIMITS {
-                let value = args
-                    .next()
-                    .ok_or_else(|| format!("{option} requires a value"))?;
-                zip_profile = Some(zip_write_profile(value)?);
-                continue;
-            }
-            if !matches!(
-                option,
-                "--filename-encoding"
-                    | "--filename-encoding-mode"
-                    | "--entry-encoding"
-                    | "--recover-entry"
-                    | "--entry-name"
-                    | "--entry"
-                    | "--folder"
-                    | "--name"
-                    | "--to"
-                    | "--parent"
-                    | "--output"
-                    | "--metadata-revision"
-                    | "--view-revision"
-                    | "--expect-rewrite"
-                    | "--max-bytes"
-                    | "--format"
-                    | "--expect"
-                    | "--filename-profile"
-                    | "--comment-encoding"
-                    | "--text"
-                    | "--text-file"
-                    | "--check"
-                    | "--into"
-                    | "--if-exists"
-                    | "--folders"
-                    | "--choice"
-                    | "--apple-double"
-                    | "--mode"
-                    | "--open-as"
-                    | "--inner"
-                    | "--max-spool-bytes"
-                    | "--max-inner-depth"
-                    | "--max-inner-decoded-bytes"
-                    | "--max-inner-temp-bytes"
-                    | "--sidecar"
-            ) {
-                return Err(format!(
-                    "unrecognized argument {option:?}; use -- before an option-like archive path"
-                ));
-            }
-            let value = args
-                .next()
-                .ok_or_else(|| format!("{option} requires a value"))?;
-            if option == "--text-file" {
-                if value.is_empty() {
-                    return Err("--text-file path must not be empty".into());
-                }
-                // Read after every argument is validated, so a misplaced
-                // option never waits on a terminal or a pipe.
-                comment_file = Some(PathBuf::from(value));
-                continue;
-            }
-            if option == "--sidecar" {
-                let (name, path) = split_sidecar(value).ok_or(
-                    "--sidecar takes NAME=PATH: the name the archive needs, then the file to use",
-                )?;
-                if sidecars.iter().any(|(given, _)| *given == name) {
-                    return Err(format!("--sidecar names {name:?} twice"));
-                }
-                sidecars.push((name, path));
-                continue;
-            }
-            if option == "--check" {
-                if value.is_empty() {
-                    return Err("--check path must not be empty".into());
-                }
-                checksum_file = Some(PathBuf::from(value));
-                continue;
-            }
-            if matches!(option, "--output" | "--filename-profile" | "--into") {
-                if matches!(option, "--output" | "--into")
-                    && value.as_encoded_bytes().starts_with(b"-")
-                {
-                    return Err(format!(
-                        "{option} requires a path. Prefix an option-like name with './'."
-                    ));
-                }
-                if value.is_empty() {
-                    return Err(format!("{option} path must not be empty"));
-                }
-                if option == "--filename-profile" {
-                    filename_profile = Some(PathBuf::from(value));
-                } else if output.replace(PathBuf::from(value)).is_some() {
-                    return Err("choose either --output or --into".into());
-                }
-                if option == "--into" {
-                    extraction.placement = Placement::ExistingDirectory;
-                }
-                continue;
-            }
-            let value = value
-                .to_str()
-                .ok_or_else(|| format!("{option} requires a UTF-8 value"))?;
-            match option {
-                "--filename-encoding" => policy.archive.encoding = encoding(value, true)?,
-                "--comment-encoding" => comment_choice.encoding = encoding(value, false)?,
-                "--filename-encoding-mode" => {
-                    policy.archive.recovery = match value {
-                        "fallback" => false,
-                        "force" => true,
-                        _ => return Err("filename encoding mode must be fallback or force".into()),
-                    }
-                }
-                "--entry-encoding" | "--recover-entry" => {
-                    let (id, label) = value
-                        .split_once('=')
-                        .ok_or("entry encoding must be ID=NAME")?;
-                    let id = id
-                        .parse::<u64>()
-                        .map_err(|_| "entry ID must be an unsigned integer")?;
-                    let recovery = option == "--recover-entry";
-                    let choice = FilenameChoice {
-                        encoding: encoding(label, !recovery)?,
-                        recovery,
-                        ..FilenameChoice::default()
-                    };
-                    if policy.entries.insert(id, choice).is_some() {
-                        return Err(format!("entry {id} has more than one filename override"));
-                    }
-                }
-                "--entry-name" => {
-                    let (id, candidate) = value
-                        .split_once('=')
-                        .ok_or("entry name must be ID=CANDIDATE")?;
-                    let id = id
-                        .parse::<u64>()
-                        .map_err(|_| "entry ID must be an unsigned integer")?;
-                    let representation = NameCandidateId::parse(candidate)
-                        .ok_or("unknown filename candidate; use a token from list --json")?;
-                    let choice = FilenameChoice {
-                        representation: Some(representation),
-                        ..FilenameChoice::default()
-                    };
-                    if policy.entries.insert(id, choice).is_some() {
-                        return Err(format!("entry {id} has more than one filename override"));
-                    }
-                }
-                "--entry" => {
-                    let id = value
-                        .parse::<u64>()
-                        .map_err(|_| "entry ID must be an unsigned integer")?;
-                    if !selected_ids.insert(id) {
-                        return Err(format!("entry {id} was selected more than once"));
-                    }
-                    entries.push(id);
-                }
-                "--format" => {
-                    format = match value {
-                        "csv" => ListingFormat::Csv,
-                        "text" => ListingFormat::Text,
-                        _ => return Err("listing format must be csv or text".into()),
-                    };
-                }
-                "--folder" => {
-                    if folders.iter().any(|folder| folder == value) {
-                        return Err(format!("folder {value:?} was selected more than once"));
-                    }
-                    folders.push(value.to_owned());
-                }
-                "--to" | "--parent" => {
-                    if destination.is_some() {
-                        return Err("--to and --parent cannot be combined".into());
-                    }
-                    let value = if operation == ArchiveOperation::Convert {
-                        value
-                    } else {
-                        value.trim_start_matches('/')
-                    };
-                    destination = Some(value.to_owned());
-                }
-                "--if-exists" => {
-                    extraction.files = conflict_choice(value)?;
-                    if !extraction.files.applies_to_files() {
-                        return Err(
-                            "--if-exists must be stop, skip, replace, keep-both or keep-newer"
-                                .into(),
-                        );
-                    }
-                }
-                "--apple-double" => extraction.apple_double = apple_double_choice(value)?,
-                "--folders" => {
-                    extraction.folders = conflict_choice(value)?;
-                    if !extraction.folders.applies_to_folders() {
-                        return Err("--folders must be merge, skip, keep-both or stop".into());
-                    }
-                }
-                "--choice" => {
-                    let (path, action) = value
-                        .rsplit_once('=')
-                        .ok_or("--choice must be PATH=ACTION")?;
-                    let path = path.trim_end_matches('/');
-                    if path.is_empty() {
-                        return Err("--choice needs an output path before =".into());
-                    }
-                    let choice = conflict_choice(action)?;
-                    if extraction.choices.insert(path.to_owned(), choice).is_some() {
-                        return Err(format!("--choice was given more than once for {path:?}"));
-                    }
-                }
-                "--mode" => {
-                    mode = UpdateMode::from_name(value)
-                        .ok_or("--mode must be add, update, freshen or sync")?;
-                }
-                "--text" => archive_comment = Some(value.to_owned()),
-                "--name" => name = Some(value.to_owned()),
-                "--metadata-revision" => {
-                    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                        return Err("metadata revision must be the 64-character hexadecimal token reported by list/info".into());
-                    }
-                    metadata_revision = Some(value.to_ascii_lowercase());
-                }
-                "--view-revision" => {
-                    if value.len() != 64
-                        || !value
-                            .bytes()
-                            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-                    {
-                        return Err("--view-revision requires the 64 lowercase hexadecimal characters reported by inventory".into());
-                    }
-                    view_revision = Some(value.to_owned());
-                }
-                "--expect-rewrite" => expected_rewrite = Some(rewrite_review::parse_id(value)?),
-                "--expect" => {
-                    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                        return Err(
-                            "--expect requires a 64-character hexadecimal SHA-256 digest".into(),
-                        );
-                    }
-                    expected_sha256 = Some(value.to_ascii_lowercase());
-                }
-                "--max-bytes" => {
-                    let maximum = value
-                        .parse::<u64>()
-                        .map_err(|_| "preview limit must be an unsigned integer")?;
-                    if !(1..=1024 * 1024).contains(&maximum) {
-                        return Err("preview limit must be between 1 and 1048576 bytes".into());
-                    }
-                    limits.max_preview_bytes = maximum;
-                }
-                "--open-as" => {
-                    if value.is_empty() {
-                        return Err("--open-as requires an interpretation, such as zip@4096".into());
-                    }
-                    open_as = Some(value.to_owned());
-                }
-                "--inner" => {
-                    let (id, choice) = match value.split_once('=') {
-                        Some((id, choice)) => (id, Some(choice)),
-                        None => (value, None),
-                    };
-                    let entry = id.parse::<EntryId>().map_err(
-                        |_| "--inner takes an entry ID, optionally followed by =INTERPRETATION",
-                    )?;
-                    if choice == Some("") {
-                        return Err("--inner ID= requires an interpretation after =".into());
-                    }
-                    inner.push(InnerLayer {
-                        entry,
-                        open_as: choice.map(str::to_owned),
-                    });
-                }
-                "--max-spool-bytes" => {
-                    let maximum = value
-                        .parse::<u64>()
-                        .ok()
-                        .filter(|maximum| *maximum > 0)
-                        .ok_or("--max-spool-bytes must be a positive integer")?;
-                    max_spool_bytes = Some(maximum);
-                }
-                "--max-inner-depth" | "--max-inner-decoded-bytes" | "--max-inner-temp-bytes" => {
-                    let maximum = value
-                        .parse::<u64>()
-                        .ok()
-                        .filter(|maximum| *maximum > 0)
-                        .ok_or_else(|| format!("{option} must be a positive integer"))?;
-                    let limits = traversal_limits.get_or_insert_with(TraversalLimits::default);
-                    match option {
-                        "--max-inner-depth" => {
-                            limits.max_depth = u32::try_from(maximum).map_err(|_| {
-                                format!("--max-inner-depth must be at most {}", u32::MAX)
-                            })?;
-                        }
-                        "--max-inner-decoded-bytes" => limits.max_decoded_bytes = maximum,
-                        "--max-inner-temp-bytes" => limits.max_temp_bytes = maximum,
-                        _ => unreachable!("validated inner limit"),
-                    }
-                }
-                _ => unreachable!("validated option"),
-            }
-        } else if path.is_none() {
-            path = Some(PathBuf::from(argument));
-        } else if operation == ArchiveOperation::Update {
-            if argument.is_empty() {
-                return Err("a path to add must not be empty".into());
-            }
-            sources.push(PathBuf::from(argument));
-        } else {
-            return Err("expected exactly one archive path".into());
-        }
-    }
-    let path = path
-        .filter(|path| !path.as_os_str().is_empty())
-        .ok_or("an archive path is required")?;
-    let mut plan = None;
-    if preset.is_used() {
-        if operation != ArchiveOperation::Extract {
-            return Err(
-                "--preset, --preset-file and --allow-programs are create and extract options"
-                    .into(),
-            );
-        }
-        let given = |option: &str| seen.contains(option);
-        let (resolved, shown) = preset.load()?.extract(
-            ExtractRequest {
-                explicit: ExtractPreset {
-                    placement: output.as_ref().map(|_| extraction.placement),
-                    existing_files: given("--if-exists").then_some(extraction.files),
-                    existing_folders: given("--folders").then_some(extraction.folders),
-                    flat: given("--flat").then_some(true),
-                    skip_empty_folders: given("--skip-empty-folders").then_some(true),
-                    preserve_metadata: given("--preserve-metadata").then_some(true),
-                    apple_double: given("--apple-double").then_some(extraction.apple_double),
-                    leave_out_download_mark: given("--leave-out-download-mark").then_some(true),
-                    filter: filter.chosen_rules()?,
-                    after: std::mem::take(&mut after).into_plan()?,
-                    ..ExtractPreset::default()
-                },
-                path: output.take(),
-                password_given: password != PasswordSource::None,
-                preset: None,
-                archive: &path,
-            },
-            dry_run || filter.wants_list(),
-        )?;
-        output = match resolved.destination {
-            Destination::Path(path) => Some(path),
-            Destination::Ask if filter.wants_list() => None,
-            Destination::Ask => {
-                return Err(
-                    "the preset asks for the destination: add --output with a new folder or --into with an existing one"
-                        .into(),
-                );
-            }
-        };
-        extraction = ExtractionOptions {
-            choices: extraction.choices,
-            ..resolved.options
-        };
-        let gitignore = filter.wants_inputs();
-        filter.resolve(resolved.filter, gitignore);
-        after.resolve(resolved.after);
-        // Without a terminal nothing is asked, and an archive that needs a
-        // password says so. One that needs none is extracted.
-        if resolved.password != PasswordPolicy::None
-            && password == PasswordSource::None
-            && password::terminal_available()
-        {
-            password = PasswordSource::Terminal;
-        }
-        plan = Some(shown);
-    }
-    let saves = matches!(
-        operation,
-        ArchiveOperation::Delete
-            | ArchiveOperation::Rename
-            | ArchiveOperation::Move
-            | ArchiveOperation::Copy
-            | ArchiveOperation::NewFolder
-            | ArchiveOperation::Comment
-            | ArchiveOperation::Password
-            | ArchiveOperation::ConvertFilenames
-            | ArchiveOperation::Update
-    );
-    if after.given() && !saves && operation != ArchiveOperation::Extract {
-        return Err(post_actions::WRONG_COMMAND.into());
-    }
-    if zip_profile.is_some() && !saves {
-        return Err(format!(
-            "{ZIP_WRITE_LIMITS} is an option of create and of the commands that save a ZIP"
-        ));
-    }
-    // The profile is the base; a limit flag changes one of its values.
-    if let Some(profile) = zip_profile {
-        stream_limits = profile.limits();
-    }
-    for (flag, value) in limit_values {
-        set_stream_limit(&mut stream_limits, flag, value)?;
-    }
-    if !saves
-        && !user_started
-        && let Some(option) = STREAM_LIMIT_OPTIONS
-            .iter()
-            .find(|option| seen.contains(**option) && !OPEN_LIMIT_OPTIONS.contains(option))
-    {
-        return Err(format!(
-            "{option} is an archive creation, editing, extraction or entry export option"
-        ));
-    }
-    // A limit a script sets bounds opening the archive too, so a commit and
-    // the archive it opened agree on the record count. The read and time
-    // limits are one budget: the operation gets what the open left.
-    let budget = ScriptBudget {
-        started,
-        time: seen
-            .contains("--time-limit-seconds")
-            .then_some(stream_limits.operation_timeout),
-        read_bytes: seen
-            .contains("--max-read-bytes")
-            .then_some(stream_limits.max_read_bytes),
-        memory: memory_option(seen.contains(MAX_MEMORY_BYTES), &stream_limits),
-    };
-    if seen.contains("--max-entries") {
-        limits.max_entries = stream_limits.max_entries;
-    }
-    if seen.contains(MAX_MEMORY_BYTES) {
-        limits.decoder_memory = stream_limits.decoder_memory;
-    }
-    if seen.contains("--max-read-bytes") {
-        limits.max_read_bytes = stream_limits.max_read_bytes;
-    }
-    if seen.contains("--time-limit-seconds") {
-        limits.operation_timeout = stream_limits.operation_timeout;
-    }
-    if (in_place || overwrite) && !saves {
-        return Err(
-            "--in-place and --overwrite are delete, rename, move, copy, new-folder, comment, password, convert-filenames and update options"
-                .into(),
-        );
-    }
-    let comment_sources = ["--text", "--text-file", "--clear"]
-        .iter()
-        .filter(|option| seen.contains(**option))
-        .count();
-    if comment_sources != 0 && operation != ArchiveOperation::Comment {
-        return Err("--text, --text-file and --clear are comment options".into());
-    }
-    if new_password.is_some() && operation != ArchiveOperation::Password {
-        return Err(
-            "--ask-new-password, --new-password-stdin and --remove-password are options of the password command"
-                .into(),
-        );
-    }
-    if encrypt_names.is_some()
-        && (operation != ArchiveOperation::Password
-            || !matches!(
-                new_password,
-                Some(NewPassword::Terminal | NewPassword::Stdin)
-            ))
-    {
-        return Err(
-            "--encrypt-names and --no-encrypt-names require setting a new password with the password command".into()
-        );
-    }
-    if in_place && (output.is_some() || overwrite) {
-        return Err("--in-place replaces the source archive and cannot be combined with --output or --overwrite".into());
-    }
-    if overwrite && output.is_none() {
-        return Err("--overwrite requires --output".into());
-    }
-    let publication = if in_place {
-        Publication::ReplaceSource
-    } else if overwrite {
-        Publication::ReplaceExisting
-    } else {
-        Publication::NewFile
-    };
-    let save_target_given = output.is_some() || in_place;
-    if expected_rewrite.is_some() && (!saves || dry_run || !save_target_given) {
-        return Err("--expect-rewrite requires a ZIP edit with --output or --in-place and cannot be combined with --dry-run".into());
-    }
-    let filters_entries = matches!(
-        operation,
-        ArchiveOperation::List
-            | ArchiveOperation::Test
-            | ArchiveOperation::Hash
-            | ArchiveOperation::Extract
-            | ArchiveOperation::Delete
-    );
-    if filter.has_rules() && !filters_entries && operation != ArchiveOperation::Update {
-        return Err(
-            "a filter is an option of list, test, hash, extract, delete, create and update".into(),
-        );
-    }
-    if filter.has_rules() && filters_entries && !entries.is_empty() {
-        return Err("choose entries with --entry or with a filter, not with both".into());
-    }
-    if filter.has_rules() && (checksum_file.is_some() || expected_sha256.is_some()) {
-        return Err("--check and --expect cannot be combined with a filter".into());
-    }
-    if filter.wants_inputs() && operation != ArchiveOperation::Update {
-        return Err("--gitignore is a create and update option".into());
-    }
-    let list_affected = filter.wants_list();
-    if list_affected && !filters_entries {
-        return Err(
-            "--list-affected is a list, test, hash, extract and delete option; for create and update use --dry-run"
-                .into(),
-        );
-    }
-    if operation == ArchiveOperation::Delete && filter.has_rules() && !filter.includes_something() {
-        return Err(
-            "delete needs a filter that says what to delete, such as --include; --exclude alone would delete everything else"
-                .into(),
-        );
-    }
-    if csv && (json || operation != ArchiveOperation::List && !list_affected) {
-        return Err(
-            "--csv is an option of list and of --list-affected, and cannot be combined with --json"
-                .into(),
-        );
-    }
-    if container && (!json || operation != ArchiveOperation::List || list_affected) {
-        return Err("--container is a list option and requires --json".into());
-    }
-    if expected_sha256.is_some() && (operation != ArchiveOperation::Hash || entries.len() != 1) {
-        return Err("--expect requires hash with exactly one --entry ID".into());
-    }
-    if checksum_file.is_some() && (operation != ArchiveOperation::Hash || !entries.is_empty()) {
-        return Err("--check requires hash without --entry or --expect".into());
-    }
-    if view_revision.is_some() && operation != ArchiveOperation::ExportEntry {
-        return Err("--view-revision is an export-entry option".into());
-    }
-    match operation {
-        ArchiveOperation::ExportEntry
-            if entries.len() != 1 || view_revision.is_none() || output.is_none() =>
-        {
-            return Err("export-entry requires exactly one --entry ID, --view-revision from inventory, and --output with a new file path".into());
-        }
-        ArchiveOperation::Preview if entries.len() != 1 => {
-            return Err("preview requires exactly one --entry ID".into());
-        }
-        ArchiveOperation::Extract if output.is_none() && !list_affected => {
-            return Err(
-                "extract requires --output with a new directory path or --into with an existing directory"
-                    .into(),
-            );
-        }
-        ArchiveOperation::Delete
-            if !list_affected
-                && (!save_target_given || entries.is_empty() && !filter.has_rules()) =>
-        {
-            return Err(
-                "delete requires at least one --entry ID or a filter, and --output with a new ZIP path, or --in-place".into(),
-            );
-        }
-        ArchiveOperation::FilenameProfile if output.is_none() => {
-            return Err("filename-profile requires --output with a new file path".into());
-        }
-        ArchiveOperation::Convert if output.is_none() || destination.is_none() => {
-            return Err(
-                "convert requires --to zip, 7z or tar and --output with a new archive path".into(),
-            );
-        }
-        ArchiveOperation::ConvertFilenames if !save_target_given && !dry_run => {
-            return Err(
-                "convert-filenames requires --output with a new ZIP path, --in-place, or --dry-run"
-                    .into(),
-            );
-        }
-        ArchiveOperation::Comment if comment_sources != 1 || !save_target_given => {
-            return Err(
-                "comment requires one of --text TEXT, --text-file FILE or --clear, and --output with a new ZIP path or --in-place"
-                    .into(),
-            );
-        }
-        ArchiveOperation::Password if new_password.is_none() || !save_target_given => {
-            return Err(
-                "password requires one of --ask-new-password, --new-password-stdin or --remove-password, and --output with a new archive path or --in-place"
-                    .into(),
-            );
-        }
-        ArchiveOperation::List
-        | ArchiveOperation::Inventory
-        | ArchiveOperation::FilenameProfile
-        | ArchiveOperation::Comment
-        | ArchiveOperation::Password
-        | ArchiveOperation::NewFolder
-        | ArchiveOperation::Update
-        | ArchiveOperation::Convert
-            if !entries.is_empty() =>
-        {
-            return Err(
-                "--entry is supported by info, export-listing, export-entry, preview, filename-preview, convert-filenames, extract, delete, rename, move, copy, test and hash"
-                    .into(),
-            );
-        }
-        ArchiveOperation::ExportListing if output.is_none() => {
-            return Err("export-listing requires --output with a new file path".into());
-        }
-        ArchiveOperation::Rename => {
-            let single_entry = entries.len() == 1 && folders.is_empty();
-            let single_folder = entries.is_empty() && folders.len() == 1 && !folders[0].is_empty();
-            if !(single_entry || single_folder)
-                || !save_target_given
-                || name.as_ref().is_none_or(String::is_empty)
-            {
-                return Err("rename requires one --entry ID or --folder PATH, --name BASENAME and --output ZIP or --in-place".into());
-            }
-        }
-        ArchiveOperation::Move
-            if (entries.is_empty() && folders.is_empty())
-                || folders.iter().any(String::is_empty)
-                || destination.is_none()
-                || !save_target_given =>
-        {
-            return Err("move requires at least one --entry ID or --folder PATH, --to FOLDER and --output ZIP or --in-place".into());
-        }
-        ArchiveOperation::Copy
-            if (entries.is_empty() && folders.is_empty())
-                || folders.iter().any(String::is_empty)
-                || destination.is_none()
-                || !save_target_given =>
-        {
-            return Err("copy requires at least one --entry ID or --folder PATH, --to FOLDER and --output ZIP or --in-place".into());
-        }
-        ArchiveOperation::Update if sources.is_empty() || (!save_target_given && !dry_run) => {
-            return Err(
-                "update requires at least one PATH to add, and --output with a new ZIP path, --in-place or --dry-run"
-                    .into(),
-            );
-        }
-        ArchiveOperation::NewFolder
-            if name.as_ref().is_none_or(String::is_empty) || !save_target_given =>
-        {
-            return Err(
-                "new-folder requires --name NAME and --output with a new ZIP path or --in-place"
-                    .into(),
-            );
-        }
-        _ => {}
-    }
-    if output.is_some()
-        && !matches!(
-            operation,
-            ArchiveOperation::Extract
-                | ArchiveOperation::ExportEntry
-                | ArchiveOperation::Delete
-                | ArchiveOperation::Rename
-                | ArchiveOperation::Move
-                | ArchiveOperation::Copy
-                | ArchiveOperation::NewFolder
-                | ArchiveOperation::Comment
-                | ArchiveOperation::Password
-                | ArchiveOperation::ExportListing
-                | ArchiveOperation::FilenameProfile
-                | ArchiveOperation::ConvertFilenames
-                | ArchiveOperation::Convert
-                | ArchiveOperation::Update
-        )
-    {
-        return Err("--output is an extract, export-entry, delete, rename, move, copy, new-folder, comment, password, export-listing, filename-profile, convert, convert-filenames or update option".into());
-    }
-    if name.is_some()
-        && !matches!(
-            operation,
-            ArchiveOperation::Rename | ArchiveOperation::NewFolder
-        )
-    {
-        return Err("--name is a rename and new-folder option".into());
-    }
-    if !folders.is_empty()
-        && !matches!(
-            operation,
-            ArchiveOperation::Rename | ArchiveOperation::Move | ArchiveOperation::Copy
-        )
-    {
-        return Err("--folder is a rename, move and copy option".into());
-    }
-    if seen.contains("--to")
-        && !matches!(
-            operation,
-            ArchiveOperation::Move
-                | ArchiveOperation::Copy
-                | ArchiveOperation::Update
-                | ArchiveOperation::Convert
-        )
-    {
-        return Err("--to is a move, copy, update and convert option".into());
-    }
-    if (seen.contains("--mode") || skip_problems) && operation != ArchiveOperation::Update {
-        return Err("--mode and --skip-problems are update options".into());
-    }
-    if scan_entries
-        && !matches!(
-            operation,
-            ArchiveOperation::List
-                | ArchiveOperation::Info
-                | ArchiveOperation::Preview
-                | ArchiveOperation::Extract
-                | ArchiveOperation::Test
-                | ArchiveOperation::Hash
-        )
-    {
-        return Err(
-            "--scan-entries is a list, info, preview, extract, test and hash option".into(),
-        );
-    }
-    if seen.contains("--parent") && operation != ArchiveOperation::NewFolder {
-        return Err("--parent is a new-folder option".into());
-    }
-    if seen.contains("--max-bytes") && operation != ArchiveOperation::Preview {
-        return Err("--max-bytes is a preview option".into());
-    }
-    if seen.contains("--format") && operation != ArchiveOperation::ExportListing {
-        return Err("--format is an export-listing option".into());
-    }
-    if filename_profile.is_some() && policy_supplied {
-        return Err("--filename-profile cannot be combined with filename policy flags".into());
-    }
-    if dry_run
-        && !saves
-        && !matches!(
-            operation,
-            ArchiveOperation::Extract | ArchiveOperation::Convert
-        )
-    {
-        return Err("--dry-run is an extraction, conversion or ZIP editing option".into());
-    }
-    let conversion = if operation == ArchiveOperation::Convert {
-        let format = destination.as_deref().and_then(conversion::Format::parse);
-        Some((
-            format.ok_or("--to must be zip, 7z or tar")?,
-            conversion_consent,
-        ))
-    } else {
-        None
-    };
-    if (seen.contains("--comment-encoding") || comment_choice.recovery)
-        && operation != ArchiveOperation::ConvertFilenames
-    {
-        return Err(
-            "--comment-encoding and --comment-recovery are convert-filenames options".into(),
-        );
-    }
-    let extraction_options = [
-        "--into",
-        "--if-exists",
-        "--folders",
-        "--choice",
-        "--flat",
-        "--skip-empty-folders",
-        "--preserve-metadata",
-        "--leave-out-download-mark",
-        "--apple-double",
-    ];
-    if operation != ArchiveOperation::Extract
-        && let Some(option) = extraction_options
-            .iter()
-            .find(|option| seen.contains(**option))
-    {
-        return Err(format!("{option} is an extract option"));
-    }
-    comment_choice
-        .validate()
-        .map_err(|error| error.to_string())?;
-    if operation == ArchiveOperation::ConvertFilenames
-        && !entries.is_empty()
-        && metadata_revision.is_none()
-    {
-        return Err("selected UTF-8 conversion requires --metadata-revision from list/info".into());
-    }
-    if operation == ArchiveOperation::FilenamePreview
-        && !entries.is_empty()
-        && policy.entries.keys().any(|id| !selected_ids.contains(id))
-    {
-        return Err("filename-preview overrides must belong to the selected --entry scope".into());
-    }
-    policy.validate()?;
-    if !policy.entries.is_empty() && metadata_revision.is_none() {
-        return Err(
-            "per-entry filename overrides require --metadata-revision from list/info".into(),
-        );
-    }
-    if let Some(file) = comment_file {
-        archive_comment = Some(read_comment_file(&file)?);
-    }
-    if scan_entries && password != PasswordSource::None {
-        return Err("--scan-entries reads ZIP headers and takes no password".into());
-    }
-    if scan_entries && (open_as.is_some() || !inner.is_empty()) {
-        return Err(
-            "--scan-entries reads ZIP headers and cannot be combined with --open-as or --inner"
-                .into(),
-        );
-    }
-    if inner.is_empty() {
-        if max_spool_bytes.is_some() {
-            return Err("--max-spool-bytes is an --inner option".into());
-        }
-        if traversal_limits.is_some() {
-            return Err("--max-inner-* limits require --inner".into());
-        }
-    }
-    if scan_entries && !sidecars.is_empty() {
-        return Err("--scan-entries reads one ZIP file and takes no --sidecar".into());
-    }
-    let checksums = checksum_file;
-    let filter = filter.finish()?;
-    let after = after.into_actions(json, dry_run)?;
-    if operation == ArchiveOperation::Convert && after.is_some() {
-        return Err("convert does not take --after options".into());
-    }
-    if mode == UpdateMode::Synchronize && after.as_ref().is_some_and(|after| after.moves_sources())
-    {
-        return Err(
-            "with --mode sync the archive follows the folder, so the folder cannot be moved away after it"
-                .into(),
-        );
-    }
-    Ok(ArchiveOptions {
-        path,
-        json,
-        csv,
-        container,
-        policy,
-        entries,
-        folders,
-        name,
-        destination,
-        output,
-        metadata_revision,
-        view_revision,
-        expected_rewrite,
-        limits,
-        stream_limits,
-        zip_profile,
-        budget,
-        remaining: Remaining::default(),
-        format,
-        expected_sha256,
-        checksums,
-        filename_profile,
-        comment_choice,
-        conversion,
-        dry_run,
-        publication,
-        archive_comment,
-        new_password,
-        encrypt_names,
-        extraction,
-        sources,
-        mode,
-        skip_problems,
-        scan_entries,
-        password,
-        open_as,
-        inner,
-        max_spool_bytes,
-        traversal_limits: traversal_limits.unwrap_or_default(),
-        sidecars,
-        filter,
-        preset: plan,
-        after,
-    })
-}
 
 /// Split `--sidecar NAME=PATH` at its first `=`. Both are the platform's
 /// own: a name the archive needs on Linux need not be UTF-8, and is given
@@ -2108,7 +401,7 @@ fn update_archive(
             );
         }
         let text = format!(
-            "{}arcforge-cli: {} of the paths cannot be added as asked; nothing was saved.\n\
+            "{}error: {} of the paths cannot be added as asked; nothing was saved.\n\
              Use --skip-problems to save the other changes, or --dry-run to review the plan.\n",
             plan_text(&plan, &summary, true),
             summary.problems,
@@ -2310,23 +603,6 @@ fn summary_text(summary: &PlanSummary) -> String {
     text
 }
 
-/// `--apple-double`: apply, which only macOS can, keep or skip.
-fn apple_double_choice(value: &str) -> Result<AppleDoubleChoice, String> {
-    match AppleDoubleChoice::from_key(value) {
-        Some(choice) if choice.is_available() => Ok(choice),
-        Some(_) => Err(
-            "--apple-double apply needs macOS, which stores this metadata; use keep or skip".into(),
-        ),
-        None => Err("--apple-double must be apply (macOS only), keep or skip".into()),
-    }
-}
-
-fn conflict_choice(value: &str) -> Result<ConflictChoice, String> {
-    ConflictChoice::parse(value).ok_or_else(|| {
-        format!("unknown action {value:?}; use stop, skip, replace, keep-both, keep-newer or merge")
-    })
-}
-
 /// Read and check the checksum list of `hash --check` before the archive
 /// opens. The list is read a line at a time, so it can be of any length;
 /// the file stays open, and the check reads it twice more.
@@ -2342,37 +618,6 @@ fn read_checksum_file(
             usage_error(&format!("--check {}: {error}", path.display()))
         }
         ChecksumCheckError::Archive(error) => archive_error(error, json),
-    })
-}
-
-/// Read a comment file without loading more than any archive's comment can
-/// hold. The archive's own limit is checked when the comment is staged.
-fn read_comment_file(path: &Path) -> Result<String, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| {
-            file.take(MAX_ARCHIVE_COMMENT_BYTES as u64 + 1)
-                .read_to_end(&mut bytes)
-        })
-        .map_err(|error| format!("could not read --text-file: {error}"))?;
-    if bytes.len() > MAX_ARCHIVE_COMMENT_BYTES {
-        return Err(format!(
-            "--text-file is longer than the {MAX_ARCHIVE_COMMENT_BYTES} bytes any archive comment can hold"
-        ));
-    }
-    String::from_utf8(bytes).map_err(|_| "--text-file must contain UTF-8 text".into())
-}
-
-fn encoding(label: &str, allow_auto: bool) -> Result<Option<FilenameEncoding>, String> {
-    if allow_auto && label.eq_ignore_ascii_case("auto") {
-        return Ok(None);
-    }
-    FilenameEncoding::parse(label).map(Some).ok_or_else(|| {
-        format!(
-            "unsupported filename encoding {label:?}; available choices: {}",
-            filename_encoding_names(allow_auto)
-        )
     })
 }
 
@@ -2416,6 +661,15 @@ fn archive_operation(
         }
     };
     options.charge_open(&snapshot);
+    if style::verbose() {
+        let capabilities = snapshot.capabilities();
+        envelope::note(&format!(
+            "Opened {} as {} with {}.",
+            escape_display(&snapshot.source),
+            capabilities.format.label,
+            capabilities.provider
+        ));
+    }
     if options
         .metadata_revision
         .as_ref()
@@ -2496,7 +750,7 @@ fn archive_operation(
                 Err(InventoryError::Output(error)) => Output {
                     code: 1,
                     text: format!(
-                        "arcforge-cli: inventory output failed: {}\n",
+                        "error: inventory output failed: {}\n",
                         escape_display(&error.to_string())
                     ),
                 },
@@ -2521,10 +775,27 @@ fn archive_operation(
                 &cancel,
                 &mut warnings,
             ) {
+                Ok(entry) if !options.json => {
+                    let name = snapshot.entry(entry.entry_id).map_or_else(
+                        || format!("entry {}", entry.entry_id),
+                        |entry| format!("“{}”", entry.name.shown()),
+                    );
+                    let mut text = format!(
+                        "Wrote {name} to {} ({} bytes).",
+                        escape_display(&destination.to_string_lossy()),
+                        entry.bytes_written
+                    );
+                    if entry.crc32_verified {
+                        text.push_str(" Data verified.");
+                    }
+                    text.push('\n');
+                    text.push_str(&warning_lines(&warnings));
+                    Output { code: 0, text }
+                }
                 Ok(entry) => Output {
                     code: 0,
                     text: envelope::json_line(
-                        "entry_export",
+                        "export-entry",
                         serde_json::json!({
                             "entry_id":entry.entry_id,"view_revision":view_revision,
                             "bytes_written":entry.bytes_written,"crc32_verified":entry.crc32_verified,
@@ -2532,7 +803,7 @@ fn archive_operation(
                         }),
                     ),
                 },
-                Err(error) => archive_error_with_warnings(error, true, &warnings),
+                Err(error) => archive_error_with_warnings(error, options.json, &warnings),
             }
         }
         ArchiveOperation::List if options.csv => {
@@ -2634,7 +905,7 @@ fn archive_operation(
             progress.clear();
             match exported {
                 Ok(report) if options.json => {
-                    json_output(serde_json::json!({"kind":"export_listing","data":report}))
+                    json_output(serde_json::json!({"kind":"export-listing","data":report}))
                 }
                 Ok(report) => Output {
                     code: 0,
@@ -3062,7 +1333,7 @@ fn archive_operation(
             let result = options.save_edits(&snapshot, edits, &cancel);
             match result {
                 Ok(saved) if options.json => {
-                    json_output(serde_json::json!({"kind":"new_folder","data":saved.report}))
+                    json_output(serde_json::json!({"kind":"mkdir","data":saved.report}))
                 }
                 Ok(saved) => Output {
                     code: 0,
@@ -3124,7 +1395,9 @@ fn archive_operation(
             }
         }
         ArchiveOperation::Password => change_password(&snapshot, &options, &cancel),
-        _ => command_error(CommandError::NotImplemented(operation.name()), options.json),
+        ArchiveOperation::Create | ArchiveOperation::PortableCleanup => {
+            unreachable!("{} has its own path", operation.name())
+        }
     }
 }
 
@@ -3145,7 +1418,7 @@ fn change_password(
         Ok(None) => {
             return Output {
                 code: 4,
-                text: "arcforge-cli: no password was given; nothing was saved.\n".into(),
+                text: "error: no password was given; nothing was saved.\n".into(),
             };
         }
         Err(error) => return usage_error(&error),
@@ -3521,7 +1794,7 @@ fn extraction_report_output(
         .map(ToString::to_string)
         .unwrap_or_else(|| "operation did not complete".into());
     let mut text = format!(
-        "arcforge-cli: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n",
+        "error: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n",
         escape_display(&reason),
         escape_display(&report.destination),
         report.completed_entries.len(),
@@ -3734,7 +2007,7 @@ fn stream_output(
         Err(error) => Output {
             code: 1,
             text: format!(
-                "arcforge-cli: output failed: {}\n",
+                "error: output failed: {}\n",
                 escape_display(&error.to_string())
             ),
         },
@@ -3780,10 +2053,6 @@ impl ArchiveOptions {
             }),
             _ => after.prepare(|plan, host| PreparedPostActions::for_edit(plan, target, host)),
         }
-    }
-
-    fn has_save_target(&self) -> bool {
-        self.output.is_some() || self.publication == Publication::ReplaceSource
     }
 
     fn rewrite_preview(
@@ -3913,7 +2182,7 @@ fn save_error(error: ArchiveError, json: bool) -> Output {
         if save_outcome(&error) == "unchanged" {
             output
                 .text
-                .push_str("arcforge-cli: no archive was replaced or created.\n");
+                .push_str("error: no archive was replaced or created.\n");
         }
         return output;
     }
@@ -3982,7 +2251,7 @@ fn open_with_password(
         PasswordSource::Stdin => Some(password::read_stdin().map_err(|error| usage_error(&error))?),
         PasswordSource::Terminal if !password::terminal_available() => {
             return Err(usage_error(
-                "--ask-password needs a terminal; in a script use --password-stdin",
+                "'--ask-password' needs a terminal. In a script use '--password-stdin'",
             ));
         }
         _ => None,
@@ -4370,7 +2639,7 @@ fn inner_failure(
         );
     }
     let mut text = format!(
-        "arcforge-cli: {} did not open as an archive: {}\n",
+        "error: {} did not open as an archive: {}\n",
         layer_label(parent, layer),
         escape_display(&error.to_string())
     );
@@ -4418,16 +2687,16 @@ fn recovery_hint(path: &Path, failure: &arcforge_core::archive::OpenFailure) -> 
         OpenFailure::UnsupportedLayout {
             layout: UnsupportedLayout::RarRecoveryVolume,
         } => {
-            "Check the set with check-volumes, and rebuild its missing or damaged volumes with rebuild-volumes.\n"
+            "Check the set with 'afc volumes check', and rebuild its missing or damaged volumes with 'afc volumes rebuild'.\n"
         }
         OpenFailure::MissingSidecar { kind, .. }
             if kind.starts_with("volume")
                 && arcforge_core::archive::rar::recovery_volumes_beside(path) =>
         {
-            "Recovery volumes of the set are beside it: rebuild the missing volume with rebuild-volumes.\n"
+            "Recovery volumes of the set are beside it: rebuild the missing volume with 'afc volumes rebuild'.\n"
         }
         OpenFailure::BrokenArchive { format: "RAR", .. } => {
-            "If the archive has a recovery record, repair writes a repaired copy: repair FILE --output NEW.\n"
+            "If the archive has a recovery record, 'afc repair <rar> -o <file>' writes a repaired copy.\n"
         }
         _ => "",
     }
@@ -4452,7 +2721,7 @@ fn open_failure(path: &Path, error: ArchiveError, json: bool) -> Output {
         .file_name()
         .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
     let mut text = format!(
-        "arcforge-cli: {}\n{}\n",
+        "error: {}\n{}\n",
         escape_display(&diagnosis.failure.summary(&name)),
         escape_display(&diagnosis.failure.explanation())
     );
@@ -4538,14 +2807,6 @@ pub(crate) fn memory_hint(error: &ArchiveError) -> Option<String> {
     })
 }
 
-/// The `--max-memory-bytes` value of `limits`, when the command gave it.
-fn memory_option(given: bool, limits: &StreamLimits) -> Option<u64> {
-    match limits.decoder_memory {
-        DecoderMemory::Allowed(bytes) if given => Some(bytes),
-        _ => None,
-    }
-}
-
 /// The exit code for a failed archive operation: 2 for a volume size too
 /// small for a set, as for another option that cannot be used, 7 for a
 /// layout ArcForge does not read, as for such a format, 14 for a
@@ -4578,7 +2839,7 @@ fn archive_error_with_warnings(error: ArchiveError, json: bool, warnings: &[Stri
         return error_output(code, data);
     }
     let text = format!(
-        "arcforge-cli: {}\n{}{}",
+        "error: {}\n{}{}",
         escape_display(&error.to_string()),
         error_hint(&error).unwrap_or_default(),
         warning_lines(warnings)
@@ -4589,8 +2850,7 @@ fn archive_error_with_warnings(error: ArchiveError, json: bool, warnings: &[Stri
 fn render_text(result: CommandResult) -> String {
     match result {
         CommandResult::Version(info) => format!("{} {} ({})", info.name, info.version, info.stage),
-        // `commands` lists this program's own commands too.
-        CommandResult::Commands(_) => discovery::output(false).text.trim_end().to_owned(),
+        CommandResult::Commands(_) => unreachable!("the command line lists its own commands"),
         CommandResult::Doctor(report) => format!(
             "ArcForge {} ({})\nReady for archive operations: {}\nArchive providers: {}\nSupported archive formats: {}\nFormat records: {} ({} offered, {} pending; see formats)\nCodec libraries: {}\n{}",
             report.application.version,
@@ -4697,44 +2957,20 @@ fn render_formats(report: &arcforge_core::archive::support::SupportReport) -> St
     text.trim_end().to_owned()
 }
 
-fn editor_digest(value: &OsStr) -> Option<[u8; 32]> {
-    let value = value.to_str()?;
-    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return None;
-    }
+/// The bytes of a digest that the command line accepted.
+fn editor_digest(value: &str) -> [u8; 32] {
     let mut digest = [0; 32];
     for (index, byte) in digest.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).ok()?;
+        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
+            .expect("the parser accepts only 64 hexadecimal digits");
     }
-    Some(digest)
+    digest
 }
 
+/// Something that only the run of a command finds out and that is still a
+/// mistake in how it was called.
 fn usage_error(message: &str) -> Output {
-    Output {
-        code: 2,
-        text: format!("arcforge-cli: {}. See --help.\n", escape_display(message)),
-    }
-}
-
-fn command_error(error: CommandError, json: bool) -> Output {
-    let code = match error {
-        CommandError::UnknownCommand(_) | CommandError::ArgumentsRequired(_) => 2,
-        CommandError::NotImplemented(_) => 3,
-    };
-    match (json, &error) {
-        (true, CommandError::NotImplemented(command)) => error_output(
-            code,
-            serde_json::json!({"error": {
-                "kind": "not_implemented",
-                "command": command,
-                "message": error.to_string(),
-            }}),
-        ),
-        _ => Output {
-            code,
-            text: format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
-        },
-    }
+    Usage::from(message).output()
 }
 
 /// The `NAME=PATH` argument a `--sidecar` hint shows, so that it can be
@@ -4798,6 +3034,16 @@ fn sidecar_name_argument(native: &OsStr, reference: &str) -> String {
     quoted
 }
 
+/// What the program does with a command line.
+#[cfg(test)]
+fn run_line(args: &[&std::ffi::OsStr], stdout: &mut dyn Write) -> Output {
+    let args: Vec<_> = args.iter().map(|&argument| argument.to_owned()).collect();
+    match cli::read(&args, System::CURRENT) {
+        Ok(request) => run(request, stdout),
+        Err(mistake) => mistake.output(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4806,19 +3052,16 @@ mod tests {
 
     #[test]
     fn editor_saved_requires_the_completed_digest_and_ignores_ordinary_files() {
-        let command = [
-            OsString::from("editor-saved"),
-            OsString::from("ordinary-file.txt"),
-        ];
         let mut output = Vec::new();
-        assert_eq!(run(&command, &mut output).code, 2);
-
-        let mut command = command.to_vec();
-        command.push("wrong".into());
-        assert_eq!(run(&command, &mut output).code, 2);
-        command[2] = "7f".repeat(32).into();
-        assert_eq!(editor_digest(&command[2]), Some([127; 32]));
-        assert_eq!(run(&command, &mut output).code, 0);
+        let mut code = |args: &[&str]| {
+            let args: Vec<_> = args.iter().map(OsStr::new).collect();
+            run_line(&args, &mut output).code
+        };
+        assert_eq!(code(&["editor-saved", "ordinary-file.txt"]), 2);
+        assert_eq!(code(&["editor-saved", "ordinary-file.txt", "wrong"]), 2);
+        let digest = "7f".repeat(32);
+        assert_eq!(editor_digest(&digest), [127; 32]);
+        assert_eq!(code(&["editor-saved", "ordinary-file.txt", &digest]), 0);
     }
 
     /// Reading the `._` files before an extraction or its review is shown
@@ -4906,7 +3149,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&document).unwrap(),
-            r#"{"data":{"a":1,"entries":[3,4],"z":2},"kind":"list","schema_version":1}"#
+            r#"{"data":{"a":1,"entries":[3,4],"z":2},"kind":"list","schema_version":2}"#
         );
         let mut written = Vec::new();
         assert_eq!(stream_json(&document, &mut written).code, 0);
@@ -5020,7 +3263,7 @@ mod tests {
         let output = extraction_report_output("snapshot", "revision", report, false, None);
         assert_eq!(output.code, 4);
         for line in [
-            "arcforge-cli: extraction failed: archive I/O failed: \"b.txt\" could not be flushed to the network volume: Disk quota exceeded\n",
+            "error: extraction failed: archive I/O failed: \"b.txt\" could not be flushed to the network volume: Disk quota exceeded\n",
             "Completed entries: 1 of 3\n",
             "Incomplete entry: 1 b.txt (6 bytes; not verified)\n",
         ] {

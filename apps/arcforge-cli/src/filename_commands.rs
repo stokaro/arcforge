@@ -11,9 +11,10 @@ use arcforge_core::archive::{
     write_filename_profile,
 };
 
+use super::options::ArchiveOptions;
 use super::{
-    ArchiveOptions, Output, archive_error, error_output, json_output, rewrite_review, save_error,
-    saved_text, write_metadata_policy,
+    Output, archive_error, error_output, json_output, rewrite_review, save_error, saved_text,
+    write_metadata_policy,
 };
 
 pub(super) fn preview(
@@ -69,7 +70,7 @@ pub(super) fn preview(
         Err(error) => return operation_error(&source, error, options.json),
     };
     if options.json {
-        return super::tagged_json("filename_preview", &preview);
+        return super::tagged_json("names-preview", &preview);
     }
     let mut text = format!(
         "Snapshot: {}\nMetadata revision: {}\nFilename policy can apply: {}\nPaths ready for placement: {}\n",
@@ -133,7 +134,7 @@ pub(super) fn export_profile(
         });
     match result {
         Ok(profile) if options.json => json_output(serde_json::json!({
-            "kind":"filename_profile",
+            "kind":"names-export-profile",
             "data":{
                 "profile":profile,
                 "destination":options.output.as_deref().expect("validated profile output").to_string_lossy(),
@@ -142,7 +143,7 @@ pub(super) fn export_profile(
         Ok(_) => Output {
             code: 0,
             text: format!(
-                "Exported filename decisions to {}.\nMetadata revision: {}\nGUI history was not changed; load this profile explicitly with --filename-profile.\n",
+                "Exported filename decisions to {}.\nMetadata revision: {}\nThe choices of the desktop were not changed. Use this profile with --filename-profile.\n",
                 escape_display(
                     &options
                         .output
@@ -204,7 +205,7 @@ pub(super) fn convert(
             None
         };
         if options.json {
-            return rewrite_review::plan_json("convert_filenames_preview", &plan, rewrite);
+            return rewrite_review::plan_json("names-convert-plan", &plan, rewrite);
         }
         let mut text = format!(
             "Snapshot: {}\nMetadata revision: {}\n",
@@ -246,7 +247,7 @@ pub(super) fn convert(
     let result = options.save_edits(snapshot, edits, cancel);
     match result {
         Ok(saved) if options.json => json_output(serde_json::json!({
-            "kind":"convert_filenames", "data":{"plan":plan,"report":saved.report},
+            "kind":"names-convert", "data":{"plan":plan,"report":saved.report},
         })),
         Ok(saved) => Output {
             code: 0,
@@ -278,7 +279,7 @@ pub(super) fn save_operation_error(
     if !json {
         output
             .text
-            .push_str("arcforge-cli: no archive was replaced or created.\n");
+            .push_str("No archive was replaced or created.\n");
     } else if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&output.text) {
         value["data"]["outcome"] = serde_json::json!("unchanged");
         output.text = format!("{value}\n");
@@ -295,7 +296,7 @@ pub(super) fn profile_error(error: FilenameProfileError, json: bool) -> Output {
     }
     Output {
         code: 4,
-        text: format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
+        text: format!("error: {}\n", escape_display(&error.to_string())),
     }
 }
 
@@ -313,7 +314,7 @@ pub(super) fn operation_error(
         let mut output = archive_error(error, false);
         let _ = writeln!(
             output.text,
-            "Review filename-preview --json. Choose --entry-encoding ID=ENCODING, --recover-entry ID=ENCODING, or --entry-name ID=CANDIDATE with --metadata-revision {}. Accept a provisional CP437 name with --entry-encoding ID=cp437.",
+            "Look at 'afc names preview --json'. Choose --entry-encoding ID=ENCODING, --recover-entry ID=ENCODING, or --entry-name ID=CANDIDATE with --metadata-revision {}. Accept a provisional CP437 name with --entry-encoding ID=cp437.",
             snapshot.metadata_revision
         );
         return output;
@@ -338,7 +339,7 @@ pub(super) fn operation_error(
                 "schema_version":1,
                 "affected_entry_ids":ids,
                 "metadata_revision":snapshot.metadata_revision,
-                "preview_command":"filename-preview",
+                "preview_command":"names preview",
                 "revision_option":"--metadata-revision",
                 "fallback_option":"--entry-encoding ID=ENCODING",
                 "recovery_option":"--recover-entry ID=ENCODING",

@@ -35,7 +35,7 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
     let staging = directory.0.join("stage");
     fs::create_dir_all(staging.join("folder"))?;
     fs::write(staging.join("folder/žluťoučký.txt"), b"archive payload")?;
-    fs::write(staging.join("arcforge-cli"), b"executable payload")?;
+    fs::write(staging.join("afc"), b"executable payload")?;
     fs::write(staging.join("empty.txt"), b"")?;
     let service_menus = [DOLPHIN_SERVICE_MENU, DOLPHIN_ARCHIVE_MENU];
     for service in service_menus {
@@ -68,7 +68,7 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
         .read_to_string(&mut content)?;
     assert_eq!(content, "archive payload");
     assert_eq!(
-        zip.by_name("bundle/arcforge-cli")?
+        zip.by_name("bundle/afc")?
             .unix_mode()
             .map(|mode| mode & 0o777),
         Some(0o755)
@@ -97,7 +97,7 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
         contents.insert(path, (bytes, entry.header().mode()?));
     }
     assert_eq!(contents["bundle/folder/žluťoučký.txt"].0, "archive payload");
-    assert_eq!(contents["bundle/arcforge-cli"].1, 0o755);
+    assert_eq!(contents["bundle/afc"].1, 0o755);
     for service in service_menus {
         assert_eq!(contents[&format!("bundle/{service}")].1, 0o755);
     }
@@ -199,7 +199,7 @@ fn macos_gui_bundle_requires_the_sdk_that_enables_liquid_glass() -> Result<()> {
     let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
     let directory = TestDirectory::new();
     let gui = directory.0.join("arcforge");
-    let cli = directory.0.join("arcforge-cli");
+    let cli = directory.0.join("afc");
     for (name, cpu) in [
         ("aarch64-apple-darwin", 0x0100_000c_u32),
         ("x86_64-apple-darwin", 0x0100_0007_u32),
@@ -231,7 +231,7 @@ fn macos_executables_run_on_exactly_the_published_minimum() -> Result<()> {
     let manifest = crate::release::Manifest::load(&crate::workspace_root()?)?;
     let target = manifest.target("aarch64-apple-darwin")?;
     let directory = TestDirectory::new();
-    let cli = directory.0.join("arcforge-cli");
+    let cli = directory.0.join("afc");
     let system = [
         "/usr/lib/libSystem.B.dylib",
         "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
@@ -321,7 +321,7 @@ fn macos_gui_bundle_reads_sdk_from_the_intel_minimum_version_command() -> Result
 fn windows_gui_bundle_requires_a_graphical_subsystem() -> Result<()> {
     let directory = TestDirectory::new();
     let gui = directory.0.join("arcforge.exe");
-    let cli = directory.0.join("arcforge-cli.exe");
+    let cli = directory.0.join("afc.exe");
     let target = "x86_64-pc-windows-msvc";
     // The headers end with NumberOfRvaAndSizes, zero: no imports.
     let mut bytes = [0_u8; 200];
@@ -535,7 +535,7 @@ fn elf_with_libraries(needed: &[&str], search: &[&str]) -> Vec<u8> {
 #[test]
 fn linux_executables_load_only_the_documented_runtime() -> Result<()> {
     let directory = TestDirectory::new();
-    let cli = directory.0.join("arcforge-cli");
+    let cli = directory.0.join("afc");
     let helper = directory.0.join("arcforge-alert-gtk");
     let glibc = [
         "libgcc_s.so.1",

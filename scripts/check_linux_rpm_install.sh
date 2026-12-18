@@ -20,7 +20,7 @@ test "$(rpm -qp --queryformat "$identity" "$previous")" = "arcforge $version 0 $
 test "$(rpm -qp --queryformat "$identity" "$package")" = "arcforge $version 1 $architecture"
 executable_digests() {
     rpm -qp --queryformat '[%{FILENAMES} %{FILEDIGESTS}\n]' "$1" |
-        grep -E '^/usr/bin/arcforge(-cli|-alert-gtk)? [0-9a-f]{64}$' | sort
+        grep -E '^/usr/bin/(arcforge|afc|arcforge-alert-gtk) [0-9a-f]{64}$' | sort
 }
 expected=$(executable_digests "$package")
 test "$(printf '%s\n' "$expected" | wc -l)" -eq 3
@@ -57,6 +57,21 @@ check_file_association() {
     as_user gio mime application/zip | sed -n '1p' | grep -E 'probe-archive\.desktop$'
 }
 
+# A program named afc that no package owns stays, and the install stops.
+printf '#!/bin/sh\necho another afc\n' > /usr/bin/afc
+chmod 0755 /usr/bin/afc
+foreign=$(sha256sum /usr/bin/afc)
+if dnf -y --setopt=install_weak_deps=False install "$previous"; then
+    echo "The package replaced an afc that no package owns" >&2
+    exit 1
+fi
+test "$foreign" = "$(sha256sum /usr/bin/afc)"
+if rpm -q arcforge >/dev/null 2>&1; then
+    echo "A refused install left ArcForge installed" >&2
+    exit 1
+fi
+rm /usr/bin/afc
+
 dnf -y --setopt=install_weak_deps=False install "$previous"
 test "$(rpm -q --queryformat "$identity" arcforge)" = "arcforge $version 0 $architecture"
 retired_icon=/usr/share/icons/hicolor/scalable/apps/org.stokaro.arcforge-retired.svg
@@ -67,7 +82,7 @@ check_file_association
 as_user bash -es <<'ORIGINAL_ARCHIVE'
     cd "$HOME"
     printf "Keep this archive through install and removal\n" > existing.txt
-    /usr/bin/arcforge-cli create existing.txt --output existing.zip
+    /usr/bin/afc create existing.zip existing.txt
 ORIGINAL_ARCHIVE
 existing_archive=$(sha256sum "$scratch/user/existing.zip")
 
@@ -77,7 +92,7 @@ test ! -e "$retired_icon"
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
 rpm --verify arcforge
-for program in arcforge arcforge-cli arcforge-alert-gtk; do
+for program in arcforge afc arcforge-alert-gtk; do
     test -x "/usr/bin/$program"
     test "$(rpm -qf --queryformat '%{NAME}' "/usr/bin/$program")" = arcforge
 done
@@ -110,19 +125,19 @@ as_user bash -es <<'ARCHIVE_SMOKE'
     cd "$HOME"
     printf "ArcForge RPM lifecycle fixture\n" > message.txt
     export PATH=/dev/null
-    /usr/bin/arcforge-cli create message.txt --output fixture.zip
-    /usr/bin/arcforge-cli create message.txt --output fixture.7z --format 7z
-    /usr/bin/arcforge-cli create message.txt --output fixture.tar --format tar
-    /usr/bin/arcforge-cli test fixture.zip
-    /usr/bin/arcforge-cli test fixture.7z
+    /usr/bin/afc create fixture.zip message.txt
+    /usr/bin/afc create fixture.7z message.txt
+    /usr/bin/afc create fixture.tar message.txt
+    /usr/bin/afc test fixture.zip
+    /usr/bin/afc test fixture.7z
     for extension in zip 7z tar; do
-        /usr/bin/arcforge-cli extract "fixture.$extension" --output "extracted-$extension"
+        /usr/bin/afc extract "fixture.$extension" --output "extracted-$extension"
         /usr/bin/cmp message.txt "extracted-$extension/message.txt"
     done
 ARCHIVE_SMOKE
 
 dnf -y --setopt=clean_requirements_on_remove=False remove arcforge
-for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" "$archive_actions" \
+for path in /usr/bin/{arcforge,afc,arcforge-alert-gtk} "$launcher" "$service" "$archive_actions" \
     /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
     /usr/share/{licenses,doc}/arcforge; do
     test ! -e "$path"

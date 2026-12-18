@@ -37,16 +37,16 @@ if grep -E '^(eframe|egui(_[^ ]*)?|winit|rfd|wgpu|glutin|gtk|gtk4[^ ]*|gdk4[^ ]*
     exit 1
 fi
 cargo build --locked --all-features -p arcforge-cli
-target/debug/arcforge-cli --version
-ldd target/debug/arcforge-cli
-cli="$PWD/target/debug/arcforge-cli"
+target/debug/afc --version
+ldd target/debug/afc
+cli="$PWD/target/debug/afc"
 "$cli" formats --json > "$HOME/formats.json"
 test -s "$HOME/formats.json"
 smoke() (
     dir=$(mktemp -d "$TMPDIR/arcforge-zip.XXXXXX")
     cd "$dir"
     printf 'A note from the guest.\n' > note.txt
-    "$cli" create --output notes.zip -- note.txt
+    "$cli" create notes.zip note.txt
     "$cli" list --json notes.zip > list.json
     grep -q 'note.txt' list.json
     "$cli" preview notes.zip --entry 0 --json > preview.json
@@ -67,7 +67,7 @@ setextattr user arcforge-tag unchanged "$here/letter.txt"
 getextattr -qq user arcforge-tag "$here/letter.txt" >"$here/tag"
 test -s "$here/tag"
 code=0
-target/debug/arcforge-cli create "$here/letter.txt" --output "$here/saved.zip" \
+target/debug/afc create "$here/saved.zip" "$here/letter.txt" \
     --after-move-sources "$there" || code=$?
 if [ "$code" -ne 19 ] || [ ! -f "$here/letter.txt" ] || [ -e "$there/letter.txt" ]; then
     echo "Expected a kept source and empty destination (exit $code)" >&2

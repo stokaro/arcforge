@@ -20,7 +20,10 @@ use arcforge_core::archive::{
     extract_archive, open_archive,
 };
 
-use super::{MAX_MEMORY_BYTES, Output, encoding, usage_error};
+use super::cli::commands::{Mc, McExtract, McView};
+use super::cli::usage::Usage;
+use super::cli::values;
+use super::{MAX_MEMORY_BYTES, Output, usage_error};
 use report::BatchReport;
 
 const MAX_REPLY_BYTES: u64 = 4096;
@@ -58,67 +61,30 @@ pub(super) fn memory_hint(error: &ArchiveError) -> Option<String> {
         | MemoryLimit::Unasked { .. } => format!("{needed} or more"),
     };
     Some(format!(
-        "To decode it anyway, extract it with arcforge-cli extract and {MAX_MEMORY_BYTES} {amount}."
+        "To decode it anyway, extract it with 'afc extract' and {MAX_MEMORY_BYTES} {amount}."
     ))
 }
 
-impl Options {
-    fn parse(args: &[OsString]) -> Result<Self, String> {
-        let mut destination = None;
+impl TryFrom<McExtract> for Options {
+    type Error = Usage;
+
+    fn try_from(extract: McExtract) -> Result<Self, Usage> {
+        // The parser takes at most one of the three.
+        let destination = if extract.interactive {
+            Destination::Interactive
+        } else if extract.other_panel {
+            Destination::OtherPanel
+        } else if let Some(folder) = extract.destination {
+            Destination::Explicit(folder)
+        } else {
+            return Err(Usage::missing(
+                "'__mc-extract' needs one of '--destination', '--other-panel' and '--interactive'",
+            ));
+        };
         let mut policy = FilenamePolicy::default();
-        let mut encoding_given = false;
-        let mut mode_given = false;
-        let mut memory = None;
-        let mut args = args.iter();
-        while let Some(option) = args.next() {
-            match option.to_str() {
-                Some("--interactive") if destination.is_none() => {
-                    destination = Some(Destination::Interactive);
-                }
-                Some("--other-panel") if destination.is_none() => {
-                    destination = Some(Destination::OtherPanel);
-                }
-                Some("--destination") if destination.is_none() => {
-                    let path = args
-                        .next()
-                        .filter(|value| !value.is_empty())
-                        .ok_or("--destination requires a local directory path")?;
-                    destination = Some(Destination::Explicit(PathBuf::from(path)));
-                }
-                Some("--filename-encoding") if !encoding_given => {
-                    let label = args
-                        .next()
-                        .and_then(|value| value.to_str())
-                        .ok_or("--filename-encoding requires a name")?;
-                    policy.archive.encoding = encoding(label, true)?;
-                    encoding_given = true;
-                }
-                Some("--filename-encoding-mode") if !mode_given => {
-                    policy.archive.recovery = match args.next().and_then(|value| value.to_str()) {
-                        Some("fallback") => false,
-                        Some("force") => true,
-                        _ => {
-                            return Err(
-                                "--filename-encoding-mode requires fallback or force".into()
-                            );
-                        }
-                    };
-                    mode_given = true;
-                }
-                Some(MAX_MEMORY_BYTES) if memory.is_none() => {
-                    memory = Some(
-                        args.next()
-                            .and_then(|value| value.to_str())
-                            .and_then(|text| text.parse::<u64>().ok())
-                            .filter(|&number| number > 0)
-                            .ok_or("--max-memory-bytes must be a positive integer")?,
-                    );
-                }
-                _ => return Err("unrecognized or repeated Midnight Commander option".into()),
-            }
-        }
-        let destination =
-            destination.ok_or("choose --destination DIR, --other-panel, or --interactive")?;
+        let encoding_given = extract.filename_encoding.is_some();
+        policy.archive.encoding = extract.filename_encoding.and_then(|choice| choice.0);
+        policy.archive.recovery = extract.filename_encoding_mode.unwrap_or_default();
         let prompt_encoding = matches!(destination, Destination::Interactive) && !encoding_given;
         if !prompt_encoding {
             policy.validate()?;
@@ -127,7 +93,7 @@ impl Options {
             destination,
             policy,
             prompt_encoding,
-            memory,
+            memory: extract.memory.max_memory_bytes,
         })
     }
 }
@@ -356,8 +322,7 @@ struct Job {
 }
 
 impl Job {
-    fn prepare(args: &[OsString]) -> Result<Option<Self>, String> {
-        let mut options = Options::parse(args)?;
+    fn prepare(mut options: Options) -> Result<Option<Self>, String> {
         let mut terminal = if matches!(options.destination, Destination::Interactive) {
             if !io::stderr().is_terminal() {
                 return Err("interactive extraction requires a foreground terminal".into());
@@ -397,7 +362,7 @@ impl Job {
                     options.policy.archive.encoding = if label.is_empty() {
                         None
                     } else {
-                        encoding(label, true)?
+                        values::encoding_choice(label, true)?.0
                     };
                 }
                 options.policy.validate()?;
@@ -414,14 +379,32 @@ impl Job {
     }
 }
 
-pub(super) fn run(args: &[OsString]) -> Output {
-    if args == ["--protocol"] {
+/// `mc …`.
+pub(super) fn manage(command: Mc) -> Output {
+    match command {
+        Mc::Menu(menu) => installer::menu(menu),
+        Mc::View(McView::Install(install)) => installer::install_view(install),
+        Mc::View(McView::Uninstall(uninstall)) => installer::uninstall_view(uninstall),
+        Mc::View(McView::Prepare(prepare)) => extfs::prepare(*prepare),
+        Mc::View(McView::Open(open)) => extfs::open_view(&open),
+        Mc::View(McView::Prune(prune)) => extfs::prune(&prune),
+    }
+}
+
+/// The F2 action. `--protocol` prints the version of the menu block this
+/// program understands.
+pub(super) fn run(extract: McExtract) -> Output {
+    if extract.protocol {
         return Output {
             code: 0,
             text: format!("{}\n", installer::MENU_PROTOCOL),
         };
     }
-    let job = match Job::prepare(args) {
+    let options = match Options::try_from(extract) {
+        Ok(options) => options,
+        Err(error) => return error.output(),
+    };
+    let job = match Job::prepare(options) {
         Ok(Some(job)) => job,
         Ok(None) => {
             return Output {
@@ -448,7 +431,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
 fn setup_error(message: String) -> Output {
     Output {
         code: 1,
-        text: format!("arcforge-cli: {}\n", escape_display(&message)),
+        text: format!("error: {}\n", escape_display(&message)),
     }
 }
 
