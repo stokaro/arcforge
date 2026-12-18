@@ -782,16 +782,18 @@ animation preference, then sets it off, on, and off again through
 `SystemParametersInfoW`. It clicks the Files and Inspector toolbar toggles
 with the OS mouse, sampling both rendered dividers. Each enabled transition
 must show intermediate widths, and each disabled transition must show only
-its two endpoints. The other pane must stay in place. A changed reading
-counts only when the next read repeats it: a read taken while a
+its two endpoints. The other pane must stay in place. A read taken while a
 software-rendered frame is still reaching the screen can mix two frames, and
 the ARM64 runner once read an opening Inspector as 19 pixels, then closed.
-Such a read is skipped only when each row of its strip appears, at the same
-height, in a read just before or after it. A frame the window shows for a
-moment has rows of its own and fails the check, as a repeated wrong reading
-does. The trace records how many readings were not repeated, and the artifact
-keeps the first such strip as `<transition>-unconfirmed-read.png` (and one
-that failed as `<transition>-unexplained-read.png`). The script restores the
+So the script reads the strip again at once after a changed reading. While
+the panes move, the second read often shows the next frame already: both
+runners did so in the first run of this rule, with whole frames of their own.
+A reading the second read does not repeat is therefore skipped only when it
+is a mix: each row of its strip is the row at the same height of the read
+before it or of the second read, and it is neither of them. Any other
+reading, a frame the window shows for a moment included, is checked as
+usual. The trace records how many readings were skipped as mixed, and the
+artifact keeps the first such strip as `<transition>-torn-read.png`. The script restores the
 original session preference in `finally`. The artifact includes the width
 traces, a frame during the live Inspector transition, and a frame with Files
 closed after each disabled phase.

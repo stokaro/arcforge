@@ -155,8 +155,8 @@ public sealed class ArcForgeMarquee
         public string Phase, Pane, Direction;
         public bool AnimationsEnabled;
         public int EndpointMilliseconds, LargestSampleGapMilliseconds;
-        // Changed readings that the next read did not repeat; see TrackMotion.
-        public int UnconfirmedReads;
+        // Changed readings skipped as a mix of the reads around them; see TrackMotion.
+        public int TornReads;
         // Each pair contains elapsed milliseconds and the observed pane width.
         public List<int[]> Samples = new List<int[]>();
     }
@@ -470,29 +470,22 @@ public sealed class ArcForgeMarquee
         }
     }
 
-    // A read taken during a frame copy holds rows of the frames on screen
-    // before and after it, so each of its rows appears, at the same height, in
-    // another read around it. A frame drawn wrong for a moment has rows of its
-    // own: the check fails on it, as it would on a repeated wrong reading.
-    void ExplainSkippedReads(List<byte[]> skipped, List<byte[]> around, string label)
+    // True when each row of the read is the row at the same height of one of
+    // the two other reads, and the read is neither of them.
+    bool MixesReads(byte[] read, byte[] before, byte[] after)
     {
-        int stride = skipped[0].Length / MotionSampleHeight, length = frame.Width * 3;
-        foreach (var read in skipped)
+        int stride = read.Length / MotionSampleHeight, length = frame.Width * 3;
+        bool allBefore = true, allAfter = true;
+        for (int row = 0; row < MotionSampleHeight; row++)
         {
-            for (int row = 0; row < MotionSampleHeight; row++)
-            {
-                bool seen = false;
-                foreach (var other in around)
-                    seen = seen || SameRow(read, other, row * stride, length);
-                foreach (var other in skipped)
-                    seen = seen || (!ReferenceEquals(other, read) && SameRow(read, other, row * stride, length));
-                if (!seen)
-                {
-                    SaveStrip(read, label + "-unexplained-read");
-                    throw new InvalidOperationException($"A read during {label} that the next read did not repeat has row {row} of the strip in no read around it: the window showed a frame of its own.");
-                }
-            }
+            bool inBefore = SameRow(read, before, row * stride, length);
+            bool inAfter = SameRow(read, after, row * stride, length);
+            if (!inBefore && !inAfter)
+                return false;
+            allBefore &= inBefore;
+            allAfter &= inAfter;
         }
+        return !allBefore && !allAfter;
     }
 
     static bool SameRow(byte[] a, byte[] b, int offset, int length)
@@ -530,8 +523,6 @@ public sealed class ArcForgeMarquee
         bool needsIntermediateFrame = enabled && closing && pane == 1, savedIntermediate = false;
         // The strip still holds the initial read.
         byte[] last = StripPixels(strip);
-        var skipped = new List<byte[]>();
-        var around = new List<byte[]>();
         while (clock.ElapsedMilliseconds < 550)
         {
             var widths = PaneWidths(strip, graphics);
@@ -545,28 +536,26 @@ public sealed class ArcForgeMarquee
                 // being copied to the screen. It then holds rows of two
                 // frames, no column of the strip is all divider, and the pane
                 // reads as closed: ARM64 once read 19 px, then 0, while opening.
-                // Take a changed reading only when the next read repeats it.
+                // Read again at once. While the panes move, the second read
+                // often shows the next frame already, so a reading it does not
+                // repeat is skipped only when each of its rows is the row at
+                // the same height of the read before it or of the second read.
+                // A frame the window shows for a moment has rows of its own
+                // and is checked as any other reading.
                 var again = PaneWidths(strip, graphics);
                 var againPixels = StripPixels(strip);
-                if (again[0] != widths[0] || again[1] != widths[1])
+                bool repeated = again[0] == widths[0] && again[1] == widths[1];
+                bool torn = !repeated && MixesReads(pixels, last, againPixels);
+                last = againPixels;
+                if (torn)
                 {
-                    if (transition.UnconfirmedReads++ == 0)
-                        SaveStrip(pixels, label + "-unconfirmed-read");
-                    if (skipped.Count == 0) around.Add(last);
-                    skipped.Add(pixels);
-                    around.Add(againPixels);
-                    last = againPixels;
+                    if (transition.TornReads++ == 0)
+                        SaveStrip(pixels, label + "-torn-read");
                     continue;
                 }
             }
-            if (skipped.Count > 0)
-            {
-                around.Add(pixels);
-                ExplainSkippedReads(skipped, around, label);
-                skipped.Clear();
-                around.Clear();
-            }
-            last = pixels;
+            else
+                last = pixels;
             if (widths[1 - pane] != other)
                 throw new InvalidOperationException($"The other pane moved during {label}: {string.Join(", ", widths)}.");
             int width = widths[pane];
@@ -587,8 +576,6 @@ public sealed class ArcForgeMarquee
             }
             Thread.Sleep(4);
         }
-        if (skipped.Count > 0)
-            throw new InvalidOperationException($"The pane widths did not settle by the end of {label}: {skipped.Count} reads were not repeated.");
         transition.EndpointMilliseconds = endpoint;
         transition.LargestSampleGapMilliseconds = maxGap;
         // The disabled transition still waits for input processing and the next
@@ -599,7 +586,7 @@ public sealed class ArcForgeMarquee
         if (previous != end || (enabled ? intermediate < 2 : intermediate != 0 || endpoint > 400 || maxGap > 125))
         {
             Capture(label + "-unexpected");
-            throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms, unconfirmed reads {transition.UnconfirmedReads}. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
+            throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms, torn reads {transition.TornReads}. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
         }
         if (needsIntermediateFrame && !savedIntermediate)
             throw new InvalidOperationException($"Could not capture an intermediate desktop frame during {label}.");
