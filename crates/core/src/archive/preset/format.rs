@@ -20,6 +20,8 @@ pub enum PresetFormat {
     #[default]
     Zip,
     Cab,
+    /// A WIM with one image, compressed with LZX.
+    Wim,
     SevenZip,
     Rar(RarVersion),
     /// A TAR, raw or in a compressed stream.
@@ -63,6 +65,7 @@ impl PresetFormat {
         [
             Self::Zip,
             Self::Cab,
+            Self::Wim,
             Self::SevenZip,
             Self::Rar(RarVersion::Rar5),
             Self::Rar(RarVersion::Rar4),
@@ -84,17 +87,21 @@ impl PresetFormat {
 
     pub const fn writes(self) -> bool {
         match self {
-            Self::Zip | Self::Cab | Self::SevenZip | Self::Rar(_) | Self::Tar(None) => true,
+            Self::Zip | Self::Cab | Self::Wim | Self::SevenZip | Self::Rar(_) | Self::Tar(None) => {
+                true
+            }
             Self::Tar(Some(stream)) | Self::Stream(stream) => stream.writes(),
         }
     }
 
     /// The word in a preset, the same as after `--format` on the command
-    /// line: `zip`, `cab`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz`, `gzip`.
+    /// line: `zip`, `cab`, `wim`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz`,
+    /// `gzip`.
     pub fn name(self) -> String {
         match self {
             Self::Zip => "zip".into(),
             Self::Cab => "cab".into(),
+            Self::Wim => "wim".into(),
             Self::SevenZip => "7z".into(),
             Self::Rar(RarVersion::Rar5) => "rar".into(),
             Self::Rar(RarVersion::Rar4) => "rar4".into(),
@@ -112,6 +119,7 @@ impl PresetFormat {
         match format {
             CreateFormat::Zip => Self::Zip,
             CreateFormat::Cab => Self::Cab,
+            CreateFormat::Wim(_) => Self::Wim,
             CreateFormat::SevenZip(_) => Self::SevenZip,
             CreateFormat::Rar(rar) => Self::Rar(rar.version),
             CreateFormat::Tar(tar) => Self::Tar(tar.compression.map(|stream| stream.format)),
@@ -124,6 +132,7 @@ impl PresetFormat {
         match self {
             Self::Zip => "ZIP".into(),
             Self::Cab => "CAB".into(),
+            Self::Wim => "WIM".into(),
             Self::SevenZip => "7z".into(),
             Self::Rar(version) => version.name().into(),
             Self::Tar(None) => "TAR".into(),
@@ -137,7 +146,7 @@ impl PresetFormat {
         match self {
             Self::Rar(_) => "rar".into(),
             Self::Stream(stream) => stream.extension().into(),
-            Self::Zip | Self::Cab | Self::SevenZip | Self::Tar(_) => self.name(),
+            Self::Zip | Self::Cab | Self::Wim | Self::SevenZip | Self::Tar(_) => self.name(),
         }
     }
 
@@ -201,7 +210,7 @@ impl PresetFormat {
             Self::Zip => wide(ZIP_DEFLATE_LEVELS),
             Self::SevenZip => wide(SEVENZ_LEVELS),
             Self::Rar(_) => wide(RAR_LEVELS),
-            Self::Cab | Self::Tar(None) => None,
+            Self::Cab | Self::Wim | Self::Tar(None) => None,
             Self::Tar(Some(stream)) | Self::Stream(stream) => stream.levels(),
         }
     }
@@ -212,7 +221,7 @@ impl PresetFormat {
             Self::Zip => 6,
             Self::SevenZip => SEVENZ_DEFAULT_LEVEL.into(),
             Self::Rar(_) => RAR_DEFAULT_LEVEL.into(),
-            Self::Cab | Self::Tar(None) => return None,
+            Self::Cab | Self::Wim | Self::Tar(None) => return None,
             Self::Tar(Some(stream)) | Self::Stream(stream) => stream.default_level()?,
         };
         Some(PresetLevel::Number(number))

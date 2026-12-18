@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use arcforge_core::archive::preset::{PresetFormat, PresetKind, PresetLevel, ZipCompression};
+use arcforge_core::archive::preset::{PresetFormat, PresetKind, PresetLevel};
 use arcforge_core::archive::rar::RarRecoveryVolumes;
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
@@ -14,8 +14,8 @@ use arcforge_core::archive::{
 use clap::{Args, Parser, Subcommand, ValueHint};
 
 use super::args::{
-    AffectedCsv, After, EncodingChoice, EntryLimits, Filter, Global, Inner, Json, ListAffected,
-    MemoryLimit, Names, OpenAs, Password, PresetUse, Save, WorkLimits, ZipLimits,
+    AffectedCsv, After, Compression, EncodingChoice, EntryLimits, Filter, Global, Inner, Json,
+    ListAffected, MemoryLimit, Names, OpenAs, Password, PresetUse, Save, WorkLimits, ZipLimits,
 };
 use super::completion::Dialect;
 use super::values;
@@ -257,9 +257,9 @@ pub(crate) struct Create {
     /// Each format has its own levels: see 'afc help formats'.
     #[arg(long, value_name = "level", value_parser = values::level())]
     pub level: Option<PresetLevel>,
-    /// How files in a ZIP are stored
+    /// How files in a ZIP or a WIM are stored
     #[arg(long, value_name = "method", value_parser = values::compression())]
-    pub compression: Option<ZipCompression>,
+    pub compression: Option<Compression>,
     /// Whether a ZIP may use ZIP64
     #[arg(long, value_name = "mode", value_parser = values::zip_size())]
     pub size: Option<ZipSizeMode>,

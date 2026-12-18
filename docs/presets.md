@@ -167,7 +167,7 @@ For `create`:
 
 | Member | Value |
 | --- | --- |
-| `format` | The word `--format` takes: `zip`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz` and the other compressed TARs, `gzip` and the other single-file formats |
+| `format` | The word `--format` takes: `zip`, `cab`, `wim`, `7z`, `rar` (RAR 5), `rar4`, `tar`, `tar.gz` and the other compressed TARs, `gzip` and the other single-file formats |
 | `compression` | ZIP: `stored` or `deflate` |
 | `level` | A number in the range of the format, or `"smallest"` for RAR 5 |
 | `zip64` | ZIP: whether ZIP64 may be written where it is needed |

@@ -19,6 +19,7 @@ use crate::archive::tar::{TAR_PROVIDER, TarVariant};
 use crate::archive::views::{
     PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER, mail::PROVIDER as MAIL_PROVIDER,
 };
+use crate::archive::wim::WIM_PROVIDER;
 
 /// The release targets in `release/targets.json`.
 pub(super) const SIX_TARGETS: &[&str] = &[
@@ -241,6 +242,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         entry_point: "registered: opening a file that starts with MSCF and four zero bytes",
     },
     ProviderRecord {
+        id: WIM_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: WIM_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first bytes are the MSWIM signature",
+    },
+    ProviderRecord {
         id: DISK_PROVIDER,
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
@@ -459,6 +469,21 @@ const CAB_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "lzxd",
         version: "0.2.7",
+        features: &[],
+    },
+];
+
+/// The parser and the codecs are in ArcForge (docs/wim.md). These compare the
+/// hashes and read the XML, as `Cargo.lock` pins them.
+const WIM_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "sha1",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "quick-xml",
+        version: "0.41.0",
         features: &[],
     },
 ];
@@ -935,6 +960,17 @@ const fn cab_codec(
         encode,
         evidence: None,
         pending,
+        note,
+    }
+}
+
+const fn wim_codec(id: &'static str, encode: S, note: &'static str) -> CodecRecord {
+    CodecRecord {
+        id,
+        decode: S::Partial,
+        encode,
+        evidence: None,
+        pending: &[],
         note,
     }
 }
@@ -2838,14 +2874,129 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another format (#105), and the cabinets inside an MSI package are read through the MSI record (#90).",
     },
-    pending(
-        "wim",
-        "WIM, split WIM and ESD",
-        10,
-        &["swm", "esd"],
-        &[87],
-        "Per-image, per-codec and preservation evidence.",
-    ),
+    FormatRecord {
+        id: "wim",
+        label: "Windows image",
+        matrix_row: MATRIX_ROWS[10],
+        further_matrix_rows: &[MATRIX_ROWS[12]],
+        aliases: &[],
+        extensions: &["wim", "swm", "esd"],
+        provider: Some(WIM_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                WIM_PROVIDER,
+                "The MSWIM signature, of an image file, a part of a split one or an ESD file. A pipable image, a layout of wimlib, is named and refused.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                WIM_PROVIDER,
+                "The files of one image at the top, or a folder for each of several images, named by number and name. No entry, metadata, read or time limit in work the user starts: opening shows its progress and stops when canceled. Every size, offset and count is checked against the file before it is used, and a list of files that leads back to itself is refused. An image whose metadata is damaged is named, and the others are listed.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                WIM_PROVIDER,
+                "For the file: the images with their names and editions, compression, parts, identifier and integrity table. For an entry: times, attributes, short name, owner, group and number of access rules, alternate data streams, hard links, reparse point, SHA-1 and how its data is stored.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                WIM_PROVIDER,
+                "Stored, XPRESS, LZX and LZMS data, alone or in solid resources, decoded a chunk at a time and compared with its SHA-1. A file in solid data needs the chunk around it, 64 MiB in an ESD file, within the preview's read, memory and time limits.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                WIM_PROVIDER,
+                "Files through the shared placement and collision policy, in the order of solid data. No privilege or mounting is needed, and none is used: security descriptors, attributes, short names and alternate data streams are shown and not applied.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                WIM_PROVIDER,
+                "Decodes the data of every file and alternate data stream and compares its SHA-1. The metadata of every image is compared when the file opens. The integrity table, which covers the file as stored, is not compared.",
+            ),
+            offered(
+                O::Create,
+                S::Partial,
+                WIM_PROVIDER,
+                "Writes a WIM with one image: LZX, XPRESS or stored data in chunks of 32 KiB, equal files stored once, and an integrity table. The new file is read back and compared with the selected inputs before it is published.",
+            ),
+            offered(
+                O::Rewrite,
+                S::Partial,
+                WIM_PROVIDER,
+                "Deletes, renames, adds and replaces files and makes folders inside the images of a WIM in one file with stored, XPRESS or LZX data. Kept data and the other images are copied as they are stored. A split, solid or LZMS file, one marked read-only and one with damage is read only, and the images themselves cannot be added, removed or renamed.",
+            ),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "The encrypted ESD files of Windows Update are named and refused: their key is not in the file. A file encrypted by EFS is listed and left out of an extraction.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The format has no encryption of its own.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Partial,
+                &[],
+                "Solid resources, as ESD files have them, are read and not written. Files are listed in the order of their data, so a test or an extraction decodes each chunk once.",
+            ),
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "A split image (name.swm, name2.swm, …) opens from any of its parts: the others are found by name beside it, or chosen with Choose File… or `--sidecar`. A missing part, and one of another image or place, is named. Split images are read and not written.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments; an image's description is shown in Info.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Extraction restores modification times when asked, makes hard links again, and makes symbolic links and junctions whose target stays inside the destination. It reports the others, other reparse points and EFS files as left out. A save keeps the times, attributes, security descriptors, alternate data streams, hard links and reparse points of what it keeps; a renamed file loses its short name.",
+            ),
+        ],
+        codecs: &[
+            wim_codec(
+                "stored",
+                S::Partial,
+                "Data stored as it is, also chunk by chunk where compression did not make it smaller.",
+            ),
+            wim_codec(
+                "xpress",
+                S::Partial,
+                "XPRESS with Huffman codes, in chunks of 4 to 64 KiB. A new file has chunks of 32 KiB; an edited one keeps its own.",
+            ),
+            wim_codec(
+                "lzx",
+                S::Partial,
+                "LZX in chunks of 32 KiB to 2 MiB. A new file has chunks of 32 KiB; an edited one keeps its own.",
+            ),
+            wim_codec(
+                "lzms",
+                S::Unsupported,
+                "LZMS in chunks of 32 KiB to 1 GiB, within the memory allowed.",
+            ),
+        ],
+        pending: &[],
+        boundary: "WIM, split WIM and ESD files, without mounting them and without Windows or administrator rights; see [Windows images](wim.md). Virtual disks with Windows on them are disk images.",
+    },
     FormatRecord {
         id: "lha",
         label: "LHA archive",
@@ -2931,14 +3082,6 @@ pub const RECORDS: &[FormatRecord] = &[
         &["hxs"],
         &[113],
         "Research needs production follow-ups; the family stays pending until then.",
-    ),
-    pending(
-        "split-volumes",
-        "Split WIM",
-        12,
-        &[],
-        &[87],
-        "A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check.",
     ),
     FormatRecord {
         id: "pe",

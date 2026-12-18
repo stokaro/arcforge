@@ -2,7 +2,7 @@
 """Read the archives the packaged CLI wrote with independent readers (#43).
 
 `cargo xtask verify-package --conformance-evidence DIR` copies each TAR,
-stream, RAR and CAB archive the unpacked CLI created into DIR and names them in
+stream, RAR, CAB and WIM archive the unpacked CLI created into DIR and names them in
 a request file. This script reads every one with a program that shares no
 code with ArcForge's pure-Rust backends and reports each member's kind,
 size and SHA-256. It does not judge the result: xtask compares the members
@@ -17,7 +17,7 @@ Readers, in order of preference:
 - Zstandard: CPython 3.14's compression.zstd, Node.js zlib, or the zstd
   program.
 - Brotli: Node.js zlib, or the brotli program.
-- CAB: 7-Zip, found as 7zz, 7z or the Windows installation.
+- CAB and WIM: 7-Zip, found as 7zz, 7z or the Windows installation.
 - RAR: the official UnRAR named by ARCFORGE_UNRAR, or unrar on PATH when
   the variable is not set.
 
@@ -47,6 +47,9 @@ import zlib
 # The CLI writes a few kilobytes; anything far larger is refused.
 LIMIT = 4 * 1024 * 1024
 TIMEOUT = 60
+
+# The formats 7-Zip reads here.
+SEVEN_ZIP = ("cab", "wim")
 
 
 class Unavailable(Exception):
@@ -234,7 +237,7 @@ def extracted_members(output):
     return members
 
 
-def cab_members(path):
+def seven_zip_members(path):
     seven_zip = shutil.which("7zz") or shutil.which("7z")
     if not seven_zip and os.name == "nt":
         candidate = os.path.join(os.environ.get("ProgramFiles", ""), "7-Zip", "7z.exe")
@@ -257,8 +260,8 @@ def read(directory, request):
     container, compression = request["container"], request.get("compression")
     if container == "rar":
         return rar_members(path)
-    if container == "cab":
-        return cab_members(path)
+    if container in SEVEN_ZIP:
+        return seven_zip_members(path)
     with open(path, "rb") as handle:
         data = handle.read(LIMIT + 1)
     bounded(data)
@@ -289,7 +292,7 @@ def main():
         try:
             reader, members = read(arguments.directory, request)
             version = platform.python_version()
-            if request["container"] == "cab":
+            if request["container"] in SEVEN_ZIP:
                 number = re.match(r"7-Zip(?: \([^)]+\))? (\d+(?:\.\d+)+)\b", reader)
                 if number is None:
                     raise ValueError(f"unrecognized 7-Zip version banner: {reader!r}")

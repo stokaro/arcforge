@@ -41,8 +41,8 @@ pub(in crate::archive) enum Mutation {
         count: usize,
     },
     /// Recompute the header checks of `tar`, `7z`, `rar5`, `deb`, whose
-    /// stored members are TAR archives, or `lha` with level 0 and 1
-    /// headers.
+    /// stored members are TAR archives, `lha` with level 0 and 1 headers,
+    /// or `wim` with metadata that is not compressed.
     Reseal(String),
 }
 
@@ -117,6 +117,7 @@ pub(super) fn apply(what: &str, mut bytes: Vec<u8>, mutations: &[Mutation]) -> V
                 "rar5" => reseal_rar5(what, &mut bytes),
                 "deb" => reseal_deb(what, &mut bytes),
                 "lha" => reseal_lha(what, &mut bytes),
+                "wim" => reseal_wim(what, &mut bytes),
                 other => panic!("{what}: cannot reseal {other}"),
             },
         }
@@ -144,6 +145,30 @@ fn find(haystack: &[u8], needle: &[u8], last: bool) -> Option<usize> {
     } else {
         windows.position(|window| window == needle)
     }
+}
+
+/// Every image's metadata gets its SHA-1 again, in the table at the end.
+fn reseal_wim(what: &str, bytes: &mut [u8]) {
+    use sha1::Digest as _;
+    let number = |bytes: &[u8], at: usize, width: usize| -> usize {
+        let mut value = [0; 8];
+        value[..width].copy_from_slice(&bytes[at..at + width]);
+        usize::try_from(u64::from_le_bytes(value)).unwrap()
+    };
+    let (table, length) = (number(bytes, 56, 8), number(bytes, 48, 7));
+    let mut images = 0;
+    for record in (table..table + length).step_by(50) {
+        let (stored, flags) = (number(bytes, record, 7), bytes[record + 7]);
+        if flags & 2 == 0 {
+            continue;
+        }
+        assert_eq!(flags & 4, 0, "{what}: the metadata is compressed");
+        let start = number(bytes, record + 8, 8);
+        let hash = sha1::Sha1::digest(&bytes[start..start + stored]);
+        bytes[record + 30..record + 50].copy_from_slice(&hash);
+        images += 1;
+    }
+    assert!(images > 0, "{what}: no image to reseal");
 }
 
 /// Every header of a raw TAR gets its checksum again.

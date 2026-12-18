@@ -1564,10 +1564,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let doctor = json!({"schema_version":2,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":13,
+        "archive_provider_count":14,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha"],
+            "deb","rpm","pkg","nsis","inno","cab","wim","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1612,6 +1612,13 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "operations":["list","info","preview","reinterpret_names","create","extract","test","hash"],
             "write":true,
             "variants":[{"write_compression":["stored"]}],
+            "encrypted_content":false,
+        }, {
+            "name":"wim-rs",
+            "operations":["list","info","preview","create","extract","delete","rename","new_folder","test","add_files","hash"],
+            "extraction_compression":["stored","xpress","lzx","lzms"],
+            "write":true,
+            "variants":[{"write_compression":["stored","xpress","lzx"]}],
             "encrypted_content":false,
         }, {
             "name":"compound-rs",
@@ -1683,11 +1690,11 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     assert!(validate_smoke_output(2, &serde_json::to_vec(&not_decrypting)?).is_err());
     // A build that does not list the LHA provider fails.
     let mut without_lha = doctor.clone();
-    without_lha["data"]["archive_provider_count"] = json!(12);
+    without_lha["data"]["archive_provider_count"] = json!(13);
     without_lha["data"]["providers"]
         .as_array_mut()
         .unwrap()
-        .truncate(12);
+        .truncate(13);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&without_lha)?).is_err());
     // A build without the TAR provider fails.
     let mut without_tar = doctor.clone();
@@ -2088,6 +2095,13 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "cab/stored-set",
         "cab/mszip-set",
         "cab/lzx-set",
+        "wim/stored",
+        "wim/xpress",
+        "wim/lzx",
+        "wim/lzms",
+        "wim/two-images",
+        "wim/solid",
+        "wim/split",
         "deflate-raw/text.deflate",
         "lzma2-raw/text.lzma2",
         "ole-cfb/storage-v3",

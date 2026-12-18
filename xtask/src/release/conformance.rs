@@ -140,7 +140,7 @@ pub(crate) struct Write {
 /// Every TAR wrapper, stream and RAR version 5 the CLI writes. The earlier
 /// #43 branch (`fix/archive-keyboard-row-focus-41`, a5cbdc1f) checked all
 /// eight TAR wrappers; this table keeps that breadth.
-pub(crate) const WRITES: [Write; 17] = [
+pub(crate) const WRITES: [Write; 18] = [
     tar_write("tar", "packaged.tar", None, Check::Unverified),
     tar_write("tar.gz", "packaged.tar.gz", Some("gzip"), Check::Verified),
     tar_write("tar.zz", "packaged.tar.zz", Some("zlib"), Check::Verified),
@@ -183,6 +183,16 @@ pub(crate) const WRITES: [Write; 17] = [
         output: "packaged.cab",
         created: "cab",
         container: "cab",
+        compression: None,
+        check: Check::Verified,
+    },
+    Write {
+        format: "wim",
+        provider: "wim-rs",
+        argument: "wim",
+        output: "packaged.wim",
+        created: "wim",
+        container: "wim",
         compression: None,
         check: Check::Verified,
     },
@@ -242,7 +252,7 @@ impl Write {
     }
 }
 
-/// The disk input for the TAR and RAR writes.
+/// The disk input for the TAR, RAR and WIM writes.
 const WRITE_ROOT: &str = "Packaged";
 /// The disk input and member name for single-file write fixtures.
 const STREAM_INPUT: &str = "packaged-stream.txt";
@@ -732,6 +742,33 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/disk/optical-isz-zlib.isz.gz#disk" => {
             include_bytes!("../../../tests/fixtures/disk/optical-isz-zlib.isz.gz")
         }
+        "tests/fixtures/wim/none.wim.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/none.wim.gz")
+        }
+        "tests/fixtures/wim/xpress-32k.wim.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/xpress-32k.wim.gz")
+        }
+        "tests/fixtures/wim/lzx-32k.wim.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/lzx-32k.wim.gz")
+        }
+        "tests/fixtures/wim/lzms-128k.wim.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/lzms-128k.wim.gz")
+        }
+        "tests/fixtures/wim/two-images.wim.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/two-images.wim.gz")
+        }
+        "tests/fixtures/wim/solid-lzms.esd.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/solid-lzms.esd.gz")
+        }
+        "tests/fixtures/wim/split.swm.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/split.swm.gz")
+        }
+        "tests/fixtures/wim/split2.swm.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/split2.swm.gz")
+        }
+        "tests/fixtures/wim/split3.swm.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/wim/split3.swm.gz")
+        }
         _ => return Err(format!("unregistered file-backed fixture {source}").into()),
     };
     if !source.ends_with(".gz#disk") {
@@ -790,6 +827,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "container-rs" => "container-rs",
         "package-rs" => "package-rs",
         "cab-rs" => "cab-rs",
+        "wim-rs" => "wim-rs",
         "compound-rs" => "compound-rs",
         "object-views-rs" => "object-views-rs",
         "disk-images-rs" => "disk-images-rs",
@@ -942,7 +980,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
     for fixture in fixtures.iter().filter(|row| {
         matches!(
             row["provider"].as_str(),
-            Some("compound-rs" | "object-views-rs" | "disk-images-rs")
+            Some("wim-rs" | "compound-rs" | "object-views-rs" | "disk-images-rs")
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {
         let source = fixture["source"]

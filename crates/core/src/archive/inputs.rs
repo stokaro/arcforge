@@ -1137,6 +1137,7 @@ pub(super) fn plan_inputs_in(
     let mut planner = Planner::new(index, request.mode, zone, limits, cancel);
     planner.filter = request.filter;
     let destination = planner.destination(request.destination)?;
+    snapshot.session.check_new_entries(&destination)?;
     if request.mode == UpdateMode::Synchronize {
         let [source] = request.sources else {
             return Err(ArchiveError::Unsupported(

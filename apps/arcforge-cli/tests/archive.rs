@@ -2172,6 +2172,8 @@ mod cab;
 mod sevenz;
 #[path = "archive/streams.rs"]
 mod streams;
+#[path = "archive/wim.rs"]
+mod wim;
 
 #[path = "archive/rar.rs"]
 mod rar;

@@ -179,6 +179,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("147-ext4-file", None),
     ("148-squash-file", None),
     ("149-cram-file", None),
+    ("150-wim-image", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -3178,6 +3179,7 @@ fn validate_scene(
             | "147-ext4-file"
             | "148-squash-file"
             | "149-cram-file"
+            | "150-wim-image"
     ) {
         storage::validate_compound(value, scene)?;
     } else if scene == "95-split-zip-info" {
@@ -10114,6 +10116,14 @@ mod tests {
                 Some("Read the field notes.\n"),
                 None,
             ),
+            (
+                "150-wim-image",
+                "Workstations.wim",
+                "wim",
+                "Image 2 - Drafts/Draft.txt",
+                None,
+                None,
+            ),
         ] {
             assert!(SCENES.contains(&(name, None)), "{name} is missing");
             let mut observed = scene();
@@ -10144,10 +10154,11 @@ mod tests {
                 other["enclosing_entries"][1][1] = json!("Partition 2.img");
                 assert!(validate_scene(&other, name, None, [1280, 800]).is_err());
             }
-            if name == "142-gpt-partition" {
+            let information = matches!(name, "142-gpt-partition" | "150-wim-image");
+            if information {
                 assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
                 observed["compound"]["inspector_tab"] = json!(1);
-                observed["selected_size"] = json!(32768);
+                observed["selected_size"] = json!(if format == "gpt" { 32_768 } else { 1_560 });
                 let mut stale = observed.clone();
                 stale["selected_size"] = json!(4096);
                 assert!(validate_scene(&stale, name, None, [1280, 800]).is_err());
@@ -10185,7 +10196,7 @@ mod tests {
                 ("/selected_entry_name", json!("other.txt")),
                 (
                     "/compound/inspector_tab",
-                    json!(if name == "142-gpt-partition" { 0 } else { 1 }),
+                    json!(if information { 0 } else { 1 }),
                 ),
                 ("/compound/format", json!("zip")),
                 ("/compound/preview", json!("stale")),

@@ -22,6 +22,7 @@ use arcforge_core::archive::sevenz::{
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
+use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputPlan,
@@ -384,6 +385,8 @@ const TAR_COMPRESSION: [Option<StreamFormat>; 8] = [
 pub(super) enum PanelFormat {
     Zip,
     Cab,
+    /// A WIM with one image, compressed with LZX (#87).
+    Wim,
     SevenZip,
     /// A 7z after ArcForge's program for Windows, in a .exe (#120).
     SevenZipSfx,
@@ -398,6 +401,7 @@ impl PanelFormat {
         match format {
             CreateFormat::Zip => Self::Zip,
             CreateFormat::Cab => Self::Cab,
+            CreateFormat::Wim(_) => Self::Wim,
             CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => Self::SevenZipSfx,
             CreateFormat::SevenZip(_) => Self::SevenZip,
             CreateFormat::Rar(_) => Self::Rar,
@@ -413,6 +417,7 @@ impl PanelFormat {
         match self {
             Self::Zip => "ZIP archive".into(),
             Self::Cab => "CAB archive".into(),
+            Self::Wim => "WIM image".into(),
             Self::SevenZip => "7z archive".into(),
             Self::SevenZipSfx => "Self-extracting 7z archive".into(),
             Self::Rar => "RAR archive".into(),
@@ -426,7 +431,7 @@ impl PanelFormat {
     /// TARs, or one file on its own.
     const fn group(self) -> u8 {
         match self {
-            Self::Zip | Self::SevenZip | Self::SevenZipSfx | Self::Rar | Self::Cab => 0,
+            Self::Zip | Self::SevenZip | Self::SevenZipSfx | Self::Rar | Self::Cab | Self::Wim => 0,
             Self::Tar(_) => 1,
             Self::Stream(_) => 2,
         }
@@ -437,6 +442,7 @@ impl PanelFormat {
         match self {
             Self::Zip => "zip",
             Self::Cab => "cab",
+            Self::Wim => "wim",
             Self::SevenZip => "7z",
             Self::SevenZipSfx => "exe",
             Self::Rar => "rar",
@@ -451,11 +457,12 @@ impl PanelFormat {
 
     /// The format with its settings at their defaults: Deflate at level 6
     /// and ZIP64 when needed, RAR's own defaults, LZMA2 at 7z's default
-    /// level, a PAX TAR, and each stream's default level.
+    /// level, LZX in a WIM, a PAX TAR, and each stream's default level.
     fn default_format(self) -> CreateFormat {
         match self {
             Self::Zip => CreateFormat::Zip,
             Self::Cab => CreateFormat::Cab,
+            Self::Wim => CreateFormat::Wim(WimWriteOptions::default()),
             Self::SevenZip => {
                 CreateFormat::SevenZip(SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL))
             }
@@ -880,6 +887,7 @@ impl NewArchive {
                 },
             ),
             CreateFormat::Cab => ("Store".into(), "CAB archive"),
+            CreateFormat::Wim(wim) => (wim.compression.label().into(), "WIM with one image"),
             CreateFormat::Tar(tar) => (
                 tar.compression.map_or_else(
                     || "Not compressed".to_owned(),
@@ -1006,7 +1014,7 @@ impl NewArchive {
 fn first_step(format: PanelFormat) -> Option<Step> {
     match format {
         PanelFormat::Zip => Some(Step::Compression),
-        PanelFormat::Cab => None,
+        PanelFormat::Cab | PanelFormat::Wim => None,
         PanelFormat::SevenZip => Some(Step::SevenZipCompression(false)),
         PanelFormat::SevenZipSfx => Some(Step::SevenZipCompression(true)),
         PanelFormat::Rar => Some(Step::RarFormat),
@@ -1024,14 +1032,14 @@ fn first_step(format: PanelFormat) -> Option<Step> {
 }
 
 /// The types of New Archive's save panel: ZIP, 7z, with `self_extracting`
-/// a self-extracting 7z, and RAR, the TARs, and for one file the
+/// a self-extracting 7z, RAR, CAB and WIM, the TARs, and for one file the
 /// single-file formats.
 fn panel_formats(single_file: bool, self_extracting: bool) -> Vec<PanelFormat> {
     let mut formats = vec![PanelFormat::Zip, PanelFormat::SevenZip];
     if self_extracting {
         formats.push(PanelFormat::SevenZipSfx);
     }
-    formats.extend([PanelFormat::Rar, PanelFormat::Cab]);
+    formats.extend([PanelFormat::Rar, PanelFormat::Cab, PanelFormat::Wim]);
     formats.extend(TAR_COMPRESSION.into_iter().map(PanelFormat::Tar));
     if single_file {
         formats.extend(STREAM_FORMATS.into_iter().map(PanelFormat::Stream));
@@ -1135,6 +1143,7 @@ impl NewArchive {
         match self.options.format {
             CreateFormat::Zip => "ZIP",
             CreateFormat::Cab => "CAB archive",
+            CreateFormat::Wim(_) => "WIM image",
             CreateFormat::Stream(stream) => stream.format.name(),
             CreateFormat::Rar(_) => "RAR archive",
             CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => "self-extracting archive",
@@ -1261,6 +1270,9 @@ impl NewArchive {
                 } else if self.options.format == CreateFormat::Cab {
                     #[cfg(not(arcforge_variant = "unpacker-free"))]
                     let _ = write!(detail, "\n\n{}", CAB_CREATE_POLICY.summary);
+                } else if matches!(self.options.format, CreateFormat::Wim(_)) {
+                    // Nor to a WIM.
+                    let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", WIM_CREATE_POLICY.summary);
                 } else if let Some(tar) = tar {
                     // Nor to a TAR; each variant says what it holds.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", tar.variant.create_policy().summary);
@@ -1352,6 +1364,7 @@ impl NewArchive {
                     match self.options.format {
                         CreateFormat::Zip => "Review New ZIP Archive",
                         CreateFormat::Cab => "Review New CAB Archive",
+                        CreateFormat::Wim(_) => "Review New WIM Image",
                         CreateFormat::Stream(_) => "Review New Compressed File",
                         CreateFormat::Rar(_) => "Review New RAR Archive",
                         CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => {
@@ -1383,6 +1396,7 @@ impl NewArchive {
                 let title = match self.options.format {
                     CreateFormat::Zip => "ZIP Options",
                     CreateFormat::Cab => "CAB Options",
+                    CreateFormat::Wim(_) => "WIM Options",
                     CreateFormat::Stream(_) => "Compression Options",
                     CreateFormat::Rar(_) => "RAR Options",
                     CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => {
@@ -2632,6 +2646,7 @@ impl ArchiveWorkspace {
                     CreateFormat::Stream(_) => "Checking compression settings…",
                     CreateFormat::Zip => "Checking ZIP settings…",
                     CreateFormat::Cab => "Checking CAB inputs…",
+                    CreateFormat::Wim(_) => "Checking WIM inputs…",
                 };
                 self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
@@ -2819,7 +2834,10 @@ impl ArchiveWorkspace {
         if let Some(creation) = &mut self.new_archive {
             let problem = if matches!(
                 creation.options.format,
-                CreateFormat::Cab | CreateFormat::SevenZip(_) | CreateFormat::Tar(_)
+                CreateFormat::Cab
+                    | CreateFormat::Wim(_)
+                    | CreateFormat::SevenZip(_)
+                    | CreateFormat::Tar(_)
             ) {
                 native_path::archive_error(error)
             } else {
@@ -2983,6 +3001,7 @@ impl ArchiveWorkspace {
             CreateFormat::Tar(_) => "Creating TAR archive…",
             CreateFormat::Zip => "Creating ZIP archive…",
             CreateFormat::Cab => "Creating CAB archive…",
+            CreateFormat::Wim(_) => "Creating WIM image…",
         };
         // It reads its inputs and writes the destination: another job
         // that writes either waits for it, and the window's worker stays
@@ -3683,7 +3702,7 @@ mod tests {
         without.retain(|format| {
             !matches!(
                 format,
-                PanelFormat::Rar | PanelFormat::SevenZip | PanelFormat::Cab
+                PanelFormat::Rar | PanelFormat::SevenZip | PanelFormat::Cab | PanelFormat::Wim
             )
         });
         assert_eq!(formats(&free), without);
@@ -3722,6 +3741,7 @@ mod tests {
         assert!(!checked(PanelFormat::Rar.default_format(), false));
         assert!(!checked(PanelFormat::SevenZip.default_format(), false));
         assert!(!checked(PanelFormat::Cab.default_format(), false));
+        assert!(!checked(PanelFormat::Wim.default_format(), false));
     }
 
     /// Answer action `index` of the alert New Archive shows, then let a job
@@ -4229,19 +4249,20 @@ mod tests {
             .iter()
             .map(|format| (format.name.as_str(), format.extension.as_str()))
             .collect::<Vec<_>>();
-        assert_eq!(types.len(), 19);
+        assert_eq!(types.len(), 20);
         assert_eq!(
-            types[..6],
+            types[..7],
             [
                 ("ZIP archive", "zip"),
                 ("7z archive", "7z"),
                 ("RAR archive", "rar"),
                 ("CAB archive", "cab"),
+                ("WIM image", "wim"),
                 ("TAR archive", "tar"),
                 ("TAR archive with gzip", "tar.gz"),
             ]
         );
-        assert_eq!(types[12..14], [("gzip file", "gz"), ("XZ file", "xz")]);
+        assert_eq!(types[13..15], [("gzip file", "gz"), ("XZ file", "xz")]);
         let separated = formats
             .formats
             .iter()
@@ -4249,7 +4270,7 @@ mod tests {
             .filter(|(_, format)| format.separated)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        assert_eq!(separated, [4, 12]);
+        assert_eq!(separated, [5, 13]);
 
         // The panel chose an XZ file and kept the name it was given; the
         // name gets the type's suffix, and XZ's levels follow, the default
@@ -4356,7 +4377,7 @@ mod tests {
         // Two files offer no single-file format, and the name the panel
         // chose comes back as a ZIP.
         let (_, name, _, formats) = creation.destination_request();
-        assert_eq!(formats.formats.len(), 12);
+        assert_eq!(formats.formats.len(), 13);
         assert_eq!(name, "notes.txt.zip");
     }
 
@@ -4392,6 +4413,42 @@ mod tests {
         assert!(workspace.error.is_none(), "{:?}", workspace.error);
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
         assert_eq!(snapshot.capabilities().format.id, "cab");
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.entries.len(), 1);
+    }
+
+    #[test]
+    fn wim_selection_reviews_one_image_without_a_compression_prompt() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"Field notes.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let destination = folder.path().join("Notes.wim");
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            destination.clone(),
+            PanelFormat::Wim,
+            &context,
+        );
+        finish_job(&mut workspace);
+
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New WIM Image"));
+        assert!(review.detail.contains("LZX · WIM with one image"));
+        assert_eq!(
+            names(&workspace),
+            cased(&["Choose Destination…", "Add More Inputs…"])
+        );
+
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.capabilities().format.id, "wim");
         assert_eq!(snapshot.path(), destination);
         assert_eq!(snapshot.entries.len(), 1);
     }

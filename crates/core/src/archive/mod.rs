@@ -85,6 +85,8 @@ pub mod support;
 pub mod tar;
 pub mod temporary;
 mod utf8;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "wim/absent.rs")]
+pub mod wim;
 mod work_progress;
 mod write_budget;
 mod zip_metadata;
@@ -579,6 +581,17 @@ impl ArchiveSnapshot {
             self.capabilities.format.label,
             capability.name()
         )))
+    }
+
+    /// Check that the entries can be deleted, before the deletion is staged.
+    pub fn check_deletion<'a>(
+        &self,
+        entries: impl IntoIterator<Item = &'a EntryId>,
+    ) -> Result<(), ArchiveError> {
+        self.require(ArchiveCapability::Delete)?;
+        entries
+            .into_iter()
+            .try_for_each(|&id| self.session.check_deletion(id))
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {

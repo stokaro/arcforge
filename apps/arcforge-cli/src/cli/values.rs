@@ -5,7 +5,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use arcforge_core::archive::preset::{PresetFormat, PresetKind, PresetLevel, ZipCompression};
+use arcforge_core::archive::preset::{PresetFormat, PresetKind, PresetLevel};
 use arcforge_core::archive::rar::RarRecoveryVolumes;
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
@@ -15,7 +15,7 @@ use arcforge_core::archive::{
 use arcforge_core::settings::ZipWriteProfile;
 use clap::builder::{OsStringValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
 
-use super::args::{Color, EncodingChoice, EntryEncoding, EntryName};
+use super::args::{Color, Compression, EncodingChoice, EntryEncoding, EntryName};
 use super::completion::Dialect;
 
 /// One of several words. Help and completion show them, and a wrong one is
@@ -217,13 +217,12 @@ pub(super) fn listing_format() -> impl TypedValueParser<Value = ListingFormat> {
     ])
 }
 
-pub(super) fn compression() -> impl TypedValueParser<Value = ZipCompression> {
+pub(super) fn compression() -> impl TypedValueParser<Value = Compression> {
     words(vec![
-        (word("deflate").help("Default"), ZipCompression::Deflate),
-        (
-            word("stored").help("Not compressed"),
-            ZipCompression::Stored,
-        ),
+        (word("deflate").help("ZIP, default"), Compression::Deflate),
+        (word("stored").help("Not compressed"), Compression::Stored),
+        (word("xpress").help("WIM, faster"), Compression::Xpress),
+        (word("lzx").help("WIM, default, smaller"), Compression::Lzx),
     ])
 }
 

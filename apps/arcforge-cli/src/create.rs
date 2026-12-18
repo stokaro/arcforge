@@ -18,6 +18,7 @@ use arcforge_core::archive::sevenz::{
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
+use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
     CreateProgress, InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase,
@@ -26,6 +27,7 @@ use arcforge_core::archive::{
     plan_filtered_archive_inputs,
 };
 
+use super::cli::args::Compression;
 use super::cli::commands::Create;
 use super::cli::usage::Usage;
 use super::cli::{rules, style};
@@ -218,6 +220,7 @@ fn combined(request: &Request, output: &Path) -> Output {
         // what is kept instead.
         let policy = match request.options.format {
             CreateFormat::Cab => Some(CAB_CREATE_POLICY),
+            CreateFormat::Wim(_) => Some(WIM_CREATE_POLICY),
             CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
             CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
             CreateFormat::SevenZip(_) => Some(SEVENZ_CREATE_POLICY),
@@ -271,6 +274,13 @@ fn combined(request: &Request, output: &Path) -> Output {
             }
             if let CreateFormat::Tar(options) = request.options.format {
                 let _ = writeln!(text, "A TAR archive: {}.", options.summary());
+            }
+            if let CreateFormat::Wim(options) = request.options.format {
+                let _ = writeln!(
+                    text,
+                    "A WIM with one image, compression: {}.",
+                    options.compression.label()
+                );
             }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
@@ -336,6 +346,14 @@ fn combined(request: &Request, output: &Path) -> Output {
                     "Created {} with {} stored files ({} bytes).\n",
                     escape_display(&report.destination),
                     report.files,
+                    report.bytes_written,
+                ),
+                CreateFormat::Wim(wim) => format!(
+                    "Created {} with {} files and {} folders (WIM, compression: {}, {} bytes).\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.folders,
+                    wim.compression.label(),
                     report.bytes_written,
                 ),
                 CreateFormat::Zip => format!(
@@ -699,6 +717,20 @@ fn check_options(create: &Create, format: PresetFormat, each: bool) -> Result<()
             .about(format!("--{option}")));
         }
     }
+    if let Some(compression) = create.compression {
+        let fits = match format {
+            PresetFormat::Wim => compression.wim().is_some(),
+            _ => compression.zip().is_some(),
+        };
+        if !fits {
+            return Err(Usage::conflict(format!(
+                "'--compression {}' does not apply to {}. A ZIP takes deflate or stored, and a WIM stored, xpress or lzx",
+                compression.name(),
+                format.name()
+            ))
+            .about("--compression"));
+        }
+    }
     let Some(level) = create.level else {
         return Ok(());
     };
@@ -723,7 +755,7 @@ fn check_options(create: &Create, format: PresetFormat, each: bool) -> Result<()
         }
         _ => {}
     }
-    if create.compression == Some(ZipCompression::Stored) {
+    if create.compression == Some(Compression::Stored) {
         return Err(Usage::conflict(
             "'--compression stored' compresses nothing, so '--level' does not apply",
         )
@@ -757,6 +789,12 @@ fn create_format(create: &Create, format: PresetFormat) -> Result<CreateFormat, 
     Ok(match format {
         PresetFormat::Zip => CreateFormat::Zip,
         PresetFormat::Cab => CreateFormat::Cab,
+        PresetFormat::Wim => CreateFormat::Wim(WimWriteOptions {
+            compression: create
+                .compression
+                .and_then(Compression::wim)
+                .unwrap_or_default(),
+        }),
         PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
             level: number(SEVENZ_DEFAULT_LEVEL),
             solid: create.solid,
@@ -822,7 +860,7 @@ fn request(mut create: Create) -> Result<Request, Usage> {
     if let Some(size) = create.size {
         options.size_mode = size;
     }
-    if create.compression == Some(ZipCompression::Stored) {
+    if format == PresetFormat::Zip && create.compression == Some(Compression::Stored) {
         options.compression = CreateCompression::Stored;
     } else if let (PresetFormat::Zip, Some(PresetLevel::Number(level))) = (format, create.level) {
         options.compression = CreateCompression::Deflate {
@@ -861,6 +899,19 @@ fn request(mut create: Create) -> Result<Request, Usage> {
     })
 }
 
+/// The method beside a preset, which keeps only the methods of a ZIP: a
+/// WIM made with a preset uses LZX.
+fn preset_compression(given: Option<Compression>) -> Result<Option<ZipCompression>, Usage> {
+    let Some(given) = given else { return Ok(None) };
+    given.zip().map(Some).ok_or_else(|| {
+        Usage::conflict(format!(
+            "'--compression {}' is not part of a preset. A WIM made with a preset uses lzx",
+            given.name()
+        ))
+        .about("--compression")
+    })
+}
+
 /// With `--verbose`, say which format the name chose.
 fn note_format(create: &Create, format: PresetFormat) {
     if create.format.is_none() && style::verbose() {
@@ -885,7 +936,7 @@ fn with_preset(
         CreateRequest {
             explicit: CreatePreset {
                 format,
-                compression: create.compression,
+                compression: preset_compression(create.compression)?,
                 level: create.level,
                 zip64: create.size.map(|size| size == ZipSizeMode::AllowZip64),
                 tar_format: create.tar_format,
@@ -962,6 +1013,24 @@ mod tests {
 
     use super::super::cli::{self, System, commands::Command};
     use super::*;
+
+    #[test]
+    fn a_preset_keeps_only_the_methods_of_a_zip() {
+        assert_eq!(
+            preset_compression(Some(Compression::Stored)).unwrap(),
+            Some(ZipCompression::Stored)
+        );
+        assert_eq!(preset_compression(None).unwrap(), None);
+        for method in [Compression::Xpress, Compression::Lzx] {
+            let refused = preset_compression(Some(method)).unwrap_err();
+            assert_eq!(refused.argument.as_deref(), Some("--compression"));
+            assert!(
+                refused
+                    .message
+                    .contains("A WIM made with a preset uses lzx")
+            );
+        }
+    }
 
     #[test]
     fn raw_decoders_are_not_tar_formats() {

@@ -154,6 +154,11 @@ impl Fixtures {
                 include_bytes!("../../../tests/fixtures/disk/ext4-1024.img.gz").as_slice(),
                 8_388_608,
             ),
+            (
+                "Workstations.wim",
+                include_bytes!("../../../tests/fixtures/wim/dism-lzx.wim.gz").as_slice(),
+                14_040,
+            ),
         ] {
             let path = directory.join(name);
             let mut reader = flate2::read::GzDecoder::new(packed).take(length + 1);
@@ -186,6 +191,7 @@ impl Fixtures {
                 "Samples.sqfs": "tests/fixtures/disk/fragment.sqfs",
                 "Guides.cramfs": "tests/fixtures/disk/big.cramfs",
             },
+            "wim_source": "tests/fixtures/wim/dism-lzx.wim.gz",
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
         })
@@ -430,18 +436,27 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
             Some("Read the field notes.\n"),
             None,
         ),
+        "150-wim-image" => (
+            "Workstations.wim",
+            "wim",
+            "Image 2 - Drafts/Draft.txt",
+            None,
+            None,
+        ),
         _ => return Err(format!("unknown compound scene {scene}").into()),
     };
-    let tab = u8::from(scene == "142-gpt-partition");
+    let tab = u8::from(matches!(scene, "142-gpt-partition" | "150-wim-image"));
     let parents = match scene {
         "143-qcow-inside" => json!([["qcow2", "Logical disk.img"], ["mbr", "Partition 1.img"]]),
         "144-dmg-inside" => json!([["dmg", "Logical disk.img"], ["mbr", "Partition 1.img"]]),
         _ => json!([]),
     };
     // Each disk scene selects a complete, known text file except for the
-    // GPT scene, which selects the partition itself on the Info tab.
+    // GPT scene, which selects the partition itself on the Info tab. The WIM
+    // scene shows its images there.
     let size_matches = match format {
         "gpt" => value["selected_size"] == 32_768,
+        "wim" => value["selected_size"] == 1_560,
         "fat" | "exfat" | "ntfs" | "ext4" | "squashfs" | "cramfs" => {
             preview.is_some_and(|text| value["selected_size"] == text.len())
         }

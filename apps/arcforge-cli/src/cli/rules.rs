@@ -8,7 +8,8 @@ use arcforge_core::archive::rar::RarVersion;
 pub(crate) fn applies(option: &str, format: PresetFormat) -> bool {
     use PresetSetting as Setting;
     match option {
-        "compression" => format.takes(Setting::Compression),
+        // A preset keeps the method of a ZIP; a WIM takes one on the command line.
+        "compression" => format.takes(Setting::Compression) || format == PresetFormat::Wim,
         "size" => format.takes(Setting::Zip64),
         "zip-write-limits" => format.takes(Setting::ZipWriteLimits),
         "level" => format.takes(Setting::Level),

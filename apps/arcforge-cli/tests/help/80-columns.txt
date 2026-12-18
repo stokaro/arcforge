@@ -224,16 +224,18 @@ Options
           Format of the new archive, when the name does not say it. Without it
           the longest suffix ArcForge can write decides, so src.tar.gz is a TAR
           in gzip. A name with the suffix of another format is an error. One of
-          zip, cab, 7z, rar, rar4, tar, tar.gz, tar.zz, tar.bz2, tar.xz,
+          zip, cab, wim, 7z, rar, rar4, tar, tar.gz, tar.zz, tar.bz2, tar.xz,
           tar.zst, tar.br, tar.lz, gzip, zlib, bzip2, xz, zstd, brotli, lzip.
       --level <level>
           How hard to compress. A higher level is smaller and slower, and 0
           stores files in 7z and RAR. Each format has its own levels: see
           'afc help formats'.
       --compression <method>
-          How files in a ZIP are stored.
-          deflate    Default
+          How files in a ZIP or a WIM are stored.
+          deflate    ZIP, default
           stored     Not compressed
+          xpress     WIM, faster
+          lzx        WIM, default, smaller
       --size <mode>
           Whether a ZIP may use ZIP64.
           auto       Use ZIP64 where the sizes need it (default)
@@ -6312,6 +6314,31 @@ Examples
 Run 'afc create --help' for all options and what each format takes.
 
 $ afc create --format cab -h
+Build a new archive from files and folders.
+
+Usage
+  afc create <archive> <input>... [options]
+  afc create --each <dir> --format <format> <input>... [options]
+  afc create <archive> <input>... --preset <name> [options]
+  afc create --preset <name> --preset-destination <input>... [options]
+
+Examples
+  afc create photos.zip photos/
+  afc create src.tar.gz src/
+  afc create backup.7z photos/ src/ --level 9 --solid
+  afc create photos.rar photos/ --exclude '*.txt' --dry-run
+  afc create --each packed --format zip photos/ src/
+
+  -f, --format <format>  Format of the new archive, when the name does not say
+                         it.
+      --exclude <glob>   Leave out matching paths.
+      --gitignore        Leave out .git and what .gitignore files name.
+      --preset <name>    Use the settings of this preset.
+  -n, --dry-run          Show what would be written, and write nothing.
+
+Run 'afc create --help' for all options and what each format takes.
+
+$ afc create --format wim -h
 Build a new archive from files and folders.
 
 Usage

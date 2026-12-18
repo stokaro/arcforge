@@ -4,6 +4,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use arcforge_core::archive::preset::ZipCompression;
+use arcforge_core::archive::wim::WimCompression;
 use arcforge_core::archive::{EntryId, FilenameEncoding, FilterKind, NameCandidateId};
 use arcforge_core::settings::ZipWriteProfile;
 use clap::{ArgAction, Args, ValueHint};
@@ -26,6 +28,45 @@ pub(crate) struct EntryEncoding {
 pub(crate) struct EntryName {
     pub entry: EntryId,
     pub candidate: NameCandidateId,
+}
+
+/// `--compression` of `create`: the ZIP methods and the WIM ones.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Compression {
+    Deflate,
+    Stored,
+    Xpress,
+    Lzx,
+}
+
+impl Compression {
+    /// The method of a ZIP, or `None` for one only a WIM has.
+    pub(crate) const fn zip(self) -> Option<ZipCompression> {
+        match self {
+            Self::Deflate => Some(ZipCompression::Deflate),
+            Self::Stored => Some(ZipCompression::Stored),
+            Self::Xpress | Self::Lzx => None,
+        }
+    }
+
+    /// The method of a WIM, or `None` for one only a ZIP has.
+    pub(crate) const fn wim(self) -> Option<WimCompression> {
+        match self {
+            Self::Stored => Some(WimCompression::Stored),
+            Self::Xpress => Some(WimCompression::Xpress),
+            Self::Lzx => Some(WimCompression::Lzx),
+            Self::Deflate => None,
+        }
+    }
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Deflate => "deflate",
+            Self::Stored => "stored",
+            Self::Xpress => "xpress",
+            Self::Lzx => "lzx",
+        }
+    }
 }
 
 /// `--color`.
