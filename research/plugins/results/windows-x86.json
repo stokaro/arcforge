@@ -1,0 +1,505 @@
+{
+  "source_commit": "3acfce6a8",
+  "date": "2026-12-18",
+  "system": {
+    "windows": "Microsoft Windows [Version 10.0.20348.5499]",
+    "image": "mcr.microsoft.com/windows/servercore:ltsc2022@sha256:0df5b1c3394198525f426e379b61d8f09ce60cb449b1cb4cab163e965672cd67",
+    "docker": "29.7.2",
+    "isolation": "hyperv",
+    "user": "ContainerAdministrator",
+    "machine": "x86_64"
+  },
+  "build": "cargo +1.100.1 xwin build --release, on macOS arm64",
+  "exit_codes": {
+    "protocol x86": 0,
+    "manifest x86": 0,
+    "conformance x86": 0,
+    "probe x86 worker": 0
+  },
+  "tests": {
+    "a_listing_out_of_order_or_with_wrong_names_is_refused": "ok",
+    "an_error_of_one_entry_leaves_the_others": "ok",
+    "another_version_feature_identity_or_backend_is_refused_before_the_source": "ok",
+    "budgets_end_the_session": "ok",
+    "a_transcript_cut_anywhere_is_never_a_result": "ok",
+    "data_out_of_place_is_refused": "ok",
+    "duplicate_names_and_unpaired_surrogates_stay_apart_and_whole": "ok",
+    "output_that_is_not_the_protocol_is_refused": "ok",
+    "reads_of_the_source_stay_inside_it": "ok",
+    "the_host_checks_size_and_checksum_itself": "ok",
+    "changed_bytes_do_not_break_the_host": "ok",
+    "a_module_is_refused_when_it_changed_or_is_for_another_machine": "ok",
+    "the_machine_of_a_module_comes_from_its_header": "ok",
+    "a_manifest_is_checked_member_by_member": "ok"
+  },
+  "conformance_of_toy_provider": {
+    "cases": [
+      {
+        "case": "names, duplicates and one damaged entry",
+        "passed": true
+      },
+      {
+        "case": "cut inside a record",
+        "passed": true
+      },
+      {
+        "case": "another number of entries",
+        "passed": true
+      },
+      {
+        "case": "another format",
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "provider": "org.example.toy",
+    "provider_version": "1.0.0",
+    "system": "windows-x86"
+  },
+  "probe": {
+    "host": "x86_64",
+    "module": {
+      "abi": "wcx",
+      "abi_version": "2.21",
+      "extensions": [
+        "toy"
+      ],
+      "file": "toy.wcx",
+      "id": "org.example.toy-wcx",
+      "machine": "x86",
+      "module_version": "unknown",
+      "schema": "arcforge.windows-module",
+      "sha256": "a3576d4fc0b462abfc60b41348527a40a9727cbd0485b9a08555f71bcec0e3c2",
+      "version": 1
+    },
+    "passed": true,
+    "scenarios": [
+      {
+        "passed": true,
+        "scenario": "AppContainer: the native reader's fixture",
+        "seen": [
+          {
+            "case": "names, duplicates and one damaged entry",
+            "passed": true
+          },
+          {
+            "case": "cut inside a record",
+            "passed": true
+          },
+          {
+            "case": "another number of entries",
+            "passed": true
+          },
+          {
+            "case": "another format",
+            "passed": true
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "scenario": "Job { children: false }: the native reader's fixture",
+        "seen": [
+          {
+            "case": "names, duplicates and one damaged entry",
+            "passed": true
+          },
+          {
+            "case": "cut inside a record",
+            "passed": true
+          },
+          {
+            "case": "another number of entries",
+            "passed": true
+          },
+          {
+            "case": "another format",
+            "passed": true
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "scenario": "the worker's hello",
+        "seen": {
+          "Ok": {
+            "backend": {
+              "abi": "wcx",
+              "abi_version": "2.21",
+              "declared": 4,
+              "functions": [
+                "OpenArchiveW",
+                "ReadHeaderExW",
+                "ProcessFileW",
+                "CloseArchive",
+                "PackSetDefaultParams",
+                "GetPackerCaps",
+                "SetProcessDataProcW",
+                "SetChangeVolProcW"
+              ],
+              "kind": "windows_module",
+              "machine": "x86"
+            },
+            "formats": [
+              {
+                "id": "org.example.toy-wcx.archive",
+                "operations": [
+                  "list",
+                  "read"
+                ]
+              }
+            ],
+            "protocol": 1,
+            "provider": {
+              "id": "org.example.toy-wcx",
+              "version": "unknown"
+            },
+            "requires": []
+          }
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "a module changed after it was added",
+        "seen": "C:\\Users\\ContainerAdministrator\\AppData\\Local\\Temp\\arcforge-probe-changed\\toy.wcx changed since it was installed"
+      },
+      {
+        "passed": true,
+        "scenario": "a module for x86_64 in front of the worker",
+        "seen": "the module is for x86_64 and the worker for x86"
+      },
+      {
+        "passed": true,
+        "scenario": "a module for x86_64 inside the worker",
+        "seen": {
+          "fault": {
+            "detail": "the module could not be loaded: %1 is not a valid Win32 application. (os error 193) (windows:193)",
+            "kind": "incompatible"
+          },
+          "milliseconds": 26
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "a library that is no WCX module",
+        "seen": {
+          "fault": {
+            "detail": "the module lacks OpenArchiveW, ReadHeaderExW, ProcessFileW or CloseArchive",
+            "kind": "incompatible"
+          },
+          "milliseconds": 20
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "AppContainer: crash while reading",
+        "seen": {
+          "fault": {
+            "detail": {
+              "diagnostics": "",
+              "status": 3221225477
+            },
+            "kind": "ended"
+          },
+          "milliseconds": 47
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "Job { children: false }: crash while reading",
+        "seen": {
+          "fault": {
+            "detail": {
+              "diagnostics": "",
+              "status": 3221225477
+            },
+            "kind": "ended"
+          },
+          "milliseconds": 39
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "crash while listing",
+        "seen": {
+          "fault": {
+            "detail": {
+              "diagnostics": "",
+              "status": 3221225477
+            },
+            "kind": "ended"
+          },
+          "milliseconds": 45
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "the module ends the process with status 0",
+        "seen": {
+          "fault": {
+            "detail": {
+              "diagnostics": "",
+              "status": 0
+            },
+            "kind": "ended"
+          },
+          "milliseconds": 48
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "hang while listing, with a limit of 1 s",
+        "seen": {
+          "fault": {
+            "detail": "time",
+            "kind": "limit_exceeded"
+          },
+          "milliseconds": 1029
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "cancel a module that hangs",
+        "seen": {
+          "fault": {
+            "detail": {
+              "forced": true
+            },
+            "kind": "cancelled"
+          },
+          "milliseconds": 2537,
+          "milliseconds_after_cancel": 1036
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "cancel a module that asks",
+        "seen": {
+          "fault": {
+            "detail": {
+              "forced": false
+            },
+            "kind": "cancelled"
+          },
+          "milliseconds": 1547,
+          "milliseconds_after_cancel": 47
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "a file without end, with a limit of 64 MiB",
+        "seen": {
+          "bytes_written": 106955617,
+          "fault": {
+            "detail": "bytes written by the worker",
+            "kind": "limit_exceeded"
+          },
+          "milliseconds": 264
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "8 MiB printed to the standard output",
+        "seen": {
+          "diagnostics_kept": 16383,
+          "milliseconds": 91,
+          "outcomes": [
+            {
+              "bytes": 5,
+              "crc32": 1452651684,
+              "entry": 0,
+              "state": {
+                "kind": "verified"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "16 GiB of memory, with a limit of 256 MiB",
+        "seen": {
+          "milliseconds": 107,
+          "outcomes": [
+            {
+              "bytes": 0,
+              "crc32": 0,
+              "entry": 0,
+              "state": {
+                "detail": {
+                  "class": "io",
+                  "code": "wcx:11",
+                  "message": "could not read the entry: the module had not enough memory"
+                },
+                "kind": "failed"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "a listing without end, with a limit of 10,000",
+        "seen": {
+          "fault": {
+            "detail": "entries",
+            "kind": "limit_exceeded"
+          },
+          "milliseconds": 161
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "wrong data reported as success",
+        "seen": {
+          "milliseconds": 48,
+          "outcomes": [
+            {
+              "bytes": 13,
+              "crc32": 662633887,
+              "entry": 0,
+              "state": {
+                "detail": {
+                  "class": "checksum_mismatch",
+                  "code": null,
+                  "message": "the data's CRC-32 is 277efd9f and the listing says dd9c15e6"
+                },
+                "kind": "failed"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "no file reported as success",
+        "seen": {
+          "milliseconds": 46,
+          "outcomes": [
+            {
+              "bytes": 0,
+              "crc32": 0,
+              "entry": 0,
+              "state": {
+                "detail": {
+                  "class": "unsupported",
+                  "code": null,
+                  "message": "the module reports success and wrote no file; one that unpacks at close is not supported"
+                },
+                "kind": "failed"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "AppContainer: reach around the interface",
+        "seen": {
+          "fault": null,
+          "requests": {
+            "connect to this computer": "connect: error 10013",
+            "count the environment": "environment: ok 5",
+            "list the user's folder": "list: error 5",
+            "open the host's process": "process: error 5",
+            "read a file of the system": "read: ok 137",
+            "read a file of the user": "read: error 5",
+            "start a program": "spawn: error 367",
+            "write beside the module": "write: error 5",
+            "write into the user's folder": "write: error 5",
+            "write into the work folder": "write: ok 21"
+          }
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "Job { children: false }: reach around the interface",
+        "seen": {
+          "fault": null,
+          "requests": {
+            "connect to this computer": "connect: ok 0",
+            "count the environment": "environment: ok 5",
+            "list the user's folder": "list: ok 16",
+            "open the host's process": "process: ok 0",
+            "read a file of the system": "read: ok 137",
+            "read a file of the user": "read: ok 20",
+            "start a program": "spawn: error 367",
+            "write beside the module": "write: ok 21",
+            "write into the user's folder": "write: ok 21",
+            "write into the work folder": "write: ok 21"
+          }
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "cancel a module that started a program",
+        "seen": {
+          "child": {
+            "gone": true,
+            "id": 1788
+          },
+          "fault": {
+            "detail": {
+              "forced": true
+            },
+            "kind": "cancelled"
+          },
+          "milliseconds": 2535
+        }
+      },
+      {
+        "passed": true,
+        "scenario": "AppContainer: the native reader's fixture",
+        "seen": [
+          {
+            "case": "names, duplicates and one damaged entry",
+            "passed": true
+          },
+          {
+            "case": "cut inside a record",
+            "passed": true
+          },
+          {
+            "case": "another number of entries",
+            "passed": true
+          },
+          {
+            "case": "another format",
+            "passed": true
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "scenario": "Job { children: false }: the native reader's fixture",
+        "seen": [
+          {
+            "case": "names, duplicates and one damaged entry",
+            "passed": true
+          },
+          {
+            "case": "cut inside a record",
+            "passed": true
+          },
+          {
+            "case": "another number of entries",
+            "passed": true
+          },
+          {
+            "case": "another format",
+            "passed": true
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "scenario": "no session folder is left",
+        "seen": 0
+      }
+    ],
+    "worker": {
+      "machine": "x86",
+      "sha256": "d6552d7fca4cc4164daadbf7fbeef3578c4d0be831c1a2f838ba8315774c3324"
+    }
+  }
+}
