@@ -35,10 +35,6 @@ pub(in crate::archive) fn new_destination(
     absent()
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the signature of the build with WIM"
-)]
 pub(in crate::archive) fn create_image(
     _inputs: &NewArchiveInputs,
     _destination: &Path,
