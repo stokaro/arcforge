@@ -20,6 +20,7 @@ pub mod credentials;
 mod derived;
 mod destination;
 mod diagnosis;
+mod direct_mode;
 mod editing;
 mod extraction;
 mod filename_decisions;
@@ -115,6 +116,7 @@ pub use container::*;
 pub use conversion::*;
 pub use creation::*;
 pub use diagnosis::{OpenDiagnosis, OpenFailure, diagnose_open, diagnose_source};
+pub use direct_mode::DirectMode;
 pub use editing::{
     ArchiveEdits, CopyPlan, MAX_ARCHIVE_COMMENT_BYTES, MAX_RAR_COMMENT_BYTES,
     MAX_RAR15_COMMENT_BYTES, MAX_ZIP_COMMENT_BYTES, NewFolders, PathPlan, RenameTarget, Renames,

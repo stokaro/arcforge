@@ -154,6 +154,8 @@ pub(super) enum PresetChange {
     },
     Remove(String),
     Default(PresetKind, Option<String>),
+    /// Show the preset in the Drop Bar of an empty window, or not (#103).
+    DropBar(String, bool),
 }
 
 impl PresetChange {
@@ -184,6 +186,9 @@ impl PresetChange {
                 }
                 None => settings.clear_default_preset(*kind),
             },
+            Self::DropBar(id, on) => {
+                let _ = settings.set_in_drop_bar(id, *on);
+            }
         }
     }
 }

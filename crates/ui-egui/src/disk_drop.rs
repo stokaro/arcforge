@@ -54,6 +54,13 @@ impl ArchiveWorkspace {
         if sources.is_empty() {
             return;
         }
+        if self.collect_dropped(sources.clone()) {
+            self.forget_drop_bar_pointer();
+            return;
+        }
+        if self.drop_on_drop_bar(&sources, context) {
+            return;
+        }
         if !self.workspace_idle() {
             // Nothing dims a drop target while an entry opens as an archive.
             self.refuse_during_nested_open();

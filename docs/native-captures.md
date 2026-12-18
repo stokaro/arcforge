@@ -573,6 +573,43 @@ ZIP is unchanged and that no conversion output was written. It captures
 the review and cancellation only. The save panel, password and memory
 prompts, and confirmed output have separate workspace tests.
 
+## Rendered preview, Direct Mode and Collect Mode (Windows and Linux)
+
+Scenes **150–154** follow scene 119 on Windows and Linux. The macOS frames
+of the same features come from runs of the packaged app, recorded in their
+screenshot topics.
+
+- **150** selects `Documents/Release-notes.md` in the still open demo
+  archive. The readiness record requires the rendered view of the Markdown
+  entry (#330) and the fixture's 108 bytes.
+- **151** opens `workspace-direct.zip`, a copy of the demo archive that the
+  harness writes before the run, and chooses File > Direct Mode (#102). The
+  observer captures the platform's alert and chooses Turn On: the Windows
+  task dialog's button, or the GTK alert's mnemonic. Before the alert the
+  run checks that the copy still has the demo archive's bytes.
+- **152** selects the Markdown file and renames it through the inline
+  editor, into which the shell types `Changes` and Return. Direct Mode
+  saves at once. The readiness record requires the mode on, its line in the
+  status bar, no staged change, and `Documents/Changes.md` selected and
+  rendered. Python's `zipfile` then reads the copy on disk: the same
+  entries, payloads, times and attributes, with the one rename, and no save
+  stage left.
+- **153** closes the copy and turns on File > Collect Copied Files in the
+  empty window (#103). The capture window has no file clipboard, so the
+  earlier scenes never read or change the runner's clipboard; scenes 153
+  and 154, the last of the run, get the platform's, as a desktop window
+  does. The capture puts `Agenda.txt` and `Collect inputs/Itinerary.txt`
+  on the system clipboard through it, as a file manager's Copy does; the
+  readiness record says so. The mode's own look at the clipboard collects
+  them.
+- **154** chooses File > New Archive from Collection… The observer
+  captures the New Archive alert with "2 items selected" and cancels it, so
+  nothing is written.
+
+A drop of files on a Drop Bar tile needs a drag from the platform's file
+manager, which the harness does not make; unit tests cover the drop
+positions and their actions.
+
 ## Filename review, persistence and conversion scenes
 
 Scenes **19–28** extend the same bounded native process with the original generated mixed-codec fixture from `scripts/generate_filename_workflow_fixture.py`. They cover group preview, Escape Cancel, Apply with Remember, Reset, reopen, UTF-8 conversion preview, staged conversion with native-menu Undo/Redo on macOS and keyboard Undo/Redo on Windows/Linux, actual native conversion Save As, saved-copy validation and a blocked case-collision preview. The [filename acceptance manifest](filename-workflow-verification.md#native-interaction-evidence) defines each interaction and its scope. On macOS, the filename scenarios use the AppKit popup and button actions, and scenes 19, 24, and 28 also capture the attached review sheet by its window ID. Windows and Linux use the workspace controls, including Ctrl+Enter in scenes 16 and 18.

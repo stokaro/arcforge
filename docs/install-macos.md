@@ -134,6 +134,38 @@ on for the same file types, and says what to do next. It only reads, and
 `--json` prints the same for a script. If it still reports a problem after
 you followed its steps, see [repair](#repair-the-quick-look-extension).
 
+## Find files inside archives with Spotlight
+
+Choose **ArcForge → Install Spotlight Importer…** to let Spotlight find an
+archive by the names of the files in it: a search for `invoice.pdf` then
+also lists the 7z or RAR archive that holds a file of that name. ArcForge
+copies its importer to `~/Library/Spotlight`, for your account only, and
+Spotlight indexes your archives again in the background, which can take a
+while. macOS indexes the names inside ZIP and TAR archives itself, with or
+without ArcForge.
+
+The importer reads only the list of names, and skips any archive that needs
+a password and ArcForge's temporary copies. **Remove Spotlight Importer…**
+deletes it; Spotlight then indexes those archives again without the names,
+and until it is done, a search can still find them. The free and paid
+downloads have the importer; the App Store editions do not. Details are in
+the [importer's README](../crates/spotlight-macos/README.md).
+
+## Make an archive from the Share menu
+
+Select files or folders in Finder, or share a file from another app, and
+choose **Share → ArcForge**. ArcForge opens New Archive with them, as
+**Compress with ArcForge** in Finder's Services menu does: choose the name,
+format and folder, and ArcForge writes the archive with progress and Stop.
+The shared files are not changed.
+
+macOS adds ArcForge to its sharing extensions the first time ArcForge is
+opened, and leaves it off. Turn it on in **System Settings → General → Login
+Items & Extensions → Sharing**, or with **Edit Extensions…** at the bottom of
+the Share menu, and off the same way. The free and paid
+downloads have it; the App Store editions do not yet. Details are in the
+[extension's README](../crates/share-macos/README.md).
+
 ## Use the command-line tool
 
 The app contains a standalone tool at
@@ -209,7 +241,8 @@ quicklook status` lists one copy, from `/Applications`, and no repair step.
 ## Uninstall
 
 Before moving the app to the Trash, use **Remove Command-Line Tool…**
-for each location you chose. Moving an app to the Trash cannot run its
+for each location you chose, and **Remove Spotlight Importer…** if you
+installed it. Moving an app to the Trash cannot run its
 uninstaller. If you already removed the app, check the exact link with
 `readlink ~/.local/bin/arcforge-cli` or `readlink /usr/local/bin/arcforge-cli`.
 Only if that prints the path to the removed app's CLI, use
@@ -231,6 +264,8 @@ remove them:
 | The Quick Look extension's sandbox folders | `~/Library/Containers/com.stokaro.arcforge.quicklook` and `~/Library/Application Scripts/com.stokaro.arcforge.quicklook` |
 | Saved archive passwords | Keychain Access, items named `org.stokaro.arcforge.archive-password` |
 | A remaining CLI link | `~/.local/bin/arcforge-cli` or `/usr/local/bin/arcforge-cli` |
+| The Spotlight importer, if you installed it | `~/Library/Spotlight/ArcForgeSpotlight.mdimporter` |
+| The Share extension's sandbox folder | `~/Library/Containers/com.stokaro.arcforge.share` |
 
 To remove everything:
 

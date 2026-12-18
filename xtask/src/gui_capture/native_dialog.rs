@@ -304,6 +304,8 @@ fn capture_checked(
     let open_agenda = scene == "52-add-picker";
     let stage_changes = matches!(scene, "53-add-picked-review" | "122-editor-add-review");
     let update_archive = scene == "110-editor-update";
+    // Scene 152 renames in the Direct Mode this answer turns on.
+    let turn_on_direct_mode = scene == super::workflows::DIRECT_ALERT_SCENE;
     // Scene 56's save panel is captured and canceled; the review it returns
     // to opens Options…, Compression… in the application before scene 57.
     // Scenes 73 and 93 are canceled, so nothing is written.
@@ -412,6 +414,12 @@ fn capture_checked(
         } else {
             "--update-archive"
         });
+    } else if turn_on_direct_mode {
+        command.arg(if cfg!(windows) {
+            "-TurnOnDirectMode"
+        } else {
+            "--turn-on-direct-mode"
+        });
     } else if let Some((action, _)) = &creation_action {
         command
             .arg(if cfg!(windows) {
@@ -493,6 +501,16 @@ fn capture_checked(
         };
         if report["cancellation"]["method"] != expected {
             return Err("the observer did not approve the native editor update".into());
+        }
+    }
+    if turn_on_direct_mode {
+        let expected = if cfg!(windows) {
+            "TaskDialog Turn On"
+        } else {
+            "GTK Turn On"
+        };
+        if report["cancellation"]["method"] != expected {
+            return Err("the observer did not turn Direct Mode on in its native alert".into());
         }
     }
     if let Some((_, label)) = &creation_action {
@@ -629,6 +647,9 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["conversion_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
+    if let Some(actions) = observed["direct_mode_alert"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["mac_metadata"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
@@ -700,6 +721,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["zip_write_limits"]["question"] == title
                 || value["mac_metadata"]["question"] == title
                 || value["conversion_review"]["question"] == title
+                || value["direct_mode_alert"]["question"] == title
                 || value["new_archive_review"]["question"] == title
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title

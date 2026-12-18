@@ -41,6 +41,11 @@ pub(super) enum Operation {
         /// The archive's name, as the window shows it.
         label: String,
     },
+    /// The test of an archive dropped on Test in the Drop Bar (#103).
+    TestFile {
+        path: std::path::PathBuf,
+        label: String,
+    },
     Extract {
         label: String,
         request: Box<ExtractionRequest>,
@@ -80,6 +85,7 @@ impl Operation {
                 document: Arc::clone(document),
                 hash_entry: None,
             },
+            Self::TestFile { path, .. } => Task::TestFile { path: path.clone() },
             Self::Extract {
                 request,
                 check: true,
@@ -135,7 +141,7 @@ impl Operation {
 
     fn kind(&self) -> JobKind {
         match self {
-            Self::Test { .. } => JobKind::Test,
+            Self::Test { .. } | Self::TestFile { .. } => JobKind::Test,
             Self::Extract { .. } | Self::Transfer { .. } => JobKind::Extract,
             Self::Convert { .. } => JobKind::Convert,
             Self::Create { .. } => JobKind::Create,
@@ -145,6 +151,7 @@ impl Operation {
     fn label(&self) -> &str {
         match self {
             Self::Test { label, .. }
+            | Self::TestFile { label, .. }
             | Self::Extract { label, .. }
             | Self::Convert { label, .. }
             | Self::Create { label, .. }
@@ -158,7 +165,7 @@ impl Operation {
             Self::Test { document, .. } => Some(document),
             Self::Extract { request, .. } => Some(&request.document),
             Self::Convert { request, .. } => Some(&request.document),
-            Self::Create { .. } => None,
+            Self::Create { .. } | Self::TestFile { .. } => None,
             Self::Transfer { task, .. } => match task.as_deref()? {
                 Task::PrepareTransfer { document, .. } => Some(document),
                 _ => None,
@@ -951,6 +958,14 @@ impl ArchiveWorkspace {
                 self.finish_test_job(ticket, &document, &label, reply.result),
                 true,
             ),
+            Operation::TestFile { label, .. } => {
+                let result = match reply.result {
+                    Ok(Completed::Tested(report)) => Ok(*report),
+                    Ok(_) => Err(ArchiveError::Cancelled),
+                    Err(error) => Err(error),
+                };
+                (self.finish_dropped_test(&label, result), true)
+            }
             Operation::Extract { .. } if presented => {
                 let outcome = outcome_of(&reply.result);
                 let over = self.apply_extraction_result(ticket, reply.result);

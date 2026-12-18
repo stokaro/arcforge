@@ -3,8 +3,9 @@ Copyright (c) 2026 Stokaro
 
 ArcForge's original source is licensed under the MIT License in LICENSE, except
 the code that only the Windows and macOS applications use. That code, in
-crates/platform-macos, crates/platform-windows, crates/quicklook-macos and
-crates/preview-windows, is licensed under the PolyForm Strict License 1.0.0 in
+crates/platform-macos, crates/platform-windows, crates/quicklook-macos,
+crates/spotlight-macos, crates/share-macos and crates/preview-windows, is
+licensed under the PolyForm Strict License 1.0.0 in
 licenses/PolyForm-Strict-1.0.0.txt:
 Required Notice: Copyright 2026 Stokaro (https://github.com/stokaro)
 

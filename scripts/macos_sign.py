@@ -30,10 +30,20 @@ APP = "ArcForge.app"
 # The Quick Look extension is signed with its own entitlements after the
 # bundled CLI and before the app that contains it.
 APPEX = f"{APP}/Contents/PlugIns/ArcForgeQuickLook.appex"
+# The Spotlight importer of the direct-download variants (#104): a CFPlugIn
+# that Spotlight's own process loads, signed without entitlements before
+# the app. The user copies it to ~/Library/Spotlight from the ArcForge menu.
+IMPORTER = f"{APP}/Contents/PlugIns/ArcForgeSpotlight.mdimporter"
+IMPORTER_EXECUTABLE = f"{IMPORTER}/Contents/MacOS/ArcForgeSpotlight"
+# The Share extension of the direct-download variants (#645), sandboxed with
+# the same entitlements in every signature, signed before the app.
+SHARE = f"{APP}/Contents/PlugIns/ArcForgeShare.appex"
+SHARE_EXECUTABLE = f"{SHARE}/Contents/MacOS/arcforge-share"
 SOURCE = Path(__file__).resolve().parent.parent
 APPEX_ENTITLEMENTS = SOURCE / "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
 DEVELOPER_APP_ENTITLEMENTS = SOURCE / "release/developer-id/ArcForge.entitlements"
 DEVELOPER_APPEX_ENTITLEMENTS = SOURCE / "release/developer-id/ArcForgeQuickLook.entitlements"
+SHARE_ENTITLEMENTS = SOURCE / "crates/share-macos/ArcForgeShare.entitlements"
 # The build variants (xtask/src/variant.rs). In the App Store one every
 # executable is sandboxed.
 FULL = "full"
@@ -57,6 +67,18 @@ PAYLOADS = (
     f"{APP}/Contents/MacOS/arcforge-cli",
     "arcforge-cli",
 )
+# The executables and signatures of the bundles that a variant may leave out;
+# the report hashes those that the staging holds.
+OPTIONAL_HASHED = {
+    IMPORTER: (IMPORTER_EXECUTABLE, f"{IMPORTER}/Contents/_CodeSignature/CodeResources"),
+    SHARE: (SHARE_EXECUTABLE, f"{SHARE}/Contents/_CodeSignature/CodeResources"),
+}
+
+
+def hashed_files(staging):
+    """The files whose hashes the signing report records."""
+    optional = (name for bundle, files in OPTIONAL_HASHED.items() if (staging / bundle).exists() for name in files)
+    return (*PAYLOADS, *EXTENSION, *SIGNATURE_FILES, *optional)
 SECRETS = (
     "APPLE_CERTIFICATE_BASE64",
     "APPLE_CERTIFICATE_PASSWORD",
@@ -120,7 +142,7 @@ def validate_report(staging):
     ):
         raise ValueError("invalid macOS signing report")
     uuid.UUID(report["submission_id"])
-    expected = {*PAYLOADS, *EXTENSION, *SIGNATURE_FILES}
+    expected = set(hashed_files(staging))
     if set(report["sha256"]) != expected:
         raise ValueError("macOS signing report has an unexpected file inventory")
     for relative in expected:
@@ -184,9 +206,10 @@ def verify_entitlements(bundle, executable, entitlements, label):
 
 def sign_bundle(staging, identity, keychain=None):
     """Sign inside out: the bundled CLI, the Quick Look extension with its
-    entitlements, then the app, which signs its main executable. The
-    standalone CLI is a copy of the signed bundled one. Identity "-" signs
-    ad hoc, without a keychain or timestamp, to check this path."""
+    entitlements, the Spotlight importer and the Share extension when the
+    bundle has them, then the app, which signs its main executable. The standalone CLI is a copy of
+    the signed bundled one. Identity "-" signs ad hoc, without a keychain or
+    timestamp, to check this path."""
     options = ["--force", "--options", "runtime"]
     developer_id = identity != "-"
     if developer_id:
@@ -200,18 +223,34 @@ def sign_bundle(staging, identity, keychain=None):
     extension = DEVELOPER_APPEX_ENTITLEMENTS if developer_id else APPEX_ENTITLEMENTS
     app_options = ["--entitlements", DEVELOPER_APP_ENTITLEMENTS] if developer_id else []
     command("codesign", *options, "--entitlements", extension, "--sign", identity, staging / APPEX)
+    if (staging / IMPORTER).exists():
+        command("codesign", *options, "--sign", identity, staging / IMPORTER)
+    if (staging / SHARE).exists():
+        command("codesign", *options, "--entitlements", SHARE_ENTITLEMENTS, "--sign", identity, staging / SHARE)
     command("codesign", *options, *app_options, "--sign", identity, staging / APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
     verify_extension(staging, extension)
+    if (staging / IMPORTER).exists():
+        command("codesign", "--verify", "--strict", "--verbose=2", staging / IMPORTER)
+    if (staging / SHARE).exists():
+        verify_share(staging)
     if developer_id:
         verify_entitlements(staging / APP, staging / PAYLOADS[0], DEVELOPER_APP_ENTITLEMENTS, "ArcForge")
+
+
+def verify_share(staging):
+    """The Share extension's signature is valid and carries exactly the
+    committed entitlements: the App Sandbox, without which macOS does not
+    load it."""
+    command("codesign", "--verify", "--strict", "--verbose=2", staging / SHARE)
+    verify_entitlements(staging / SHARE, staging / SHARE_EXECUTABLE, SHARE_ENTITLEMENTS, "the Share extension")
 
 
 def sign_app_store(staging):
     """Sign the App Store variant ad hoc, inside out like `sign_bundle`. The
     sandbox is in the signature, so a disposable machine can test it without
     Apple's certificate, which is for the package of the release."""
-    if any((staging / path).exists() for path in (*PAYLOADS[1:], REPORT)):
+    if any((staging / path).exists() for path in (*PAYLOADS[1:], IMPORTER, SHARE, REPORT)):
         raise ValueError("this is a bundle of the full variant, not of the App Store variant")
     options = ["--force", "--options", "runtime", "--sign", "-", "--entitlements"]
     extension = APP_STORE_ENTITLEMENTS / "ArcForgeQuickLook.entitlements"
@@ -239,7 +278,11 @@ def verify(staging):
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
     verify_extension(staging, DEVELOPER_APPEX_ENTITLEMENTS)
     verify_entitlements(staging / APP, staging / PAYLOADS[0], DEVELOPER_APP_ENTITLEMENTS, "ArcForge")
-    for relative in (*PAYLOADS, EXTENSION[0]):
+    importer = (IMPORTER_EXECUTABLE,) if (staging / IMPORTER).exists() else ()
+    share = (SHARE_EXECUTABLE,) if (staging / SHARE).exists() else ()
+    if share:
+        verify_share(staging)
+    for relative in (*PAYLOADS, EXTENSION[0], *importer, *share):
         command("codesign", "--verify", "--strict", "--verbose=2", staging / relative)
         verify_identity(staging / relative)
     command("xcrun", "stapler", "validate", staging / APP)
@@ -340,14 +383,17 @@ def sign(staging, diagnostics):
             "submission_id": submission_id,
             "status": "Accepted",
             "stapled": True,
-            "sha256": {name: sha256(staging / name) for name in (*PAYLOADS, *EXTENSION, *SIGNATURE_FILES)},
+            "sha256": {name: sha256(staging / name) for name in hashed_files(staging)},
         }
         (staging / REPORT).write_text(json.dumps(report, indent=2) + "\n")
         (staging / "DEVELOPMENT-BUNDLE.txt").write_text(
             "ArcForge portable development bundle.\n"
             "macOS application and CLI signed by V-Media s.r.o. and notarized by Apple.\n"
             "The application has a stapled ticket; the standalone CLI uses Apple's online ticket lookup.\n"
-            "No installer or file associations are installed. The app contains a Quick Look extension for archives.\n"
+            "No installer or file associations are installed. The app contains a Quick Look extension for archives"
+            + ("; a Share extension, off until turned on in System Settings" if (staging / SHARE).exists() else "")
+            + ("; a Spotlight importer that the ArcForge menu installs" if (staging / IMPORTER).exists() else "")
+            + ".\n"
         )
         verify(staging)
     except BaseException:
@@ -410,8 +456,9 @@ def zip_round_trip(staging, directory):
     restored = directory / "restored"
     with zipfile.ZipFile(archive_path) as archive:
         archive.extractall(restored)
-    for relative in (*PAYLOADS, EXTENSION[0]):
-        (restored / relative).chmod(0o755)
+    for relative in (*PAYLOADS, EXTENSION[0], IMPORTER_EXECUTABLE, SHARE_EXECUTABLE):
+        if (restored / relative).exists():
+            (restored / relative).chmod(0o755)
     return restored
 
 

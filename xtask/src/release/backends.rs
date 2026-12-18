@@ -238,6 +238,10 @@ fn purpose(relative: &str) -> &'static str {
         "the Explorer preview handler"
     } else if relative.ends_with(crate::package::quicklook::EXECUTABLE) {
         "the Quick Look extension's executable"
+    } else if relative.ends_with(crate::package::spotlight::EXECUTABLE) {
+        "the Spotlight importer's library"
+    } else if relative.ends_with(crate::package::share::EXECUTABLE) {
+        "the Share extension's executable"
     } else if relative.contains("cli") {
         "the command-line interface"
     } else {
@@ -261,6 +265,20 @@ pub(crate) fn components(target: &Target) -> Vec<String> {
             "{}/Contents/MacOS/{}",
             crate::package::quicklook::APPEX,
             crate::package::quicklook::EXECUTABLE
+        ));
+    }
+    if target.target.contains("apple") && target.variant.has_spotlight_importer() {
+        components.push(format!(
+            "{}/Contents/MacOS/{}",
+            crate::package::spotlight::BUNDLE,
+            crate::package::spotlight::EXECUTABLE
+        ));
+    }
+    if target.target.contains("apple") && target.variant.has_share_extension() {
+        components.push(format!(
+            "{}/Contents/MacOS/{}",
+            crate::package::share::APPEX,
+            crate::package::share::EXECUTABLE
         ));
     }
     components

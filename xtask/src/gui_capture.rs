@@ -24,6 +24,7 @@ mod nested;
 mod outline_scroll;
 mod storage;
 pub(crate) mod type_capture;
+mod workflows;
 
 const SCENES: &[(&str, Option<&str>)] = &[
     // The window before anything is opened; scene 01 opens the fixture
@@ -209,6 +210,21 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("130-nested-child-staged", None),
     ("131-nested-parent-saved", None),
     ("119-archive-conversion-review", None),
+    // The rendered Markdown preview (#330), Direct Mode (#102) and Collect
+    // Mode (#103). Their macOS frames come from runs of the packaged app.
+    #[cfg(not(target_os = "macos"))]
+    (
+        workflows::MARKDOWN_SCENE,
+        Some("Documents/Release-notes.md"),
+    ),
+    #[cfg(not(target_os = "macos"))]
+    (workflows::DIRECT_ALERT_SCENE, None),
+    #[cfg(not(target_os = "macos"))]
+    (workflows::DIRECT_RENAME_SCENE, None),
+    #[cfg(not(target_os = "macos"))]
+    (workflows::COLLECT_SCENE, None),
+    #[cfg(not(target_os = "macos"))]
+    (workflows::COLLECTION_ARCHIVE_SCENE, None),
     #[cfg(target_os = "macos")]
     ("04-open-panel", None),
 ];
@@ -250,6 +266,8 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "64-write-limits"
             | "100-macos-metadata-choice"
             | "119-archive-conversion-review"
+            | "151-direct-mode-alert"
+            | "154-archive-from-collection"
             | "82-open-as-alert"
             | "86-missing-volume-alert"
             | "96-split-zip-missing"
@@ -787,6 +805,9 @@ fn capture(
     });
     let in_place_fixture = directory.join(IN_PLACE_FIXTURE);
     fs::copy(&fixture, &in_place_fixture)?;
+    if !cfg!(target_os = "macos") {
+        evidence["workflow_fixtures"] = workflows::write_fixtures(directory, &fixture)?;
+    }
     evidence["in_place_fixture"] = json!({
         "file": IN_PLACE_FIXTURE,
         "copied_from": "workspace-demo.zip",
@@ -1072,6 +1093,9 @@ fn capture(
             }
             if *scene == "98-appledouble-review" {
                 storage_fixtures.verify_unwritten(&storage_directory)?;
+            }
+            if *scene == workflows::DIRECT_ALERT_SCENE {
+                workflows::verify_unsaved(directory, &fixture_hash)?;
             }
             if *scene == "125-editor-extract-review"
                 && directory.join(EDITOR_EXTRACTED).try_exists()?
@@ -1449,6 +1473,13 @@ fn capture(
                 if *scene == "29-saved-in-place" {
                     evidence["saved_in_place"] =
                         verify_saved_in_place(root, directory, &fixture, &in_place_fixture)?;
+                }
+                if *scene == workflows::MARKDOWN_SCENE {
+                    workflows::validate_markdown(&observed)?;
+                }
+                if *scene == workflows::DIRECT_RENAME_SCENE {
+                    evidence["direct_mode_save"] =
+                        workflows::verify_saved(root, directory, &fixture)?;
                 }
                 if *scene == "30-source-changed" {
                     if file_sha256(&in_place_fixture)? != fixture_hash {
@@ -3019,6 +3050,10 @@ fn validate_scene(
         validate_edit_state(value, scene)?;
     } else if matches!(scene, "29-saved-in-place" | "30-source-changed") {
         validate_in_place_state(value, scene)?;
+    } else if scene == workflows::DIRECT_RENAME_SCENE {
+        workflows::validate_direct_mode(value, true)?;
+    } else if scene == workflows::COLLECT_SCENE {
+        workflows::validate_collect(value, false)?;
     } else if scene == "31-archive-comment" {
         if value["archive_open"] != true
             || value["archive_name"] != "workspace-demo.zip"
@@ -3881,6 +3916,12 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "100-macos-metadata-choice" {
         return validate_mac_metadata_state(value);
+    }
+    if scene == workflows::DIRECT_ALERT_SCENE {
+        return workflows::validate_direct_mode(value, false);
+    }
+    if scene == workflows::COLLECTION_ARCHIVE_SCENE {
+        return workflows::validate_collect(value, true);
     }
     if scene == "119-archive-conversion-review" {
         let review = &value["conversion_review"];

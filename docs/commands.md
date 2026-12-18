@@ -27,6 +27,8 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | ArcForge | Settings… | Command-Comma |
 | ArcForge | Install Command-Line Tool… |  |
 | ArcForge | Remove Command-Line Tool… |  |
+| ArcForge | Install Spotlight Importer… |  |
+| ArcForge | Remove Spotlight Importer… |  |
 | ArcForge | Hide ArcForge | Command-H |
 | ArcForge | Hide Others | Option-Command-H |
 | ArcForge | Show All |  |
@@ -45,6 +47,10 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File › Extract with Preset | Edit Presets… |  |
 | File | Save | Command-S |
 | File | Save As… | Shift-Command-S |
+| File | Collect Copied Files |  |
+| File | New Archive from Collection… |  |
+| File | Clear Collection |  |
+| File | Direct Mode |  |
 | File | Convert Archive… |  |
 | File | ZIP Write Limits… |  |
 | File | macOS Metadata in Archives… |  |
@@ -185,6 +191,10 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File › Move archive to | Edit places… |  |
 | File | Save | Ctrl+S |
 | File | Save as… | Ctrl+Shift+S |
+| File | Collect copied files |  |
+| File | New archive from collection… |  |
+| File | Clear collection |  |
+| File | Direct mode |  |
 | File | Convert archive… |  |
 | File › Extract | Extract selected… |  |
 | File › Extract | Extract all… |  |
@@ -311,6 +321,10 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File › Move Archive To | Edit Places… |  |
 | File | Save | Ctrl+S |
 | File | Save As… | Ctrl+Shift+S |
+| File | Collect Copied Files |  |
+| File | New Archive from Collection… |  |
+| File | Clear Collection |  |
+| File | Direct Mode |  |
 | File | Convert Archive… |  |
 | File › Extract | Extract Selected… |  |
 | File › Extract | Extract All… |  |

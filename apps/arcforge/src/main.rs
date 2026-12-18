@@ -363,7 +363,7 @@ impl eframe::App for DesktopApp {
         ArchiveWorkspace::prepare_macos_pointer_input(context, input);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         {
-            self.wayland_drops.feed_input(input);
+            self.wayland_drops.feed_input(input, context.zoom_factor());
             self.workspace.hold_input_under_a_dialog(input);
         }
     }

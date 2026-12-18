@@ -1306,6 +1306,12 @@ impl ArchiveWorkspace {
         if self.current.is_some() || !self.workspace_idle() {
             return;
         }
+        // A Direct Mode save: list the saved archive in the view it
+        // started in, then select the row once the list shows it.
+        if std::mem::take(&mut self.direct_refilter) {
+            self.filter(context);
+            return;
+        }
         let Some(key) = self.reveal_after_filter.take() else {
             return;
         };

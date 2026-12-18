@@ -387,6 +387,17 @@ impl Reader {
 }
 
 impl ArchiveSession for TarSession {
+    /// A save writes the whole TAR again, and a compressed one compresses
+    /// all of it again.
+    fn direct_mode_blocker(&self) -> Option<String> {
+        self.outer.as_ref().map(|outer| {
+            format!(
+                "The archive is a TAR compressed with {}, so each save would compress all of it again.",
+                outer.format.name()
+            )
+        })
+    }
+
     fn matches_host_file(&self, file: &super::super::source::HostFile) -> bool {
         file.matches_handle(&self.identity)
     }

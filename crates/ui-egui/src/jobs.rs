@@ -29,6 +29,7 @@ use arcforge_core::archive::{
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
     validate_archive_comment,
 };
+use arcforge_core::formatted::FormattedKind;
 
 use super::RowKey;
 use super::columns::{AUTO_SIZE_SAMPLE_ROWS, MetadataSamples};
@@ -175,6 +176,8 @@ pub(super) struct PreparedDocument {
     pub filename_preferences: super::filename_review::PreferenceState,
     pub totals: FolderTotals,
     pub properties: ArchiveProperties,
+    /// Whether Direct Mode is offered for the archive (#102).
+    pub direct_mode: arcforge_core::archive::DirectMode,
     pub folders: FolderList,
     pub folder_totals: Vec<FolderTotals>,
     /// Rows for staged copies and disk inputs. Their row indices follow the
@@ -548,6 +551,7 @@ impl PreparedDocument {
             super::changes::Changes::compute(&source, &snapshot, &edits, &staged, cancel)?;
         let mut document = Self {
             properties,
+            direct_mode: source.direct_mode(),
             changes,
             source,
             snapshot,
@@ -1074,6 +1078,8 @@ pub(super) struct PreparedPreview {
     pub preview: EntryPreviewPayload,
     pub text_rows: Option<PreviewText>,
     pub syntax_rows: Vec<Vec<super::preview_syntax::Span>>,
+    /// The Rendered view of an HTML or Markdown entry (#330).
+    pub formatted: Option<Arc<arcforge_core::formatted::FormattedDocument>>,
     pub image: Option<Arc<egui::ColorImage>>,
     pub pdf: bool,
     #[cfg(target_os = "macos")]
@@ -1117,10 +1123,21 @@ impl PreparedPreview {
             _ => Vec::new(),
         };
         check_cancel(cancel)?;
+        // The Rendered view reads the same bytes as the Text view. A byte
+        // order mark is not part of the document.
+        let formatted = match (name.and_then(FormattedKind::for_name), text) {
+            (Some(kind), Some(text)) => Some(Arc::new(arcforge_core::formatted::parse(
+                kind,
+                text.strip_prefix('\u{feff}').unwrap_or(text),
+                cancel,
+            )?)),
+            _ => None,
+        };
         Ok(Self {
             preview,
             text_rows,
             syntax_rows,
+            formatted,
             image,
             pdf,
             #[cfg(target_os = "macos")]
@@ -1397,6 +1414,12 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         hash_entry: Option<EntryId>,
     },
+    /// Open and test an archive no window has open: one dropped on Test in
+    /// the Drop Bar (#103). Nothing is written, and an archive that needs a
+    /// password ends with that error rather than a question.
+    TestFile {
+        path: PathBuf,
+    },
     /// Check or rebuild a RAR volume set from its recovery volumes, or
     /// repair a RAR from its recovery record (#83).
     Recovery(super::recovery::RecoveryTask),
@@ -1489,6 +1512,7 @@ impl Task {
                 paths.extend(after.iter().flat_map(FollowUp::paths));
             }
             Self::Recovery(task) => paths.extend(task.paths()),
+            Self::TestFile { path } => paths.push(path),
             // Their files are the document's, or in ArcForge's own folders.
             Self::PlanCleanup { .. }
             | Self::Filenames(_)
@@ -2310,6 +2334,7 @@ impl Worker {
                 | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
                 | Task::Integrity { .. }
+                | Task::TestFile { .. }
                 | Task::Recovery(_)
         ) || matches!(
             &request.task,
@@ -2713,6 +2738,35 @@ pub(super) fn execute(
             return task
                 .execute(&request.cancel, progress)
                 .map(Completed::Filenames);
+        }
+        Task::TestFile { path } => {
+            let snapshot = arcforge_core::archive::open_archive_with_progress(
+                path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::user_started(),
+                &request.cancel,
+                None,
+                &open_progress(progress),
+            )?;
+            let total_bytes = snapshot.uncompressed_size;
+            return test_archive(
+                &snapshot,
+                &std::collections::BTreeSet::new(),
+                IntegrityMode::Test,
+                &StreamLimits::user_started(),
+                &request.cancel,
+                &mut |step| {
+                    progress(JobProgress::Extraction(ExtractionProgress {
+                        phase: ExtractionPhase::Extracting,
+                        completed_entries: step.entries_done as u64,
+                        total_entries: step.entries_total as u64,
+                        bytes_written: step.bytes_done,
+                        total_bytes,
+                        current_entry: None,
+                    }));
+                },
+            )
+            .map(|report| Completed::Tested(Box::new(report)));
         }
         // A rebuild or a repair publishes its files before it answers, so
         // a late cancellation still delivers what it wrote.
