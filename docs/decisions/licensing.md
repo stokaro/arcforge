@@ -23,7 +23,7 @@ or macOS on the MIT parts; the owner accepted that.
 - The Windows and macOS packages contain code under both licenses, and both
   texts ship in them: `LICENSE` and `licenses/PolyForm-Strict-1.0.0.txt`.
   `NOTICE` says which folders are under which.
-- `arcforge-cli` and the Linux packages contain ArcForge code under MIT only.
+- `afc` and the Linux packages contain ArcForge code under MIT only.
 - PolyForm Strict allows no commercial use and no sharing of copies. It applies
   to the free macOS build and to the Windows application. The paid editions
   need terms of their own for their buyers: macOS in

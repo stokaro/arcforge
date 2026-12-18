@@ -186,7 +186,7 @@ as in the app hold through both interfaces:
 
 `arcforge_capabilities` and `capabilities().to_json()` return the support report
 of this build on this machine: the same JSON as the `data` member of
-`arcforge-cli formats --json` from the same build. `cargo xtask verify-library`
+`afc formats --json` from the same build. `cargo xtask verify-library`
 compares the two for every release target. A macOS package of the free edition
 reports what the free edition does.
 

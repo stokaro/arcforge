@@ -143,7 +143,7 @@ folders, so nothing had to change.
 
 The paid store package ships the desktop application and its Quick Look
 extension. An earlier development bundle carried an inherited-sandbox CLI.
-A sandboxed test parent ran `arcforge-cli version`, while launching it from
+A sandboxed test parent ran `afc version`, while launching it from
 Terminal ended with signal 5. The desktop app uses the archive core directly,
 so the CLI served neither an in-app workflow nor terminal users there. Both
 direct distributions of ArcForge provide the CLI and its Midnight Commander

@@ -125,7 +125,7 @@ Formats only ArcForge previews, such as TAR or RAR, are not affected.
 To see where ArcForge's extension stands, run in Terminal:
 
 ```sh
-/Applications/ArcForge.app/Contents/MacOS/arcforge-cli quicklook status
+/Applications/ArcForge.app/Contents/MacOS/afc quicklook status
 ```
 
 It lists each copy of ArcForge's extension that macOS knows, whether it is
@@ -169,7 +169,7 @@ downloads have it; the App Store editions do not yet. Details are in the
 ## Use the command-line tool
 
 The app contains a standalone tool at
-`ArcForge.app/Contents/MacOS/arcforge-cli`. You can run it by its full path
+`ArcForge.app/Contents/MacOS/afc`. You can run it by its full path
 even when the app is closed.
 
 For a direct download, move ArcForge to Applications, open it there and
@@ -182,7 +182,7 @@ link to the tool.
   `/Applications`. Approve the change in the macOS prompt or cancel to
   leave the link alone.
 
-Open a fresh Terminal window and run `arcforge-cli --version`. ArcForge
+Open a fresh Terminal window and run `afc --version`. ArcForge
 warns if it cannot find the folder on its own `PATH`. Your shell may use
 a different one. If the shell cannot find the command, add the line for
 the location you chose to `~/.zshrc` and open a new window.
@@ -199,10 +199,19 @@ select the same location and confirm **Repair Link**. To undo the install,
 choose **ArcForge → Remove Command-Line Tool…**, select the location and
 confirm **Remove**. The executable stays inside the app.
 
-ArcForge leaves existing files and manually created links alone. Run
-`ls -l ~/.local/bin/arcforge-cli /usr/local/bin/arcforge-cli` to see what
-is there. You can keep a manual link or remove it yourself after checking
-the target. The Mac App Store edition has no link commands.
+ArcForge leaves existing files and manually created links alone. Another
+program called `afc` keeps its place: the alert names it and gives the full
+path of ArcForge's tool, which you can run without a link. When another
+`afc` comes first on ArcForge's `PATH`, the report after the install names
+it, and `afc doctor` says which one a shell runs. Run
+`ls -l ~/.local/bin/afc /usr/local/bin/afc` to see what is there. You can
+keep a manual link or remove it yourself after checking the target. The Mac
+App Store edition has no link commands.
+
+Versions before the rename called the tool `arcforge-cli`. Installing or
+removing `afc` also removes the `arcforge-cli` link that ArcForge made in
+the same place, and only that one; the report says so. When only the old
+link is there, **Remove Command-Line Tool…** offers to remove it.
 
 ## Upgrade
 
@@ -235,7 +244,7 @@ Quick Look shows nothing for an archive after you opened ArcForge, install
 it again: open the disk image, drag ArcForge onto Applications, choose
 Replace, and open ArcForge once. `codesign --verify --deep --strict
 /Applications/ArcForge.app` prints nothing for an intact copy; for a
-damaged one it names the file that changed. Afterwards `arcforge-cli
+damaged one it names the file that changed. Afterwards `afc
 quicklook status` lists one copy, from `/Applications`, and no repair step.
 
 ## Uninstall
@@ -244,10 +253,11 @@ Before moving the app to the Trash, use **Remove Command-Line Tool…**
 for each location you chose, and **Remove Spotlight Importer…** if you
 installed it. Moving an app to the Trash cannot run its
 uninstaller. If you already removed the app, check the exact link with
-`readlink ~/.local/bin/arcforge-cli` or `readlink /usr/local/bin/arcforge-cli`.
+`readlink ~/.local/bin/afc` or `readlink /usr/local/bin/afc`.
 Only if that prints the path to the removed app's CLI, use
-`unlink ~/.local/bin/arcforge-cli` or `sudo unlink /usr/local/bin/arcforge-cli`
-for that link. Leave an unrelated entry alone.
+`unlink ~/.local/bin/afc` or `sudo unlink /usr/local/bin/afc`
+for that link. Leave an unrelated entry alone. A link of an earlier version
+is called `arcforge-cli`; check and remove it the same way.
 
 Quit ArcForge and move it from Applications to the Trash. macOS then stops
 offering it in Open With, gives each format back the default it had before

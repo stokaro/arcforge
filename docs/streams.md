@@ -43,8 +43,8 @@ Signatures are checked first. Brotli, zlib and `.lzma` have no reliable signatur
 Use an explicit format for a file whose producer is known ([#378](https://github.com/stokaro/arcforge/issues/378)).
 
 ```sh
-arcforge-cli test notes.deflate --open-as deflate-raw
-arcforge-cli extract notes.lzma2 --open-as lzma2-raw --output recovered
+afc test notes.deflate --open-as deflate-raw
+afc extract notes.lzma2 --open-as lzma2-raw --output recovered
 ```
 
 The core accepts the same IDs in `OpenRequest.open_as`. The selection applies to one open. Neither ID appears in automatic detection, even for these file names. A matching suffix is removed from the output name. Other names gain `.out`. The desktop does not offer a raw format picker.
@@ -103,7 +103,7 @@ Compressing one file has no time limit and no size limit. The ZIP write limits d
 
 ### Separate Outputs
 
-Separate Outputs (`create --separate-into DIR --format FORMAT` in the CLI, **One ZIP per Input…** then **Format…** in the desktop) writes one stream per selected file, named after the file with the format's suffix: `notes.txt` becomes `notes.txt.gz` ([#379](https://github.com/stokaro/arcforge/issues/379)). Each output goes through the same path as a single stream: the same input checks, its own private stage beside the destination, the decode check against the input's size and SHA-256, and exclusive publication. Names follow the rules of One ZIP per Input: two inputs with the same file name get `notes.txt.gz` and `notes.txt (2).gz`, and a name that already exists in the destination folder refuses the whole batch before anything is written.
+Separate Outputs (`create --each DIR --format FORMAT` in the CLI, **One ZIP per Input…** then **Format…** in the desktop) writes one stream per selected file, named after the file with the format's suffix: `notes.txt` becomes `notes.txt.gz` ([#379](https://github.com/stokaro/arcforge/issues/379)). Each output goes through the same path as a single stream: the same input checks, its own private stage beside the destination, the decode check against the input's size and SHA-256, and exclusive publication. Names follow the rules of One ZIP per Input: two inputs with the same file name get `notes.txt.gz` and `notes.txt (2).gz`, and a name that already exists in the destination folder refuses the whole batch before anything is written.
 
 A stream holds one file, so a selected folder cannot become one. The plan lists it as skipped with the reason `is a folder, and a compressed file holds one file` (`folder_in_stream` in JSON), and does not read it. As with any input problem, the batch is refused until the user accepts the eligible items (**Use Eligible Items…**, `--skip-problems`). Choosing ZIP archives as the type includes the folder again.
 
@@ -122,11 +122,11 @@ In the desktop, New Archive with exactly one file lists the single-file formats,
 The CLI uses the same commands for streams as for ZIP:
 
 ```sh
-arcforge-cli create --format xz --level 6 --output notes.txt.xz -- notes.txt
-arcforge-cli create --format gzip --separate-into out --skip-problems -- notes.txt data.csv photos
-arcforge-cli list notes.txt.xz
-arcforge-cli test --json notes.txt.xz
-arcforge-cli extract --output out -- notes.txt.xz
+afc create notes.txt.xz notes.txt --level 6
+afc create --each out --format gzip --skip-problems notes.txt data.csv photos
+afc list notes.txt.xz
+afc test --json notes.txt.xz
+afc extract --output out -- notes.txt.xz
 ```
 
 `--level` follows the format's range; `--compression` and `--size` apply to ZIP only.

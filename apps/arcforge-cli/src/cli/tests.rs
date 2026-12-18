@@ -552,3 +552,119 @@ fn a_completion_script_has_every_command_and_option() {
         }
     }
 }
+
+/// The commands of a shell line in a code block: `afc …` at its start, or
+/// after a pipe, `&&`, `;` or `$(`, up to a redirection or the end.
+fn commands_in(line: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = line.trim_start_matches("$ ");
+    loop {
+        let start = if rest.starts_with("afc ") {
+            Some(0)
+        } else {
+            ["| afc ", "&& afc ", "; afc ", "$(afc "]
+                .iter()
+                .filter_map(|mark| rest.find(mark).map(|at| at + mark.len() - 4))
+                .min()
+        };
+        let Some(start) = start else { break };
+        rest = &rest[start + 4..];
+        let end = [" |", " &&", ";", ")", " >", " 2>", " <"]
+            .iter()
+            .filter_map(|mark| rest.find(mark))
+            .min()
+            .unwrap_or(rest.len());
+        found.push(rest[..end].trim().to_owned());
+        rest = &rest[end..];
+    }
+    found
+}
+
+/// A value that the documentation leaves to the reader, such as `"$REV"` or
+/// `REVIEW_ID`, in place of an option's checked value: one that the option
+/// accepts.
+fn placeholders(words: Vec<OsString>) -> Vec<OsString> {
+    let mut previous = OsString::new();
+    let mut result = Vec::new();
+    for word in words {
+        let text = word.to_string_lossy();
+        let open = text.starts_with('$')
+            || text.len() > 2
+                && text.chars().all(|letter| {
+                    letter.is_ascii_uppercase() || letter.is_ascii_digit() || letter == '_'
+                });
+        let value = match previous.to_str() {
+            Some("--entry") if open => "0".into(),
+            Some(
+                "--metadata-revision"
+                | "--view-revision"
+                | "--expect"
+                | "--expect-rewrite"
+                | "--expect-plan",
+            ) if open => "0123456789abcdef".repeat(4).into(),
+            _ => word,
+        };
+        previous = value.clone();
+        result.push(value);
+    }
+    result
+}
+
+/// Every `afc` command in a code block of the documentation is one that
+/// some system accepts.
+#[test]
+fn every_command_in_the_docs_is_accepted() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = vec![root.join("README.md")];
+    let mut folders = vec![root.join("docs")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            // Evidence of earlier runs keeps the commands that ran then.
+            if path.ends_with("docs/verification") {
+                continue;
+            }
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "md") {
+                files.push(path);
+            }
+        }
+    }
+    let mut checked = 0;
+    let mut refused = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let mut fenced = false;
+        let mut joined = String::new();
+        for line in text.lines() {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                continue;
+            }
+            if !fenced {
+                continue;
+            }
+            if let Some(start) = line.strip_suffix('\\') {
+                joined.push_str(start);
+                continue;
+            }
+            joined.push_str(line);
+            let line = std::mem::take(&mut joined);
+            for command in commands_in(line.trim()) {
+                checked += 1;
+                let words = placeholders(shell_words(&command));
+                if SYSTEMS.iter().all(|system| read(&words, *system).is_err()) {
+                    let error = read(&words, System::MacOs).err().unwrap();
+                    refused.push(format!(
+                        "{}: afc {command}: {}",
+                        file.strip_prefix(&root).unwrap_or(&file).display(),
+                        error.message
+                    ));
+                }
+            }
+        }
+    }
+    assert!(checked > 100, "only {checked} commands found");
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}

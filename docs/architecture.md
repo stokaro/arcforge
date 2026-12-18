@@ -20,7 +20,7 @@ The Rust workspace provides ZIP/ZIP64 metadata, bounded Stored/Deflate previews,
 | `crates/platform-linux` | `arcforge-platform-linux` | The Linux desktop's light or dark preference from the XDG Settings portal over D-Bus, and the window identifier another process uses to attach a dialog to the ArcForge window, without unsafe code |
 | `crates/alert-gtk` | `arcforge-alert-gtk` | Linux-only helper executable that shows a document alert as a libadwaita message dialog, transient for the window it is given |
 | `apps/arcforge` | `arcforge` | Desktop executable and platform entry point |
-| `apps/arcforge-cli` | `arcforge-cli` | Headless command-line interface over the same core |
+| `apps/arcforge-cli` | `afc` | Headless command-line interface over the same core |
 | `crates/sdk` | `arcforge-sdk` | The [library](library.md) other Rust programs use: a small, documented facade over the core's operations, with jobs, limits and one error type; no UI or platform type |
 | `crates/ffi` | `arcforge-ffi` | `libarcforge`, the C library over the facade, with its header written by cbindgen |
 | `xtask` | `xtask` | Checks, builds, tests, and portable development packaging |
@@ -516,7 +516,7 @@ dragged copy, the file identities recorded after that Save stand in for the
 drag's, so Update can reopen the saved archive once it has closed.
 
 Automatic staging is per-copy and explicitly enabled in the row menu. The
-editor's successful-save hook calls `arcforge-cli editor-saved FILE SHA256`. The
+editor's successful-save hook calls `afc editor-saved FILE SHA256`. The
 command binds a receipt to the active session, the exact private relative
 path, the native file stamp, and a complete content fingerprint. It writes the
 receipt atomically in the private copy folder. The watcher requires a receipt

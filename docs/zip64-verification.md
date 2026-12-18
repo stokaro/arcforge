@@ -119,12 +119,12 @@ at once. It requires at least 9 GiB free before starting.
 
 ```sh
 cargo build --locked -p arcforge-cli
-python3 -B scripts/verify_zip_creation.py --cli target/debug/arcforge-cli \
+python3 -B scripts/verify_zip_creation.py --cli target/debug/afc \
   --directory target/zip64-proof --large-offset --entry-count
 ```
 
 Append `--large-entry` on a host with verified sparse-file support to run the
-compressed file-size cases as well. On Windows pass the path to `arcforge-cli.exe`
+compressed file-size cases as well. On Windows pass the path to `afc.exe`
 and use the offset and count switches. See the [ZIP contract](zip-browser.md#verify-new-zip-creation)
 for the verified limits and fixture options.
 
@@ -135,7 +135,7 @@ working directory. Check that it exits with code 4 and the disk-full error,
 then compare the original SHA-256 and directory entries.
 
 ```sh
-arcforge-cli rename original.zip --entry 0 --name renamed.txt --in-place --json
+afc rename original.zip --entry 0 --name renamed.txt --in-place --json
 ```
 
 ## Packaged macOS ARM64 boundary replay

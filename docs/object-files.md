@@ -32,8 +32,8 @@ For example, the small [bitmap sample](../tests/fixtures/object-views/bitmap.bin
 contains two resources. Use the ID printed by `list` for the item you want.
 
 ```sh
-arcforge-cli list --json --open-as pe@0 tests/fixtures/object-views/bitmap.bin
-arcforge-cli extract --open-as pe@0 --entry 1 --output raw tests/fixtures/object-views/bitmap.bin
+afc list --json --open-as pe@0 tests/fixtures/object-views/bitmap.bin
+afc extract --open-as pe@0 --entry 1 --output raw tests/fixtures/object-views/bitmap.bin
 ```
 
 Names in an object become individual path components. Long labels get a

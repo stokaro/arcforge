@@ -22,17 +22,28 @@ it would replace a program of the same kind.
 
 Because a foreign `afc` can exist, nothing that installs ArcForge replaces one:
 
-- The macOS app looks at the place of the link and at the `PATH`. It writes
-  nothing over a file or link it does not own, names the conflict and gives the
-  absolute path of the program in the app.
-- The Windows installer adds its folder at the end of the user's `PATH`, so
-  another `afc` keeps its place. The end page names it and the path of ArcForge's
-  own program.
-- The Debian and RPM packages own `/usr/bin/afc`. The package manager refuses the
-  installation when another package or file has it, and names the path.
+- The macOS app (Install Command-Line Tool…) writes nothing over a file or link
+  in `~/.local/bin` or `/usr/local/bin` that it did not make. Its report names
+  what is there and gives the absolute path of the program in the app, which
+  works without a link. When another `afc` comes first on ArcForge's `PATH`,
+  the report after an install names it and that path too.
+- The Windows installer puts `afc.exe` in ArcForge's own folder. It changes
+  `PATH` only with `ADD_CLI_TO_PATH=1`, and then adds the folder at the end, so
+  another `afc` keeps its place. The installer has no pages, so it cannot name
+  that program; `afc doctor` does.
+- The DEB and the RPM own `/usr/bin/afc`. dpkg and rpm refuse a file that
+  another package owns, and the packages' pre-install scripts stop when
+  `/usr/bin/afc` is a file or link that no package owns, which dpkg would
+  otherwise replace. The message names the path.
+- `afc doctor` names the program a shell runs for `afc` when it is not this one,
+  and gives this one's path, in text and in `data.program` of its JSON.
 
 ArcForge removes only what it can prove it made, which includes an
-`arcforge-cli` link from an earlier version.
+`arcforge-cli` link from an earlier version: on macOS the receipt that the app
+wrote on the link must match; a package upgrade removes the file that the
+earlier package owned; `afc mc menu install` and `afc mc view install` replace
+the Midnight Commander blocks that `arcforge-cli` wrote, whose checksums say
+they are ArcForge's, and `uninstall` removes them.
 
 ## One tree
 
@@ -90,7 +101,8 @@ progress line away. Progress is never written to a redirected stream.
 3. The longest suffix of the file name that ArcForge can write: `src.tar.gz` is
    a TAR in gzip, `notes.txt.gz` is one file in gzip.
 
-A name whose suffix belongs to another format is an error, also when a preset
+`create` needs at least one input, so an empty archive is not written by
+mistake. A name whose suffix belongs to another format is an error, also when a preset
 chose the format: ArcForge does not put ZIP data in a file called `.7z`. A name
 without a known suffix needs `--format`. `.rar` is RAR 5; `--format rar4` writes
 RAR 4. A format other than the one the suffix tells is not needed for reading:
@@ -254,7 +266,8 @@ and `--markdown` keep their names.
 | `open-view --mc HOST` | `view open --host HOST` | `--mc` is the program that owns the profile, `--host` is the viewer |
 
 `--mc`, `--host`, `--qualification`, `--config-dir`, `--data-dir` and `--all`
-keep their names.
+keep their names. A dry run starts with "Preview. No changes made." and says
+what the change would do in the conditional ("Would write …").
 
 ## Machine output
 
@@ -273,6 +286,10 @@ differences from version 1:
 | `kind` `new_folder` | `mkdir` |
 | `filename_resolution.preview_command`: `filename-preview` | `names preview` |
 
+`doctor` has a new member, `program`: the path of this program, the programs
+called `afc` on `PATH` in the order a shell tries them, and whether a shell
+runs this one.
+
 The inventory, the support matrix, presets, filters and post-action plans have
 versions of their own, which did not change.
 
@@ -285,3 +302,13 @@ yet, is no longer used: a command that does not exist is unknown, code 2.
   closest one that exists, and this page has the rest.
 - There is no manual page. The text of `afc help` is the manual, offline and for
   the installed version.
+
+## How it is checked
+
+- Every help page, at 60, 80 and 120 columns and for Linux, macOS and Windows,
+  is compared with the accepted text in `apps/arcforge-cli/tests/help`. A page
+  names only commands and options that exist and loses no word when it wraps.
+- Every example in the help runs against temporary fixtures, and every `afc`
+  command in a code block of the documentation is parsed by the same tree.
+- The completion scripts are loaded into Bash, Zsh, Fish and PowerShell where
+  the shell exists; CI names the shells that must exist on each system.

@@ -35,11 +35,11 @@ cargo run --locked -p arcforge-cli -- test example.zip --json
 cargo run --locked -p arcforge-cli -- hash example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
-cargo run --locked -p arcforge-cli -- create --output new.zip -- notes.txt
-cargo run --locked -p arcforge-cli -- convert example.zip --to 7z --output converted.7z --dry-run --json
+cargo run --locked -p arcforge-cli -- create new.zip notes.txt
+cargo run --locked -p arcforge-cli -- convert example.zip --output converted.7z --dry-run --json
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
 cargo run --locked -p arcforge-cli -- rename example.zip --entry 0 --name new.txt --output renamed.zip --json
-cargo run --locked -p arcforge-cli -- export-listing example.zip --format csv --output listing.csv --json
+cargo run --locked -p arcforge-cli -- export listing example.zip --format csv --output listing.csv --json
 cargo xtask check
 cargo xtask package
 ```
@@ -96,7 +96,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.
 
-The macOS packages of CI are the free edition of ArcForge. It opens every format but writes only ZIP and TAR, and it has no passwords or volumes for new archives, no presets and filters, no renaming inside an archive and no Update from Disk; [installing on macOS](docs/install-macos.md#what-the-free-edition-leaves-out) has the list. A build from this source, the Windows and Linux builds, and `arcforge-cli` everywhere have everything described here.
+The macOS packages of CI are the free edition of ArcForge. It opens every format but writes only ZIP and TAR, and it has no passwords or volumes for new archives, no presets and filters, no renaming inside an archive and no Update from Disk; [installing on macOS](docs/install-macos.md#what-the-free-edition-leaves-out) has the list. A build from this source, the Windows and Linux builds, and `afc` everywhere have everything described here.
 
 The epic defines the format-by-format capability matrix, implementation phases, and acceptance criteria. Planned capabilities are not claims of existing implementation.
 

@@ -34,7 +34,7 @@ are displayed and not applied to extracted files.
 
 Choose **CAB archive** in the New Archive save panel. The same format is available from the command line.
 
-    arcforge-cli create --format cab --output Documents.cab -- Documents
+    afc create --format cab --output Documents.cab -- Documents
 
 CAB stores the paths of files as UTF-8. Their paths imply their parent
 folders. ArcForge accepts empty files and refuses empty folders before

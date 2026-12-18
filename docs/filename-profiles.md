@@ -7,7 +7,7 @@ separate edit that is saved through the ordinary validated Save As writer.
 
 ## Review a decision before placement
 
-`filename-preview` reports every affected complete path, previous and proposed
+`names preview` reports every affected complete path, previous and proposed
 interpretations, original validated candidate evidence, overridden declarations,
 decoding failures and portable destination collisions. It is read-only. A
 successful command means the preview was computed; inspect `can_apply`,
@@ -15,10 +15,10 @@ successful command means the preview was computed; inspect `can_apply`,
 `can_place` concerns names and paths, not payload integrity or destination access.
 
 ```sh
-arcforge-cli list sample.zip --json
-arcforge-cli filename-preview sample.zip --filename-encoding cp850 --json
-arcforge-cli filename-preview sample.zip --entry 0 --entry 3 --filename-encoding cp850 --json
-arcforge-cli filename-preview sample.zip --filename-encoding auto --json
+afc list sample.zip --json
+afc names preview sample.zip --filename-encoding cp850 --json
+afc names preview sample.zip --entry 0 --entry 3 --filename-encoding cp850 --json
+afc names preview sample.zip --filename-encoding auto --json
 ```
 
 The preview starts from Automatic. Without `--entry`, an archive choice applies
@@ -28,9 +28,9 @@ per-entry options. Copy `REV` from the `metadata_revision` field returned by
 `list` or `info`:
 
 ```sh
-arcforge-cli filename-preview sample.zip --metadata-revision "$REV" \
+afc names preview sample.zip --metadata-revision "$REV" \
   --entry-encoding 0=cp850 --entry-encoding 3=cp866 --json
-arcforge-cli filename-preview sample.zip --metadata-revision "$REV" \
+afc names preview sample.zip --metadata-revision "$REV" \
   --entry-name 0=local-unicode:0 --json
 ```
 
@@ -148,14 +148,14 @@ The GUI history is not a CLI input. Export a standalone profile from the exact
 policy intended for headless use, then pass it explicitly:
 
 ```sh
-arcforge-cli filename-profile sample.zip --filename-encoding cp850 \
+afc names export-profile sample.zip --filename-encoding cp850 \
   --output sample-filenames.json --json
-arcforge-cli filename-profile sample.zip --metadata-revision "$REV" \
+afc names export-profile sample.zip --metadata-revision "$REV" \
   --entry-encoding 0=cp850 --recover-entry 3=cp866 \
   --output mixed-filenames.json --json
-arcforge-cli list sample.zip --filename-profile sample-filenames.json --json
-arcforge-cli filename-preview sample.zip --filename-profile sample-filenames.json --json
-arcforge-cli extract sample.zip --filename-profile sample-filenames.json \
+afc list sample.zip --filename-profile sample-filenames.json --json
+afc names preview sample.zip --filename-profile sample-filenames.json --json
+afc extract sample.zip --filename-profile sample-filenames.json \
   --output extracted --json
 ```
 
@@ -193,11 +193,11 @@ requires `--comment-recovery`. The EOCD archive comment remains a separate raw
 preserved field. No payload text is transcoded.
 
 ```sh
-arcforge-cli convert-filenames sample.zip --filename-profile sample-filenames.json \
+afc names convert sample.zip --filename-profile sample-filenames.json \
   --metadata-revision "$REV" --dry-run --json
-arcforge-cli convert-filenames sample.zip --filename-encoding cp850 \
+afc names convert sample.zip --filename-encoding cp850 \
   --comment-encoding cp850 --entry 0 --metadata-revision "$REV" --dry-run --json
-arcforge-cli convert-filenames sample.zip --filename-encoding cp850 \
+afc names convert sample.zip --filename-encoding cp850 \
   --comment-encoding cp850 --entry 0 --metadata-revision "$REV" \
   --output sample-utf8.zip --json
 ```

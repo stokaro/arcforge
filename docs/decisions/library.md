@@ -82,7 +82,7 @@ with the workspace's lockfile, and fails if a version drifts.
   on two threads at once and never after its call returns, so a C program needs
   no lock around its callback state.
 - The capability report is the app's support report: the same JSON as
-  `arcforge-cli formats --json` reports in `data`. The library builds with the
+  `afc formats --json` reports in `data`. The library builds with the
   bundle in one Cargo invocation, so the variant (for example the free macOS
   edition) is the same.
 

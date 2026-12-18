@@ -8,10 +8,10 @@ The typed job protocol below is a research specification for future
 implementation.
 
 ```sh
-arcforge-cli commands --json
-arcforge-cli doctor --json
-arcforge-cli list --json --filename-encoding utf-8 -- cards.zip
-arcforge-cli extract --json --filename-encoding utf-8 \
+afc commands --json
+afc doctor --json
+afc list --json --filename-encoding utf-8 -- cards.zip
+afc extract --json --filename-encoding utf-8 \
   --metadata-revision "$revision" --entry "$entry" --output cards-out -- cards.zip
 ```
 
@@ -24,7 +24,7 @@ output bytes.
 
 ## Command-line contract
 
-This is what `arcforge-cli` promises a script. It covers every command,
+This is what `afc` promises a script. It covers every command,
 and changes only as the versioning rules below allow.
 
 ### Output
@@ -34,12 +34,11 @@ output and a failure as one JSON document on a line of standard error. Every
 document has the same envelope:
 
 ```json
-{"data": {}, "kind": "list", "schema_version": 1}
+{"data": {}, "kind": "list", "schema_version": 2}
 ```
 
 `kind` names the document: the command's result (`list`, `extract`,
-`create-batch`, `hash_check` and so on, spelled as each command has always
-spelled it), or `error`. An error's `data` holds `exit_code`, the status the
+`create-batch`, `hash_check`, `names-convert` and so on), or `error`. An error's `data` holds `exit_code`, the status the
 process ends with, and `error`, whose `kind` says what went wrong
 (`usage`, `not_implemented`, `cancelled`, `unsupported`,
 `create_batch_incomplete` and the other archive errors). Some failures add
@@ -55,8 +54,19 @@ what a script needs next:
 
 An error of `kind` `create_batch_incomplete` names in `detail.published` the
 archives the batch made before it stopped; they stay. Invalid usage is an
-error document as well, of `kind` `usage` with the `message`, from whichever
-part of the program finds it.
+error document as well, of `kind` `usage`, from whichever part of the program
+finds it. Besides the `message` it has `reason` (such as `unknown_command`,
+`unknown_option`, `missing_argument`, `invalid_value` or `conflict`),
+`command`, the path of the command that was read, `argument`, the word that
+is wrong, `suggestion`, a command line to try or null, and `next`, the one
+step to take:
+
+```json
+{"data": {"error": {"argument": "lst", "command": "", "kind": "usage",
+  "message": "unknown command 'lst'.", "next": "Run 'afc --help' for the list of commands.",
+  "reason": "unknown_command", "suggestion": "afc list"}, "exit_code": 2},
+ "kind": "error", "schema_version": 2}
+```
 
 With `--json`, standard error has documents only, one per line: the error,
 the `post-actions` plan an `--after-*` option shows before the work, and
@@ -79,8 +89,15 @@ exit code in this contract. Within a version, members, document kinds, error
 kinds and values are only added; a reader ignores what it does not know. A
 member that is removed, renamed or changes its type or meaning, a document
 that changes its kind, and an exit code that changes its meaning take a new
-version. `arcforge-cli version --json` shows the version without touching
+version. `afc version --json` shows the version without touching
 an archive.
+
+Version 2 came with the program's new name, `afc`, and its command tree
+([#860](https://github.com/stokaro/arcforge/issues/860)). It changed the
+`commands` document, added members to a usage error, and renamed the kinds of
+the commands that were renamed; [the decision](decisions/cli.md#machine-output)
+lists each change. A script written for version 1 checks `schema_version` and
+uses the new command names from the same table. Exit codes kept their meaning.
 
 ### Exit codes
 
@@ -89,10 +106,10 @@ an archive.
 | 0 | Success |
 | 1 | Standard output could not be written |
 | 2 | Invalid usage, before anything was read or written |
-| 3 | A planned command; nothing was read |
+| 3 | Not used since version 2. It was a planned command, which is now an unknown command, 2 |
 | 4 | The archive work failed |
 | 5 to 9, 13 to 18 | The archive did not open, each status for its own reason ([CLI use](zip-browser.md#cli-use)) |
-| 10, 11, 12 | `test`, `hash` and `check-volumes` found damage, could not check everything, or met a limit; the report is on standard output |
+| 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output |
 | 19 | The archive work succeeded and an `--after-*` action was not done ([post-actions](post-actions.md)) |
 | 130, 143, 129 | Ctrl+C, SIGTERM or SIGHUP stopped the command; on Windows Ctrl+C, Ctrl+Break and closing the console give 130 |
 
@@ -140,10 +157,12 @@ unless `--preset` names one.
 
 ### Discovery
 
-`commands --json` lists every command of this program on this system, each
-`implemented` or `planned`; `--help` shows the implemented ones. A planned
-command fails with exit code 3 and `not_implemented` before it reads a path.
-`formats --json` and `doctor --json` say which format each operation
+`commands --json` lists every command of this program on this system: its
+`path` (such as `names convert`), group, summary, usage lines, arguments and
+options with their values, and the global options and help topics. It is
+built from the same tree as the parser and the help, so what it lists is
+accepted. Commands that ArcForge itself calls, such as `editor-saved`, are
+left out, as they are from help and completion. `formats --json` and `doctor --json` say which format each operation
 supports and which provider does the work. A format ArcForge recognizes and
 has no provider for in this build fails with exit code 7 and
 `unsupported_format`; 13 is kept for a provider that is missing from this
@@ -177,7 +196,7 @@ with no stdout. When the stdout reader was already closed, `commands` and
 
 ### Archive format conversion
 
-`convert --to zip|7z|tar --output FILE --dry-run` reports the source
+`convert ARCHIVE --output FILE --dry-run` reports the source
 and destination providers, the resolved input names and IDs, feature
 changes, and which explicit approvals are required. The JSON result kind
 is `conversion_review`. Re-run with the same filename policy and optional
@@ -334,7 +353,7 @@ network access, processes or module imports.
 Use the existing CLI and evolve a versioned, bounded structured transport over
 the shared operation facade. Keep stdout machine-framed and stderr available
 for diagnostics and immediate command errors. The CLI's documents carry
-`schema_version` 1 and Ctrl+C cancels cooperatively
+`schema_version` 2 and Ctrl+C cancels cooperatively
 ([#57](https://github.com/stokaro/arcforge/issues/57), the
 [command-line contract](#command-line-contract)); live progress for a script
 stays with the job transport. Discover protocol versions before submitting
