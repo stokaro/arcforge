@@ -926,7 +926,7 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | detect | partial |  | The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused (#105). |
 | list | partial |  | Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read. |
 | metadata | partial |  | Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet. |
-| read_stream | partial |  | Stored, MSZIP and LZX folders, LZX with windows of 32 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
+| read_stream | partial |  | Stored, MSZIP, LZX and Quantum folders, LZX with windows of 32 KiB to 2 MiB and Quantum with windows of 1 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
 | raw_extract | partial |  | Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data. |
@@ -948,7 +948,7 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | stored | partial | partial |  | Blocks stored as they are. |
 | mszip | partial | unsupported |  | Deflate blocks of at most 32 KiB, each with the 32 KiB of data before it as its history. |
 | lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
-| quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
+| quantum | partial | unsupported |  | Windows of 2^10 to 2^21 bytes, decoded by ArcForge's own decoder, written from a public description of the format; damaged data is reported, never a crash. ArcForge does not write Quantum. |
 
 ### LHA archive (`lha`)
 
@@ -1074,6 +1074,7 @@ Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. S
 | stored | partial | unsupported |  | Compound streams, cabinet blocks and loose files. |
 | mszip | partial | unsupported |  | MSZIP blocks in a single media cabinet. |
 | lzx | partial | unsupported |  | LZX folders in a single media cabinet. |
+| quantum | partial | unsupported |  | Quantum folders in a single media cabinet. |
 
 ### NSIS installer (`nsis`)
 

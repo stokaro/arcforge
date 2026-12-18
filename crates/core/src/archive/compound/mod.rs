@@ -86,8 +86,8 @@ impl CompoundProvider {
             id: installer::FORMAT.into(),
             label: "Windows Installer database or merge module".into(),
             extension: "msi".into(),
-            preview_compression: vec!["stored".into(), "mszip".into(), "lzx".into()],
-            extraction_compression: vec!["stored".into(), "mszip".into(), "lzx".into()],
+            preview_compression: super::cab::READ_CODECS.map(Into::into).to_vec(),
+            extraction_compression: super::cab::READ_CODECS.map(Into::into).to_vec(),
             solid_streams: true,
             ..storage.clone()
         };

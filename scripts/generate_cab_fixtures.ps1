@@ -8,11 +8,14 @@
 # IN holds the files that `generate_cab_fixtures.py inputs` wrote. OUT gets
 # the cabinets, tools.txt with the tool versions and makecab's answers, and
 # expand.txt with what expand.exe extracted: one line per file, the
-# cabinet, the SHA-256, the size and the path.
+# cabinet, the SHA-256, the size and the path. With -ExpandOnly the
+# cabinets are already in OUT (the Quantum corpus, #828), and only
+# tools.txt and expand.txt are written.
 
 param(
     [Parameter(Mandatory = $true)][string]$In,
-    [Parameter(Mandatory = $true)][string]$Out
+    [Parameter(Mandatory = $true)][string]$Out,
+    [switch]$ExpandOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +31,35 @@ $system = Join-Path $env:SystemRoot 'System32'
 Note ('os ' + (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').BuildLabEx)
 foreach ($name in 'makecab.exe', 'expand.exe') {
     Note ("$name " + (Get-Item (Join-Path $system $name)).VersionInfo.FileVersion)
+}
+
+# What expand.exe makes of each cabinet. It does not read a set: it
+# answers 0x80070032 for its first cabinet, which tools.txt records, and
+# docs/cab.md says which readers the sets are compared with instead.
+function Report {
+    $report = Join-Path $Out 'expand.txt'
+    Set-Content -Path $report -Value @() -Encoding UTF8
+    Get-ChildItem -File $Out | Where-Object { $_.Extension -in '.cab', '.tx_' } | Sort-Object Name | ForEach-Object {
+        if ($_.Name -match '-set[2-9]\.cab$') { return }
+        $target = Join-Path (Join-Path $Out 'expand') $_.BaseName
+        New-Item -ItemType Directory -Force -Path $target | Out-Null
+        $answer = & (Join-Path $system 'expand.exe') -R -F:* $_.FullName $target 2>&1
+        Note ("expand " + $_.Name + " exit $LASTEXITCODE")
+        $answer | Where-Object { $_ -match 'error|ERROR|Cannot|cannot' } | ForEach-Object { Note "  $_" }
+        $cabinet = $_.Name
+        # Hidden files are listed too.
+        Get-ChildItem -Recurse -File -Force $target | Sort-Object FullName | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+            $path = $_.FullName.Substring($target.Length + 1).Replace('\', '/')
+            Add-Content -Path $report -Value "$cabinet $hash $($_.Length) $path" -Encoding UTF8
+        }
+    }
+}
+
+if ($ExpandOnly) {
+    Report
+    Note 'done'
+    return
 }
 
 # docker cp keeps neither times nor attributes: set both here.
@@ -115,24 +147,5 @@ Import-Certificate -FilePath $public -CertStoreLocation 'Cert:\LocalMachine\Root
 $signature = Set-AuthenticodeSignature -FilePath (Join-Path $Out 'signed.cab') -Certificate $certificate -HashAlgorithm SHA256
 Note ('sign signed.cab ' + $signature.Status + ' ' + $signature.StatusMessage)
 
-# What expand.exe makes of each cabinet. It does not read a set: it
-# answers 0x80070032 for its first cabinet, which tools.txt records, and
-# docs/cab.md says which readers the sets are compared with instead.
-$report = Join-Path $Out 'expand.txt'
-Set-Content -Path $report -Value @() -Encoding UTF8
-Get-ChildItem -File $Out | Where-Object { $_.Extension -in '.cab', '.tx_' } | Sort-Object Name | ForEach-Object {
-    if ($_.Name -match '-set[2-9]\.cab$') { return }
-    $target = Join-Path (Join-Path $Out 'expand') $_.BaseName
-    New-Item -ItemType Directory -Force -Path $target | Out-Null
-    $answer = & (Join-Path $system 'expand.exe') -R -F:* $_.FullName $target 2>&1
-    Note ("expand " + $_.Name + " exit $LASTEXITCODE")
-    $answer | Where-Object { $_ -match 'error|ERROR|Cannot|cannot' } | ForEach-Object { Note "  $_" }
-    $cabinet = $_.Name
-    # Hidden files are listed too.
-    Get-ChildItem -Recurse -File -Force $target | Sort-Object FullName | ForEach-Object {
-        $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
-        $path = $_.FullName.Substring($target.Length + 1).Replace('\', '/')
-        Add-Content -Path $report -Value "$cabinet $hash $($_.Length) $path" -Encoding UTF8
-    }
-}
+Report
 Note 'done'
