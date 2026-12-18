@@ -868,7 +868,6 @@ fn save_planned(
     warnings.extend(plan.target.sync_parent().err().map(|error| {
         format!("the new WIM is published, but flushing its folder entry failed: {error}")
     }));
-    drop(staging);
     let rebound = open_for_reading(&plan.target.path, false)
         .map_err(ArchiveError::from)
         .and_then(|file| {
@@ -878,13 +877,21 @@ fn save_planned(
                 return Err(ArchiveError::DestinationChanged);
             }
             opened.rebind(&plan.target.path, file, budget)
-        })
-        .and_then(|host| host.refresh_published_stamp());
-    if let Err(error) = rebound {
+        });
+    // Stamp the file only once no handle opened through the stage's name is
+    // open and that name is gone. Windows removes a name, which moves the
+    // file's change time, only when the last handle opened through it
+    // closes, so a stamp taken while `identity` was open found the file
+    // changed once the save returned.
+    drop(identity);
+    drop(staging);
+    if let Err(error) = rebound.and_then(|host| host.refresh_published_stamp()) {
         warnings.push(format!(
             "the new WIM is published, but could not be reopened: {error}"
         ));
     }
+    #[cfg(test)]
+    super::super::provider::pause_after_publication_stamp();
     Ok(WrittenArchive {
         report: EditReport {
             destination: plan.target.path.to_string_lossy().into_owned(),

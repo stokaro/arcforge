@@ -2693,7 +2693,7 @@ impl<'a> StagingZip<'a> {
             source.stamp.refresh(stamp);
         }
         #[cfg(test)]
-        std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
+        pause_after_publication_stamp();
         retained
             .into_iter()
             .chain(self.publication_flush_warning())
@@ -2922,6 +2922,13 @@ thread_local! {
 #[cfg(test)]
 pub(in crate::archive) fn pause_after_next_publication_stamp(pause: std::time::Duration) {
     PAUSE_AFTER_STAMP.with(|cell| cell.set(pause));
+}
+
+/// Wait as [`pause_after_next_publication_stamp`] asked, once. A
+/// publication calls this right after it stamps the file.
+#[cfg(test)]
+pub(in crate::archive) fn pause_after_publication_stamp() {
+    std::thread::sleep(PAUSE_AFTER_STAMP.with(std::cell::Cell::take));
 }
 
 #[cfg(test)]

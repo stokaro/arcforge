@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use super::super::super::provider::pause_after_next_publication_stamp;
 use super::super::super::write_budget::WriteBudget;
 use super::super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
@@ -834,6 +835,38 @@ fn a_save_moves_files_and_replaces_the_source() {
     wanted.remove("calls.bin");
     assert_eq!(found(&again.snapshot), wanted);
     assert_eq!(listed(&folder.0), ["xpress-4k.wim"]);
+}
+
+/// A saved or created WIM is stamped once no handle opened through the
+/// stage's name is open and that name is gone. Windows removes the name,
+/// which moves the file's change time, only when the last such handle
+/// closes, so a save that stamped the file before failed the next read with
+/// `SourceChanged` whenever the system clock ticked in between; the pause
+/// after the stamp makes it tick.
+#[test]
+fn a_published_wim_is_stamped_after_the_stage_name_is_gone() {
+    let folder = Folder::new();
+    let snapshot = open(&folder.fixture("none.wim")).unwrap();
+    let mut wanted = found(&snapshot);
+    pause_after_next_publication_stamp(Duration::from_millis(50));
+    let saved = changes_to(&snapshot)
+        .remove("Notes/First.txt")
+        .save(&folder.0.join("saved.wim"));
+    wanted.remove("Notes/First.txt");
+    assert_eq!(found(&saved.snapshot), wanted);
+
+    let root = inputs(&folder);
+    pause_after_next_publication_stamp(Duration::from_millis(50));
+    let created = create(
+        std::slice::from_ref(&root),
+        &folder.0.join("created.wim"),
+        WimCompression::Xpress,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let mut files = super::fixtures::Files::new();
+    on_disk(&root, "in/", &mut files);
+    assert_eq!(found(&created.snapshot), files);
 }
 
 #[test]

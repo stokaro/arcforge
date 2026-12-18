@@ -430,6 +430,8 @@ fn write_image(
             "The new image was published, but could not be reopened: {error}"
         ));
     }
+    #[cfg(test)]
+    super::super::provider::pause_after_publication_stamp();
     warnings.extend(target.sync_parent().err().map(|error| {
         format!("The new image was published, but flushing its folder entry failed: {error}")
     }));
