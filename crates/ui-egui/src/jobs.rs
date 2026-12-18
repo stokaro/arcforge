@@ -1226,6 +1226,9 @@ pub(super) enum Task {
         /// Plan for a RAR archive or a stream, which has no write limits,
         /// rather than for a ZIP.
         unlimited: bool,
+        /// Store symbolic links as links, for a ZIP or TAR; another format
+        /// leaves them out.
+        links: bool,
         /// Which of the files go in, with what Git ignores left out or not.
         filter: Option<arcforge_core::archive::FilterRules>,
         gitignore: bool,
@@ -2607,6 +2610,7 @@ pub(super) fn execute(
             sources,
             separate,
             unlimited,
+            links,
             filter,
             gitignore,
             preset,
@@ -2630,8 +2634,11 @@ pub(super) fn execute(
                 }
                 (CreationPlan::Separate(Arc::new(batch)), summary)
             } else {
-                let inputs =
+                let mut inputs =
                     plan_filtered_archive_inputs(sources, filter, &input_limits, &request.cancel)?;
+                if !*links {
+                    inputs = inputs.without_links();
+                }
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };
