@@ -1,0 +1,31 @@
+[package]
+name = "legacy-archives"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Research harness for old archive formats and classic Mac envelopes"
+
+# Not a member of the ArcForge workspace: the product does not use these
+# crates, and this directory has its own lock file.
+[workspace]
+
+[features]
+# For comparison only. The crate also holds code that ArcForge cannot use;
+# see docs/research/legacy-archives.md.
+unarc = ["dep:unarc-rs"]
+
+[dependencies]
+chm-rs = "=0.3.0"
+delharc = { version = "=0.8.0", features = ["lhx", "no-unsafe-assertions"] }
+sha2 = "0.11"
+unarc-rs = { version = "=0.8.1", default-features = false, optional = true }
+unretro = { version = "=0.3.0", default-features = false, features = ["std", "common", "macintosh", "dos", "amiga"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# The change test decodes every fixture several hundred times.
+[profile.dev.package."*"]
+opt-level = 2

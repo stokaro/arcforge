@@ -1,0 +1,23 @@
+[package]
+name = "arcforge-installers-eval"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Research readers for InstallShield, Install4j, Wise, Setup Factory and CreateInstall payloads (#105)"
+
+# Not a member of the ArcForge workspace: nothing here is product support, and
+# the extra decoders stay out of the product's dependency graph.
+[workspace]
+
+[dependencies]
+crc32fast = "1"
+# PKWARE DCL "implode" decoder, MIT. Its source says it is based on Mark
+# Adler's blast.c (zlib license).
+explode = "=0.1.2"
+flate2 = "1"
+# The version the product uses.
+lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std"] }
+md-5 = "0.11"
+sha2 = "0.11"

@@ -777,7 +777,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"\x28\xb5\x2f\xfd", "Zstandard"),
         (b"MSCF", "Microsoft Cabinet"),
         (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE compound file"),
-        // InstallShield's own cabinets and their headers (#105), which are
+        // InstallShield's own cabinets and their headers, which are
         // no Microsoft cabinets.
         (b"ISc(", "InstallShield"),
         (b"xar!", "XAR"),
@@ -966,7 +966,7 @@ mod tests {
         let installshield = OpenFailure::UnsupportedFormat {
             format: "InstallShield",
         };
-        assert!(installshield.explanation().contains("#105"));
+        assert!(installshield.explanation().contains("is planned (#6)"));
         assert_eq!(
             installshield.summary("data1.cab"),
             "“data1.cab” is an InstallShield archive, which ArcForge cannot open yet."

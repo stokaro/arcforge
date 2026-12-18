@@ -37,3 +37,8 @@ tests/fixtures/mail/** -text -whitespace
 
 # Keep the libarchive LHA fixtures byte-identical to their uudecoded originals.
 tests/fixtures/libarchive-lha/*.lzh binary
+
+# Keep the fixtures of the format research byte for byte.
+research/installers/fixtures/** -text -whitespace
+research/legacy-archives/fixtures/** -text -whitespace
+research/mailboxes/fixtures/** -text -whitespace

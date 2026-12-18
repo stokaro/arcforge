@@ -1,0 +1,48 @@
+%PDF-1.7
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(named) 7 0 R (secret) 4 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>
+endobj
+4 0 obj
+<< /Type /Filespec /F (secret.txt) /EF << /F 5 0 R >> >>
+endobj
+5 0 obj
+<< /Type /EmbeddedFile /Params << /Size 22 /CheckSum <ef14c8f82df70ed9d0b362a4f1c41a6b> >>  /Length 22 >>
+stream
+Æëùf2$Ôt@”ˆx—¼eÇ£H!
+endstream
+endobj
+6 0 obj
+<< /Filter /Standard /V 4 /R 4 /Length 128 /P -4 /O <b7f226ce37e43be873e810b3642c98d9727957ed1ad2b22dceedf2b5497c7261> /U <9dd4b2d4153d58e5a1295e667750d82100000000000000000000000000000000> /CF << /StdCF << /CFM /V2 /AuthEvent /EFOpen /Length 16 >> >> /StmF /Identity /StrF /Identity /EFF /StdCF >>
+endobj
+7 0 obj
+<< /Type /Filespec /F (named.txt) /EF << /F 8 0 R >> >>
+endobj
+8 0 obj
+<< /Type /EmbeddedFile /Params << /Size 28 /CheckSum <951edc50250bfaf6f2b5668eba3fd690> >> /Filter /Crypt /DecodeParms << /Type /CryptFilterDecodeParms /Name /StdCF >> /Length 28 >>
+stream
+æ+å ªêH€Íi¤µæÒ°‡ïYƒn«üŠ
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000136 00000 n 
+0000000193 00000 n 
+0000000264 00000 n 
+0000000336 00000 n 
+0000000497 00000 n 
+0000000810 00000 n 
+0000000881 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R /Encrypt 6 0 R /ID [<c3edcde860c27ed72285f62a6355335c> <c3edcde860c27ed72285f62a6355335c>] >>
+startxref
+1124
+%%EOF

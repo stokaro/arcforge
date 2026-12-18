@@ -1,0 +1,31 @@
+[package]
+name = "arcforge-documents-debug-media"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Extraction prototypes for PDF, PDB/MSF, SWF and FLV (#111)"
+
+# Not a member of the ArcForge workspace: the candidates stay out of the
+# product's dependency graph until a production view adopts one.
+[workspace]
+
+[dependencies]
+# The parser the desktop's PDF preview already builds, without image decoders.
+hayro-syntax = { path = "../../vendor/pdfcraft-renderer/hayro-syntax", default-features = false, features = ["std"] }
+# Decoders the archive core already uses.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+lzma-rust2 = { path = "../../vendor/lzma-rust2", default-features = false, features = ["std"] }
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
+# Candidates, run beside the native readers and compared with them.
+lopdf = { version = "=0.48.0", default-features = false }
+ms-pdb = "=0.1.22"
+pdb2 = "=0.11.0"
+swf = { version = "=0.5.0", default-features = false, features = ["flate2", "lzma"] }
+anyhow = "1"
+md-5 = "0.11"
+sha2 = "0.11"
+
+[profile.release]
+overflow-checks = true

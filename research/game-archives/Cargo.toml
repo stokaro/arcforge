@@ -1,0 +1,29 @@
+[package]
+name = "arcforge-game-archives-research"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Research prototypes for game engine archives (#112)"
+
+# Not a member of the ArcForge workspace: this is evidence, not a provider.
+[workspace]
+exclude = ["candidates"]
+
+[[bin]]
+name = "game-archives"
+path = "src/main.rs"
+
+# The codecs and versions that the product already uses.
+[dependencies]
+bzip2 = "=0.6.1"
+crc32fast = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+lz4_flex = { version = "=0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std"] }
+md-5 = "0.11"
+sha2 = "0.11"
+
+[profile.release]
+debug = "line-tables-only"
