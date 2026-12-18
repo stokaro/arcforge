@@ -22,6 +22,12 @@ The same script and package (`dacdaee7d`) in a disposable Tart VM with macOS 15.
 | Markdown | [01-markdown-rendered.png](macos-15-arm64/01-markdown-rendered.png) |
 | HTML | [02-html-rendered.png](macos-15-arm64/02-html-rendered.png) |
 
-## Other systems
+## Windows and Linux
 
-Windows and Linux draw the same inspector view through egui; their captures are not taken yet and are listed as open in epic #1.
+The scenes come from the labeled CI run [50180609073](https://github.com/stokaro/arcforge/actions/runs/50180609073) on `c088df0f2`: Windows Server 2025 x64 (image `windows-2025-vs2026` 20261207.648, Mesa llvmpipe OpenGL) and Ubuntu 24.04.5 x64 (image `ubuntu-24.04` 20261129.29.1, Xvfb with openbox), 100% scale, light theme, the capture fixture `workspace-demo.zip`. The frames are client-area PNGs (Windows 960 × 640, Linux 1280 × 800); the window's title bar is not part of them. The source after it changes only how the winit copy reads a drag position on Windows, which no scene here uses.
+
+| Scene | Windows | Linux |
+| --- | --- | --- |
+| Markdown | [150-rendered-markdown.png](x86_64-pc-windows-msvc/150-rendered-markdown.png) | [150-rendered-markdown.png](x86_64-unknown-linux-gnu/150-rendered-markdown.png) |
+
+`Documents/Release-notes.md` selected: Rendered comes first, beside Text (UTF-8), with the heading and the bulleted list drawn from the verified preview bytes. HTML is not captured on these systems.
