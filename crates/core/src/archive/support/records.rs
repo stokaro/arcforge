@@ -2865,7 +2865,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::List,
                 S::Partial,
                 HELPER_PROVIDER,
-                "libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux and through the system code page on Windows.",
+                "libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux. On Windows, tar.exe gives names only in the system code page, and an archive with other names does not open.",
             ),
             offered(
                 O::Metadata,

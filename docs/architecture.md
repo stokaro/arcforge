@@ -653,7 +653,7 @@ Keep the native controls beside the renderer for now ([#714](https://github.com/
 
 Apple describes [`contentView`](https://developer.apple.com/documentation/appkit/nswindow/contentview) as the top of the accessible view hierarchy. Two dependencies prevent moving the controls there today.
 
-- [The pinned winit window delegate](https://github.com/stokaro/winit/blob/081b92fceb706d173281f8488f537de16d11c7c1/src/platform_impl/macos/window_delegate.rs#L803-L807) casts that view back to its own type. Installing a split view or another container in its place breaks that assumption.
+- [The pinned winit window delegate](https://github.com/stokaro/winit/blob/70cde13936531bc53e1024ab3874fb63e2dacc66/src/platform_impl/macos/window_delegate.rs#L829-L833) casts that view back to its own type. Installing a split view or another container in its place breaks that assumption.
 - [The active AccessKit adapter](../vendor/accesskit_macos/src/subclass.rs#L121-L150) answers requests for children, focus and hit tests from its own tree. Native subviews disappear from that tree (#705). Another runtime subclass also interferes with AppKit's observation of the first responder.
 
 The [placement comparison](../screenshots/macos-accessibility-tree/README.md#placement) tested one transparent container that passes clicks between controls to the renderer. It reduces eight direct additions to two, but both still rely on the same frame and sit outside the window's automatic key loop. The container left every measured frame and the accessibility order unchanged. It retained the warning on macOS 15 and the full-screen path bar hit-test exception on macOS 26. It also introduced a second coordinate space and a custom `hitTest:` override. We found no reduction in placement risk.

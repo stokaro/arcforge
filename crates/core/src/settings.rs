@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-pub use presets::{ImportedPreset, NameInUse};
+pub use presets::{DROP_BAR_LIMIT, ImportedPreset, NameInUse};
 pub use recent::RecentArchiveChange;
 
 use crate::activity::{ActivityRetention, Lock};
@@ -962,6 +962,7 @@ impl Settings {
                 <crate::archive::preset::Preset as saved::SavedValue>::KEY,
                 presets::DEFAULT_PRESETS,
                 presets::APPROVED_PROGRAMS,
+                presets::DROP_BAR_PRESETS,
             ] {
                 self.values.remove(key);
             }

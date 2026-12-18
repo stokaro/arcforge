@@ -609,7 +609,19 @@ fn names_from_a_windows_made_archive_are_read_as_code_page_932() {
     if bsdtar().is_none() {
         return;
     }
-    let snapshot = open(&fixture("test_read_format_lha_filename_cp932.lzh")).unwrap();
+    let opened = open(&fixture("test_read_format_lha_filename_cp932.lzh"));
+    let snapshot = match opened {
+        // tar.exe cannot give these names unless the system code page has
+        // them, and version 3.8.9 crashes on them.
+        Err(error) if cfg!(windows) => {
+            assert!(
+                matches!(&error, ArchiveError::Unsupported(reason) if reason.contains("code page")),
+                "{error:?}"
+            );
+            return;
+        }
+        opened => opened.unwrap(),
+    };
     let names: Vec<String> = snapshot
         .entries
         .iter()

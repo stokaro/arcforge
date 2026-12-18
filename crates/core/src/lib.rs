@@ -9,6 +9,7 @@ pub mod activity;
 pub mod archive;
 mod build_variant;
 mod durable;
+pub mod formatted;
 pub mod jobs;
 pub mod quicklook;
 pub mod settings;

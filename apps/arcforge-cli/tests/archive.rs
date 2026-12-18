@@ -648,6 +648,23 @@ fn rename_and_extract_require_an_unambiguous_destination() {
     assert_eq!(fs::read(fixture.path()).unwrap(), source);
 }
 
+/// The desktop app offers Direct Mode for a ZIP64 archive saved over its own
+/// file, and `info` reports the same answer (#102).
+#[test]
+fn info_reports_direct_mode_for_a_zip64_archive() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("container.bin");
+    fs::write(
+        &path,
+        fixture_bytes(include_str!("../../../tests/fixtures/python-zip64.hex")),
+    )
+    .unwrap();
+    let info = success(cli("info", &path, &["--json"]));
+    assert_eq!(info["data"]["direct_mode"], json!({"available": true}));
+    let text = String::from_utf8(cli("info", &path, &[]).stdout).unwrap();
+    assert!(text.contains("Direct Mode: available\n"), "{text}");
+}
+
 #[test]
 fn info_and_commands_use_zip64_capabilities_from_the_opened_bytes() {
     let fixture = Fixture::new();

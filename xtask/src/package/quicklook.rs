@@ -344,7 +344,7 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
 }
 
 /// Verify the signatures and the committed entitlements of every architecture
-/// of the app, its CLI, and its Quick Look extension. `codesign --verify`
+/// of the app, its CLI, and its Quick Look and Share extensions. `codesign --verify`
 /// checks all slices, but `--display` reads only the selected one.
 pub(crate) fn verify_signatures(
     directory: &Path,
@@ -368,6 +368,14 @@ pub(crate) fn verify_signatures(
             directory.join(APPEX).as_os_str(),
         ])?;
     }
+    if target.variant.has_share_extension() {
+        codesign(&[
+            "--verify".as_ref(),
+            "--strict".as_ref(),
+            "--verbose=2".as_ref(),
+            directory.join(super::share::APPEX).as_os_str(),
+        ])?;
+    }
     for (code, committed) in committed_entitlements(target.variant, developer_id) {
         for &cpu in super::macho::cpus(&target.target) {
             let architecture = super::macho::architecture(cpu)?.1;
@@ -380,7 +388,7 @@ pub(crate) fn verify_signatures(
 
 /// The signed code of the app and its committed entitlements, empty for
 /// none. ArcForge Unpacker Free uses its own profile for files the user
-/// selects.
+/// selects. The Share extension has the same entitlements in every signature.
 fn committed_entitlements(
     variant: Variant,
     developer_id: bool,
@@ -390,12 +398,16 @@ fn committed_entitlements(
         Variant::UnpackerFree => vec![(variant.application().bundle, UNPACKER_ENTITLEMENTS)],
         Variant::Full if developer_id => vec![
             (APPEX, DEVELOPER_APPEX_ENTITLEMENTS),
+            (super::share::APPEX, super::share::ENTITLEMENTS),
             (APP, DEVELOPER_APP_ENTITLEMENTS),
             (CLI, ""),
         ],
-        Variant::Full | Variant::Free => {
-            vec![(APPEX, COMMITTED_ENTITLEMENTS), (APP, ""), (CLI, "")]
-        }
+        Variant::Full | Variant::Free => vec![
+            (APPEX, COMMITTED_ENTITLEMENTS),
+            (super::share::APPEX, super::share::ENTITLEMENTS),
+            (APP, ""),
+            (CLI, ""),
+        ],
     }
 }
 
@@ -433,6 +445,9 @@ fn check_entitlements(variant: Variant, code: &str, signed: &str, committed: &st
         if !variant.sandboxed() {
             check_exceptions(signed)?;
         }
+    }
+    if code == super::share::APPEX && !sandboxed(signed) {
+        return Err("the Share extension is not signed with the App Sandbox entitlement".into());
     }
     if entitlement_entries(signed) != entitlement_entries(committed) {
         return Err(format!(
@@ -732,9 +747,12 @@ mod tests {
 
     #[test]
     fn the_signatures_of_one_variant_do_not_pass_for_the_other() -> Result<()> {
-        let full = committed_entitlements(Variant::Full, false);
+        // The App Store edition has no Share extension.
+        let full = committed_entitlements(Variant::Full, false)
+            .into_iter()
+            .filter(|(code, _)| *code != crate::package::share::APPEX);
         let store = committed_entitlements(Variant::AppStore, false);
-        for ((code, direct), (same, sandboxed)) in full.into_iter().zip(store) {
+        for ((code, direct), (same, sandboxed)) in full.zip(store) {
             assert_eq!(code, same);
             check_entitlements(Variant::Full, code, direct, direct)?;
             assert!(check_entitlements(Variant::Full, code, sandboxed, direct).is_err());
@@ -752,6 +770,12 @@ mod tests {
             check_entitlements(Variant::Full, code, signed, signed)?;
             if code == CLI {
                 assert!(signed.is_empty());
+                continue;
+            }
+            // The Share extension reads no preview group.
+            if code == crate::package::share::APPEX {
+                assert_eq!(ad_hoc, signed);
+                assert!(!signed.contains("application-groups"));
                 continue;
             }
             assert_eq!(

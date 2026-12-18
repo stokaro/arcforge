@@ -33,6 +33,7 @@ mod container;
 mod conversion;
 mod copies;
 mod creation;
+mod direct_mode;
 mod editions;
 mod encrypted_creation;
 mod encrypted_edits;

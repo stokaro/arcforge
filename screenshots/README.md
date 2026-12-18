@@ -40,6 +40,10 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive command availability](archive-command-availability/README.md) | Split ZIP controls, mixed-method preview refusal, and Save and Undo on Windows, GNOME, and Plasma |
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Desktop file actions](desktop-file-actions/README.md) | Packaged macOS Finder Services, verified archive test, native extraction chooser, multi-file compression selection, and Desktop Setup |
+| [Share → ArcForge](share-extension/README.md) | The macOS Share extension off by default, ArcForge in the Share menu, New Archive from a cold start and with three shared items on macOS 15 and 26 |
+| [Rendered HTML and Markdown](formatted-preview/README.md) | The inspector's Rendered view of a Markdown and an HTML entry: structure kept, scripts and remote content dropped, on macOS 15 and 26 |
+| [Direct Mode](direct-mode/README.md) | The native alert that turns Direct Mode on, and a rename saved over the archive at once with the file still selected, on macOS 15 and 26 |
+| [Drop Bar and Collect Mode](drop-bar-collect/README.md) | The Test tile in the empty window, and Collect Mode gathering files copied in Finder into New Archive, on macOS 15 and 26 |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
 | [Desktop archive shortcuts](desktop-menu-shortcuts/README.md) | Windows startup access keys, archive shortcuts on Windows and Linux X11, AppKit File → Close Archive, and native dirty-close dialogs and focus on GNOME and Plasma Wayland |
 | [Close archive search](close-archive-search/README.md) | Clear a filter, hide Search, and reopen it with the command strip shown or hidden |

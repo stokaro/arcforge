@@ -32,6 +32,9 @@ unicode-normalization.workspace = true
 regex-automata.workspace = true
 jiff.workspace = true
 zeroize.workspace = true
+# Formatted previews of HTML and Markdown (#330).
+html5gum.workspace = true
+pulldown-cmark.workspace = true
 
 # The formats and codecs that ArcForge Unpacker Free leaves out (#643). It
 # reads ZIP and .tar.gz, so it needs only Deflate.

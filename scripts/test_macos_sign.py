@@ -263,6 +263,31 @@ class SigningTests(unittest.TestCase):
                 macos_sign.verify(self.staging)
         run.assert_not_called()
 
+    def test_the_report_binds_the_share_extension_and_the_importer_when_present(self):
+        for name in (*macos_sign.SIGNATURE_FILES,
+                     *(name for files in macos_sign.OPTIONAL_HASHED.values() for name in files)):
+            path = self.staging / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"signed")
+        names = macos_sign.hashed_files(self.staging)
+        self.assertIn(macos_sign.SHARE_EXECUTABLE, names)
+        self.assertIn(macos_sign.IMPORTER_EXECUTABLE, names)
+        report = {
+            "schema_version": 1, "team_id": macos_sign.TEAM_ID, "build": self.build,
+            "submission_id": SUBMISSION_ID, "status": "Accepted", "stapled": True,
+            "sha256": {name: macos_sign.sha256(self.staging / name) for name in names},
+        }
+        (self.staging / macos_sign.REPORT).write_text(json.dumps(report))
+        macos_sign.validate_report(self.staging)
+        (self.staging / macos_sign.SHARE_EXECUTABLE).write_bytes(b"swapped after notarization")
+        with self.assertRaisesRegex(ValueError, "signed payload changed"):
+            macos_sign.validate_report(self.staging)
+        # A report made without the extension does not cover a package that has it.
+        del report["sha256"][macos_sign.SHARE_EXECUTABLE]
+        (self.staging / macos_sign.REPORT).write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "unexpected file inventory"):
+            macos_sign.validate_report(self.staging)
+
     def test_dirty_source_is_not_signed(self):
         self.build["source_dirty"] = True
         (self.staging / "BUILD-INFO.json").write_text(json.dumps(self.build))
@@ -338,6 +363,36 @@ class SigningTests(unittest.TestCase):
         self.assertNotIn("--entitlements", signing[0])
         self.assertIn(macos_sign.APPEX_ENTITLEMENTS, signing[1])
         self.assertNotIn("--entitlements", signing[2])
+
+    def test_the_spotlight_importer_is_signed_before_the_app_without_entitlements(self):
+        importer = self.staging / macos_sign.IMPORTER_EXECUTABLE
+        importer.parent.mkdir(parents=True)
+        importer.write_bytes(b"library")
+        with patch.object(macos_sign, "command") as command, patch.object(macos_sign, "verify_extension"):
+            macos_sign.sign_bundle(self.staging, "-")
+        signing = [args for args, _ in command.call_args_list if "--sign" in args]
+        self.assertEqual([args[-1] for args in signing[2:]], [self.staging / macos_sign.IMPORTER, self.staging / macos_sign.APP])
+        self.assertNotIn("--entitlements", signing[2])
+        self.assertIn(("codesign", "--verify", "--strict", "--verbose=2", self.staging / macos_sign.IMPORTER),
+                      [args for args, _ in command.call_args_list])
+        with self.assertRaisesRegex(ValueError, "not of the App Store variant"):
+            macos_sign.sign_app_store(self.staging)
+
+    def test_the_share_extension_is_signed_sandboxed_before_the_app(self):
+        share = self.staging / macos_sign.SHARE_EXECUTABLE
+        share.parent.mkdir(parents=True)
+        share.write_bytes(b"extension")
+        with patch.object(macos_sign, "command") as command, \
+                patch.object(macos_sign, "verify_extension"), \
+                patch.object(macos_sign, "verify_entitlements") as entitlements:
+            macos_sign.sign_bundle(self.staging, "-")
+        signing = [args for args, _ in command.call_args_list if "--sign" in args]
+        self.assertEqual([args[-1] for args in signing[2:]], [self.staging / macos_sign.SHARE, self.staging / macos_sign.APP])
+        self.assertIn(macos_sign.SHARE_ENTITLEMENTS, signing[2])
+        entitlements.assert_called_once_with(self.staging / macos_sign.SHARE, share,
+                                             macos_sign.SHARE_ENTITLEMENTS, "the Share extension")
+        with self.assertRaisesRegex(ValueError, "not of the App Store variant"):
+            macos_sign.sign_app_store(self.staging)
 
     def test_the_unpacker_is_signed_alone_in_the_sandbox(self):
         signed = []

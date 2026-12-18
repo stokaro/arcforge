@@ -195,7 +195,7 @@ fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
     assert_eq!(table(&listed).selected, Some(0));
     assert_eq!(
         table(&listed).rows[0].cells,
-        ["New archive", "", "Nothing yet"]
+        ["New archive", "", "", "Nothing yet"]
     );
 
     // Windows writes titles in sentence case, but a name is the user's own.
@@ -225,15 +225,32 @@ fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
         Some(DestinationPolicy::Folder(full("releases")))
     );
 
+    // The Drop Bar of a window without an archive shows it (#103).
+    let drop_bar = desk.row(PRESET, "Show in the Drop Bar");
+    desk.send(
+        PRESET,
+        FormEvent::Toggle {
+            row: drop_bar.key,
+            on: true,
+        },
+    );
+
     let listed = desk.row(SETTINGS, "Presets");
     let cells = &table(&listed).rows[0].cells;
     assert_eq!(cells[1], "Yes", "the default");
-    assert!(cells[2].starts_with("RAR 5, Smallest"), "{cells:?}");
+    assert_eq!(cells[2], "Yes", "in the Drop Bar");
+    assert!(cells[3].starts_with("RAR 5, Smallest"), "{cells:?}");
 
     let written = desk.written();
     let default = written.default_preset(PresetKind::Create).unwrap();
     assert_eq!(default.name, "Release");
     assert_eq!(default.value.unwrap(), desk.preset("Release"));
+    let shown: Vec<_> = written
+        .drop_bar_presets()
+        .into_iter()
+        .map(|preset| preset.name)
+        .collect();
+    assert_eq!(shown, ["Release"]);
 }
 
 #[test]
@@ -864,7 +881,7 @@ fn a_preset_of_a_newer_version_is_listed_with_the_reason_and_kept() {
     let row = desk.row(SETTINGS, "Presets");
     let list = table(&row);
     assert_eq!(list.rows[0].cells[0], "Later");
-    assert!(list.rows[0].cells[2].starts_with("Cannot be used: "));
+    assert!(list.rows[0].cells[3].starts_with("Cannot be used: "));
     let key = list.rows[0].key;
     desk.send(
         SETTINGS,

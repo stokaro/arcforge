@@ -62,6 +62,7 @@ pub(crate) mod open_documents;
 mod open_path;
 mod outbound_drag;
 mod password;
+mod spotlight;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
 pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
@@ -472,6 +473,12 @@ enum Action {
     HelpDesktopSetup,
     InstallCli,
     RemoveCli,
+    DirectMode,
+    Collect,
+    CollectionArchive,
+    ClearCollection,
+    InstallSpotlight,
+    RemoveSpotlight,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -692,6 +699,12 @@ impl Action {
             111 => Self::HelpDesktopSetup,
             112 => Self::InstallCli,
             113 => Self::RemoveCli,
+            114 => Self::DirectMode,
+            115 => Self::Collect,
+            116 => Self::CollectionArchive,
+            117 => Self::ClearCollection,
+            118 => Self::InstallSpotlight,
+            119 => Self::RemoveSpotlight,
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -708,6 +721,7 @@ impl Action {
         match self {
             Self::Unavailable => false,
             Self::InstallCli | Self::RemoveCli => cli_tool::available(),
+            Self::InstallSpotlight | Self::RemoveSpotlight => spotlight::available(),
             Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
             // Windows of their own, which a running task does not block.
             Self::Settings | Self::Activity | Self::EditPlaces | Self::EditPresets => true,
@@ -735,6 +749,10 @@ impl Action {
             | Self::FreshenFolder
             | Self::SynchronizeFolder => state.can_add,
             Self::StagedChanges => state.can_show_changes,
+            Self::DirectMode => state.can_toggle_direct_mode,
+            Self::Collect => state.can_toggle_collect,
+            Self::CollectionArchive => state.can_create_from_collection,
+            Self::ClearCollection => state.can_clear_collection,
             Self::Undo => state.can_undo,
             Self::Redo => state.can_redo,
             // A copy-only provider answers Save with the Save panel.
@@ -846,6 +864,10 @@ impl Action {
             Self::FreshenFolder => Command::FreshenFolder,
             Self::SynchronizeFolder => Command::SynchronizeFolder,
             Self::StagedChanges => Command::ToggleStagedChanges,
+            Self::DirectMode => Command::ToggleDirectMode,
+            Self::Collect => Command::ToggleCollectMode,
+            Self::CollectionArchive => Command::NewArchiveFromCollection,
+            Self::ClearCollection => Command::ClearCollection,
             Self::Undo => Command::Undo,
             Self::Redo => Command::Redo,
             Self::Save => Command::Save,
@@ -930,6 +952,8 @@ impl Action {
             Self::Unavailable
             | Self::InstallCli
             | Self::RemoveCli
+            | Self::InstallSpotlight
+            | Self::RemoveSpotlight
             | Self::IconsOnly
             | Self::IconsAndLabels
             | Self::TextOnly
@@ -980,6 +1004,9 @@ struct TargetIvars {
     /// Free.
     application: String,
     command_line_tool: bool,
+    /// Whether the edition carries the Spotlight importer the user can
+    /// install (#104).
+    spotlight_importer: bool,
     /// The tags of the actions that the edition does not have.
     left_out: Vec<isize>,
     /// A context menu waiting to open outside winit's event handler, with
@@ -1166,6 +1193,25 @@ define_class!(
         #[unsafe(method(toggleGroupedInspector:))]
         fn toggle_grouped_inspector(&self, _sender: &AnyObject) {
             self.perform(Action::Inspector);
+        }
+
+        // SAFETY: Installed only on the Collect/Direct Mode group. The
+        // clicked segment is the one whose selection no longer matches the
+        // window's state.
+        #[unsafe(method(toggleGroupedMode:))]
+        fn toggle_grouped_mode(&self, sender: &NSToolbarItemGroup) {
+            let state = self.ivars().state.borrow().clone();
+            let actions = self.mode_actions();
+            let clicked = actions.iter().enumerate().find(|(index, action)| {
+                let on = match action {
+                    Action::Collect => state.collecting,
+                    _ => state.direct_mode,
+                };
+                sender.isSelectedAtIndex(*index as isize) != on
+            });
+            if let Some((_, action)) = clicked {
+                self.perform(*action);
+            }
         }
 
         // SAFETY: Installed only on NSMenuItem target-actions below.
@@ -1642,6 +1688,7 @@ impl ShellTarget {
             edition: edition.name.map(str::to_owned),
             application: edition.application.to_owned(),
             command_line_tool: edition.command_line_tool,
+            spotlight_importer: edition.spotlight_importer,
             left_out,
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
@@ -1649,6 +1696,10 @@ impl ShellTarget {
             tracking_menu: RefCell::new(None),
             menu_dismiss: RefCell::new(None),
         });
+        if edition.spotlight_importer {
+            // An installed importer follows the app's updates.
+            spotlight::refresh();
+        }
         // SAFETY: NSObject.init has this exact signature; ivars are initialized
         // before the superclass initializer can expose the object to AppKit.
         unsafe { msg_send![super(allocated), init] }
@@ -1741,6 +1792,7 @@ impl ShellTarget {
                     Action::Delete,
                     Action::NewFolder,
                 ],
+                MODE_GROUP => &[Action::Collect, Action::DirectMode],
                 _ => return true,
             };
             buttons.iter().any(|action| !self.leaves_out(*action))
@@ -1788,6 +1840,18 @@ impl ShellTarget {
                 };
                 let appearance = self.ivars().state.borrow().appearance;
                 cli_tool::choose(task, appearance);
+            }
+            return;
+        }
+        if matches!(action, Action::InstallSpotlight | Action::RemoveSpotlight) {
+            if self.ivars().spotlight_importer {
+                let task = if matches!(action, Action::InstallSpotlight) {
+                    spotlight::Task::Install
+                } else {
+                    spotlight::Task::Remove
+                };
+                let appearance = self.ivars().state.borrow().appearance;
+                spotlight::choose(task, appearance);
             }
             return;
         }
@@ -1849,24 +1913,7 @@ impl ShellTarget {
                     ),
                 ],
             ),
-            MODE_GROUP => self.group(
-                MODE_GROUP,
-                "Modes",
-                &[
-                    self.button(
-                        "collect",
-                        "Collect",
-                        "tray.and.arrow.down",
-                        Action::Unavailable,
-                    ),
-                    self.button(
-                        "direct",
-                        "Direct Mode",
-                        "archivebox.fill",
-                        Action::Unavailable,
-                    ),
-                ],
-            ),
+            MODE_GROUP => self.modes_toolbar_group(),
             SHARE => self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
             SEARCH => self.search_item(),
             INSPECTOR => self.button(INSPECTOR, "Inspector", "sidebar.right", Action::Inspector),
@@ -1942,6 +1989,88 @@ impl ShellTarget {
             let _: () = msg_send![&*button, setAccessibilityIdentifier: &*identifier];
         }
         button
+    }
+
+    /// Collect and Direct Mode. Direct Mode shows that it is on as a
+    /// selected segment, as Inspector shows its pane (#102).
+    /// The segments of the Modes group the edition has: Collect, then
+    /// Direct Mode.
+    fn mode_actions(&self) -> Vec<Action> {
+        [Action::Collect, Action::DirectMode]
+            .into_iter()
+            .filter(|action| !self.leaves_out(*action))
+            .collect()
+    }
+
+    fn modes_toolbar_group(&self) -> Retained<NSToolbarItem> {
+        let segments: Vec<_> = self
+            .mode_actions()
+            .into_iter()
+            .map(|action| match action {
+                Action::Collect => (
+                    "collect",
+                    "Collect",
+                    "Collect copied files for a new archive",
+                    "tray.and.arrow.down",
+                    action,
+                ),
+                _ => (
+                    "direct",
+                    "Direct Mode",
+                    "Direct Mode: save each change at once",
+                    "archivebox",
+                    action,
+                ),
+            })
+            .collect();
+        let images: Option<Vec<_>> = segments
+            .iter()
+            .map(|(_, label, _, symbol, _)| {
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &NSString::from_str(symbol),
+                    Some(&NSString::from_str(label)),
+                )
+            })
+            .collect();
+        let Some(images) = images.filter(|images| !images.is_empty()) else {
+            let buttons: Vec<_> = segments
+                .iter()
+                .map(|(identifier, label, _, symbol, action)| {
+                    self.button(identifier, label, symbol, *action)
+                })
+                .collect();
+            return self.group(MODE_GROUP, "Modes", &buttons);
+        };
+        let labels: Vec<_> = segments
+            .iter()
+            .map(|(_, label, _, _, _)| NSString::from_str(label))
+            .collect();
+        // SAFETY: The shell retains this target, and toggleGroupedMode:
+        // takes the action's one AppKit sender. Images and labels align.
+        let group = unsafe {
+            NSToolbarItemGroup::groupWithItemIdentifier_images_selectionMode_labels_target_action(
+                &NSString::from_str(MODE_GROUP),
+                &NSArray::from_retained_slice(&images),
+                NSToolbarItemGroupSelectionMode::SelectAny,
+                Some(&NSArray::from_retained_slice(&labels)),
+                Some(self),
+                Some(sel!(toggleGroupedMode:)),
+                self.mtm(),
+            )
+        };
+        let label = NSString::from_str("Modes");
+        group.setLabel(&label);
+        group.setPaletteLabel(&label);
+        group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
+        group.setAutovalidates(false);
+        for (item, (_, label, tooltip, _, action)) in group.subitems().into_iter().zip(segments) {
+            item.setTag(action as isize);
+            item.setAutovalidates(false);
+            item.setToolTip(Some(&NSString::from_str(tooltip)));
+            let overflow = self.make_menu_item(label, "", action);
+            item.setMenuFormRepresentation(Some(&overflow));
+        }
+        group.into_super()
     }
 
     fn inspector_toolbar_group(&self) -> Retained<NSToolbarItem> {
@@ -2789,6 +2918,23 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
             Action::RemoveCli,
         );
     }
+    if target.ivars().spotlight_importer {
+        if !target.ivars().command_line_tool {
+            application.addItem(&NSMenuItem::separatorItem(mtm));
+        }
+        target.add_menu_item(
+            &application,
+            "Install Spotlight Importer…",
+            "",
+            Action::InstallSpotlight,
+        );
+        target.add_menu_item(
+            &application,
+            "Remove Spotlight Importer…",
+            "",
+            Action::RemoveSpotlight,
+        );
+    }
     application.addItem(&NSMenuItem::separatorItem(mtm));
     add_standard(&application, &format!("Hide {name}"), "h", sel!(hide:), mtm);
     let hide_others = add_standard(
@@ -2852,6 +2998,17 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    // Gather copied files for a new archive (#103); checked while it is on.
+    target.add_menu_item(&file, "Collect Copied Files", "", Action::Collect);
+    target.add_menu_item(
+        &file,
+        "New Archive from Collection…",
+        "",
+        Action::CollectionArchive,
+    );
+    target.add_menu_item(&file, "Clear Collection", "", Action::ClearCollection);
+    // Save each edit at once (#102); checked while it is on.
+    target.add_menu_item(&file, "Direct Mode", "", Action::DirectMode);
     target.add_menu_item(&file, "Convert Archive…", "", Action::ConvertArchive);
     target.add_menu_item(&file, "ZIP Write Limits…", "", Action::ZipWriteLimits);
     // What extracting a TAR from macOS tar does with its `._` members.
@@ -3205,6 +3362,22 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
             && group.isSelectedAtIndex(0) != state.inspector_visible
         {
             group.setSelected_atIndex(state.inspector_visible, 0);
+        }
+        // A click selects the segment before the alert answers; the state
+        // puts it back when the mode did not change.
+        if group.itemIdentifier().to_string() == MODE_GROUP
+            && group.selectionMode() == NSToolbarItemGroupSelectionMode::SelectAny
+        {
+            for (index, subitem) in group.subitems().into_iter().enumerate() {
+                let on = match Action::from_tag(subitem.tag()) {
+                    Some(Action::Collect) => state.collecting,
+                    Some(Action::DirectMode) => state.direct_mode,
+                    _ => continue,
+                };
+                if group.isSelectedAtIndex(index as isize) != on {
+                    group.setSelected_atIndex(on, index as isize);
+                }
+            }
         }
         for subitem in group.subitems() {
             update_toolbar_item(&subitem, state);
@@ -4188,10 +4361,44 @@ impl NativeShell {
         }
     }
 
-    pub fn update_startup_controls(&self, placements: [Option<[f64; 4]>; 2], enabled: bool) {
+    /// Place the window's two buttons: Open Archive… and New Archive…, or
+    /// while the window collects copied files (#103), Stop Collecting and
+    /// Create Archive….
+    pub fn update_startup_controls(
+        &self,
+        placements: [Option<[f64; 4]>; 2],
+        enabled: [bool; 2],
+        collecting: bool,
+    ) {
+        let roles = if collecting {
+            [
+                ("Stop Collecting", Action::Collect),
+                ("Create Archive…", Action::CollectionArchive),
+            ]
+        } else {
+            [
+                ("Open Archive…", Action::Open),
+                ("New Archive…", Action::NewArchive),
+            ]
+        };
         let first_responder = self.window.firstResponder();
         let mut restore_render_focus = false;
-        for (button, placement) in self.startup_buttons.iter().zip(placements) {
+        for ((button, placement), ((title, action), enabled)) in self
+            .startup_buttons
+            .iter()
+            .zip(placements)
+            .zip(roles.into_iter().zip(enabled))
+        {
+            if button.tag() != action as isize {
+                let title = NSString::from_str(title);
+                button.setTitle(&title);
+                button.setTag(action as isize);
+                // SAFETY: An NSButton answers the NSAccessibility setter, and
+                // the label is a live NSString.
+                unsafe {
+                    let _: () = msg_send![&**button, setAccessibilityLabel: &*title];
+                }
+            }
             button.setEnabled(enabled);
             self.position_workspace_button(button, placement);
             if (!enabled || placement.is_none())
@@ -4641,6 +4848,8 @@ impl NativeShell {
                 Action::AutoSizeColumns => state.auto_size_columns,
                 Action::InspectorPage => inspector_page(item.tag()) == Some(state.inspector_tab),
                 Action::StagedChanges => state.showing_changes,
+                Action::DirectMode => state.direct_mode,
+                Action::Collect => state.collecting,
                 Action::IconsOnly => self.toolbar.displayMode() == NSToolbarDisplayMode::IconOnly,
                 Action::IconsAndLabels => {
                     self.toolbar.displayMode() == NSToolbarDisplayMode::IconAndLabel

@@ -22,6 +22,7 @@ mod rar_edit;
 mod recovery;
 mod storage;
 mod temporary;
+mod workflows;
 
 pub(super) use extraction_form::EarlierForms;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
@@ -40,6 +41,7 @@ pub use storage::{
     MetadataLayout, ReadyAppleDoubleReport, ReadyCompound, ReadyMetadataView, ReadySplitZip,
 };
 pub use temporary::{CopyEdit, EditorCaptureCopy, ReadyTemporaryAlert};
+pub use workflows::{ReadyCollect, ReadyDirectMode};
 
 use super::lifecycle::{Decision, Transition};
 use super::{
@@ -356,6 +358,18 @@ pub enum Scene {
     AppleDoubleOrphan,
     /// A native review of a ZIP with comments going to PAX TAR.
     ConversionReview,
+    /// `Documents/Release-notes.md` in its rendered view (#330).
+    RenderedMarkdown,
+    /// The alert before Direct Mode turns on for a copy of the demo
+    /// archive; the observer chooses Turn On (#102).
+    DirectModeAlert,
+    /// A rename in Direct Mode, already saved over the copy.
+    DirectModeRename,
+    /// Collect Mode in a window without an archive, with two copied files
+    /// (#103).
+    CollectMode,
+    /// The New Archive alert that New Archive from Collection opens.
+    ArchiveFromCollection,
     #[cfg(target_os = "macos")]
     OpenPanel,
 }
@@ -517,6 +531,17 @@ impl Scene {
         Self::NestedStaged,
         Self::NestedParentSaved,
         Self::ConversionReview,
+        // The macOS frames of these come from runs of the packaged app.
+        #[cfg(not(target_os = "macos"))]
+        Self::RenderedMarkdown,
+        #[cfg(not(target_os = "macos"))]
+        Self::DirectModeAlert,
+        #[cfg(not(target_os = "macos"))]
+        Self::DirectModeRename,
+        #[cfg(not(target_os = "macos"))]
+        Self::CollectMode,
+        #[cfg(not(target_os = "macos"))]
+        Self::ArchiveFromCollection,
         #[cfg(target_os = "macos")]
         Self::OpenPanel,
     ];
@@ -663,6 +688,11 @@ impl Scene {
             Self::NestedStaged => "130-nested-child-staged",
             Self::NestedParentSaved => "131-nested-parent-saved",
             Self::ConversionReview => "119-archive-conversion-review",
+            Self::RenderedMarkdown => "150-rendered-markdown",
+            Self::DirectModeAlert => "151-direct-mode-alert",
+            Self::DirectModeRename => "152-direct-mode-rename",
+            Self::CollectMode => "153-collect-mode",
+            Self::ArchiveFromCollection => "154-archive-from-collection",
             Self::SfxArchiveInfo => "80-sfx-archive-info",
             Self::ChangedCopyQuestion => "83-changed-copy-question",
             Self::RecoveryAlert => "84-recovery-alert",
@@ -692,6 +722,7 @@ impl Scene {
             | Self::EditorSavedCopy => ORIGINAL_ENTRY,
             Self::StagedRename | Self::OpenFile => RENAMED_ENTRY,
             Self::Image => REMOVED_ENTRY,
+            Self::RenderedMarkdown => workflows::DIRECT_RENAMED_FROM,
             _ => "",
         }
     }
@@ -727,6 +758,8 @@ impl Scene {
                 | Self::WriteLimits
                 | Self::MacMetadata
                 | Self::ConversionReview
+                | Self::DirectModeAlert
+                | Self::ArchiveFromCollection
                 | Self::AddReview
                 | Self::AddPickedReview
                 | Self::SaveReview
@@ -865,6 +898,10 @@ pub enum ReadyScene {
     ListPreparation(ReadyPreparation),
     /// Scenes 115 to 117: the levels of an archive inside another.
     Nested(ReadyNested),
+    /// Scenes 151 and 152.
+    DirectMode(ReadyDirectMode),
+    /// Scenes 153 and 154.
+    Collect(ReadyCollect),
     #[cfg(target_os = "macos")]
     OpenPanelRequested,
 }
@@ -1446,6 +1483,8 @@ pub struct ReadyPreview {
     pub entry_menu_native: bool,
     /// The open row menu's item titles, with "-" for each separator.
     pub entry_menu_items: Vec<String>,
+    /// The entry is shown in its rendered view (#330).
+    pub rendered: bool,
 }
 
 impl ArchiveWorkspace {
@@ -2057,6 +2096,12 @@ impl ArchiveWorkspace {
             }
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
             Scene::ConversionReview => return self.prepare_conversion_capture(context, saved_copy),
+            Scene::DirectModeAlert | Scene::DirectModeRename => {
+                return self.prepare_direct_mode_capture(scene, context, saved_copy);
+            }
+            Scene::CollectMode | Scene::ArchiveFromCollection => {
+                return self.prepare_collect_capture(scene, context, saved_copy);
+            }
             Scene::EditorCreated if !self.prepare_editor_creation(context, saved_copy)? => {
                 return Ok(None);
             }
@@ -2453,6 +2498,13 @@ impl ArchiveWorkspace {
                 }
                 Some(image.size)
             }
+            Scene::RenderedMarkdown if preview.formatted.is_none() => {
+                return Err("the Markdown entry has no rendered view".into());
+            }
+            Scene::RenderedMarkdown if !self.preview_show_image || self.preview_hex => {
+                return Err("the Markdown entry did not open in its rendered view".into());
+            }
+            Scene::RenderedMarkdown => None,
             _ => unreachable!("non-preview scenes return before archive inspection"),
         };
         let entry_menu_open = scene == Scene::EntryMenu;
@@ -2594,6 +2646,10 @@ impl ArchiveWorkspace {
             entry_menu_open,
             entry_menu_native: entry_menu_open && self.native_context_menus,
             entry_menu_items,
+            rendered: self.preview_show_image
+                && !preview.pdf
+                && preview.image.is_none()
+                && preview.formatted.is_some(),
         })))
     }
 

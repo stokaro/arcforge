@@ -10,12 +10,14 @@ mod appearance;
 mod apple_double_view;
 mod archive_password;
 mod changes;
+mod collect;
 mod columns;
 mod comment;
 mod conversion;
 mod credentials;
 mod disk_drop;
 mod display;
+mod drop_bar;
 mod edition;
 mod edits;
 mod entry_views;
@@ -73,6 +75,7 @@ mod portable_cleanup;
 mod post_actions;
 mod preferences;
 mod preset_use;
+mod preview_formatted;
 mod preview_image;
 mod preview_image_view;
 mod preview_pdf;
@@ -148,6 +151,7 @@ pub mod zenity;
 
 mod desktop_menu;
 mod desktop_toolbar;
+mod direct_mode;
 
 use appearance::ContrastScroll as _;
 pub use appearance::SystemContrast;
@@ -367,6 +371,16 @@ pub enum WorkspaceCommand {
     /// View > Show Staged Changes: show only the rows the next save
     /// changes, or every row again.
     ToggleStagedChanges,
+    /// File > Direct Mode: save each edit at once, or stage edits again
+    /// (#102).
+    ToggleDirectMode,
+    /// File > Collect Copied Files: gather the files copied in other
+    /// applications for a new archive, or stop (#103).
+    ToggleCollectMode,
+    /// File > New Archive from Collection…
+    NewArchiveFromCollection,
+    /// File > Clear Collection: remove every collected item.
+    ClearCollection,
     GoBack,
     GoForward,
     OpenSelectedFolder,
@@ -503,6 +517,16 @@ pub struct ToolbarState {
     /// the filter is on.
     pub can_show_changes: bool,
     pub showing_changes: bool,
+    /// File > Direct Mode can turn on or off now (#102).
+    pub can_toggle_direct_mode: bool,
+    /// Direct Mode is on: each edit is saved at once.
+    pub direct_mode: bool,
+    /// File > Collect Copied Files can turn on or off now (#103).
+    pub can_toggle_collect: bool,
+    /// Collect Mode is on.
+    pub collecting: bool,
+    pub can_create_from_collection: bool,
+    pub can_clear_collection: bool,
     pub search_query: String,
     pub appearance: Appearance,
     pub hidden_files_visible: bool,
@@ -821,6 +845,22 @@ pub struct ArchiveWorkspace {
     /// selected, or the row of a larger selection that a screen reader chose.
     keyboard_row: Option<RowKey>,
     inline_rename: Option<rename::InlineRename>,
+    /// Direct Mode is on for the open archive (#102).
+    direct_mode: bool,
+    /// An edit was staged in Direct Mode and waits for its save.
+    direct_save_due: bool,
+    /// The paths of the items selected when a Direct Mode save started,
+    /// under their new names, to select again in the saved archive.
+    direct_reselect: Vec<String>,
+    /// The folder shown and the folders open when a Direct Mode save
+    /// started, to show again in the saved archive.
+    direct_view: Option<(Option<String>, BTreeSet<String>)>,
+    /// The next frame lists the saved archive in that view again.
+    direct_refilter: bool,
+    /// Test and the chosen presets under the drop area of an empty window.
+    drop_bar: drop_bar::DropBar,
+    /// The files Collect Mode gathered, while it is on.
+    collection: Option<collect::Collection>,
     pending_text_history: Option<desktop_menu::PendingTextHistory>,
     inline_rename_ime_discard: bool,
     /// The name an edit job is staging from the inline editor; the editor
@@ -1159,6 +1199,9 @@ pub struct ArchiveWorkspace {
     capture_copy_edit: Option<native_capture::CopyEdit>,
     #[cfg(feature = "native-capture")]
     capture_editor_copy: Option<native_capture::EditorCaptureCopy>,
+    /// Scene 153 has put its two files on the system clipboard.
+    #[cfg(feature = "native-capture")]
+    capture_collect_copied: bool,
     #[cfg(feature = "native-capture")]
     capture_crashed_session: Option<String>,
     /// Scene 75 has opened the RAR it edits.
@@ -1324,6 +1367,8 @@ pub struct ArchiveWorkspace {
     preview_show_image: bool,
     preview_hex: bool,
     preview_pages: [usize; 2],
+    /// Block heights of the Rendered view in the inspector and the window.
+    preview_formatted_layouts: [preview_formatted::Layout; 2],
     policy: FilenamePolicy,
     query: String,
     folder: Option<String>,
@@ -1396,6 +1441,13 @@ impl ArchiveWorkspace {
             selection_anchor: None,
             keyboard_row: None,
             inline_rename: None,
+            direct_mode: false,
+            direct_save_due: false,
+            direct_reselect: Vec::new(),
+            direct_view: None,
+            direct_refilter: false,
+            drop_bar: drop_bar::DropBar::default(),
+            collection: None,
             pending_text_history: None,
             inline_rename_ime_discard: false,
             rename_in_flight: None,
@@ -1630,6 +1682,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_editor_copy: None,
             #[cfg(feature = "native-capture")]
+            capture_collect_copied: false,
+            #[cfg(feature = "native-capture")]
             capture_crashed_session: None,
             #[cfg(feature = "native-capture")]
             capture_rar_edit_open_requested: false,
@@ -1736,6 +1790,7 @@ impl ArchiveWorkspace {
             preview_show_image: false,
             preview_hex: false,
             preview_pages: [0; 2],
+            preview_formatted_layouts: Default::default(),
             policy: FilenamePolicy::default(),
             query: String::new(),
             folder: None,
@@ -1800,6 +1855,9 @@ impl ArchiveWorkspace {
         let has_archive = self.document.is_some();
         let ready = has_archive && !self.blocks_selection && !self.source_changed && idle;
         let can_history = has_archive && idle && !self.blocks_selection;
+        // Direct Mode has saved each change already; there is no staged
+        // step to take back (#102).
+        let can_undo_redo = can_history && !self.direct_mode;
         // A nested ZIP can still save its private child copy even when the
         // enclosing archive changed. Save-back rechecks the enclosing file.
         let can_save_copy = ready || (can_history && self.levels.is_nested());
@@ -1823,9 +1881,18 @@ impl ArchiveWorkspace {
                 || "Untitled".into(),
                 |document| level_label(&document.snapshot),
             ),
-            subtitle: self.chain_subtitle(),
+            subtitle: if self.direct_mode {
+                direct_mode::ACTIVE.into()
+            } else if let Some(collecting) = self.collect_indicator() {
+                collecting
+            } else {
+                self.chain_subtitle()
+            },
             dirty,
-            can_delete: ready && supports(ArchiveCapability::Delete) && self.selection_count() > 0,
+            can_delete: (ready
+                && supports(ArchiveCapability::Delete)
+                && self.selection_count() > 0)
+                || self.can_remove_from_collection(),
             can_rename: ready
                 && supports(ArchiveCapability::Rename)
                 && self.rename_selection_available(),
@@ -1834,12 +1901,12 @@ impl ArchiveWorkspace {
             can_copy: ready && supports(ArchiveCapability::CopyEntries),
             can_new_folder: ready && supports(ArchiveCapability::NewFolder),
             can_add: ready && supports(ArchiveCapability::AddFiles),
-            can_undo: can_history
+            can_undo: can_undo_redo
                 && self
                     .document
                     .as_ref()
                     .is_some_and(|doc| doc.edits.can_undo()),
-            can_redo: can_history
+            can_redo: can_undo_redo
                 && self
                     .document
                     .as_ref()
@@ -1977,6 +2044,12 @@ impl ArchiveWorkspace {
                     .as_ref()
                     .is_some_and(|document| self.show_changes || document.has_row_changes()),
             showing_changes: self.show_changes,
+            can_toggle_direct_mode: self.can_toggle_direct_mode(),
+            direct_mode: self.direct_mode,
+            can_toggle_collect: self.can_toggle_collect(),
+            collecting: self.collecting(),
+            can_create_from_collection: self.can_create_from_collection(),
+            can_clear_collection: self.can_clear_collection(),
             search_query: self.query.clone(),
             appearance: self.appearance,
             hidden_files_visible: self.show_hidden_files,
@@ -3053,6 +3126,10 @@ impl ArchiveWorkspace {
                 self.show_changes = !self.show_changes;
                 self.filter(context);
             }
+            WorkspaceCommand::ToggleDirectMode => self.toggle_direct_mode(context),
+            WorkspaceCommand::ToggleCollectMode => self.toggle_collect(),
+            WorkspaceCommand::NewArchiveFromCollection => self.create_from_collection(context),
+            WorkspaceCommand::ClearCollection => self.clear_collection(),
             WorkspaceCommand::GoBack if self.toolbar_state().can_go_back => {
                 self.step_history(true, context)
             }
@@ -3253,6 +3330,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
         self.service_finder_drop_conflict(parent, context);
         self.service_document_choice(parent, context);
@@ -3822,10 +3900,13 @@ impl ArchiveWorkspace {
         self.pump_filename_review(ui.ctx());
         self.poll_filesystem_favorites();
         self.resume_transition(ui.ctx());
+        self.service_direct_save(ui.ctx());
+        self.service_collect(ui.ctx());
         if let Some(path) = self.initial_path.take() {
             self.open_routed_from_outside(path, ui.ctx());
         }
         self.service_system_open(ui.ctx());
+        self.track_drop_bar_pointer(ui.ctx());
         let dropped = ui.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
         if !dropped.is_empty() {
             self.receive_files(
@@ -3836,6 +3917,7 @@ impl ArchiveWorkspace {
                 file_transfer::Arrival::Drop,
                 ui.ctx(),
             );
+            self.forget_drop_bar_pointer();
         } else {
             self.resume_disk_drop(ui.ctx());
         }
@@ -4642,6 +4724,9 @@ impl ArchiveWorkspace {
                 self.created_folder = created;
                 self.select_copies(copies);
                 self.keep_visible_selection();
+                // Direct Mode saves the change once its new name, if any,
+                // is typed (#102).
+                self.direct_save_due = self.direct_mode && !revalidating;
 
                 if revalidating {
                     self.finish_revalidation(true);
@@ -4676,6 +4761,7 @@ impl ArchiveWorkspace {
                 let moved = self.report_saved_transfers();
                 let before = self.document.clone();
                 self.apply_save(report, &path, view);
+                self.reselect_after_direct_save();
                 if let Some((before, saved)) = before.zip(self.document.clone()) {
                     self.temporary
                         .editors
@@ -4725,8 +4811,8 @@ impl ArchiveWorkspace {
                         .filter(|pending| pending.ticket == reply.ticket)
                         .and_then(|pending| pending.show_hex_after_refresh);
                     self.preview_hex = raw_refresh.unwrap_or(false) || preview.text_rows.is_none();
-                    self.preview_show_image =
-                        raw_refresh.is_none() && (preview.pdf || preview.image.is_some());
+                    self.preview_show_image = raw_refresh.is_none()
+                        && (preview.pdf || preview.image.is_some() || preview.formatted.is_some());
                     self.preview_texture = None;
                     self.status = preview_status(&preview.preview);
                     self.preview = Some(preview);
@@ -4870,17 +4956,25 @@ impl ArchiveWorkspace {
                 self.error = Some(native_path::archive_error(&error));
             }
             Err(error) if saving => {
+                // The selection may change before Save is chosen again.
+                self.direct_reselect.clear();
+                self.direct_view = None;
                 if error == ArchiveError::SourceChanged {
                     self.source_changed = true;
                 }
                 self.status = match error {
-                    ArchiveError::Cancelled => "Save canceled. Your changes are still staged.",
-                    ArchiveError::SaveNotPublished { .. } => {
-                        "The archive was not replaced. Your changes are still staged."
+                    ArchiveError::Cancelled if self.direct_mode => {
+                        format!("Save canceled. {}", direct_mode::NOT_SAVED)
                     }
-                    _ => "The archive was not saved. Your changes are still staged.",
-                }
-                .into();
+                    _ if self.direct_mode => direct_mode::NOT_SAVED.into(),
+                    ArchiveError::Cancelled => {
+                        "Save canceled. Your changes are still staged.".into()
+                    }
+                    ArchiveError::SaveNotPublished { .. } => {
+                        "The archive was not replaced. Your changes are still staged.".into()
+                    }
+                    _ => "The archive was not saved. Your changes are still staged.".into(),
+                };
                 self.error = match error {
                     // The source-changed banner explains the conflict and offers Reopen.
                     ArchiveError::Cancelled | ArchiveError::SourceChanged => None,
@@ -5306,6 +5400,7 @@ impl ArchiveWorkspace {
     fn end_document(&mut self) {
         // An entry of the document that was opening goes with it.
         self.nested_opening = None;
+        self.end_direct_mode();
         let closed = self.document_token;
         self.document_token = self.next_document_token();
         self.release_sensitive_copies(closed, temporary_copies::Why::Closed);
@@ -8172,7 +8267,23 @@ impl ArchiveWorkspace {
             return;
         }
         let native_startup = cfg!(target_os = "macos") && self.native_toolbar_attached;
-        let content_height = if native_startup { 270.0 } else { 235.0 };
+        if self.collection.is_some() && self.current.is_none() {
+            self.drop_bar_hidden();
+            self.collection_view(ui, native_startup);
+            return;
+        }
+        let mut content_height = if native_startup { 270.0 } else { 235.0 };
+        // The Drop Bar goes under the buttons where the window has room for
+        // all of it; a drop then lands on the window's own area.
+        let drop_bar_height = drop_bar::height(self.drop_bar_targets().len(), ui.available_width());
+        let show_drop_bar = self.current.is_none()
+            && drop_bar_height > 0.0
+            && ui.available_height() >= content_height + drop_bar_height;
+        if show_drop_bar {
+            content_height += drop_bar_height;
+        } else {
+            self.drop_bar_hidden();
+        }
         let compact_startup = ui.available_height() < content_height;
         let minimum_top = if compact_startup { 8.0 } else { 24.0 };
         ui.add_space(((ui.available_height() - content_height) / 2.0).max(minimum_top));
@@ -8207,7 +8318,8 @@ impl ArchiveWorkspace {
             };
             let size = ui.available_width().min(drop_size);
             let (target, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-            let highlight = ui.input(|input| !input.raw.hovered_files.is_empty());
+            let hovering = ui.input(|input| !input.raw.hovered_files.is_empty());
+            let highlight = hovering && !self.drag_over_drop_bar();
             let color = if highlight {
                 workspace_selection_color(ui)
             } else {
@@ -8285,6 +8397,10 @@ impl ArchiveWorkspace {
                     .clicked()
             {
                 self.dispatch_command(WorkspaceCommand::NewArchive, ui.ctx());
+            }
+            if show_drop_bar {
+                ui.add_space(drop_bar::GAP);
+                self.drop_bar(ui, hovering);
             }
         });
     }
@@ -8489,16 +8605,54 @@ impl ArchiveWorkspace {
                             }
                         });
                     }
+                    let modes = self.offers(&WorkspaceCommand::ToggleCollectMode)
+                        || self.offers(&WorkspaceCommand::ToggleDirectMode);
                     if full && !compact {
-                        toolbar_group(ui, true, |ui| {
-                            toolbar_icon(ui, LineIcon::Collect, "Collect — planned", false, false);
-                            toolbar_icon(
-                                ui,
-                                LineIcon::DirectMode,
-                                "Direct Mode — planned",
-                                false,
-                                false,
-                            );
+                        toolbar_group(ui, modes, |ui| {
+                            if self.offers(&WorkspaceCommand::ToggleCollectMode) {
+                                let state = self.toolbar_state();
+                                let label = if state.collecting {
+                                    "Collect Mode is on: copied files are collected"
+                                } else {
+                                    "Collect copied files for a new archive"
+                                };
+                                if toolbar_icon(
+                                    ui,
+                                    LineIcon::Collect,
+                                    label,
+                                    state.can_toggle_collect,
+                                    state.collecting,
+                                )
+                                .clicked()
+                                {
+                                    self.dispatch_command(
+                                        WorkspaceCommand::ToggleCollectMode,
+                                        ui.ctx(),
+                                    );
+                                }
+                            }
+                            if self.offers(&WorkspaceCommand::ToggleDirectMode) {
+                                let state = self.toolbar_state();
+                                let label = if state.direct_mode {
+                                    "Direct Mode is on: each change is saved at once"
+                                } else {
+                                    "Direct Mode: save each change at once"
+                                };
+                                if toolbar_icon(
+                                    ui,
+                                    LineIcon::DirectMode,
+                                    label,
+                                    state.can_toggle_direct_mode,
+                                    state.direct_mode,
+                                )
+                                .clicked()
+                                {
+                                    self.dispatch_command(
+                                        WorkspaceCommand::ToggleDirectMode,
+                                        ui.ctx(),
+                                    );
+                                }
+                            }
                         });
                         toolbar_group(ui, true, |ui| {
                             toolbar_icon(ui, LineIcon::Share, "Share — planned", false, false);
@@ -8944,9 +9098,39 @@ impl ArchiveWorkspace {
         }
         ui.separator();
         // Test Archive and Add files… are real items elsewhere in the menus.
-        for label in ["Collect", "Direct Mode", "Share"] {
-            disabled_action(ui, label);
+        if self.offers(&WorkspaceCommand::ToggleCollectMode) {
+            let state = self.toolbar_state();
+            let mut collecting = state.collecting;
+            let response = ui.add_enabled(
+                state.can_toggle_collect,
+                egui::Checkbox::new(&mut collecting, "Collect Copied Files"),
+            );
+            let response = match self.collect_unavailable() {
+                Some(reason) => response.on_disabled_hover_text(reason),
+                None => response,
+            };
+            if response.clicked() {
+                self.dispatch_command(WorkspaceCommand::ToggleCollectMode, ui.ctx());
+                ui.close();
+            }
         }
+        if self.offers(&WorkspaceCommand::ToggleDirectMode) {
+            let state = self.toolbar_state();
+            let mut direct = state.direct_mode;
+            let response = ui.add_enabled(
+                state.can_toggle_direct_mode,
+                egui::Checkbox::new(&mut direct, "Direct Mode"),
+            );
+            let response = match self.direct_mode_unavailable() {
+                Some(reason) if !state.direct_mode => response.on_disabled_hover_text(reason),
+                _ => response.on_hover_text(direct_mode::EXPLANATION),
+            };
+            if response.clicked() {
+                self.dispatch_command(WorkspaceCommand::ToggleDirectMode, ui.ctx());
+                ui.close();
+            }
+        }
+        disabled_action(ui, "Share");
         ui.separator();
         if ui
             .add_enabled(
@@ -9132,6 +9316,23 @@ impl ArchiveWorkspace {
             }
             items += 1;
         };
+        // macOS says so in the window's subtitle (#103).
+        if let Some(collecting) = self.collect_indicator()
+            && !cfg!(target_os = "macos")
+        {
+            separate(ui);
+            ui.add(egui::Label::new(
+                egui::RichText::new(collecting).small().strong(),
+            ));
+        }
+        // macOS says so in the window's subtitle (#102).
+        if self.direct_mode && !cfg!(target_os = "macos") {
+            separate(ui);
+            ui.add(egui::Label::new(
+                egui::RichText::new(direct_mode::ACTIVE).small().strong(),
+            ))
+            .on_hover_text(direct_mode::EXPLANATION);
+        }
         if let Some(document) = &self.document {
             // Counts of changes that rows show open the list of
             // them, as View > Show Staged Changes does.
@@ -12707,9 +12908,16 @@ impl ArchiveWorkspace {
             Some("PDF")
         } else if preview.image.is_some() {
             Some("Image")
+        } else if preview.formatted.is_some() {
+            Some("Rendered")
         } else {
             None
         };
+        // The inspector's File tab shows an image or text without a choice;
+        // an HTML or Markdown document there can still switch between its
+        // Rendered and Text views. Hex has its own tab.
+        let formatted_choice =
+            display == PreviewDisplay::ImageOrText && preview.formatted.is_some();
         #[cfg(target_os = "macos")]
         let visual = if window
             && preview.rich_text
@@ -12725,7 +12933,7 @@ impl ArchiveWorkspace {
             self.preview_all_text_selected = false;
             self.preview_hex_copy = None;
         }
-        if switchable {
+        if switchable || formatted_choice {
             ui.horizontal_wrapped(|ui| {
                 if let Some(label) = visual
                     && ui
@@ -12745,12 +12953,13 @@ impl ArchiveWorkspace {
                     self.preview_show_image = false;
                     self.preview_hex = false;
                 }
-                if ui
-                    .selectable_label(
-                        !(visual.is_some() && self.preview_show_image) && self.preview_hex,
-                        "Hex",
-                    )
-                    .clicked()
+                if switchable
+                    && ui
+                        .selectable_label(
+                            !(visual.is_some() && self.preview_show_image) && self.preview_hex,
+                            "Hex",
+                        )
+                        .clicked()
                 {
                     self.preview_show_image = false;
                     self.preview_hex = true;
@@ -12775,13 +12984,19 @@ impl ArchiveWorkspace {
             PreviewDisplay::Switchable | PreviewDisplay::Window => {
                 visual.is_some() && self.preview_show_image
             }
-            PreviewDisplay::ImageOrText => preview.pdf || preview.image.is_some(),
+            PreviewDisplay::ImageOrText => {
+                preview.pdf
+                    || preview.image.is_some()
+                    || (formatted_choice && self.preview_show_image)
+            }
             PreviewDisplay::Hex => false,
         };
         let show_hex = display == PreviewDisplay::Hex || (switchable && self.preview_hex);
+        let rendered =
+            show_image && !preview.pdf && preview.image.is_none() && preview.formatted.is_some();
         if window {
             let forwarded_copy = std::mem::take(&mut self.preview_copy_requested);
-            if show_image {
+            if show_image && !rendered {
                 self.preview_all_text_selected = false;
             } else {
                 if ui
@@ -12814,6 +13029,8 @@ impl ArchiveWorkspace {
                             self.preview_hex_copy =
                                 PendingHexCopy::start(Arc::clone(bytes), ui.ctx());
                         }
+                    } else if rendered && let Some(document) = &preview.formatted {
+                        ui.ctx().copy_text(document.plain_text());
                     } else {
                         ui.ctx()
                             .copy_text(preview.preview.text().unwrap_or_default().to_owned());
@@ -12863,6 +13080,26 @@ impl ArchiveWorkspace {
                     EmbeddedQuickLookRequest::Release
                 },
             );
+        }
+        if rendered && let Some(document) = &preview.formatted {
+            ui.label(
+                egui::RichText::new(preview_summary(&preview.preview))
+                    .small()
+                    .color(quiet_color(ui)),
+            );
+            let style = ui.style().clone();
+            if let Some(always_visible) = pane_scroller {
+                side_pane::macos_pane_scroll_style(ui, always_visible);
+            }
+            preview_formatted::show(
+                ui,
+                ("formatted-preview", preview.preview.entry_id, window),
+                document,
+                &mut self.preview_formatted_layouts[usize::from(window)],
+                window && self.preview_all_text_selected,
+            );
+            ui.set_style(style);
+            return;
         }
         if show_image && preview.pdf {
             if self.pdf_preview.is_none() {

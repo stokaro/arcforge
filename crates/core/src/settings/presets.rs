@@ -17,6 +17,11 @@ pub(super) const DEFAULT_PRESETS: &str = "default_presets";
 /// The digest, not a yes: a preset that gets other programs, in an editor or
 /// by a change of the file, is not approved any more.
 pub(super) const APPROVED_PROGRAMS: &str = "approved_preset_programs";
+/// An object whose keys are the IDs of the presets in the Drop Bar (#103).
+pub(super) const DROP_BAR_PRESETS: &str = "drop_bar_presets";
+/// The most presets the Drop Bar shows. More would not fit beside each
+/// other in a window at its smallest width.
+pub const DROP_BAR_LIMIT: usize = 6;
 
 impl SavedValue for Preset {
     const KEY: &'static str = "presets";
@@ -68,7 +73,7 @@ impl Settings {
     /// approval and its place as a default.
     pub fn set_presets(&mut self, presets: &SavedList<Preset>) {
         self.set_saved(presets);
-        for key in [DEFAULT_PRESETS, APPROVED_PROGRAMS] {
+        for key in [DEFAULT_PRESETS, APPROVED_PROGRAMS, DROP_BAR_PRESETS] {
             let keep = |key_: &String, value: &Value| {
                 let id = if key == DEFAULT_PRESETS {
                     value.as_str()
@@ -120,6 +125,54 @@ impl Settings {
         self.change_object(DEFAULT_PRESETS, |defaults| {
             defaults.remove(kind.name());
         });
+    }
+
+    /// The presets in the Drop Bar, in the order of the list, that this
+    /// version can use. At most [`DROP_BAR_LIMIT`].
+    pub fn drop_bar_presets(&self) -> Vec<Saved<Preset>> {
+        let Some(chosen) = self.values.get(DROP_BAR_PRESETS).and_then(Value::as_object) else {
+            return Vec::new();
+        };
+        self.presets()
+            .items()
+            .iter()
+            .filter(|saved| chosen.contains_key(&saved.id) && saved.value.is_ok())
+            .take(DROP_BAR_LIMIT)
+            .cloned()
+            .collect()
+    }
+
+    /// Whether the preset with `id` is in the Drop Bar.
+    pub fn in_drop_bar(&self, id: &str) -> bool {
+        self.values
+            .get(DROP_BAR_PRESETS)
+            .and_then(|chosen| chosen.get(id))
+            .is_some()
+    }
+
+    /// Show the preset with `id` in the Drop Bar, or take it out. A full
+    /// Drop Bar takes no more.
+    pub fn set_in_drop_bar(&mut self, id: &str, on: bool) -> Result<(), SavedError> {
+        if !on {
+            self.change_object(DROP_BAR_PRESETS, |chosen| {
+                chosen.remove(id);
+            });
+            return Ok(());
+        }
+        if self
+            .presets()
+            .get(id)
+            .is_none_or(|saved| saved.value.is_err())
+        {
+            return Err(SavedError::NotFound);
+        }
+        if !self.in_drop_bar(id) && self.drop_bar_presets().len() >= DROP_BAR_LIMIT {
+            return Err(SavedError::DropBarFull);
+        }
+        self.change_object(DROP_BAR_PRESETS, |chosen| {
+            chosen.insert(id.into(), Value::Bool(true));
+        });
+        Ok(())
     }
 
     /// Whether the user approved the programs the preset has now. A preset
@@ -301,6 +354,58 @@ mod tests {
 
     fn approved(settings: &Settings, id: &str) -> bool {
         settings.preset_programs_approved(settings.presets().get(id).unwrap())
+    }
+
+    #[test]
+    fn the_drop_bar_keeps_usable_presets_in_list_order_and_forgets_removed_ones() {
+        let mut settings = settings(json!({}));
+        let ids: Vec<_> = (1..=DROP_BAR_LIMIT + 1)
+            .map(|n| {
+                add(
+                    &mut settings,
+                    &format!("P{n}"),
+                    Preset::Create(CreatePreset::default()),
+                )
+            })
+            .collect();
+        assert!(settings.drop_bar_presets().is_empty());
+        // Chosen in reverse order, shown in the order of the list.
+        for id in ids[..DROP_BAR_LIMIT].iter().rev() {
+            settings.set_in_drop_bar(id, true).unwrap();
+        }
+        let names: Vec<_> = settings
+            .drop_bar_presets()
+            .into_iter()
+            .map(|saved| saved.name)
+            .collect();
+        assert_eq!(names, ["P1", "P2", "P3", "P4", "P5", "P6"]);
+        // Full: one more is refused, and one already there is no change.
+        assert_eq!(
+            settings.set_in_drop_bar(&ids[DROP_BAR_LIMIT], true),
+            Err(SavedError::DropBarFull)
+        );
+        assert_eq!(settings.set_in_drop_bar(&ids[0], true), Ok(()));
+        assert_eq!(
+            settings.set_in_drop_bar("gone", true),
+            Err(SavedError::NotFound)
+        );
+
+        settings.set_in_drop_bar(&ids[1], false).unwrap();
+        assert!(!settings.in_drop_bar(&ids[1]));
+        settings.remove_preset(&ids[0]).unwrap();
+        assert!(!settings.in_drop_bar(&ids[0]));
+        assert_eq!(settings.drop_bar_presets().len(), DROP_BAR_LIMIT - 2);
+        assert_eq!(settings.set_in_drop_bar(&ids[DROP_BAR_LIMIT], true), Ok(()));
+
+        // A preset this version cannot read is not shown, and stays chosen.
+        let mut newer = super::tests::settings(json!({
+            "presets": [{"id": "n", "name": "Newer", "value": {"version": 2, "kind": "create"}}],
+            "drop_bar_presets": {"n": true},
+        }));
+        assert!(newer.drop_bar_presets().is_empty());
+        assert!(newer.in_drop_bar("n"));
+        newer.reset_owned();
+        assert!(!newer.in_drop_bar("n"));
     }
 
     /// A newer ArcForge wrote these; this one shows why it cannot use them

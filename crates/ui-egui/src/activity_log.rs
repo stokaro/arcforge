@@ -112,7 +112,7 @@ impl Running {
                 document,
                 hash_entry: None,
             } => (ActivityKind::Test, Some(document), None, None),
-            Task::Recovery(RecoveryTask::Check { path }) => {
+            Task::Recovery(RecoveryTask::Check { path }) | Task::TestFile { path } => {
                 (ActivityKind::Test, None, Some(path.clone()), None)
             }
             Task::Recovery(RecoveryTask::Rebuild { path, folder }) => (

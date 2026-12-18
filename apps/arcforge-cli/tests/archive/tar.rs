@@ -347,6 +347,15 @@ fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
     assert!(text.status.success());
     let text = String::from_utf8(text.stdout).unwrap();
     assert!(text.contains("Can also open as: gzip"), "{text}");
+    // Each save compresses the whole TAR again, so the desktop app does
+    // not offer to save after every edit (#102).
+    assert_eq!(info["data"]["direct_mode"]["available"], false, "{info}");
+    assert!(
+        text.contains(
+            "Direct Mode: not available: The archive is a TAR compressed with gzip, so each save would compress all of it again.\n"
+        ),
+        "{text}"
+    );
 
     let stream = success(cli("list", &archive, &["--json", "--open-as", "gzip"]));
     let entries = stream["data"]["entries"].as_array().unwrap();

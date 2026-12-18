@@ -788,7 +788,12 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn open_menu(&mut self, entries: Vec<MenuEntry>, anchor: egui::Pos2, show_shortcuts: bool) {
+    pub(super) fn open_menu(
+        &mut self,
+        entries: Vec<MenuEntry>,
+        anchor: egui::Pos2,
+        show_shortcuts: bool,
+    ) {
         let mut menu = ContextMenu {
             entries: super::edition::offered(self.edition(), entries),
             anchor,

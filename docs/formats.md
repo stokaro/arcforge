@@ -957,7 +957,7 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `libarchive-helper`. LHA and LZH arc
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | An LHA member header at the start of the file, as libarchive checks it: a method between dashes, header levels 0 to 3, and the header checksum of levels 0 and 1. A self-extracting LHA program is not recognized. |
-| list | partial |  | libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux and through the system code page on Windows. |
+| list | partial |  | libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux. On Windows, tar.exe gives names only in the system code page, and an archive with other names does not open. |
 | metadata | partial |  | Names, sizes, times, modes, owners and link targets as libarchive reports them. The LHA header's own fields, such as its level and CRC-16, are not shown, and names cannot be read again in another encoding. |
 | read_stream | partial |  | Preview and hash from the private copy, whose data libarchive checked against each member's CRC-16 when the archive opened. |
 | raw_extract | partial |  | Files, folders and symbolic links from the checked copy, through the shared placement, link and collision policy. |

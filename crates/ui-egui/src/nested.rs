@@ -517,6 +517,9 @@ impl ArchiveWorkspace {
             return;
         };
         let _ = self.take_inline_rename();
+        // An archive inside another is read-only; Direct Mode ends with
+        // the level it was on (#102).
+        self.end_direct_mode();
         let kept = KeptLevel {
             document: parent,
             rows: std::mem::take(&mut self.rows),
