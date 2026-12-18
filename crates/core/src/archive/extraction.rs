@@ -4053,11 +4053,13 @@ fn open_output_directory(
 }
 
 /// Order `entries` so that each folder's contents come together, right after
-/// the folder. Siblings keep archive order, by the first entry each one
-/// holds: a solid archive is then read in one pass wherever its layout
-/// allows, instead of from its start for each entry that comes earlier in
-/// path order than in the archive. An entry in `places` counts as being
-/// where the entry it reads is.
+/// the folder. Siblings keep archive order, by the first entry other than a
+/// folder each one holds: a solid archive is then read in one pass wherever
+/// its layout allows, instead of from its start for each entry that comes
+/// earlier in path order than in the archive. A folder entry has no data to
+/// read, and tar on macOS lists a folder's subfolders well before their
+/// contents, so a folder's own entry places only a subtree of folders. An
+/// entry in `places` counts as being where the entry it reads is.
 fn subtree_order(entries: &mut [PlannedExtractionEntry], places: &HashMap<EntryId, EntryId>) {
     let place = |entry: &PlannedExtractionEntry| {
         places
@@ -4070,9 +4072,15 @@ fn subtree_order(entries: &mut [PlannedExtractionEntry], places: &HashMap<EntryI
             .map(|(at, _)| at)
             .chain(std::iter::once(path.len()))
     }
-    let mut first: HashMap<&str, EntryId> = HashMap::new();
+    let mut first_data: HashMap<&str, EntryId> = HashMap::new();
+    let mut first_folder: HashMap<&str, EntryId> = HashMap::new();
     for entry in entries.iter() {
         let at = place(entry);
+        let first = if entry.kind == EntryKind::Directory {
+            &mut first_folder
+        } else {
+            &mut first_data
+        };
         for end in ends(&entry.path) {
             first
                 .entry(&entry.path[..end])
@@ -4084,7 +4092,14 @@ fn subtree_order(entries: &mut [PlannedExtractionEntry], places: &HashMap<EntryI
         .iter()
         .map(|entry| {
             let key = ends(&entry.path)
-                .map(|end| first[&entry.path[..end]])
+                .map(|end| {
+                    let prefix = &entry.path[..end];
+                    first_data
+                        .get(prefix)
+                        .or_else(|| first_folder.get(prefix))
+                        .copied()
+                        .expect("every prefix of a planned path is recorded")
+                })
                 .collect();
             (entry.entry_id, key)
         })

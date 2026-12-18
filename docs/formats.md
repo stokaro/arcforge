@@ -221,7 +221,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: ust
 | --- | --- | --- | --- |
 | content_encryption | unsupported |  | TAR has no encryption. |
 | header_encryption | unsupported |  | TAR has no encryption. |
-| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. A folder or link an extraction announced is checked as the stream passes its header, so asking for it later decodes nothing again. |
 | volumes | unsupported |  | GNU multivolume continuations are listed and not read. |
 | comments | unsupported |  | TAR has no comments; a PAX comment record is shown with the other PAX records. |
 | metadata_preservation | partial |  | The TAR policies in docs/tar.md list what extraction applies and what stays in the archive. |
@@ -258,7 +258,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: pax
 | --- | --- | --- | --- |
 | content_encryption | unsupported |  | TAR has no encryption. |
 | header_encryption | unsupported |  | TAR has no encryption. |
-| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. A folder or link an extraction announced is checked as the stream passes its header, so asking for it later decodes nothing again. |
 | volumes | unsupported |  | GNU multivolume continuations are listed and not read. |
 | comments | unsupported |  | TAR has no comments; a PAX comment record is shown with the other PAX records. |
 | metadata_preservation | partial |  | The TAR policies in docs/tar.md list what extraction applies and what stays in the archive. |
@@ -295,7 +295,7 @@ Epic #6 row: USTAR/PAX/GNU TAR and compressed TAR. Provider: `tar-rs`. Also: gnu
 | --- | --- | --- | --- |
 | content_encryption | unsupported |  | TAR has no encryption. |
 | header_encryption | unsupported |  | TAR has no encryption. |
-| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. |
+| solid_streams | partial |  | A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. A folder or link an extraction announced is checked as the stream passes its header, so asking for it later decodes nothing again. |
 | volumes | unsupported |  | GNU multivolume continuations are listed and not read. |
 | comments | unsupported |  | TAR has no comments; a PAX comment record is shown with the other PAX records. |
 | metadata_preservation | partial |  | The TAR policies in docs/tar.md list what extraction applies and what stays in the archive. |

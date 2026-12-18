@@ -1150,7 +1150,7 @@ macro_rules! tar {
                     F::SolidStreams,
                     S::Partial,
                     &[],
-                    "A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start.",
+                    "A compressed TAR is one stream: members asked for in archive order are read in one pass, and a member before the current one decodes the stream again from its start. A folder or link an extraction announced is checked as the stream passes its header, so asking for it later decodes nothing again.",
                 ),
                 feature(
                     F::Volumes,

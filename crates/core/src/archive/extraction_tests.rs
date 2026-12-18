@@ -1413,6 +1413,50 @@ fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() 
 }
 
 #[test]
+fn metadata_order_follows_the_data_of_a_tar_that_lists_subfolders_first() {
+    // tar on macOS (libarchive) lists a folder's subfolders with its files,
+    // then the contents of the last subfolder first. Ordering subfolders by
+    // their own entries read each one's contents from further back in a
+    // TAR.GZ, which restarts decoding: 195 times for a tree of 2487 entries.
+    let archived = [
+        (0, "top", EntryKind::Directory),
+        (1, "top/a", EntryKind::Directory),
+        (2, "top/empty", EntryKind::Directory),
+        (3, "top/b", EntryKind::Directory),
+        (4, "top/c.txt", EntryKind::File),
+        (5, "top/b/y.txt", EntryKind::File),
+        (6, "top/b/inner", EntryKind::Directory),
+        (7, "top/b/inner/z.txt", EntryKind::File),
+        (8, "top/a/x.txt", EntryKind::File),
+    ];
+    let mut entries: Vec<_> = archived
+        .iter()
+        .map(|&(entry_id, path, kind)| PlannedExtractionEntry {
+            entry_id,
+            path: path.to_owned(),
+            kind,
+            size: 1,
+        })
+        .collect();
+    subtree_order(&mut entries, &HashMap::new());
+    let order: Vec<_> = entries.iter().map(|entry| entry.path.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "top",
+            "top/empty",
+            "top/c.txt",
+            "top/b",
+            "top/b/y.txt",
+            "top/b/inner",
+            "top/b/inner/z.txt",
+            "top/a",
+            "top/a/x.txt"
+        ]
+    );
+}
+
+#[test]
 fn a_promised_folder_uses_the_receivers_name_and_excludes_other_folders() {
     let fixture = Fixture::new(&[
         Entry::directory("Archive/Notes/Empty/"),

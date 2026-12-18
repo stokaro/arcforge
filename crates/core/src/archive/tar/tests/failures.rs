@@ -1,7 +1,8 @@
 //! Writes that must fail without leaving a file: a stage damaged after it
 //! was written, which the read-back must find, and a creation canceled
 //! while it writes. And an extraction that stops reading a compressed TAR
-//! after the last member it needs.
+//! after the last member it needs, and one that reads it once although it
+//! asks for folders after members that come later.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -249,4 +250,98 @@ fn an_extraction_stops_reading_after_its_last_member() {
     // Reading the last member decodes to it.
     let last = read(&[snapshot.entries[2].id]);
     assert!(last > length / 2, "read {last} of {length} bytes");
+}
+
+/// A TAR.GZ laid out as tar on macOS writes it: the folders of a folder
+/// first, then the contents of the last of them. `top/a`'s header gets
+/// modification time `time`.
+fn folders_first(time: u64, compression: flate2::Compression) -> Vec<u8> {
+    use super::fixtures::Header;
+
+    let mut raw = Raw::default();
+    raw.directory(Magic::Ustar, "top/")
+        .header(&Header::new(Magic::Ustar, b"top/a/", b'5', 0).octal(136, 12, time))
+        .directory(Magic::Ustar, "top/b/")
+        .file(Magic::Ustar, "top/b/y.bin", &noise(4 << 20, 1))
+        .file(Magic::Ustar, "top/a/x.bin", &noise(4 << 20, 2));
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), compression);
+    gzip.write_all(&raw.end()).unwrap();
+    gzip.finish().unwrap()
+}
+
+/// The ids of `paths` in `snapshot`, in that order.
+fn ids_of(snapshot: &super::super::super::ArchiveSnapshot, paths: &[&str]) -> Vec<u64> {
+    paths
+        .iter()
+        .map(|path| {
+            snapshot
+                .entries
+                .iter()
+                .find(|entry| entry.name.display.trim_end_matches('/') == *path)
+                .unwrap_or_else(|| panic!("{path} is listed"))
+                .id
+        })
+        .collect()
+}
+
+/// An extraction that restores folder metadata asks for each folder just
+/// before its contents, when the folder's header is behind the stream.
+const SUBTREE_ORDER: [&str; 5] = ["top", "top/b", "top/b/y.bin", "top/a", "top/a/x.bin"];
+
+#[test]
+fn folders_asked_for_after_later_members_are_read_in_one_pass() {
+    let bytes = folders_first(1_700_000_000, flate2::Compression::fast());
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("folders-first.tar.gz", &bytes)).unwrap();
+    let ids = ids_of(&snapshot, &SUBTREE_ORDER);
+    let mut stream = begin_stream(
+        &snapshot,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    stream.preflight_entries(&mut ids.iter().copied()).unwrap();
+    for &id in &ids {
+        stream
+            .copy_entry(id, &mut std::io::sink(), &mut |_| {})
+            .unwrap();
+    }
+    let read = stream.finish().unwrap().bytes_read;
+    // Decoding again from the start for "top/a" would read about 12 MiB.
+    let length = bytes.len() as u64;
+    assert!(read <= length, "read {read} of {length} bytes");
+}
+
+#[test]
+fn a_folder_header_checked_in_passing_still_finds_a_change() {
+    // Stored deflate blocks keep the length when one header byte changes,
+    // and the time is set back, so only the header records show it.
+    let bytes = folders_first(1_700_000_000, flate2::Compression::none());
+    let changed = folders_first(1_700_000_001, flate2::Compression::none());
+    assert_eq!(bytes.len(), changed.len());
+    let folder = Folder::new();
+    let path = folder.write("changed.tar.gz", &bytes);
+    let snapshot = open(&path).unwrap();
+    let ids = ids_of(&snapshot, &SUBTREE_ORDER);
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.write_all(&changed).unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    let mut stream = begin_stream(
+        &snapshot,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    stream.preflight_entries(&mut ids.iter().copied()).unwrap();
+    let error = ids
+        .iter()
+        .find_map(|&id| {
+            stream
+                .copy_entry(id, &mut std::io::sink(), &mut |_| {})
+                .err()
+        })
+        .expect("the changed header fails a read");
+    assert_eq!(error, ArchiveError::SourceChanged);
 }

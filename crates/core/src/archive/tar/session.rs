@@ -7,6 +7,7 @@
 //! starts the decode again.
 
 use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -326,10 +327,13 @@ impl Reader {
     /// compressed TAR decodes the bytes before the content to pass them;
     /// `passed` hears how many, after every skip step and once at the
     /// content, so a caller can report them and the work done for them.
+    /// On the way it checks the header records of the members in `headers`
+    /// it passes, the same way, and moves them to `headers.checked`.
     fn seek_member(
         &mut self,
         session: &TarSession,
         member: &Member,
+        headers: &mut AheadHeaders,
         passed: &mut dyn FnMut(u64),
     ) -> Result<&mut dyn TarInput, ArchiveError> {
         let (input, decoded_from): (&mut dyn TarInput, _) = match self {
@@ -361,33 +365,26 @@ impl Reader {
                 }
                 let pipe = pipe.as_mut().expect("started above");
                 let from = pipe.position();
-                let gap = member.header_offset - from;
-                let mut left = gap;
-                while left > 0 {
-                    let step = left.min(pipe.skip_step());
-                    if pipe.skip(step)? != step {
-                        return Err(ArchiveError::SourceChanged);
-                    }
-                    left -= step;
-                    passed(gap - left);
+                let on_the_way: Vec<_> = headers
+                    .ahead
+                    .range(from..member.header_offset)
+                    .map(|(&offset, &header)| (offset, header))
+                    .collect();
+                for (offset, (records, crc)) in on_the_way {
+                    skip_to(pipe, offset, from, passed)?;
+                    check_header(pipe, records, crc)?;
+                    headers.ahead.remove(&offset);
+                    headers.checked.insert(offset);
                 }
+                skip_to(pipe, member.header_offset, from, passed)?;
                 (pipe, Some(from))
             }
         };
-        let mut left = member.data_offset - member.header_offset;
-        let mut crc = Hasher::new();
-        let mut buffer = [0_u8; 4096];
-        while left > 0 {
-            let step = left.min(buffer.len() as u64) as usize;
-            if input.read_full(&mut buffer[..step])? != step {
-                return Err(ArchiveError::SourceChanged);
-            }
-            crc.update(&buffer[..step]);
-            left -= step as u64;
-        }
-        if crc.finalize() != member.header_crc {
-            return Err(ArchiveError::SourceChanged);
-        }
+        check_header(
+            input,
+            member.data_offset - member.header_offset,
+            member.header_crc,
+        )?;
         let map = member.content_offset() - member.data_offset;
         if input.skip(map)? != map {
             return Err(ArchiveError::SourceChanged);
@@ -397,6 +394,57 @@ impl Reader {
         }
         Ok(input)
     }
+}
+
+/// Skip a compressed TAR to `to`, telling `passed` how far it is from `from`
+/// after every step.
+fn skip_to(
+    pipe: &mut PipeInput,
+    to: u64,
+    from: u64,
+    passed: &mut dyn FnMut(u64),
+) -> Result<(), ArchiveError> {
+    while pipe.position() < to {
+        let step = (to - pipe.position()).min(pipe.skip_step());
+        if pipe.skip(step)? != step {
+            return Err(ArchiveError::SourceChanged);
+        }
+        passed(pipe.position() - from);
+    }
+    Ok(())
+}
+
+/// Read `records` bytes of header records and check them against the CRC
+/// the listing took of them.
+fn check_header(input: &mut dyn TarInput, records: u64, listed: u32) -> Result<(), ArchiveError> {
+    let mut left = records;
+    let mut crc = Hasher::new();
+    let mut buffer = [0_u8; 4096];
+    while left > 0 {
+        let step = left.min(buffer.len() as u64) as usize;
+        if input.read_full(&mut buffer[..step])? != step {
+            return Err(ArchiveError::SourceChanged);
+        }
+        crc.update(&buffer[..step]);
+        left -= step as u64;
+    }
+    if crc.finalize() != listed {
+        return Err(ArchiveError::SourceChanged);
+    }
+    Ok(())
+}
+
+/// The members without data a caller said it will ask for, such as folders
+/// and links. Asking for a member before the position of a compressed TAR
+/// decodes it again from its start, and tar on macOS lists the folders of a
+/// folder well before their contents, so their header records are checked
+/// as the stream passes them, and a later request needs no new decode.
+#[derive(Default)]
+struct AheadHeaders {
+    /// By header offset: the length of the header records and their CRC.
+    ahead: BTreeMap<u64, (u64, u32)>,
+    /// The header offsets of those whose records were checked.
+    checked: HashSet<u64>,
 }
 
 impl ArchiveSession for TarSession {
@@ -679,10 +727,11 @@ impl ArchiveSession for TarSession {
                 .decoded(decoded, to_reach)
         };
         let mut decoded = 0;
-        let input = reader.seek_member(self, &member, &mut |passed| {
-            decoded = passed;
-            progress.report(copying(0, passed));
-        })?;
+        let input =
+            reader.seek_member(self, &member, &mut AheadHeaders::default(), &mut |passed| {
+                decoded = passed;
+                progress.report(copying(0, passed));
+            })?;
         let mut bytes = Vec::with_capacity(member.size as usize);
         parse::copy_content(input, &member, &self.listing.maps, &mut |chunk| {
             bytes.extend_from_slice(chunk);
@@ -727,6 +776,7 @@ impl ArchiveSession for TarSession {
             claimed: false,
             damage: None,
             entry_error: false,
+            headers: AheadHeaders::default(),
         }))
     }
 }
@@ -747,6 +797,7 @@ struct TarEntries<'a> {
     damage: Option<(u64, ArchiveError)>,
     /// The last failure was in an entry's own data.
     entry_error: bool,
+    headers: AheadHeaders,
 }
 
 /// Counts what a sink accepted, for the totals of a failed entry.
@@ -815,6 +866,10 @@ impl TarEntries<'_> {
             self.entry_error = true;
             return Err(error.clone());
         }
+        if !content && self.headers.checked.contains(&member.header_offset) {
+            self.totals.entries += 1;
+            return Ok(0);
+        }
         let before = self.totals.bytes_written;
         let entry_size = if content { member.size } else { 0 };
         let mut counting = Counting {
@@ -828,16 +883,18 @@ impl TarEntries<'_> {
         let discarded_before = self.totals.bytes_discarded;
         let mut discarded = 0;
         let result = (|| {
-            let input = self.reader.seek_member(session, &member, &mut |passed| {
-                discarded = passed;
-                progress(StreamProgress {
-                    entry_id: entry,
-                    bytes_discarded: discarded_before + passed,
-                    entry_bytes_written: 0,
-                    total_bytes_written: before,
-                    entry_size,
-                });
-            })?;
+            let input =
+                self.reader
+                    .seek_member(session, &member, &mut self.headers, &mut |passed| {
+                        discarded = passed;
+                        progress(StreamProgress {
+                            entry_id: entry,
+                            bytes_discarded: discarded_before + passed,
+                            entry_bytes_written: 0,
+                            total_bytes_written: before,
+                            entry_size,
+                        });
+                    })?;
             if !content {
                 return Ok(0);
             }
@@ -878,6 +935,21 @@ impl TarEntries<'_> {
                 Err(error)
             }
         }
+    }
+
+    /// Note the header records of a member without data that a compressed
+    /// TAR passes before the caller asks for it; see [`AheadHeaders`].
+    fn expect_header(&mut self, id: EntryId, member: &Member) -> Result<(), ArchiveError> {
+        if matches!(self.reader, Reader::Pipe { .. })
+            && self.session.content_member(id)?.is_none()
+            && !self.headers.checked.contains(&member.header_offset)
+        {
+            self.headers.ahead.insert(
+                member.header_offset,
+                (member.data_offset - member.header_offset, member.header_crc),
+            );
+        }
+        Ok(())
     }
 
     fn poison<T>(&mut self, result: Result<T, ArchiveError>) -> Result<T, ArchiveError> {
@@ -921,6 +993,7 @@ impl EntryStream for TarEntries<'_> {
                 if matches!(member.kind, MemberKind::File) {
                     total = total.saturating_add(member.size);
                 }
+                self.expect_header(id, &member)?;
                 count += 1;
             }
             if count > self.limits.max_entries {
