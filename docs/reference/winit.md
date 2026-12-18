@@ -9,8 +9,8 @@ The root `Cargo.toml` replaces the crates.io release through
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `1f0270bd2e29a1ba7234e227b04625d6c566b1a2` |
-| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/1f0270bd2e29a1ba7234e227b04625d6c566b1a2/LICENSE)) |
+| Pinned commit | `70cde13936531bc53e1024ab3874fb63e2dacc66` |
+| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/70cde13936531bc53e1024ab3874fb63e2dacc66/LICENSE)) |
 
 ## Modifications
 
@@ -78,7 +78,9 @@ The root `Cargo.toml` replaces the crates.io release through
    ([#103](https://github.com/stokaro/arcforge/issues/103)). macOS adds
    `draggingUpdated:` to the window delegate and converts
    `draggingLocation` to the view; Windows converts the `DragOver` point
-   with `ScreenToClient`; X11 translates the root coordinates of
+   with `ScreenToClient`, and its drop target's method table takes the
+   point by value, as `IDropTarget` passes it, where 0.30.13 declares a
+   pointer that nothing read; X11 translates the root coordinates of
    `XdndPosition` to the window. winit 0.31 has a `DragMoved` event for
    this; 0.30 has no event with a position, and `CursorMoved` keeps the
    0.30 event set. Wayland drops go through ArcForge's copy of
