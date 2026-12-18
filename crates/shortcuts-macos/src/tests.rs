@@ -1,0 +1,387 @@
+//! The operations on real files in temporary folders.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::watch::{BACKGROUND, STEADY};
+use crate::{
+    CancelWatch, CreateRequest, ExtractRequest, IfExists, Job, Outcome, Request, Status,
+    TestRequest, run,
+};
+
+fn inputs(root: &Path) -> Vec<PathBuf> {
+    let folder = root.join("Photos");
+    fs::create_dir_all(folder.join("trip")).unwrap();
+    fs::write(folder.join("a.txt"), "first file\n").unwrap();
+    fs::write(folder.join("trip/b.txt"), "second file\n".repeat(100)).unwrap();
+    vec![folder]
+}
+
+fn create(inputs: Vec<PathBuf>, folder: &Path) -> CreateRequest {
+    CreateRequest {
+        inputs,
+        folder: folder.to_owned(),
+        name: None,
+        format: None,
+        level: None,
+        preset: None,
+        if_exists: IfExists::Stop,
+        settings: None,
+    }
+}
+
+fn extract(archive: &Path, folder: &Path) -> ExtractRequest {
+    ExtractRequest {
+        archive: archive.to_owned(),
+        folder: folder.to_owned(),
+        name: None,
+        preset: None,
+        if_exists: IfExists::Stop,
+        keep_partial: false,
+        settings: None,
+    }
+}
+
+fn names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn created(root: &Path) -> (PathBuf, Outcome) {
+    let out = root.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let outcome = run(&Request::Create(create(inputs(root), &out)), &Job::new());
+    assert_eq!(outcome.status, Status::Completed, "{outcome:?}");
+    (out.join("Photos.zip"), outcome)
+}
+
+#[test]
+fn create_test_and_extract_round_trip() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, outcome) = created(root.path());
+    assert_eq!(outcome.outputs, std::slice::from_ref(&archive));
+    assert!(
+        outcome
+            .message
+            .starts_with("Created “Photos.zip” with 2 files"),
+        "{}",
+        outcome.message
+    );
+
+    let tested = run(
+        &Request::Test(TestRequest {
+            archive: archive.clone(),
+        }),
+        &Job::new(),
+    );
+    assert_eq!(tested.status, Status::Completed);
+    assert_eq!(tested.test.as_ref().unwrap().outcome, "verified");
+    assert_eq!(tested.outputs, std::slice::from_ref(&archive));
+
+    let target = root.path().join("target");
+    fs::create_dir(&target).unwrap();
+    let extracted = run(&Request::Extract(extract(&archive, &target)), &Job::new());
+    assert_eq!(extracted.status, Status::Completed, "{extracted:?}");
+    let folder = target.join("Photos-extracted");
+    assert_eq!(extracted.outputs, std::slice::from_ref(&folder));
+    assert_eq!(
+        fs::read(folder.join("Photos/trip/b.txt")).unwrap(),
+        fs::read(root.path().join("Photos/trip/b.txt")).unwrap()
+    );
+    // The stage is gone.
+    assert_eq!(names(&target), ["Photos-extracted"]);
+}
+
+#[test]
+fn an_existing_destination_stops_before_anything_is_written() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, _) = created(root.path());
+    let before = fs::read(&archive).unwrap();
+    let again = run(
+        &Request::Create(create(
+            vec![root.path().join("Photos")],
+            &root.path().join("out"),
+        )),
+        &Job::new(),
+    );
+    assert_eq!(again.status, Status::Failed);
+    assert_eq!(again.error.as_ref().unwrap().code, "destination_exists");
+    assert_eq!(fs::read(&archive).unwrap(), before);
+    assert_eq!(names(&root.path().join("out")), ["Photos.zip"]);
+
+    let target = root.path().join("target");
+    fs::create_dir_all(target.join("Photos-extracted")).unwrap();
+    let refused = run(&Request::Extract(extract(&archive, &target)), &Job::new());
+    assert_eq!(refused.error.as_ref().unwrap().code, "destination_exists");
+    assert_eq!(names(&target), ["Photos-extracted"]);
+    assert!(names(&target.join("Photos-extracted")).is_empty());
+}
+
+#[test]
+fn keep_both_numbers_the_new_name() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, _) = created(root.path());
+    let mut request = create(vec![root.path().join("Photos")], &root.path().join("out"));
+    request.if_exists = IfExists::KeepBoth;
+    let second = run(&Request::Create(request), &Job::new());
+    assert_eq!(second.outputs, [root.path().join("out/Photos 2.zip")]);
+
+    let target = root.path().join("target");
+    fs::create_dir_all(target.join("Photos-extracted")).unwrap();
+    let mut request = extract(&archive, &target);
+    request.if_exists = IfExists::KeepBoth;
+    let extracted = run(&Request::Extract(request), &Job::new());
+    assert_eq!(extracted.outputs, [target.join("Photos-extracted 2")]);
+}
+
+#[test]
+fn a_canceled_job_leaves_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let (archive, _) = created(root.path());
+    let job = Job::new();
+    job.cancel();
+    let out = root.path().join("again");
+    fs::create_dir(&out).unwrap();
+    let canceled = run(
+        &Request::Create(create(vec![root.path().join("Photos")], &out)),
+        &job,
+    );
+    assert_eq!(canceled.status, Status::Canceled, "{canceled:?}");
+    assert!(names(&out).is_empty());
+
+    let target = root.path().join("target");
+    fs::create_dir(&target).unwrap();
+    let canceled = run(&Request::Extract(extract(&archive, &target)), &job);
+    assert_eq!(canceled.status, Status::Canceled, "{canceled:?}");
+    assert!(names(&target).is_empty(), "{:?}", names(&target));
+}
+
+#[test]
+fn a_damaged_archive_fails_the_test_and_the_extraction_leaves_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let out = root.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let outcome = run(
+        &Request::Create(create(inputs(root.path()), &out)),
+        &Job::new(),
+    );
+    assert_eq!(outcome.status, Status::Completed, "{outcome:?}");
+    let archive = out.join("Photos.zip");
+    let mut bytes = fs::read(&archive).unwrap();
+    // The compressed data of a.txt follows its local header and name.
+    let name = b"Photos/a.txt";
+    let at = (30..bytes.len())
+        .find(|&at| bytes[at..].starts_with(name) && bytes[at - 30..].starts_with(b"PK\x03\x04"))
+        .unwrap();
+    let extra = usize::from(u16::from_le_bytes([bytes[at - 2], bytes[at - 1]]));
+    let data = at + name.len() + extra;
+    for byte in &mut bytes[data..data + 4] {
+        *byte ^= 0xff;
+    }
+    fs::write(&archive, &bytes).unwrap();
+
+    let tested = run(
+        &Request::Test(TestRequest {
+            archive: archive.clone(),
+        }),
+        &Job::new(),
+    );
+    let test = tested.test.as_ref().unwrap();
+    assert_eq!(test.outcome, "damaged", "{tested:?}");
+    assert_eq!(test.problems, ["Photos/a.txt"]);
+
+    let target = root.path().join("target");
+    fs::create_dir(&target).unwrap();
+    let failed = run(&Request::Extract(extract(&archive, &target)), &Job::new());
+    assert_eq!(failed.status, Status::Failed, "{failed:?}");
+    assert!(
+        failed.message.contains("Nothing was kept"),
+        "{}",
+        failed.message
+    );
+    assert!(names(&target).is_empty());
+
+    let mut request = extract(&archive, &target);
+    request.keep_partial = true;
+    let partial = run(&Request::Extract(request), &Job::new());
+    // The folder Photos was made before a.txt failed.
+    assert_eq!(partial.status, Status::Partial, "{partial:?}");
+    assert_eq!(
+        partial.error.as_ref().unwrap().code,
+        "invalid_archive",
+        "{partial:?}"
+    );
+    assert!(
+        partial.missing.iter().any(|name| name == "Photos/a.txt"),
+        "{partial:?}"
+    );
+    assert_eq!(partial.missing_count, partial.missing.len() as u64);
+    assert_eq!(partial.outputs, [target.join("Photos-extracted")]);
+    assert!(
+        partial.message.contains("Photos/a.txt"),
+        "{}",
+        partial.message
+    );
+    assert_eq!(names(&target), ["Photos-extracted"]);
+    // The file that failed half way is not kept.
+    let kept = target.join("Photos-extracted/Photos");
+    assert!(!kept.join("a.txt").exists(), "{:?}", names(&kept));
+}
+
+#[test]
+fn unsupported_choices_fail_before_anything_is_written() {
+    let root = tempfile::tempdir().unwrap();
+    let inputs = inputs(root.path());
+    let out = root.path().join("out");
+    fs::create_dir(&out).unwrap();
+    for (format, level, name, code) in [
+        (Some("arj"), None, None, "invalid_argument"),
+        (Some("zip"), Some(42), None, "invalid_argument"),
+        (None, None, Some("../escape.zip"), "invalid_argument"),
+        (None, None, Some(".hidden.zip"), "invalid_argument"),
+    ] {
+        let mut request = create(inputs.clone(), &out);
+        request.format = format.map(Into::into);
+        request.level = level;
+        request.name = name.map(Into::into);
+        let outcome = run(&Request::Create(request), &Job::new());
+        assert_eq!(
+            outcome.status,
+            Status::Failed,
+            "{format:?} {level:?} {name:?}"
+        );
+        assert_eq!(
+            outcome.error.unwrap().code,
+            code,
+            "{format:?} {level:?} {name:?}"
+        );
+        assert!(names(&out).is_empty());
+    }
+    // A folder that is not there.
+    let outcome = run(
+        &Request::Create(create(inputs.clone(), &root.path().join("missing"))),
+        &Job::new(),
+    );
+    assert_eq!(outcome.error.unwrap().code, "io");
+    // A preset needs the settings.
+    let mut request = create(inputs, &out);
+    request.preset = Some("Backup".into());
+    let outcome = run(&Request::Create(request), &Job::new());
+    let code = outcome.error.unwrap().code;
+    assert!(code == "preset" || code == "edition", "{code}");
+    assert!(names(&out).is_empty());
+}
+
+#[test]
+fn the_free_edition_refuses_7z_and_the_full_one_writes_it() {
+    let root = tempfile::tempdir().unwrap();
+    let out = root.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let mut request = create(inputs(root.path()), &out);
+    request.format = Some("7z".into());
+    let outcome = run(&Request::Create(request), &Job::new());
+    if arcforge_core::BuildVariant::CURRENT
+        .has(arcforge_core::EditionFeature::RarSevenZipAndCabWriting)
+    {
+        assert_eq!(outcome.outputs, [out.join("Photos.7z")]);
+    } else {
+        assert_eq!(outcome.error.unwrap().code, "edition");
+        assert!(names(&out).is_empty());
+    }
+}
+
+#[test]
+fn the_offered_formats_are_the_ones_the_edition_writes() {
+    use arcforge_core::archive::preset::PresetFormat;
+    let offered = crate::formats();
+    let values: Vec<_> = offered.iter().map(|choice| choice.value.as_str()).collect();
+    for format in &offered {
+        let parsed = PresetFormat::parse(&format.value).expect("a preset format");
+        assert_eq!(parsed.label(), format.title);
+        assert!(
+            !matches!(parsed, PresetFormat::Stream(_)),
+            "{}",
+            format.value
+        );
+    }
+    for name in ["zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
+        assert!(values.contains(&name), "{name} is not offered: {values:?}");
+    }
+    let full = arcforge_core::BuildVariant::CURRENT
+        .has(arcforge_core::EditionFeature::RarSevenZipAndCabWriting);
+    for name in ["7z", "rar", "rar4"] {
+        assert_eq!(values.contains(&name), full, "{name}: {values:?}");
+    }
+    assert!(!values.contains(&"gzip"));
+    let json: serde_json::Value = serde_json::from_str(&crate::formats_json()).unwrap();
+    assert_eq!(json[0], serde_json::json!({"value": "zip", "title": "ZIP"}));
+}
+
+#[test]
+fn the_watch_cancels_only_after_a_steady_drop() {
+    let ms = Duration::from_millis;
+    let mut watch = CancelWatch::default();
+    // Low from the start: not armed, so never canceled.
+    assert!(!watch.sample(BACKGROUND, ms(0)));
+    assert!(!watch.sample(BACKGROUND, ms(5000)));
+    // Normal, then a short dip.
+    assert!(!watch.sample(31, ms(5250)));
+    assert!(!watch.sample(BACKGROUND, ms(5500)));
+    assert!(!watch.sample(BACKGROUND, ms(6000)));
+    assert!(!watch.sample(37, ms(6250)));
+    // A steady drop.
+    assert!(!watch.sample(BACKGROUND, ms(7000)));
+    assert!(!watch.sample(BACKGROUND, ms(7750)));
+    assert!(watch.sample(BACKGROUND, ms(8000)));
+    // It stays canceled.
+    assert!(watch.sample(37, ms(8250)));
+    // A priority in between neither arms nor counts.
+    let mut watch = CancelWatch::default();
+    assert!(!watch.sample(31, ms(0)));
+    assert!(!watch.sample(BACKGROUND, ms(100)));
+    assert!(!watch.sample(11, ms(900)));
+    assert!(!watch.sample(BACKGROUND, ms(1000)));
+    assert!(!watch.sample(BACKGROUND, ms(1000) + STEADY - ms(1)));
+    assert!(watch.sample(BACKGROUND, ms(1000) + STEADY));
+
+    let job = Job::new();
+    assert!(!job.priority(31, ms(0)));
+    assert!(!job.priority(BACKGROUND, ms(250)));
+    assert!(job.priority(BACKGROUND, ms(1250)));
+    assert!(job.is_canceled());
+}
+
+#[test]
+fn progress_is_split_between_phases() {
+    let job = Job::new();
+    assert_eq!(job.progress(), None);
+    job.report(0, 2, 50, 100);
+    assert_eq!(job.progress(), Some(250));
+    job.report(1, 2, 100, 100);
+    assert_eq!(job.progress(), Some(1000));
+}
+
+#[test]
+fn the_json_forms_are_the_ones_swift_reads() {
+    let request = r#"{"operation":"extract","archive":"/a.zip","folder":"/out","if_exists":"keep_both","keep_partial":true}"#;
+    let parsed: Request = serde_json::from_str(request).unwrap();
+    let Request::Extract(parsed) = parsed else {
+        panic!("not an extraction")
+    };
+    assert_eq!(parsed.if_exists, IfExists::KeepBoth);
+    assert!(parsed.keep_partial);
+    assert!(
+        serde_json::from_str::<Request>(r#"{"operation":"test","archive":"/a","password":"x"}"#)
+            .is_err()
+    );
+    let outcome = Outcome::completed("Done.".into(), vec!["/out/a.zip".into()]);
+    assert_eq!(
+        serde_json::to_value(&outcome).unwrap(),
+        serde_json::json!({"status":"completed","message":"Done.","outputs":["/out/a.zip"],"missing":[],"missing_count":0})
+    );
+}

@@ -681,8 +681,8 @@ $Previewed = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\SystemF
 # The preview pane runs no other program, so the package previews only the
 # formats a bundled provider reads (#76). The bundle's CLI says which ones
 # an optional helper program reads.
-$formatList = & (Join-Path $Bundle 'arcforge-cli.exe') formats --json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw "arcforge-cli formats --json returned $LASTEXITCODE." }
+$formatList = & (Join-Path $Bundle 'afc.exe') formats --json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw "afc formats --json returned $LASTEXITCODE." }
 $bundledProviders = @($formatList.data.providers | Where-Object { $_.distribution -eq 'bundled' } | ForEach-Object { $_.id })
 # A format no provider reads yet has no provider field.
 $HelperExtensions = @($formatList.data.formats |

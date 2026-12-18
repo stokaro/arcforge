@@ -57,6 +57,7 @@ pub mod preset;
 mod preview_range;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod views;
+pub use folder::assume_files_only;
 pub use preview_range::{
     EntryPreviewPage, EntryPreviewRange, EntryPreviewReader, EntryPreviewWindow,
     PREVIEW_WINDOW_BYTES, PreviewRangeIntegrity,

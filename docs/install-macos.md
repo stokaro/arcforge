@@ -167,6 +167,60 @@ the Share menu, and off the same way. The free and paid
 downloads have it; the App Store editions do not yet. Details are in the
 [extension's README](../crates/share-macos/README.md).
 
+## Shortcuts
+
+On macOS 15 and later, the Shortcuts app has three ArcForge actions:
+**Create Archive**, **Extract Archive** and **Test Archive**. Search for
+"ArcForge" or "archive" in the action list, or find them under Apps →
+ArcForge. macOS adds them the first time ArcForge is opened; the free and
+paid downloads have them, the App Store editions do not yet.
+
+| Action | What you give it | What it gives the next action |
+| --- | --- | --- |
+| Create Archive | Files and folders, the folder for the archive, a format and level or a preset, a name | The archive |
+| Extract Archive | An archive, the folder to extract into, a folder name or a preset | The new folder |
+| Test Archive | An archive | A result with Status, Message and the damaged items |
+
+The actions work in the background, without opening ArcForge, and show
+their progress on the action. Stopping the shortcut stops the action, and
+nothing it was writing is kept. Two examples:
+
+- **Make and check an archive.** Select Files (or Get Selected Files in
+  Finder) → Create Archive, with a folder → Test Archive. Test Archive takes
+  the new archive; with Stop If Damaged on, the shortcut ends if it is
+  damaged.
+- **Extract into a chosen folder.** Select File → Extract Archive, with the
+  folder to extract into. The action gives the new folder to the next
+  action.
+
+An action never replaces anything. If the archive or folder already exists,
+it stops and says so, unless **Keep Both** is on, which adds a number to the
+new name. An extraction is complete or not there at all; turn on **Keep
+Partial Result** to keep the files that could be extracted from a damaged
+archive. Either way the shortcut stops and names what is missing.
+
+The actions cannot ask questions while a shortcut runs, so some work stays in
+the app:
+
+- Encrypted archives, and presets that set a password: the actions do not
+  read your saved passwords and stop with a message.
+- Presets with a filter, steps after the archive is written, or one archive
+  per item. Put those steps in the shortcut instead, for example with Repeat
+  with Each.
+- Multi-volume archives, whose other parts the action cannot reach.
+- The free edition creates ZIP and TAR archives and has no presets, as in the
+  app.
+
+Shortcuts gives the actions the files and folders you pass, and nothing
+else, so the archive or the extracted folder goes to the folder you choose
+in the action. The actions read presets from ArcForge's settings and change
+nothing there. macOS marks the files they write as coming from a sandboxed
+program, so an application inside an extracted archive asks before its
+first start, as a downloaded one does. To see what an action did, run
+`log show --last 10m --predicate 'subsystem == "com.stokaro.arcforge.shortcuts"'`;
+it logs counts and results, not file names. The
+[decision record](decisions/shortcuts.md) explains the limits.
+
 ## Use the command-line tool
 
 The app contains a standalone tool at
@@ -277,6 +331,7 @@ remove them:
 | A remaining CLI link | `~/.local/bin/arcforge-cli` or `/usr/local/bin/arcforge-cli` |
 | The Spotlight importer, if you installed it | `~/Library/Spotlight/ArcForgeSpotlight.mdimporter` |
 | The Share extension's sandbox folder | `~/Library/Containers/com.stokaro.arcforge.share` |
+| The Shortcuts actions' sandbox folder | `~/Library/Containers/com.stokaro.arcforge.shortcuts` |
 
 To remove everything:
 

@@ -367,10 +367,23 @@ references and a lossless path wire format. Use
 [#46](https://github.com/stokaro/arcforge/issues/46) for shared job identity,
 scheduler limits and cancellation, and
 [#147](https://github.com/stokaro/arcforge/issues/147) for bounded native
-activity history when the jobs exist. The native Shortcuts deliverable stays
-in [#73](https://github.com/stokaro/arcforge/issues/73). These implementation
-stories have separate acceptance criteria and need no general scripting API
-for their first delivery.
+activity history when the jobs exist. These implementation stories have
+separate acceptance criteria and need no general scripting API for their
+first delivery.
+
+## Shortcuts on the Mac
+
+The native Shortcuts actions of [#73](https://github.com/stokaro/arcforge/issues/73),
+Create Archive, Extract Archive and Test Archive, follow this contract without
+the CLI: an App Intents extension calls the shared core in its own process
+([decision](decisions/shortcuts.md), [how to use them](install-macos.md#shortcuts)).
+Options resolve once, from explicit values over a named preset of the shared
+settings file, and contradictory or unsupported values are rejected before
+anything is written. A completed action returns the files it made; a
+rejected, failed or canceled one stops the shortcut with its typed cause, and
+an extraction keeps partial output only when the shortcut asks for it, with
+the missing items named. No action takes a password; one that needs a
+credential fails with `password_unavailable` instead of prompting.
 
 Defer an embedded interpreter, an IPC daemon and the AppleScript adapter.
 Reconsider embedding only when a representative measured workload needs

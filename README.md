@@ -68,7 +68,7 @@ cargo xtask package
 
 `formats` lists every tracked format family with the status of each operation, the provider that implements it and the issues that own the rest; [docs/formats.md](docs/formats.md) is generated from the same records. `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). The CLI creates verified ZIP and ZIP64 archives from disk inputs. Desktop creation and adding or replacing entries are tracked in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
 
-Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md). Other programs can use the same operations through `libarcforge`, a C library, or its Rust facade `arcforge-sdk`; see [the library](docs/library.md).
+Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md). On macOS 15 and later, the Shortcuts app has ArcForge's Create Archive, Extract Archive and Test Archive actions, which work without opening the app; see [Shortcuts](docs/install-macos.md#shortcuts). Other programs can use the same operations through `libarcforge`, a C library, or its Rust facade `arcforge-sdk`; see [the library](docs/library.md).
 
 ## Workspace
 
@@ -125,7 +125,7 @@ egui/eframe is the initial GUI toolkit. Native integration, broader format suppo
 
 ArcForge's original source has two licenses, by folder:
 
-- The code that only the Windows and macOS applications use, in `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos` and `crates/preview-windows`, is source-available under the [PolyForm Strict License 1.0.0](licenses/PolyForm-Strict-1.0.0.txt). You may read it, and build and use the applications with it for personal and other noncommercial purposes. Changing it, sharing copies, reusing it and any commercial use need written permission from Stokaro.
+- The code that only the Windows and macOS applications use, in `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos`, `crates/shortcuts-macos` and `crates/preview-windows`, is source-available under the [PolyForm Strict License 1.0.0](licenses/PolyForm-Strict-1.0.0.txt). You may read it, and build and use the applications with it for personal and other noncommercial purposes. Changing it, sharing copies, reusing it and any commercial use need written permission from Stokaro.
 - Everything else, which includes the core, the command-line program, the shared interface and the Linux integration, is open source under the [MIT License](LICENSE).
 
 The Windows and macOS applications contain code under both licenses. The command-line program and the Linux application contain ArcForge code under MIT only. Versions published before this change were released under MIT and stay under it. This summary helps you read the licenses; their texts are what applies. The [licensing decision](docs/decisions/licensing.md) has the reasons and the rules for new code.

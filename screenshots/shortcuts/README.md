@@ -1,0 +1,70 @@
+# Shortcuts actions
+
+[Issue #73](https://github.com/stokaro/arcforge/issues/73) adds Create Archive, Extract Archive and Test Archive to Shortcuts on the Mac, in an App Intents extension that runs ArcForge's core ([decision](../../docs/decisions/shortcuts.md), [user guide](../../docs/install-macos.md#shortcuts)).
+
+The free ARM64 `ArcForge.app` from `cargo xtask package --target aarch64-apple-darwin --variant free --release` at `29324f05c`, built with Xcode 27.2 (27B52), ran from /Applications in disposable Tart VMs. The ZIP's SHA-256 is `4e074f0439b85d7e196301fc239a18be5050dd2e7c5c23a09126a7a0a61db798`; `cargo xtask verify-package` passed for it (281 packaged conformance cases). The app is ad hoc signed, as the free download is. The frames are unedited 1920 × 1080 desktop PNGs at 1×, light appearance, with the native menu bar and windows. The two notices at the top right are macOS's own.
+
+The test files were made in `~/Documents` of each VM: `in/Photos` (a 1.6 MB text file, a 3 MB random file, a Markdown file and an empty folder), `in/big/blob.bin` (1.5 GB of random data), `in/enc.zip` (made with `zip -P`), and `in/damaged.zip`, a ZIP from the CLI with four bytes of `Photos/a.txt` inverted. Archives go to `out`, extractions to `ex`.
+
+## macOS 26
+
+macOS 26.6.2 (25G83).
+
+| Scene | Observed behavior |
+| --- | --- |
+| [ArcForge's actions](macos-26-arm64/01-arcforge-actions.png) | Apps → ArcForge in the Shortcuts editor lists Create Archive, Extract Archive and Test Archive under Archives. The shortcut is the first example below; Shortcuts added the Stop and Output step during the command-line runs. |
+| [Format menu](macos-26-arm64/02-format-menu.png) | The free edition offers ZIP and the TAR formats it writes, under the names of ArcForge's menus. The list comes from the library. |
+| [Existing archive](macos-26-arm64/03-existing-archive.png) | `out/Photos.zip` existed and Keep Both was off: the action stopped with the name and folder, and wrote nothing. |
+| [Make and check](macos-26-arm64/04-make-and-check.png) | After removing `Photos.zip`, the same shortcut made it and Test Archive reported "“Photos.zip” is intact: 6 entries checked." The expanded action shows Level, Archive Name, Preset and Keep Both. |
+| [Extract into a folder](macos-26-arm64/05-extract-into-folder.png) | Extract Archive with `ex` as the folder returned the new folder, `Photos-extracted`. |
+| [Encrypted archive](macos-26-arm64/06-encrypted-archive.png) | Extract Archive on `enc.zip` stopped with the password message and showed no other prompt. |
+| [Damaged archive, Keep Partial Result](macos-26-arm64/07-damaged-archive-partial.png) | The extraction failed on `Photos/a.txt`, kept `damaged-extracted` with only complete items, and named the five items that are missing. |
+
+## macOS 15
+
+macOS 15.7.7 (24G720), the same package.
+
+| Scene | Frame |
+| --- | --- |
+| ArcForge's actions and the make-and-check result | [01-arcforge-actions-make-and-check.png](macos-15-arm64/01-arcforge-actions-make-and-check.png) |
+| Format menu | [02-format-menu.png](macos-15-arm64/02-format-menu.png) |
+| Existing archive | [03-existing-archive.png](macos-15-arm64/03-existing-archive.png) |
+
+## Runs from the `shortcuts` command
+
+Every shortcut below also ran with `shortcuts run NAME` over SSH, with ArcForge not running, on both systems. The results were the same on macOS 15 and 26; the messages are quoted from macOS 26.
+
+| Shortcut | Result |
+| --- | --- |
+| Create Archive (ZIP) of `in/Photos` into `out`, then Test Archive | Exit 0, "“Photos.zip” is intact: 6 entries checked." |
+| The same with Format `tar.gz` | Exit 0, "“Photos.tar.gz” is intact: 6 entries checked." |
+| Extract Archive of `out/Photos.zip` into `ex` | Exit 0, `ex/Photos-extracted` |
+| The same with Keep Both, then once more without it | `ex/Photos-extracted 2`; then exit 1, "“Photos-extracted” already exists in “/Users/admin/Documents/ex”. Nothing was written. Choose another name, or turn on Keep Both." |
+| Create Archive with Keep Both, its result into Extract Archive | Exit 0, `out/Photos 2.zip` and `ex/Photos 2-extracted` |
+| Test Archive of `damaged.zip`, Stop If Damaged on, then off | Exit 1, "Error: “damaged.zip” is damaged: 1 entry failed the check: Photos/a.txt."; with it off, the same text as the result and exit 0 |
+| Extract Archive of `damaged.zip` | Exit 1, "… Nothing was kept; 5 items of the archive were not extracted." `ex` unchanged |
+| The same with Keep Partial Result | Exit 1, the list of missing items; `damaged-extracted/Photos` kept without the half-written `a.txt` |
+| Extract Archive and Test Archive of `enc.zip` | Exit 1, "“enc.zip” is protected with a password. The Shortcuts actions cannot ask for one or read saved passwords yet. Open it in ArcForge instead." |
+| Format `7z` in the free edition | Exit 1, "This edition of ArcForge does not create 7z archives. Choose ZIP or TAR." Nothing written |
+| A Preset in the free edition | Exit 1, "Presets are part of ArcForge's paid edition. …" Nothing written |
+| Archive Name `../escape.zip` | Exit 1, "“../escape.zip” cannot be the name of the archive: …" Nothing written |
+| ZIP level 9 of the 1.5 GB file, interrupted after 8 seconds | "Running was cancelled"; the extension logged "Shortcuts stopped waiting; the job is canceled"; no archive and no temporary file in `out` |
+| Extraction of a 4.7 GB stored ZIP, interrupted 0.5 seconds after its hidden folder appeared | The extension logged the cancel within 2 seconds of the start of the extraction on both systems; no folder and no `.arcforge-shortcuts-*` left in `ex` |
+| TAR, bzip2 of the 1.5 GB file | Completed after 197 seconds (macOS 26) and 194 seconds (macOS 15), past the 65-second limit that ends an extension without an activity |
+
+Shortcuts asks once per shortcut for access to a folder ("Allow … to access your “out” folder?") and, when a shortcut run from the `shortcuts` command ends with a file, whether it may output it. Both are Shortcuts' own prompts; the runs answered them with Always Allow through the Accessibility API. The `shortcuts` command writes a file result to its standard output.
+
+The archives were compared with the CLI of the same package. `arcforge-cli create in/Photos --output cli.zip` and `--format tar.gz` gave byte-identical files to the actions' `Photos.zip` and `Photos.tar.gz` on each system (macOS 26: SHA-256 `4d815adf…` and `48eb11bc…`). `arcforge-cli extract` and the action extracted the same SHA-256 for every file, equal to the source files. The CLI reported the same damaged entry (`test` exit 10) and the same failure for `damaged.zip`; its `extract` keeps the incomplete `a.txt` (exit 4), while the action removes everything, or, with Keep Partial Result, only the incomplete file. Files the extension writes carry `com.apple.quarantine`, which macOS adds to files of sandboxed programs; the CLI's do not.
+
+Install and removal: when the first package of this branch was installed on the fresh VMs, `pluginkit -m -p com.apple.appintents-extension` listed no ArcForge extension after the app was copied to /Applications, and listed `com.stokaro.arcforge.shortcuts(0.1.0)` at `/Applications/ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex` after ArcForge was opened once, on both systems. After removing the app, the list was empty and a shortcut stopped with "This action requires ArcForge to be installed."; copying the app back registered the extension again and the same shortcut ran. Replacing the app with development builds of a higher version re-registered the extension with that version, and existing shortcuts kept working. During runs only the extension process ran; the ArcForge app was not started.
+
+## Example shortcuts
+
+The examples are steps, not `.shortcut` files: signing a shortcut file (`shortcuts sign`) needs an Apple Account, which the VMs do not have, and Shortcuts imports only signed files. The test shortcuts were written into the VMs' Shortcuts database by a script and checked in the editor.
+
+- **Make and check an archive.** Add Select File (or Get Selected Files in Finder), then Create Archive; set its Folder and Format. Add Test Archive; it takes the new archive. With Stop If Damaged on, a damaged archive stops the shortcut.
+- **Extract into a chosen folder.** Add Select File, then Extract Archive, and set its Folder. The new folder is the action's result for the next action.
+
+## Not covered
+
+Presets and the 7z and RAR formats of the paid edition, and the actions in a team-signed build, were not run in Shortcuts; the library's tests cover the paid edition's choices. A shortcut run from Siri, a Finder Quick Action or the menu bar was not tried; these use the same runner as the `shortcuts` command. Windows and Linux have no Shortcuts.

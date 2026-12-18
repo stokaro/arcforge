@@ -90,9 +90,16 @@ fn mac_fixture_code(name: &str, cpu: u32, variant: Variant) -> String {
 fn mac_executable(target: &str, path: &Path, variant: Variant) -> Vec<u8> {
     use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
     let name = path.file_name().unwrap().to_string_lossy();
+    // The Shortcuts extension runs on macOS 15 and later.
+    let minimum = if name == crate::package::shortcuts::EXECUTABLE {
+        0x000f_0000
+    } else {
+        0x000b_0000
+    };
     let image = |cpu: u32| {
-        fixtures::signed(
+        fixtures::signed_for(
             cpu,
+            minimum,
             mac_fixture_code(&name, cpu, variant).as_bytes(),
             format!("signature of {target}").as_bytes(),
         )
@@ -219,6 +226,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             .into_iter()
             .chain(crate::package::spotlight::bundle_files(target.variant))
             .chain(crate::package::share::bundle_files(target.variant))
+            .chain(crate::package::shortcuts::bundle_files(target.variant))
         {
             let destination = staging.0.join(relative);
             fs::create_dir_all(destination.parent().unwrap())?;
@@ -248,6 +256,31 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         let executable_path = extension
             .join("Contents/MacOS")
             .join(crate::package::share::EXECUTABLE);
+        fs::write(
+            &executable_path,
+            variant_executable(target, &executable_path),
+        )?;
+    }
+    if target.target.contains("apple") && target.variant.has_shortcuts_extension() {
+        let contents = staging
+            .0
+            .join(crate::package::shortcuts::APPEX)
+            .join("Contents");
+        fs::write(
+            contents.join("Info.plist"),
+            crate::package::shortcuts::info_plist(&fixture_sdk()),
+        )?;
+        let actions: serde_json::Map<String, Value> = crate::package::shortcuts::ACTIONS
+            .iter()
+            .map(|action| ((*action).to_owned(), serde_json::json!({})))
+            .collect();
+        fs::write(
+            contents.join("Resources/Metadata.appintents/extract.actionsdata"),
+            serde_json::to_vec(&serde_json::json!({ "actions": actions }))?,
+        )?;
+        let executable_path = contents
+            .join("MacOS")
+            .join(crate::package::shortcuts::EXECUTABLE);
         fs::write(
             &executable_path,
             variant_executable(target, &executable_path),
@@ -2674,8 +2707,9 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
 
     let records = universal::compare(&merged, &parts)?;
     // Two slices each of the app, its CLI, the standalone CLI, the Quick
-    // Look extension, the Spotlight importer and the Share extension.
-    assert_eq!(records.len(), 12);
+    // Look extension, the Spotlight importer, and the Share and Shortcuts
+    // extensions.
+    assert_eq!(records.len(), 14);
     // The two slices of one file are next to each other, Intel first.
     let gui = |records: &[Value]| {
         records

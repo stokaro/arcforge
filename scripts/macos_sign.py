@@ -39,11 +39,16 @@ IMPORTER_EXECUTABLE = f"{IMPORTER}/Contents/MacOS/ArcForgeSpotlight"
 # the same entitlements in every signature, signed before the app.
 SHARE = f"{APP}/Contents/PlugIns/ArcForgeShare.appex"
 SHARE_EXECUTABLE = f"{SHARE}/Contents/MacOS/arcforge-share"
+# The Shortcuts actions of the direct-download variants (#73): an App Intents
+# extension, sandboxed like the Share extension and signed before the app.
+SHORTCUTS = f"{APP}/Contents/Extensions/ArcForgeShortcuts.appex"
+SHORTCUTS_EXECUTABLE = f"{SHORTCUTS}/Contents/MacOS/arcforge-shortcuts"
 SOURCE = Path(__file__).resolve().parent.parent
 APPEX_ENTITLEMENTS = SOURCE / "crates/quicklook-macos/ArcForgeQuickLook.entitlements"
 DEVELOPER_APP_ENTITLEMENTS = SOURCE / "release/developer-id/ArcForge.entitlements"
 DEVELOPER_APPEX_ENTITLEMENTS = SOURCE / "release/developer-id/ArcForgeQuickLook.entitlements"
 SHARE_ENTITLEMENTS = SOURCE / "crates/share-macos/ArcForgeShare.entitlements"
+SHORTCUTS_ENTITLEMENTS = SOURCE / "crates/shortcuts-macos/ArcForgeShortcuts.entitlements"
 # The build variants (xtask/src/variant.rs). In the App Store one every
 # executable is sandboxed.
 FULL = "full"
@@ -72,6 +77,7 @@ PAYLOADS = (
 OPTIONAL_HASHED = {
     IMPORTER: (IMPORTER_EXECUTABLE, f"{IMPORTER}/Contents/_CodeSignature/CodeResources"),
     SHARE: (SHARE_EXECUTABLE, f"{SHARE}/Contents/_CodeSignature/CodeResources"),
+    SHORTCUTS: (SHORTCUTS_EXECUTABLE, f"{SHORTCUTS}/Contents/_CodeSignature/CodeResources"),
 }
 
 
@@ -206,8 +212,8 @@ def verify_entitlements(bundle, executable, entitlements, label):
 
 def sign_bundle(staging, identity, keychain=None):
     """Sign inside out: the bundled CLI, the Quick Look extension with its
-    entitlements, the Spotlight importer and the Share extension when the
-    bundle has them, then the app, which signs its main executable. The standalone CLI is a copy of
+    entitlements, the Spotlight importer and the Share and Shortcuts
+    extensions when the bundle has them, then the app, which signs its main executable. The standalone CLI is a copy of
     the signed bundled one. Identity "-" signs ad hoc, without a keychain or
     timestamp, to check this path."""
     options = ["--force", "--options", "runtime"]
@@ -227,6 +233,9 @@ def sign_bundle(staging, identity, keychain=None):
         command("codesign", *options, "--sign", identity, staging / IMPORTER)
     if (staging / SHARE).exists():
         command("codesign", *options, "--entitlements", SHARE_ENTITLEMENTS, "--sign", identity, staging / SHARE)
+    if (staging / SHORTCUTS).exists():
+        command("codesign", *options, "--entitlements", SHORTCUTS_ENTITLEMENTS, "--sign", identity,
+                staging / SHORTCUTS)
     command("codesign", *options, *app_options, "--sign", identity, staging / APP)
     command("codesign", "--verify", "--deep", "--strict", "--verbose=2", staging / APP)
     verify_extension(staging, extension)
@@ -234,6 +243,8 @@ def sign_bundle(staging, identity, keychain=None):
         command("codesign", "--verify", "--strict", "--verbose=2", staging / IMPORTER)
     if (staging / SHARE).exists():
         verify_share(staging)
+    if (staging / SHORTCUTS).exists():
+        verify_shortcuts(staging)
     if developer_id:
         verify_entitlements(staging / APP, staging / PAYLOADS[0], DEVELOPER_APP_ENTITLEMENTS, "ArcForge")
 
@@ -246,11 +257,18 @@ def verify_share(staging):
     verify_entitlements(staging / SHARE, staging / SHARE_EXECUTABLE, SHARE_ENTITLEMENTS, "the Share extension")
 
 
+def verify_shortcuts(staging):
+    """The same for the Shortcuts extension."""
+    command("codesign", "--verify", "--strict", "--verbose=2", staging / SHORTCUTS)
+    verify_entitlements(staging / SHORTCUTS, staging / SHORTCUTS_EXECUTABLE, SHORTCUTS_ENTITLEMENTS,
+                        "the Shortcuts extension")
+
+
 def sign_app_store(staging):
     """Sign the App Store variant ad hoc, inside out like `sign_bundle`. The
     sandbox is in the signature, so a disposable machine can test it without
     Apple's certificate, which is for the package of the release."""
-    if any((staging / path).exists() for path in (*PAYLOADS[1:], IMPORTER, SHARE, REPORT)):
+    if any((staging / path).exists() for path in (*PAYLOADS[1:], IMPORTER, SHARE, SHORTCUTS, REPORT)):
         raise ValueError("this is a bundle of the full variant, not of the App Store variant")
     options = ["--force", "--options", "runtime", "--sign", "-", "--entitlements"]
     extension = APP_STORE_ENTITLEMENTS / "ArcForgeQuickLook.entitlements"
@@ -265,7 +283,7 @@ def sign_unpacker(staging):
     no extension, so its signature is the application's alone."""
     if any((staging / path).exists() for path in (APP, PAYLOADS[2], REPORT)):
         raise ValueError("this is a bundle of ArcForge, not of ArcForge Unpacker Free")
-    for code in ("Contents/MacOS/afc", "Contents/PlugIns"):
+    for code in ("Contents/MacOS/afc", "Contents/PlugIns", "Contents/Extensions"):
         if (staging / UNPACKER_APP / code).exists():
             raise ValueError(f"ArcForge Unpacker Free has no {code}")
     command("codesign", "--force", "--options", "runtime", "--sign", "-", "--entitlements",
@@ -282,7 +300,10 @@ def verify(staging):
     share = (SHARE_EXECUTABLE,) if (staging / SHARE).exists() else ()
     if share:
         verify_share(staging)
-    for relative in (*PAYLOADS, EXTENSION[0], *importer, *share):
+    shortcuts = (SHORTCUTS_EXECUTABLE,) if (staging / SHORTCUTS).exists() else ()
+    if shortcuts:
+        verify_shortcuts(staging)
+    for relative in (*PAYLOADS, EXTENSION[0], *importer, *share, *shortcuts):
         command("codesign", "--verify", "--strict", "--verbose=2", staging / relative)
         verify_identity(staging / relative)
     command("xcrun", "stapler", "validate", staging / APP)
@@ -392,6 +413,7 @@ def sign(staging, diagnostics):
             "The application has a stapled ticket; the standalone CLI uses Apple's online ticket lookup.\n"
             "No installer or file associations are installed. The app contains a Quick Look extension for archives"
             + ("; a Share extension, off until turned on in System Settings" if (staging / SHARE).exists() else "")
+            + ("; ArcForge actions for Shortcuts" if (staging / SHORTCUTS).exists() else "")
             + ("; a Spotlight importer that the ArcForge menu installs" if (staging / IMPORTER).exists() else "")
             + ".\n"
         )
@@ -456,7 +478,7 @@ def zip_round_trip(staging, directory):
     restored = directory / "restored"
     with zipfile.ZipFile(archive_path) as archive:
         archive.extractall(restored)
-    for relative in (*PAYLOADS, EXTENSION[0], IMPORTER_EXECUTABLE, SHARE_EXECUTABLE):
+    for relative in (*PAYLOADS, EXTENSION[0], IMPORTER_EXECUTABLE, SHARE_EXECUTABLE, SHORTCUTS_EXECUTABLE):
         if (restored / relative).exists():
             (restored / relative).chmod(0o755)
     return restored

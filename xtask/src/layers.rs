@@ -45,7 +45,7 @@ fn layer(name: &str) -> Option<i8> {
         | "arcforge-preview-windows"
         | "arcforge-sdk"
         | "arcforge-cli" => Some(1),
-        "arcforge" | "arcforge-ffi" => Some(2),
+        "arcforge" | "arcforge-ffi" | "arcforge-shortcuts-macos" => Some(2),
         "xtask" => Some(3),
         _ => None,
     }
