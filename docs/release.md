@@ -635,8 +635,8 @@ commands above and their write evidence.
   them. Every source fixture must be unchanged afterward.
 - **Writes.** The CLI creates every TAR wrapper (`tar`, `tar.gz`, `tar.zz`,
   `tar.bz2`, `tar.xz`, `tar.lz`, `tar.zst`, `tar.br`), every stream format
-  it writes, RAR 5, and a standalone stored CAB. It then lists, tests and
-  extracts each result.
+  it writes, RAR 5, a standalone stored CAB, and a WIM. It then lists, tests
+  and extracts each result.
 - **Tests with unchecked data.** The cases check exit 11 and the outcome
   `unverified` when the fixture has entries without a checksum ArcForge can
   verify. The expected outcome for each package and cabinet fixture comes
