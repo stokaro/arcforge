@@ -7,7 +7,7 @@
 //! packs it with a 4224 MiB dictionary (4 GiB and one 32nd, the smallest RAR 7
 //! size above 4 GiB), which reaches the first copy, and with 4 GiB, which
 //! does not: the difference in size shows the larger dictionary was used.
-//! rars, UnRAR and `arcforge-cli` then list, test and extract the archives,
+//! rars, UnRAR and `afc` then list, test and extract the archives,
 //! each operation in its own process for its time and peak memory, and rars
 //! tries to write the same archive.
 //!
@@ -276,7 +276,7 @@ pub fn run(tools: &Tools, args: &[String]) -> Result<()> {
     let reuse_input = keep && input.join(BIG).is_file() && input.join(NOTES).is_file();
     let expected = make_input(&input, !reuse_input)?;
     let dest = fresh_dir(&work.join("dest"))?;
-    let cli = Tool::find("arcforge-cli", "ARCFORGE_CLI", &["arcforge-cli"]);
+    let cli = Tool::find("afc", "ARCFORGE_CLI", &["afc"]);
     let mut steps: Vec<Step> = Vec::new();
     let mut archives: Vec<ArchiveReport> = Vec::new();
     let record = |row: Step, steps: &mut Vec<Step>| {
@@ -446,7 +446,7 @@ pub fn run(tools: &Tools, args: &[String]) -> Result<()> {
                     &work,
                     id,
                     command,
-                    "arcforge-cli",
+                    "afc",
                     &cli.path,
                     &[&command, &archive],
                 )?;
@@ -458,7 +458,7 @@ pub fn run(tools: &Tools, args: &[String]) -> Result<()> {
                     &work,
                     id,
                     "extract",
-                    "arcforge-cli",
+                    "afc",
                     &cli.path,
                     &[&"extract", &archive, &"--output", &output],
                 )?;
