@@ -29,10 +29,8 @@ const ENTRY_LEAST: usize = (ENTRY_FIXED + 7) & !7;
 /// each level takes two of them.
 const MAX_DEPTH: usize = 1024;
 
-#[expect(dead_code, reason = "a written image needs it")]
 pub(super) const READ_ONLY: u32 = 0x1;
 pub(super) const DIRECTORY: u32 = 0x10;
-#[expect(dead_code, reason = "a written image needs it")]
 pub(super) const ARCHIVE: u32 = 0x20;
 pub(super) const REPARSE_POINT: u32 = 0x400;
 pub(super) const ENCRYPTED: u32 = 0x4000;
@@ -98,6 +96,13 @@ impl Dentry {
             .iter()
             .find(|stream| stream.name.is_empty() && stream.hash != NO_HASH)
             .map(|stream| stream.hash)
+    }
+
+    /// Every hash the entry names, once for each place that names one.
+    pub(super) fn references(&self) -> impl Iterator<Item = Sha1Hash> {
+        std::iter::once(self.hash)
+            .chain(self.streams.iter().map(|stream| stream.hash))
+            .filter(|hash| *hash != NO_HASH)
     }
 
     /// The alternate data streams.

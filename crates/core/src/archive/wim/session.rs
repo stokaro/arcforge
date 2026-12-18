@@ -4,23 +4,33 @@
 use std::cell::Cell;
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use same_file::Handle;
+use sha2::{Digest, Sha256};
+
+use super::super::cab::bytes::host_cabinet;
 use super::super::placement::SkipReason;
-use super::super::registry::{ArchiveSession, EntryAccess};
-use super::super::source::Parts;
+use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
+use super::super::source::{HostFile, Parts};
+use super::super::write_budget::WriteBudget;
 use super::super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
-    EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress,
-    OpenProgressSink, ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
+    CancellationToken, DownloadMark, EntryId, EntryKind, EntryStream, FilenamePolicy, FormatDetail,
+    OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties, Publication,
+    ReviewRewrite, RewriteMetadataPreview, StreamLimits, StreamProgress, StreamTotals,
+    StreamedEntry, WorkProgressSink, ZipReplacementMetadata, ZipReplacementPermissions,
 };
+use super::blobs::Sha1Hash;
 use super::listing::{Listing, link_target, missing};
-use super::metadata::Dentry;
+use super::metadata::{Dentry, READ_ONLY};
 use super::resource::{Control, Decoding};
+use super::rewrite;
 use super::set::{Blob, Place, WimSet};
+use super::write::mismatch;
+use super::xml::ImageXml;
 
 #[derive(Debug)]
 pub(super) struct WimSession {
@@ -34,6 +44,10 @@ pub(super) struct WimSession {
     /// The parts of a split image, which reopen through the resolver.
     pub parts: Option<Arc<Parts>>,
     pub opened_read: u64,
+    /// The file is the one the user opened, whole, so a save can replace it.
+    pub whole_file: bool,
+    pub xml: ImageXml,
+    pub revision: String,
     pub facts: Vec<FormatDetail>,
     pub checks: Vec<String>,
     pub damage: Option<String>,
@@ -128,6 +142,61 @@ impl WimSession {
         }
     }
 
+    /// Read the data named `hash` back and compare its size and content.
+    pub(super) fn verify_data(
+        &self,
+        hash: &Sha1Hash,
+        size: u64,
+        sha256: &[u8; 32],
+        budget: &WriteBudget,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let blob = self
+            .set
+            .find(hash)
+            .map(|index| &self.set.blobs[index])
+            .filter(|blob| blob.size == size)
+            .ok_or_else(|| mismatch("the size of a file"))?;
+        let mut decoding = Decoding::new(Box::new(|_| {
+            cancel.check()?;
+            budget.check()
+        }));
+        let mut read = Sha256::new();
+        self.set
+            .copy(&mut decoding, blob, &mut |_| {}, &mut |data| {
+                read.update(data);
+                Ok(())
+            })?;
+        if <[u8; 32]>::from(read.finalize()) == *sha256 {
+            Ok(())
+        } else {
+            Err(mismatch("the content of a file"))
+        }
+    }
+
+    /// Read from `file`, which is this one under its published name `path`.
+    pub(super) fn rebind(
+        &mut self,
+        path: &Path,
+        file: File,
+        budget: &WriteBudget,
+    ) -> Result<Arc<HostFile>, ArchiveError> {
+        let host = Arc::new(HostFile::from_open(
+            path.to_owned(),
+            file.try_clone()?,
+            None,
+            false,
+        )?);
+        self.set.parts[0].file = host_cabinet(
+            host.clone(),
+            budget.meter().counter(),
+            &super::file_name(path),
+        );
+        self.file = Mutex::new(file);
+        path.clone_into(&mut self.path);
+        Ok(host)
+    }
+
     /// Copy what the entry holds to `sink`: a file's data, or a link's target
     /// as text. Returns the bytes written.
     fn copy(
@@ -206,6 +275,85 @@ impl WimSession {
 }
 
 impl ArchiveSession for WimSession {
+    fn matches_host_file(&self, file: &HostFile) -> bool {
+        self.file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_clone()
+            .and_then(Handle::from_file)
+            .is_ok_and(|handle| file.matches_handle(&handle))
+    }
+
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        rewrite::check_rename(self, entry, name)
+    }
+
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        rewrite::EDITING
+            .contains(&capability)
+            .then(|| self.edit_blocker())
+            .flatten()
+            .map(|reason| format!("this WIM cannot be edited: {reason}"))
+    }
+
+    /// The ZIP write profile does not cover this save.
+    fn save_limits(&self, _profile: &StreamLimits) -> StreamLimits {
+        StreamLimits::user_started()
+    }
+
+    /// A file that replaces another takes over its attributes.
+    fn preview_replacement_metadata(
+        &self,
+        entry: EntryId,
+        _edits: ArchiveEdits<'_>,
+        _mode: u32,
+    ) -> Result<ZipReplacementMetadata, ArchiveError> {
+        let read_only = self
+            .dentry(entry)?
+            .is_some_and(|dentry| dentry.attributes & READ_ONLY != 0);
+        Ok(ZipReplacementMetadata {
+            permissions: ZipReplacementPermissions::ReadOnlyFlag { read_only },
+            discarded_local_extra_fields: Vec::new(),
+            discarded_central_extra_fields: Vec::new(),
+        })
+    }
+
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        rewrite::preview(self, policy, edits, destination, publication, cancel)
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        rewrite::save(
+            self,
+            policy,
+            edits,
+            destination,
+            publication,
+            limits,
+            cancel,
+            review,
+            progress,
+        )
+    }
+
     fn source_length(&self) -> Option<u64> {
         (self.set.parts.len() > 1).then(|| self.set.parts.iter().map(|part| part.file.len()).sum())
     }

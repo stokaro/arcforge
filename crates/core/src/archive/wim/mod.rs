@@ -17,6 +17,7 @@ use super::registry::{
 use super::source::{
     HostFile, Parts, ReadMeter, ReadSource, SidecarAccess, SourceSlice, SourceWindow,
 };
+use super::write_budget::WriteBudget;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, CancellationToken, FilenamePolicy,
     FormatCapabilities, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
@@ -25,15 +26,21 @@ use super::{
 
 mod blobs;
 mod codec;
+mod create;
 mod header;
 mod listing;
 mod metadata;
+mod options;
 mod policy;
 mod resource;
+mod rewrite;
 mod session;
 mod set;
 #[cfg(test)]
 mod tests;
+mod tree;
+mod write;
+mod write_policy;
 mod xml;
 
 use codec::Codec;
@@ -43,11 +50,19 @@ use session::{Budget, WimSession};
 use set::{Opening, WimSet};
 use xml::ImageXml;
 
+pub(super) use create::{check_creation, create_image, new_destination};
+pub use options::{WimCompression, WimWriteOptions};
+pub use write_policy::{WIM_CREATE_POLICY, WIM_REWRITE_POLICY, WIM_UPDATE_POLICY};
+
 /// The provider's ID in descriptors and support records.
 pub const WIM_PROVIDER: &str = "wim-rs";
 
 /// The codecs ArcForge decodes, by their support record IDs.
 const READ_CODECS: [&str; 4] = ["stored", "xpress", "lzx", "lzms"];
+
+/// The codecs ArcForge writes. A WIM is created or edited with the one its
+/// header names, and an LZMS one only read.
+const WRITE_CODECS: [&str; 3] = ["stored", "xpress", "lzx"];
 
 /// The most an image's XML takes: Windows' own is a few kilobytes an image.
 const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
@@ -62,20 +77,33 @@ fn variant() -> FormatCapabilities {
             ArchiveCapability::List,
             ArchiveCapability::Info,
             ArchiveCapability::Preview,
+            ArchiveCapability::Create,
             ArchiveCapability::Extract,
+            ArchiveCapability::Delete,
+            ArchiveCapability::Rename,
+            ArchiveCapability::NewFolder,
             ArchiveCapability::Test,
+            ArchiveCapability::AddFiles,
             ArchiveCapability::Hash,
+            ArchiveCapability::SaveCopy,
+            ArchiveCapability::ReplaceArchive,
         ],
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
-        write_compression: Vec::new(),
+        write_compression: WRITE_CODECS.iter().map(|&codec| codec.to_owned()).collect(),
         write_encryption: Vec::new(),
         encrypted_content: false,
         encrypted_headers: false,
         multi_disk: true,
         solid_streams: true,
-        metadata_policies: vec![policy::EXTRACT, policy::EXTRACT_WITH_METADATA],
-        write: false,
+        metadata_policies: vec![
+            WIM_CREATE_POLICY,
+            policy::EXTRACT,
+            policy::EXTRACT_WITH_METADATA,
+            WIM_REWRITE_POLICY,
+            WIM_UPDATE_POLICY,
+        ],
+        write: true,
     }
 }
 
@@ -198,7 +226,12 @@ impl ArchiveProvider for WimProvider {
         let name = file_name(&path);
         let bytes = host_cabinet(source, meter.counter(), &name);
         read(
-            Selected { bytes, path, file },
+            Selected {
+                bytes,
+                path,
+                file,
+                whole: false,
+            },
             None,
             meter,
             limits,
@@ -264,6 +297,8 @@ struct Selected {
     path: std::path::PathBuf,
     /// A handle on the file, for its download mark.
     file: std::fs::File,
+    /// The WIM is that whole file, and not part of another.
+    whole: bool,
 }
 
 fn open(
@@ -277,6 +312,7 @@ fn open(
     let marked = file.try_clone()?;
     let name = file_name(&path);
     let mut resolver = None;
+    let whole = window.is_none();
     let bytes = match sidecars {
         Some(access) => {
             let parts = Parts::new(
@@ -302,8 +338,38 @@ fn open(
         bytes,
         path,
         file: marked,
+        whole,
     };
     read(selected, resolver, &meter, limits, control)
+}
+
+/// Open a file this process has just written at `path`, to compare it with
+/// what it was written from.
+fn open_written(
+    path: &std::path::Path,
+    file: std::fs::File,
+    budget: &WriteBudget,
+    cancel: &CancellationToken,
+) -> Result<(ArchiveContents, String, WimSession), ArchiveError> {
+    let host = HostFile::from_open(path.to_owned(), file.try_clone()?, None, false)?;
+    let meter = budget.meter();
+    let selected = Selected {
+        bytes: host_cabinet(Arc::new(host), meter.counter(), &file_name(path)),
+        path: path.to_owned(),
+        file,
+        whole: true,
+    };
+    let limits = ArchiveLimits {
+        decoder_memory: budget.memory(),
+        ..ArchiveLimits::user_started()
+    };
+    read_session(
+        selected,
+        None,
+        meter,
+        &limits,
+        (cancel, &OpenProgressSink::default()),
+    )
 }
 
 fn read(
@@ -311,8 +377,30 @@ fn read(
     parts: Option<(Arc<Parts>, &SidecarAccess)>,
     meter: &ReadMeter,
     limits: &ArchiveLimits,
-    (cancel, progress): Controls<'_>,
+    controls: Controls<'_>,
 ) -> Result<OpenedArchive, ArchiveError> {
+    let (contents, revision, session) = read_session(selected, parts, meter, limits, controls)?;
+    let disabled = if session.edit_blocker().is_some() {
+        rewrite::EDITING.to_vec()
+    } else {
+        Vec::new()
+    };
+    Ok(OpenedArchive {
+        format: "wim".into(),
+        metadata_revision: revision,
+        contents,
+        disabled,
+        session: Arc::new(session),
+    })
+}
+
+fn read_session(
+    selected: Selected,
+    parts: Option<(Arc<Parts>, &SidecarAccess)>,
+    meter: &ReadMeter,
+    limits: &ArchiveLimits,
+    (cancel, progress): Controls<'_>,
+) -> Result<(ArchiveContents, String, WimSession), ArchiveError> {
     let before = meter.total();
     let charges = Charges::new(limits);
     let mut decoding = Decoding::new(
@@ -397,22 +485,20 @@ fn read(
         listing,
         parts: parts.map(|(parts, _)| parts),
         opened_read,
+        whole_file: selected.whole,
+        xml,
+        revision: revision.clone(),
         damage: (!damage.is_empty()).then(|| damage.join(" ")),
         set,
     };
-    Ok(OpenedArchive {
-        format: "wim".into(),
-        metadata_revision: revision,
-        contents: ArchiveContents {
-            entries,
-            compressed_size,
-            uncompressed_size,
-            comment_hex: String::new(),
-            warnings,
-        },
-        disabled: Vec::new(),
-        session: Arc::new(session),
-    })
+    let contents = ArchiveContents {
+        entries,
+        compressed_size,
+        uncompressed_size,
+        comment_hex: String::new(),
+        warnings,
+    };
+    Ok((contents, revision, session))
 }
 
 /// The XML of part 1, or what is wrong with it. A limit or a cancellation

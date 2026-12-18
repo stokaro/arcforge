@@ -32,14 +32,15 @@ and say where they come from.
 | ArcForge file | Upstream file | Changes |
 | --- | --- | --- |
 | `codec/huffman.rs` | `huffman.rs` | Provenance header; `Self` in one constructor. |
-| `codec/xpress.rs` | `xpress.rs` | Provenance header and module path. |
-| `codec/lzx.rs` | `lzx.rs` | Provenance header and module path. |
+| `codec/xpress.rs` | `xpress.rs` | Provenance header and module path. `compress` and what it calls are ArcForge's own. |
+| `codec/lzx.rs` | `lzx.rs` | Provenance header and module path. `compress` and what it calls are ArcForge's own. |
 | `codec/lzms/mod.rs` | `lzms/mod.rs` | `decompress` asks the caller now and then whether to go on, so a 64 MiB block of an ESD file can be canceled; the one-call helpers are built for tests only. |
 | `codec/lzms/huffman.rs`, `tables.rs`, `x86.rs` | the same | Spelling only. |
 | `codec/lzms/test_encoder.rs` | the same | Built for tests only, as upstream; small changes that Clippy asks for. |
 | `metadata.rs` | `metadata.rs` | New code after the documented layout, with the fields of a directory entry as upstream names them. It adds tagged items, hard link groups, the checks against a list that leads back to itself, and the bounds of the [decision](decisions/wim-provider.md#limits). |
 
 Everything else in that folder is ArcForge's own: the header, blob table, XML
-and resource readers, split sets, the entry list, and the compatibility tests.
+and resource readers, split sets, the entry list, both encoders, creation,
+saving, and the compatibility tests.
 The crate's test images are not copied; the [fixtures](../tests/fixtures/wim/README.md)
 are made by wimlib-imagex and DISM.

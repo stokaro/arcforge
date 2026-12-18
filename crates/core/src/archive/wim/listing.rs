@@ -131,7 +131,7 @@ fn image_folder(number: u32, name: &str) -> String {
 
 /// A name as text. Units that are no Unicode text are spelled as the bytes of
 /// their UTF-8-like encoding, and the name is not valid.
-fn component(units: &[u16]) -> (String, bool) {
+pub(super) fn component(units: &[u16]) -> (String, bool) {
     let mut text = String::with_capacity(units.len());
     let mut valid = true;
     for character in char::decode_utf16(units.iter().copied()) {

@@ -72,7 +72,6 @@ impl Resource {
         }
     }
 
-    #[expect(dead_code, reason = "a written image needs it")]
     pub(super) fn bytes(self) -> [u8; RESOURCE_BYTES] {
         let mut bytes = [0; RESOURCE_BYTES];
         let word = (self.stored & MAX_STORED) | u64::from(self.flags) << 56;
@@ -200,7 +199,6 @@ impl Header {
 
     /// The header with every field this writes set, and the rest as `raw`
     /// has it.
-    #[expect(dead_code, reason = "a written image needs it")]
     pub(super) fn bytes(&self) -> [u8; HEADER_BYTES as usize] {
         let mut raw = self.raw;
         raw[..8].copy_from_slice(MAGIC);

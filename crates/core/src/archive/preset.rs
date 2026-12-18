@@ -315,7 +315,8 @@ impl CreatePreset {
             ..Self::default()
         };
         match options.format {
-            CreateFormat::Cab => {}
+            // A preset has no choice of the WIM compression: it means LZX.
+            CreateFormat::Cab | CreateFormat::Wim(_) => {}
             CreateFormat::Zip => {
                 (preset.compression, preset.level) = match options.compression {
                     CreateCompression::Stored => (Some(ZipCompression::Stored), None),

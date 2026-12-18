@@ -21,6 +21,7 @@ use arcforge_core::archive::sevenz::{
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
+use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimCompression, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
     CreateProgress, InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase,
@@ -220,6 +221,7 @@ fn combined(request: &Request, output: &Path) -> Output {
         // what is kept instead.
         let policy = match request.options.format {
             CreateFormat::Cab => Some(CAB_CREATE_POLICY),
+            CreateFormat::Wim(_) => Some(WIM_CREATE_POLICY),
             CreateFormat::Stream(_) => Some(STREAM_CREATE_POLICY),
             CreateFormat::Rar(_) => Some(RAR_CREATE_POLICY),
             CreateFormat::SevenZip(_) => Some(SEVENZ_CREATE_POLICY),
@@ -273,6 +275,13 @@ fn combined(request: &Request, output: &Path) -> Output {
             }
             if let CreateFormat::Tar(options) = request.options.format {
                 let _ = writeln!(text, "A TAR archive: {}.", options.summary());
+            }
+            if let CreateFormat::Wim(options) = request.options.format {
+                let _ = writeln!(
+                    text,
+                    "A WIM with one image, compression: {}.",
+                    options.compression.label()
+                );
             }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
@@ -338,6 +347,14 @@ fn combined(request: &Request, output: &Path) -> Output {
                     "Created {} with {} stored files ({} bytes).\n",
                     escape_display(&report.destination),
                     report.files,
+                    report.bytes_written,
+                ),
+                CreateFormat::Wim(wim) => format!(
+                    "Created {} with {} files and {} folders (WIM, compression: {}, {} bytes).\n",
+                    escape_display(&report.destination),
+                    report.files,
+                    report.folders,
+                    wim.compression.label(),
                     report.bytes_written,
                 ),
                 CreateFormat::Zip => format!(
@@ -617,6 +634,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut limit_flags = Vec::new();
     let mut zip_profile = None;
     let mut stored = None;
+    let mut wim_compression = None;
     let mut level = None;
     // `--level smallest`: ArcForge's level past RAR's Best, for RAR 5 only.
     let mut smallest = false;
@@ -701,11 +719,19 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 recovery_volumes = Some(parse_recovery_volumes(value()?.to_str())?);
             }
             "--compression" => {
-                stored = Some(match value()?.to_str() {
-                    Some("stored") => true,
-                    Some("deflate") => false,
-                    _ => return Err("--compression must be stored or deflate".into()),
-                });
+                let name = value()?.to_str().unwrap_or_default();
+                wim_compression = WimCompression::from_id(name);
+                stored = match (name, wim_compression) {
+                    ("stored", _) => Some(true),
+                    ("deflate", _) => Some(false),
+                    (_, Some(_)) => None,
+                    _ => {
+                        return Err(
+                            "--compression must be stored or deflate, or for a WIM stored, xpress or lzx"
+                                .into(),
+                        );
+                    }
+                };
             }
             "--level" => {
                 let text = value()?.to_str();
@@ -754,6 +780,17 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         return Err(
             "--self-extracting is not part of a preset; use --format 7z without --preset".into(),
         );
+    }
+    // `stored` is a choice of both formats; the other two belong to a WIM.
+    let only_wim = wim_compression.is_some() && stored.is_none();
+    if preset.is_used() && only_wim {
+        return Err(
+            "--compression xpress and lzx are not part of a preset; a WIM made with one uses lzx"
+                .into(),
+        );
+    }
+    if only_wim && !matches!(format, Some(Requested::Wim)) {
+        return Err("--compression xpress and lzx apply to a WIM only (--format wim)".into());
     }
     if preset.is_used() {
         let chosen = Chosen {
@@ -865,6 +902,20 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                 return Err(SEPARATE_FORMATS.into());
             }
             options.format = CreateFormat::Cab;
+        }
+        Some(Requested::Wim) => {
+            if stored == Some(false) || level.is_some() || size {
+                return Err(
+                    "a WIM takes --compression stored, xpress or lzx, and no --level or --size"
+                        .into(),
+                );
+            }
+            if matches!(output, Some(Destination::Separate(_))) {
+                return Err(SEPARATE_FORMATS.into());
+            }
+            options.format = CreateFormat::Wim(WimWriteOptions {
+                compression: wim_compression.unwrap_or_default(),
+            });
         }
         Some(Requested::SevenZip) => {
             if stored.is_some() || size {
@@ -1118,6 +1169,7 @@ impl From<Requested> for PresetFormat {
         match requested {
             Requested::Zip => Self::Zip,
             Requested::Cab => Self::Cab,
+            Requested::Wim => Self::Wim,
             Requested::Rar(version) => Self::Rar(version),
             Requested::SevenZip => Self::SevenZip,
             Requested::Stream(stream) => Self::Stream(stream),
@@ -1129,6 +1181,7 @@ impl From<Requested> for PresetFormat {
 enum Requested {
     Zip,
     Cab,
+    Wim,
     Rar(RarVersion),
     SevenZip,
     Stream(StreamFormat),
@@ -1163,13 +1216,14 @@ fn tar_format(text: &str) -> Option<Result<Option<StreamFormat>, String>> {
     })
 }
 
-/// `zip`, `cab`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream format
-/// this build writes.
+/// `zip`, `cab`, `wim`, `7z`, `rar` (RAR 5), `rar4`, a TAR format, or a stream
+/// format this build writes.
 fn create_format(text: Option<&str>) -> Result<Requested, String> {
     let text = text.unwrap_or_default();
     match text {
         "zip" => return Ok(Requested::Zip),
         "cab" => return Ok(Requested::Cab),
+        "wim" => return Ok(Requested::Wim),
         "7z" => return Ok(Requested::SevenZip),
         "rar" | "rar5" => return Ok(Requested::Rar(RarVersion::Rar5)),
         "rar4" => return Ok(Requested::Rar(RarVersion::Rar4)),
@@ -1192,7 +1246,7 @@ fn create_format(text: Option<&str>) -> Result<Requested, String> {
             format.label()
         )),
         None => Err(format!(
-            "--format must be zip, cab, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
+            "--format must be zip, cab, wim, 7z, rar, rar4, tar, tar.gz, tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz, {}",
             writable
                 .iter()
                 .map(|format| format.id())

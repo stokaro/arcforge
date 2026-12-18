@@ -964,8 +964,8 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 | raw_extract | partial |  | Files through the shared placement and collision policy, in the order of solid data. No privilege or mounting is needed, and none is used: security descriptors, attributes, short names and alternate data streams are shown and not applied. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Decodes the data of every file and alternate data stream and compares its SHA-1. The metadata of every image is compared when the file opens. The integrity table, which covers the file as stored, is not compared. |
-| create | planned | #87 | Creating an image is planned. |
-| rewrite | planned | #87 | Changing an image is planned. |
+| create | partial |  | Writes a WIM with one image: LZX, XPRESS or stored data in chunks of 32 KiB, equal files stored once, and an integrity table. The new file is read back and compared with the selected inputs before it is published. |
+| rewrite | partial |  | Deletes, renames, adds and replaces files and makes folders inside the images of a WIM in one file with stored, XPRESS or LZX data. Kept data and the other images are copied as they are stored. A split, solid or LZMS file, one marked read-only and one with damage is read only, and the images themselves cannot be added, removed or renamed. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
@@ -975,13 +975,13 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 | solid_streams | partial |  | Solid resources, as ESD files have them, are read and not written. Files are listed in the order of their data, so a test or an extraction decodes each chunk once. |
 | volumes | partial |  | A split image (name.swm, name2.swm, …) opens from any of its parts: the others are found by name beside it, or chosen with Choose File… or `--sidecar`. A missing part, and one of another image or place, is named. Split images are read and not written. |
 | comments | unsupported |  | The format has no comments; an image's description is shown in Info. |
-| metadata_preservation | partial |  | Extraction restores modification times when asked, makes hard links again, and makes symbolic links and junctions whose target stays inside the destination. It reports the others, other reparse points and EFS files as left out. |
+| metadata_preservation | partial |  | Extraction restores modification times when asked, makes hard links again, and makes symbolic links and junctions whose target stays inside the destination. It reports the others, other reparse points and EFS files as left out. A save keeps the times, attributes, security descriptors, alternate data streams, hard links and reparse points of what it keeps; a renamed file loses its short name. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | Data stored as it is, also chunk by chunk where compression did not make it smaller. |
-| xpress | partial | unsupported |  | XPRESS with Huffman codes, in chunks of 4 to 64 KiB. |
-| lzx | partial | unsupported |  | LZX in chunks of 32 KiB to 2 MiB. |
+| stored | partial | partial |  | Data stored as it is, also chunk by chunk where compression did not make it smaller. |
+| xpress | partial | partial |  | XPRESS with Huffman codes, in chunks of 4 to 64 KiB. A new file has chunks of 32 KiB; an edited one keeps its own. |
+| lzx | partial | partial |  | LZX in chunks of 32 KiB to 2 MiB. A new file has chunks of 32 KiB; an edited one keeps its own. |
 | lzms | partial | unsupported |  | LZMS in chunks of 32 KiB to 1 GiB, within the memory allowed. |
 
 ### LHA archive (`lha`)

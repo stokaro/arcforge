@@ -14,7 +14,6 @@ const MAX_DEPTH: usize = 64;
 
 /// The totals of an image.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "a written image needs it"))]
 pub(super) struct Totals {
     pub folders: u64,
     pub files: u64,
@@ -69,7 +68,6 @@ impl Field {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "a written image needs it"))]
     fn value(self, totals: &Totals, modified: u64) -> String {
         match self {
             Self::Folders => totals.folders.to_string(),
@@ -81,7 +79,6 @@ impl Field {
     }
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "a written image needs it"))]
 fn time(value: u64) -> String {
     format!(
         "<HIGHPART>{:#010X}</HIGHPART><LOWPART>{:#010X}</LOWPART>",
@@ -268,9 +265,13 @@ impl ImageXml {
         self.images.iter().find(|image| image.index == index)
     }
 
+    /// Whether the totals of image `index` can be set.
+    pub(super) fn can_update(&self, index: u32) -> bool {
+        self.image(index).is_some_and(|image| image.end != 0)
+    }
+
     /// The document with the totals of the images in `edited` set, as of
     /// `modified`, and the file's own total.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a written image needs it"))]
     pub(super) fn updated(
         &self,
         edited: &[(u32, Totals)],
@@ -331,7 +332,6 @@ fn add(open: &mut [(String, usize, String)], text: &str) {
 }
 
 /// The XML of a new file with one image.
-#[cfg_attr(not(test), expect(dead_code, reason = "a written image needs it"))]
 pub(super) fn new_document(name: &str, totals: &Totals, created: u64, total: u64) -> String {
     let mut image = String::new();
     for field in Field::ALL {
@@ -351,7 +351,6 @@ pub(super) fn new_document(name: &str, totals: &Totals, created: u64, total: u64
 }
 
 /// `text` as the file stores it.
-#[cfg_attr(not(test), expect(dead_code, reason = "a written image needs it"))]
 pub(super) fn encode(text: &str) -> Vec<u8> {
     std::iter::once(0xfeff)
         .chain(text.encode_utf16())

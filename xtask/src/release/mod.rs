@@ -1556,13 +1556,19 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][7]["write"] != true
                 || value["data"]["providers"][7]["variants"][0]["write_compression"] != json!(["stored"])
                 || value["data"]["providers"][7]["encrypted_content"] != false
-                // Windows images and ESD files are read only (#87).
+                // LZMS and solid data of Windows images are read and not
+                // written (#87).
                 || value["data"]["providers"][8]["name"] != "wim-rs"
                 || value["data"]["providers"][8]["operations"]
-                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                    != json!([
+                        "list", "info", "preview", "create", "extract", "delete", "rename",
+                        "new_folder", "test", "add_files", "hash"
+                    ])
                 || value["data"]["providers"][8]["extraction_compression"]
                     != json!(["stored", "xpress", "lzx", "lzms"])
-                || value["data"]["providers"][8]["write"] != false
+                || value["data"]["providers"][8]["write"] != true
+                || value["data"]["providers"][8]["variants"][0]["write_compression"]
+                    != json!(["stored", "xpress", "lzx"])
                 || value["data"]["providers"][8]["encrypted_content"] != false
                 || value["data"]["providers"][9]["name"] != "compound-rs"
                 || value["data"]["providers"][9]["operations"]

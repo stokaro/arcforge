@@ -6,3 +6,4 @@ mod corpus;
 mod damaged;
 mod fixtures;
 mod sets;
+mod write;

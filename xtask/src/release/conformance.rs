@@ -140,7 +140,7 @@ pub(crate) struct Write {
 /// Every TAR wrapper, stream and RAR version 5 the CLI writes. The earlier
 /// #43 branch (`fix/archive-keyboard-row-focus-41`, a5cbdc1f) checked all
 /// eight TAR wrappers; this table keeps that breadth.
-pub(crate) const WRITES: [Write; 17] = [
+pub(crate) const WRITES: [Write; 18] = [
     tar_write("tar", "packaged.tar", None, Check::Unverified),
     tar_write("tar.gz", "packaged.tar.gz", Some("gzip"), Check::Verified),
     tar_write("tar.zz", "packaged.tar.zz", Some("zlib"), Check::Verified),
@@ -183,6 +183,16 @@ pub(crate) const WRITES: [Write; 17] = [
         output: "packaged.cab",
         created: "cab",
         container: "cab",
+        compression: None,
+        check: Check::Verified,
+    },
+    Write {
+        format: "wim",
+        provider: "wim-rs",
+        argument: "wim",
+        output: "packaged.wim",
+        created: "wim",
+        container: "wim",
         compression: None,
         check: Check::Verified,
     },
@@ -242,7 +252,7 @@ impl Write {
     }
 }
 
-/// The disk input for the TAR and RAR writes.
+/// The disk input for the TAR, RAR and WIM writes.
 const WRITE_ROOT: &str = "Packaged";
 /// The disk input and member name for single-file write fixtures.
 const STREAM_INPUT: &str = "packaged-stream.txt";

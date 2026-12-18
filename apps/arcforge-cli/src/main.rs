@@ -95,6 +95,8 @@ Usage: arcforge-cli <command> [arguments]
                              extracts the archive after it into a new folder beside it
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
+  create [PATH...] --output WIM --format wim [--compression stored|xpress|lzx]
+                             Create a Windows image with one image in it, LZX by default
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
          [--volume-size SIZE] [--ask-password | --password-stdin] [--encrypt-names]
          [--recovery-record PERCENT] [--recovery-volumes COUNT|PERCENT%]
@@ -255,9 +257,9 @@ Options:
   --text-file FILE           Read the new archive comment from a UTF-8 text file
   --clear                    Remove the archive comment
   --format FORMAT            Listing format: csv (default) or text (escaped TSV);
-                             create: zip (default), cab, 7z, rar (RAR 5), rar4, tar, tar.gz
-                             (tgz), tar.bz2, tar.xz, tar.zst, tar.lz, tar.br, tar.zz,
-                             gzip, zlib, bzip2, xz, zstd, brotli or lzip
+                             create: zip (default), cab, wim, 7z, rar (RAR 5), rar4,
+                             tar, tar.gz (tgz), tar.bz2, tar.xz, tar.zst, tar.lz,
+                             tar.br, tar.zz, gzip, zlib, bzip2, xz, zstd, brotli or lzip
   --tar-format NAME          create: ustar, pax (default) or gnu
   --level N                  create: Deflate 1-9 (default 6); for a stream or a
                              compressed TAR, the format's range: gzip, zlib, bzip2

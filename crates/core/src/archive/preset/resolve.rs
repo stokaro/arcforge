@@ -21,6 +21,7 @@ use crate::archive::rar::{RAR_SMALLEST_LEVEL, RarWriteOptions, volume_size_label
 use crate::archive::sevenz::SevenZipWriteOptions;
 use crate::archive::stream::StreamWriteOptions;
 use crate::archive::tar::{TarVariant, TarWriteOptions};
+use crate::archive::wim::WimWriteOptions;
 use crate::archive::{
     AppleDoubleChoice, ConflictChoice, CreateCompression, CreateFormat, CreateOptions,
     ExtractionOptions, FilterRule, FilterRules, Placement, ZipSizeMode,
@@ -805,6 +806,7 @@ fn create_options(resolved: &CreatePreset) -> CreateOptions {
         format: match format {
             PresetFormat::Zip => CreateFormat::Zip,
             PresetFormat::Cab => CreateFormat::Cab,
+            PresetFormat::Wim => CreateFormat::Wim(WimWriteOptions::default()),
             PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
                 level: narrow,
                 solid: resolved.solid.unwrap_or(false),

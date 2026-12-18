@@ -1,12 +1,15 @@
 //! The chunk codecs of WIM. Every chunk of a resource is compressed alone,
 //! so a decoder keeps nothing from one chunk to the next.
 
+mod encode;
 mod huffman;
 mod lzms;
 mod lzx;
 mod xpress;
 
 use super::super::ArchiveError;
+
+pub(super) use encode::ChunkEncoder;
 
 /// How the chunks of a resource are compressed.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

@@ -38,7 +38,6 @@ impl Record {
         }
     }
 
-    #[expect(dead_code, reason = "a written image needs it")]
     pub(super) fn bytes(&self) -> [u8; ENTRY_BYTES] {
         let mut bytes = [0; ENTRY_BYTES];
         bytes[..RESOURCE_BYTES].copy_from_slice(&self.resource.bytes());

@@ -10,8 +10,10 @@
 //!
 //! The description of the format is public: Microsoft documents LZX in
 //! "LZX DELTA Compression and Decompression" and in the Cabinet SDK. This
-//! code is new, and follows those descriptions.
+//! code is new, and follows those descriptions. The encoder is ArcForge's
+//! own, and is no part of burnout-wim.
 
+use super::encode::{ChunkEncoder, Item, Search, code_lengths, codes, equal, is_long_enough};
 use super::huffman::{Bits, Huffman};
 
 const MIN_MATCH: usize = 2;
@@ -257,6 +259,324 @@ fn undo_e8(data: &mut [u8]) {
         };
         if let Some(r) = relative {
             data[i + 1..i + 5].copy_from_slice(&r.to_le_bytes());
+        }
+        i += 5;
+    }
+}
+
+/// A block ends after this many bytes, so its codes fit what it holds.
+const BLOCK_TARGET: usize = 1 << 16;
+const MAX_MATCH: usize = 257;
+/// The length of a short match that its main symbol holds.
+const LENGTHS_IN_MAIN: usize = 7;
+const MAX_CODE: usize = 16;
+const MAX_PRETREE_CODE: usize = 15;
+
+/// Compress one chunk into `output`, in verbatim blocks. `input` is at most a
+/// window of `1 << order` bytes.
+pub(super) fn compress(encoder: &mut ChunkEncoder, input: &[u8], order: u32, output: &mut Vec<u8>) {
+    let Some(slots) = offset_slots(order) else {
+        output.extend_from_slice(input);
+        return;
+    };
+    let ChunkEncoder {
+        search,
+        items,
+        translated,
+    } = encoder;
+    translated.clear();
+    translated.extend_from_slice(input);
+    apply_e8(translated);
+    let data = translated.as_slice();
+    search.start(data.len());
+    // The format keeps three values of the distance for the recent ones.
+    let farthest = (1 << order) - 3;
+    let mut recent = [1_usize; 3];
+    let mut lengths = Lengths::new(slots);
+    let mut words = Words::new(output);
+    let mut at = 0;
+    while at < data.len() {
+        let start = at;
+        let target = data.len().min(start + BLOCK_TARGET);
+        items.clear();
+        while at < target {
+            let (length, distance) = choose(search, data, at, target, farthest, &recent);
+            if length == 0 {
+                items.push(Item {
+                    length: 0,
+                    value: data[at].into(),
+                });
+                at += 1;
+                continue;
+            }
+            let slot = recent.iter().position(|&known| known == distance);
+            // Values 0 to 2 name a recent distance, and the others are the
+            // distance and 2 more.
+            let value = match slot {
+                Some(slot) => {
+                    recent.swap(0, slot);
+                    slot
+                }
+                None => {
+                    recent = [distance, recent[0], recent[1]];
+                    distance + 2
+                }
+            };
+            items.push(Item {
+                length: length as u32,
+                value: value as u32,
+            });
+            at += length;
+        }
+        write_block(&mut words, items, at - start, order, &mut lengths);
+    }
+    words.finish();
+}
+
+/// The match to take at `at`, or a length of 0 for a literal.
+fn choose(
+    search: &mut Search,
+    data: &[u8],
+    at: usize,
+    end: usize,
+    farthest: usize,
+    recent: &[usize; 3],
+) -> (usize, usize) {
+    let found = best_match(search, data, at, end, farthest, recent);
+    if found.0 == 0 || is_long_enough(found.0) || at + 1 >= end {
+        return found;
+    }
+    // A longer match that starts at the next byte is worth a literal.
+    let next = best_match(search, data, at + 1, end, farthest, recent);
+    if next.0 > found.0 { (0, 0) } else { found }
+}
+
+fn best_match(
+    search: &mut Search,
+    data: &[u8],
+    at: usize,
+    end: usize,
+    farthest: usize,
+    recent: &[usize; 3],
+) -> (usize, usize) {
+    let longest = MAX_MATCH.min(end - at);
+    let mut again = (0, 0);
+    for &distance in recent {
+        if distance <= at {
+            let length = equal(data, at - distance, at, longest);
+            if length >= MIN_MATCH && length > again.0 {
+                again = (length, distance);
+            }
+        }
+    }
+    if is_long_enough(again.0) {
+        return again;
+    }
+    let (length, distance) = search.find(data, at, longest, farthest);
+    // The distance of a match costs about the bits of its value, and a recent
+    // distance costs none.
+    let far = length == 3 && distance > 1 << 12;
+    if length == 0 || far || again.0 + 1 >= length {
+        again
+    } else {
+        (length, distance)
+    }
+}
+
+/// The slot of a distance value: the one whose first value is at most it.
+fn slot_of(value: u32, base: &[u32; MAX_OFFSET_SLOTS]) -> usize {
+    base.partition_point(|&first| first <= value) - 1
+}
+
+/// The code lengths of the block before, which the next ones are written as
+/// changes of.
+struct Lengths {
+    main: Vec<u8>,
+    length: [u8; LEN_SYMBOLS],
+    extra: [u32; MAX_OFFSET_SLOTS],
+    base: [u32; MAX_OFFSET_SLOTS],
+}
+
+impl Lengths {
+    fn new(slots: usize) -> Self {
+        let (extra, base) = slot_tables();
+        Self {
+            main: vec![0; NUM_CHARS + 8 * slots],
+            length: [0; LEN_SYMBOLS],
+            extra,
+            base,
+        }
+    }
+}
+
+/// The main symbol of an item, and the length symbol of a long match.
+fn symbols(item: Item, base: &[u32; MAX_OFFSET_SLOTS]) -> (usize, Option<usize>) {
+    if item.length == 0 {
+        return (item.value as usize, None);
+    }
+    let length = item.length as usize - MIN_MATCH;
+    let header = length.min(LENGTHS_IN_MAIN);
+    let main = NUM_CHARS + 8 * slot_of(item.value, base) + header;
+    let more = (header == LENGTHS_IN_MAIN).then(|| length - LENGTHS_IN_MAIN);
+    (main, more)
+}
+
+fn write_block(
+    words: &mut Words<'_>,
+    items: &[Item],
+    size: usize,
+    order: u32,
+    before: &mut Lengths,
+) {
+    let mut main_counts = vec![0_u32; before.main.len()];
+    let mut length_counts = [0_u32; LEN_SYMBOLS];
+    for &item in items {
+        let (main, length) = symbols(item, &before.base);
+        main_counts[main] += 1;
+        if let Some(length) = length {
+            length_counts[length] += 1;
+        }
+    }
+    let mut main = vec![0; main_counts.len()];
+    let mut length = [0; LEN_SYMBOLS];
+    code_lengths(&main_counts, MAX_CODE, &mut main);
+    code_lengths(&length_counts, MAX_CODE, &mut length);
+
+    words.put(VERBATIM, 3);
+    if size == DEFAULT_BLOCK {
+        words.put(1, 1);
+    } else {
+        words.put(0, 1);
+        if order >= 16 {
+            words.put((size >> 8) as u32, 16);
+            words.put((size & 0xff) as u32, 8);
+        } else {
+            words.put(size as u32, 16);
+        }
+    }
+    write_lengths(words, &before.main[..NUM_CHARS], &main[..NUM_CHARS]);
+    write_lengths(words, &before.main[NUM_CHARS..], &main[NUM_CHARS..]);
+    write_lengths(words, &before.length, &length);
+
+    let main_codes = codes(&main);
+    let length_codes = codes(&length);
+    for &item in items {
+        let (symbol, more) = symbols(item, &before.base);
+        words.put(main_codes[symbol], main[symbol].into());
+        if let Some(more) = more {
+            words.put(length_codes[more], length[more].into());
+        }
+        if item.length != 0 {
+            let slot = slot_of(item.value, &before.base);
+            words.put(item.value - before.base[slot], before.extra[slot]);
+        }
+    }
+    before.main = main;
+    before.length = length;
+}
+
+/// Write code lengths through a pretree, each as its change from the one that
+/// the block before gave the symbol.
+fn write_lengths(words: &mut Words<'_>, before: &[u8], lengths: &[u8]) {
+    // A pretree symbol, and the bits that follow it.
+    let mut steps: Vec<(usize, u32, u32)> = Vec::new();
+    let change = |at: usize| usize::from((before[at] + 17 - lengths[at]) % 17);
+    let mut at = 0;
+    while at < lengths.len() {
+        let same = lengths[at..]
+            .iter()
+            .take_while(|&&length| length == lengths[at])
+            .count();
+        let run = if lengths[at] == 0 && same >= 20 {
+            let run = same.min(51);
+            steps.push((18, run as u32 - 20, 5));
+            run
+        } else if lengths[at] == 0 && same >= 4 {
+            let run = same.min(19);
+            steps.push((17, run as u32 - 4, 4));
+            run
+        } else if same >= 4 {
+            let run = same.min(5);
+            steps.push((19, run as u32 - 4, 1));
+            steps.push((change(at), 0, 0));
+            run
+        } else {
+            steps.push((change(at), 0, 0));
+            1
+        };
+        at += run;
+    }
+    let mut counts = [0_u32; PRETREE_SYMBOLS];
+    for &(symbol, _, _) in &steps {
+        counts[symbol] += 1;
+    }
+    let mut pretree = [0; PRETREE_SYMBOLS];
+    code_lengths(&counts, MAX_PRETREE_CODE, &mut pretree);
+    for &length in &pretree {
+        words.put(length.into(), 4);
+    }
+    let pretree_codes = codes(&pretree);
+    for (symbol, value, bits) in steps {
+        words.put(pretree_codes[symbol], pretree[symbol].into());
+        words.put(value, bits);
+    }
+}
+
+/// Writes bits into 16-bit words, the high bit of a word first.
+struct Words<'a> {
+    output: &'a mut Vec<u8>,
+    held: u64,
+    count: u32,
+}
+
+impl<'a> Words<'a> {
+    fn new(output: &'a mut Vec<u8>) -> Self {
+        Self {
+            output,
+            held: 0,
+            count: 0,
+        }
+    }
+
+    fn put(&mut self, value: u32, bits: u32) {
+        self.held = self.held << bits | u64::from(value);
+        self.count += bits;
+        while self.count >= 16 {
+            self.count -= 16;
+            let word = (self.held >> self.count) as u16;
+            self.output.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+
+    fn finish(mut self) {
+        if self.count > 0 {
+            self.put(0, 16 - self.count);
+        }
+    }
+}
+
+/// Make the targets of x86 CALL instructions absolute, so calls of one
+/// function have equal bytes. [`undo_e8`] is the way back.
+fn apply_e8(data: &mut [u8]) {
+    if data.len() <= 10 {
+        return;
+    }
+    let tail = data.len() - 10;
+    let mut i = 0;
+    while i < tail {
+        if data[i] != 0xE8 {
+            i += 1;
+            continue;
+        }
+        let at = i as i32;
+        let relative = i32::from_le_bytes(data[i + 1..i + 5].try_into().unwrap());
+        if (-at..E8_FILE_SIZE).contains(&relative) {
+            let target = if relative < E8_FILE_SIZE - at {
+                relative + at
+            } else {
+                relative - E8_FILE_SIZE
+            };
+            data[i + 1..i + 5].copy_from_slice(&target.to_le_bytes());
         }
         i += 5;
     }
