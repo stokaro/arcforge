@@ -1,0 +1,573 @@
+{
+ "schema_version": 1,
+ "tools": "strace 6.19 -c -f for syscall counts, strace -f -T for fsync durations, GNU time -v for the rest; one run each after one warm-up",
+ "runs": {
+  "tar-create.afc": {
+   "time": {
+    "wall_s": 2.35,
+    "user_s": 1.27,
+    "system_s": 0.85,
+    "max_rss_kib": 123644,
+    "voluntary_switches": 162,
+    "involuntary_switches": 37,
+    "fs_outputs": 313912,
+    "exit": 0
+   },
+   "syscalls": 881542,
+   "top_syscalls": {
+    "read": 427042,
+    "statx": 160860,
+    "close": 95419,
+    "lseek": 76296,
+    "openat2": 44977,
+    "openat": 42274,
+    "write": 17162,
+    "fcntl": 10885
+   },
+   "fsyncs": {
+    "count": 3,
+    "seconds": 0.191
+   }
+  },
+  "tar-create.ouch": {
+   "time": {
+    "wall_s": 0.7,
+    "user_s": 0.2,
+    "system_s": 0.59,
+    "max_rss_kib": 8868,
+    "voluntary_switches": 39336,
+    "involuntary_switches": 11,
+    "fs_outputs": 235392,
+    "exit": 0
+   },
+   "syscalls": 634126,
+   "top_syscalls": {
+    "statx": 158095,
+    "lseek": 147074,
+    "read": 79626,
+    "futex": 79076,
+    "openat": 79052,
+    "close": 79050,
+    "getdents64": 5439,
+    "write": 3854
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar-create.system": {
+   "time": {
+    "wall_s": 0.34,
+    "user_s": 0.05,
+    "system_s": 0.29,
+    "max_rss_kib": 3248,
+    "voluntary_switches": 1,
+    "involuntary_switches": 3,
+    "fs_outputs": 235400,
+    "exit": 0
+   },
+   "syscalls": 267732,
+   "top_syscalls": {
+    "fstat": 81699,
+    "read": 44714,
+    "newfstatat": 39529,
+    "close": 39504,
+    "openat": 39497,
+    "write": 11770,
+    "getdents64": 5439,
+    "fcntl": 5435
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar-extract.afc-meta": {
+   "time": {
+    "wall_s": 3.24,
+    "user_s": 1.01,
+    "system_s": 2.22,
+    "max_rss_kib": 103428,
+    "voluntary_switches": 9,
+    "involuntary_switches": 132,
+    "fs_outputs": 431992,
+    "exit": 0
+   },
+   "syscalls": 2241574,
+   "top_syscalls": {
+    "close": 731420,
+    "fcntl": 364653,
+    "openat2": 323725,
+    "statx": 320935,
+    "read": 116648,
+    "lseek": 115814,
+    "fstatfs": 51148,
+    "openat": 49280
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar-extract.afc": {
+   "time": {
+    "wall_s": 2.55,
+    "user_s": 0.92,
+    "system_s": 1.63,
+    "max_rss_kib": 103412,
+    "voluntary_switches": 6,
+    "involuntary_switches": 26,
+    "fs_outputs": 410264,
+    "exit": 0
+   },
+   "syscalls": 1400550,
+   "top_syscalls": {
+    "close": 486271,
+    "openat2": 291352,
+    "fcntl": 155390,
+    "statx": 118601,
+    "read": 116648,
+    "lseek": 115814,
+    "openat": 39537,
+    "write": 37018
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar-extract.ouch": {
+   "time": {
+    "wall_s": 2.28,
+    "user_s": 0.44,
+    "system_s": 1.99,
+    "max_rss_kib": 8664,
+    "voluntary_switches": 39381,
+    "involuntary_switches": 30,
+    "fs_outputs": 410264,
+    "exit": 0
+   },
+   "syscalls": 931880,
+   "top_syscalls": {
+    "readlink": 607504,
+    "futex": 83797,
+    "write": 44163,
+    "statx": 39543,
+    "openat": 36819,
+    "close": 36818,
+    "utimensat": 36804,
+    "fchmod": 36804
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar-extract.system": {
+   "time": {
+    "wall_s": 0.83,
+    "user_s": 0.06,
+    "system_s": 0.76,
+    "max_rss_kib": 2944,
+    "voluntary_switches": 1,
+    "involuntary_switches": 12,
+    "fs_outputs": 410264,
+    "exit": 0
+   },
+   "syscalls": 183285,
+   "top_syscalls": {
+    "write": 44700,
+    "close": 42236,
+    "utimensat": 39522,
+    "openat": 36817,
+    "read": 11780,
+    "openat2": 5415,
+    "mkdirat": 2716,
+    "mmap": 21
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar.gz-create.afc": {
+   "time": {
+    "wall_s": 1.3,
+    "user_s": 1.15,
+    "system_s": 0.04,
+    "max_rss_kib": 24932,
+    "voluntary_switches": 737,
+    "involuntary_switches": 15,
+    "fs_outputs": 10504,
+    "exit": 0
+   },
+   "syscalls": 31990,
+   "top_syscalls": {
+    "statx": 10344,
+    "close": 7011,
+    "read": 4648,
+    "openat2": 3160,
+    "openat": 2861,
+    "futex": 1461,
+    "fcntl": 1317,
+    "getdents64": 707
+   },
+   "fsyncs": {
+    "count": 3,
+    "seconds": 0.0782
+   }
+  },
+  "tar.gz-create.ouch": {
+   "time": {
+    "wall_s": 0.12,
+    "user_s": 0.75,
+    "system_s": 0.07,
+    "max_rss_kib": 19092,
+    "voluntary_switches": 2226,
+    "involuntary_switches": 1098,
+    "fs_outputs": 10648,
+    "exit": 0
+   },
+   "syscalls": 42596,
+   "top_syscalls": {
+    "statx": 9958,
+    "lseek": 8655,
+    "read": 6491,
+    "futex": 5996,
+    "openat": 4988,
+    "close": 4986,
+    "getdents64": 648,
+    "fstat": 330
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar.gz-create.system": {
+   "time": {
+    "wall_s": 0.87,
+    "user_s": 0.86,
+    "system_s": 0.05,
+    "max_rss_kib": 2964,
+    "voluntary_switches": 762,
+    "involuntary_switches": 11,
+    "fs_outputs": 10320,
+    "exit": 0
+   },
+   "syscalls": 21969,
+   "top_syscalls": {
+    "fstat": 5314,
+    "read": 5258,
+    "close": 2513,
+    "openat": 2500,
+    "newfstatat": 2495,
+    "write": 2448,
+    "fcntl": 651,
+    "getdents64": 648
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar.gz-extract.afc-meta": {
+   "time": {
+    "wall_s": 0.33,
+    "user_s": 0.23,
+    "system_s": 0.19,
+    "max_rss_kib": 23236,
+    "voluntary_switches": 522,
+    "involuntary_switches": 14,
+    "fs_outputs": 58624,
+    "exit": 0
+   },
+   "syscalls": 129858,
+   "top_syscalls": {
+    "close": 43399,
+    "fcntl": 23514,
+    "statx": 22781,
+    "openat2": 16922,
+    "fstatfs": 3924,
+    "openat": 3764,
+    "write": 2833,
+    "utimensat": 2487
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar.gz-extract.afc": {
+   "time": {
+    "wall_s": 0.27,
+    "user_s": 0.23,
+    "system_s": 0.12,
+    "max_rss_kib": 23224,
+    "voluntary_switches": 460,
+    "involuntary_switches": 3,
+    "fs_outputs": 56032,
+    "exit": 0
+   },
+   "syscalls": 66334,
+   "top_syscalls": {
+    "close": 25991,
+    "openat2": 13838,
+    "fcntl": 9651,
+    "statx": 7516,
+    "openat": 2516,
+    "write": 2509,
+    "fstatfs": 2165,
+    "futex": 1366
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar.gz-extract.ouch": {
+   "time": {
+    "wall_s": 0.19,
+    "user_s": 0.08,
+    "system_s": 0.12,
+    "max_rss_kib": 8928,
+    "voluntary_switches": 2474,
+    "involuntary_switches": 2,
+    "fs_outputs": 56032,
+    "exit": 0
+   },
+   "syscalls": 55771,
+   "top_syscalls": {
+    "readlink": 33738,
+    "futex": 5116,
+    "write": 4412,
+    "statx": 2498,
+    "openat": 2178,
+    "close": 2177,
+    "utimensat": 2163,
+    "fchmod": 2163
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "tar.gz-extract.system": {
+   "time": {
+    "wall_s": 0.12,
+    "user_s": 0.1,
+    "system_s": 0.09,
+    "max_rss_kib": 2940,
+    "voluntary_switches": 701,
+    "involuntary_switches": 5,
+    "fs_outputs": 56032,
+    "exit": 0
+   },
+   "syscalls": 16154,
+   "top_syscalls": {
+    "write": 5104,
+    "close": 2833,
+    "utimensat": 2487,
+    "read": 2465,
+    "openat": 2176,
+    "openat2": 647,
+    "mkdirat": 324,
+    "mmap": 29
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "zip-create.afc": {
+   "time": {
+    "wall_s": 1.13,
+    "user_s": 0.91,
+    "system_s": 0.13,
+    "max_rss_kib": 20516,
+    "voluntary_switches": 60,
+    "involuntary_switches": 9,
+    "fs_outputs": 12344,
+    "exit": 0
+   },
+   "syscalls": 153909,
+   "top_syscalls": {
+    "statx": 40220,
+    "read": 31112,
+    "lseek": 26724,
+    "fcntl": 21241,
+    "close": 16961,
+    "openat": 12812,
+    "openat2": 3159,
+    "write": 789
+   },
+   "fsyncs": {
+    "count": 3,
+    "seconds": 0.0771
+   }
+  },
+  "zip-create.ouch": {
+   "time": {
+    "wall_s": 0.52,
+    "user_s": 0.48,
+    "system_s": 0.05,
+    "max_rss_kib": 16704,
+    "voluntary_switches": 2479,
+    "involuntary_switches": 6,
+    "fs_outputs": 12336,
+    "exit": 0
+   },
+   "syscalls": 32354,
+   "top_syscalls": {
+    "statx": 9633,
+    "read": 6485,
+    "futex": 4986,
+    "openat": 4984,
+    "close": 4982,
+    "getdents64": 648,
+    "fstat": 330,
+    "write": 193
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "zip-create.system": {
+   "time": {
+    "wall_s": 0.76,
+    "user_s": 0.71,
+    "system_s": 0.04,
+    "max_rss_kib": 4236,
+    "voluntary_switches": 1,
+    "involuntary_switches": 9,
+    "fs_outputs": 12424,
+    "exit": 0
+   },
+   "syscalls": 34186,
+   "top_syscalls": {
+    "newfstatat": 14925,
+    "read": 4452,
+    "write": 4414,
+    "lseek": 4346,
+    "openat": 2496,
+    "close": 2495,
+    "getdents64": 648,
+    "fstat": 331
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "zip-extract.afc-meta": {
+   "time": {
+    "wall_s": 0.49,
+    "user_s": 0.23,
+    "system_s": 0.25,
+    "max_rss_kib": 20664,
+    "voluntary_switches": 2,
+    "involuntary_switches": 11,
+    "fs_outputs": 58624,
+    "exit": 0
+   },
+   "syscalls": 248343,
+   "top_syscalls": {
+    "close": 53346,
+    "statx": 52648,
+    "fcntl": 43433,
+    "lseek": 24881,
+    "read": 24865,
+    "openat2": 16922,
+    "openat": 13714,
+    "fstatfs": 3924
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "zip-extract.afc": {
+   "time": {
+    "wall_s": 0.39,
+    "user_s": 0.19,
+    "system_s": 0.2,
+    "max_rss_kib": 20056,
+    "voluntary_switches": 5,
+    "involuntary_switches": 8,
+    "fs_outputs": 56032,
+    "exit": 0
+   },
+   "syscalls": 184815,
+   "top_syscalls": {
+    "statx": 37383,
+    "close": 35938,
+    "fcntl": 29570,
+    "lseek": 24881,
+    "read": 24865,
+    "openat2": 13838,
+    "openat": 12466,
+    "write": 3244
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "zip-extract.ouch": {
+   "time": {
+    "wall_s": 0.22,
+    "user_s": 0.09,
+    "system_s": 0.13,
+    "max_rss_kib": 10300,
+    "voluntary_switches": 2445,
+    "involuntary_switches": 5,
+    "fs_outputs": 56032,
+    "exit": 0
+   },
+   "syscalls": 56478,
+   "top_syscalls": {
+    "statx": 13523,
+    "lseek": 12447,
+    "read": 7162,
+    "futex": 5045,
+    "write": 4456,
+    "openat": 4341,
+    "close": 4340,
+    "chmod": 2163
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  },
+  "zip-extract.system": {
+   "time": {
+    "wall_s": 0.28,
+    "user_s": 0.19,
+    "system_s": 0.08,
+    "max_rss_kib": 3180,
+    "voluntary_switches": 1,
+    "involuntary_switches": 4,
+    "fs_outputs": 56032,
+    "exit": 0
+   },
+   "syscalls": 31204,
+   "top_syscalls": {
+    "newfstatat": 18164,
+    "utimensat": 2487,
+    "write": 2245,
+    "openat": 2168,
+    "close": 2168,
+    "fchmod": 2163,
+    "read": 785,
+    "chmod": 648
+   },
+   "fsyncs": {
+    "count": 0,
+    "seconds": 0
+   }
+  }
+ }
+}
