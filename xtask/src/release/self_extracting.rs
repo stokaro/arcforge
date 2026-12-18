@@ -102,13 +102,44 @@ pub(super) fn tree(root: &Path) -> Result<BTreeMap<String, Option<String>>> {
     Ok(found)
 }
 
-/// What the CLI's JSON, 7-Zip's `l -slt` and `t` output and the two trees
-/// say about the new archive, checked against the bundle's program.
+/// What 7-Zip prints about the self-extracting file.
+#[derive(Clone, Copy)]
+pub(super) struct SevenZipOutput<'a> {
+    /// `l -slt`: the type and the offset of the archive in the file.
+    archive: &'a str,
+    /// `l -ba`: one line per entry. A 7z that `ArcForge` creates stores no
+    /// attributes, and `-slt` then has no field that names a folder.
+    entries: &'a str,
+    /// `t`: the test of every entry.
+    test: &'a str,
+}
+
+/// The path of each entry in a `7z l -ba` listing and whether it is a
+/// folder. The columns have fixed widths: date and time in 19 characters,
+/// attributes in 5, two sizes in 12 each, then the name.
+fn listed_entries(listing: &str) -> Result<BTreeMap<String, bool>> {
+    const ATTRIBUTES: usize = 20;
+    const NAME: usize = 53;
+    listing
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let (attributes, name) = line
+                .get(ATTRIBUTES..)
+                .zip(line.get(NAME..))
+                .filter(|(_, name)| !name.is_empty())
+                .ok_or_else(|| format!("7-Zip printed an unexpected line: {line:?}"))?;
+            Ok((name.replace('\\', "/"), attributes.starts_with('D')))
+        })
+        .collect()
+}
+
+/// What the CLI's JSON, 7-Zip's output and the two trees say about the new
+/// archive, checked against the bundle's program.
 pub(super) fn checks(
     report: &Value,
     program: &[u8],
-    listing: &str,
-    test: &str,
+    seven_zip: SevenZipOutput<'_>,
     input: &BTreeMap<String, Option<String>>,
     output: &BTreeMap<String, Option<String>>,
 ) -> Result<Value> {
@@ -131,12 +162,10 @@ pub(super) fn checks(
         )
         .into());
     }
-    // `l -slt` prints the file's own block first, then one per entry.
-    let mut blocks = listing
+    let archive = seven_zip
+        .archive
         .split("\n\n")
-        .filter(|block| block.contains("Path = "));
-    let archive = blocks
-        .next()
+        .find(|block| block.contains("Path = "))
         .ok_or("7-Zip listed no archive in the self-extracting file")?;
     let field = |block: &str, name: &str| {
         block
@@ -152,16 +181,7 @@ pub(super) fn checks(
         )
         .into());
     }
-    let listed: BTreeMap<String, bool> = blocks
-        .filter_map(|block| {
-            let path = field(block, "Path")?.replace('\\', "/");
-            // 7-Zip names a folder by `Folder = +` or by the D of its
-            // attributes, depending on the version.
-            let folder = field(block, "Folder").as_deref() == Some("+")
-                || field(block, "Attributes").is_some_and(|attributes| attributes.starts_with('D'));
-            Some((path, folder))
-        })
-        .collect();
+    let listed = listed_entries(seven_zip.entries)?;
     let expected: BTreeMap<String, bool> = input
         .iter()
         .map(|(path, digest)| (path.clone(), digest.is_none()))
@@ -172,8 +192,16 @@ pub(super) fn checks(
         )
         .into());
     }
-    if !test.lines().any(|line| line.trim() == "Everything is Ok") {
-        return Err(format!("7-Zip's test of the self-extracting file failed:\n{test}").into());
+    if !seven_zip
+        .test
+        .lines()
+        .any(|line| line.trim() == "Everything is Ok")
+    {
+        return Err(format!(
+            "7-Zip's test of the self-extracting file failed:\n{}",
+            seven_zip.test
+        )
+        .into());
     }
     Ok(json!({
         "program": PROGRAM,
@@ -238,10 +266,17 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
             "a second run of the self-extracting archive did not extract beside the first".into(),
         );
     }
-    let listing = super::run_smoke_command(
+    let archive = super::run_smoke_command(
         directory,
         "sfx-7zip-list",
         Command::new(&seven_zip).args(["l", "-slt", ARCHIVE]),
+    )?;
+    // Without the switch, 7-Zip on Windows prints names in the system's code
+    // page and replaces what does not fit.
+    let entries = super::run_smoke_command(
+        directory,
+        "sfx-7zip-entries",
+        Command::new(&seven_zip).args(["l", "-ba", "-sccUTF-8", ARCHIVE]),
     )?;
     let test = super::run_smoke_command(
         directory,
@@ -251,8 +286,11 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
     let mut result = checks(
         &report,
         &program,
-        &String::from_utf8_lossy(&listing).replace("\r\n", "\n"),
-        &String::from_utf8_lossy(&test),
+        SevenZipOutput {
+            archive: &String::from_utf8_lossy(&archive).replace("\r\n", "\n"),
+            entries: std::str::from_utf8(&entries)?,
+            test: &String::from_utf8_lossy(&test),
+        },
         &input,
         &output,
     )?;
@@ -268,15 +306,20 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
 mod tests {
     use super::*;
 
-    /// `7z l -slt` of a program of 4,096 bytes with a 7z after it, as
-    /// 7-Zip 26.06 prints it on Windows.
-    const LISTING: &str = "\n7-Zip 26.06 (x64)\n\nScanning the drive for archives:\n1 file, 9000 bytes\n\nListing archive: arcforge-smoke-sfx.exe\n\n--\nPath = arcforge-smoke-sfx.exe\nType = 7z\nOffset = 4096\nPhysical Size = 4904\nSolid = +\nBlocks = 1\n\n----------\nPath = Photos\nSize = 0\nAttributes = D\n\nPath = Photos\\notes.txt\nSize = 5\nAttributes = A\nCRC = 363A3020\n";
+    /// The start of `7z l -slt` for a program of 4,096 bytes with a 7z after
+    /// it.
+    const ARCHIVE_VIEW: &str = "\n7-Zip 26.06 (x64)\n\nScanning the drive for archives:\n1 file, 9000 bytes\n\nListing archive: arcforge-smoke-sfx.exe\n\n--\nPath = arcforge-smoke-sfx.exe\nType = 7z\nOffset = 4096\nPhysical Size = 4904\nSolid = +\nBlocks = 1\n\n----------\nPath = Photos\nSize = 0\nCRC = \n";
+    /// `7z l -ba -sccUTF-8` as 7-Zip 26.06 prints it for a 7z that the CLI
+    /// created: no attributes are stored, and the second file of a solid
+    /// block has no packed size.
+    const ENTRIES: &str = "2026-12-18 03:54:02 D....            0            0  Photos\r\n2026-12-18 03:54:02 .....            5           10  Photos\\notes.txt\r\n2026-12-18 03:54:02 .....            1               Photos\\Привет.txt\r\n";
     const TEST: &str = "Testing archive: arcforge-smoke-sfx.exe\n--\nPath = arcforge-smoke-sfx.exe\nType = 7z\n\nEverything is Ok\n\nFiles: 1\n";
 
     fn trees() -> BTreeMap<String, Option<String>> {
         BTreeMap::from([
             ("Photos".to_owned(), None),
             ("Photos/notes.txt".to_owned(), Some("abc".to_owned())),
+            ("Photos/Привет.txt".to_owned(), Some("012".to_owned())),
         ])
     }
 
@@ -290,89 +333,69 @@ mod tests {
         }}}})
     }
 
+    fn refused(
+        report: &Value,
+        seven_zip: SevenZipOutput<'_>,
+        input: &BTreeMap<String, Option<String>>,
+        output: &BTreeMap<String, Option<String>>,
+    ) -> bool {
+        checks(report, &[7_u8; 4096], seven_zip, input, output).is_err()
+    }
+
     #[test]
     fn the_proof_needs_the_bundled_program_the_same_tree_and_7zip_at_its_length() -> Result<()> {
         let program = vec![7_u8; 4096];
-        let checked = checks(
-            &report(&program),
-            &program,
-            LISTING,
-            TEST,
-            &trees(),
-            &trees(),
-        )?;
+        let good = SevenZipOutput {
+            archive: ARCHIVE_VIEW,
+            entries: ENTRIES,
+            test: TEST,
+        };
+        let checked = checks(&report(&program), &program, good, &trees(), &trees())?;
         assert_eq!(checked["seven_zip"]["offset"], 4096);
-        assert_eq!(checked["files"], 1);
+        assert_eq!(checked["files"], 2);
 
         // Another program than the bundle's.
-        let other = vec![8_u8; 4096];
-        assert!(checks(&report(&other), &program, LISTING, TEST, &trees(), &trees()).is_err());
+        assert!(refused(&report(&[8_u8; 4096]), good, &trees(), &trees()));
         // A file that extracted differently, or not at all.
         let mut changed = trees();
         changed.insert("Photos/notes.txt".into(), Some("def".into()));
-        assert!(
-            checks(
-                &report(&program),
-                &program,
-                LISTING,
-                TEST,
-                &trees(),
-                &changed
-            )
-            .is_err()
-        );
+        assert!(refused(&report(&program), good, &trees(), &changed));
         let empty = BTreeMap::new();
-        assert!(checks(&report(&program), &program, LISTING, TEST, &empty, &empty).is_err());
-        // 7-Zip read the file as a program, at another offset, or with
-        // other entries; or its test failed.
-        let program_view = LISTING.replace("Type = 7z", "Type = PE");
-        assert!(
-            checks(
-                &report(&program),
-                &program,
-                &program_view,
-                TEST,
-                &trees(),
-                &trees()
-            )
-            .is_err()
-        );
-        let moved = LISTING.replace("Offset = 4096", "Offset = 4608");
-        assert!(
-            checks(
-                &report(&program),
-                &program,
-                &moved,
-                TEST,
-                &trees(),
-                &trees()
-            )
-            .is_err()
-        );
-        let missing = LISTING.replace("Path = Photos\\notes.txt", "Path = Photos\\other.txt");
-        assert!(
-            checks(
-                &report(&program),
-                &program,
-                &missing,
-                TEST,
-                &trees(),
-                &trees()
-            )
-            .is_err()
-        );
+        assert!(refused(&report(&program), good, &empty, &empty));
+        // 7-Zip read the file as a program or at another offset, or its
+        // test failed.
+        for (from, to) in [
+            ("Type = 7z", "Type = PE"),
+            ("Offset = 4096", "Offset = 4608"),
+        ] {
+            let archive = ARCHIVE_VIEW.replace(from, to);
+            let seven_zip = SevenZipOutput {
+                archive: &archive,
+                ..good
+            };
+            assert!(refused(&report(&program), seven_zip, &trees(), &trees()));
+        }
         let failed = TEST.replace("Everything is Ok", "ERROR: CRC Failed");
-        assert!(
-            checks(
-                &report(&program),
-                &program,
-                LISTING,
-                &failed,
-                &trees(),
-                &trees()
-            )
-            .is_err()
-        );
+        let seven_zip = SevenZipOutput {
+            test: &failed,
+            ..good
+        };
+        assert!(refused(&report(&program), seven_zip, &trees(), &trees()));
+        // Another name, a file in place of the folder, or a line that is no
+        // entry.
+        for (from, to) in [
+            ("notes.txt", "other.txt"),
+            ("Привет", "______"),
+            ("D....", "....."),
+            ("2026-12-18 03:54:02 D....", "D"),
+        ] {
+            let entries = ENTRIES.replace(from, to);
+            let seven_zip = SevenZipOutput {
+                entries: &entries,
+                ..good
+            };
+            assert!(refused(&report(&program), seven_zip, &trees(), &trees()));
+        }
         Ok(())
     }
 
