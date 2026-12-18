@@ -268,6 +268,15 @@ fn c_program(
     let include = library.join("include");
     let lib = library.join("lib");
     if compiler.is_like_msvc() {
+        // cl.exe and link.exe do not read a `\\?\` path: cl did not find
+        // `arcforge.h` in a canonical include folder.
+        let plain = super::msi::plain;
+        let (include, folder, program, lib) = (
+            plain(&include),
+            plain(&folder),
+            plain(&program),
+            plain(&lib),
+        );
         command
             .args([
                 "/nologo",

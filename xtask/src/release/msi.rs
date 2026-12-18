@@ -61,9 +61,9 @@ const MAY_SKIP: &[(&str, &str)] = &[(
 /// The version of the older package: lower than every release version.
 const OLDER_VERSION: &str = "0.0.1";
 
-/// A path for WiX and PowerShell: without the `\\?\` prefix
-/// `fs::canonicalize` adds on Windows.
-fn plain(path: &Path) -> PathBuf {
+/// A path for WiX, PowerShell and the MSVC tools: without the `\\?\`
+/// prefix `fs::canonicalize` adds on Windows.
+pub(super) fn plain(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
         Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
