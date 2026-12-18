@@ -155,6 +155,8 @@ public sealed class ArcForgeMarquee
         public string Phase, Pane, Direction;
         public bool AnimationsEnabled;
         public int EndpointMilliseconds, LargestSampleGapMilliseconds;
+        // Changed readings that the next read did not repeat; see TrackMotion.
+        public int UnconfirmedReads;
         // Each pair contains elapsed milliseconds and the observed pane width.
         public List<int[]> Samples = new List<int[]>();
     }
@@ -465,11 +467,29 @@ public sealed class ArcForgeMarquee
         while (clock.ElapsedMilliseconds < 550)
         {
             var widths = PaneWidths(strip, graphics);
-            if (widths[1 - pane] != other)
-                throw new InvalidOperationException($"The other pane moved during {label}: {string.Join(", ", widths)}.");
             int now = (int)clock.ElapsedMilliseconds;
             maxGap = Math.Max(maxGap, now - previousTime);
             previousTime = now;
+            if (widths[pane] != previous || widths[1 - pane] != other)
+            {
+                // A read can land while a software-rendered frame is still
+                // being copied to the screen. It then holds parts of two
+                // frames, no column of the strip is all divider, and the pane
+                // reads as closed: ARM64 once read 19 px, then 0, while opening.
+                // Take a changed reading only when the next read repeats it.
+                var seen = (Bitmap)strip.Clone();
+                var again = PaneWidths(strip, graphics);
+                if (again[0] != widths[0] || again[1] != widths[1])
+                {
+                    if (transition.UnconfirmedReads++ == 0)
+                        seen.Save(Path.Combine(output, label + "-unconfirmed-read.png"), ImageFormat.Png);
+                    seen.Dispose();
+                    continue;
+                }
+                seen.Dispose();
+            }
+            if (widths[1 - pane] != other)
+                throw new InvalidOperationException($"The other pane moved during {label}: {string.Join(", ", widths)}.");
             int width = widths[pane];
             if (width != previous)
             {
@@ -498,7 +518,7 @@ public sealed class ArcForgeMarquee
         if (previous != end || (enabled ? intermediate < 2 : intermediate != 0 || endpoint > 400 || maxGap > 125))
         {
             Capture(label + "-unexpected");
-            throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
+            throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms, unconfirmed reads {transition.UnconfirmedReads}. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
         }
         if (needsIntermediateFrame && !savedIntermediate)
             throw new InvalidOperationException($"Could not capture an intermediate desktop frame during {label}.");
