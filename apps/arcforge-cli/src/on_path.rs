@@ -145,6 +145,29 @@ fn same(first: &Path, second: &Path) -> bool {
 mod tests {
     use super::*;
 
+    /// A folder of its own for one test, removed after it.
+    struct Root(PathBuf);
+
+    impl Root {
+        fn new(test: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("arcforge-on-path-{test}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     fn program(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, b"#!/bin/sh\n").unwrap();
@@ -157,7 +180,7 @@ mod tests {
 
     #[test]
     fn another_afc_first_on_path_is_named() {
-        let root = tempfile::tempdir().unwrap();
+        let root = Root::new("first");
         let ours = root.path().join("app").join(NAMES[0]);
         let theirs = root.path().join("other").join(NAMES[0]);
         program(&ours);
@@ -183,7 +206,7 @@ mod tests {
 
     #[test]
     fn this_afc_first_on_path_names_the_others_after_it() {
-        let root = tempfile::tempdir().unwrap();
+        let root = Root::new("after");
         let ours = root.path().join("app").join(NAMES[0]);
         let theirs = root.path().join("other").join(NAMES[0]);
         program(&ours);
@@ -209,7 +232,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_to_this_program_is_this_program() {
-        let root = tempfile::tempdir().unwrap();
+        let root = Root::new("link");
         let ours = root.path().join("ArcForge.app/Contents/MacOS/afc");
         program(&ours);
         let bin = root.path().join("bin");
