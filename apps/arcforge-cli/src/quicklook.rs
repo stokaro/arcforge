@@ -2,7 +2,7 @@
 //! Mac (#684). It asks `pluginkit` and reads Info.plist files; it changes
 //! nothing.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,20 +12,12 @@ use arcforge_core::quicklook::{
     status,
 };
 
-use super::{Output, error_output, escape_display, json_output, usage_error};
+use super::{Output, error_output, escape_display, json_output};
 
 /// The extension's place in the app that also holds this program.
 const BUNDLED: &str = "Contents/PlugIns/ArcForgeQuickLook.appex";
 
-pub(super) fn run(args: &[OsString]) -> Output {
-    let json = match args {
-        [command] if command == "status" => false,
-        [command, json] if command == "status" && json == "--json" => true,
-        _ => return usage_error("quicklook takes status, with --json if needed"),
-    };
-    if !cfg!(target_os = "macos") {
-        return usage_error("quicklook status is about macOS Quick Look and works only there");
-    }
+pub(super) fn run(json: bool) -> Output {
     match read_status() {
         Ok(status) if json => {
             json_output(serde_json::json!({"kind":"quicklook-status", "data":status}))
@@ -40,7 +32,7 @@ pub(super) fn run(args: &[OsString]) -> Output {
         ),
         Err(message) => Output {
             code: 1,
-            text: format!("arcforge-cli: {}\n", escape_display(&message)),
+            text: format!("error: {}\n", escape_display(&message)),
         },
     }
 }
@@ -220,14 +212,20 @@ Next steps
 
     #[test]
     fn only_the_documented_form_is_accepted() {
+        use crate::cli::{System, read};
         for args in [
-            &[][..],
-            &["reset"],
+            &["reset"][..],
             &["status", "--csv"],
             &["status", "--json", "--json"],
         ] {
-            let args: Vec<OsString> = args.iter().map(Into::into).collect();
-            assert_eq!(run(&args).code, 2, "{args:?}");
+            let args: Vec<_> = std::iter::once(&"quicklook")
+                .chain(args)
+                .map(std::ffi::OsString::from)
+                .collect();
+            let Err(mistake) = read(&args, System::MacOs) else {
+                panic!("{args:?} was accepted");
+            };
+            assert_eq!(mistake.output().code, 2, "{args:?}");
         }
     }
 
@@ -236,7 +234,7 @@ Next steps
     #[cfg(target_os = "macos")]
     #[test]
     fn this_mac_gives_an_answer() {
-        let output = run(&["status".into(), "--json".into()]);
+        let output = run(true);
         let value: serde_json::Value = serde_json::from_str(&output.text).unwrap();
         assert_eq!(
             (output.code, &value["kind"]),

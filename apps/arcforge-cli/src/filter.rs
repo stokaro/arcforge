@@ -2,7 +2,6 @@
 //! what they choose.
 
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -13,7 +12,8 @@ use arcforge_core::archive::{
     NewFolders, SizeRule, SizeTest, TextRule, TextTest, escape_display, filter_archive,
 };
 
-use super::create::parse_size;
+use super::cli::args;
+use super::cli::usage::Usage;
 use super::{Output, error_output, json_output, listing_csv};
 
 /// The filter options as the command line has them.
@@ -43,74 +43,44 @@ pub(crate) struct Filter {
 }
 
 impl FilterArguments {
-    /// The options that may be repeated.
-    pub const REPEATABLE: [&str; 3] = ["--include", "--exclude", "--kind"];
-
-    /// Whether `option` is one of them, and if it is, whether a value
-    /// follows it.
-    pub fn takes_value(option: &str) -> Option<bool> {
-        match option {
-            "--filter" | "--include" | "--exclude" | "--kind" | "--larger-than"
-            | "--smaller-than" | "--older-than" | "--newer-than" => Some(true),
-            "--match-case" | "--gitignore" | "--list-affected" => Some(false),
-            _ => None,
-        }
-    }
-
-    pub fn set(&mut self, option: &str, value: &OsStr) -> Result<(), String> {
-        if option == "--filter" {
-            if value.is_empty() {
-                return Err("--filter requires the path of a rules file".into());
-            }
-            self.file = Some(PathBuf::from(value));
-            return Ok(());
-        }
-        let text = value
-            .to_str()
-            .ok_or_else(|| format!("{option} requires a UTF-8 value"))?;
-        match option {
-            "--include" => self.includes.push(glob(text)),
-            "--exclude" => self.excludes.push(glob(text)),
-            "--kind" => self.kinds.push(match text {
-                "file" => FilterKind::File,
-                "folder" => FilterKind::Folder,
-                "empty-folder" => FilterKind::EmptyFolder,
-                "link" => FilterKind::Link,
-                "special" => FilterKind::Special,
-                _ => {
-                    return Err("--kind must be file, folder, empty-folder, link or special".into());
-                }
-            }),
-            "--larger-than" | "--smaller-than" => {
-                self.conditions.push(FilterRule::Size(SizeRule {
-                    test: if option == "--larger-than" {
-                        SizeTest::LargerThan
-                    } else {
-                        SizeTest::SmallerThan
-                    },
-                    value: parse_size(Some(text), option)?,
-                }))
-            }
-            "--older-than" | "--newer-than" => {
+    pub fn new(filter: args::Filter, gitignore: bool, list: bool) -> Self {
+        let size = |test, value| FilterRule::Size(SizeRule { test, value });
+        let mut conditions: Vec<_> = filter
+            .larger_than
+            .map(|value| size(SizeTest::LargerThan, value))
+            .into_iter()
+            .chain(
+                filter
+                    .smaller_than
+                    .map(|value| size(SizeTest::SmallerThan, value)),
+            )
+            .collect();
+        let dates = [
+            (filter.older_than, DateTest::OlderThan, DateTest::Before),
+            (filter.newer_than, DateTest::NewerThan, DateTest::Since),
+        ];
+        for (value, age, date) in dates {
+            if let Some(value) = value {
                 // An age ends in its unit, a date in a digit or in Z.
-                let age = text.ends_with(['h', 'd', 'w']);
-                let test = match (option, age) {
-                    ("--older-than", true) => DateTest::OlderThan,
-                    ("--older-than", false) => DateTest::Before,
-                    (_, true) => DateTest::NewerThan,
-                    (_, false) => DateTest::Since,
+                let test = if value.ends_with(['h', 'd', 'w']) {
+                    age
+                } else {
+                    date
                 };
-                self.conditions.push(FilterRule::Modified(DateRule {
-                    test,
-                    value: text.to_owned(),
-                }));
+                conditions.push(FilterRule::Modified(DateRule { test, value }));
             }
-            "--match-case" => self.match_case = true,
-            "--gitignore" => self.gitignore = true,
-            "--list-affected" => self.list = true,
-            _ => unreachable!("a filter option"),
         }
-        Ok(())
+        Self {
+            file: filter.filter,
+            includes: filter.include.iter().map(|text| glob(text)).collect(),
+            excludes: filter.exclude.iter().map(|text| glob(text)).collect(),
+            kinds: filter.kind,
+            conditions,
+            match_case: filter.match_case,
+            gitignore,
+            list,
+            resolved: None,
+        }
     }
 
     fn has_short_rules(&self) -> bool {
@@ -131,20 +101,11 @@ impl FilterArguments {
         self.file.is_some() || self.includes_by_short_rules()
     }
 
-    /// Whether there is an option for files on disk.
-    pub fn wants_inputs(&self) -> bool {
-        self.gitignore
-    }
-
-    pub fn wants_list(&self) -> bool {
-        self.list
-    }
-
     /// The rules of the options, for a preset to be resolved with.
-    pub fn chosen_rules(&self) -> Result<Option<FilterRules>, String> {
+    pub fn chosen_rules(&self) -> Result<Option<FilterRules>, Usage> {
         self.check()?;
         match &self.file {
-            Some(path) => read_rules(path).map(Some),
+            Some(path) => Ok(Some(read_rules(path)?)),
             None => Ok(self.clone().rules()),
         }
     }
@@ -160,25 +121,31 @@ impl FilterArguments {
         };
     }
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), Usage> {
         if self.file.is_some() && (self.has_short_rules() || self.match_case) {
-            return Err(
-                "--filter names a file with the whole filter; the other filter options cannot be combined with it"
-                    .into(),
-            );
+            return Err(Usage::conflict(
+                "'--filter' names a file with the whole filter. The other filter options cannot be combined with it",
+            )
+            .about("--filter"));
         }
         if self.match_case && self.includes.is_empty() && self.excludes.is_empty() {
-            return Err("--match-case applies to --include and --exclude".into());
+            return Err(Usage::prerequisite(
+                "'--match-case' is about '--include' and '--exclude', and both are missing",
+            )
+            .about("--match-case"));
         }
         Ok(())
     }
 
     /// Read the rules file, if any, and check the rules. Call it when the
     /// other options are known to be right.
-    pub fn finish(self) -> Result<Filter, String> {
+    pub fn finish(self) -> Result<Filter, Usage> {
         self.check()?;
         if self.list && !self.has_rules() {
-            return Err("--list-affected needs a filter, such as --include '*.log'".into());
+            return Err(Usage::prerequisite(
+                "'--list-affected' needs a filter, such as --include '*.log'",
+            )
+            .about("--list-affected"));
         }
         let (gitignore, list) = (self.gitignore, self.list);
         let program = match &self.file {
@@ -498,8 +465,6 @@ pub(crate) fn nothing_taken(operation: &str, json: bool) -> Output {
     }
     Output {
         code: 4,
-        text: format!(
-            "arcforge-cli: the filter takes no entries, so there is nothing to {operation}.\n"
-        ),
+        text: format!("error: the filter takes no entries, so there is nothing to {operation}.\n"),
     }
 }

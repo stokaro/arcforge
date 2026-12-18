@@ -5,7 +5,7 @@ use super::*;
 /// Run `extract` with `args` as given, without the `--output` that
 /// [`extract`] adds.
 fn extract_with(archive: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("extract")
         .args(args)
         .arg("--")
@@ -56,10 +56,9 @@ fn a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement
 
     let archive = fixture.0.join("partial.zip");
     success(
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-            .args(["create", "--json", "--compression", "stored", "--output"])
+        Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["create", "--json", "--compression", "stored", "--"])
             .arg(&archive)
-            .arg("--")
             .args([&first, &broken, &later])
             .output()
             .unwrap(),
@@ -235,11 +234,7 @@ fn preserve_metadata_previews_and_restores_a_file_without_changing_defaults() {
         .set_modified(modified)
         .unwrap();
     let archive = fixture.0.join("dated.zip");
-    success(cli(
-        "create",
-        &input,
-        &["--json", "--output", archive.to_str().unwrap()],
-    ));
+    success(create(&archive, &input, &["--json"]));
     let original = fs::read(&archive).unwrap();
     let destination = fixture.0.join("preserved");
     let preview = success(extract(
@@ -378,7 +373,7 @@ fn a_signal_during_an_extraction_reports_the_status_the_shell_sees() {
     sparse_zip(&archive, "target", 1 << 30);
     for (signal, number, code) in [(Signal::INT, 2, 130), (Signal::TERM, 15, 143)] {
         let destination = fixture.0.join(format!("out-{number}"));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(["extract", "--json", "--output"])
             .arg(&destination)
             .arg("--")
@@ -437,7 +432,7 @@ fn an_interrupt_removes_a_stage_in_the_session_folder() {
     fs::create_dir(&destination).unwrap();
     fs::write(destination.join("target"), b"old").unwrap();
     fs::set_permissions(&destination, fs::Permissions::from_mode(0o777)).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("extract")
         .args(["--into", destination.to_str().unwrap()])
         .args(["--if-exists", "replace", "--"])

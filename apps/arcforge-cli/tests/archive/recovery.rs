@@ -1,6 +1,6 @@
 //! RAR recovery volumes and recovery records through the CLI (#83):
-//! `check-volumes` says which volumes are missing or damaged and exits 10
-//! when one is, `rebuild-volumes` writes them again as RAR's `rc` does,
+//! `volumes check` says which volumes are missing or damaged and exits 10
+//! when one is, `volumes rebuild` writes them again as RAR's `rc` does,
 //! `repair` writes a repaired copy as RAR's `r` does, and `create` adds
 //! both to a new archive.
 
@@ -9,8 +9,8 @@ use super::volumes::native_paths;
 use super::*;
 
 fn run(command: &str, args: &[&str], target: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .arg(command)
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(command.split(' '))
         .args(args)
         .arg("--")
         .arg(target)
@@ -35,34 +35,37 @@ fn check_volumes_finds_a_missing_volume_and_rebuild_volumes_writes_it_again() {
     recovery_sets(&fixture);
     for set in ["rev3", "rev5"] {
         let first = fixture.0.join(format!("{set}.part1.rar"));
-        let intact = success(run("check-volumes", &["--json"], &first));
+        let intact = success(run("volumes check", &["--json"], &first));
         assert_eq!(conditions(&intact), ["intact"; 4]);
         assert_eq!(intact["data"]["check"]["can_rebuild"], true);
 
         let second = fixture.0.join(format!("{set}.part2.rar"));
         let original = fs::read(&second).unwrap();
         fs::remove_file(&second).unwrap();
-        let output = run("check-volumes", &["--json"], &first);
+        let output = run("volumes check", &["--json"], &first);
         assert_eq!(output.status.code(), Some(10));
         let missing: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(
             conditions(&missing),
             ["intact", "missing", "intact", "intact"]
         );
-        let output = run("check-volumes", &[], &first);
+        let output = run("volumes check", &[], &first);
         assert_eq!(output.status.code(), Some(10));
         assert!(output.stderr.is_empty());
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains("1 missing"), "{text}");
-        assert!(text.contains("Rebuild with rebuild-volumes."), "{text}");
+        assert!(
+            text.contains("Rebuild with 'afc volumes rebuild'."),
+            "{text}"
+        );
 
-        let rebuilt = success(run("rebuild-volumes", &["--json"], &first));
+        let rebuilt = success(run("volumes rebuild", &["--json"], &first));
         assert_eq!(
             native_paths(&rebuilt["data"]["report"]["written"]),
             std::slice::from_ref(&second)
         );
         assert_eq!(fs::read(&second).unwrap(), original, "{set}");
-        let output = run("rebuild-volumes", &[], &first);
+        let output = run("volumes rebuild", &[], &first);
         assert!(output.status.success());
         assert!(
             String::from_utf8_lossy(&output.stdout).contains("Nothing to rebuild."),
@@ -82,13 +85,16 @@ fn a_damaged_volume_is_rebuilt_only_into_another_folder() {
     damaged[500] ^= 0x11;
     fs::write(&third, &damaged).unwrap();
     let first = fixture.0.join("rev5.part1.rar");
-    let output = run("check-volumes", &[], &first);
+    let output = run("volumes check", &[], &first);
     assert_eq!(output.status.code(), Some(10));
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("Damaged"), "{text}");
-    assert!(text.contains("--output DIR"), "{text}");
+    assert!(
+        text.contains("'afc volumes rebuild' and --output, a folder outside the set"),
+        "{text}"
+    );
 
-    let output = run("rebuild-volumes", &[], &first);
+    let output = run("volumes rebuild", &[], &first);
     assert_eq!(output.status.code(), Some(4));
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("never replaced"),
@@ -101,7 +107,7 @@ fn a_damaged_volume_is_rebuilt_only_into_another_folder() {
     fs::create_dir(&elsewhere).unwrap();
     let target = elsewhere.to_str().unwrap();
     success(run(
-        "rebuild-volumes",
+        "volumes rebuild",
         &["--json", "--output", target],
         &first,
     ));
@@ -129,7 +135,7 @@ fn an_archive_that_does_not_open_points_to_its_recovery_data() {
         shown.contains("rebuild its missing or damaged volumes"),
         "{shown}"
     );
-    assert!(shown.contains("with rebuild-volumes."), "{shown}");
+    assert!(shown.contains("with 'afc volumes rebuild'."), "{shown}");
 
     fs::remove_file(fixture.0.join("rev5.part2.rar")).unwrap();
     let first = fixture.0.join("rev5.part1.rar");
@@ -144,7 +150,7 @@ fn an_archive_that_does_not_open_points_to_its_recovery_data() {
         fs::remove_file(fixture.0.join(name)).unwrap();
     }
     let shown = text(run("list", &[], &first));
-    assert!(!shown.contains("rebuild-volumes"), "{shown}");
+    assert!(!shown.contains("volumes rebuild"), "{shown}");
 
     // A changed byte in the main header fails its CRC32.
     let mut broken = fs::read(
@@ -158,7 +164,7 @@ fn an_archive_that_does_not_open_points_to_its_recovery_data() {
     let output = run("list", &[], &path);
     assert_eq!(output.status.code(), Some(9));
     let shown = text(output);
-    assert!(shown.contains("repair FILE --output NEW"), "{shown}");
+    assert!(shown.contains("'afc repair <rar> -o <file>'"), "{shown}");
     assert_eq!(shown.matches("checksum mismatch").count(), 2, "{shown}");
 }
 
@@ -214,27 +220,29 @@ fn create_adds_a_recovery_record_and_recovery_volumes() {
         })
         .collect();
     fs::write(&input, &bytes).unwrap();
-    let create = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let create = |name: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_afc"))
             .arg("create")
+            .arg(fixture.0.join(name))
             .arg(&input)
-            .arg("--output")
-            .arg(fixture.0.join("Backup.rar"))
             .args(args)
             .output()
             .unwrap()
     };
-    let created = success(create(&[
-        "--format",
-        "rar",
-        "--volume-size",
-        "16KiB",
-        "--recovery-record",
-        "5%",
-        "--recovery-volumes",
-        "2",
-        "--json",
-    ]));
+    let created = success(create(
+        "Backup.rar",
+        &[
+            "--format",
+            "rar",
+            "--volume-size",
+            "16KiB",
+            "--recovery-record",
+            "5%",
+            "--recovery-volumes",
+            "2",
+            "--json",
+        ],
+    ));
     let volumes = native_paths(&created["data"]["report"]["volumes"]);
     let recovery = native_paths(&created["data"]["report"]["recovery_volumes"]);
     assert_eq!(
@@ -244,7 +252,7 @@ fn create_adds_a_recovery_record_and_recovery_volumes() {
             .collect::<Vec<_>>(),
         ["Backup.part01.rev", "Backup.part02.rev"]
     );
-    let check = success(run("check-volumes", &["--json"], &volumes[0]));
+    let check = success(run("volumes check", &["--json"], &volumes[0]));
     assert_eq!(conditions(&check), vec!["intact"; volumes.len()]);
     assert_eq!(
         check["data"]["check"]["recovery_volumes"]
@@ -270,21 +278,44 @@ fn create_adds_a_recovery_record_and_recovery_volumes() {
     assert_eq!(fs::read(&repaired).unwrap(), first);
 
     // Recovery volumes need a RAR 5 volume set; a bad percent is refused.
-    for args in [
-        &["--format", "rar", "--recovery-volumes", "2"][..],
-        &[
-            "--format",
-            "rar4",
-            "--volume-size",
-            "32KiB",
-            "--recovery-volumes",
-            "1",
-        ][..],
-        &["--format", "rar", "--recovery-record", "0"][..],
-        &["--format", "rar", "--recovery-record", "101%"][..],
-        &["--format", "zip", "--recovery-record", "3"][..],
+    for (name, args, message) in [
+        (
+            "Other.rar",
+            &["--recovery-volumes", "2"][..],
+            "is about a volume set and needs '--volume-size'",
+        ),
+        (
+            "Other.rar",
+            &[
+                "--format",
+                "rar4",
+                "--volume-size",
+                "32KiB",
+                "--recovery-volumes",
+                "1",
+            ],
+            "'--recovery-volumes' does not apply to rar4. It is for rar",
+        ),
+        (
+            "Other.rar",
+            &["--recovery-record", "0"],
+            "'--recovery-record' does not accept",
+        ),
+        (
+            "Other.rar",
+            &["--recovery-record", "101%"],
+            "'--recovery-record' does not accept",
+        ),
+        (
+            "Other.zip",
+            &["--recovery-record", "3"],
+            "'--recovery-record' does not apply to zip. It is for rar and rar4",
+        ),
     ] {
-        let output = create(args);
+        let output = create(name, args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(text.contains(message), "{args:?}: {text}");
+        assert!(!fixture.0.join(name).exists());
     }
 }

@@ -3,13 +3,14 @@
 //! test, a hash or a save), and of a new archive, a split or a join, on
 //! stderr when it is a terminal.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{WorkPhase, WorkProgress, WorkProgressSink};
 
+use crate::cli::style;
 use crate::open_progress::{erase, rewrite};
 
 /// Work that ends within this time shows no progress line.
@@ -33,7 +34,7 @@ impl WorkLine {
     /// A line for work that counts `unit`, as a split counts "parts".
     pub(crate) fn counting(action: &'static str, unit: &'static str) -> Self {
         let shown = Arc::new(AtomicUsize::new(0));
-        if !io::stderr().is_terminal() {
+        if !style::shows_progress() {
             return Self {
                 sink: WorkProgressSink::default(),
                 shown,

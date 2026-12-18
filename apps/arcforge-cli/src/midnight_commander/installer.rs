@@ -14,37 +14,12 @@ use std::path::{Path, PathBuf};
 
 use arcforge_core::archive::escape_display;
 
-use super::super::{Output, usage_error};
+use super::super::Output;
+use crate::cli::commands::{McMenu, McMenuChange, McProfile, McViewInstall};
 use discovery::Profile;
 use ownership::Edit;
 
 pub(super) const MENU_PROTOCOL: u8 = 1;
-const HELP: &str = "Usage: arcforge-cli mc plan|install|uninstall [options]
-       arcforge-cli mc plan-view|install-view --host PATH --qualification REPORT [options]
-       arcforge-cli mc plan-view --remove | uninstall-view [options]
-       arcforge-cli mc prepare-view PRIVATE-DIRECTORY ZIP [filename options]
-       arcforge-cli mc open-view DESCRIPTOR --mc PATH --qualification REPORT
-       arcforge-cli mc prune-views PRIVATE-DIRECTORY [--all]
-
-  plan                Inspect F2 installation without changing the user profile
-  plan --remove       Inspect removal without changing the user profile
-  install             Install or update the F2 action
-  uninstall           Remove the ArcForge-owned F2 action
-  plan-view           Inspect descriptor association changes
-  install-view        Install or update the qualified descriptor association
-  uninstall-view      Remove the ArcForge-owned descriptor association
-  prepare-view        Prepare a read-only descriptor for a qualified extfs host
-  open-view           Open a descriptor in a separate qualified MC session
-  prune-views         Remove descriptors whose archive is gone or changed
-  prune-views --all   Remove every descriptor in the directory
-
-  --mc PATH           Midnight Commander executable (default: mc on PATH)
-  --host PATH         Absolute path to a separately qualified MC executable
-  --qualification FILE  Absolute path to the local qualification report
-  --config-dir DIR    Explicit absolute user config directory
-  --data-dir DIR      Explicit absolute user data directory
-";
-
 struct Options {
     target: Target,
     apply: bool,
@@ -59,79 +34,58 @@ enum Target {
     View(Option<(PathBuf, PathBuf)>),
 }
 
-impl Options {
-    fn parse(args: &[OsString]) -> Result<Self, String> {
-        let Some((action, args)) = args.split_first() else {
-            return Err("choose Midnight Commander integration commands from mc --help".into());
+impl From<McMenu> for Options {
+    fn from(menu: McMenu) -> Self {
+        let (change, install) = match menu {
+            McMenu::Install(change) => (change, true),
+            McMenu::Uninstall(change) => (change, false),
         };
-        let (apply, mut install, is_view) = match action.to_str() {
-            Some("plan") => (false, true, false),
-            Some("install") => (true, true, false),
-            Some("uninstall") => (true, false, false),
-            Some("plan-view") => (false, true, true),
-            Some("install-view") => (true, true, true),
-            Some("uninstall-view") => (true, false, true),
-            _ => {
-                return Err("choose Midnight Commander integration commands from mc --help".into());
-            }
-        };
-        let (mut mc, mut config, mut data) = (None, None, None);
-        let (mut host, mut qualification) = (None, None);
-        let mut args = args.iter();
-        while let Some(argument) = args.next() {
-            if argument == "--remove" && !apply && install {
-                install = false;
-                continue;
-            }
-            let take_path = |args: &mut std::slice::Iter<'_, OsString>| {
-                args.next()
-                    .map(PathBuf::from)
-                    .filter(|path| path.is_absolute())
-                    .ok_or("profile overrides and qualification inputs require absolute paths")
-            };
-            match argument.to_str() {
-                Some("--mc") if mc.is_none() => {
-                    mc = Some(
-                        args.next()
-                            .filter(|value| !value.is_empty())
-                            .ok_or("--mc requires an executable path")?
-                            .clone(),
-                    );
-                }
-                Some("--config-dir") if config.is_none() => config = Some(take_path(&mut args)?),
-                Some("--data-dir") if data.is_none() => data = Some(take_path(&mut args)?),
-                Some("--host") if is_view && host.is_none() => host = Some(take_path(&mut args)?),
-                Some("--qualification") if is_view && qualification.is_none() => {
-                    qualification = Some(take_path(&mut args)?);
-                }
-                _ => {
-                    return Err(
-                        "unknown or repeated Midnight Commander option; run mc --help".into(),
-                    );
-                }
-            }
-        }
-        let target = match (is_view, install, host, qualification) {
-            (false, _, _, _) => Target::Menu,
-            (true, true, Some(host), Some(report)) => Target::View(Some((host, report))),
-            (true, false, None, None) => Target::View(None),
-            (true, true, _, _) => {
-                return Err("view installation requires --host and --qualification".into());
-            }
-            (true, false, _, _) => return Err(
-                "view removal uses the installed rule and does not take --host or --qualification"
-                    .into(),
-            ),
-        };
-        Ok(Self {
-            target,
-            apply,
-            install,
-            mc: mc.unwrap_or_else(|| OsString::from("mc")),
-            config,
-            data,
-        })
+        Self::new(Target::Menu, install, change.dry_run, change.profile)
     }
+}
+
+impl Options {
+    fn new(target: Target, install: bool, dry_run: bool, profile: McProfile) -> Self {
+        Self {
+            target,
+            apply: !dry_run,
+            install,
+            mc: profile.mc.unwrap_or_else(|| OsString::from("mc")),
+            config: profile.config_dir,
+            data: profile.data_dir,
+        }
+    }
+}
+
+/// What a run changed, or would change.
+struct Change {
+    done: &'static str,
+    planned: &'static str,
+}
+
+/// `text` with the result of the run. A preview says first that nothing was
+/// changed, so that it cannot be taken for an applied change.
+fn outcome(text: String, change: Option<&Change>, applied: bool, next: &str) -> String {
+    let mut lines = String::new();
+    if !applied {
+        lines.push_str("Preview. No changes made.\n");
+    }
+    lines.push_str(&text);
+    lines.push_str(match change {
+        None => "The profile already matches this action. Nothing to change.",
+        Some(change) if applied => change.done,
+        Some(change) => change.planned,
+    });
+    lines.push('\n');
+    if change.is_some() {
+        lines.push_str(if applied {
+            next
+        } else {
+            "Run the same command without --dry-run to apply this."
+        });
+        lines.push('\n');
+    }
+    lines
 }
 
 pub(in crate::midnight_commander) fn escape(value: &str) -> String {
@@ -142,22 +96,34 @@ fn display(path: &Path) -> String {
     escape(&path.to_string_lossy())
 }
 
-pub(crate) fn run(args: &[OsString]) -> Output {
-    if args == ["--help"] || args == ["-h"] {
-        return Output {
-            code: 0,
-            text: HELP.into(),
-        };
-    }
-    let options = match Options::parse(args) {
-        Ok(options) => options,
-        Err(error) => return usage_error(&error),
-    };
+/// `mc menu …`.
+pub(crate) fn menu(menu: McMenu) -> Output {
+    run(Options::from(menu))
+}
+
+/// `mc view install`.
+pub(crate) fn install_view(install: McViewInstall) -> Output {
+    let target = Target::View(Some((install.host, install.qualification)));
+    run(Options::new(target, true, install.dry_run, install.profile))
+}
+
+/// `mc view uninstall`, which uses the installed rule.
+pub(crate) fn uninstall_view(uninstall: McMenuChange) -> Output {
+    let target = Target::View(None);
+    run(Options::new(
+        target,
+        false,
+        uninstall.dry_run,
+        uninstall.profile,
+    ))
+}
+
+fn run(options: Options) -> Output {
     match configure(options) {
         Ok(text) => Output { code: 0, text },
         Err(error) => Output {
             code: 1,
-            text: format!("arcforge-cli: {}\n", escape(&error)),
+            text: format!("error: {}\n", escape(&error)),
         },
     }
 }
@@ -249,7 +215,12 @@ fn configure(options: Options) -> Result<String, String> {
         let _ = writeln!(text, "F2 will run {}", display(executable));
     }
     if let Some(backup) = &backup {
-        let _ = writeln!(text, "Backup at {}", display(&profile.config.join(backup)));
+        let label = if options.apply {
+            "Backup at"
+        } else {
+            "A backup would be at"
+        };
+        let _ = writeln!(text, "{label} {}", display(&profile.config.join(backup)));
     }
     if let Some(local) = project_menu()? {
         let _ = writeln!(
@@ -258,16 +229,21 @@ fn configure(options: Options) -> Result<String, String> {
             display(&local)
         );
     }
-    let description = match edit {
-        Edit::None => "The profile already matches this action.",
-        Edit::Write(_) if options.install => {
-            "Write the ArcForge F2 block and preserve the existing menu entries."
-        }
-        Edit::Write(_) => "Remove the ArcForge F2 block and retain the other menu entries.",
-        Edit::Remove => "Remove ArcForge's unchanged user override to restore the fallback menu.",
+    let change = match edit {
+        Edit::None => None,
+        Edit::Write(_) if options.install => Some(Change {
+            done: "Wrote the ArcForge F2 action and kept the other menu entries.",
+            planned: "Would write the ArcForge F2 action and keep the other menu entries.",
+        }),
+        Edit::Write(_) => Some(Change {
+            done: "Removed the ArcForge F2 action and kept the other menu entries.",
+            planned: "Would remove the ArcForge F2 action and keep the other menu entries.",
+        }),
+        Edit::Remove => Some(Change {
+            done: "Removed the menu that only ArcForge had written. The fallback menu is in use again.",
+            planned: "Would remove the menu that only ArcForge wrote. The fallback menu would be in use again.",
+        }),
     };
-    text.push_str(description);
-    text.push('\n');
     if options.apply {
         storage::apply(
             &profile.config,
@@ -277,11 +253,9 @@ fn configure(options: Options) -> Result<String, String> {
             backup.as_deref(),
         )
         .map_err(|error| format!("could not update the Midnight Commander menu: {error}"))?;
-        if !matches!(edit, Edit::None) {
-            text.push_str("Open F2 again to load the updated menu.\n");
-        }
     }
-    Ok(text)
+    let next = "Open F2 again to load the updated menu.";
+    Ok(outcome(text, change.as_ref(), options.apply, next))
 }
 
 fn read_first(

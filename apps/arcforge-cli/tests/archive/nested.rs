@@ -14,12 +14,11 @@ pub(super) fn create_zip(folder: &Path, name: &str, files: &[(&str, &[u8])]) -> 
         paths.push(path);
     }
     let output = folder.join(name);
-    let status = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let status = Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
-        .args(&paths)
-        .arg("--output")
         .arg(&output)
-        .args(["--compression", "stored"])
+        .args(&paths)
+        .args(["--format", "zip", "--compression", "stored"])
         .output()
         .unwrap();
     assert!(
@@ -121,12 +120,13 @@ fn inner_opens_an_entry_read_only_and_reports_its_nesting_path() {
             copy.to_str().unwrap(),
         ],
     );
-    let failure = archive_failure(output);
+    assert_eq!(output.status.code(), Some(2));
+    let failure: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert!(
-        failure["data"]["error"]["detail"]
+        failure["data"]["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("inside"),
+            .contains("cannot change an archive inside another one"),
         "{failure}"
     );
     assert!(!copy.exists());
@@ -243,8 +243,8 @@ fn a_nested_decode_budget_requires_a_provider_that_enforces_it_during_the_copy()
     let inner = create_zip(&fixture.0, "inner.zip", &[("note.txt", b"verified note")]);
     let outer = fixture.0.join("outer.tar.gz");
     success(
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-            .args(["create", "--json", "--format", "tar.gz", "--output"])
+        Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["create", "--json", "--format", "tar.gz"])
             .arg(&outer)
             .arg(&inner)
             .output()
@@ -845,7 +845,7 @@ fn signal_during_copy(
 
     let outer = fixture.0.join("sparse.zip");
     sparse_zip(&outer, "inner.zip", 1 << 30);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("list")
         .arg(&outer)
         .args(["--inner", "0", "--json"])
@@ -905,7 +905,7 @@ fn a_command_leaves_no_session_folder_whether_it_ends_or_is_stopped() {
     fs::create_dir(&temporary).unwrap();
     let listing = success(cli("list", &outer, &["--json"]));
     let inner = entry_id(&listing, "inner.zip").to_string();
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("list")
         .arg(&outer)
         .args(["--json", "--inner", &inner])
@@ -959,7 +959,7 @@ fn an_entry_that_holds_its_own_archive_is_refused_as_a_cycle() {
     let temporary = fixture.0.join("tmp");
     fs::create_dir(&temporary).unwrap();
     let inner = |layers: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        Command::new(env!("CARGO_BIN_EXE_afc"))
             .arg("list")
             .arg("--json")
             .args(layers)
@@ -1064,9 +1064,9 @@ fn a_stale_view_of_an_inner_archive_exports_nothing() {
     let temporary = fixture.0.join("tmp");
     fs::create_dir(&temporary).unwrap();
     let export = |output: &Path| {
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-            .args(["export-entry", "--inner", &inner, "--entry", "0"])
-            .args(["--view-revision", &view, "--output"])
+        Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["export", "entry", "--inner", &inner, "--entry", "0"])
+            .args(["--json", "--view-revision", &view, "--output"])
             .arg(output)
             .arg("--")
             .arg(&outer)

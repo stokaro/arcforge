@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
-use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use arcforge_core::archive::post_action::PreparedPostActions;
 use arcforge_core::archive::{
@@ -14,10 +13,12 @@ use arcforge_core::archive::{
 
 use arcforge_core::settings::ZipWriteProfile;
 
-use super::post_actions;
+use super::cli::commands::Cleanup;
+use super::cli::usage::Usage;
+use super::options::ScriptBudget;
 use super::{
-    Output, ScriptBudget, ZIP_WRITE_LIMITS, archive_error, json_output, open_failure,
-    rewrite_review, save_error, usage_error, zip_write_profile,
+    Output, archive_error, json_output, open_failure, post_actions, rewrite_review, save_error,
+    warning_lines,
 };
 
 enum Destination {
@@ -59,10 +60,10 @@ struct Request {
     after: Option<Rc<post_actions::Actions>>,
 }
 
-pub(super) fn run(args: &[OsString]) -> Output {
-    let request = match parse(args) {
+pub(super) fn run(cleanup: Cleanup) -> Output {
+    let request = match request(cleanup) {
         Ok(request) => request,
-        Err(error) => return usage_error(&error),
+        Err(error) => return error.output(),
     };
     let Some(after) = request.after.clone() else {
         return clean(request);
@@ -156,7 +157,7 @@ fn clean(request: Request) -> Output {
                 None
             };
             if request.json {
-                return rewrite_review::plan_json("portable-cleanup-plan", &plan, rewrite);
+                return rewrite_review::plan_json("cleanup-plan", &plan, rewrite);
             }
             let mut text = format!("Plan {}\n", plan.id);
             for item in &plan.removals {
@@ -188,7 +189,7 @@ fn clean(request: Request) -> Output {
     if !plan.id.eq_ignore_ascii_case(&approved_plan) {
         return archive_error(
             ArchiveError::Unsupported(
-                "the reviewed cleanup plan changed; run portable-cleanup --dry-run again".into(),
+                "the reviewed cleanup plan changed; run the command with --dry-run again".into(),
             ),
             request.json,
         );
@@ -203,9 +204,7 @@ fn clean(request: Request) -> Output {
             );
         }
         return if request.json {
-            json_output(
-                serde_json::json!({"kind":"portable-cleanup", "data":{"plan":plan, "report":null}}),
-            )
+            json_output(serde_json::json!({"kind":"cleanup", "data":{"plan":plan, "report":null}}))
         } else {
             Output {
                 code: 0,
@@ -229,7 +228,7 @@ fn clean(request: Request) -> Output {
     }
     if request.json {
         json_output(
-            serde_json::json!({"kind":"portable-cleanup", "data":{"plan":plan, "report":saved.report}}),
+            serde_json::json!({"kind":"cleanup", "data":{"plan":plan, "report":saved.report}}),
         )
     } else {
         let mut text = format!(
@@ -237,135 +236,60 @@ fn clean(request: Request) -> Output {
             escape_display(&saved.report.destination),
             plan.removals.len()
         );
-        for warning in &saved.report.post_commit_warnings {
-            let _ = writeln!(text, "{}", escape_display(warning));
-        }
+        text.push_str(&warning_lines(&saved.report.post_commit_warnings));
         Output { code: 0, text }
     }
 }
 
-fn parse(args: &[OsString]) -> Result<Request, String> {
-    let started = Instant::now();
-    let mut args = args.iter();
-    let mut path = None;
-    let mut output = None;
-    let mut approved_plan = None;
-    let mut expected_rewrite = None;
-    let mut in_place = false;
-    let mut preview = false;
-    let mut json = false;
-    // The user ran the command, so opening has no limit unless a script
-    // sets one.
-    let mut open_limits = ArchiveLimits::user_started();
-    let mut zip_profile = ZipWriteProfile::default();
-    let mut after = post_actions::Options::default();
-    let mut seen = BTreeSet::new();
-    while let Some(argument) = args.next() {
-        if argument == "--" {
-            if path.is_some() || args.len() != 1 {
-                return Err("portable-cleanup takes exactly one ZIP".into());
-            }
-            path = args.next().map(PathBuf::from);
-            break;
-        }
-        if !argument.as_encoded_bytes().starts_with(b"-") {
-            if path.replace(PathBuf::from(argument)).is_some() {
-                return Err("portable-cleanup takes exactly one ZIP".into());
-            }
-            continue;
-        }
-        let flag = argument
-            .to_str()
-            .ok_or("use -- before an option-like ZIP path")?;
-        if after.take(flag, &mut args)? {
-            continue;
-        }
-        if !seen.insert(flag) {
-            return Err(format!("{flag} may be used once"));
-        }
-        let mut value = || {
-            args.next()
-                .filter(|arg| !arg.is_empty() && !arg.as_encoded_bytes().starts_with(b"-"))
-                .ok_or_else(|| format!("{flag} requires a value"))
-        };
-        match flag {
-            "--json" => json = true,
-            "--dry-run" => preview = true,
-            "--in-place" => in_place = true,
-            "--output" => output = Some(PathBuf::from(value()?)),
-            "--expect-plan" => {
-                approved_plan = Some(
-                    value()?
-                        .to_str()
-                        .filter(|id| {
-                            id.len() == 64 && id.bytes().all(|digit| digit.is_ascii_hexdigit())
-                        })
-                        .ok_or("--expect-plan requires the plan ID returned by --dry-run")?
-                        .to_owned(),
-                );
-            }
-            "--expect-rewrite" => {
-                expected_rewrite = Some(rewrite_review::parse_id(
-                    value()?
-                        .to_str()
-                        .ok_or("--expect-rewrite requires a review ID")?,
-                )?);
-            }
-            ZIP_WRITE_LIMITS => zip_profile = zip_write_profile(value()?)?,
-            "--max-entries" | "--max-read-bytes" | "--time-limit-seconds" => {
-                let number = value()?
-                    .to_str()
-                    .and_then(|text| text.parse::<u64>().ok())
-                    .filter(|&number| number > 0)
-                    .ok_or_else(|| format!("{flag} must be a positive integer"))?;
-                match flag {
-                    "--max-entries" => open_limits.max_entries = number,
-                    "--max-read-bytes" => open_limits.max_read_bytes = number,
-                    _ => open_limits.operation_timeout = std::time::Duration::from_secs(number),
-                }
-            }
-            _ => return Err(format!("unknown portable-cleanup option {flag:?}")),
-        }
-    }
-    let destination = match (in_place, output) {
-        (false, output) => output.map(Destination::NewFile),
-        (true, None) => Some(Destination::InPlace),
-        (true, Some(_)) => return Err("--in-place cannot be combined with --output".into()),
+fn request(cleanup: Cleanup) -> Result<Request, Usage> {
+    let destination = if cleanup.save.in_place {
+        Some(Destination::InPlace)
+    } else {
+        cleanup.save.output.map(Destination::NewFile)
     };
-    if preview && expected_rewrite.is_some() {
-        return Err("--expect-rewrite cannot be combined with --dry-run".into());
-    }
-    let action = match (preview, destination, approved_plan) {
-        (true, destination, None) => Action::Preview(destination),
-        (false, Some(destination), Some(approved_plan)) => Action::Save {
+    let action = if cleanup.dry_run {
+        Action::Preview(destination)
+    } else {
+        let (Some(destination), Some(approved_plan)) = (destination, cleanup.expect_plan) else {
+            return Err(Usage::missing(
+                "'cleanup' needs '--dry-run', or '--expect-plan' with '--output' or '--in-place'",
+            )
+            .about("--dry-run")
+            .next("Look at the plan and its ID with '--dry-run' first."));
+        };
+        Action::Save {
             destination,
             approved_plan,
-        },
-        _ => {
-            return Err(
-                "use --dry-run or choose --output ZIP or --in-place with --expect-plan ID".into(),
-            );
         }
     };
-    let budget = ScriptBudget {
-        started,
-        time: seen
-            .contains("--time-limit-seconds")
-            .then_some(open_limits.operation_timeout),
-        read_bytes: seen
-            .contains("--max-read-bytes")
-            .then_some(open_limits.max_read_bytes),
-        // A ZIP's methods have no window this option bounds.
-        memory: None,
-    };
+    // The user ran the command, so opening has no limit unless a script sets
+    // one.
+    let mut open_limits = ArchiveLimits::user_started();
+    let time = cleanup.work.time_limit_seconds.map(Duration::from_secs);
+    if let Some(entries) = cleanup.work.max_entries {
+        open_limits.max_entries = entries;
+    }
+    if let Some(bytes) = cleanup.work.max_read_bytes {
+        open_limits.max_read_bytes = bytes;
+    }
+    if let Some(time) = time {
+        open_limits.operation_timeout = time;
+    }
     Ok(Request {
-        path: path.ok_or("portable-cleanup requires one ZIP")?,
+        path: cleanup.archive,
         action,
-        expected_rewrite,
-        json,
+        expected_rewrite: cleanup.save.expect_rewrite,
+        json: cleanup.json.json,
         open_limits,
-        zip_profile,
-        budget,
-        after: after.into_actions(json, preview)?,
+        zip_profile: cleanup.zip.zip_write_limits.unwrap_or_default(),
+        budget: ScriptBudget {
+            started: Instant::now(),
+            time,
+            read_bytes: cleanup.work.max_read_bytes,
+            // A ZIP's methods have no window this option bounds.
+            memory: None,
+        },
+        after: post_actions::Options::from(cleanup.after)
+            .into_actions(cleanup.json.json, cleanup.dry_run)?,
     })
 }

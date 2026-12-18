@@ -10,10 +10,10 @@ fn private(fixture: &Fixture, name: &str) -> PathBuf {
 }
 
 fn prepare(directory: &Path, source: &Path, choices: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["mc", "prepare-view"])
-        .arg(directory)
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["mc", "view", "prepare"])
         .arg(source)
+        .arg(directory)
         .args(choices)
         .output()
         .unwrap()
@@ -30,7 +30,7 @@ fn path(output: Output) -> PathBuf {
 }
 
 fn callback(verb: &str, descriptor: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
     command
         .args(["__mc-extfs", verb])
         .arg(descriptor)
@@ -63,10 +63,10 @@ fn mc_extfs_open_refuses_a_negative_qualification_before_starting_the_host() {
     let host = fixture.0.join("host");
     fs::write(&host, b"#!/bin/sh\ntouch host-started\n").unwrap();
     fs::set_permissions(&host, fs::Permissions::from_mode(0o700)).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["mc", "open-view"])
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["mc", "view", "open"])
         .arg(&descriptor)
-        .arg("--mc")
+        .arg("--host")
         .arg(host)
         .arg("--qualification")
         .arg(report)
@@ -77,7 +77,7 @@ fn mc_extfs_open_refuses_a_negative_qualification_before_starting_the_host() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("the report did not qualify this host"),
+        String::from_utf8_lossy(&output.stderr).contains("the report does not qualify this host"),
         "{:?}",
         output.stderr
     );
@@ -298,8 +298,8 @@ fn mc_extfs_lists_an_archive_of_more_than_100000_paths() {
 }
 
 fn prune(directory: &Path, all: bool) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
-    command.args(["mc", "prune-views"]).arg(directory);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
+    command.args(["mc", "view", "prune"]).arg(directory);
     if all {
         command.arg("--all");
     }
@@ -363,8 +363,8 @@ fn mc_extfs_prune_refuses_a_shared_directory_and_unknown_options() {
     let refused = prune(&views, true);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert!(view.exists());
-    let usage = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["mc", "prune-views"])
+    let usage = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["mc", "view", "prune"])
         .arg(&views)
         .arg("--older")
         .output()
@@ -418,10 +418,10 @@ fn mc_extfs_refuses_split_and_encrypted_archives_before_writing_a_view() {
     for name in ["7zip-zipcrypto.zip", "7zip-aes256.zip"] {
         let encrypted = super::zip_passwords::archive(&fixture, name);
         // No terminal and no input: a prompt would fail or wait here.
-        let refused = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-            .args(["mc", "prepare-view"])
-            .arg(&views)
+        let refused = Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["mc", "view", "prepare"])
             .arg(&encrypted)
+            .arg(&views)
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();

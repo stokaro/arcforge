@@ -10,7 +10,7 @@ pub fn output(written: io::Result<()>) -> Output {
     match written {
         Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Output {
             code: 1,
-            text: format!("arcforge-cli: CSV output failed: {error}\n"),
+            text: format!("error: CSV output failed: {error}\n"),
         },
         _ => Output {
             code: 0,

@@ -173,10 +173,11 @@ fn a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input() {
     fs::write(input.join("a.txt"), b"the first file").unwrap();
     fs::write(input.join("b.txt"), b"the second file").unwrap();
     let zip = fixture.0.join("new.zip");
-    let create = |flags: &[&str], code| {
+    let create = |target: &[&str], flags: &[&str], code| {
         let mut args: Vec<&std::ffi::OsStr> = vec!["create".as_ref(), "--json".as_ref()];
+        args.extend(target.iter().map(std::ffi::OsStr::new));
+        args.extend([input.as_os_str(), "--password-stdin".as_ref()]);
         args.extend(flags.iter().map(std::ffi::OsStr::new));
-        args.extend(["--password-stdin".as_ref(), input.as_os_str()]);
         let output = with_stdin(&args, format!("{SENTINEL}\n").as_bytes());
         if code == 2 {
             assert_eq!(output.status.code(), Some(2));
@@ -185,12 +186,17 @@ fn a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input() {
         answer(&output, code).to_string()
     };
     let path = zip.to_str().unwrap().to_owned();
-    let created: Value = serde_json::from_str(&create(&["--output", &path], 0)).unwrap();
+    let created: Value = serde_json::from_str(&create(&[&path], &[], 0)).unwrap();
     assert_eq!(created["data"]["encrypted"], true);
-    let names = create(&["--output", &path, "--encrypt-names"], 2);
+    let names = create(&[&path], &["--encrypt-names"], 2);
     assert!(names.contains("cannot hide the names"), "{names}");
-    let tar = create(&["--output", &path, "--format", "tar"], 2);
-    assert!(tar.contains("only into ZIP, RAR and 7z archives"), "{tar}");
+    let tar = fixture.0.join("new.tar");
+    let refused = create(&[tar.to_str().unwrap()], &[], 2);
+    assert!(
+        refused.contains("only into ZIP, RAR and 7z archives"),
+        "{refused}"
+    );
+    assert!(!tar.exists());
 
     let tested = |path: &Path, password: &str| {
         let report = run(
@@ -204,11 +210,15 @@ fn a_zip_is_created_changed_and_unlocked_with_passwords_from_standard_input() {
     };
     assert_eq!(tested(&zip, SENTINEL), 3);
 
-    // Each output of --separate-into under the same password.
+    // Each output of --each under the same password.
     let folder = fixture.0.join("each");
     fs::create_dir(&folder).unwrap();
-    let batch: Value =
-        serde_json::from_str(&create(&["--separate-into", folder.to_str().unwrap()], 0)).unwrap();
+    let batch: Value = serde_json::from_str(&create(
+        &["--each", folder.to_str().unwrap(), "--format", "zip"],
+        &[],
+        0,
+    ))
+    .unwrap();
     assert_eq!(batch["data"]["encrypted"], true);
     assert_eq!(tested(&folder.join("notes.zip"), SENTINEL), 3);
 
@@ -320,7 +330,7 @@ fn the_password_command_refuses_what_it_cannot_do() {
             "password",
             &["--new-password-stdin", "--remove-password", "--in-place"]
         )
-        .contains("choose one of")
+        .contains("cannot be combined with '--")
     );
     assert!(
         refused("comment", &["--clear", "--remove-password", "--in-place"]).contains("password")
@@ -329,11 +339,7 @@ fn the_password_command_refuses_what_it_cannot_do() {
     refused("password", &["--new-password-stdin", "--in-place"]);
 
     let tar = fixture.0.join("other.tar.gz");
-    let created = cli(
-        "create",
-        &path,
-        &["--format", "tar.gz", "--output", tar.to_str().unwrap()],
-    );
+    let created = create(&tar, &path, &[]);
     assert!(created.status.success());
     let failure = run(
         "password",

@@ -66,7 +66,7 @@ pub(crate) fn emit(stdout: &mut dyn Write, report: &str, code: u8, notes: String
         Err(error) => {
             return Output {
                 code: 1,
-                text: format!("arcforge-cli: output failed: {error}\n"),
+                text: format!("error: output failed: {error}\n"),
             };
         }
     }
@@ -290,7 +290,7 @@ pub(crate) fn report(
                 };
                 let _ = writeln!(
                     notes,
-                    "arcforge-cli: {place}: {} (entry {}): {}",
+                    "error: {place}: {} (entry {}): {}",
                     escape_display(&entry.name),
                     entry.entry_id,
                     escape_display(&entry.verdict.reason().unwrap_or_default()),
@@ -299,23 +299,23 @@ pub(crate) fn report(
             for (path, reason) in &left_out {
                 let _ = writeln!(
                     notes,
-                    "arcforge-cli: not in the list: {}: {}",
+                    "error: not in the list: {}: {}",
                     escape_display(path),
                     escape_display(reason),
                 );
             }
             if report.recovered && code != 0 {
-                let _ = writeln!(notes, "arcforge-cli: {SCAN_NOTE}");
+                let _ = writeln!(notes, "error: {SCAN_NOTE}");
             }
             if code != 0 && report.outcome == TestOutcome::Verified {
                 // Only the paths left out keep this from exit 0.
                 let _ = writeln!(
                     notes,
-                    "arcforge-cli: every entry read was verified, but the list leaves out {} of them.",
+                    "error: every entry read was verified, but the list leaves out {} of them.",
                     left_out.len()
                 );
             } else if code != 0 {
-                let _ = writeln!(notes, "arcforge-cli: {}", summary(&report));
+                let _ = writeln!(notes, "error: {}", summary(&report));
             }
             emit(stdout, &list, code, notes)
         }
@@ -424,7 +424,7 @@ pub(crate) fn check(
     {
         return Output {
             code: 1,
-            text: format!("arcforge-cli: output failed: {error}\n"),
+            text: format!("error: output failed: {error}\n"),
         };
     }
     if code == 0 {
@@ -437,22 +437,22 @@ pub(crate) fn check(
     if summary.differs > 0 {
         let _ = writeln!(
             notes,
-            "arcforge-cli: {} of {lines} listed files did not match",
+            "error: {} of {lines} listed files did not match",
             summary.differs,
         );
     }
     if summary.missing + summary.not_read > 0 {
         let _ = writeln!(
             notes,
-            "arcforge-cli: {} listed files were not checked",
+            "error: {} listed files were not checked",
             summary.missing + summary.not_read
         );
     }
     if let Some(stopped) = &summary.stopped {
-        let _ = writeln!(notes, "arcforge-cli: the check stopped: {stopped}");
+        let _ = writeln!(notes, "error: the check stopped: {stopped}");
     }
     if summary.recovered {
-        let _ = writeln!(notes, "arcforge-cli: {SCAN_NOTE}");
+        let _ = writeln!(notes, "error: {SCAN_NOTE}");
     }
     Output { code, text: notes }
 }
@@ -504,6 +504,6 @@ fn list_error(path: &Path, error: ChecksumCheckError, json: bool) -> Output {
     }
     Output {
         code: 4,
-        text: format!("arcforge-cli: {}\n", escape_display(&error)),
+        text: format!("error: {}\n", escape_display(&error)),
     }
 }
