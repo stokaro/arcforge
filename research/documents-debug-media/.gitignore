@@ -1,0 +1,2 @@
+# The repository ignores build output by extension. These are inputs.
+!fixtures/*.pdb
