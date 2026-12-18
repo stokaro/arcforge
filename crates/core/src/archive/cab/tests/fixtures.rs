@@ -8,7 +8,16 @@ use super::super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, FilenamePolicy, open_archive,
 };
 
-const CORPUS: &str = include_str!("../../../../../../tests/fixtures/cab-corpus.txt");
+/// The corpus of cabinet tools (#86), and the Quantum cabinets of the test
+/// encoder (#828); cabextract, 7-Zip and expand.exe read both.
+const CORPORA: [&str; 2] = [
+    include_str!("../../../../../../tests/fixtures/cab-corpus.txt"),
+    include_str!("../../../../../../tests/fixtures/cab-quantum-corpus.txt"),
+];
+
+fn corpus_lines() -> impl Iterator<Item = &'static str> {
+    CORPORA.iter().flat_map(|corpus| corpus.lines())
+}
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -54,8 +63,7 @@ fn unhex(text: &str) -> Vec<u8> {
 
 /// Every cabinet of the corpus, by name.
 pub(super) fn fixtures() -> Vec<(&'static str, Vec<u8>)> {
-    CORPUS
-        .lines()
+    corpus_lines()
         .filter(|line| !line.starts_with('#') && !line.is_empty())
         .map(|line| {
             let (name, hex) = line.split_once(' ').unwrap();
@@ -76,7 +84,7 @@ pub(super) fn fixture(name: &str) -> Vec<u8> {
 /// cabinet or the first of a set.
 pub(super) fn expected() -> Vec<(&'static str, Vec<Expected>)> {
     let mut all: Vec<(&str, Vec<Expected>)> = Vec::new();
-    for line in CORPUS.lines() {
+    for line in corpus_lines() {
         let Some(line) = line.strip_prefix("# expect ") else {
             continue;
         };

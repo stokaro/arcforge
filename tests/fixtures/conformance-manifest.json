@@ -2796,9 +2796,9 @@
       "id": "msi/module/unsupported_method",
       "category": "unsupported_method",
       "from": "msi/module",
-      "mutation": [{"set": {"offset": 1514, "hex": "7215"}}],
+      "mutation": [{"set": {"offset": 1514, "hex": "0500"}}],
       "expect": {"operation": "raw_extract", "error": "unsupported"},
-      "note": "The embedded cabinet names Quantum level 7 in place of MSZIP. Its bytes remain available under Raw storage."
+      "note": "The embedded cabinet names method 5, which MS-CAB does not define, in place of MSZIP. Its bytes remain available under Raw storage."
     },
     {
       "id": "ole-cfb/storage-v3/truncated",

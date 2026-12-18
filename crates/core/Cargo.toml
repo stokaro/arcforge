@@ -43,6 +43,8 @@ pulldown-cmark.workspace = true
 zip = { workspace = true, features = ["aes-crypto"] }
 deflate64.workspace = true
 lzxd.workspace = true
+# Quantum folders of Microsoft cabinets (#828): ArcForge's own decoder.
+arcforge-quantum.workspace = true
 sha1.workspace = true
 sha3.workspace = true
 md-5.workspace = true

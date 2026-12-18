@@ -20,6 +20,7 @@ arcforge-platform-windows = { path = "crates/platform-windows" }
 arcforge-platform-fs = { path = "crates/platform-fs" }
 arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
+arcforge-quantum = { path = "crates/quantum" }
 arcforge-sfx = { path = "crates/sfx-windows" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 html5gum = { version = "=0.9.2", default-features = false }

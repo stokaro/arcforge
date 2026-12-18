@@ -108,10 +108,12 @@ impl Method {
             Self::Lzx { window } => Some(format!(
                 "the folder is compressed with LZX and a window of 2^{window} bytes, which MS-CAB does not define"
             )),
-            Self::Quantum { .. } => Some(format!(
-                "the folder is compressed with {}, which ArcForge does not decode (#{})",
-                self.label(),
-                super::QUANTUM_ISSUE
+            Self::Quantum {
+                window: arcforge_quantum::MIN_WINDOW_BITS..=arcforge_quantum::MAX_WINDOW_BITS,
+                ..
+            } => None,
+            Self::Quantum { window, .. } => Some(format!(
+                "the folder is compressed with Quantum and a window of 2^{window} bytes, which MS-CAB does not define"
             )),
             Self::Unknown(bits) => Some(format!(
                 "the folder is compressed with method 0x{bits:04x}, which MS-CAB does not define"
@@ -124,6 +126,9 @@ impl Method {
         match self {
             Self::Mszip => 32 * 1024,
             Self::Lzx { window } if window <= 21 => 1 << window,
+            Self::Quantum { window, .. } if window <= arcforge_quantum::MAX_WINDOW_BITS => {
+                1 << window
+            }
             _ => 0,
         }
     }

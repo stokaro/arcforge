@@ -68,9 +68,9 @@ compressed file, the file key identifies its cabinet member. A leading `#`
 in Media selects an embedded stream. Merge modules use
 [`MergeModule.CABinet`](https://learn.microsoft.com/en-us/windows/win32/msi/mergemodule-cabinet).
 A plain cabinet name can select a file beside the package. The reader reuses
-the [CAB decoder](cab.md) for stored, MSZIP and supported LZX folders.
-Quantum, files spanning linked cabinets and administrative images are
-outside this subset. A loose file at the source root needs individual
+the [CAB decoder](cab.md) for stored, MSZIP, LZX and Quantum folders.
+Files spanning linked cabinets and administrative images are outside this
+subset. A loose file at the source root needs individual
 approval. A source subfolder is never searched by basename.
 
 If media is missing, select the affected file and choose **Preview** to open

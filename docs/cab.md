@@ -13,7 +13,7 @@ and [#90](https://github.com/stokaro/arcforge/issues/90).
 | Stored | Reads the blocks covering the selected file. |
 | MSZIP | Reads Deflate blocks with up to 32 KiB of prior folder data as history. |
 | LZX | Reads folders with 32 KiB to 2 MiB windows through the bundled Rust decoder. |
-| Quantum | Lists the members and reports unsupported compression when reading their data. Decoder evaluation is tracked in [#828](https://github.com/stokaro/arcforge/issues/828). |
+| Quantum | Reads folders with 1 KiB to 2 MiB windows through ArcForge's own decoder; see [below](#quantum-decoder). |
 
 Open any cabinet in a set. ArcForge uses the recorded names to find its
 neighbors, or asks for the missing part through the shared sidecar picker.
@@ -69,19 +69,77 @@ Run the CAB tests with the pinned Rust toolchain.
 
     cargo test --locked -p arcforge-core --lib archive::cab::
 
-## Quantum decoder evaluation
+## Quantum decoder
 
-An evaluation outside the ArcForge checkout compiled exav's five Quantum unit
-tests and decoded the 59-byte member in its published CAB fixture. The output
-matched 7-Zip byte for byte. The CAB uses one frame and a 256 KiB window.
-[Decoder and tests](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/src/formats/cab_parse/qtm.rs) ·
-[Fixture](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/tests/fixtures/cab/mszip_lzx_qtm.cab)
+ArcForge decodes Quantum folders with its own decoder,
+[`arcforge-quantum`](../crates/quantum/README.md), under the MIT license
+like the core ([#828](https://github.com/stokaro/arcforge/issues/828)). It
+was written from Matthew T. Russotto's public description,
+[Quantum Compression](http://www.russotto.net/quantumcomp.html), and
+MS-CAB. Black-box tests against cabextract and 7-Zip settled the details
+that the description leaves open. The crate's README records them.
 
-The candidate is MIT-licensed and attributes its decoder to a functional
-specification. The reviewed revision supplies no reference for that
-specification and no published corpus for the broader differential results
-described by the decoder. Qualifying it requires reproducible reference
-streams covering multiple frames, window wraparound, and folder
-continuation, plus a traceable specification. Quantum remains unsupported.
-[License](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/LICENSE) ·
-[Published comparison test](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/tests/suites/cab_quantum.rs)
+exav was evaluated first, at revision
+[`66d44c1`](https://github.com/sylvinus/exav/tree/66d44c17306cc1da66a9c292e6fdc94d17baca0a).
+Its five Quantum unit tests passed, and its 59-byte CAB member decoded as
+7-Zip decodes it. The decoder says it follows a functional specification,
+but that revision does not name the specification. Its wider comparison
+corpus is not published either. The provenance could not be established,
+so ArcForge does not use exav's code and its decoder was written without
+reading it. The other decoders are LGPL (libmspack, 7-Zip, ms-compress) or
+say they were ported from LGPL code (compcol, binary-refinery, Cabriolet).
+None of them was read.
+
+The decoder holds the folder's window and a few kilobytes of models. The
+reader checks that, with two data blocks, against the decoder memory limit
+before it starts. Output goes out one frame of at most 32 KiB at a time,
+and Cancel stops between blocks. Damaged data stops the file with "holds
+damaged Quantum data" and the reason. A window outside 2^10 to 2^21 bytes,
+which MS-CAB does not define, is refused before reading. ArcForge does not
+create Quantum cabinets.
+
+### Quantum corpus
+
+Current tools do not write Quantum: Windows Server 2022 `makecab` refuses
+`CompressionType=QUANTUM`. The [Quantum corpus](../tests/fixtures/cab-quantum-corpus.txt)
+holds eight cabinets written by the crate's test encoder. They count as
+evidence because cabextract 1.11, 7-Zip 25.01 and Windows Server 2022
+`expand.exe` 5.00 extract the same bytes. `expand.exe` does not read
+cabinet sets, so the set is checked with the other two. Together they
+cover:
+
+- files sharing a folder over many frames, and an empty file;
+- a 1 KiB window wrapped more than 100 times by matches of every kind;
+- every position and length slot of a 2 MiB window, model halving and
+  reordering, and three folders with different windows and a stored one in
+  one cabinet;
+- a match back across the whole 2 MiB window after it wrapped;
+- a folder and a block continued over three cabinets of a set;
+- the members of the Windows Installer fixtures, which an MSI package
+  reads as its external cabinet.
+
+Regenerate the corpus in three steps. Write the cabinets on any host, read
+them with `expand.exe` in Windows, then compare in Debian with cabextract
+and 7-Zip installed:
+
+    cargo run --locked -p arcforge-quantum --example quantum_cabinets -- OUT
+    powershell -File scripts/generate_cab_fixtures.ps1 -ExpandOnly OUT OUT
+    python3 scripts/generate_cab_fixtures.py quantum OUT > tests/fixtures/cab-quantum-corpus.txt
+
+The Debian step needs `tools.txt` and `expand.txt` from the Windows step in
+`OUT`. It fails if any tool's result differs from what the encoder wrote.
+
+No redistributable cabinet from the original Quantum compressor is known.
+The mid-1990s installer media that used it cannot be shared. exav's fixture
+[`mszip_lzx_qtm.cab`](https://github.com/sylvinus/exav/blob/66d44c17306cc1da66a9c292e6fdc94d17baca0a/crates/exav-unpack/tests/fixtures/cab/mszip_lzx_qtm.cab)
+(SHA-256 `0ce0b55fe705b744d41bb361170c0467db30da0c7f9bdd386d5dade71a78e171`)
+is one, from 1997, with a 256 KiB window. ArcForge extracts its 59-byte
+`qtm.txt` as cabextract and 7-Zip do. The file probably comes from
+libmspack's tests, so it is not copied here. To check it, download it and
+run the test that reads it:
+
+    ARCFORGE_QUANTUM_SAMPLE=mszip_lzx_qtm.cab cargo test --locked -p arcforge-core --lib the_original_compressors_cabinet -- --ignored
+
+That file is the only output of the original compressor tested. A
+cabinet from another version of that compressor could still differ from
+the encoder and description in some detail.
