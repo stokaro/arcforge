@@ -489,11 +489,18 @@ fn mc_installer_honors_the_mc_profile_root_before_xdg_overrides() {
 fn mc_installer_upgrades_the_owned_action_and_recovers_without_mc() {
     let profile = Profile::new();
     let binary = Path::new(env!("CARGO_BIN_EXE_afc"));
-    // Keep the alternate name on the same filesystem and avoid a writable
-    // executable descriptor that another test's fork can temporarily inherit.
+    // A copy, not a hard link: a link changes the ctime of the shared binary,
+    // and a view test running meanwhile then refuses it as not qualified.
+    // cp writes it, so no writable descriptor of it is in this process for
+    // another test's fork to inherit.
     let alternate = tempfile::tempdir_in(binary.parent().unwrap()).unwrap();
     let executable = alternate.path().join("ArcForge's 100% build");
-    fs::hard_link(binary, &executable).unwrap();
+    let copied = Command::new("cp")
+        .arg(binary)
+        .arg(&executable)
+        .status()
+        .unwrap();
+    assert!(copied.success());
     let menu = profile.config().join("menu");
     text(
         profile
