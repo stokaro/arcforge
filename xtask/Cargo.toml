@@ -16,6 +16,12 @@ sha2.workspace = true
 roxmltree = "=0.21.2"
 # Already in the lockfile through image; reads capture pixels.
 png = { version = "=0.18.1", default-features = false }
+# Writes the C header of crates/ffi (#397); `check` compares it with the
+# committed one. A build tool only: no package contains it.
+cbindgen = { version = "=0.29.4", default-features = false }
+# Already in the lockfile; finds the C compiler, MSVC included, that
+# verify-library builds the C program with.
+cc = "=1.12.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rustix.workspace = true

@@ -1,0 +1,673 @@
+/*
+ * A C program built against an ArcForge library package. It creates,
+ * lists, tests, extracts and edits archives through the C ABI and checks
+ * the archive-safety contract: limits, cancellation, path containment and
+ * an unchanged source after a failed or canceled update.
+ *
+ * Usage: arcforge_test WORK_DIR [CAPABILITIES_JSON]
+ *   WORK_DIR           an empty folder the test writes in
+ *   CAPABILITIES_JSON  where to write the library's capability report
+ *
+ * `cargo xtask verify-library` builds and runs it; the exit status is 0
+ * when every check passes.
+ */
+
+#include "arcforge.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(path) _mkdir(path)
+#else
+#include <sys/stat.h>
+#define make_dir(path) mkdir(path, 0755)
+#endif
+
+static int failures = 0;
+static const char *work = NULL;
+
+#define CHECK(condition, ...)                                                  \
+  do {                                                                         \
+    if (!(condition)) {                                                        \
+      fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__);                     \
+      fprintf(stderr, __VA_ARGS__);                                            \
+      fputc('\n', stderr);                                                     \
+      failures++;                                                              \
+    }                                                                          \
+  } while (0)
+
+/* A path under the work folder, in one of four rotating buffers: copy it
+ * to keep it past three more calls. */
+static const char *at(const char *name) {
+  static char buffers[4][4096];
+  static int next = 0;
+  char *buffer = buffers[next];
+  next = (next + 1) % 4;
+  snprintf(buffer, sizeof buffers[0], "%s/%s", work, name);
+  return buffer;
+}
+
+static void expect(const arcforge_job *job, arcforge_status got,
+                   arcforge_status want, const char *what) {
+  if (got == want) {
+    printf("ok   %s\n", what);
+    return;
+  }
+  const char *message = job != NULL ? arcforge_job_message(job) : NULL;
+  fprintf(stderr, "FAIL %s: %s, wanted %s: %s\n", what,
+          arcforge_status_name(got), arcforge_status_name(want),
+          message != NULL ? message : "(no job)");
+  failures++;
+}
+
+static int write_file(const char *path, const unsigned char *data,
+                      size_t size) {
+  FILE *file = fopen(path, "wb");
+  if (file == NULL) {
+    return 0;
+  }
+  size_t written = fwrite(data, 1, size, file);
+  return fclose(file) == 0 && written == size;
+}
+
+/* The whole file, or NULL; the caller frees it. */
+static unsigned char *read_file(const char *path, size_t *size) {
+  FILE *file = fopen(path, "rb");
+  if (file == NULL) {
+    return NULL;
+  }
+  size_t capacity = 1 << 16, length = 0;
+  unsigned char *data = malloc(capacity);
+  size_t count;
+  while (data != NULL &&
+         (count = fread(data + length, 1, capacity - length, file)) > 0) {
+    length += count;
+    if (length == capacity) {
+      unsigned char *larger = realloc(data, capacity * 2);
+      if (larger == NULL) {
+        free(data);
+        data = NULL;
+        break;
+      }
+      data = larger;
+      capacity *= 2;
+    }
+  }
+  fclose(file);
+  *size = length;
+  return data;
+}
+
+static int exists(const char *path) {
+  FILE *file = fopen(path, "rb");
+  if (file == NULL) {
+    return 0;
+  }
+  fclose(file);
+  return 1;
+}
+
+static int same_file(const unsigned char *data, size_t size,
+                     const char *path) {
+  size_t now_size = 0;
+  unsigned char *now = read_file(path, &now_size);
+  int same = now != NULL && now_size == size && memcmp(now, data, size) == 0;
+  free(now);
+  return same;
+}
+
+static unsigned long crc32_of(const unsigned char *data, size_t size) {
+  unsigned long crc = 0xFFFFFFFFul;
+  for (size_t i = 0; i < size; i++) {
+    crc ^= data[i];
+    for (int bit = 0; bit < 8; bit++) {
+      crc = (crc >> 1) ^ (0xEDB88320ul & (0ul - (crc & 1ul)));
+    }
+  }
+  return crc ^ 0xFFFFFFFFul;
+}
+
+static void put16(unsigned char **out, unsigned value) {
+  *(*out)++ = (unsigned char)(value & 0xFF);
+  *(*out)++ = (unsigned char)((value >> 8) & 0xFF);
+}
+
+static void put32(unsigned char **out, unsigned long value) {
+  put16(out, (unsigned)(value & 0xFFFF));
+  put16(out, (unsigned)((value >> 16) & 0xFFFF));
+}
+
+/* A stored ZIP with "ok.txt" and "../escape.txt", written by hand: no
+ * archiver writes an entry that leaves the destination. */
+static int write_escape_zip(const char *path) {
+  static const char *names[2] = {"ok.txt", "../escape.txt"};
+  static const char *texts[2] = {"fine", "outside"};
+  unsigned char buffer[512];
+  unsigned char *out = buffer;
+  unsigned long offsets[2];
+  for (int i = 0; i < 2; i++) {
+    size_t name = strlen(names[i]), size = strlen(texts[i]);
+    offsets[i] = (unsigned long)(out - buffer);
+    put32(&out, 0x04034b50ul);
+    put16(&out, 20);
+    put16(&out, 0);
+    put16(&out, 0);
+    put16(&out, 0);
+    put16(&out, 0x21);
+    put32(&out, crc32_of((const unsigned char *)texts[i], size));
+    put32(&out, (unsigned long)size);
+    put32(&out, (unsigned long)size);
+    put16(&out, (unsigned)name);
+    put16(&out, 0);
+    memcpy(out, names[i], name);
+    out += name;
+    memcpy(out, texts[i], size);
+    out += size;
+  }
+  unsigned char *central = out;
+  for (int i = 0; i < 2; i++) {
+    size_t name = strlen(names[i]), size = strlen(texts[i]);
+    put32(&out, 0x02014b50ul);
+    put16(&out, 0x0314);
+    put16(&out, 20);
+    put16(&out, 0);
+    put16(&out, 0);
+    put16(&out, 0);
+    put16(&out, 0x21);
+    put32(&out, crc32_of((const unsigned char *)texts[i], size));
+    put32(&out, (unsigned long)size);
+    put32(&out, (unsigned long)size);
+    put16(&out, (unsigned)name);
+    put16(&out, 0);
+    put16(&out, 0);
+    put16(&out, 0);
+    put16(&out, 0);
+    put32(&out, 0100644ul << 16);
+    put32(&out, offsets[i]);
+    memcpy(out, names[i], name);
+    out += name;
+  }
+  unsigned long central_size = (unsigned long)(out - central);
+  unsigned long central_start = (unsigned long)(central - buffer);
+  put32(&out, 0x06054b50ul);
+  put16(&out, 0);
+  put16(&out, 0);
+  put16(&out, 2);
+  put16(&out, 2);
+  put32(&out, central_size);
+  put32(&out, central_start);
+  put16(&out, 0);
+  return write_file(path, buffer, (size_t)(out - buffer));
+}
+
+/* The entry whose path is `path`, or 0 when there is none. */
+static int find_entry(const arcforge_archive *archive, const char *path,
+                      arcforge_entry *found) {
+  size_t count = arcforge_archive_entry_count(archive);
+  for (size_t i = 0; i < count; i++) {
+    arcforge_entry entry;
+    if (arcforge_archive_entry(archive, i, &entry) == ARCFORGE_STATUS_OK &&
+        strcmp(entry.path, path) == 0) {
+      *found = entry;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void write_inputs(void) {
+  CHECK(make_dir(at("input")) == 0, "cannot create %s", at("input"));
+  CHECK(make_dir(at("input/docs")) == 0, "cannot create input/docs");
+  const char *readme = "hello from arcforge\n";
+  CHECK(write_file(at("input/readme.txt"), (const unsigned char *)readme,
+                   strlen(readme)),
+        "cannot write readme.txt");
+  /* Four MiB that do not compress to nothing, so that limits and
+   * cancellation meet the data before the end. */
+  size_t size = 4u << 20;
+  unsigned char *data = malloc(size);
+  CHECK(data != NULL, "out of memory");
+  if (data == NULL) {
+    return;
+  }
+  unsigned long state = 0x2545F491ul;
+  for (size_t i = 0; i < size; i++) {
+    state = state * 1103515245ul + 12345ul;
+    data[i] = (unsigned char)(state >> 16);
+  }
+  CHECK(write_file(at("input/docs/data.bin"), data, size),
+        "cannot write data.bin");
+  free(data);
+}
+
+static void check_version(void) {
+  const char *version = arcforge_version();
+  CHECK(version != NULL && version[0] != '\0', "no version");
+  CHECK(arcforge_abi_version() == 0, "ABI version %u",
+        (unsigned)arcforge_abi_version());
+  CHECK(strcmp(arcforge_status_name(ARCFORGE_STATUS_CANCELED),
+               "ARCFORGE_STATUS_CANCELED") == 0,
+        "status name");
+  CHECK(strcmp(arcforge_status_name(12345), "ARCFORGE_STATUS_UNKNOWN") == 0,
+        "unknown status name");
+  printf("ok   version %s, ABI %u\n", version, (unsigned)arcforge_abi_version());
+}
+
+static void check_create(arcforge_job *job) {
+  char input[4096];
+  snprintf(input, sizeof input, "%s", at("input"));
+  const char *inputs[1] = {input};
+  arcforge_create_result created;
+  memset(&created, 0, sizeof created);
+  expect(job, arcforge_create(job, inputs, 1, at("sample.zip"), NULL, &created),
+         ARCFORGE_STATUS_OK, "create a ZIP");
+  CHECK(created.files == 2, "the ZIP holds %llu files",
+        (unsigned long long)created.files);
+  CHECK(created.bytes_written > 0, "the ZIP is empty");
+  expect(job, arcforge_create(job, inputs, 1, at("sample.zip"), NULL, NULL),
+         ARCFORGE_STATUS_DESTINATION_EXISTS, "create over an existing file");
+
+  arcforge_create_options options;
+  memset(&options, 0, sizeof options);
+  options.format = ARCFORGE_FORMAT_SEVEN_ZIP;
+  options.level = -1;
+  expect(job, arcforge_create(job, inputs, 1, at("sample.7z"), &options, NULL),
+         ARCFORGE_STATUS_OK, "create a 7z archive");
+  options.format = ARCFORGE_FORMAT_TAR_GZ;
+  options.level = 9;
+  expect(job,
+         arcforge_create(job, inputs, 1, at("sample.tar.gz"), &options, NULL),
+         ARCFORGE_STATUS_OK, "create a TAR in gzip");
+  options.format = 42;
+  expect(job, arcforge_create(job, inputs, 1, at("bad.zip"), &options, NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "refuse an unknown format");
+  options.format = ARCFORGE_FORMAT_ZIP;
+  options.level = 12;
+  expect(job, arcforge_create(job, inputs, 1, at("bad.zip"), &options, NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "refuse a level above 9");
+  expect(job, arcforge_create(job, NULL, 0, at("bad.zip"), NULL, NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "refuse no inputs");
+  CHECK(!exists(at("bad.zip")), "a refused create left bad.zip");
+}
+
+static void check_listing(arcforge_job *job, const char *name,
+                          const char *format) {
+  arcforge_archive *archive = NULL;
+  expect(job, arcforge_archive_open(job, at(name), NULL, &archive),
+         ARCFORGE_STATUS_OK, name);
+  if (archive == NULL) {
+    return;
+  }
+  CHECK(strcmp(arcforge_archive_format(archive), format) == 0,
+        "%s has format %s", name, arcforge_archive_format(archive));
+  arcforge_entry entry;
+  CHECK(find_entry(archive, "input/readme.txt", &entry),
+        "%s lists no input/readme.txt", name);
+  CHECK(entry.kind == ARCFORGE_ENTRY_KIND_FILE, "readme.txt kind %u",
+        (unsigned)entry.kind);
+  CHECK((entry.flags & ARCFORGE_ENTRY_HAS_SIZE) && entry.size == 20,
+        "readme.txt size %llu", (unsigned long long)entry.size);
+  CHECK(entry.path_length == strlen("input/readme.txt"), "path length %zu",
+        entry.path_length);
+  CHECK(find_entry(archive, "input/docs/data.bin", &entry) &&
+            entry.size == (4u << 20),
+        "%s lists no 4 MiB data.bin", name);
+  CHECK(arcforge_archive_entry(archive, arcforge_archive_entry_count(archive),
+                               &entry) == ARCFORGE_STATUS_INVALID_ARGUMENT,
+        "an entry past the end");
+  CHECK(arcforge_archive_supports(archive, ARCFORGE_OPERATION_LIST) &&
+            arcforge_archive_supports(archive, ARCFORGE_OPERATION_EXTRACT),
+        "%s cannot be listed or extracted", name);
+  CHECK(!arcforge_archive_supports(archive, 99), "operation 99 is supported");
+
+  arcforge_test_result tested;
+  memset(&tested, 0, sizeof tested);
+  expect(job, arcforge_archive_test(job, archive, &tested), ARCFORGE_STATUS_OK,
+         "test the archive");
+  CHECK(tested.outcome == ARCFORGE_TEST_OUTCOME_VERIFIED,
+        "%s test outcome %u", name, (unsigned)tested.outcome);
+  arcforge_archive_free(archive);
+}
+
+static void check_extraction(arcforge_job *job, arcforge_archive *archive) {
+  arcforge_extract_result extracted;
+  memset(&extracted, 0, sizeof extracted);
+  expect(job,
+         arcforge_archive_extract(job, archive, at("out"), NULL, &extracted),
+         ARCFORGE_STATUS_OK, "extract into a new folder");
+  CHECK(extracted.files_written == 2 && extracted.verified,
+        "extracted %llu files, verified %d",
+        (unsigned long long)extracted.files_written, (int)extracted.verified);
+  const char *readme = "hello from arcforge\n";
+  CHECK(same_file((const unsigned char *)readme, strlen(readme),
+                  at("out/input/readme.txt")),
+        "out/input/readme.txt differs");
+
+  expect(job, arcforge_archive_extract(job, archive, at("out"), NULL, NULL),
+         ARCFORGE_STATUS_DESTINATION_EXISTS,
+         "refuse a new folder that exists");
+
+  arcforge_extract_options options;
+  memset(&options, 0, sizeof options);
+  options.into_existing = 1;
+  options.on_conflict = ARCFORGE_CONFLICT_STOP;
+  expect(job, arcforge_archive_extract(job, archive, at("out"), &options, NULL),
+         ARCFORGE_STATUS_DESTINATION_EXISTS, "stop at an existing file");
+  options.on_conflict = ARCFORGE_CONFLICT_SKIP;
+  memset(&extracted, 0, sizeof extracted);
+  expect(job,
+         arcforge_archive_extract(job, archive, at("out"), &options, &extracted),
+         ARCFORGE_STATUS_OK, "skip existing files");
+  CHECK(extracted.files_written == 0, "wrote %llu files over existing ones",
+        (unsigned long long)extracted.files_written);
+  options.on_conflict = 7;
+  expect(job, arcforge_archive_extract(job, archive, at("out"), &options, NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "refuse an unknown conflict choice");
+
+  arcforge_entry readme_entry;
+  if (find_entry(archive, "input/readme.txt", &readme_entry)) {
+    memset(&options, 0, sizeof options);
+    options.entries = &readme_entry.id;
+    options.entry_count = 1;
+    memset(&extracted, 0, sizeof extracted);
+    expect(job,
+           arcforge_archive_extract(job, archive, at("one"), &options,
+                                    &extracted),
+           ARCFORGE_STATUS_OK, "extract one entry");
+    CHECK(extracted.files_written == 1 && !exists(at("one/input/docs/data.bin")),
+          "extracting one entry wrote %llu files",
+          (unsigned long long)extracted.files_written);
+  }
+}
+
+static void check_limits(arcforge_archive *archive) {
+  arcforge_job *job = arcforge_job_new();
+  arcforge_limits limits;
+  memset(&limits, 0, sizeof limits);
+  limits.max_output_bytes = 1024;
+  expect(job, arcforge_job_set_limits(job, &limits), ARCFORGE_STATUS_OK,
+         "set limits");
+  expect(job, arcforge_archive_extract(job, archive, at("limited"), NULL, NULL),
+         ARCFORGE_STATUS_LIMIT_EXCEEDED, "stop extraction at the output limit");
+  size_t size = 0;
+  unsigned char *written = read_file(at("limited/input/docs/data.bin"), &size);
+  CHECK(written == NULL || size <= 1024,
+        "the limit let %zu bytes of data.bin through", size);
+  free(written);
+  expect(job, arcforge_job_set_limits(job, NULL), ARCFORGE_STATUS_OK,
+         "remove limits");
+  expect(job, arcforge_archive_extract(job, archive, at("unlimited"), NULL, NULL),
+         ARCFORGE_STATUS_OK, "extract once the limit is gone");
+  arcforge_job_free(job);
+}
+
+struct cancel_state {
+  arcforge_job *job;
+  unsigned calls;
+};
+
+static void cancel_at_first_report(const arcforge_progress *progress,
+                                   void *user_data) {
+  struct cancel_state *state = user_data;
+  if (progress != NULL && progress->phase >= ARCFORGE_PHASE_OPENING) {
+    state->calls++;
+    arcforge_job_cancel(state->job);
+  }
+}
+
+static void check_cancellation(arcforge_archive *archive) {
+  struct cancel_state state;
+  state.job = arcforge_job_new();
+  state.calls = 0;
+  expect(state.job,
+         arcforge_job_set_progress(state.job, cancel_at_first_report, &state),
+         ARCFORGE_STATUS_OK, "set a progress callback");
+  expect(state.job,
+         arcforge_archive_extract(state.job, archive, at("canceled"), NULL,
+                                  NULL),
+         ARCFORGE_STATUS_CANCELED, "cancel extraction from the callback");
+  CHECK(state.calls > 0, "the progress callback never ran");
+  expect(state.job, arcforge_archive_test(state.job, archive, NULL),
+         ARCFORGE_STATUS_CANCELED, "a canceled job stays canceled");
+  arcforge_job_free(state.job);
+}
+
+static void check_escape(arcforge_job *job) {
+  CHECK(write_escape_zip(at("escape.zip")), "cannot write escape.zip");
+  arcforge_archive *archive = NULL;
+  expect(job, arcforge_archive_open(job, at("escape.zip"), NULL, &archive),
+         ARCFORGE_STATUS_OK, "list an archive with an escaping entry");
+  if (archive == NULL) {
+    return;
+  }
+  CHECK(arcforge_archive_entry_count(archive) == 2, "escape.zip lists %zu",
+        arcforge_archive_entry_count(archive));
+  expect(job,
+         arcforge_archive_extract(job, archive, at("escape-out"), NULL, NULL),
+         ARCFORGE_STATUS_UNSAFE_PATH, "refuse an entry that leaves the folder");
+  CHECK(!exists(at("escape.txt")), "escape.txt was written outside");
+  CHECK(!exists(at("escape-out/ok.txt")), "a refused extraction wrote ok.txt");
+  arcforge_archive_free(archive);
+}
+
+static void check_edits(arcforge_job *job) {
+  size_t original_size = 0;
+  unsigned char *original = read_file(at("sample.zip"), &original_size);
+  CHECK(original != NULL, "cannot read sample.zip");
+  arcforge_archive *archive = NULL;
+  expect(job, arcforge_archive_open(job, at("sample.zip"), NULL, &archive),
+         ARCFORGE_STATUS_OK, "open sample.zip for edits");
+  arcforge_entry readme, data;
+  if (archive == NULL || original == NULL ||
+      !find_entry(archive, "input/readme.txt", &readme) ||
+      !find_entry(archive, "input/docs/data.bin", &data)) {
+    failures++;
+    free(original);
+    arcforge_archive_free(archive);
+    return;
+  }
+  size_t before = arcforge_archive_entry_count(archive);
+
+  arcforge_save_result saved;
+  memset(&saved, 0, sizeof saved);
+  expect(job,
+         arcforge_archive_delete(job, archive, &readme.id, 1,
+                                 at("without-readme.zip"), &saved),
+         ARCFORGE_STATUS_OK, "delete an entry into a new file");
+  CHECK(saved.entries_removed == 1, "removed %llu entries",
+        (unsigned long long)saved.entries_removed);
+  arcforge_archive *copy = NULL;
+  expect(job, arcforge_archive_open(job, at("without-readme.zip"), NULL, &copy),
+         ARCFORGE_STATUS_OK, "open the copy");
+  CHECK(copy != NULL && arcforge_archive_entry_count(copy) == before - 1,
+        "the copy lists the wrong entries");
+  arcforge_archive_free(copy);
+
+  uint64_t unknown = 999999;
+  expect(job,
+         arcforge_archive_delete(job, archive, &unknown, 1, at("x.zip"), NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "refuse an unknown entry");
+  expect(job, arcforge_archive_delete(job, archive, NULL, 0, at("x.zip"), NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "refuse an empty selection");
+
+  expect(job,
+         arcforge_archive_rename(job, archive, data.id, "renamed.bin",
+                                 at("sample.7z"), NULL),
+         ARCFORGE_STATUS_DESTINATION_EXISTS, "refuse to save over a file");
+  CHECK(same_file(original, original_size, at("sample.zip")),
+        "a refused save changed the source");
+
+  arcforge_job *canceled = arcforge_job_new();
+  arcforge_job_cancel(canceled);
+  expect(canceled,
+         arcforge_archive_delete(canceled, archive, &readme.id, 1, NULL, NULL),
+         ARCFORGE_STATUS_CANCELED, "cancel a save over the source");
+  arcforge_job_free(canceled);
+  CHECK(same_file(original, original_size, at("sample.zip")),
+        "a canceled save changed the source");
+
+  memset(&saved, 0, sizeof saved);
+  expect(job,
+         arcforge_archive_rename(job, archive, data.id, "renamed.bin",
+                                 at("renamed.zip"), &saved),
+         ARCFORGE_STATUS_OK, "rename an entry into a new file");
+  CHECK(saved.entries_renamed == 1, "renamed %llu entries",
+        (unsigned long long)saved.entries_renamed);
+  copy = NULL;
+  expect(job, arcforge_archive_open(job, at("renamed.zip"), NULL, &copy),
+         ARCFORGE_STATUS_OK, "open the renamed copy");
+  arcforge_entry renamed;
+  CHECK(copy != NULL && find_entry(copy, "input/docs/renamed.bin", &renamed),
+        "the copy has no input/docs/renamed.bin");
+  arcforge_archive_free(copy);
+  CHECK(same_file(original, original_size, at("sample.zip")),
+        "saving a copy changed the source");
+  arcforge_archive_free(archive);
+  free(original);
+}
+
+static void check_passwords(arcforge_job *job) {
+  char input[4096];
+  snprintf(input, sizeof input, "%s", at("input/readme.txt"));
+  const char *inputs[1] = {input};
+  arcforge_create_options options;
+  memset(&options, 0, sizeof options);
+  options.format = ARCFORGE_FORMAT_ZIP;
+  options.level = -1;
+  options.password = "correct horse";
+  expect(job, arcforge_create(job, inputs, 1, at("secret.zip"), &options, NULL),
+         ARCFORGE_STATUS_OK, "create an encrypted ZIP");
+  arcforge_archive *archive = NULL;
+  expect(job, arcforge_archive_open(job, at("secret.zip"), NULL, &archive),
+         ARCFORGE_STATUS_OK, "list an encrypted ZIP without its password");
+  if (archive != NULL) {
+    arcforge_entry entry;
+    CHECK(arcforge_archive_entry(archive, 0, &entry) == ARCFORGE_STATUS_OK &&
+              (entry.flags & ARCFORGE_ENTRY_ENCRYPTED),
+          "the entry is not marked encrypted");
+    expect(job,
+           arcforge_archive_extract(job, archive, at("secret-out"), NULL, NULL),
+           ARCFORGE_STATUS_PASSWORD_REQUIRED, "extraction needs the password");
+    arcforge_archive_free(archive);
+  }
+  archive = NULL;
+  expect(job, arcforge_archive_open(job, at("secret.zip"), "wrong", &archive),
+         ARCFORGE_STATUS_WRONG_PASSWORD, "refuse a wrong password");
+  CHECK(archive == NULL, "a failed open returned a handle");
+  expect(job,
+         arcforge_archive_open(job, at("secret.zip"), "correct horse", &archive),
+         ARCFORGE_STATUS_OK, "open with the password");
+  if (archive != NULL) {
+    expect(job,
+           arcforge_archive_extract(job, archive, at("secret-out"), NULL, NULL),
+           ARCFORGE_STATUS_OK, "extract with the password");
+    arcforge_archive_free(archive);
+  }
+}
+
+static void check_errors(arcforge_job *job) {
+  arcforge_archive *archive = NULL;
+  expect(job, arcforge_archive_open(job, at("missing.zip"), NULL, &archive),
+         ARCFORGE_STATUS_IO, "a missing file");
+  const char *message = arcforge_job_message(job);
+  CHECK(message != NULL && message[0] != '\0', "no message after a failure");
+  const char *text = "just text, not an archive";
+  CHECK(write_file(at("plain.txt"), (const unsigned char *)text, strlen(text)),
+        "cannot write plain.txt");
+  expect(job, arcforge_archive_open(job, at("plain.txt"), NULL, &archive),
+         ARCFORGE_STATUS_UNSUPPORTED, "a file that is not an archive");
+  expect(job, arcforge_archive_open(job, NULL, NULL, &archive),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "a NULL path");
+  message = arcforge_job_message(job);
+  CHECK(message != NULL && strstr(message, "path") != NULL,
+        "the message does not name the path: %s", message);
+  expect(job, arcforge_archive_open(job, "\xff\xfe.zip", NULL, &archive),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "a path that is not UTF-8");
+  expect(job, arcforge_archive_open(job, at("sample.zip"), NULL, NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "a NULL output");
+  expect(NULL, arcforge_archive_open(NULL, at("sample.zip"), NULL, &archive),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "a NULL job");
+  CHECK(archive == NULL, "a failed open returned a handle");
+  expect(job, arcforge_archive_test(job, NULL, NULL),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "a NULL archive");
+  CHECK(arcforge_archive_entry_count(NULL) == 0, "entries of NULL");
+  CHECK(arcforge_archive_format(NULL) == NULL, "format of NULL");
+  CHECK(arcforge_job_message(NULL) == NULL, "message of NULL");
+
+  expect(job, arcforge_archive_open(job, at("sample.zip"), NULL, &archive),
+         ARCFORGE_STATUS_OK, "a success after failures");
+  message = arcforge_job_message(job);
+  CHECK(message != NULL && message[0] == '\0',
+        "a success left the message %s", message);
+  arcforge_archive_free(archive);
+
+  arcforge_job_free(NULL);
+  arcforge_archive_free(NULL);
+  arcforge_string_free(NULL);
+  arcforge_job_cancel(NULL);
+}
+
+static void check_capabilities(arcforge_job *job, const char *output) {
+  arcforge_string *report = NULL;
+  expect(job, arcforge_capabilities(job, &report), ARCFORGE_STATUS_OK,
+         "read the capability report");
+  if (report == NULL) {
+    return;
+  }
+  const char *json = arcforge_string_data(report);
+  size_t length = arcforge_string_length(report);
+  CHECK(json != NULL && strlen(json) == length && length > 2 && json[0] == '{',
+        "the report is not a JSON object");
+  CHECK(strstr(json, "\"zip\"") != NULL, "the report does not name ZIP");
+  if (output != NULL) {
+    CHECK(write_file(output, (const unsigned char *)json, length),
+          "cannot write %s", output);
+  }
+  arcforge_string_free(report);
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2 || argc > 3) {
+    fprintf(stderr, "usage: %s WORK_DIR [CAPABILITIES_JSON]\n", argv[0]);
+    return 2;
+  }
+  work = argv[1];
+
+  arcforge_job *job = arcforge_job_new();
+  if (job == NULL) {
+    fprintf(stderr, "FAIL arcforge_job_new returned NULL\n");
+    return 1;
+  }
+  check_version();
+  write_inputs();
+  check_create(job);
+  check_listing(job, "sample.zip", "zip");
+  check_listing(job, "sample.7z", "7z");
+  check_listing(job, "sample.tar.gz", "tar-pax");
+
+  arcforge_archive *archive = NULL;
+  expect(job, arcforge_archive_open(job, at("sample.zip"), NULL, &archive),
+         ARCFORGE_STATUS_OK, "open sample.zip");
+  if (archive != NULL) {
+    check_extraction(job, archive);
+    check_limits(archive);
+    check_cancellation(archive);
+    arcforge_archive_free(archive);
+  }
+  check_escape(job);
+  check_edits(job);
+  check_passwords(job);
+  check_errors(job);
+  check_capabilities(job, argc == 3 ? argv[2] : NULL);
+  arcforge_job_free(job);
+
+  if (failures != 0) {
+    fprintf(stderr, "%d check(s) failed\n", failures);
+    return 1;
+  }
+  printf("all checks passed\n");
+  return 0;
+}

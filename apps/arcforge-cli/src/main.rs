@@ -90,6 +90,9 @@ Usage: arcforge-cli <command> [arguments]
                              Create a 7z archive, LZMA2 or stored, with solid blocks of
                              up to 256 MiB when asked, and encrypted with AES-256 when a
                              password is given
+  create [PATH...] --output EXE --format 7z --self-extracting [--level N] [--solid]
+                             On Windows, create a self-extracting 7z: a program that
+                             extracts the archive after it into a new folder beside it
   create [PATH...] --output TAR --format tar|tar.gz|tar.xz|... [--tar-format ustar|pax|gnu]
          [--level N]         Create a TAR (PAX by default), raw or compressed
   create [PATH...] --output RAR --format rar|rar4 [--level N|smallest] [--solid]
@@ -263,6 +266,8 @@ Options:
                              and several times slower
   --solid                    create: compress RAR files as one stream, or 7z files in
                              solid blocks
+  --self-extracting          create: put the 7z after ArcForge's program for Windows,
+                             in a .exe; no password
   --volume-size SIZE         create: write a RAR volume set whose volumes hold at
                              most SIZE bytes (k, m, g as rar -v; KiB, MiB, GiB)
   --comment-encoding NAME    Explicit entry-comment codec for UTF-8 conversion
@@ -434,9 +439,9 @@ exit_code is the same). A reader that closes standard output early, such as head
 does not change the status.
 A file that does not open exits with
 5 empty, 6 not an archive, 7 a format this build does not read, 8 incomplete
-(--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13
-(provider not available on this computer) is reserved for providers that can
-report it. 14: the password is wrong; in a format without a password check, such as
+(--scan-entries may list it) or 9 damaged (--scan-entries may list it). 13:
+the program the format needs is not available, such as libarchive's bsdtar for
+LHA (ARCFORGE_BSDTAR names another). 14: the password is wrong; in a format without a password check, such as
 RAR 4, the decrypted data failed its checksum, which damage would also cause. 15:
 the archive or an entry needs a password and none was given. 16: the file can be
 read in more than one way; choose one with --open-as, or with --inner ID=. 17: a file
@@ -578,6 +583,7 @@ fn dispatch(args: &[OsString], stdout: &mut dyn Write) -> Output {
         return match args.get(1).and_then(|argument| argument.to_str()) {
             Some("prepare-view") => midnight_commander::extfs::prepare(&args[2..]),
             Some("open-view") => midnight_commander::extfs::open_view(&args[2..]),
+            Some("prune-views") => midnight_commander::extfs::prune(&args[2..]),
             _ => midnight_commander::installer::run(&args[1..]),
         };
     }

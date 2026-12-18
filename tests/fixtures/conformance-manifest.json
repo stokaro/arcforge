@@ -2230,6 +2230,25 @@
       "expected_by": {"name": "libmirage", "version": "3.2.10"},
       "entries": [{"id": 0, "path": "Image.iso", "kind": "file", "size": 921600, "sha256": "fc9679ab72943695f2c64e52f66a950e4446e8eee5744950ea64c9b33a79a52a"}],
       "test": "unverified"
+    },
+    {
+      "id": "lha/header0.lzh",
+      "provider": "libarchive-helper",
+      "format": "lha",
+      "source": "tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh",
+      "name": "header0.lzh",
+      "creator": {"name": "lha", "version": "1.14i (libarchive test data)"},
+      "input_sha256": "286b32e0f5c98016944681e4694b0c7be5c0575570c876d6fc63195a09d3c508",
+      "expected_by": {"name": "libarchive test_read_format_lha.c assertions", "version": "v3.7.4"},
+      "entries": [
+        {"id": 0, "path": "dir", "kind": "directory"},
+        {"id": 1, "path": "dir2", "kind": "directory"},
+        {"id": 2, "path": "dir2/symlink1", "kind": "symlink"},
+        {"id": 3, "path": "dir2/symlink2", "kind": "symlink"},
+        {"id": 4, "path": "file1", "kind": "file", "size": 60, "sha256": "d0c504f06bbd64d183524eb35e5482ee5d966d456b905a24147165b2904d301b"},
+        {"id": 5, "path": "file2", "kind": "file", "size": 78, "sha256": "60f47caf717b06cf21b3bbb7775e49269a1b5cd6b94bba62da29a2ecb048ccf2"}
+      ],
+      "test": "not_offered"
     }
   ],
   "negative": [
@@ -3067,6 +3086,54 @@
       "mutation": [{"drop_first": 100}],
       "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
       "note": "Only the second byte split is present."
+    },
+    {
+      "id": "lha/header0.lzh/truncated",
+      "category": "truncated",
+      "from": "lha/header0.lzh",
+      "mutation": [{"truncate": 300}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the data of the last member; libarchive reports the end it did not reach."
+    },
+    {
+      "id": "lha/header0.lzh/corrupt_header",
+      "category": "corrupt_header",
+      "from": "lha/header0.lzh",
+      "mutation": [{"flip": {"offset": 198, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "A byte of file1's method changes, so its header checksum no longer matches."
+    },
+    {
+      "id": "lha/header0.lzh/path_traversal",
+      "category": "path_traversal",
+      "from": "lha/header0.lzh",
+      "mutation": [{"set": {"offset": 219, "hex": "2e2e2f6631"}}, {"reseal": "lha"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "file1 is renamed ../f1 with a valid header checksum; the copy keeps the name and the destination policy refuses it."
+    },
+    {
+      "id": "lha/header0.lzh/oversized_entry",
+      "category": "oversized_entry",
+      "from": "lha/header0.lzh",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "lha/header0.lzh/unsupported_method",
+      "category": "unsupported_method",
+      "from": "lha/header0.lzh",
+      "mutation": [{"set": {"offset": 199, "hex": "2d6c68312d"}}, {"reseal": "lha"}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "file1 declares -lh1-, which libarchive passes over with a warning; the extraction that checks every open stops on it."
+    },
+    {
+      "id": "lha/header0.lzh/duplicate_name",
+      "category": "duplicate_name",
+      "from": "lha/header0.lzh",
+      "mutation": [{"set": {"offset": 294, "hex": "66696c6531"}}, {"reseal": "lha"}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 6},
+      "note": "file2 is renamed file1 with a valid header checksum; both are listed."
     }
   ],
   "not_applicable": [
@@ -3095,7 +3162,13 @@
       "reason": "No file paths are read. Each resource label becomes one escaped component. Unit tests cover separators, device names and long labels."
     },
     {"provider": "disk-images-rs", "category": "wrong_password", "reason": "Partition maps and the whole disk view have no password operation."},
-    {"provider": "mail-rs", "category": "wrong_password", "reason": "Mail has no password. S/MIME and PGP parts are listed as they are stored."}
+    {"provider": "mail-rs", "category": "wrong_password", "reason": "Mail has no password. S/MIME and PGP parts are listed as they are stored."},
+    {"provider": "libarchive-helper", "category": "wrong_password", "reason": "LHA has no encryption."},
+    {
+      "provider": "libarchive-helper",
+      "category": "missing_volume",
+      "reason": "LHA has no volumes, and the helper reads only the one file it is given; a numbered split of any file is the shared split detection's case, which the ZIP, TAR and AR cases cover."
+    }
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

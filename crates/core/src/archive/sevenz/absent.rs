@@ -25,6 +25,10 @@ pub(super) fn new_destination(_destination: &Path) -> Result<DestinationParent, 
     absent()
 }
 
+pub(super) fn check_self_extracting_destination(_destination: &Path) -> Result<(), ArchiveError> {
+    absent()
+}
+
 pub(super) fn check_creation(
     _inputs: &NewArchiveInputs,
     _options: &SevenZipWriteOptions,

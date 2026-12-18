@@ -581,6 +581,44 @@ public static class ArcForgeWindows
         return best;
     }
 
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint process);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetCloaked(IntPtr window, int attribute, out int value, int size);
+
+    // Every top-level window of the processes, shown or not, for the report
+    // when no dialog is found.
+    public static List<string> Describe(int[] processes) {
+        var found = new List<string>();
+        EnumWindows((window, data) => {
+            GetWindowThreadProcessId(window, out uint process);
+            if (Array.IndexOf(processes, (int)process) < 0) return true;
+            var name = new StringBuilder(256);
+            GetClassNameW(window, name, name.Capacity);
+            var title = new StringBuilder(512);
+            GetWindowTextW(window, title, title.Capacity);
+            // DWMWA_CLOAKED: nonzero while the shell keeps the window hidden.
+            int cloaked = 0;
+            DwmGetCloaked(window, 14, out cloaked, sizeof(int));
+            GetWindowRect(window, out Rect rect);
+            found.Add(string.Format("0x{0:X} process {1} {2} '{3}' visible={4} minimized={5} cloaked={6} {7}x{8}",
+                (long)window, process, name, title, IsWindowVisible(window), IsIconic(window), cloaked,
+                rect.Right - rect.Left, rect.Bottom - rect.Top));
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // Let the next window any process opens take the foreground. Windows
+    // gives it only to a process that may set it, such as the one that had
+    // the last input; pressing Alt releases the lock on it. Returns whether
+    // this process could pass the right on.
+    public static bool UnlockForeground() {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);  // VK_MENU down
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);  // KEYEVENTF_KEYUP
+        return AllowSetForegroundWindow(0xFFFFFFFF);  // ASFW_ANY
+    }
+
     public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
     public static IntPtr Owner(IntPtr window) { return GetWindow(window, 4); }
 
@@ -678,6 +716,17 @@ $ProgIds = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(ArcForge
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
 $Previewed = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\SystemFileAssociations\\(\.[^\\]+)\\shellex\\' } |
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
+# The preview pane runs no other program, so the package previews only the
+# formats a bundled provider reads (#76). The bundle's CLI says which ones
+# an optional helper program reads.
+$formatList = & (Join-Path $Bundle 'arcforge-cli.exe') formats --json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw "arcforge-cli formats --json returned $LASTEXITCODE." }
+$bundledProviders = @($formatList.data.providers | Where-Object { $_.distribution -eq 'bundled' } | ForEach-Object { $_.id })
+# A format no provider reads yet has no provider field.
+$HelperExtensions = @($formatList.data.formats |
+    Where-Object { $_.PSObject.Properties['provider'] -and $_.provider -and $bundledProviders -notcontains $_.provider } |
+    ForEach-Object { if ($_.PSObject.Properties['extensions']) { $_.extensions } } | ForEach-Object { ".$_" })
+$PreviewExpected = @($Extensions | Where-Object { $HelperExtensions -notcontains $_ })
 # The rows of the ExplorerPreview feature, and the rest.
 $PreviewRows = @($Owned | Where-Object { $_[4] -like 'ExplorerPreview*' })
 # The preview components of the extensions another program previewed
@@ -1337,7 +1386,9 @@ Invoke-Check 'package-contents' {
     $intrusive = @($applications | Where-Object { $_[1] -like '*\shell*' -or ($_[2] -in @('-', '*') -and [string]::IsNullOrEmpty($_[3])) })
     Assert ($applications.Count -gt 0 -and $intrusive.Count -eq 0) "Applications\arcforge.exe rows: $(($applications | ForEach-Object { "$($_[1])\$($_[2])" }) -join ', ')"
     Assert ($Extensions.Count -gt 0 -and $ProgIds.Count -gt 0) 'The package registers no archive type.'
-    Assert (($Previewed -join ' ') -eq ($Extensions -join ' ')) "The package previews $($Previewed -join ' '), not $($Extensions -join ' ')."
+    Assert (($Previewed -join ' ') -eq ($PreviewExpected -join ' ')) "The package previews $($Previewed -join ' '), not $($PreviewExpected -join ' ')."
+    $helperOpened = @($Extensions | Where-Object { $HelperExtensions -contains $_ })
+    $Report.msi.helper_extensions_not_previewed = $helperOpened
     $template = $Report.msi.template
     $expected = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Arm64;1033' } else { 'x64;1033' }
     Assert ($template -eq $expected) "The package targets $template on a $($env:PROCESSOR_ARCHITECTURE) machine."
@@ -1461,8 +1512,11 @@ Invoke-Check 'per-user-install' {
     if (-not $NoDesktop) { Save-ProgramsAndFeatures '02-programs-and-features' }
     $gui = Get-Machine (Join-Path $UserPrograms 'arcforge.exe')
     $cli = Get-Machine (Join-Path $UserPrograms 'arcforge-cli.exe')
-    Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), arcforge-cli.exe $($cli.subsystem)."
-    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; opens_in_arcforge = $decided }
+    # The program ArcForge copies into each self-extracting 7z it creates (#120).
+    $sfx = Get-Machine (Join-Path $UserPrograms 'arcforge-sfx.exe')
+    Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3 -and $sfx.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), arcforge-cli.exe $($cli.subsystem), arcforge-sfx.exe $($sfx.subsystem)."
+    Assert ($sfx.machine -eq $gui.machine) "arcforge-sfx.exe is for $($sfx.machine), ArcForge for $($gui.machine)."
+    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; arcforge_cli = $cli; arcforge_sfx = $sfx; opens_in_arcforge = $decided }
 }
 
 Invoke-Check 'open-with-lists-arcforge' {
@@ -1620,6 +1674,12 @@ Invoke-Check 'open-archive-through-registration' {
 
 Invoke-Check 'open-with-dialog' {
     if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
+    # Windows 11 24H2 shows the dialog only to a process that may take the
+    # foreground. Otherwise OpenWith puts a minimized 'Pick an app' button on
+    # the taskbar and waits for a click on it, and on CI nobody clicks. Which
+    # process may take it depends on who had the last input, so the check
+    # passed or failed by chance (#866).
+    $unlocked = [ArcForgeWindows]::UnlockForeground()
     $since = Get-Date
     $dialog = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\rundll32.exe') -ArgumentList "shell32.dll,OpenAs_RunDLL $Archive" -PassThru
     # The dialog belongs to a process started for it: rundll32 itself, or
@@ -1637,7 +1697,8 @@ Invoke-Check 'open-with-dialog' {
         if (-not $found) {
             [ArcForgeWindows]::CaptureScreen([IntPtr]::Zero, $file) | Out-Null
             $processes = @($started | ForEach-Object { "$($_.Id) $($_.Name)" })
-            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', ')"
+            $windows = @([ArcForgeWindows]::Describe([int[]]@($started | ForEach-Object { $_.Id })))
+            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Foreground unlocked: $unlocked."
         }
         # Let the list fill and the opening animation end, then read it again.
         Start-Sleep -Seconds 4
@@ -1655,7 +1716,7 @@ Invoke-Check 'open-with-dialog' {
         if (-not $dialog.HasExited) { $dialog.Kill() }
     }
     Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
-    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; texts = $texts }
+    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; foreground_unlocked = $unlocked; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; texts = $texts }
 } -KeepInstalled
 
 Invoke-Check 'per-user-uninstall' {

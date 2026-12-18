@@ -10,6 +10,7 @@ use super::{
 };
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::helper::PROVIDER as HELPER_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -327,6 +328,21 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         ],
         targets: SIX_TARGETS,
         entry_point: "registered: opening a file whose first bytes are the 7z signature",
+    },
+    ProviderRecord {
+        id: HELPER_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::Worker,
+        distribution: Distribution::Optional,
+        // The program itself is libarchive's bsdtar 3.5.2 or later, found
+        // at run time; this crate hashes what it writes.
+        dependencies: &[Dependency {
+            name: "sha2",
+            version: "0.10.9",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: opening a file whose first bytes are an LHA member header; libarchive's bsdtar 3.5.2 or later, found at run time, writes the members as a PAX TAR",
     },
 ];
 
@@ -1887,6 +1903,40 @@ const MIME_CODECS: &[CodecRecord] = &[
     ),
 ];
 
+const LHA_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "LHA has no encryption.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "LHA has no encryption.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each member is compressed on its own.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "libarchive does not report the comments some LHA headers carry.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -2139,9 +2189,11 @@ pub const RECORDS: &[FormatRecord] = &[
         id: "7z",
         label: "7z",
         matrix_row: MATRIX_ROWS[3],
-        further_matrix_rows: &[],
+        // A self-extracting 7z for Windows is a 7z after ArcForge's own
+        // program (#120); 7z volumes are numbered byte splits.
+        further_matrix_rows: &[MATRIX_ROWS[4]],
         // CB7 comics are 7z files.
-        aliases: &["cb7"],
+        aliases: &["cb7", "7z sfx"],
         extensions: &["7z"],
         provider: Some(SEVENZ_PROVIDER),
         operations: &[
@@ -2149,7 +2201,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it.",
+                "Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. A 7z after a Windows program, as in a self-extracting archive, is found within 64 KiB of the end of the program's image when its start header and next header match their CRCs; the program stays the file's default view and the archive is a choice of Open As (`--open-as 7z@OFFSET`). The 7z signature alone never counts.",
             ),
             offered(
                 O::List,
@@ -2161,7 +2213,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 SEVENZ_PROVIDER,
-                "Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes.",
+                "Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes. Info shows where the archive of a self-extracting 7z starts.",
             ),
             with_evidence(
                 offered(
@@ -2190,7 +2242,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     O::Create,
                     S::Partial,
                     SEVENZ_PROVIDER,
-                    "Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume.",
+                    "Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. On Windows it also creates self-extracting archives: ArcForge's own console program, then the 7z, in a .exe, without a password, checked as the program will read it before it is published (#120).",
                 ),
                 &SEVENZ_EVIDENCE,
             ),
@@ -2199,7 +2251,7 @@ pub const RECORDS: &[FormatRecord] = &[
                     O::Rewrite,
                     S::Partial,
                     SEVENZ_PROVIDER,
-                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
+                    "Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place; a 7z after a program opens read-only, as a save would leave the program out. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs.",
                 ),
                 &SEVENZ_EVIDENCE,
             ),
@@ -2237,7 +2289,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 F::Volumes,
                 S::Unsupported,
                 &[],
-                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes (see the 7z-volumes-sfx record).",
+                "The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes.",
             ),
             feature(
                 F::Comments,
@@ -2262,14 +2314,6 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.",
     },
-    pending(
-        "7z-volumes-sfx",
-        "Writing 7z volumes and self-extracting archives",
-        4,
-        &["7z.001", "7z sfx"],
-        &[120],
-        "A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled.",
-    ),
     tar!(
         TarVariant::Ustar,
         // CBT comics are TAR files.
@@ -2802,13 +2846,83 @@ pub const RECORDS: &[FormatRecord] = &[
         &[87],
         "Per-image, per-codec and preservation evidence.",
     ),
+    FormatRecord {
+        id: "lha",
+        label: "LHA archive",
+        matrix_row: MATRIX_ROWS[11],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["lzh", "lha"],
+        provider: Some(HELPER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                HELPER_PROVIDER,
+                "An LHA member header at the start of the file, as libarchive checks it: a method between dashes, header levels 0 to 3, and the header checksum of levels 0 and 1. A self-extracting LHA program is not recognized.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                HELPER_PROVIDER,
+                "libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux. On Windows, tar.exe gives names only in the system code page, and an archive with other names does not open.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                HELPER_PROVIDER,
+                "Names, sizes, times, modes, owners and link targets as libarchive reports them. The LHA header's own fields, such as its level and CRC-16, are not shown, and names cannot be read again in another encoding.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                HELPER_PROVIDER,
+                "Preview and hash from the private copy, whose data libarchive checked against each member's CRC-16 when the archive opened.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                HELPER_PROVIDER,
+                "Files, folders and symbolic links from the checked copy, through the shared placement, link and collision policy.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "LHA stores each member's bytes; there is no other representation to export.",
+            ),
+            not_offered(
+                O::Test,
+                S::Unsupported,
+                &[],
+                "Opening already tests every member: libarchive extracts each one and checks its CRC-16, and the archive opens only when every check passes and the data agrees with the copy.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(
+                O::Repair,
+                S::Unsupported,
+                &[],
+                "A damaged LHA archive does not open.",
+            ),
+        ],
+        features: LHA_FEATURES,
+        codecs: &[
+            package_codec("lh0", "Stored."),
+            package_codec("lh5", "LZHUFF with an 8 KiB window, decoded by libarchive."),
+            package_codec("lh6", "LZHUFF with a 32 KiB window, decoded by libarchive."),
+            package_codec("lh7", "LZHUFF with a 64 KiB window, decoded by libarchive."),
+        ],
+        pending: &[],
+        boundary: "LHA and LZH archives read through libarchive's bsdtar, found at run time; see [archive helpers](decisions/archive-helpers.md). Without the program the format is unavailable; the Mac App Store edition runs only macOS's own /usr/bin/bsdtar. ARJ is a separate pending record (#113).",
+    },
     pending(
-        "lha",
-        "LHA and ARJ",
+        "arj",
+        "ARJ",
         11,
-        &["lzh", "arj"],
+        &["arj"],
         &[113],
-        "Research needs production follow-ups; the family stays pending until then.",
+        "Research needs production follow-ups; the format stays pending until then.",
     ),
     pending(
         "chm",

@@ -24,6 +24,9 @@ pub struct SevenZipWriteOptions {
     /// Code the files together in solid blocks of up to
     /// [`SOLID_BLOCK_BYTES`], rather than one block for each file.
     pub solid: bool,
+    /// Write a self-extracting archive for Windows: the program the Windows
+    /// package carries, then the 7z (#120). The new file is a `.exe`.
+    pub self_extracting: bool,
 }
 
 impl Default for SevenZipWriteOptions {
@@ -38,6 +41,7 @@ impl SevenZipWriteOptions {
         Self {
             level,
             solid: false,
+            self_extracting: false,
         }
     }
 
@@ -47,8 +51,13 @@ impl SevenZipWriteOptions {
         } else {
             format!("LZMA2 level {}", self.level)
         };
-        if self.solid {
+        let method = if self.solid {
             format!("{method}, solid")
+        } else {
+            method
+        };
+        if self.self_extracting {
+            format!("{method}, self-extracting for Windows")
         } else {
             method
         }

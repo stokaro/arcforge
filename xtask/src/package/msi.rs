@@ -43,6 +43,9 @@ pub(crate) struct Association {
     pub extensions: Vec<String>,
     pub extract: bool,
     pub test: bool,
+    /// Whether File Explorer's preview pane reads it: a format an optional
+    /// helper program reads is left out, since a preview runs none.
+    pub preview: bool,
 }
 
 /// The type names of formats that are packages of software rather than
@@ -63,6 +66,16 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
     let rows = formats["data"]["formats"]
         .as_array()
         .ok_or("arcforge-cli formats --json has no data.formats")?;
+    let bundled: BTreeSet<&str> = formats["data"]["providers"]
+        .as_array()
+        .map(|providers| {
+            providers
+                .iter()
+                .filter(|provider| provider["distribution"] == "bundled")
+                .filter_map(|provider| provider["id"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
     let mut associations = Vec::new();
     let mut seen = BTreeSet::new();
     for row in rows {
@@ -138,6 +151,9 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
             extensions,
             extract: !id.starts_with("rar") && ships("raw_extract"),
             test: !id.starts_with("rar") && ships("test"),
+            preview: row["provider"]
+                .as_str()
+                .is_some_and(|provider| bundled.contains(provider)),
         });
     }
     if associations.is_empty() {
@@ -646,6 +662,32 @@ mod tests {
         json!({"kind": "formats", "data": {"formats": formats}})
     }
 
+    /// A format an optional helper program reads opens with ArcForge and is
+    /// left out of the preview pane, which runs no other program (#76).
+    #[test]
+    fn a_format_read_through_a_helper_is_not_previewed() -> Result<()> {
+        let mut zip = format("zip", "ZIP", &["zip"], "verified");
+        zip["provider"] = json!("zip-rs");
+        let mut lha = format("lha", "LHA", &["lzh"], "partial");
+        lha["provider"] = json!("libarchive-helper");
+        let listed = associations(&json!({"data": {
+            "formats": [zip, lha],
+            "providers": [
+                {"id": "zip-rs", "distribution": "bundled"},
+                {"id": "libarchive-helper", "distribution": "optional"},
+            ],
+        }}))?;
+        let previewed: Vec<(&str, bool)> = listed
+            .iter()
+            .map(|association| (association.prog_id.as_str(), association.preview))
+            .collect();
+        assert_eq!(previewed, [("ArcForge.zip", true), ("ArcForge.lha", false)]);
+        let fragment = super::super::explorer_preview::source(&listed);
+        assert!(fragment.contains("PreviewUser_zip"), "{fragment}");
+        assert!(!fragment.contains("lzh"), "{fragment}");
+        Ok(())
+    }
+
     #[test]
     fn product_names_with_a_percent_or_plus_sign_are_type_names_but_markup_is_not() -> Result<()> {
         let alcohol = associations(&listing(vec![format(
@@ -761,6 +803,7 @@ mod tests {
                 extensions: vec!["zip".into()],
                 extract: true,
                 test: true,
+                preview: true,
             },
             Association {
                 prog_id: "ArcForge.tarustar".into(),
@@ -768,6 +811,7 @@ mod tests {
                 extensions: vec!["tar".into(), "tgz".into()],
                 extract: true,
                 test: false,
+                preview: true,
             },
         ]);
         for expected in [
@@ -871,6 +915,7 @@ mod tests {
             extensions: vec!["Z".into(), "taz".into()],
             extract: false,
             test: false,
+            preview: true,
         }]);
         for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {
             for expected in [

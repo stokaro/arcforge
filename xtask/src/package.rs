@@ -51,6 +51,11 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     if let Some(evidence) = delivery.installer_evidence_filename() {
         crate::release::remove_if_present(&dist.join(evidence))?;
     }
+    // A failed build must not leave the previous library package beside
+    // the new bundle.
+    for name in delivery.library_asset_names() {
+        crate::release::remove_if_present(&dist.join(name))?;
+    }
     let application = delivery.variant.application();
     let mut build = crate::cargo(root);
     build.args(["build", "--locked", "--release", "--target", &target]);
@@ -58,11 +63,16 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     if delivery.cli.is_some() {
         build.args(["-p", "arcforge-cli"]);
     }
-    for helper in delivery.helpers() {
-        build.args(["-p", helper]);
+    for helper in delivery.helpers().iter().filter(|helper| !helper.alone) {
+        build.args(["-p", helper.package]);
     }
     for library in delivery.libraries() {
         build.args(["-p", library.package]);
+    }
+    // The C library of #397, compiled with the bundle so that it is the
+    // same variant and reports the same capabilities.
+    if delivery.library_stem().is_some() {
+        build.args(["-p", crate::library::PACKAGE]);
     }
     if target.contains("apple") {
         if delivery.variant.has_quick_look_extension() {
@@ -82,6 +92,15 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         .variant
         .configure(root, Some(&target), &mut build)?;
     crate::run(&mut build)?;
+    for helper in delivery.helpers().iter().filter(|helper| helper.alone) {
+        let mut alone = crate::cargo(root);
+        alone.args(["build", "--locked", "--release", "--target", &target]);
+        alone.args(["-p", helper.package]);
+        delivery
+            .variant
+            .configure(root, Some(&target), &mut alone)?;
+        crate::run(&mut alone)?;
+    }
 
     let metadata = crate::metadata(root, true)?;
     let target_dir = PathBuf::from(
@@ -118,9 +137,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         copy_file(&source, &staging.join(destination))?;
     }
     for helper in delivery.helpers() {
-        let source = binary_dir.join(format!("{helper}{suffix}"));
+        let source = binary_dir.join(helper.file);
         verify_packaged_binary(&source, delivery)?;
-        copy_file(&source, &staging.join(format!("{helper}{suffix}")))?;
+        copy_file(&source, &staging.join(helper.file))?;
     }
     for library in delivery.libraries() {
         let source = binary_dir.join(library.file);
@@ -237,6 +256,14 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
 
     fs::create_dir_all(&dist)?;
     write_archive(&staging, delivery, &dist)?;
+    crate::library::package(
+        root,
+        delivery,
+        &binary_dir,
+        &staging,
+        &target_dir.join("arcforge-package"),
+        &dist,
+    )?;
     if let Some(installer) = delivery.installer_filename() {
         let output = dist.join(installer);
         msi::build(
@@ -281,7 +308,7 @@ fn write_archive(staging: &Path, delivery: &crate::release::Target, dist: &Path)
 }
 
 /// Write `<file>.sha256` in the `sha256sum` format beside a release asset.
-fn write_checksum(path: &Path) -> Result<()> {
+pub(crate) fn write_checksum(path: &Path) -> Result<()> {
     let digest = hash_file(path)?;
     let filename = path
         .file_name()
@@ -571,6 +598,7 @@ pub(crate) fn mode(path: &Path) -> u32 {
                 | "arcforge-cli"
                 | "arcforge.exe"
                 | "arcforge-cli.exe"
+                | "arcforge-sfx.exe"
                 | "arcforge-alert-gtk"
                 | "arcforge-quicklook"
                 | "arcforge-share"
@@ -747,6 +775,28 @@ pub(crate) fn verify_linux_libraries(path: &Path) -> Result<()> {
 /// The DT_NEEDED libraries and the DT_RPATH and DT_RUNPATH entries of a
 /// 64-bit little-endian ELF image, read with checked offsets.
 pub(crate) fn elf_dynamic(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>)> {
+    let mut needed = Vec::new();
+    let mut search = Vec::new();
+    for (tag, value) in elf_dynamic_strings(bytes)? {
+        match tag {
+            1 => needed.push(value),
+            15 | 29 => search.push(value),
+            _ => {}
+        }
+    }
+    Ok((needed, search))
+}
+
+/// The DT_SONAME of a 64-bit little-endian ELF shared library.
+pub(crate) fn elf_soname(bytes: &[u8]) -> Result<Option<String>> {
+    Ok(elf_dynamic_strings(bytes)?
+        .into_iter()
+        .find_map(|(tag, value)| (tag == 14).then_some(value)))
+}
+
+/// The dynamic entries whose value is a string (DT_NEEDED, DT_SONAME,
+/// DT_RPATH and DT_RUNPATH), with their tags.
+fn elf_dynamic_strings(bytes: &[u8]) -> Result<Vec<(u64, String)>> {
     let field = |offset: usize, size: usize| -> Result<u64> {
         let slice = bytes
             .get(offset..offset.checked_add(size).ok_or("ELF offset overflow")?)
@@ -775,7 +825,7 @@ pub(crate) fn elf_dynamic(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>)> {
         }
     }
     let Some((start, size)) = dynamic else {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(Vec::new());
     };
     let mut entries = Vec::new();
     for at in (start..start + size).step_by(16) {
@@ -806,16 +856,13 @@ pub(crate) fn elf_dynamic(bytes: &[u8]) -> Result<(Vec<String>, Vec<String>)> {
             .ok_or("unterminated string")?;
         Ok(String::from_utf8(tail[..end].to_vec())?)
     };
-    let mut needed = Vec::new();
-    let mut search = Vec::new();
+    let mut strings = Vec::new();
     for (tag, value) in entries {
-        match tag {
-            1 => needed.push(string(value)?),
-            15 | 29 => search.push(string(value)?),
-            _ => {}
+        if matches!(tag, 1 | 14 | 15 | 29) {
+            strings.push((tag, string(value)?));
         }
     }
-    Ok((needed, search))
+    Ok(strings)
 }
 
 /// Reject an executable or library cut short, for example by an
@@ -1214,8 +1261,10 @@ pub(crate) fn image_fixture(arm: bool, exports: &[&str], imports: &[&str], dll: 
 
 fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Result<bool> {
     let subsystem = match path.file_name().and_then(|name| name.to_str()) {
-        Some("arcforge.exe") => 2_u16,     // IMAGE_SUBSYSTEM_WINDOWS_GUI
-        Some("arcforge-cli.exe") => 3_u16, // IMAGE_SUBSYSTEM_WINDOWS_CUI
+        Some("arcforge.exe") => 2_u16, // IMAGE_SUBSYSTEM_WINDOWS_GUI
+        // IMAGE_SUBSYSTEM_WINDOWS_CUI: the self-extracting program runs in
+        // a console window too.
+        Some("arcforge-cli.exe" | "arcforge-sfx.exe") => 3_u16,
         _ => return Ok(true),
     };
     // The PE signature and COFF file header precede the optional header.

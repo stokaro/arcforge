@@ -610,3 +610,148 @@ fn an_encrypted_7z_is_edited_with_its_password_from_standard_input() {
     assert_eq!(tested["data"]["report"]["outcome"], "verified");
     assert_eq!(fs::read(&path).unwrap(), original);
 }
+
+/// `--self-extracting` writes a 7z, with no password and no preset.
+#[test]
+fn self_extracting_needs_a_7z_without_a_password() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("input.txt");
+    fs::write(&input, b"inside").unwrap();
+    let path = fixture.0.join("setup.exe");
+    let output = path.to_str().unwrap();
+    for (args, message) in [
+        (
+            vec!["--self-extracting", "--json", "--output", output],
+            "add --format 7z",
+        ),
+        (
+            vec![
+                "--format",
+                "zip",
+                "--self-extracting",
+                "--json",
+                "--output",
+                output,
+            ],
+            "add --format 7z",
+        ),
+        (
+            vec![
+                "--format",
+                "7z",
+                "--self-extracting",
+                "--password-stdin",
+                "--json",
+                "--output",
+                output,
+            ],
+            "cannot have a password",
+        ),
+        (
+            vec![
+                "--format",
+                "7z",
+                "--self-extracting",
+                "--preset",
+                "Normal",
+                "--json",
+                "--output",
+                output,
+            ],
+            "not part of a preset",
+        ),
+    ] {
+        let refused = create_from(&[&input], &args);
+        assert_eq!(refused.status.code(), Some(2), "{args:?}");
+        let value: Value = serde_json::from_slice(&refused.stderr).unwrap();
+        let text = value["data"]["error"]["message"].as_str().unwrap();
+        assert!(text.contains(message), "{args:?}: {text}");
+    }
+    assert!(!path.exists());
+}
+
+/// Only the Windows package carries the program a self-extracting archive
+/// starts with; elsewhere the CLI says so and writes nothing.
+#[cfg(not(windows))]
+#[test]
+fn self_extracting_archives_are_created_only_on_windows() {
+    let fixture = Fixture::new();
+    let input = fixture.0.join("input.txt");
+    fs::write(&input, b"inside").unwrap();
+    let output = fixture.0.join("setup.exe");
+    let refused = archive_failure(create_from(
+        &[&input],
+        &[
+            "--format",
+            "7z",
+            "--self-extracting",
+            "--json",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+    ));
+    let detail = refused["data"]["error"]["detail"].as_str().unwrap();
+    assert!(detail.contains("only ArcForge for Windows"), "{detail}");
+    assert!(!output.exists());
+}
+
+/// On Windows the CLI takes the program from its own folder, as the
+/// package installs it, and reports it.
+#[cfg(windows)]
+#[test]
+fn self_extracting_archives_start_with_the_program_beside_the_cli() {
+    let fixture = Fixture::new();
+    let package = fixture.0.join("package");
+    fs::create_dir(&package).unwrap();
+    let packaged = package.join("arcforge-cli.exe");
+    fs::copy(env!("CARGO_BIN_EXE_arcforge-cli"), &packaged).unwrap();
+    let input = fixture.0.join("input.txt");
+    fs::write(&input, b"inside").unwrap();
+    let output = fixture.0.join("setup.exe");
+    let create = || {
+        Command::new(&packaged)
+            .args([
+                "create",
+                "--format",
+                "7z",
+                "--self-extracting",
+                "--json",
+                "--output",
+            ])
+            .arg(&output)
+            .arg("--")
+            .arg(&input)
+            .output()
+            .unwrap()
+    };
+    let missing = create();
+    assert_eq!(missing.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("is missing"));
+    assert!(!output.exists());
+
+    let machine = if cfg!(target_arch = "aarch64") {
+        0xaa64
+    } else {
+        0x8664
+    };
+    let program = arcforge_sfx::pe::test_program(machine, 0x400, b"program");
+    fs::write(package.join("arcforge-sfx.exe"), &program).unwrap();
+    let created = success(create());
+    let report = &created["data"]["report"]["self_extracting"];
+    assert_eq!(report["program"], "arcforge-sfx.exe");
+    assert_eq!(report["program_bytes"], program.len());
+    assert_eq!(report["archive_offset"], program.len());
+    assert_eq!(
+        &fs::read(&output).unwrap()[..program.len()],
+        program.as_slice()
+    );
+    let listing = success(cli(
+        "list",
+        &output,
+        &["--json", "--open-as", &format!("7z@{}", program.len())],
+    ));
+    assert_eq!(
+        listing["data"]["entries"][0]["name"]["display"],
+        "input.txt"
+    );
+}

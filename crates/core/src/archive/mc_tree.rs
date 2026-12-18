@@ -31,6 +31,11 @@ impl McArchiveTree {
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         snapshot.require(ArchiveCapability::List)?;
+        // The view checks one file for changes between callbacks, so a
+        // set of volumes could change under it unseen.
+        if snapshot.source_files().len() > 1 {
+            return Err(invalid("a split archive has volumes the view cannot watch"));
+        }
         snapshot.session.verify_metadata(limits, cancel)?;
         let mut records = BTreeMap::new();
         let mut aliases = HashSet::new();

@@ -28,6 +28,8 @@ mod filename_profiles;
 mod filter;
 mod folder;
 mod free_space;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub mod helper;
 mod inputs;
 mod integrity;
 mod inventory;

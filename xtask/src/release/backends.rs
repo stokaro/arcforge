@@ -66,16 +66,31 @@ pub(crate) fn check(
     let locked = lockfile(lock);
     let bundled = bundle_inventory(dependencies)?;
     let mut report = Vec::new();
+    let mut system_programs = Vec::new();
     for record in records {
         let id = record["id"]
             .as_str()
             .ok_or("a provider record without an id")?;
         let version = record["version"].as_str().unwrap_or("");
-        let built_here = record["distribution"] == "bundled"
-            && record["targets"]
-                .as_array()
-                .is_some_and(|targets| targets.iter().any(|row| row == target));
-        if !built_here {
+        let for_target = record["targets"]
+            .as_array()
+            .is_some_and(|targets| targets.iter().any(|row| row == target));
+        if for_target && record["distribution"] == "optional" {
+            // A program the system supplies, such as bsdtar: nothing of it
+            // is in the bundle, and whether this computer has it is the
+            // record's availability, not the bundle's health.
+            if let Some(running) = registered.get(id)
+                && *running != version
+            {
+                return Err(format!(
+                    "the packaged CLI registers {id} {running}, but its record says {version}; {rebuild}"
+                )
+                .into());
+            }
+            system_programs.push(id);
+            continue;
+        }
+        if !for_target || record["distribution"] != "bundled" {
             continue;
         }
         if record["availability"]["state"] != "available" {
@@ -135,7 +150,7 @@ pub(crate) fn check(
         report.push(json!({"provider": id, "version": version, "dependencies": crates}));
     }
     for name in registered.keys() {
-        if !report.iter().any(|row| row["provider"] == *name) {
+        if !report.iter().any(|row| row["provider"] == *name) && !system_programs.contains(name) {
             return Err(format!(
                 "the packaged CLI registers {name}, which has no bundled provider record for {target}; {rebuild}"
             )
@@ -234,6 +249,8 @@ pub(crate) fn probe(
 fn purpose(relative: &str) -> &'static str {
     if relative.ends_with("arcforge-alert-gtk") {
         "the GTK alert helper ArcForge starts beside its executable on Linux"
+    } else if relative.ends_with("arcforge-sfx.exe") {
+        "the program that starts the self-extracting archives ArcForge creates"
     } else if relative.ends_with("arcforge_preview.dll") {
         "the Explorer preview handler"
     } else if relative.ends_with(crate::package::quicklook::EXECUTABLE) {
@@ -253,7 +270,7 @@ fn purpose(relative: &str) -> &'static str {
 pub(crate) fn components(target: &Target) -> Vec<String> {
     let mut components: Vec<String> = target.cli.iter().cloned().collect();
     components.push(target.gui.clone());
-    components.extend(target.helpers().iter().map(|helper| (*helper).to_owned()));
+    components.extend(target.helpers().iter().map(|helper| helper.file.to_owned()));
     components.extend(
         target
             .libraries()
@@ -783,6 +800,39 @@ mod tests {
             &reports,
             "registers rars, which has no bundled provider record",
         );
+    }
+
+    /// A provider that runs a program the system supplies bundles nothing,
+    /// and the computer that packages may lack the program.
+    #[test]
+    fn a_provider_of_a_system_program_needs_no_bundled_record() -> Result<()> {
+        let mut reports = healthy();
+        reports.doctor["data"]["providers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "libarchive-helper", "version": "0.1.0"}));
+        reports.formats["data"]["providers"]
+            .as_array_mut()
+            .unwrap()
+            .push(
+                json!({"id": "libarchive-helper", "version": "0.1.0", "distribution": "optional",
+                "targets": [TARGET], "entry_point": "registered: helper",
+                "availability": {"state": "unavailable"}}),
+            );
+        let report = checked(&reports)?;
+        assert!(
+            !report
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["provider"] == "libarchive-helper")
+        );
+        reports.doctor["data"]["providers"][2]["version"] = json!("0.2.0");
+        rejected(
+            &reports,
+            "registers libarchive-helper 0.2.0, but its record says 0.1.0",
+        );
+        Ok(())
     }
 
     #[test]

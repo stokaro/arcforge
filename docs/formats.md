@@ -34,6 +34,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `compound-rs` | 0.1.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `sevenz-rust2 0.27.0` (compress), `lzma-rust2 0.26.0` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
+| `libarchive-helper` | 0.1.0-dev | helper process | optional | `sha2 0.10.9` | all six release targets | registered: opening a file whose first bytes are an LHA member header; libarchive's bsdtar 3.5.2 or later, found at run time, writes the members as a PAX TAR |
 
 ## Shipped formats
 
@@ -164,19 +165,19 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-scan`. A read-
 
 ### 7z (`7z`)
 
-Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Provider: `sevenz-rust2`. Also: cb7. Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.
+Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content; 7z volumes and Windows SFX creation. Provider: `sevenz-rust2`. Also: cb7, 7z sfx. Built into the shared Rust engine. See [7z support](sevenz.md) for the method and filter matrix, reproduction and limits.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. |
+| detect | partial |  | Recognizes the signature of a standalone archive, also in an entry of another archive, which opens through a private copy; `--open-as 7z` names it. A 7z after a Windows program, as in a self-extracting archive, is found within 64 KiB of the end of the program's image when its start header and next header match their CRCs; the program stays the file's default view and the archive is a choice of Open As (`--open-as 7z@OFFSET`). The 7z signature alone never counts. |
 | list | partial |  | Plain, compressed and AES-256 encrypted headers. An encrypted header needs the password, and one that does not decrypt it is reported as wrong. An archive you open can have any number of entries; only the decoder is limited, to the memory available. Opening shows its progress and stops on Cancel. A preview in the background reads headers up to 2 MiB. |
-| metadata | partial |  | Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes. |
+| metadata | partial |  | Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes. Info shows where the archive of a self-extracting 7z starts. |
 | read_stream | partial | `7z`, not recorded by CI | Copy, LZMA, LZMA2, BZip2 and Deflate, each with up to one BCJ (x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V) or Delta filter, in one packed stream, AES-256 encrypted or not. PPMd, Deflate64, BCJ2 and other methods are listed and named when a read needs them. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview. |
 | raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. A file the password does not decrypt fails its CRC and is reported as Wrong password. |
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | partial |  | Checks entry sizes, recorded CRCs, and completed compression blocks. |
-| create | partial | `7z`, not recorded by CI | Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. |
-| rewrite | partial | `7z`, not recorded by CI | Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
+| create | partial | `7z`, not recorded by CI | Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. On Windows it also creates self-extracting archives: ArcForge's own console program, then the 7z, in a .exe, without a password, checked as the program will read it before it is published (#120). |
+| rewrite | partial | `7z`, not recorded by CI | Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place; a 7z after a program opens read-only, as a save would leave the program out. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
@@ -184,7 +185,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content. Pro
 | content_encryption | partial |  | AES-256 with the archive's one password: read, written on create and kept by a save. 7z has no password check value, so a wrong password shows as a CRC mismatch, reported as Wrong password. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
 | header_encryption | partial |  | An encrypted header is read with the password, written on create when the names are to be encrypted, and changed explicitly with Set Password. |
 | solid_streams | partial |  | Reads solid blocks of one packed stream, keeping decoder and filter state across members; creates solid blocks of up to 256 MiB; a save codes a block again when it loses or replaces a file, or when changing its encryption. |
-| volumes | unsupported |  | The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes (see the 7z-volumes-sfx record). |
+| volumes | unsupported |  | The format has no volume layout of its own: 7-Zip writes volumes as numbered byte splits of one archive (name.7z.001, name.7z.002, …), which the shared split reader opens from any part as the joined 7z, naming a missing or short part, and which `arcforge-cli split` writes from a 7z (#84). Swapped or repeated parts are refused by the 7z they make, its signature or checksums. New Archive does not offer 7z volumes. |
 | comments | unsupported |  | 7z has no archive comment. A header with entry comments, which some writers add as a file property, lists, and is not edited, as a save would lose them. |
 | metadata_preservation | partial |  | The explicit metadata option restores recorded UTC modification times on verified outputs. A save keeps every entry's names, times, attributes and anti-item flag. AppleDouble files (._name) follow the macOS metadata choice of docs/apple-double.md. |
 
@@ -948,6 +949,39 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | mszip | partial | unsupported |  | Deflate blocks of at most 32 KiB, each with the 32 KiB of data before it as its history. |
 | lzx | partial | unsupported |  | Windows of 2^15 to 2^21 bytes, decoded by the lzxd crate; damaged data is reported, never a crash. |
 | quantum | unsupported | unsupported | #828 | Listed, and its files refused by name: the candidate decoder still needs provenance and compatibility evidence (#828). |
+
+### LHA archive (`lha`)
+
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `libarchive-helper`. LHA and LZH archives read through libarchive's bsdtar, found at run time; see [archive helpers](decisions/archive-helpers.md). Without the program the format is unavailable; the Mac App Store edition runs only macOS's own /usr/bin/bsdtar. ARJ is a separate pending record (#113).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | An LHA member header at the start of the file, as libarchive checks it: a method between dashes, header levels 0 to 3, and the header checksum of levels 0 and 1. A self-extracting LHA program is not recognized. |
+| list | partial |  | libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux. On Windows, tar.exe gives names only in the system code page, and an archive with other names does not open. |
+| metadata | partial |  | Names, sizes, times, modes, owners and link targets as libarchive reports them. The LHA header's own fields, such as its level and CRC-16, are not shown, and names cannot be read again in another encoding. |
+| read_stream | partial |  | Preview and hash from the private copy, whose data libarchive checked against each member's CRC-16 when the archive opened. |
+| raw_extract | partial |  | Files, folders and symbolic links from the checked copy, through the shared placement, link and collision policy. |
+| transformed_export | unsupported |  | LHA stores each member's bytes; there is no other representation to export. |
+| test | unsupported |  | Opening already tests every member: libarchive extracts each one and checks its CRC-16, and the archive opens only when every check passes and the data agrees with the copy. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | A damaged LHA archive does not open. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | LHA has no encryption. |
+| header_encryption | unsupported |  | LHA has no encryption. |
+| solid_streams | unsupported |  | Each member is compressed on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | libarchive does not report the comments some LHA headers carry. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| lh0 | partial | unsupported |  | Stored. |
+| lh5 | partial | unsupported |  | LZHUFF with an 8 KiB window, decoded by libarchive. |
+| lh6 | partial | unsupported |  | LZHUFF with a 32 KiB window, decoded by libarchive. |
+| lh7 | partial | unsupported |  | LZHUFF with a 64 KiB window, decoded by libarchive. |
 
 ### Windows program resources (`pe`)
 
@@ -2217,9 +2251,8 @@ Each row is planned for every operation; the linked issues own the work and the 
 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
-| Writing 7z volumes and self-extracting archives (`7z-volumes-sfx`) | 7z volumes and Windows SFX creation | 7z.001, 7z sfx | #120 | A 7z split into volumes opens from any part, and `arcforge-cli split` writes one from a 7z (see the 7z record, #84); New Archive does not offer 7z volumes. Creating an SFX is an explicit output mode with stub provenance (#120); ordinary 7z output is never presented as one, and rewriting arbitrary executables stays disabled. |
 | WIM, split WIM and ESD (`wim`) | WIM/split WIM/ESD/solid variants | swm, esd | #87 | Per-image, per-codec and preservation evidence. |
-| LHA and ARJ (`lha`) | LHA/LZH/ARJ/CHM/HXS | lzh, arj | #113 | Research needs production follow-ups; the family stays pending until then. |
+| ARJ (`arj`) | LHA/LZH/ARJ/CHM/HXS | arj | #113 | Research needs production follow-ups; the format stays pending until then. |
 | Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS | hxs | #113 | Research needs production follow-ups; the family stays pending until then. |
 | Split WIM (`split-volumes`) | Numbered raw byte splits/native ZIP/7z/RAR/SFX volumes |  | #87 | A native layout of several files that ArcForge does not read yet: a split WIM (name.swm, name2.swm, …, #87). The other layouts of this row ship: a cabinet set is part of the CAB record (#86), a split ZIP (name.z01, name.z02, … name.zip, #491) is part of the ZIP record, RAR volume sets are part of the RAR record (#84), and 7z volumes are numbered byte splits. Numbered byte splits (name.zip.001, name.7z.001, name.001; three digits or more, with .1000 after .999 as 7-Zip writes them) open from any part as the file their parts make (#84): part 1 and the parts after it are found by name beside the opened part, or chosen with Choose File… or `--sidecar`; the split ends at the first missing number, a missing part is named when any later part is in the folder, and every part but the last must be as long as the first. A split of more than one part is copied into a private temporary file before its archive is opened, with progress and Cancel, outside an open's default read and time limits but within those a script sets; the archive saves only as a new file. `split` and `join` in the CLI write parts or a joined file through a stage, checking every length and the SHA-256, and never replace a file. Joining is not repair: swapped or repeated parts of the right length are found only by the archive they make, whose directory, signature or checksums refuse it; extraction stops at the first entry whose data fails its check. |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr | #105 | Independent layouts, helpers and versions; portable gaps stay recorded. |

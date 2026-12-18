@@ -8,11 +8,13 @@ pub(crate) mod debian;
 pub(crate) mod disk_image;
 pub(crate) mod exclusions;
 pub(crate) mod extensions;
+mod library;
 mod linux_package;
 pub(crate) mod macos_signing;
 mod manifest;
 pub(crate) mod msi;
 pub(crate) mod rpm;
+mod self_extracting;
 pub(crate) mod store_installer;
 pub(crate) mod universal;
 pub(crate) mod unpack;
@@ -29,6 +31,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+pub(crate) use library::verify as verify_library;
 pub(crate) use manifest::{Manifest, Target, UNIVERSAL, VERSION};
 use unpack::{Directory, read_small, regular_file};
 
@@ -259,7 +262,12 @@ pub fn verify_package(root: &Path, options: &Options) -> Result<()> {
         )?;
     }
     if let Some(output) = &options.sevenz_write_evidence {
-        verify_sevenz_write(&directory.0, &std::path::absolute(output)?, &package)?;
+        verify_sevenz_write(
+            &directory.0,
+            target,
+            &std::path::absolute(output)?,
+            &package,
+        )?;
     }
     if let Some(output) = &options.conformance_evidence {
         conformance::read_independently(
@@ -389,7 +397,15 @@ fn sevenz_reference_program() -> PathBuf {
     })
 }
 
-fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Result<()> {
+/// 7-Zip reads the 7z the unpacked CLI wrote, and on Windows a
+/// self-extracting one runs, extracts what it holds, and 7-Zip lists and
+/// tests it (#120).
+fn verify_sevenz_write(
+    directory: &Path,
+    target: &Target,
+    output: &Path,
+    package: &Value,
+) -> Result<()> {
     let source = directory.join(SMOKE_CREATED_SEVENZ);
     let archive_bytes = read_small(&source, SMOKE_SEVENZ_MAX_BYTES)?;
     let reader = sevenz_reference_program();
@@ -412,6 +428,7 @@ fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Resu
     if read_small(&source, archive_bytes.len() as u64)? != archive_bytes {
         return Err("the independent 7-Zip reader changed the archive".into());
     }
+    let self_extracting = self_extracting::verify(directory, target)?;
     fs::create_dir(output)?;
     fs::write(output.join(SMOKE_CREATED_SEVENZ), &archive_bytes)?;
     let file = std::fs::OpenOptions::new()
@@ -427,6 +444,7 @@ fn verify_sevenz_write(directory: &Path, output: &Path, package: &Value) -> Resu
         "reader_command": { "program": program, "arguments": arguments },
         "created_archive": SMOKE_CREATED_SEVENZ,
             "checks": checks,
+            "self_extracting": self_extracting,
         }),
     )?;
     Ok(())
@@ -474,6 +492,7 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     for target in &manifest.targets {
         let delivery = inspect(root, &dist, &manifest, target, Some(commit), false)?;
         verify_delivery(&dist, target, &delivery, options)?;
+        library::validate(root, &dist, target, &delivery.build)?;
         // Kept unpacked for the comparison with the universal bundle.
         if with_universal
             && manifest
@@ -598,6 +617,7 @@ fn verify_inventory(
         .chain(with_universal.then_some(&manifest.universal))
     {
         expected.extend(target.asset_names());
+        expected.extend(target.library_asset_names());
         if disk_images {
             expected.extend(target.disk_image_asset_names());
         }
@@ -656,7 +676,7 @@ fn inspect_package(
         crate::package::verify_packaged_binary(&directory.0.join(relative), target)?;
     }
     for helper in target.helpers() {
-        crate::package::verify_packaged_binary(&directory.0.join(helper), target)?;
+        crate::package::verify_packaged_binary(&directory.0.join(helper.file), target)?;
     }
     for library in target.libraries() {
         crate::package::verify_library(
@@ -774,7 +794,7 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     ]
     .into_iter()
     .chain(target.cli.as_deref())
-    .chain(target.helpers().iter().copied())
+    .chain(target.helpers().iter().map(|helper| helper.file))
     .chain(target.libraries().iter().map(|library| library.file))
     .map(str::to_owned)
     .collect();
@@ -995,8 +1015,9 @@ fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
 /// and refuse the request with its usage (exit 2), not fail to start.
 fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
     for helper in target.helpers() {
+        let (file, helper) = (helper.file, helper.package);
         let rebuild = target.rebuild();
-        let output = Command::new(directory.join(helper))
+        let output = Command::new(directory.join(file))
             .current_dir(directory)
             .stdin(Stdio::null())
             .output()
@@ -1396,7 +1417,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 12
+                || value["data"]["archive_provider_count"] != 13
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1427,7 +1448,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "nsis",
                         "inno",
                         "cab",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "eml", "mht", "mbox", "tnef", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "eml", "mht", "mbox", "tnef", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1562,7 +1583,14 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][11]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][11]["write"] != false
-                || value["data"]["providers"][11]["encrypted_content"] != false)
+                || value["data"]["providers"][11]["encrypted_content"] != false
+                // LHA is read through the system's bsdtar, and listed here
+                // whether the program is there or not (#76).
+                || value["data"]["providers"][12]["name"] != "libarchive-helper"
+                || value["data"]["providers"][12]["operations"]
+                    != json!(["list", "info", "preview", "extract", "hash"])
+                || value["data"]["providers"][12]["write"] != false
+                || value["data"]["providers"][12]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

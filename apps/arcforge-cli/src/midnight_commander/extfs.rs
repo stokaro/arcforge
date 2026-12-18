@@ -2,6 +2,7 @@
 
 mod descriptor;
 mod launch;
+mod session;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -76,6 +77,27 @@ pub(crate) fn prepare(args: &[OsString]) -> Output {
         let saved = descriptor.save(Path::new(directory))?;
         Ok(format!("{}\n", saved.display()))
     })
+}
+
+pub(crate) fn prune(args: &[OsString]) -> Output {
+    let (directory, all) = match args {
+        [directory] => (directory, false),
+        [directory, flag] if flag == "--all" => (directory, true),
+        _ => return usage_error("expected mc prune-views PRIVATE-DIRECTORY [--all]"),
+    };
+    match descriptor::prune(Path::new(directory), all) {
+        Ok(pruned) => Output {
+            code: 0,
+            text: format!(
+                "Removed {} and kept {} prepared views.\n",
+                pruned.removed, pruned.kept
+            ),
+        },
+        Err(error) => Output {
+            code: 1,
+            text: format!("arcforge-cli: {}\n", escape_display(&error.to_string())),
+        },
+    }
 }
 
 enum Callback<'a> {

@@ -296,3 +296,140 @@ fn mc_extfs_lists_an_archive_of_more_than_100000_paths() {
         "{last}"
     );
 }
+
+fn prune(directory: &Path, all: bool) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    command.args(["mc", "prune-views"]).arg(directory);
+    if all {
+        command.arg("--all");
+    }
+    command.output().unwrap()
+}
+
+#[test]
+fn mc_extfs_prune_removes_views_of_changed_or_missing_archives_only() {
+    let fixture = Fixture::new();
+    let views = private(&fixture, "views");
+    let kept_source = fixture.path();
+    let changed_source = fixture.0.join("changed.zip");
+    let missing_source = fixture.0.join("missing.zip");
+    fs::copy(&kept_source, &changed_source).unwrap();
+    fs::copy(&kept_source, &missing_source).unwrap();
+    let kept = path(prepare(&views, &kept_source, &[]));
+    let changed = path(prepare(&views, &changed_source, &[]));
+    let missing = path(prepare(&views, &missing_source, &[]));
+    let replacement = fixture.0.join("replacement.zip");
+    fs::copy(&kept_source, &replacement).unwrap();
+    fs::rename(&replacement, &changed_source).unwrap();
+    fs::remove_file(&missing_source).unwrap();
+    // Neither a file of another name nor a damaged view is ArcForge's to
+    // remove.
+    let notes = views.join("notes.txt");
+    fs::write(&notes, b"the user's file").unwrap();
+    let damaged = views.join(format!("arcforge-v1-{}.afview", "0".repeat(64)));
+    fs::write(&damaged, b"{}").unwrap();
+
+    let pruned = prune(&views, false);
+    assert!(pruned.status.success(), "{pruned:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&pruned.stdout),
+        "Removed 2 and kept 2 prepared views.\n"
+    );
+    assert!(!changed.exists() && !missing.exists());
+    assert!(listing(&kept).contains("hello.txt"));
+    assert_eq!(fs::read(&notes).unwrap(), b"the user's file");
+    assert_eq!(fs::read(&damaged).unwrap(), b"{}");
+
+    let all = prune(&views, true);
+    assert!(all.status.success(), "{all:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&all.stdout),
+        "Removed 1 and kept 1 prepared views.\n"
+    );
+    assert!(!kept.exists() && notes.exists() && damaged.exists());
+    assert_eq!(
+        fs::read(&kept_source).unwrap(),
+        fs::read(&changed_source).unwrap()
+    );
+}
+
+#[test]
+fn mc_extfs_prune_refuses_a_shared_directory_and_unknown_options() {
+    let fixture = Fixture::new();
+    let views = private(&fixture, "views");
+    let view = path(prepare(&views, &fixture.path(), &[]));
+    fs::remove_file(fixture.path()).unwrap();
+    fs::set_permissions(&views, fs::Permissions::from_mode(0o755)).unwrap();
+    let refused = prune(&views, true);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(view.exists());
+    let usage = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .args(["mc", "prune-views"])
+        .arg(&views)
+        .arg("--older")
+        .output()
+        .unwrap();
+    assert_eq!(usage.status.code(), Some(2), "{usage:?}");
+    assert!(view.exists());
+}
+
+#[test]
+fn mc_extfs_reads_an_archive_by_its_content_without_an_extension() {
+    let fixture = Fixture::new();
+    let views = private(&fixture, "views");
+    // Midnight Commander names the local copies it makes like this.
+    let localized = fixture.0.join("mc-localized-x7Q2");
+    fs::rename(fixture.path(), &localized).unwrap();
+    let view = path(prepare(&views, &localized, &[]));
+    assert!(listing(&view).contains("hello.txt"));
+}
+
+#[test]
+fn mc_extfs_refuses_a_copy_of_a_view_made_by_midnight_commander() {
+    let fixture = Fixture::new();
+    let views = private(&fixture, "views");
+    let view = path(prepare(&views, &fixture.path(), &[]));
+    // Entering a view on a remote panel makes Midnight Commander copy it
+    // to a temporary file of its own name.
+    let temporary = private(&fixture, "mc-tmp");
+    let copy = temporary.join("arcforge-v1-view.afview");
+    fs::copy(&view, &copy).unwrap();
+    fs::set_permissions(&copy, fs::Permissions::from_mode(0o400)).unwrap();
+    let refused = callback("list", &copy).output().unwrap();
+    assert!(!refused.status.success() && refused.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("original private descriptor"),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn mc_extfs_refuses_split_and_encrypted_archives_before_writing_a_view() {
+    let fixture = Fixture::new();
+    let views = private(&fixture, "views");
+    super::layouts::split_zip_sets(&fixture);
+    let split = prepare(&views, &fixture.0.join("Tide.zip"), &[]);
+    assert!(!split.status.success() && split.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&split.stderr).contains("split archive"),
+        "{split:?}"
+    );
+
+    for name in ["7zip-zipcrypto.zip", "7zip-aes256.zip"] {
+        let encrypted = super::zip_passwords::archive(&fixture, name);
+        // No terminal and no input: a prompt would fail or wait here.
+        let refused = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .args(["mc", "prepare-view"])
+            .arg(&views)
+            .arg(&encrypted)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!refused.status.success() && refused.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains("encrypted"),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(fs::read_dir(&views).unwrap().count(), 0);
+}

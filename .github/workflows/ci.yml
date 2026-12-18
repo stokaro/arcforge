@@ -171,6 +171,8 @@ jobs:
       RUST_BACKTRACE: "1"
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
+      # The LHA tests run the system's bsdtar and fail here without it (#76).
+      ARCFORGE_REQUIRE_BSDTAR: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,6 +239,10 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
       TARGET: ${{ matrix.target }}
+      # The LHA tests run bsdtar, which macOS and Windows include and the
+      # Linux legs install with the reference readers, and fail here
+      # without it (#76).
+      ARCFORGE_REQUIRE_BSDTAR: "1"
       # The x86_64 macOS leg cross-compiles with the Apple silicon toolchain.
       RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}
       # The macOS package without a Developer ID is the free edition (#784).
@@ -369,6 +375,13 @@ jobs:
           esac
           "$unrar" | head -n 3 || true
           echo "ARCFORGE_UNRAR=$unrar" >> "$GITHUB_ENV"
+      # LHA is read through the system's bsdtar (#76): tar.exe on Windows,
+      # /usr/bin/bsdtar on macOS and on Linux. The step names the program
+      # each leg ran.
+      - name: LHA tests through the system's bsdtar
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then "$SYSTEMROOT/System32/tar.exe" --version; else /usr/bin/bsdtar --version; fi
+          cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::helper
       - name: RAR tests against official UnRAR
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar
@@ -471,6 +484,12 @@ jobs:
       - name: Verify the unsigned development disk image
         if: endsWith(matrix.target, '-apple-darwin') && !inputs.sign_macos
         run: cargo xtask verify-dmg --target "$TARGET" --variant "$VARIANT"
+      # Builds a C program against the shared and the static library (and
+      # with AddressSanitizer on x86_64 Linux) and a Rust program against
+      # arcforge-sdk, runs them, and compares the capability reports with the
+      # bundle's CLI (#397). Its evidence goes into the release set.
+      - name: Verify the C and Rust library package
+        run: cargo xtask verify-library --target "$TARGET" --variant "$VARIANT"
       - name: Upload ZIP write evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -530,9 +549,9 @@ jobs:
           if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then options+=(--not-archives); fi
           rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
           mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
-          ditto -x -k "$DIST"/arcforge-*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k "$DIST"/arcforge-[0-9]*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
           python3 -B scripts/check_macos_quicklook.py \
-            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"*/ArcForge.app \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-[0-9]*-"$TARGET"*/ArcForge.app \
             --output "$RUNNER_TEMP/arcforge-quicklook" \
             "${options[@]}"
       - name: Upload Quick Look evidence
@@ -869,10 +888,10 @@ jobs:
           older="$RUNNER_TEMP/arcforge-older"
           gh run download -R "$GITHUB_REPOSITORY" "$run_id" -n "arcforge-$TARGET" -D "$older/download" \
             || skip "the arcforge-$TARGET artifact of run $run_id could not be downloaded"
-          zips=("$older"/download/arcforge-*-"$TARGET"*.zip)
+          zips=("$older"/download/arcforge-[0-9]*-"$TARGET"*.zip)
           (( ${#zips[@]} == 1 )) || skip "run $run_id has no single ZIP for $TARGET"
           ditto -x -k "${zips[0]}" "$older/unpacked" || skip "the ZIP of run $run_id did not unpack"
-          apps=("$older"/unpacked/arcforge-*-"$TARGET"*/ArcForge.app)
+          apps=("$older"/unpacked/arcforge-[0-9]*-"$TARGET"*/ArcForge.app)
           (( ${#apps[@]} == 1 )) || skip "the ZIP of run $run_id holds no ArcForge.app"
           echo "Upgrading from the app of CI run $run_id"
           printf 'app=%s\nrun=%s\n' "${apps[0]}" "$run_id" >> "$GITHUB_OUTPUT"
@@ -966,10 +985,10 @@ jobs:
           older="$RUNNER_TEMP/arcforge-older"
           gh run download -R "$GITHUB_REPOSITORY" "$run_id" -n "arcforge-$TARGET" -D "$older/download" \
             || skip "the arcforge-$TARGET artifact of run $run_id could not be downloaded"
-          zips=("$older"/download/arcforge-*-"$TARGET"*.zip)
+          zips=("$older"/download/arcforge-[0-9]*-"$TARGET"*.zip)
           (( ${#zips[@]} == 1 )) || skip "run $run_id has no single ZIP for $TARGET"
           ditto -x -k "${zips[0]}" "$older/unpacked" || skip "the ZIP of run $run_id did not unpack"
-          apps=("$older"/unpacked/arcforge-*-"$TARGET"*/ArcForge.app)
+          apps=("$older"/unpacked/arcforge-[0-9]*-"$TARGET"*/ArcForge.app)
           (( ${#apps[@]} == 1 )) || skip "the ZIP of run $run_id holds no ArcForge.app"
           echo "Upgrading from the app of CI run $run_id"
           printf 'app=%s\nrun=%s\n' "${apps[0]}" "$run_id" >> "$GITHUB_OUTPUT"
@@ -1038,9 +1057,9 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
           mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
-          ditto -x -k dist/arcforge-*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k dist/arcforge-[0-9]*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
           python3 -B scripts/check_macos_quicklook.py \
-            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"*/ArcForge.app \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-[0-9]*-"$TARGET"*/ArcForge.app \
             --output "$RUNNER_TEMP/arcforge-quicklook" \
             --automation --open-in-app --corpus
       - name: Upload Quick Look evidence
@@ -1417,6 +1436,66 @@ jobs:
           path: ${{ runner.temp }}/filename-conformance/
           if-no-files-found: warn
           retention-days: 14
+  # Reports changes of the arcforge-sdk API that semantic versioning calls
+  # breaking (#397), against the branch the pull request merges into. Until
+  # 1.0 a minor version may break, so it informs the version number and never
+  # fails the run (docs/decisions/library.md). The tool's own build of the
+  # crate cannot apply the workspace's [patch.crates-io], so both rustdoc JSON
+  # files are built here, in the workspace.
+  library-api:
+    if: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+    name: Rust library API changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          # The merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: library-api
+      - name: Install cargo-semver-checks
+        run: cargo install cargo-semver-checks --version 0.52.0 --locked
+      - name: Compare the arcforge-sdk API with the base branch
+        continue-on-error: true
+        run: |
+          base=$(git rev-parse HEAD^1)
+          if ! git cat-file -e "${base}:crates/sdk/Cargo.toml" 2>/dev/null; then
+            echo "The base branch has no arcforge-sdk yet: nothing to compare." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git worktree add --detach "$RUNNER_TEMP/library-base" "$base"
+          rustdoc_json() {
+            (cd "$1" && RUSTC_BOOTSTRAP=1 cargo rustdoc --locked -p arcforge-sdk --lib -- -Z unstable-options --output-format json)
+            cp "$CARGO_TARGET_DIR/doc/arcforge_sdk.json" "$2"
+          }
+          rustdoc_json "$RUNNER_TEMP/library-base" "$RUNNER_TEMP/sdk-base.json"
+          rustdoc_json "$GITHUB_WORKSPACE" "$RUNNER_TEMP/sdk-current.json"
+          # The version is a pre-release on both sides; minor asks what a
+          # compatible release may not change.
+          status=0
+          cargo semver-checks check-release --release-type minor \
+            --baseline-rustdoc "$RUNNER_TEMP/sdk-base.json" \
+            --current-rustdoc "$RUNNER_TEMP/sdk-current.json" > "$RUNNER_TEMP/sdk-api.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/sdk-api.txt"
+          {
+            echo '### arcforge-sdk API against the base branch'
+            echo '```'
+            cat "$RUNNER_TEMP/sdk-api.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" == 100 ]]; then
+            echo "::warning title=arcforge-sdk API::This change breaks the Rust library API; the next release raises its minor version."
+            exit 0
+          fi
+          exit "$status"
   stream-interop:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     name: Stream interoperability

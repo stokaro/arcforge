@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, saved mail and mailboxes, DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA archives where libarchive's bsdtar is installed, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, saved mail and mailboxes, DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -236,8 +236,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EncryptedZip,
             } => "ArcForge Unpacker Free opens archives without a password only. Another application can ask for the password and open this one. The file was not changed.".into(),
-            Self::ProviderUnavailable { provider, reason } => format!(
-                "ArcForge opens this format with {provider}, which is not available: {reason}. The file itself was not judged."
+            Self::ProviderUnavailable { reason, .. } => format!(
+                "{} The file itself was not judged.",
+                sentence(reason)
             ),
             Self::WrongPassword {
                 evidence: PasswordEvidence::CheckValue,
@@ -559,7 +560,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "ar" => "ar",
         "Apple Archive" => "aar",
         "CPIO" => "cpio",
-        "ARJ" | "LHA" => "lha",
+        "ARJ" => "arj",
+        "LHA" => "lha",
         "lzip" => "lzip",
         "RPM" => "rpm",
         // TAR has a record per layout; one provider reads all three.
@@ -878,6 +880,17 @@ fn text_like(bytes: &[u8]) -> bool {
     })
 }
 
+/// `text` with one final period, for a reason a provider wrote with or
+/// without one. Its first word stays as written: a reason may begin with a
+/// name such as libarchive or a path.
+pub(crate) fn sentence(text: &str) -> String {
+    let mut out = text.trim().to_owned();
+    if !out.ends_with(['.', '!', '?']) {
+        out.push('.');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1100,6 +1113,7 @@ mod tests {
                 | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs" | "iso9660" | "udf"
                 | "cue" | "nrg" | "mds" | "isz" => "disk images",
                 "eml" | "mht" | "mbox" | "tnef" => "saved mail and mailboxes",
+                "lha" => "LHA archives where libarchive's bsdtar is installed",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

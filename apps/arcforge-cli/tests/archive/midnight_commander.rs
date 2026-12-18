@@ -399,3 +399,36 @@ fn mc_extract_names_the_memory_a_decoder_needs_and_the_option() {
     );
     assert!(fs::read_dir(&target).unwrap().next().is_none());
 }
+
+#[test]
+fn mc_extract_reports_an_encrypted_archive_without_asking_for_its_password() {
+    let fixture = Fixture::new();
+    let source = fs::canonicalize(&fixture.0).unwrap();
+    let encrypted = super::zip_passwords::archive(&fixture, "7zip-aes256.zip");
+    let original = fs::read(&encrypted).unwrap();
+    let target = source.join("destination");
+    fs::create_dir(&target).unwrap();
+    let name = encrypted.file_name().unwrap().as_bytes();
+    let packet = packet(&source, b"", name);
+
+    // The menu action reads its selection from standard input and has no
+    // way to ask for a password safely, so it must not try.
+    let result = menu_action(
+        &fixture,
+        &["--destination".as_ref(), target.as_os_str()],
+        &packet,
+    );
+    let report = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(4), "{report}");
+    assert!(report.contains("0 succeeded, 1 failed"), "{report}");
+    assert!(report.contains("password"), "{report}");
+    assert_eq!(fs::read(&encrypted).unwrap(), original);
+    let saved = fs::read_dir(source.join("state/arcforge/mc-reports"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let contents = fs::read_to_string(saved).unwrap();
+    assert!(contents.contains("7zip-aes256.zip"));
+}

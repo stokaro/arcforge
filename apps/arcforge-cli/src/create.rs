@@ -379,6 +379,20 @@ fn combined(request: &Request, output: &Path) -> Output {
                     report.bytes_written
                 ),
             };
+            if let Some(program) = &report.self_extracting {
+                let _ = writeln!(
+                    text,
+                    "It starts with {} for {} Windows ({} bytes, SHA-256 {}); the 7z archive starts at byte {}. Run it to extract into a new folder beside it.",
+                    program.program,
+                    match program.architecture.as_str() {
+                        "aarch64" => "Arm64",
+                        _ => "x64",
+                    },
+                    program.program_bytes,
+                    program.program_sha256,
+                    program.archive_offset
+                );
+            }
             if report.volumes.len() > 1 {
                 let _ = writeln!(text, "Volumes:");
                 for volume in &report.volumes {
@@ -609,6 +623,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     let mut format = None;
     let mut size = false;
     let mut solid = false;
+    let mut self_extracting = false;
     let mut tar_format = None;
     let mut volume_size = None;
     let mut recovery_record = None;
@@ -650,6 +665,7 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
             "--dry-run" => dry_run = true,
             "--skip-problems" => options.skip_problems = true,
             "--solid" => solid = true,
+            "--self-extracting" => self_extracting = true,
             "--encrypt-names" => encrypt_names = true,
             "--ask-password" | "--password-stdin" => {
                 password.choose(PasswordSource::from_flag(flag).expect("a password flag"))?;
@@ -734,6 +750,11 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
         }
     }
 
+    if preset.is_used() && self_extracting {
+        return Err(
+            "--self-extracting is not part of a preset; use --format 7z without --preset".into(),
+        );
+    }
     if preset.is_used() {
         let chosen = Chosen {
             values: CreatePreset {
@@ -784,6 +805,15 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
     }
     if solid && !matches!(format, Some(Requested::Rar(_) | Requested::SevenZip)) {
         return Err("--solid applies to RAR and 7z only".into());
+    }
+    if self_extracting && !matches!(format, Some(Requested::SevenZip)) {
+        return Err("--self-extracting writes a 7z archive: add --format 7z".into());
+    }
+    if self_extracting && password != PasswordSource::None {
+        return Err(
+            "a self-extracting archive cannot have a password: the program that unpacks it does not decrypt"
+                .into(),
+        );
     }
     if volume_size.is_some() && !matches!(format, Some(Requested::Rar(_))) {
         return Err("--volume-size writes RAR volume sets only (--format rar or rar4)".into());
@@ -852,7 +882,11 @@ fn parse(args: &[OsString]) -> Result<Request, String> {
                     .filter(|level| SEVENZ_LEVELS.contains(level))
                     .ok_or_else(|| "7z --level must be an integer from 0 to 9".to_owned())?,
             };
-            options.format = CreateFormat::SevenZip(SevenZipWriteOptions { level, solid });
+            options.format = CreateFormat::SevenZip(SevenZipWriteOptions {
+                level,
+                solid,
+                self_extracting,
+            });
         }
         Some(Requested::Rar(version)) => {
             if stored.is_some() || size {

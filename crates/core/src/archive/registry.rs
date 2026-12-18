@@ -1121,6 +1121,9 @@ impl ProviderRegistry {
             registry
                 .register(super::views::disk::DiskProvider::TABLE)
                 .expect("the disk image descriptor is valid");
+            registry
+                .register(super::helper::HelperProvider)
+                .expect("the libarchive helper descriptor is valid");
         }
         registry
     }

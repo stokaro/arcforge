@@ -50,6 +50,10 @@ def inventory(root):
         archive = f"{stem}.{extension}"
         group = "macos-direct" if platform == "apple-darwin" else "github"
         groups[group].update((archive, f"{archive}.sha256", f"{stem}.evidence.json"))
+        # The C library package of #397 travels with its bundle: a signed
+        # macOS one is the full edition's, which GitHub never gets.
+        library = f"arcforge-library-{version}-{target}.{extension}"
+        groups[group].update((library, f"{library}.sha256", f"{library}.evidence.json"))
         if installer:
             package = f"{stem}.{installer}"
             groups[group].update((package, f"{package}.sha256", f"{package}.evidence.json"))

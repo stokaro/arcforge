@@ -545,6 +545,14 @@ more than 1 MiB, the status shows how much it has read (“Looking for the
 archive… 1.5 MiB of 8.0 MiB”). Detection searches the file, and the open
 searches it again to find the archive; both report. An archive further into the file is not found.
 
+A Windows program can carry a 7z archive after its image, as the
+self-extracting 7z archives ArcForge for Windows creates do. The 7z provider
+looks at most 64 KiB past the end of the image its PE headers name, and a
+candidate counts only when its start header and next header match their
+CRCs. The program stays the file's default view; the archive is an Open As
+choice (`--open-as 7z@OFFSET`), read-only, and Info shows **Self-extracting**
+and **Archive starts at** ([7z archives](sevenz.md#self-extracting-archives-for-windows)).
+
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
 
@@ -1188,7 +1196,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 10 | `test`, `hash` or `check-volumes` found an entry or volume damaged, or a digest that differs; the report is on stdout |
 | 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
-| 13 | Reserved: the format's provider is not available on this computer, such as an optional helper that is not installed. No shipped provider reports it yet. |
+| 13 | The format's provider is not available on this computer: an LHA archive where libarchive's `bsdtar` is missing, too old or fails its check. The message names the program and what to install. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
 | 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
 | 16 | The file can be read in more than one way, or holds an archive that does not start it; choose with `--open-as`, or with `--inner ID=` for an inner archive (`interpretation_required`). |
@@ -1272,7 +1280,10 @@ The archive type is chosen in the Save panel (#502): the Format pop-up on
 macOS, the file type list on Windows and the file filters on Linux. It offers
 ZIP, 7z, RAR, TAR, and TAR with gzip, XZ, Zstandard, bzip2, lzip, Brotli or
 zlib, and, when the plan is exactly one file, the same seven formats as a
-single-file stream. Changing the type changes the suffix in the name field.
+single-file stream. ArcForge for Windows also lists **Self-extracting 7z
+archive** (`.exe`) after 7z: a program that extracts its files when run
+([self-extracting 7z](sevenz.md#self-extracting-archives-for-windows)).
+Changing the type changes the suffix in the name field.
 Saving with the reviewed type writes the archive. Saving with another type
 asks for that type's method and level first, each in a short native alert
 with the default first and at most three buttons besides Cancel (Other

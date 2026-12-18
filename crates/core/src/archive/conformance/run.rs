@@ -1011,7 +1011,17 @@ fn operations(
         results.push(("raw_extract", Some("transformed"), problems));
     }
 
-    // Test: the outcome the format's checks allow.
+    // Test: the outcome the format's checks allow, where the record offers
+    // it. LHA does not: its open already extracts and checks every member.
+    let offers_test =
+        crate::archive::support::format_record(&fixture.format).is_some_and(|record| {
+            record
+                .status(crate::archive::support::SupportOperation::Test)
+                .offered()
+        });
+    if !offers_test {
+        return results;
+    }
     let mut test = Vec::new();
     match test_archive(
         &snapshot,

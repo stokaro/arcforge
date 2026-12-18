@@ -30,10 +30,11 @@ pub fn extensions() -> Vec<String> {
         .formats
         .iter()
         .filter(|format| {
-            format
-                .record
-                .operation(SupportOperation::List)
-                .is_some_and(|list| list.status.offered())
+            arcforge_core::archive::support::read_by_preview_hosts(format.record)
+                && format
+                    .record
+                    .operation(SupportOperation::List)
+                    .is_some_and(|list| list.status.offered())
                 && !format
                     .unavailable_here
                     .iter()
@@ -203,7 +204,10 @@ mod tests {
         // File types that are ZIP inside but are not offered as archives,
         // and the BIN and MDF files a CUE sheet or MDS descriptor reads,
         // keep the previews their own programs give.
-        for absent in [".bin", ".mdf", ".docx", ".jar", ".rar5", ".txt", "."] {
+        // LHA is read through a helper program, which a preview does not run.
+        for absent in [
+            ".bin", ".mdf", ".docx", ".jar", ".rar5", ".txt", ".", ".lzh", ".lha",
+        ] {
             assert!(
                 !extensions.iter().any(|extension| extension == absent),
                 "{absent}"

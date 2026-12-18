@@ -46,6 +46,7 @@ fn failed_native_retry_removes_previous_success_evidence() -> Result<()> {
 fn fixture_root(path: &Path) -> Result<()> {
     fs::create_dir_all(path.join("licenses"))?;
     fs::create_dir_all(path.join("docs"))?;
+    fs::create_dir_all(path.join("crates/ffi/include"))?;
     for filename in [
         "LICENSE",
         "NOTICE",
@@ -54,6 +55,8 @@ fn fixture_root(path: &Path) -> Result<()> {
         "licenses/example.txt",
         crate::licensing::POLYFORM_STRICT_TEXT,
         "docs/example.md",
+        "docs/library.md",
+        crate::library::HEADER,
     ] {
         fs::write(path.join(filename), format!("fixture {filename}\n"))?;
     }
@@ -144,6 +147,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         "licenses/example.txt",
         crate::licensing::POLYFORM_STRICT_TEXT,
         "docs/example.md",
+        "docs/library.md",
     ] {
         let destination = staging.0.join(filename);
         fs::create_dir_all(destination.parent().unwrap())?;
@@ -154,7 +158,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         .iter()
         .chain([&target.gui])
         .map(String::as_str)
-        .chain(target.helpers().iter().copied())
+        .chain(target.helpers().iter().map(|helper| helper.file))
     {
         let destination = staging.0.join(relative);
         fs::create_dir_all(destination.parent().unwrap())?;
@@ -317,6 +321,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             ))?,
         )?;
     }
+    library_fixture(root, dist, target, build)?;
     if let Some(image) = target.disk_image_filename() {
         let unpacked = unpack::unpack(&archive, &target.archive, &target.stem())?;
         let app = crate::package::dmg::tree_digest(&unpacked.0.join("ArcForge.app"))?;
@@ -340,6 +345,75 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
 }
 
 /// Make evidence say that it was recorded on `host`.
+/// The C library package of `target`, its checksum and passing native
+/// evidence, as `package` and `verify-library` write them.
+fn library_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> Result<()> {
+    let (Some(stem), Some(filename), Some(evidence)) = (
+        target.library_stem(),
+        target.library_filename(),
+        target.library_evidence_filename(),
+    ) else {
+        return Ok(());
+    };
+    let staging = Directory::new()?;
+    for file in crate::library::required_files(&target.target) {
+        let path = staging.0.join(&file);
+        fs::create_dir_all(path.parent().unwrap())?;
+        match file.as_str() {
+            "include/arcforge.h" => {
+                fs::copy(root.join(crate::library::HEADER), &path)?;
+            }
+            "README.md" => {
+                fs::copy(root.join("docs/library.md"), &path)?;
+            }
+            "LICENSE" | "NOTICE" | "THIRD_PARTY_NOTICES.md" => {
+                fs::copy(root.join(&file), &path)?;
+            }
+            "BUILD-INFO.json" => fs::write(&path, serde_json::to_vec(build)?)?,
+            "lib/libarcforge.so" => fs::write(&path, crate::library::LINKER_SCRIPT)?,
+            "lib/pkgconfig/arcforge.pc" => fs::write(
+                &path,
+                crate::library::pkg_config(super::VERSION, &target.target),
+            )?,
+            _ => fs::write(&path, format!("fixture {file}"))?,
+        }
+    }
+    crate::package::copy_directory(&root.join("licenses"), &staging.0.join("licenses"))?;
+    let archive = dist.join(&filename);
+    if target.archive == "zip" {
+        crate::package::write_zip(&staging.0, &stem, &archive)?;
+    } else {
+        crate::package::write_tar(&staging.0, &stem, &archive)?;
+    }
+    let digest = crate::package::hash_file(&archive)?;
+    fs::write(
+        dist.join(format!("{filename}.sha256")),
+        format!("{digest}  {filename}\n"),
+    )?;
+    let mut programs = json!({
+        "c_shared": {"passed": true, "checks": 54},
+        "c_static": {"passed": true, "checks": 54},
+        "rust": {"passed": true},
+    });
+    if target.target == "x86_64-unknown-linux-gnu" {
+        programs["c_address_sanitizer"] = json!({"passed": true, "checks": 54});
+    }
+    let mut record = json!({
+        "schema_version": 1,
+        "evidence_class": "native-library-programs",
+        "archive": filename,
+        "archive_sha256": digest,
+        "build": build,
+        "programs": programs,
+        "capabilities_match_cli": true,
+    });
+    for host in target.evidence_hosts() {
+        record_host(&mut record, target, host)?;
+        fs::write(dist.join(&evidence), serde_json::to_vec(&record)?)?;
+    }
+    Ok(())
+}
+
 fn record_host(evidence: &mut Value, target: &Target, host: &str) -> Result<()> {
     evidence["host_target"] = json!(host);
     if target.is_universal() {
@@ -456,6 +530,92 @@ fn evidence_fixture(target: &Target, build: &Value, digest: &str) -> Value {
             "stdout_sha256": "0".repeat(64)
         })).collect::<Vec<_>>()
     })
+}
+
+#[test]
+fn release_requires_each_library_package_and_its_native_programs() -> Result<()> {
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    let manifest = release_fixture(&root, &dist)?;
+    let options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        ..Options::default()
+    };
+    verify_release(&root, &options)?;
+    let refused = |expected: &str| {
+        let error = verify_release(&root, &options)
+            .err()
+            .unwrap_or_else(|| panic!("accepted: {expected}"))
+            .to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+    };
+    // Six packages, one per built target; none for the universal bundle.
+    let packages: Vec<_> = manifest
+        .targets
+        .iter()
+        .filter_map(Target::library_filename)
+        .collect();
+    assert_eq!(packages.len(), 6, "{packages:?}");
+    assert!(manifest.universal.library_asset_names().is_empty());
+    assert!(
+        packages
+            .iter()
+            .all(|name| name.starts_with("arcforge-library-"))
+    );
+
+    let linux = manifest.target("x86_64-unknown-linux-gnu")?;
+    let held = directory.0.join("held");
+    for name in linux.library_asset_names() {
+        fs::rename(dist.join(&name), &held)?;
+        refused(&format!("missing: [\"{name}\"]"));
+        fs::rename(&held, dist.join(&name))?;
+    }
+    let evidence_path = dist.join(linux.library_evidence_filename().unwrap());
+    let evidence: Value = serde_json::from_slice(&fs::read(&evidence_path)?)?;
+    // AddressSanitizer runs on x86_64 Linux, and every program passes.
+    for (pointer, value) in [
+        ("/programs/c_address_sanitizer/passed", json!(false)),
+        ("/programs/c_static/passed", json!(false)),
+        ("/programs/rust/passed", json!(false)),
+        ("/capabilities_match_cli", json!(false)),
+        ("/archive_sha256", json!("0".repeat(64))),
+    ] {
+        let mut changed = evidence.clone();
+        *changed.pointer_mut(pointer).unwrap() = value;
+        fs::write(&evidence_path, serde_json::to_vec(&changed)?)?;
+        let error = verify_release(&root, &options).unwrap_err().to_string();
+        assert!(error.contains("library evidence"), "{pointer}: {error}");
+    }
+    fs::write(&evidence_path, serde_json::to_vec(&evidence)?)?;
+    verify_release(&root, &options)?;
+
+    // A header that is not the committed one is refused.
+    fs::write(root.join(crate::library::HEADER), "/* another header */\n")?;
+    refused("delivered content differs from source");
+    fs::write(
+        root.join(crate::library::HEADER),
+        format!("fixture {}\n", crate::library::HEADER),
+    )?;
+    // So is a package with a file it should not hold.
+    let filename = linux.library_filename().unwrap();
+    let staging = Directory::new()?;
+    let unpacked = unpack::unpack(
+        &dist.join(&filename),
+        &linux.archive,
+        &linux.library_stem().unwrap(),
+    )?;
+    crate::package::copy_directory(&unpacked.0, &staging.0)?;
+    fs::write(staging.0.join("lib/extra.so"), b"unreviewed")?;
+    crate::package::write_tar(
+        &staging.0,
+        &linux.library_stem().unwrap(),
+        &dist.join(&filename),
+    )?;
+    crate::package::write_checksum(&dist.join(&filename))?;
+    refused("unexpected: [\"lib/extra.so\"]");
+    Ok(())
 }
 
 #[test]
@@ -720,6 +880,62 @@ fn build_metadata_names_each_distribution_channel() -> Result<()> {
     Ok(())
 }
 
+/// Each Windows bundle carries the program that starts the self-extracting
+/// archives ArcForge creates (#120), built in a Cargo run of its own so no
+/// feature of another package reaches it: the inventory requires it, and a
+/// copy for the other CPU or a GUI program is refused.
+#[test]
+fn windows_bundles_carry_the_self_extracting_program() -> Result<()> {
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    for target in manifest
+        .targets
+        .iter()
+        .filter(|target| target.target.contains("windows"))
+    {
+        assert_eq!(
+            target.helpers(),
+            [manifest::Helper {
+                package: "arcforge-sfx",
+                file: "arcforge-sfx.exe",
+                alone: true,
+            }]
+        );
+        assert!(super::backends::components(target).contains(&"arcforge-sfx.exe".to_owned()));
+        let directory = Directory::new()?;
+        let root = directory.0.join("source");
+        let dist = directory.0.join("dist");
+        fixture_root(&root)?;
+        let expected = build_info(&manifest, target, Some(COMMIT), false);
+        bundle_fixture(&root, &dist, target, &expected)?;
+        let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
+        let program = unpacked.0.join("arcforge-sfx.exe");
+        let bytes = fs::read(&program)?;
+        assert!(crate::package::verify_binary(&program, &target.target).is_ok());
+        fs::remove_file(&program)?;
+        assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
+        // A GUI program in its place is refused: it would open no console.
+        let mut gui = bytes.clone();
+        gui[156..158].copy_from_slice(&2_u16.to_le_bytes());
+        fs::write(&program, gui)?;
+        assert!(crate::package::verify_binary(&program, &target.target).is_err());
+        fs::write(&program, bytes)?;
+        assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_ok());
+    }
+    for target in manifest
+        .targets
+        .iter()
+        .filter(|target| !target.target.contains("windows"))
+    {
+        assert!(
+            target
+                .helpers()
+                .iter()
+                .all(|helper| helper.package != "arcforge-sfx")
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     let manifest = Manifest::load(&crate::workspace_root()?)?;
@@ -732,7 +948,14 @@ fn inspection_rejects_tampering_dirty_sources_and_wrong_target() -> Result<()> {
     bundle_fixture(&root, &dist, target, &expected)?;
     let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
     // The Linux bundle carries the GTK alert helper next to the GUI.
-    assert_eq!(target.helpers(), ["arcforge-alert-gtk"]);
+    assert_eq!(
+        target
+            .helpers()
+            .iter()
+            .map(|helper| helper.file)
+            .collect::<Vec<_>>(),
+        ["arcforge-alert-gtk"]
+    );
     let helper = unpacked.0.join("arcforge-alert-gtk");
     let bytes = fs::read(&helper)?;
     fs::remove_file(&helper)?;
@@ -1343,10 +1566,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let doctor = json!({"schema_version":1,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":12,
+        "archive_provider_count":13,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2"],
+            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1412,6 +1635,11 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "operations":["list","info","preview","extract","test","hash"],
             "write":false,
             "encrypted_content":false,
+        }, {
+            "name":"libarchive-helper",
+            "operations":["list","info","preview","extract","hash"],
+            "write":false,
+            "encrypted_content":false,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;
@@ -1455,6 +1683,14 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let mut not_decrypting = doctor.clone();
     not_decrypting["data"]["providers"][2]["encrypted_content"] = json!(false);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&not_decrypting)?).is_err());
+    // A build that does not list the LHA provider fails.
+    let mut without_lha = doctor.clone();
+    without_lha["data"]["archive_provider_count"] = json!(12);
+    without_lha["data"]["providers"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(12);
+    assert!(validate_smoke_output(2, &serde_json::to_vec(&without_lha)?).is_err());
     // A build without the TAR provider fails.
     let mut without_tar = doctor.clone();
     without_tar["data"]["archive_provider_count"] = json!(4);

@@ -26,6 +26,18 @@ pub(crate) struct Library {
     pub exports: &'static [&'static str],
 }
 
+/// An executable a bundle carries beside the GUI: its Cargo package, its
+/// file name, and whether it is built in a Cargo run of its own.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Helper {
+    pub package: &'static str,
+    pub file: &'static str,
+    /// No feature another package of the bundle enables reaches it: the
+    /// self-extracting program is copied into the archives users make, and
+    /// carries the licenses of exactly the code its own features include.
+    pub alone: bool,
+}
+
 /// One architecture of the universal bundle.
 #[derive(Clone, Debug)]
 pub(crate) struct Slice {
@@ -165,10 +177,22 @@ impl Target {
     }
 
     /// Executables installed next to the GUI: on Linux, the GTK alert
-    /// helper (#172), which ArcForge finds beside its own executable.
-    pub fn helpers(&self) -> &'static [&'static str] {
+    /// helper (#172), which ArcForge finds beside its own executable; on
+    /// Windows, the program that starts a self-extracting 7z archive
+    /// (#120), which ArcForge copies into each one it creates.
+    pub fn helpers(&self) -> &'static [Helper] {
         if self.target.contains("linux") {
-            &["arcforge-alert-gtk"]
+            &[Helper {
+                package: "arcforge-alert-gtk",
+                file: "arcforge-alert-gtk",
+                alone: false,
+            }]
+        } else if self.target.contains("windows") {
+            &[Helper {
+                package: "arcforge-sfx",
+                file: "arcforge-sfx.exe",
+                alone: true,
+            }]
         } else {
             &[]
         }
@@ -222,6 +246,43 @@ impl Target {
             names.push(evidence);
         }
         names
+    }
+
+    /// The C library package beside a bundle (#397), named like it:
+    /// `arcforge-library-<version>-<target><variant>`. A sandboxed bundle
+    /// has none, and neither has the universal one, which is merged from
+    /// the bundles of its slices.
+    pub fn library_stem(&self) -> Option<String> {
+        (!self.is_universal() && !self.variant.sandboxed()).then(|| {
+            format!(
+                "arcforge-library-{VERSION}-{}{}",
+                self.target,
+                self.variant.suffix()
+            )
+        })
+    }
+
+    /// The library package's file name, in the bundle's archive format.
+    pub fn library_filename(&self) -> Option<String> {
+        self.library_stem()
+            .map(|stem| format!("{stem}.{}", self.archive))
+    }
+
+    /// The native evidence that a C and a Rust program used the package.
+    pub fn library_evidence_filename(&self) -> Option<String> {
+        self.library_filename()
+            .map(|filename| format!("{filename}.evidence.json"))
+    }
+
+    /// The library package, its checksum and its native evidence; none
+    /// for a target without a package.
+    pub fn library_asset_names(&self) -> Vec<String> {
+        let (Some(filename), Some(evidence)) =
+            (self.library_filename(), self.library_evidence_filename())
+        else {
+            return Vec::new();
+        };
+        vec![format!("{filename}.sha256"), evidence, filename]
     }
 
     /// The development disk image of a macOS target: unsigned, as its name

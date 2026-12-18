@@ -62,7 +62,7 @@ pub(super) fn stage_payload<'a>(
         .iter()
         .chain([&target.gui])
         .map(String::as_str)
-        .chain(target.helpers().iter().copied())
+        .chain(target.helpers().iter().map(|helper| helper.file))
         .collect::<Vec<_>>();
     for executable in &executables {
         copy_file(

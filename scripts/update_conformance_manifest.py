@@ -450,6 +450,27 @@ def read_cab(fixture):
     return {"name": "cabextract", "version": "1.11"}, rows
 
 
+def read_lha(fixture):
+    """The members libarchive's own LHA test asserts for its header fixtures.
+
+    test_read_format_lha.c (v3.7.4) checks these paths and kinds, the
+    symlink targets, and the two files' contents byte for byte; the
+    contents below are its file1[] and file2[] arrays.
+    """
+    if not fixture["source"].startswith("tests/fixtures/libarchive-lha/test_read_format_lha_"):
+        raise SystemExit(f"{fixture['id']}: no reference members for {fixture['source']}")
+    file1 = b"                          file 1 contents\n" + b"hello\n" * 3
+    file2 = b"                          file 2 contents\n" + b"hello\n" * 6
+    return {"name": "libarchive test_read_format_lha.c assertions", "version": "v3.7.4"}, [
+        entry("dir", "directory"),
+        entry("dir2", "directory"),
+        entry("dir2/symlink1", "symlink"),
+        entry("dir2/symlink2", "symlink"),
+        entry("file1", "file", file1),
+        entry("file2", "file", file2),
+    ]
+
+
 def program(names, variable=None):
     if variable and os.environ.get(variable):
         return os.environ[variable]
@@ -1143,6 +1164,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_package(fixture, data)
     elif format_id == "cab":
         reader, entries = read_cab(fixture)
+    elif format_id == "lha":
+        reader, entries = read_lha(fixture)
     elif format_id in STREAMS:
         reader, entries = read_stream(fixture, data)
     else:

@@ -85,9 +85,26 @@ fn manifest_inputs_are_pinned_and_well_formed() {
             fixture.id
         );
         assert!(
-            ["verified", "unverified"].contains(&fixture.test.as_str()),
+            ["verified", "unverified", "not_offered"].contains(&fixture.test.as_str()),
             "{}",
             fixture.id
+        );
+        // The release check expects a `test` case unless the fixture says
+        // Test is not offered, and the runner skips it when the record does
+        // not offer Test: both must agree.
+        let offers_test =
+            crate::archive::support::format_record(&fixture.format).is_some_and(|record| {
+                record
+                    .status(crate::archive::support::SupportOperation::Test)
+                    .offered()
+            });
+        assert_eq!(
+            fixture.test != "not_offered",
+            offers_test,
+            "{}: `test` is {:?}, and the record of {} offers Test: {offers_test}",
+            fixture.id,
+            fixture.test,
+            fixture.format
         );
         let mut entry_ids = BTreeSet::new();
         for entry in &fixture.entries {

@@ -228,6 +228,18 @@ rars repository's legacy fixtures (Apache-2.0). The archives it commits under
 `research/rars-eval/corpus/reference` were made by RAR 7.23 from data the
 harness generates.
 
+## libarchive LHA test archives
+
+The LHA tests read seven archives from libarchive's test suite, uudecoded
+and otherwise unchanged, at commit `313aa1fa10b657de791e3202c168a6c833bc3543`
+(tag `v3.7.4`), in
+[`tests/fixtures/libarchive-lha`](tests/fixtures/libarchive-lha/README.md).
+They are under libarchive's **BSD-2-Clause** license; the test sources that
+use them carry "Copyright (c) 2008, 2010 Michihiro NAKAJIMA" and "Copyright
+(c) 2011 Michihiro NAKAJIMA", and the README there gives the full license
+text. ArcForge runs the system's libarchive `bsdtar` to read LHA; it does
+not ship or link libarchive.
+
 ## Midnight Commander compatibility host
 
 The optional [Midnight Commander compatibility patch](integrations/midnight-commander/host/README.md)
@@ -269,6 +281,8 @@ lists the changes: the state, level and index of outline rows, and panes as
 groups.
 
 ArcForge also embeds unmodified **Open Sans Regular and Semibold, internal Version 1.10**, from the fixed Debian `fonts-open-sans 1.11-2` source distribution as readable proportional fallbacks. These specific files are **Apache-2.0**, with original Google Corporation copyright records retained in [OpenSans-NOTICE.txt](licenses/fonts/OpenSans-NOTICE.txt) and the complete original [Apache license](licenses/fonts/OpenSans-Apache-2.0.txt). [Typography provenance](docs/reference/typography.md) records exact source URLs, hashes, actual weights, and the system-font selection boundary. Installed Apple/Microsoft fonts are read only at runtime on the corresponding user's system and are not redistributed in ArcForge.
+
+On Windows, `arcforge-sfx.exe`, the program at the start of each self-extracting 7z archive ArcForge creates, is ArcForge's own MIT code built with **sevenz-rust2 0.27.0** and **lzma-rust2 0.26.0** (Apache-2.0, vendored with ArcForge's changes, see [vendor/sevenz-rust2](vendor/sevenz-rust2)), **crc32fast** and **cfg-if** (MIT) and the Rust standard library (MIT). Such an archive leaves the bundle with its user, so the program carries these licenses in full: `arcforge-sfx.exe --licenses` prints [crates/sfx-windows/LICENSES.txt](crates/sfx-windows/LICENSES.txt), and a test checks its versions against `Cargo.lock`.
 
 On Linux, the `arcforge-alert-gtk` helper links dynamically against the system's **GTK 4** and **libadwaita** libraries, both **LGPL-2.1-or-later**. The bundles do not contain them: the user's distribution supplies them, and the helper uses only their public interfaces through the MIT-licensed gtk-rs bindings listed in the dependency notices.
 

@@ -841,6 +841,7 @@ fn write_tar(
             bytes_written,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
+            self_extracting: None,
             post_commit_warnings,
         },
         metadata_policy: options.variant.create_policy(),

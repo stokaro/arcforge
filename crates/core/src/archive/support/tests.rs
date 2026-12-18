@@ -950,9 +950,9 @@ fn disabled_commands_explain_themselves_from_the_records() {
         ProviderAvailability::Missing("zip-rs is not installed".into())
     })
     .unwrap();
-    assert!(
-        reason.contains("not available on this computer: zip-rs is not installed"),
-        "{reason}"
+    assert_eq!(
+        reason,
+        "Preview for ZIP is not available on this computer. zip-rs is not installed."
     );
 }
 

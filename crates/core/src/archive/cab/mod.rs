@@ -33,9 +33,10 @@ mod checksum;
 pub(in crate::archive) mod decode;
 pub(in crate::archive) mod format;
 mod listing;
+mod policy;
 mod session;
 mod write;
-pub use write::CAB_CREATE_POLICY;
+pub use policy::CAB_CREATE_POLICY;
 pub(super) use write::{check_creation, create_cabinet, new_destination};
 pub(in crate::archive) mod set;
 #[cfg(test)]

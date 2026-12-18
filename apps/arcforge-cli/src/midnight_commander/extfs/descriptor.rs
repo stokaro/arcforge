@@ -191,6 +191,55 @@ fn read(dir: &Dir, leaf: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// What `mc prune-views` did in one directory.
+pub(super) struct Pruned {
+    pub removed: usize,
+    pub kept: usize,
+}
+
+/// Removes prepared views whose archive is gone or has changed, or every
+/// prepared view with `all`. A view whose archive changed can no longer
+/// be opened, so it only takes space. Files that are not intact views of
+/// this user keep their bytes: they are counted as kept.
+pub(super) fn prune(directory: &Path, all: bool) -> io::Result<Pruned> {
+    let directory = fs::canonicalize(directory)?;
+    let dir = private_directory(&directory)?;
+    let mut pruned = Pruned {
+        removed: 0,
+        kept: 0,
+    };
+    for entry in dir.entries()? {
+        let name = entry?.file_name();
+        let Some(leaf) = name.to_str().filter(|leaf| is_view_name(leaf)) else {
+            continue;
+        };
+        let stale = Descriptor::load(&directory.join(leaf))
+            .is_ok_and(|(view, source)| all || view.stamp.verify(&source).is_err());
+        if stale {
+            verify_directory_name(&directory, &dir)?;
+            dir.remove_file(leaf)?;
+            pruned.removed += 1;
+        } else {
+            pruned.kept += 1;
+        }
+    }
+    if pruned.removed > 0 {
+        dir.open(".")?.sync_all()?;
+    }
+    Ok(pruned)
+}
+
+fn is_view_name(leaf: &str) -> bool {
+    leaf.strip_prefix(&format!("arcforge-v{VERSION}-"))
+        .and_then(|rest| rest.strip_suffix(".afview"))
+        .is_some_and(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+}
+
 fn filename(bytes: &[u8]) -> String {
     format!("arcforge-v{VERSION}-{:x}.afview", Sha256::digest(bytes))
 }

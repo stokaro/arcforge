@@ -40,8 +40,9 @@ pub(in crate::archive) enum Mutation {
         utf16: bool,
         count: usize,
     },
-    /// Recompute the header checks of `tar`, `7z`, `rar5` or `deb`, whose
-    /// stored members are TAR archives.
+    /// Recompute the header checks of `tar`, `7z`, `rar5`, `deb`, whose
+    /// stored members are TAR archives, or `lha` with level 0 and 1
+    /// headers.
     Reseal(String),
 }
 
@@ -115,6 +116,7 @@ pub(super) fn apply(what: &str, mut bytes: Vec<u8>, mutations: &[Mutation]) -> V
                 "7z" => reseal_7z(what, &mut bytes),
                 "rar5" => reseal_rar5(what, &mut bytes),
                 "deb" => reseal_deb(what, &mut bytes),
+                "lha" => reseal_lha(what, &mut bytes),
                 other => panic!("{what}: cannot reseal {other}"),
             },
         }
@@ -162,6 +164,26 @@ fn reseal_tar(what: &str, bytes: &mut [u8]) {
         at += 512 + size.div_ceil(512) * 512;
     }
     assert!(headers > 0, "{what}: no TAR header to reseal");
+}
+
+/// Recompute the header checksum of each LHA member: the sum of the
+/// header's bytes after the first two, at offset 1. Only levels 0 and 1
+/// carry one, and a level-1 member's compressed size counts its extended
+/// headers, so the next member starts after it.
+fn reseal_lha(what: &str, bytes: &mut [u8]) {
+    let mut at = 0;
+    while at < bytes.len() && bytes[at] != 0 {
+        let size = usize::from(bytes[at]);
+        let level = bytes[at + 20];
+        assert!(
+            level <= 1,
+            "{what}: cannot reseal an LHA header of level {level}"
+        );
+        let header = &bytes[at + 2..at + 2 + size];
+        bytes[at + 1] = header.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte));
+        let packed = u32::from_le_bytes(bytes[at + 7..at + 11].try_into().unwrap());
+        at += size + 2 + packed as usize;
+    }
 }
 
 /// Every TAR member of an `ar` archive gets its checksums again.

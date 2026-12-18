@@ -41,7 +41,7 @@ fn end_record(bytes: &[u8]) -> usize {
 /// from the second into the last), `Tide` (Info-ZIP ZIP64, two files) and
 /// `Harbor` (zip4j, three files). Each file is its name, then its bytes as
 /// raw DEFLATE in hexadecimal.
-fn split_zip_sets(fixture: &Fixture) {
+pub(super) fn split_zip_sets(fixture: &Fixture) {
     let text = include_str!("../../../../tests/fixtures/split-zip-sets.hex");
     let mut files: Vec<(String, String)> = Vec::new();
     for line in text.lines() {

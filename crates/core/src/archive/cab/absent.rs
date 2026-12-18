@@ -9,6 +9,11 @@ use super::{
 
 pub const CAB_PROVIDER: &str = "cab-rs";
 
+// The create command names the policy in every build, as 7z's.
+mod policy;
+
+pub use policy::CAB_CREATE_POLICY;
+
 fn absent<T>() -> Result<T, ArchiveError> {
     Err(super::capabilities::not_in_this_build("CAB archives"))
 }

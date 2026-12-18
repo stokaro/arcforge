@@ -28,7 +28,9 @@ struct Graph {
 
 fn layer(name: &str) -> Option<i8> {
     match name {
-        "arcforge-form" | "arcforge-platform-fs" | "arcforge-save-name" => Some(-1),
+        "arcforge-form" | "arcforge-platform-fs" | "arcforge-save-name" | "arcforge-sfx" => {
+            Some(-1)
+        }
         "arcforge-core" => Some(0),
         "arcforge-ui-egui"
         | "arcforge-platform-macos"
@@ -39,15 +41,20 @@ fn layer(name: &str) -> Option<i8> {
         | "arcforge-spotlight-macos"
         | "arcforge-share-macos"
         | "arcforge-preview-windows"
+        | "arcforge-sdk"
         | "arcforge-cli" => Some(1),
-        "arcforge" => Some(2),
+        "arcforge" | "arcforge-ffi" => Some(2),
         "xtask" => Some(3),
         _ => None,
     }
 }
 
+/// The core, the CLI and the libraries other programs build on (#397).
 fn headless(name: &str) -> bool {
-    matches!(name, "arcforge-core" | "arcforge-cli")
+    matches!(
+        name,
+        "arcforge-core" | "arcforge-cli" | "arcforge-sfx" | "arcforge-sdk" | "arcforge-ffi"
+    )
 }
 
 fn is_ui(name: &str) -> bool {
@@ -275,6 +282,42 @@ mod tests {
             ],
         );
         assert!(violations(&metadata).is_empty());
+    }
+
+    #[test]
+    fn the_libraries_stay_headless_and_above_the_core() {
+        let metadata = fixture(
+            &["arcforge-core", "arcforge-sdk", "arcforge-ffi"],
+            &[
+                ("arcforge-sdk", "arcforge-core", "normal"),
+                ("arcforge-ffi", "arcforge-sdk", "normal"),
+            ],
+        );
+        assert!(
+            violations(&metadata).is_empty(),
+            "{:?}",
+            violations(&metadata)
+        );
+        for library in ["arcforge-sdk", "arcforge-ffi"] {
+            let metadata = fixture(
+                &[library],
+                &[(library, "bridge", "normal"), ("bridge", "winit", "normal")],
+            );
+            assert!(
+                violations(&metadata)
+                    .iter()
+                    .any(|message| message.contains(&format!("{library} -> bridge -> winit")))
+            );
+        }
+        let metadata = fixture(
+            &["arcforge-sdk", "arcforge-ffi"],
+            &[("arcforge-sdk", "arcforge-ffi", "normal")],
+        );
+        assert!(
+            violations(&metadata)
+                .iter()
+                .any(|message| message.contains("lower layer"))
+        );
     }
 
     #[test]

@@ -321,6 +321,65 @@ impl ArchiveProvider for TarProvider {
     }
 }
 
+/// The TAR reader for a private copy another program wrote of an archive
+/// in a format of its own, such as LHA (#76). Its session shows `details`
+/// where it would show the copy's TAR facts, and leaves out the facts of
+/// each member's TAR header, which describe the copy and not the archive.
+pub(in crate::archive) struct TarCopy {
+    pub details: Vec<super::FormatDetail>,
+}
+
+impl ArchiveProvider for TarCopy {
+    fn descriptor(&self) -> ProviderDescriptor {
+        TarProvider::descriptor_static()
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        header::looks_like_header(prefix)
+    }
+
+    fn meters_reads(&self) -> bool {
+        true
+    }
+
+    fn open(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_with_progress(
+            source,
+            policy,
+            limits,
+            cancel,
+            None,
+            &OpenProgressSink::default(),
+        )
+    }
+
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&super::ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        open_presented(
+            source,
+            policy,
+            limits,
+            cancel,
+            progress,
+            Some(self.details.clone()),
+        )
+    }
+}
+
 /// The bytes read to recognize the layout and to fingerprint the source.
 const HEAD_BYTES: u64 = 512;
 
@@ -334,6 +393,18 @@ pub(super) fn open(
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
+) -> Result<OpenedArchive, ArchiveError> {
+    open_presented(source, policy, limits, cancel, progress, None)
+}
+
+/// [`open`], showing `presented` as a [`TarCopy`] does when it is given.
+fn open_presented(
+    source: ProviderSource,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+    presented: Option<Vec<super::FormatDetail>>,
 ) -> Result<OpenedArchive, ArchiveError> {
     let ProviderSource {
         path,
@@ -516,7 +587,7 @@ pub(super) fn open(
         stamp,
         (head, facts_read + read),
         listing,
-        outer,
+        (outer, presented),
         policy,
         (cancel, progress),
     )
@@ -596,7 +667,7 @@ fn finish_open(
     stamp: Stamp,
     (head, read): (Vec<u8>, u64),
     listing: Listing,
-    outer: Option<Outer>,
+    (outer, presented): (Option<Outer>, Option<Vec<super::FormatDetail>>),
     policy: &FilenamePolicy,
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
@@ -695,6 +766,7 @@ fn finish_open(
         // facts and the listing read.
         opened_read: head.len() as u64 + read,
         outer_memory: Mutex::new(outer_memory),
+        presented,
     };
     session.edit_blocker = rewrite::editing_blocker(&session);
     let mut disabled = Vec::new();

@@ -12,6 +12,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::super::{MC_VERSION, require_foreground};
 use super::descriptor::{private_directory, verify_mc_path};
+use super::session;
 use super::{Descriptor, Output, escape_display, usage_error};
 
 const SCHEMA: &str = "arcforge.mc-host-qualification.v1";
@@ -113,11 +114,8 @@ fn launch(descriptor: &Path, mc: &Path, report: &Path) -> io::Result<u8> {
     view.stamp.verify(&source).map_err(io::Error::other)?;
     let mut vfs = descriptor.into_os_string();
     vfs.push("/uarcforge://");
-    let profile = tempfile::Builder::new()
-        .prefix("arcforge-mc-view-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir_in("/tmp")?;
-    let root = profile.path().canonicalize()?;
+    let session = session::start(Path::new("/tmp"))?;
+    let root = session.path().canonicalize()?;
     private_directory(&root)?;
     let callback = root.join("data/mc/extfs.d/uarcforge");
     fs::create_dir_all(callback.parent().expect("callback belongs to a profile"))?;
@@ -145,7 +143,8 @@ fn launch(descriptor: &Path, mc: &Path, report: &Path) -> io::Result<u8> {
         PathBuf::from("/usr/bin"),
     ])
     .map_err(io::Error::other)?;
-    let status = Command::new(session_mc)
+    let signals = session::Signals::register()?;
+    let host = Command::new(session_mc)
         .args([OsString::from("-u"), vfs])
         .env_clear()
         .env("HOME", &root)
@@ -167,7 +166,10 @@ fn launch(descriptor: &Path, mc: &Path, report: &Path) -> io::Result<u8> {
                 "C.UTF-8"
             },
         )
-        .status()?;
+        .spawn()?;
+    let status = session::wait(host, &signals)?;
+    drop(signals);
+    drop(session);
     Ok(status
         .code()
         .and_then(|code| u8::try_from(code).ok())
