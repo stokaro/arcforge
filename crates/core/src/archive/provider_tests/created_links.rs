@@ -395,16 +395,21 @@ fn a_dangling_link_inside_the_archive_is_stored_and_named() {
 
 #[test]
 fn a_link_replaced_after_the_plan_stops_the_save() {
+    const NOT_A_LINK: &[&str] = &["is no longer a link"];
+    // Linux may give the new link the inode the old one had; the target
+    // still differs, so the save stops either way.
+    const OTHER_LINK: &[&str] = &[
+        "was replaced by another link after it was added",
+        "changed after it was added; add it again to save its current content",
+    ];
     let archive = TempArchive::new(&[]);
     let root = linked_tree(&archive.directory);
     let link = root.join("links/file");
     let plan = plan_of(std::slice::from_ref(&root));
-    let replacements: [(&str, &dyn Fn()); 3] = [
-        ("is no longer a link", &|| {
-            fs::write(&link, b"a file now").unwrap()
-        }),
-        ("is no longer a link", &|| fs::create_dir(&link).unwrap()),
-        ("was replaced by another link after it was added", &|| {
+    let replacements: [(&[&str], &dyn Fn()); 3] = [
+        (NOT_A_LINK, &|| fs::write(&link, b"a file now").unwrap()),
+        (NOT_A_LINK, &|| fs::create_dir(&link).unwrap()),
+        (OTHER_LINK, &|| {
             symlink("../data/sub/inner.txt", &link).unwrap()
         }),
     ];
@@ -419,25 +424,31 @@ fn a_link_replaced_after_the_plan_stops_the_save() {
             let output = archive.directory.join(name);
             let error = create(&plan, &output, &options).unwrap_err();
             assert!(
-                matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason == expected),
+                matches!(&error, ArchiveError::InputUnavailable { reason, .. }
+                    if expected.contains(&reason.as_str())),
                 "{name}: {error}"
             );
             assert!(!output.exists(), "{name}");
         }
     }
-    // The same link made again has another identity too.
-    fs::remove_file(&link).unwrap();
-    symlink("../data/file.txt", &link).unwrap();
-    let error = create(
-        &plan,
-        &archive.directory.join("again.zip"),
-        &CreateOptions::default(),
-    )
-    .unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::InputUnavailable { reason, .. } if reason.starts_with("was replaced by another link")),
-        "{error}"
-    );
+    // The same link made again is another link. APFS never gives a new
+    // item an old identity at once; where a file system does, the link has
+    // the reviewed target, which is all that is stored.
+    if cfg!(target_os = "macos") {
+        fs::remove_file(&link).unwrap();
+        symlink("../data/file.txt", &link).unwrap();
+        let error = create(
+            &plan,
+            &archive.directory.join("again.zip"),
+            &CreateOptions::default(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::InputUnavailable { reason, .. }
+                if reason == OTHER_LINK[0]),
+            "{error}"
+        );
+    }
 }
 
 #[test]

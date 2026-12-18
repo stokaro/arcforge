@@ -410,9 +410,12 @@ fn a_new_archive_stores_windows_symbolic_links_with_forward_slashes() {
         &mut |_| {},
     )
     .unwrap_err();
+    // NTFS gives the new link another file ID; were it the old one, the
+    // link's time would differ.
     assert!(
         matches!(&error, ArchiveError::InputUnavailable { reason, .. }
-            if reason == "was replaced by another link after it was added"),
+            if reason == "was replaced by another link after it was added"
+                || reason.starts_with("changed after it was added")),
         "{error}"
     );
     assert!(!output.exists());
