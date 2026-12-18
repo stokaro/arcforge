@@ -452,7 +452,10 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
             vec!["--format", "compress"],
             "brotli or lzip, not 'compress'",
         ),
-        (vec!["--format", "unknown"], "'--format' takes zip, cab, 7z"),
+        (
+            vec!["--format", "unknown"],
+            "'--format' takes zip, cab, wim, 7z",
+        ),
         (
             vec!["--format", "gzip", "--compression", "stored"],
             "'--compression' does not apply to gzip. It is for zip",
