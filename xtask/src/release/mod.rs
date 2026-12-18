@@ -41,6 +41,10 @@ use crate::{Options, Result};
 const EVIDENCE_CLASS: &str = "native-command-smoke";
 /// Version 2 added the packaged provider conformance cases (#43).
 const EVIDENCE_SCHEMA: u64 = 2;
+/// The most a bundle's evidence file may hold. It carries a record of every
+/// packaged conformance case, which grows with each format: 303 cases came
+/// to 262,480 bytes on Windows x64, past the earlier 256 KiB.
+const EVIDENCE_LIMIT: u64 = 1024 * 1024;
 const SMOKE_STAGE: &str = "zip-staged-editing";
 const SMOKE_RENAMED_ZIP: &str = "arcforge-smoke-renamed.zip";
 const SMOKE_EXTRACT_DIRECTORY: &str = "arcforge-smoke-output";
@@ -579,7 +583,7 @@ fn verify_delivery(
     for host in target.evidence_hosts() {
         let evidence: Value = serde_json::from_slice(&read_small(
             &dist.join(target.evidence_filename(host)),
-            256 * 1024,
+            EVIDENCE_LIMIT,
         )?)?;
         extensions::validate(&evidence, &directory.0, target)?;
         validate_evidence(&evidence, target, build, digest)?;
