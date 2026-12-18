@@ -154,6 +154,10 @@ Tests use synthetic archives and isolated temporary directories for archive beha
 
 The [provider conformance harness](conformance.md) runs every provider over the fixtures of [one manifest](../tests/fixtures/conformance-manifest.json): the shared negative cases, raw and transformed extraction, and an independent reader for every write. `cargo test -p arcforge-core --lib conformance` runs it; `ARCFORGE_CONFORMANCE_REPORT=<file>` also writes its JSON report. After changing a fixture, `scripts/update_conformance_manifest.py` records the expected entries from CPython, 7-Zip and UnRAR.
 
+### Speed beside ouch and the system tools
+
+`scripts/benchmark_ouch_comparison.py` times a packaged `afc` beside ouch and the system's `tar`, `zip` and `unzip` on the six cases of ouch's benchmark, with hyperfine, and checks every archive and extracted tree with Python's own readers outside the timed runs. It needs the package archive with its SHA-256 sidecar, ouch, hyperfine 2.0 or later, Git and Python 3.11 or later; it waits for a quiet machine before each case. The [comparison page](verification/ouch-comparison.md#reproduce) gives the command, the results on macOS arm64 and Linux x86_64, and the causes where ArcForge is slower. `python3 -B -m unittest discover -s scripts -p test_benchmark_ouch_comparison.py` tests the driver without the tools.
+
 ### Cross-volume download mark
 
 On macOS or Windows, pass a writable directory on a different volume from the system's temporary directory as `ARCFORGE_DOWNLOAD_MARK_TEST_VOLUME`. The test uses the system's temporary directory as the source. Both volumes must support the platform's download mark (for example, two APFS or two NTFS volumes).
