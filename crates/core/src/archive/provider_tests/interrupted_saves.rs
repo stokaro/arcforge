@@ -284,7 +284,7 @@ fn check_after(
             // Never checked: partial output, removed. The archive is as
             // it was.
             assert!(scan.sessions.is_empty(), "{case}: {scan:?}");
-            assert_eq!(scan.cleared, 1, "{case}");
+            assert_eq!(scan.cleared, 1, "{case}: {scan:?}");
             as_before();
             assert!(stages(folder).is_empty(), "{case}");
         }
@@ -292,7 +292,7 @@ fn check_after(
             // Published: only the stage's own names go, the archive keeps
             // its data.
             assert!(scan.sessions.is_empty(), "{case}: {scan:?}");
-            assert_eq!(scan.cleared, 1, "{case}");
+            assert_eq!(scan.cleared, 1, "{case}: {scan:?}");
             new_in_place();
             assert!(stages(folder).is_empty(), "{case}");
         }
@@ -1144,7 +1144,7 @@ fn a_save_killed_after_publishing_leaves_the_new_archive_in_place() {
     let target = place.archives().join("saved.zip");
     let (_session, scan) = next_start(&place.root());
     assert!(scan.sessions.is_empty(), "{scan:?}");
-    assert_eq!(scan.cleared, 1);
+    assert_eq!(scan.cleared, 1, "{scan:?}");
     assert!(stages(&place.archives()).is_empty());
     assert_eq!(entry_names(&open_path(&target)), expected);
 }
