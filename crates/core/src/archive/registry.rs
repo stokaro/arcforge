@@ -1103,6 +1103,9 @@ impl ProviderRegistry {
                 .register(super::cab::CabProvider)
                 .expect("the built-in cabinet descriptor is valid");
             registry
+                .register(super::wim::WimProvider)
+                .expect("the built-in Windows image descriptor is valid");
+            registry
                 .register(super::compound::CompoundProvider)
                 .expect("the compound storage descriptor is valid");
             registry

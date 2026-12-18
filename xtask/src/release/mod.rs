@@ -1409,7 +1409,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 13
+                || value["data"]["archive_provider_count"] != 14
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1440,6 +1440,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "nsis",
                         "inno",
                         "cab",
+                        "wim",
                         "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "eml", "mht", "mbox", "tnef", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha"
                     ])
                 || value["data"]["providers"][0]["operations"]
@@ -1555,34 +1556,42 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][7]["write"] != true
                 || value["data"]["providers"][7]["variants"][0]["write_compression"] != json!(["stored"])
                 || value["data"]["providers"][7]["encrypted_content"] != false
-                || value["data"]["providers"][8]["name"] != "compound-rs"
+                // Windows images and ESD files are read only (#87).
+                || value["data"]["providers"][8]["name"] != "wim-rs"
                 || value["data"]["providers"][8]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][8]["extraction_compression"]
+                    != json!(["stored", "xpress", "lzx", "lzms"])
                 || value["data"]["providers"][8]["write"] != false
                 || value["data"]["providers"][8]["encrypted_content"] != false
-                || value["data"]["providers"][9]["name"] != "object-views-rs"
+                || value["data"]["providers"][9]["name"] != "compound-rs"
                 || value["data"]["providers"][9]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][9]["write"] != false
                 || value["data"]["providers"][9]["encrypted_content"] != false
-                // Saved mail and mailboxes are read only (#109).
-                || value["data"]["providers"][10]["name"] != "mail-rs"
+                || value["data"]["providers"][10]["name"] != "object-views-rs"
                 || value["data"]["providers"][10]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][10]["write"] != false
                 || value["data"]["providers"][10]["encrypted_content"] != false
-                || value["data"]["providers"][11]["name"] != "disk-images-rs"
+                // Saved mail and mailboxes are read only (#109).
+                || value["data"]["providers"][11]["name"] != "mail-rs"
                 || value["data"]["providers"][11]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][11]["write"] != false
                 || value["data"]["providers"][11]["encrypted_content"] != false
+                || value["data"]["providers"][12]["name"] != "disk-images-rs"
+                || value["data"]["providers"][12]["operations"]
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][12]["write"] != false
+                || value["data"]["providers"][12]["encrypted_content"] != false
                 // LHA is read through the system's bsdtar, and listed here
                 // whether the program is there or not (#76).
-                || value["data"]["providers"][12]["name"] != "libarchive-helper"
-                || value["data"]["providers"][12]["operations"]
+                || value["data"]["providers"][13]["name"] != "libarchive-helper"
+                || value["data"]["providers"][13]["operations"]
                     != json!(["list", "info", "preview", "extract", "hash"])
-                || value["data"]["providers"][12]["write"] != false
-                || value["data"]["providers"][12]["encrypted_content"] != false)
+                || value["data"]["providers"][13]["write"] != false
+                || value["data"]["providers"][13]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

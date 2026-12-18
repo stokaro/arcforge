@@ -30,6 +30,8 @@ SHA-256.
   inno             innoextract (reference reader only)
   aar              CPython field lengths and file digests from the plain aa fixture
   msi             7-Zip, msiextract and cabextract for the merge module
+  wim             what wimlib-imagex listed and extracted, recorded in
+                  tests/fixtures/wim/listings.json
   streams         the payload table of the corpus the fixture comes from
   packages        small readers of AR, CPIO, XAR, DEB, RPM and PKG in this
                   script, held to the digests of the files that the format's own
@@ -448,6 +450,31 @@ def read_cab(fixture):
     if not rows:
         raise SystemExit(f"{fixture['id']}: no reference files for {member}")
     return {"name": "cabextract", "version": "1.11"}, rows
+
+
+def read_wim(fixture):
+    """What wimlib-imagex listed and extracted, in the order ArcForge lists it:
+    the folders of solid images first, then the files as their data is stored."""
+    path = fixture["source"].partition("#")[0]
+    recorded = json.loads((ROOT / path).parent.joinpath("listings.json").read_text(encoding="utf-8"))
+    images = recorded["files"][pathlib.PurePath(path).name.removesuffix(".gz")]
+    rows, files = [], []
+    for number, image in enumerate(images, 1):
+        folder = ""
+        if len(images) > 1:
+            folder = f"Image {number} - {image['name']}/"
+            rows.append(entry(folder[:-1], "directory"))
+        solid = any("solid_offset" in item for item in image["entries"])
+        for item in image["entries"]:
+            row = {**item, "path": folder + item["path"]}
+            offset = row.pop("solid_offset", -1)
+            if solid and row["kind"] != "directory":
+                files.append((offset, row))
+            else:
+                rows.append(row)
+    rows += [row for _, row in sorted(files, key=lambda file: file[0])]
+    tool, version = recorded["tool"].split(" ")[:2]
+    return {"name": tool, "version": version}, rows
 
 
 def read_lha(fixture):
@@ -1164,6 +1191,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_package(fixture, data)
     elif format_id == "cab":
         reader, entries = read_cab(fixture)
+    elif format_id == "wim":
+        reader, entries = read_wim(fixture)
     elif format_id == "lha":
         reader, entries = read_lha(fixture)
     elif format_id in STREAMS:

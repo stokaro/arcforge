@@ -1,0 +1,43 @@
+{
+  "tool": "DISM 10.0.20348.2849, mcr.microsoft.com/windows/servercore:ltsc2022",
+  "notes": {
+    "Empty.txt": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "long.txt": {
+      "size": 160892,
+      "sha256": "427a1921844a1f49902837a2c92aa4681758d9d9ac433e594d0aea698b5cf396"
+    },
+    "Notes/First copy.txt": {
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+    },
+    "Notes/First.txt": {
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+    },
+    "Notes/Second link.txt": {
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+    },
+    "Notes/Second.txt": {
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+    },
+    "Заметки/Привет.txt": {
+      "size": 22,
+      "sha256": "bdf2c6ced6f2a97cf9b188403783ff5a91b105a33acc3a1ecd4669d955b4c591"
+    }
+  },
+  "drafts": {
+    "Draft.txt": {
+      "size": 1560,
+      "sha256": "db54914b9d47f993a3b60a4d428b242054d4aaac3d1e0c48566e206a293d98a0"
+    },
+    "Notes/First.txt": {
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+    }
+  }
+}

@@ -84,6 +84,8 @@ pub mod support;
 pub mod tar;
 pub mod temporary;
 mod utf8;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "wim/absent.rs")]
+pub mod wim;
 mod work_progress;
 mod write_budget;
 mod zip_metadata;

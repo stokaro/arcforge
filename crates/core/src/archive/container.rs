@@ -60,6 +60,9 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
         "mszip" => "MSZIP",
         "lzx" => "LZX",
         "quantum" => "Quantum",
+        // The other methods of WIM (#87).
+        "xpress" => "XPRESS",
+        "lzms" => "LZMS",
         // RAR's compression generations, as RAR itself names them.
         "rar13" => "RAR 1.3",
         "rar15" => "RAR 1.5",
@@ -83,6 +86,17 @@ pub enum ChecksumAlgorithm {
     Crc32,
     /// RAR 5's optional BLAKE2sp file hash.
     Blake2sp,
+    /// The hash WIM names each file's data by.
+    Sha1,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::with_capacity(2 * bytes.len());
+    for byte in bytes {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
 }
 
 /// A recorded check value. Recorded values are claims of the archive; a
@@ -103,14 +117,16 @@ impl EntryChecksum {
     }
 
     pub fn blake2sp(value: &[u8; 32]) -> Self {
-        use std::fmt::Write as _;
-        let mut text = String::with_capacity(64);
-        for byte in value {
-            let _ = write!(text, "{byte:02x}");
-        }
         Self {
             algorithm: ChecksumAlgorithm::Blake2sp,
-            value: text,
+            value: hex(value),
+        }
+    }
+
+    pub fn sha1(value: &[u8; 20]) -> Self {
+        Self {
+            algorithm: ChecksumAlgorithm::Sha1,
+            value: hex(value),
         }
     }
 }

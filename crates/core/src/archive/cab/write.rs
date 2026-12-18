@@ -366,7 +366,7 @@ fn write_cabinet(
         Ok((host, file)) => {
             let name = target.leaf.to_string_lossy();
             session.set.cabinets[0].file =
-                bytes::host_cabinet(Arc::clone(&host), budget.meter().counter(), &name);
+                bytes::host_cabinet(host.clone(), budget.meter().counter(), &name);
             session.file = std::sync::Mutex::new(file);
             session.path.clone_from(&target.path);
             Some(host)
