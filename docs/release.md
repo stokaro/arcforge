@@ -52,7 +52,7 @@ cargo xtask verify-package --target x86_64-unknown-linux-gnu
 
 Packaging always uses the release profile. Each archive has one root directory named `arcforge-{version}-{target}`. Direct packages contain the GUI and CLI in the manifest's locations (Windows archives also carry the Explorer preview handler `arcforge_preview.dll` beside them, unregistered there, checked for its PE machine and COM exports, and `arcforge-sfx.exe`, the console program ArcForge copies into each [self-extracting 7z](sevenz.md#self-extracting-archives-for-windows) it creates. The packager builds that program in a Cargo run of its own, so no feature another package enables reaches it, and checks its PE machine, console subsystem and static runtime; the release check runs it bare and expects it to refuse with exit code 2), development documentation, licenses, dependency inventory, and `BUILD-INFO.json`. That metadata records the product, the [build variant and intended distribution channel](decisions/build-variants.md#what-keeps-the-variants-apart), the version, target, source commit, dirty-tree state, and target-manifest hash. The macOS application bundle retains its notices when moved away from the surrounding directory.
 
-For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
+For macOS, select Xcode 26 or newer before packaging. The macOS CI jobs select Xcode 26.3 on GitHub's macOS 15 Apple silicon runner. The x86_64 job runs there too: it cross-compiles with the Apple silicon Rust toolchain and runs its x86_64 tests, packaged executables, native command verification and captures under Rosetta 2. Its native evidence records the Apple silicon host and `"translation": "rosetta-2"`; the release gate accepts that pair only for x86_64 macOS. The tests do not run on Intel hardware: the Intel runners had reached the job's 90-minute limit, an x86_64 toolchain under Rosetta was slower still, and Intel Macs are near the end of macOS support. The packaged x86_64 code does run on an Intel Mac, on main, in the check of the [universal bundle](#universal-macos-bundle). The packaged GUI's Mach-O header must record a macOS SDK version of at least 26, so AppKit can draw its current toolbar on supported systems. The deployment target is independent of the linked SDK: the packager builds with `MACOSX_DEPLOYMENT_TARGET` set to the manifest's `minimum_macos`, 11.0, and the packager and the release gate require every macOS executable, the Quick Look extension's included, to record exactly that version (the Shortcuts extension, which needs macOS 15, records 15.0 instead; see [Shortcuts actions](#shortcuts-actions)) and to load only libraries from macOS's own locations (`/usr/lib`, `/System/Library`). Both Info.plist files publish it as `LSMinimumSystemVersion`. The [disk image decision](decisions/macos-dmg.md#minimum-macos) records why 11.0 is the real minimum. [Apple's AppKit toolbar guidance](https://developer.apple.com/videos/play/wwdc2025/310/)
 
 ### Application identity
 
@@ -474,6 +474,31 @@ target; the signature check compares its entitlements with the committed
 file. The App Store variants have no Share extension, and signing them
 refuses a bundle that has one
 ([decision](decisions/share-extension.md)).
+
+### Shortcuts actions
+
+The direct-download variants also contain the App Intents extension of the
+Shortcuts actions (#73) at
+`ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex`, bundle ID
+`com.stokaro.arcforge.shortcuts`. Its executable, `arcforge-shortcuts`, is the
+Swift code of `crates/shortcuts-macos/swift` linked with that crate's static
+library; the packager compiles it with the selected Xcode's `swiftc` and
+writes `Contents/Resources/Metadata.appintents` with
+`appintentsmetadataprocessor`, both with deterministic Swift hashing so that
+the metadata is byte-identical across builds and architectures. Its Info.plist
+names the `com.apple.appintents-extension` extension point, the SDK that built
+it and its own minimum, macOS 15.0; its executable records that deployment
+target, and the app keeps 11.0. Signing seals it after the Share extension and
+before the application, with hardened runtime and the entitlements in
+[`ArcForgeShortcuts.entitlements`](../crates/shortcuts-macos/ArcForgeShortcuts.entitlements):
+the App Sandbox, read and write access to the files the user passes, and a
+read-only temporary exception for `~/Library/Application Support/ArcForge`.
+`verify-package` compares its Info.plist with the contract, checks the
+executable's architectures, deployment target, system libraries and variant
+marker, and requires the three actions in the metadata; the signature check
+compares its entitlements with the committed file. The App Store variants and
+Unpacker Free have no Shortcuts extension, and signing them refuses a bundle
+that has one ([decision](decisions/shortcuts.md)).
 
 ### Application icon
 
