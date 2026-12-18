@@ -207,7 +207,7 @@ The peak temporary disk is the private copy of the whole entry. The budget held 
 
 ### External provider boundary
 
-An external integration can register a host-side `ArchiveProvider` adapter and return an `ArchiveSession` for each opened source. The adapter can translate the shared operations to a negotiated worker protocol. The protocol would carry stable IDs, capability declarations, bounded metadata and entry streams, limits, cancellation and typed errors. The host would own input authorization, destination placement, secret handling and publication. The in-process Rust interfaces are implementation contracts. [Issue #114](https://github.com/stokaro/arcforge/issues/114) tracks version negotiation, execution isolation and loading. The support records and container entry model below are the registry side of that boundary.
+An external integration can register a host-side `ArchiveProvider` adapter and return an `ArchiveSession` for each opened source. The adapter can translate the shared operations to a negotiated worker protocol. The protocol would carry stable IDs, capability declarations, bounded metadata and entry streams, limits, cancellation and typed errors. The host would own input authorization, destination placement, secret handling and publication. The in-process Rust interfaces are implementation contracts. The [plugin research](research/plugins.md) defines that protocol, its version negotiation and the isolation a worker needs; no plugin loads yet. The support records and container entry model below are the registry side of that boundary.
 
 ### Format support records
 
