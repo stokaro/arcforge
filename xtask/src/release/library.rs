@@ -168,13 +168,24 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     let (bundle, _) = super::inspect_package(root, &dist, target, &build)?;
 
     let work = Directory::new()?;
+    // The programs join names to these paths with `/`, and the MSVC tools
+    // read no path with the `\\?\` prefix that `fs::canonicalize` adds on
+    // Windows.
+    let (library, work_path) = (super::msi::plain(&library.0), super::msi::plain(&work.0));
     let mut programs = serde_json::Map::new();
-    let checks = c_program(root, target, &host, &library.0, &work.0, Linkage::Shared)?;
+    let checks = c_program(root, target, &host, &library, &work_path, Linkage::Shared)?;
     programs.insert("c_shared".into(), json!({"passed": true, "checks": checks}));
-    let checks = c_program(root, target, &host, &library.0, &work.0, Linkage::Static)?;
+    let checks = c_program(root, target, &host, &library, &work_path, Linkage::Static)?;
     programs.insert("c_static".into(), json!({"passed": true, "checks": checks}));
     if target.target == SANITIZED {
-        let checks = c_program(root, target, &host, &library.0, &work.0, Linkage::Sanitized)?;
+        let checks = c_program(
+            root,
+            target,
+            &host,
+            &library,
+            &work_path,
+            Linkage::Sanitized,
+        )?;
         programs.insert(
             "c_address_sanitizer".into(),
             json!({"passed": true, "checks": checks}),
@@ -182,9 +193,9 @@ pub fn verify(root: &Path, options: &Options) -> Result<()> {
     }
     compare_capabilities(
         &bundle.0.join(target.cli()?),
-        &work.0.join("shared/capabilities.json"),
+        &work_path.join("shared/capabilities.json"),
     )?;
-    rust_program(root, target, &work.0)?;
+    rust_program(root, target, &work_path)?;
     programs.insert("rust".into(), json!({"passed": true}));
 
     let mut evidence = json!({
@@ -268,15 +279,6 @@ fn c_program(
     let include = library.join("include");
     let lib = library.join("lib");
     if compiler.is_like_msvc() {
-        // cl.exe and link.exe do not read a `\\?\` path: cl did not find
-        // `arcforge.h` in a canonical include folder.
-        let plain = super::msi::plain;
-        let (include, folder, program, lib) = (
-            plain(&include),
-            plain(&folder),
-            plain(&program),
-            plain(&lib),
-        );
         command
             .args([
                 "/nologo",
