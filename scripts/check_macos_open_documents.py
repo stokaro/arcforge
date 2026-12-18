@@ -85,10 +85,11 @@ def sha256(path):
 def unpack_bundle(target, packages, directory):
     """Unpack the development bundle `cargo xtask package` wrote for
     `target`, with ditto as Finder's Archive Utility would. The name of
-    another variant than the full one follows the target."""
-    archives = sorted(packages.glob(f"arcforge-*-{target}*.zip"))
+    another variant than the full one follows the target. The version starts
+    with a digit, which leaves out the C library, arcforge-library-...."""
+    archives = sorted(packages.glob(f"arcforge-[0-9]*-{target}*.zip"))
     if len(archives) != 1:
-        raise CheckFailed(f"expected one arcforge-*-{target}*.zip in {packages}, found {len(archives)}")
+        raise CheckFailed(f"expected one arcforge-[0-9]*-{target}*.zip in {packages}, found {len(archives)}")
     destination = directory / "bundle"
     result = run(["/usr/bin/ditto", "-x", "-k", str(archives[0]), str(destination)])
     if result.returncode != 0:

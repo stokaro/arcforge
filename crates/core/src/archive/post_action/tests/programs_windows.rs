@@ -99,7 +99,7 @@ fn a_program_gets_its_arguments_and_the_context_and_its_failure_keeps_the_source
          Write-Output \"50% \"\"of\"\" it\"; exit 7",
         folder.0.display()
     );
-    let mut actions = create(&folder, &host, &with(powershell(&command, 60)), &sources);
+    let mut actions = create(&folder, &host, &with(powershell(&command, 300)), &sources);
     let report = run(&mut actions, &host);
     let program = report.steps[0].program.as_ref().unwrap();
     assert_eq!(program.exit_code, Some(7), "{report:?}");

@@ -10,7 +10,8 @@ work="$(mktemp -d "$RUNNER_TEMP/arcforge-full.XXXXXX")"
 output="$RUNNER_TEMP/arcforge-direct-replay"
 mkdir "$output"
 
-archives=(dist/arcforge-*-"$TARGET".zip)
+# The version starts with a digit; arcforge-library-... is the C library.
+archives=(dist/arcforge-[0-9]*-"$TARGET".zip)
 test "${#archives[@]}" -eq 1
 archive="${archives[0]}"
 (cd dist && shasum -c "$(basename "$archive").sha256")

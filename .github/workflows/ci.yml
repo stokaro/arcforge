@@ -549,9 +549,9 @@ jobs:
           if [[ "$ARCFORGE_SIGN_MACOS" == true ]]; then options+=(--not-archives); fi
           rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
           mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
-          ditto -x -k "$DIST"/arcforge-*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k "$DIST"/arcforge-[0-9]*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
           python3 -B scripts/check_macos_quicklook.py \
-            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"*/ArcForge.app \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-[0-9]*-"$TARGET"*/ArcForge.app \
             --output "$RUNNER_TEMP/arcforge-quicklook" \
             "${options[@]}"
       - name: Upload Quick Look evidence
@@ -888,10 +888,10 @@ jobs:
           older="$RUNNER_TEMP/arcforge-older"
           gh run download -R "$GITHUB_REPOSITORY" "$run_id" -n "arcforge-$TARGET" -D "$older/download" \
             || skip "the arcforge-$TARGET artifact of run $run_id could not be downloaded"
-          zips=("$older"/download/arcforge-*-"$TARGET"*.zip)
+          zips=("$older"/download/arcforge-[0-9]*-"$TARGET"*.zip)
           (( ${#zips[@]} == 1 )) || skip "run $run_id has no single ZIP for $TARGET"
           ditto -x -k "${zips[0]}" "$older/unpacked" || skip "the ZIP of run $run_id did not unpack"
-          apps=("$older"/unpacked/arcforge-*-"$TARGET"*/ArcForge.app)
+          apps=("$older"/unpacked/arcforge-[0-9]*-"$TARGET"*/ArcForge.app)
           (( ${#apps[@]} == 1 )) || skip "the ZIP of run $run_id holds no ArcForge.app"
           echo "Upgrading from the app of CI run $run_id"
           printf 'app=%s\nrun=%s\n' "${apps[0]}" "$run_id" >> "$GITHUB_OUTPUT"
@@ -985,10 +985,10 @@ jobs:
           older="$RUNNER_TEMP/arcforge-older"
           gh run download -R "$GITHUB_REPOSITORY" "$run_id" -n "arcforge-$TARGET" -D "$older/download" \
             || skip "the arcforge-$TARGET artifact of run $run_id could not be downloaded"
-          zips=("$older"/download/arcforge-*-"$TARGET"*.zip)
+          zips=("$older"/download/arcforge-[0-9]*-"$TARGET"*.zip)
           (( ${#zips[@]} == 1 )) || skip "run $run_id has no single ZIP for $TARGET"
           ditto -x -k "${zips[0]}" "$older/unpacked" || skip "the ZIP of run $run_id did not unpack"
-          apps=("$older"/unpacked/arcforge-*-"$TARGET"*/ArcForge.app)
+          apps=("$older"/unpacked/arcforge-[0-9]*-"$TARGET"*/ArcForge.app)
           (( ${#apps[@]} == 1 )) || skip "the ZIP of run $run_id holds no ArcForge.app"
           echo "Upgrading from the app of CI run $run_id"
           printf 'app=%s\nrun=%s\n' "${apps[0]}" "$run_id" >> "$GITHUB_OUTPUT"
@@ -1057,9 +1057,9 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/arcforge-quicklook-bundle"
           mkdir -p "$RUNNER_TEMP/arcforge-quicklook-bundle"
-          ditto -x -k dist/arcforge-*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
+          ditto -x -k dist/arcforge-[0-9]*-"$TARGET"*.zip "$RUNNER_TEMP/arcforge-quicklook-bundle"
           python3 -B scripts/check_macos_quicklook.py \
-            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-*-"$TARGET"*/ArcForge.app \
+            --app "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-[0-9]*-"$TARGET"*/ArcForge.app \
             --output "$RUNNER_TEMP/arcforge-quicklook" \
             --automation --open-in-app --corpus
       - name: Upload Quick Look evidence

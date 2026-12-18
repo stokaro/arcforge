@@ -186,6 +186,11 @@ fn differs() -> ArchiveError {
     )
 }
 
+/// How `tar.exe` of libarchive 3.8.9 ends when it copies an entry whose name
+/// the system code page cannot hold: libarchive gives no name for it, and
+/// `tar.exe` uses it without a check. No option or variable avoids that.
+const ACCESS_VIOLATION: i32 = 0xC000_0005_u32.cast_signed();
+
 /// A run that ended with status 0 and reported nothing but names it could
 /// not translate, which it keeps as their bytes.
 fn succeeded(ended: &Ended) -> Result<(), ArchiveError> {
@@ -197,6 +202,14 @@ fn succeeded(ended: &Ended) -> Result<(), ArchiveError> {
         .collect();
     if ended.status.success() && reported.is_empty() {
         return Ok(());
+    }
+    if cfg!(windows) && ended.status.code() == Some(ACCESS_VIOLATION) {
+        return Err(ArchiveError::Unsupported(
+            "Windows' tar.exe stopped while reading this archive, as it does when a file name \
+             has characters outside this system's code page, such as a Japanese name on an \
+             English system."
+                .into(),
+        ));
     }
     let reason = reported
         .iter()

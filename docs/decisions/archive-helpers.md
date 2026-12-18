@@ -149,8 +149,19 @@ acceptance run.
 
 - Names follow libarchive's conversion: from code page 932 for an archive
   made on MS-DOS or Windows. On macOS and Linux other names stay as their
-  bytes. On Windows, `tar.exe` converts them through the system code page.
-  ArcForge cannot read a name again in another encoding.
+  bytes. ArcForge cannot read a name again in another encoding.
+- On Windows, `tar.exe` gives names only in the system code page. An archive
+  with other names, such as Japanese ones on an English system, does not
+  open: libarchive 3.8.9 (Windows Server 2022 and 2025, Windows 11 on Arm)
+  crashes while it copies such an entry. `LC_ALL`, `hdrcharset` and the
+  reader's `lha:` options made no difference on these systems. ArcForge
+  says that the file name is the likely cause. Reading LHA in ArcForge's own
+  process removes this limit; that is a task in #6.
+- libarchive refuses the older methods `-lh1-`, `-lh4-`, `-lzs-` and
+  `-lz5-` and does not recognize PMarc archives.
+- A file packed by MacLHA is stored as a MacBinary file. It is shown as that
+  file, with the resource fork and the header still around the data, and
+  without a notice.
 - Test is not offered: opening already extracts every member and checks
   its CRC-16. A second libarchive pass for Test is a task in #6.
 - A self-extracting LHA program is not recognized.
