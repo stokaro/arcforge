@@ -6,6 +6,7 @@ mod filter;
 mod interrupt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
+mod on_path;
 mod open_progress;
 mod options;
 mod password;
@@ -202,7 +203,7 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
             };
         }
         Command::Formats(formats) => return report(CoreCommand::Formats, formats.json.json),
-        Command::Doctor(doctor) => return report(CoreCommand::Doctor, doctor.json.json),
+        Command::Doctor(doctor) => return self::doctor(doctor.json.json),
         Command::Version(asked) => return version(asked.json.json),
         Command::Commands(commands) => return cli::discovery(commands.json.json),
         Command::Completion(completion) => {
@@ -290,6 +291,27 @@ fn report(command: CoreCommand, json: bool) -> Output {
             text: format!("error: serialization failed: {error}\n"),
         },
     }
+}
+
+/// The core's report, and which afc a shell runs.
+fn doctor(json: bool) -> Output {
+    let programs = on_path::Programs::find(
+        std::env::current_exe().ok(),
+        &std::env::var_os("PATH").unwrap_or_default(),
+    );
+    let mut output = report(CoreCommand::Doctor, json);
+    if output.code != 0 {
+        return output;
+    }
+    if json {
+        let Ok(mut document) = serde_json::from_str::<serde_json::Value>(&output.text) else {
+            return output;
+        };
+        document["data"]["program"] = programs.json();
+        return json_output(document);
+    }
+    output.text.push_str(&programs.text());
+    output
 }
 
 /// The option that sets the most memory one decoder may take, in place of

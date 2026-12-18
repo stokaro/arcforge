@@ -581,3 +581,50 @@ fn formats_doctor_and_commands_share_the_support_records() {
     assert!(text.contains("rewrite (partial)"), "{text}");
     assert_eq!(cli(&["formats", "--csv"]).status.code(), Some(2));
 }
+
+/// ArcForge never replaces another afc, so the report says which one a
+/// shell runs, and the path of this one.
+#[cfg(unix)]
+#[test]
+fn doctor_names_another_afc_that_comes_first_on_path() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = std::env::temp_dir().join(format!("afc-doctor-{}", std::process::id()));
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).expect("create the folder");
+    let theirs = other.join("afc");
+    std::fs::write(&theirs, "#!/bin/sh\n").expect("write another afc");
+    std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let ours = std::path::Path::new(env!("CARGO_BIN_EXE_afc"));
+    let path = std::env::join_paths([other.as_path(), ours.parent().expect("a folder")])
+        .expect("join PATH");
+
+    let text = Command::new(ours)
+        .arg("doctor")
+        .env("PATH", &path)
+        .output()
+        .expect("run doctor");
+    let json = Command::new(ours)
+        .args(["doctor", "--json"])
+        .env("PATH", &path)
+        .output()
+        .expect("run doctor");
+    std::fs::remove_dir_all(&root).expect("remove the folder");
+
+    assert!(text.status.success());
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        text.contains(&format!(
+            "Another afc comes first on PATH: {}",
+            theirs.display()
+        )),
+        "{text}"
+    );
+    assert!(text.contains("This program: "), "{text}");
+    let report: serde_json::Value = serde_json::from_slice(&json.stdout).expect("valid JSON");
+    assert_eq!(report["schema_version"], 2);
+    assert_eq!(report["data"]["program"]["runs_this"], false);
+    assert_eq!(
+        report["data"]["program"]["on_path"][0],
+        theirs.to_string_lossy().as_ref()
+    );
+}

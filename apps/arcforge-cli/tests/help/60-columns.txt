@@ -1237,8 +1237,8 @@ Examples
 Run 'afc commands --help' for all options.
 
 $ afc doctor -h
-Report the archive libraries in this build and whether their
-checks pass.
+Report the archive libraries in this build, whether their
+checks pass, and which afc a shell runs.
 
 Usage
   afc doctor [options]

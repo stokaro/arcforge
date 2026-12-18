@@ -5740,7 +5740,8 @@ See also
   afc help output  JSON, CSV, quiet output, color and progress
 
 $ afc doctor -h
-Report the archive libraries in this build and whether their checks pass.
+Report the archive libraries in this build, whether their checks pass, and which
+afc a shell runs.
 
 Usage
   afc doctor [options]
@@ -5753,7 +5754,8 @@ Examples
 Run 'afc doctor --help' for all options.
 
 $ afc doctor --help
-Report the archive libraries in this build and whether their checks pass.
+Report the archive libraries in this build, whether their checks pass, and which
+afc a shell runs.
 
 Usage
   afc doctor [options]
@@ -5761,8 +5763,9 @@ Usage
 Examples
   afc doctor
 
-It opens no archive and does not look at the rest of the system. Add it to a bug
-report.
+It opens no archive. Of the rest of the system it looks only at the folders in
+PATH, for programs named afc: ArcForge never replaces another one, so the report
+names one that comes first. Add the report to a bug report.
 
 Output
       --json
