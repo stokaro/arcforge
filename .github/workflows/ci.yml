@@ -414,13 +414,13 @@ jobs:
           fi
           "$runner_python" -B scripts/probe_automation.py \
             --probe "target/$TARGET/debug/examples/automation_probe$extension" \
-            --cli "target/$TARGET/debug/arcforge-cli$extension" \
+            --cli "target/$TARGET/debug/afc$extension" \
             --directory "$RUNNER_TEMP/arcforge-automation" --repeat 3
       - name: Verify Linux CLI interruption as PID 1
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           python3 -B scripts/verify_linux_cli_interruption.py \
-            --context default --cli "target/$TARGET/debug/arcforge-cli"
+            --context default --cli "target/$TARGET/debug/afc"
       - name: Upload automation research measurements
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1427,7 +1427,7 @@ jobs:
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Verify names, comments, raw records, locales and independent extraction
-        run: python3 scripts/verify_filename_conformance.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/filename-conformance"
+        run: python3 scripts/verify_filename_conformance.py --cli target/debug/afc --directory "$RUNNER_TEMP/filename-conformance"
       - name: Retain exact interoperability commands and tool version
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1518,7 +1518,7 @@ jobs:
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back
-        run: python3 scripts/verify_stream_interop.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/stream-interop"
+        run: python3 scripts/verify_stream_interop.py --cli target/debug/afc --directory "$RUNNER_TEMP/stream-interop"
       # Read the conformance fixtures with the independent tools, including
       # innoextract for Inno and msiextract and cabextract for MSM. UnRAR is
       # the Linux build that the native leg downloads.

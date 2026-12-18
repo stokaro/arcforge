@@ -61,9 +61,8 @@ def tar_entries(destination, entries):
 def solid_sevenz(cli, destination, entries):
     subprocess.run(
         [
-            str(cli), "create", "--output", str(destination), "--format", "7z",
-            "--solid", "--level", "1", "--",
-            *(path.name for path in entries),
+            str(cli), "create", "--format", "7z", "--solid", "--level", "1", "--",
+            str(destination), *(path.name for path in entries),
         ],
         cwd=destination.parent,
         capture_output=True,
@@ -119,10 +118,10 @@ def main():
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--ranges-only", action="store_true")
-    parser.add_argument("--arcforge-cli", type=Path, help="also measure a solid 7z made by ArcForge")
+    parser.add_argument("--afc", type=Path, help="also measure a solid 7z made by ArcForge's afc")
     args = parser.parse_args()
-    if args.arcforge_cli and args.ranges_only:
-        parser.error("--arcforge-cli requires the spool samples")
+    if args.afc and args.ranges_only:
+        parser.error("--afc requires the spool samples")
     if args.repetitions < 1:
         parser.error("--repetitions must be positive")
     executable = args.test_binary.resolve(strict=True)
@@ -142,9 +141,9 @@ def main():
             unknown_gzip = scratch / "Preview.txt.gz"
             gzip_entry(unknown_gzip, payload)
             inputs.extend((late_tar, unknown_gzip))
-            if args.arcforge_cli:
+            if args.afc:
                 late_sevenz = scratch / "late.7z"
-                solid_sevenz(args.arcforge_cli.resolve(strict=True), late_sevenz, (earlier, payload))
+                solid_sevenz(args.afc.resolve(strict=True), late_sevenz, (earlier, payload))
                 inputs.append(late_sevenz)
         before = {archive: digest(archive) for archive in inputs}
 

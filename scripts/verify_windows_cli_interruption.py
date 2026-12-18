@@ -141,7 +141,7 @@ def check_ctrl_c_extraction(cli, root, temporary, environment, report):
 
 def run(cli, report):
     attach_console()
-    with tempfile.TemporaryDirectory(prefix="arcforge-cli-interrupt-") as directory:
+    with tempfile.TemporaryDirectory(prefix="afc-interrupt-") as directory:
         root = Path(directory)
         temporary = root / "temporary"
         destination = root / "destination"
@@ -156,7 +156,7 @@ def run(cli, report):
         environment = dict(os.environ, PATH="", TEMP=str(temporary), TMP=str(temporary),
                            ARCFORGE_PORTABLE_HOME=str(root / "settings"))
         with subprocess.Popen(
-            [cli, "convert", "--json", "--to", "tar", "--output", destination / "converted.tar", "--", source],
+            [cli, "convert", "--json", "--output", destination / "converted.tar", "--", source],
             env=environment, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
         ) as process:

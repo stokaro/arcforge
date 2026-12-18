@@ -12,6 +12,7 @@ use super::{Manifest, VERSION, inspect, source_state, unpack::Directory};
 use crate::package::{copy_file, host_target};
 use crate::{Options, Result};
 
+const PREINST: &str = include_str!("../../../release/linux/preinst");
 const MAINTAINER: &str = "Stokaro <5462781+denisvmedia@users.noreply.github.com>";
 // Window-system libraries loaded at runtime and desktop integration tools
 // do not appear in the ELF dependency records.
@@ -74,8 +75,14 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
              Browse, preview, extract, and edit archives with ArcForge.\n"
         ),
     )?;
+    fs::write(control.join("preinst"), PREINST)?;
     #[cfg(unix)]
     set_payload_directory_modes(&payload)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(control.join("preinst"), fs::Permissions::from_mode(0o755))?;
+    }
 
     let output = temporary.0.join("delivery");
     fs::create_dir(&output)?;

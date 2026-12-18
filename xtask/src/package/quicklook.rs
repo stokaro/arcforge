@@ -185,7 +185,7 @@ pub(crate) fn imported_types_plist(variant: Variant) -> String {
     format!("<key>UTImportedTypeDeclarations</key><array>{declarations}</array>\n")
 }
 const APP: &str = "ArcForge.app";
-const CLI: &str = "ArcForge.app/Contents/MacOS/arcforge-cli";
+const CLI: &str = "ArcForge.app/Contents/MacOS/afc";
 
 /// Files the extension and the ad hoc signature add to a macOS bundle.
 pub(crate) fn bundle_files(variant: Variant) -> Vec<String> {

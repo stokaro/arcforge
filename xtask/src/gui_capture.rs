@@ -5897,29 +5897,16 @@ fn verify_new_archive(
     let cli = target_directory
         .join(target)
         .join("debug")
-        .join(if cfg!(windows) {
-            "arcforge-cli.exe"
-        } else {
-            "arcforge-cli"
-        });
+        .join(if cfg!(windows) { "afc.exe" } else { "afc" });
     let mut create = Command::new(&cli);
     create
         .current_dir(root)
-        .args([
-            "create",
-            "--compression",
-            "stored",
-            "--size",
-            "auto",
-            "--output",
-        ])
-        .arg(&cli_copy);
+        .args(["create", "--compression", "stored", "--size", "auto"]);
     let create_metadata = verify_agenda_plan(
         Command::new(&cli)
             .current_dir(root)
-            .args(["create", "--dry-run", "--json", "--output"])
+            .args(["create", "--dry-run", "--json", "--"])
             .arg(&cli_copy)
-            .arg("--")
             .arg(&source),
         "create-plan",
     )?;
@@ -5934,7 +5921,7 @@ fn verify_new_archive(
     if cli_copy.try_exists()? {
         return Err("the CLI metadata dry run wrote its destination".into());
     }
-    crate::run(create.arg("--").arg(&source))?;
+    crate::run(create.arg("--").arg(&cli_copy).arg(&source))?;
     crate::run(
         Command::new(&cli)
             .current_dir(root)
@@ -6072,17 +6059,12 @@ fn verify_new_stream(
     let cli = target_directory
         .join(target)
         .join("debug")
-        .join(if cfg!(windows) {
-            "arcforge-cli.exe"
-        } else {
-            "arcforge-cli"
-        });
+        .join(if cfg!(windows) { "afc.exe" } else { "afc" });
     crate::run(
         Command::new(&cli)
             .current_dir(root)
-            .args(["create", "--format", "xz", "--level", "0", "--output"])
+            .args(["create", "--format", "xz", "--level", "0", "--"])
             .arg(&cli_copy)
-            .arg("--")
             .arg(&source),
     )?;
     let bytes = fs::read(&created)?;
@@ -6129,7 +6111,7 @@ assert lzma.decompress(stream, format=lzma.FORMAT_XZ) == payload, 'the stream do
         "format": "xz",
         "level": 0,
         "cli_equivalent_identical": true,
-        "tested_with": "arcforge-cli test",
+        "tested_with": "afc test",
         "decoded_with": "Python lzma",
         "destination_path": "synthetic native picker callback",
     });
@@ -6151,11 +6133,7 @@ fn verify_rar_saved_copy(
     let cli = target_directory
         .join(target)
         .join("debug")
-        .join(if cfg!(windows) {
-            "arcforge-cli.exe"
-        } else {
-            "arcforge-cli"
-        });
+        .join(if cfg!(windows) { "afc.exe" } else { "afc" });
     let saved = directory.join(RAR_SAVED_COPY);
     let entries = |path: &Path| -> Result<Vec<Value>> {
         let listing = agenda_cli_json(
@@ -6236,7 +6214,7 @@ fn verify_rar_saved_copy(
         "removed_entry": RAR_REMOVED,
         "renamed_entry": {"from": RAR_RENAMED_FROM, "to": RAR_RENAMED},
         "entries": expected.len(),
-        "reopened_with": "arcforge-cli list --container, test and info",
+        "reopened_with": "afc list --container, test and info",
     });
     Ok(())
 }

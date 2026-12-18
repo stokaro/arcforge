@@ -191,7 +191,7 @@ class ProcessTests(unittest.TestCase):
             "  412 /Applications/ArcForge.app/Contents/MacOS/arcforge",
             "  855 /private/var/folders/9m/x/T/AppTranslocation/BF95/d/ArcForge.app/Contents/MacOS/arcforge -psn_0_1",
             "  900 /Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
-            "  901 /Applications/ArcForge.app/Contents/MacOS/arcforge-cli --version",
+            "  901 /Applications/ArcForge.app/Contents/MacOS/afc --version",
             "  902 /usr/bin/grep /ArcForge.app/Contents/MacOS/arcforge",
             "  903 /Applications/ArcForge.app/Contents/MacOS/arcforgeX",
             "  904 /Volumes/ArcForge Unsigned/ArcForge.app/Contents/MacOS/arcforge",

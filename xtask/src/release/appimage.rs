@@ -243,7 +243,7 @@ fn verify_payload(image: &Path, expected: &Path, offset: u64) -> Result<()> {
         for member in [
             "AppRun",
             "usr/bin/arcforge",
-            "usr/bin/arcforge-cli",
+            "usr/bin/afc",
             "usr/bin/arcforge-alert-gtk",
         ] {
             if actual.join(member).metadata()?.permissions().mode() & 0o777 != 0o755 {

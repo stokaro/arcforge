@@ -10,7 +10,7 @@ indexing off (`sudo mdutil -i on /System/Volumes/Data` turns it on):
 It installs the importer the way Install Spotlight Importer… does: it copies
 the app's Contents/PlugIns/ArcForgeSpotlight.mdimporter to ~/Library/Spotlight
 and asks Spotlight to index the importer's types again. It creates archives
-with the app's arcforge-cli in a new folder of the home folder, and searches
+with the app's afc in a new folder of the home folder, and searches
 for the name of a file inside them. The archives' own names never contain
 that name, so a match comes from the importer, not from the file name. Then
 it changes and deletes archives, removes the importer as Remove Spotlight
@@ -109,9 +109,9 @@ def main():
         parser.error("Spotlight runs on macOS")
     app = args.app.resolve()
     bundled = app / "Contents/PlugIns" / NAME
-    cli = app / "Contents/MacOS/arcforge-cli"
+    cli = app / "Contents/MacOS/afc"
     if not bundled.is_dir() or not cli.is_file():
-        parser.error(f"{app} has no Spotlight importer or no arcforge-cli")
+        parser.error(f"{app} has no Spotlight importer or no afc")
     # The home folder is on the data volume; mdutil reports volumes only.
     volume = run("df", Path.home()).stdout.splitlines()[-1].split()[-1]
     status = run("mdutil", "-s", volume, check=False).stdout
@@ -139,7 +139,7 @@ def main():
         archives.mkdir()
 
         def make(name, entries, *options, password=None):
-            arguments = [cli, "create", *entries, "--output", archives / name, *options]
+            arguments = [cli, "create", archives / name, *entries, *options]
             if password:
                 arguments.append("--password-stdin")
             subprocess.run([str(arg) for arg in arguments], input=password, capture_output=True, text=True, check=True, cwd=source)
