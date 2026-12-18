@@ -12,7 +12,8 @@ ArcForge reads its formats with its own Rust providers. A helper program
 covers a format that has no native provider yet and that a common tool
 already reads well. The first one is LHA (`.lzh`, `.lha`): old, still met in
 Japanese and Amiga software, and read by libarchive on every system
-ArcForge supports. ARJ stays pending (#113).
+ArcForge supports. ARJ stays pending; see
+[old archives and classic Mac files](../research/legacy-archives.md).
 
 A helper never becomes a dependency of anything else. ZIP and every native
 format open without it. Where the program is missing, LHA is "unavailable
