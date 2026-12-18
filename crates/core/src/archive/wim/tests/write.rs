@@ -1019,6 +1019,13 @@ fn files_arcforge_only_reads_say_why_they_cannot_be_edited() {
             .unwrap()
             .contains("read-only")
     );
+    // A WIM from which every image was deleted.
+    let empty = open(&folder.write("empty.wim", &wim(&[], &[], "<WIM></WIM>"))).unwrap();
+    for capability in rewrite::EDITING {
+        assert!(!empty.capabilities().supports(capability), "{capability:?}");
+        let told = empty.session.disabled_reason(capability).unwrap();
+        assert!(told.contains("no image"), "{told}");
+    }
 }
 
 #[test]

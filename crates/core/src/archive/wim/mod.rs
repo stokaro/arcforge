@@ -571,11 +571,13 @@ fn read_image(
     if size > charges.room() {
         return Err(ArchiveError::LimitExceeded("WIM metadata bytes".into()));
     }
-    // Decoded, and once more as the entries made of it.
+    // Decoded, and twice more as the entries made of it: each entry is read
+    // once, takes up to about one and a half times its bytes, and the list of
+    // entries grows by doubling.
     charges
         .limits
         .decoder_memory
-        .check(size.saturating_mul(2))?;
+        .check(size.saturating_mul(3))?;
     let bytes = set.image_metadata(decoding, index, charges.room())?;
     charges.charge(size)?;
     let listed = charges.entries.get();

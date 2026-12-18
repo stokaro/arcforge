@@ -184,6 +184,70 @@ fn cyclic_and_shared_lists_are_refused() {
     assert!(reason.contains("a list is used twice"), "{reason}");
 }
 
+/// A file with many streams that several folders list would be read, with
+/// all of its streams, once for each of them; lists that meet halfway would
+/// be read twice from there.
+#[test]
+fn an_entry_is_read_once() {
+    let name: Vec<u16> = "d".encode_utf16().collect();
+    let heavy = |metadata: &mut Vec<u8>| {
+        let mut file = dentry(&"h".encode_utf16().collect::<Vec<_>>(), 0x20, [0; 20], 0);
+        file[0x60..0x62].copy_from_slice(&1000_u16.to_le_bytes());
+        metadata.extend(file);
+        let mut stream = [0_u8; 40];
+        stream[0] = 40;
+        for _ in 0..1000 {
+            metadata.extend(stream);
+        }
+        metadata.extend([0; 8]);
+    };
+    // Two folders list the same file.
+    let mut shared = vec![0; 8];
+    shared[0] = 8;
+    shared.extend(dentry(&[], 0x10, [0; 20], 120));
+    shared.extend([0; 8]);
+    let folder = dentry(&name, 0x10, [0; 20], 0);
+    let list = 120 + 2 * folder.len() + 8;
+    for _ in 0..2 {
+        shared.extend(dentry(&name, 0x10, [0; 20], list as u64));
+    }
+    shared.extend([0; 8]);
+    heavy(&mut shared);
+    let reason = refusal(&wim(&[shared], &[], XML));
+    assert!(reason.contains("listed a second time"), "{reason}");
+
+    // The second folder's list starts at the second entry of the first's.
+    let mut met = vec![0; 8];
+    met[0] = 8;
+    met.extend(dentry(&[], 0x10, [0; 20], 120));
+    met.extend([0; 8]);
+    let file = dentry(&"f".encode_utf16().collect::<Vec<_>>(), 0x20, [0; 20], 0);
+    let first = 120 + 2 * folder.len() + 8;
+    met.extend(dentry(&name, 0x10, [0; 20], first as u64));
+    met.extend(dentry(&name, 0x10, [0; 20], (first + file.len()) as u64));
+    met.extend([0; 8]);
+    met.extend(&file);
+    heavy(&mut met);
+    let reason = refusal(&wim(&[met], &[], XML));
+    assert!(reason.contains("listed a second time"), "{reason}");
+
+    // One folder alone reads the file and all of its streams.
+    let mut alone = vec![0; 8];
+    alone[0] = 8;
+    alone.extend(dentry(&[], 0x10, [0; 20], 120));
+    alone.extend([0; 8]);
+    alone.extend(dentry(
+        &name,
+        0x10,
+        [0; 20],
+        (120 + folder.len() + 8) as u64,
+    ));
+    alone.extend([0; 8]);
+    heavy(&mut alone);
+    let listed = open_bytes(&wim(&[alone], &[], XML)).unwrap();
+    entry(&listed, "d/h");
+}
+
 #[test]
 fn very_deep_folders_are_refused() {
     let mut items = Vec::new();

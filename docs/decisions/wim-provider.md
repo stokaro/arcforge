@@ -86,7 +86,7 @@ damaged or hostile file cannot take more than it holds:
 | Blob table | Whole records of 50 bytes; the memory of its index counts as metadata |
 | Metadata of an image | Counted against the metadata limit before it is read; compared with its SHA-1 |
 | Folder depth | 1,024 levels |
-| A list of files | Read once: one that leads back to itself, or that two folders share, is refused |
+| A list of files | Each entry is read once: a list that leads back to itself, or that another folder's list reaches, is refused |
 | Path | 4,095 bytes |
 | XML | 64 MiB, with 64 levels of elements |
 | Reparse data | 16 KiB, the limit of Windows |

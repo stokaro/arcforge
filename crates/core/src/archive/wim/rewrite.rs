@@ -87,6 +87,12 @@ impl WimSession {
         if !self.whole_file {
             return Some("it is part of another file".into());
         }
+        if self.listing.images.is_empty() {
+            return Some(
+                "it holds no image, and ArcForge edits the files of an image without adding images"
+                    .into(),
+            );
+        }
         let described = |number| self.xml.can_update(number);
         (!self
             .listing

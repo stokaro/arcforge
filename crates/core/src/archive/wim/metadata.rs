@@ -6,13 +6,15 @@
 //! children follow one another, each with its extra streams and on an 8-byte
 //! boundary, until an entry of length 0.
 //!
-//! The layout is checked as it is walked: a tree cannot hold more entries than
-//! its bytes have room for, so a list that leads back to itself, or two folders
-//! with one list, end the read with an error.
+//! The layout is checked as it is walked. Each entry is read once: a list
+//! that leads back to itself, or two folders whose lists meet, end the read
+//! with an error. So the entries and their streams never take more than a
+//! small multiple of the metadata's bytes.
 //!
 //! The entry layout follows burnout-wim 3.4.1 (MIT, Stiven Gjekaj);
 //! `docs/burnout-wim-reuse.md` lists the changes.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::super::ArchiveError;
@@ -274,8 +276,8 @@ pub(super) fn parse(
     progress: &mut dyn FnMut(usize) -> Result<(), ArchiveError>,
 ) -> Result<Metadata, ArchiveError> {
     let (security, end) = security_data(bytes)?;
-    let root =
-        read_entry(bytes, align8(end))?.ok_or_else(|| bad("the metadata has no root folder"))?;
+    let root_at = align8(end);
+    let root = read_entry(bytes, root_at)?.ok_or_else(|| bad("the metadata has no root folder"))?;
     if !root.entry.is_directory() {
         return Err(bad("the root of the image is not a folder"));
     }
@@ -298,11 +300,21 @@ pub(super) fn parse(
         });
     }
     let mut entries = vec![root.entry];
+    // Where each entry was read. A list that another folder's list reaches
+    // would be read again for every folder that lists it, with all of its
+    // streams.
+    let mut read_at = HashSet::from([root_at]);
     while let Some(level) = levels.last_mut() {
-        let Some(read) = read_entry(bytes, level.at)? else {
+        let at = level.at;
+        let Some(read) = read_entry(bytes, at)? else {
             levels.pop();
             continue;
         };
+        if !read_at.insert(at) {
+            return Err(bad(format!(
+                "the directory entry at byte {at} is listed a second time: a list is used twice or leads back to itself"
+            )));
+        }
         if entries.len() >= most {
             return Err(bad(format!(
                 "the folders list more than the {most} entries the metadata has room for: a list is used twice or leads back to itself"
