@@ -447,7 +447,17 @@ fn a_target_that_is_not_portable_is_a_problem_the_save_can_skip() {
     fs::create_dir(&root).unwrap();
     fs::write(root.join("file.txt"), b"file").unwrap();
     symlink("back\\slash", root.join("odd")).unwrap();
+    // Even an absolute target, whose other characters are not checked.
+    symlink("/tmp/\u{1b}[31mred", root.join("escape")).unwrap();
     let plan = plan_of(std::slice::from_ref(&root));
+    assert_eq!(
+        item(plan.preview(), "root/escape").action,
+        InputAction::Skip {
+            reason: InputSkip::LinkTarget {
+                reason: "the target has a control character".into(),
+            },
+        }
+    );
     let odd = item(plan.preview(), "root/odd");
     assert_eq!(
         odd.action,
@@ -457,13 +467,15 @@ fn a_target_that_is_not_portable_is_a_problem_the_save_can_skip() {
             },
         }
     );
-    assert_eq!(plan.preview().summary().problems, 1);
+    assert_eq!(plan.preview().summary().problems, 2);
     for (name, options) in link_formats() {
         let output = archive.directory.join(name);
+        // The first problem stops the save.
         let error = create(&plan, &output, &options).unwrap_err();
         assert!(
-            matches!(&error, ArchiveError::InputUnavailable { reason, .. }
-                if reason == "is a link that cannot be stored: the target has characters that are not portable in a path"),
+            matches!(&error, ArchiveError::InputUnavailable { path, reason }
+                if path.ends_with("escape")
+                    && reason == "is a link that cannot be stored: the target has a control character"),
             "{name}: {error}"
         );
         assert!(!output.exists());
@@ -477,10 +489,10 @@ fn a_target_that_is_not_portable_is_a_problem_the_save_can_skip() {
                 .snapshot
                 .entries
                 .iter()
-                .all(|entry| entry.name.display != "root/odd"),
+                .all(|entry| !matches!(entry.name.display.as_str(), "root/odd" | "root/escape")),
             "{name}"
         );
-        assert_eq!(created.report.skipped, 1, "{name}");
+        assert_eq!(created.report.skipped, 2, "{name}");
     }
 }
 
@@ -775,7 +787,8 @@ print(json.dumps(links, sort_keys=True))
     } else {
         eprintln!("skipped Python's tarfile and zipfile: python3 is not installed");
     }
-    let readers: [(&str, &Path, &[(&str, &str)]); 2] = [
+    type Reader<'a> = (&'a str, &'a Path, &'a [(&'a str, &'a str)]);
+    let readers: [Reader<'_>; 2] = [
         ("tar", &tar_path, &expected),
         ("unzip", &inside, &expected[1..]),
     ];

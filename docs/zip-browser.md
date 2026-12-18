@@ -1790,7 +1790,9 @@ ArcForge never follows a link while it creates an archive:
   space, a reserved device name, or one longer than the path limits, is a
   problem, as an unreadable file is: the creation stops unless
   `--skip-problems`, or Create with Eligible Items in New Archive, leaves it
-  out.
+  out. An absolute target is not checked for where it leads, but a control
+  character is refused there too, since other programs print targets as
+  they are.
 - On Windows, junctions, mount points and other reparse points that are not
   symbolic links are left out with "is a junction or another reparse point,
   not a symbolic link, and is not added".

@@ -1604,6 +1604,12 @@ pub(super) fn link_warning(
     depth: usize,
     max_bytes: usize,
 ) -> Result<Option<LinkWarning>, String> {
+    // An absolute target skips the checks of where it leads, but not this
+    // one: another program may print the target, and a control character
+    // in it would reach the terminal.
+    if text.chars().any(char::is_control) {
+        return Err("the target has a control character".into());
+    }
     let first = text.split('/').next().unwrap_or_default();
     let drive =
         first.len() == 2 && first.ends_with(':') && first.as_bytes()[0].is_ascii_alphabetic();
