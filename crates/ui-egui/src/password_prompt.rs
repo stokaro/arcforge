@@ -985,8 +985,7 @@ impl ArchiveWorkspace {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
             self.status = format!("“{name}” needs its password.");
             self.error = Some(
-                "ArcForge could not show a password prompt. Use afc with --ask-password."
-                    .into(),
+                "ArcForge could not show a password prompt. Use afc with --ask-password.".into(),
             );
             return;
         }

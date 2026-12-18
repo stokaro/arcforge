@@ -65,7 +65,10 @@ mod tests {
         assert!(x64.content.contains("OpenGL 2.0"));
         assert!(x64.content.contains("graphics driver"));
         assert!(!x64.content.contains("Compatibility Pack"));
-        assert!(x64.content.contains("afc, the command-line program, works without it"));
+        assert!(
+            x64.content
+                .contains("afc, the command-line program, works without it")
+        );
         assert_eq!(x64.details, "egui_glow requires opengl 2.0+");
         let arm = report(Cause::Graphics, String::new(), true);
         assert!(
