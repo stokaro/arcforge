@@ -581,6 +581,62 @@ public static class ArcForgeWindows
         return best;
     }
 
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint to, bool join);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetCloaked(IntPtr window, int attribute, out int value, int size);
+
+    // Every top-level window of the processes, shown or not, for the report
+    // when no dialog is found.
+    public static List<string> Describe(int[] processes) {
+        var found = new List<string>();
+        EnumWindows((window, data) => {
+            GetWindowThreadProcessId(window, out uint process);
+            if (Array.IndexOf(processes, (int)process) < 0) return true;
+            var name = new StringBuilder(256);
+            GetClassNameW(window, name, name.Capacity);
+            var title = new StringBuilder(512);
+            GetWindowTextW(window, title, title.Capacity);
+            // DWMWA_CLOAKED: nonzero while the shell keeps the window hidden.
+            int cloaked = 0;
+            DwmGetCloaked(window, 14, out cloaked, sizeof(int));
+            GetWindowRect(window, out Rect rect);
+            found.Add(string.Format("0x{0:X} process {1} {2} '{3}' visible={4} minimized={5} cloaked={6} {7}x{8}",
+                (long)window, process, name, title, IsWindowVisible(window), IsIconic(window), cloaked,
+                rect.Right - rect.Left, rect.Bottom - rect.Top));
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // Bring the shown windows of the processes to the front. Windows keeps a
+    // window that a process in the background opens behind the others and
+    // only flashes its taskbar button; joining the input of the window in
+    // front lets this process hand the front to it.
+    public static int Activate(int[] processes) {
+        int activated = 0;
+        EnumWindows((window, data) => {
+            GetWindowThreadProcessId(window, out uint process);
+            if (Array.IndexOf(processes, (int)process) < 0 || !IsWindowVisible(window)) return true;
+            if (IsIconic(window)) ShowWindow(window, 9);
+            uint front = GetWindowThreadProcessId(GetForegroundWindow(), out uint _);
+            uint self = GetCurrentThreadId();
+            bool joined = front != 0 && front != self && AttachThreadInput(self, front, true);
+            try {
+                BringWindowToTop(window);
+                if (SetForegroundWindow(window)) activated++;
+            } finally {
+                if (joined) AttachThreadInput(self, front, false);
+            }
+            return true;
+        }, IntPtr.Zero);
+        return activated;
+    }
+
     public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
     public static IntPtr Owner(IntPtr window) { return GetWindow(window, 4); }
 
@@ -1642,18 +1698,24 @@ Invoke-Check 'open-with-dialog' {
     # OpenWith.exe on Windows 10 and 11. It may have no title.
     $found = $null
     $started = @()
+    $activated = 0
     $deadline = (Get-Date).AddSeconds(30)
     while (-not $found -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 500
         $started = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -and $_.StartTime -ge $since })
-        $found = [ArcForgeWindows]::FindDialog([int[]]@($started | ForEach-Object { $_.Id }))
+        $ids = [int[]]@($started | ForEach-Object { $_.Id })
+        $found = [ArcForgeWindows]::FindDialog($ids)
+        # The dialog can open behind the windows of earlier checks, with only
+        # its taskbar button flashing. Give it the front after a few seconds.
+        if (-not $found -and (Get-Date) -gt $since.AddSeconds(5)) { $activated += [ArcForgeWindows]::Activate($ids) }
     }
     $file = Join-Path $Output '06-open-with-dialog.png'
     try {
         if (-not $found) {
             [ArcForgeWindows]::CaptureScreen([IntPtr]::Zero, $file) | Out-Null
             $processes = @($started | ForEach-Object { "$($_.Id) $($_.Name)" })
-            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', ')"
+            $windows = @([ArcForgeWindows]::Describe([int[]]@($started | ForEach-Object { $_.Id })))
+            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Windows brought to the front: $activated."
         }
         # Let the list fill and the opening animation end, then read it again.
         Start-Sleep -Seconds 4
@@ -1671,7 +1733,7 @@ Invoke-Check 'open-with-dialog' {
         if (-not $dialog.HasExited) { $dialog.Kill() }
     }
     Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
-    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; texts = $texts }
+    [ordered]@{ screenshot = '06-open-with-dialog.png'; found_by = $found[4]; brought_to_front = $activated; process = $process; window = "$($found[2]) '$($found[3])'"; child_windows = $children; texts = $texts }
 } -KeepInstalled
 
 Invoke-Check 'per-user-uninstall' {
