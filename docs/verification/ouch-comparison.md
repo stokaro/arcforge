@@ -486,10 +486,11 @@ without `--preserve-metadata`. On GNU tar's archive the two builds differ
 by less than one standard deviation.
 
 Both builds gave every entry of the macOS archive its time and mode on both
-hosts. From GNU tar's archive on the laptop, both builds restored the times
-but not group write: files stored as 0664 became 0644 and folders 0775
-became 0755, with a umask of 0002. That is the same with and without the
-fix. Raw:
+hosts. From GNU tar's archive on the laptop, both builds restored the times,
+and files stored as 0664 became 0644 and folders 0775 became 0755. That
+follows the documented rule that `--preserve-metadata` restores only safe
+permissions and strips group and other write
+([restoring extraction metadata](../zip-browser.md#restoring-extraction-metadata)). Raw:
 [macOS](ouch-comparison/macos-arm64/metadata-fix.json),
 [Linux](ouch-comparison/linux-x86_64/metadata-fix.json).
 
