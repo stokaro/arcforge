@@ -661,9 +661,15 @@ fn apple_double_keeps_leaves_out_or_applies_the_members() {
         &["--apple-double", "maybe"],
     );
     assert_eq!(unknown.status.code(), Some(2));
+    // apply is offered only where it works.
+    let values = if cfg!(target_os = "macos") {
+        "apply, keep or skip"
+    } else {
+        "keep or skip"
+    };
     assert!(
         String::from_utf8_lossy(&unknown.stderr)
-            .contains("'--apple-double' takes apply, keep or skip, not 'maybe'")
+            .contains(&format!("'--apple-double' takes {values}, not 'maybe'"))
     );
     let elsewhere = cli("list", &archive, &["--apple-double", "keep"]);
     assert_eq!(elsewhere.status.code(), Some(2));
