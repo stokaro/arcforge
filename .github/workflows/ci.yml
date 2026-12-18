@@ -173,6 +173,8 @@ jobs:
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
       # The LHA tests run the system's bsdtar and fail here without it (#76).
       ARCFORGE_REQUIRE_BSDTAR: "1"
+      # The completion tests of afc fail, and do not skip, without these.
+      ARCFORGE_REQUIRED_SHELLS: bash,zsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,6 +245,9 @@ jobs:
       # Linux legs install with the reference readers, and fail here
       # without it (#76).
       ARCFORGE_REQUIRE_BSDTAR: "1"
+      # The completion tests of afc fail, and do not skip, without these.
+      # The Linux legs install zsh and fish.
+      ARCFORGE_REQUIRED_SHELLS: ${{ endsWith(matrix.target, '-pc-windows-msvc') && 'pwsh,powershell' || endsWith(matrix.target, '-apple-darwin') && 'bash,zsh' || 'bash,zsh,fish' }}
       # The x86_64 macOS leg cross-compiles with the Apple silicon toolchain.
       RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}
       # The macOS package without a Developer ID is the free edition (#784).
@@ -274,6 +279,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+      - name: Install the shells for the completion tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y zsh fish
       # The TAR interoperability tests read every archive ArcForge writes
       # with GNU tar, bsdtar and Python's tarfile, and fail in CI when one
       # is missing. GNU tar runs the compressors as programs.
