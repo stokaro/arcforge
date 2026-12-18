@@ -4,9 +4,10 @@ ArcForge opens standalone Microsoft CAB files and cabinet sets for listing,
 preview, extraction, and integrity checks. The core includes the reader.
 External tools are used to generate and verify fixtures. ArcForge creates
 standalone cabinets with stored files and can read cabinet sets. Rewriting
-cabinets and creating sets are outside the creation subset. InstallShield cabinets and MSI package contents
-are tracked separately in [#105](https://github.com/stokaro/arcforge/issues/105)
-and [#90](https://github.com/stokaro/arcforge/issues/90).
+cabinets and creating sets are outside the creation subset. An MSI package is
+[its own format](installer-files.md). An InstallShield cabinet (`ISc(`) is
+another format that ArcForge does not open yet; see the
+[installer research](research/installers.md).
 
 | Folder compression | Read support |
 | --- | --- |
