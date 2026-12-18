@@ -1,0 +1,119 @@
+# Game archives: prototypes and fixtures
+
+Evidence for [#112](https://github.com/stokaro/arcforge/issues/112). The
+findings are in [docs/research/game-archives.md](../../docs/research/game-archives.md).
+This is not part of the ArcForge workspace and nothing here ships.
+
+## Run
+
+Use the repository's toolchain. A private target directory keeps the shared
+one clean.
+
+```sh
+export CARGO_TARGET_DIR=/path/to/a/private/target
+cargo test --locked                                    # fixtures and hostile cases
+cargo run --release -- hash fixtures/v2_dir.vpk        # SHA-256 of every entry
+cargo run --release -- extract fixtures/v3.rpa 3 out   # one entry to a new file
+cargo run --manifest-path candidates/Cargo.toml -- fixtures   # published crates
+python3 -I make_fixtures.py check fixtures             # are the fixtures current?
+```
+
+`make_fixtures.py check` needs the same zlib and liblzma output as the machine
+that wrote the fixtures (Python 3 on macOS and Debian 13 gave the same bytes).
+
+`candidates` is a project of its own, without a lock file. Some of those crates
+depend on packages with open advisories (`bzip2` 0.3.3, `rsa` 0.9.10).
+
+## Files
+
+| Path | Content |
+| --- | --- |
+| `src/` | The readers: `tables` (VP, PAK, WAD, BSP, Zanzarah, SGA 2, Godot), `vpk`, `mpq`, `rpa`, `crypt` (Egosoft, Homeworld, RGSS), `unity` |
+| `tests/evidence.rs` | Every fixture against its input, then malformed, missing, linked, cancelled and altered cases |
+| `candidates/` | Published crates over the same fixtures |
+| `make_fixtures.py` | Writes `fixtures/*` with the standard library only |
+| `make_mpq.c`, `read_mpq.c` | Write and read MPQ files with StormLib |
+| `pack.gd` | Writes a PCK with Godot's own `PCKPacker` |
+| `make_rpa.py` | Writes an RPA-3.0 with Ren'Py's own archiver |
+| `independent.py` | Reads the generated files with other programs |
+
+## Fixtures
+
+All input files are synthetic: a text, a TGA image, a WAV tone and 5,000 bytes
+of mixed data. No game content is here. The fixtures are under this project's
+MIT license; 291,229 bytes in all.
+
+`fixtures/*` comes from `make_fixtures.py`. `fixtures/tool/*` was written by:
+
+| Fixture | Program |
+| --- | --- |
+| `v*.mpq` | `make_mpq.c` with StormLib 9.22 (Debian `libstorm-dev` 9.22-1, MIT) |
+| `godot3.6.pck` | Debian `godot3-server` 3.6+ds-2 with `pack.gd` |
+| `godot4.*.pck` | Official Linux builds of Godot 4.0, 4.4.1, 4.6 and 4.8 (MIT) with `pack.gd`. Godot 4.0 fills its padding with random bytes, so a new run differs there |
+| `godot4.6-encrypted.pck` | Same, with `KEY=000102…1e1f` (the 32 bytes 0 to 31) |
+| `official.rpa` | Debian `renpy` 8.3.4+dfsg-2+deb13u1 with `make_rpa.py` |
+| `rpatool.rpa` | rpatool `74f26d5d` (WTFPL), `python3 rpatool -c rpatool.rpa art/pixels.tga …` |
+
+## Independent readers
+
+They ran in a `debian:trixie` container as black boxes. `independent.py` expects
+them at the paths it names.
+
+| Reader | Version | License | Read |
+| --- | --- | --- | --- |
+| StormLib | Debian 9.22-1 | MIT | MPQ |
+| HLLib | `a1e37afa` (RavuAlHemio/hllib) | LGPL-2.1-or-later for the library; the repository also has `GPL.txt` | PAK, WAD, VPK, VBSP |
+| vp | `8712319` (daftmugi/vp) | MIT | VP |
+| vgio | 1.3.0 | MIT | PAK, WAD2 |
+| vpk (Python) | 1.4.0 | MIT | VPK |
+| srctools | 2.7.0 | MIT (package metadata) | VPK |
+| UnityPy | 1.25.4 | MIT | UnityFS, UnityRaw, UnityWeb |
+| Ren'Py | 8.3.4 | MIT | RPA |
+| unrpa | 2.3.0 | GPL-3.0 | RPA |
+| x4cat | `62148b0` | MIT | X4 index lines |
+| relic-tool-sga-v2 | 2.1.0 | GPL-3.0 | SGA 2 |
+| zanzapack | `c1862c4` (kabbi/zanzarah-tools) | MIT | Zanzarah |
+
+## Real samples, not committed
+
+| Sample | SHA-256 |
+| --- | --- |
+| LibreQuake 0.09-beta `lite.zip` ([releases](https://github.com/lavenderdotpet/LibreQuake/releases), BSD-style license in its `COPYING`) | `428e736b2f01d953e09a08c60bee975bdc4a0ac2219e97fa095c8af41754da83` |
+| `devilutionx.mpq` release 5 ([assets](https://github.com/diasurgical/devilutionx-assets/releases), free fonts and images, licenses in the repository) | `190701ca282fef8fa8b3f165322760813d6b199462bb4e2587a20068c08accd3` |
+| `1.0.0.16117/1.SC2Replay` ([sc2reader](https://github.com/ggtracker/sc2reader) `382b1935`, MIT test data) | `da41516d285acb2ddb9d07b039e64499c50ffdb5312babd35fb17de802b8b4c4` |
+| `3.16/AbyssalReef.SC2Replay` (same) | `9eacb378e6d976429f58120be845aa64e671fe51c4ad81be4d1180caaba66558` |
+
+Unity's own test files, from [UnityDataTools](https://github.com/Unity-Technologies/UnityDataTools)
+`1eb37f9a`, folder `TestCommon/Data`, Unity Companion License:
+
+| File | SHA-256 |
+| --- | --- |
+| `AssetBundles/2019.4.0f1/assetbundle` | `5be1e2e5876cce95b2b5169e106a29783efc402ec1fd1f66cb61f8c5bc0cb3a7` |
+| `AssetBundles/2019.4.0f1/scenes` | `d04fd0e4fd55011f614838d1bd4b087ed774c10c0c5640d1d2f9355224a723bb` |
+| `AssetBundles/2021.3.0f1/assetbundle` | `5c5aa780572505bd798474654b9649c7d6dcfe0fba86ede3d324c43830940290` |
+| `AssetBundles/2021.3.0f1/scenes` | `59aa60b152d5a472f1be771b3f4fe12cc0a05b0782db71198a0ff5b7e05ca025` |
+| `AssetBundles/2023.1.0a16/assetbundle` | `3a2a05e39495f19cc034d1717c0964979be84012b22248dbd4f3106524e5cc9a` |
+| `AssetBundles/2023.1.0a16/scenes` | `2c2d3da65e6495c811bed29abb0a8c856ae99c3df3bc9070c0480d6fefa2637d` |
+| `AssetBundleTypeTreeVariations/v26/managedreferences.bundle` | `9e94184ce94d58630f7e9ffa95382473705957e7641a6db0b950af99a1ae615f` |
+| `PlayerDataCompressed/data.unity3d` | `791c810c6de37fa89a77261c959c856f68d096d3ff631dae458139d7c6378815` |
+| `LegacyFormats/AssetBundles/alienprefab` | `b55952144c8923ac3de5b684e062a93c58657da6e9a402b2bf79a89b8a8371cc` |
+| `LegacyFormats/AssetBundles/v22.scene.bundle` | `8f64aac03a53c6213f69ee95c8649d0616f236486f3fd841a7c0f5e41205e5c4` |
+| `LeadingEdgeBuilds/AssetBundlesLz4/scenes` | `633f0c9712e177203011aa0bb4f657abb2a4c2f577fb087d104b28e0c8e94c0e` |
+| `LeadingEdgeBuilds/AssetBundles/scenes` | `386049e6e550df15efbd17fc7ea16c68cb4caa1cd4967fc764faeb11428cbac3` |
+| `WebBundles/HelloWorld.data` | `2b2abb879ab0983f2469f45a5b0827bfa8f354c9b08738795065aa7f601d3201` |
+
+[ValvePak](https://github.com/ValveResourceFormat/ValvePak) `c3add494`, folder
+`ValvePak/ValvePak.Test/Files`. The repository is MIT, but some files hold
+Valve's own maps:
+
+| File | SHA-256 |
+| --- | --- |
+| `test_dir.vpk` | `e9fe9f8279ff4dd602e93ae3ce4a3d9766e9198299b69672d50171b9742d0153` |
+| `test_000.vpk` | `b6b38a43229c47efb00befe258ed54344382c3e1a517a92d78e55706f4b2d321` |
+| `test_single.vpk` | `cc31b03f450f410ccf484ead66b7bdab2b687c208bfadfbcfdc89aa76bbd8ef3` |
+| `preload.vpk` | `99aead5cced3a63da97babd85475b4c225aa35324879ac4298ca0e35a3c50953` |
+| `broken_dir.vpk` | `91315824b5d070c1ae696c767dafe0906ccb48374abfd4d577cbe9b6db45e3a0` |
+| `fall_2025_rewardfx.vpk` | `3577617304ea2fcc77ac40d039ccd623e0950643f7b79713f1e76e5a3b22336d` |
+| `cs2_new_signature_actually_signed.vpk` | `8279de4e7c0a1d8b52d98b33efebac409ad13eb0b6ab8320b09e7d85b3a9d6b4` |
+| `monster_hunter_dashboard_balek3_chunk_hash.vpk` | `7b061873dfbcb08ac04aca4b9dfe8b7f626d9feb14cca20b8a9815e3251235ad` |
+| `test_without_suffix.vpk` | `e9fe9f8279ff4dd602e93ae3ce4a3d9766e9198299b69672d50171b9742d0153` |
