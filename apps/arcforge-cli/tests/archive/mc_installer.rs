@@ -669,3 +669,104 @@ fn mc_installer_refuses_a_backup_with_an_extended_acl() {
         assert_eq!(fs::read(&backup).unwrap(), STOCK_MENU);
     }
 }
+
+/// Rewrite the body of ArcForge's block `label` in `file` as `edit` says,
+/// with a checksum that matches, as an earlier version wrote it.
+fn written_before(file: &Path, label: &str, edit: impl Fn(&str) -> String) {
+    let text = fs::read_to_string(file).unwrap();
+    let begin = format!("# BEGIN ArcForge {label} v1 ");
+    let start = text.find(&begin).unwrap();
+    let header_end = start + text[start..].find('\n').unwrap() + 1;
+    let fields: Vec<&str> = text[start + begin.len()..header_end - 1]
+        .split(' ')
+        .collect();
+    let (seed, pad) = (fields[0], fields[1]);
+    let end = text.find(&format!("# END ArcForge {label}\n")).unwrap();
+    let body = edit(&text[header_end..end]);
+    let mut digest = Sha256::new();
+    digest.update(format!("v1 {seed} {pad}\n"));
+    digest.update(body.as_bytes());
+    let header = format!("{begin}{seed} {pad} {:x}\n", digest.finalize());
+    fs::write(
+        file,
+        [&text[..start], &header, &body, &text[end..]].concat(),
+    )
+    .unwrap();
+}
+
+/// The path of afc in a block, as the installer quotes it.
+fn quoted_afc() -> String {
+    format!("'{}'", env!("CARGO_BIN_EXE_afc"))
+}
+
+/// The program was called arcforge-cli before. The F2 action that it wrote
+/// is ArcForge's own: afc replaces it and removes it.
+#[test]
+fn mc_installer_replaces_and_removes_the_action_of_arcforge_cli() {
+    let profile = Profile::new();
+    let menu = profile.config().join("menu");
+    text(profile.command("menu install").output().unwrap());
+    written_before(&menu, "F2", |body| {
+        body.replace(&quoted_afc(), "'/usr/local/bin/arcforge-cli'")
+            .replace("Run afc mc menu install.", "Run arcforge-cli mc install.")
+    });
+    let before = fs::read_to_string(&menu).unwrap();
+    assert!(
+        before.contains("arcforge_cli='/usr/local/bin/arcforge-cli'\n"),
+        "{before}"
+    );
+
+    let upgrade = text(profile.command("menu install").output().unwrap());
+    assert!(upgrade.contains("Backup at "), "{upgrade}");
+    let upgraded = fs::read_to_string(&menu).unwrap();
+    assert!(!upgraded.contains("/usr/local/bin/arcforge-cli"), "{upgraded}");
+    assert!(upgraded.contains("Run afc mc menu install."), "{upgraded}");
+
+    fs::write(&menu, &before).unwrap();
+    text(profile.command("menu uninstall").output().unwrap());
+    assert!(!menu.exists());
+}
+
+/// The rule for prepared views that arcforge-cli wrote names a command
+/// that afc does not have. afc replaces the rule and removes it.
+#[test]
+fn mc_installer_replaces_and_removes_the_view_rule_of_arcforge_cli() {
+    let profile = Profile::new();
+    let report = profile.qualification(Path::new(env!("CARGO_BIN_EXE_afc")));
+    let associations = profile.config().join("mc.ext.ini");
+    text(
+        profile
+            .view_command("view install", &report)
+            .output()
+            .unwrap(),
+    );
+    written_before(&associations, "AFVIEW", |body| {
+        body.replace(
+            &format!("{} mc view open %p --host ", quoted_afc()),
+            "'/usr/local/bin/arcforge-cli' mc open-view %p --mc ",
+        )
+    });
+    let before = fs::read_to_string(&associations).unwrap();
+    assert!(
+        before.contains("arcforge-cli' mc open-view %p --mc "),
+        "{before}"
+    );
+
+    text(
+        profile
+            .view_command("view install", &report)
+            .output()
+            .unwrap(),
+    );
+    let upgraded = fs::read_to_string(&associations).unwrap();
+    assert!(!upgraded.contains("/usr/local/bin/arcforge-cli"), "{upgraded}");
+    assert!(upgraded.contains(" mc view open %p --host "), "{upgraded}");
+
+    fs::write(&associations, &before).unwrap();
+    text(profile.command("view uninstall").output().unwrap());
+    assert!(
+        !fs::read_to_string(&associations)
+            .map(|text| text.contains("ArcForge"))
+            .unwrap_or(false)
+    );
+}
