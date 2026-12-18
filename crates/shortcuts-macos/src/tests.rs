@@ -228,6 +228,9 @@ fn a_damaged_archive_fails_the_test_and_the_extraction_leaves_nothing() {
         partial.message
     );
     assert_eq!(names(&target), ["Photos-extracted"]);
+    // The file that failed half way is not kept.
+    let kept = target.join("Photos-extracted/Photos");
+    assert!(!kept.join("a.txt").exists(), "{:?}", names(&kept));
 }
 
 #[test]

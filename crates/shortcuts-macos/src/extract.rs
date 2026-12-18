@@ -202,11 +202,13 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
                 );
                 return Err(failure);
             }
+            // Only complete files are kept.
+            let half_written = remove_incomplete(&staged, &report);
             let published = stage.publish(&staged, &request.folder, &name, request.if_exists)?;
             Ok(Outcome {
                 status: Status::Partial,
                 message: format!(
-                    "{} The rest is in “{}”; {} missing: {}{}.",
+                    "{} The rest is in “{}”; {} missing: {}{}.{}",
                     cause.message,
                     escape_display(&published.file_name().unwrap_or_default().to_string_lossy()),
                     count(
@@ -220,6 +222,10 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
                     } else {
                         ""
                     },
+                    half_written.map_or_else(String::new, |path| format!(
+                        " “{}” is incomplete and could not be removed.",
+                        escape_display(&path)
+                    )),
                 ),
                 error: Some(cause),
                 outputs: vec![published],
@@ -229,6 +235,23 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
             })
         }
     }
+}
+
+/// Remove the file a failed extraction left half written below `root`.
+/// Returns its path if it is still there.
+fn remove_incomplete(root: &Path, report: &ExtractionReport) -> Option<String> {
+    let entry = report.incomplete.as_ref()?;
+    let relative = Path::new(&entry.path);
+    let below = relative
+        .components()
+        .all(|component| matches!(component, std::path::Component::Normal(_)));
+    let path = root.join(relative);
+    let removed = below
+        && match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata.is_file() && std::fs::remove_file(&path).is_ok(),
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        };
+    (!removed).then(|| entry.path.clone())
 }
 
 /// The entries a failed extraction did not finish, in the archive's order:
