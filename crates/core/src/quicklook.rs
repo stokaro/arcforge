@@ -296,7 +296,7 @@ fn steps(copies: &[Copy], competitors: &[Competitor], bundled: Option<(&Path, bo
         steps.push(step(
             StepKind::TurnOn,
             kept.map(|copy| copy.path.as_path()),
-            "Turn ArcForge's Quick Look extension on in System Settings > General > Login Items & Extensions (macOS 13 and 14: Privacy & Security > Extensions).".into(),
+            "Turn ArcForge's Quick Look extension on in System Settings > General > Login Items & Extensions (macOS 13 and 14: System Settings > Privacy & Security > Extensions > Quick Look; macOS 11 and 12: System Preferences > Extensions > Quick Look).".into(),
         ));
     }
     if working.iter().any(|copy| copy.enabled) {
@@ -442,6 +442,14 @@ mod tests {
         assert!(!status.copies[0].enabled);
         assert_eq!(kinds(&status), [StepKind::TurnOn]);
         assert_eq!(status.competitors.unwrap().len(), 1);
+        // Each release keeps the switch elsewhere (#666): macOS 12 has no
+        // System Settings, and 13 and 14 list Quick Look under Extensions.
+        let message = &status.steps[0].message;
+        assert!(message.contains("System Settings > General > Login Items & Extensions"));
+        assert!(message.contains(
+            "macOS 13 and 14: System Settings > Privacy & Security > Extensions > Quick Look"
+        ));
+        assert!(message.contains("macOS 11 and 12: System Preferences > Extensions > Quick Look"));
     }
 
     #[test]
