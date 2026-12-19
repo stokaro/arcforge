@@ -148,6 +148,131 @@ The desktop enables the default fonts in egui/eframe 0.37. The bundle includes t
 
 After dependencies or features change, follow [license bundle regeneration](../licenses/README.md): install the pinned cargo-about 0.9.3 maintainer tool, populate the locked Cargo cache, run `python3 scripts/update_dependency_licenses.py`, review the result, and run `cargo xtask notices`. Normal builds use the committed snapshot and do not require Python or cargo-about.
 
+## Publishing on crates.io
+
+Five crates go to crates.io (#878): `arcforge-platform-fs`,
+`arcforge-quantum`, `arcforge-sfx`, `arcforge-core` and `arcforge-cli`,
+whose program is `afc`, so `cargo install arcforge-cli` installs it. Each
+carries ArcForge's `LICENSE` and a short README; `arcforge-core` also
+carries the notices of the code it adapts, in `THIRD_PARTY_NOTICES.md` and
+`licenses/`. Cargo packages only a crate's own folder, so these are copies,
+and the licensing check of `cargo xtask check` keeps them equal to the
+repository's files.
+
+Every other crate has `publish = false`. The desktop application and its
+crates (`arcforge`, `arcforge-ui-egui`, `arcforge-form`,
+`arcforge-save-name`, `arcforge-alert-gtk`, `arcforge-platform-linux`) need
+the PolyForm Strict platform crates and a fork of winit from GitHub; the
+PolyForm Strict crates are not open source ([licensing](decisions/licensing.md));
+the library facade and the C library wait for a decision of their own
+([library](decisions/library.md#not-on-cratesio-yet)); `xtask`, the
+research crates and the fuzz target are tools. `cargo xtask crates-io`
+refuses a new workspace crate that is neither in its list nor
+`publish = false`.
+
+### What the crates wait for
+
+crates.io takes only dependencies it has. When a crate is packaged, Cargo
+drops a Git source, a vendored path and a `[patch.crates-io]` entry, and
+the package names the registry's crate of the same name, without
+ArcForge's changes. Four dependencies of the published crates are such
+builds; the desktop-only patches (winit, eframe, egui-wgpu, accesskit_macos,
+smithay-clipboard, the PDF renderer) are not reached.
+
+| Dependency | ArcForge's build | License | What the registry's crate lacks | Needed by |
+| --- | --- | --- | --- | --- |
+| rars 0.13.3 | Git, `arcforge` branch of stokaro/rars | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
+| zip 9.8.2 | `vendor/zip`, patched | MIT | `deflate-miniz-oxide` and `write::miniz_oxide_level` ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
+| sevenz-rust2 0.27.0 | `vendor/sevenz-rust2`, by path | Apache-2.0 | Decoder memory bounds, the AES decoder, coder input counts, unread properties ([notices](../THIRD_PARTY_NOTICES.md#7z-parser-source)) | sfx, core, CLI |
+| lzma-rust2 0.26.0 | `vendor/lzma-rust2`, patched | Apache-2.0 | `XzStream::set_dictionary_limit` ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | sfx (through sevenz-rust2), core, CLI |
+
+Against the registry's crates `arcforge-core` does not resolve (zip has no
+`deflate-miniz-oxide`) or build (four missing items), and `arcforge-sfx`
+builds but loses the 7z decoder's memory bounds, so neither may go out
+before these are settled. The owner decided on 2026-12-18 to publish
+rars as `arcforge-rars`; [Publishing as arcforge-rars](reference/rars.md#publishing-as-arcforge-rars)
+gives the commands. Each of the other three can go the same way, as
+`arcforge-zip`, `arcforge-sevenz-rust2` and `arcforge-lzma-rust2` with
+their license, authors and upstream links kept, or the change can be
+merged upstream and the workspace can take the upstream release.
+`cargo xtask crates-io`, which CI runs on Linux, packages and verifies the
+crates that wait for nothing and prints what each other crate still waits
+for.
+
+To take a published fork, the workspace dependency keeps its key and names
+the package, so the code still says `rars`, `zip`, `sevenz_rust2` and
+`lzma_rust2`:
+
+```toml
+rars = { package = "arcforge-rars", version = "=0.13.3", git = "https://github.com/stokaro/rars", rev = "<pinned commit>" }
+zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.2", default-features = false }
+sevenz-rust2 = { package = "arcforge-sevenz-rust2", path = "vendor/sevenz-rust2", version = "=0.27.0", default-features = false }
+lzma-rust2 = { package = "arcforge-lzma-rust2", path = "vendor/lzma-rust2", version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
+```
+
+The workspace builds from the Git commit or the vendored copy; a package
+names the crates.io version, which must hold the same source. For a
+vendored crate, its own manifest gets `name = "arcforge-<name>"`, a
+version with `+arcforge` (`9.8.2+arcforge`), `"/Cargo.toml.orig"` in
+`exclude` (Cargo refuses that file name in a package) and keeps its
+`[lib] name`; `vendor/sevenz-rust2` names `arcforge-lzma-rust2` the same
+way; the `[patch.crates-io]` entry goes; `vendor/zip` joins the workspace
+`exclude` list, as the other two are, so it can be packaged from there;
+and `research/documents-debug-media`, which takes `vendor/lzma-rust2` by
+path, names the package too. `Cargo.lock` then lists the new names, so the
+places that look a crate up there by name follow: the provider records in
+`crates/core/src/archive/support/records.rs`, which `verify-release`
+compares with `Cargo.lock`, the license test and `LICENSES.txt` of
+`arcforge-sfx`, `xtask/src/release/exclusions.rs`, and the
+dependency notices (`scripts/update_dependency_licenses.py`). A local run
+with all four forks renamed this way packaged and verified every crate of
+the chain in one `cargo publish --dry-run` on 2026-12-19.
+
+### Order, versions and commands
+
+All crates ArcForge publishes carry the workspace version, `0.x` until 1.0.
+The workspace dependencies on them name it exactly (`version =
+"=0.1.0-dev"`), so they are released together, and Cargo refuses a build
+in which one of those versions differs from the crate's own: a release
+commit changes `[workspace.package] version` and the `version` of the
+four `arcforge-*` dependencies in the root `Cargo.toml` together. A
+version on crates.io is permanent; a fix is a new version.
+
+Publish in this order, each after the crates it needs:
+
+1. The forks: `arcforge-rars` from stokaro/rars, then `arcforge-lzma-rust2`,
+   `arcforge-sevenz-rust2` and `arcforge-zip` if they go that way.
+2. `arcforge-platform-fs` and `arcforge-quantum`, which need nothing of
+   ArcForge's.
+3. `arcforge-sfx`.
+4. `arcforge-core`.
+5. `arcforge-cli`.
+
+From a clean checkout of the release commit, with the owner's crates.io
+token:
+
+```sh
+cargo login
+cargo xtask crates-io           # every crate says "packaged and verified"
+cargo publish --dry-run --locked -p arcforge-platform-fs
+cargo publish --locked -p arcforge-platform-fs
+# the same two commands for arcforge-quantum, arcforge-sfx,
+# arcforge-core and arcforge-cli, in that order
+```
+
+A dry run of a crate needs the crates before it on crates.io already, or
+in the same command: `cargo publish -p A -p B` packages several crates,
+verifies each against the packages of the others, and uploads them in
+order. A vendored fork is published with
+`cargo publish --manifest-path vendor/<name>/Cargo.toml`.
+
+`cargo yank --version 0.1.0 arcforge-core` keeps new projects from
+choosing a broken version; projects whose `Cargo.lock` already has it keep
+building, and `--undo` takes the yank back. Yanking deletes nothing: a
+version that leaked a secret stays downloadable, so the secret must be
+changed. Yank the crates that depend on a yanked one too when they cannot
+work without it.
+
 ## Verification
 
 Tests use synthetic archives and isolated temporary directories for archive behavior. Test the same shared operation through core and CLI contracts, and add UI/native integration tests for behavior that the core cannot prove. The committed [classic ZIP fixture](../tests/fixtures/python-zipfile.hex) supplies independent Stored/Deflate input to tests and package smoke verification. The [ZIP64 fixture](../tests/fixtures/python-zip64.hex) exercises read access and transactional editing in the CLI and desktop controller. The optional [Python generator](../scripts/generate_zip_fixture.py) regenerates both. The [split ZIP sets](../tests/fixtures/split-zip-sets.hex) were written by Info-ZIP Zip 3.0 (`zip -s`, one of them ZIP64) and zip4j 2.11.5, and 7-Zip 26.02 tested each; [their generator](../scripts/generate_split_zip_fixture.py) writes the inputs, packs the sets and records the commands. The [stream corpus](../tests/fixtures/stream-corpus.txt) holds gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip and compress files from the reference tools; [docs/streams.md](streams.md#evidence) gives the pinned image that regenerates it. Normal tests, builds and package verification consume the committed bytes. CI's stream interoperability job runs `scripts/verify_stream_interop.py` with the reference tools installed. The [TAR reference corpus](../tests/fixtures/tar-reference-corpus.txt) holds one tree written by GNU tar 1.35 (GNU and USTAR layouts), bsdtar 3.5.3 (restricted PAX) and XZ Utils, with a non-ASCII name, an empty file and a path longer than 100 bytes; [its generator](../scripts/generate_tar_fixtures.py) records the tools and member hashes. Package verification and the provider conformance harness read it. The [package reference corpus](../tests/fixtures/package-corpus.txt) holds AR, CPIO, XAR, DEB, RPM and PKG files written and read back by their own tools in Debian and Fedora containers and on macOS; [docs/packages.md](packages.md#reference-fixtures) gives the commands, and the corpus and conformance tests compare ArcForge with it.
