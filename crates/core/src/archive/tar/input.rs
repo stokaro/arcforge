@@ -117,11 +117,20 @@ pub(in crate::archive) struct FileInput {
     /// position on: a read may take up to [`READ_AHEAD`] bytes of them at
     /// once. Nothing after it is read ahead.
     reading_to: u64,
+    /// Read ahead of a header after a small member: see
+    /// [`FileInput::read_headers_ahead`].
+    headers_ahead: bool,
+    /// Bytes skipped since the last read.
+    passed: u64,
 }
 
 /// The most bytes one read takes ahead of what the caller asked for,
 /// within [`FileInput::read_through`].
 const READ_AHEAD: usize = 256 * 1024;
+
+/// The most bytes a listing reads ahead of a header, and the largest member
+/// data after which it does.
+const HEADER_AHEAD: u64 = 64 * 1024;
 
 impl FileInput {
     pub(in crate::archive) fn new(
@@ -139,7 +148,20 @@ impl FileInput {
             ahead: Vec::new(),
             ahead_at: 0,
             reading_to: 0,
+            headers_ahead: false,
+            passed: 0,
         })
+    }
+
+    /// Read up to [`HEADER_AHEAD`] bytes at once where a header follows
+    /// member data of at most that size, so that a listing reads the headers
+    /// of small members in one read instead of one each, and only the
+    /// header after a large member. Only work without a read limit, which
+    /// is all work the user starts, reads ahead: an open with a limit, such
+    /// as a preview's, reads the headers alone, so what it reads, and
+    /// whether it stays within the limit, is what it was.
+    pub(in crate::archive) fn read_headers_ahead(&mut self) {
+        self.headers_ahead = true;
     }
 
     /// Say that the caller reads every byte from the position up to `end`
@@ -240,6 +262,7 @@ impl TarInput for FileInput {
         if wanted == 0 {
             return Ok(0);
         }
+        let passed = std::mem::take(&mut self.passed);
         // What an earlier read took ahead.
         if let Some(offset) = self.position.checked_sub(self.ahead_at)
             && let Ok(offset) = usize::try_from(offset)
@@ -255,12 +278,17 @@ impl TarInput for FileInput {
             return Err(ArchiveError::LimitExceeded(self.budget.read_limit.clone()));
         }
         // Take more than asked only of the bytes the caller said it reads,
-        // and only what the read budget still allows.
-        let ahead = self
-            .reading_to
-            .saturating_sub(self.position)
-            .min(READ_AHEAD as u64)
-            .min(self.budget.max_read.saturating_sub(self.read)) as usize;
+        // or ahead of a header after a small member, and only what the read
+        // budget still allows.
+        let left_in_budget = self.budget.max_read.saturating_sub(self.read);
+        let ahead = if self.reading_to > self.position {
+            (self.reading_to - self.position).min(READ_AHEAD as u64)
+        } else if self.headers_ahead && passed <= HEADER_AHEAD && left_in_budget > u64::MAX / 2 {
+            left.min(HEADER_AHEAD)
+        } else {
+            0
+        }
+        .min(left_in_budget) as usize;
         let count = if ahead > wanted {
             self.ahead.resize(ahead, 0);
             let count = Self::read_file(&self.file, self.position, &mut self.ahead)?;
@@ -287,6 +315,7 @@ impl TarInput for FileInput {
         self.budget.check()?;
         let step = count.min(self.length.saturating_sub(self.position));
         self.position += step;
+        self.passed = self.passed.saturating_add(step);
         Ok(step)
     }
 

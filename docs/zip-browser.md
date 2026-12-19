@@ -1741,7 +1741,12 @@ inputs, `--max-read-bytes` bounds output verification reads and
 deadline; each changes one value of the chosen profile.
 
 Each file is reopened and checked against the planned identity, size and
-modification time. The new archive is staged next to its destination. ArcForge
+modification time. A ZIP or TAR create opens each planned folder once, in the
+folder that holds it and without following a link, checks that it is the
+planned folder, and opens the files, links and folders in it through that
+folder, not by their paths. A folder moved or replaced while its contents are
+read stops the create when the writer leaves it, even when the folder in its
+place holds the same files. The new archive is staged next to its destination. ArcForge
 opens the staged archive, checks the inventory and metadata, and streams its
 entries to verify CRC32 before publishing. Creation stores permission bits and
 uses the same [ZIP modification time rules as updates](#staged-editing-save-and-save-as).

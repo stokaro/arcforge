@@ -4,7 +4,7 @@
 //! `entry_data` decodes the Stored and Deflate data of an entry.
 
 mod added;
-pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory, verify_link};
+pub(in crate::archive) use added::{InputFolders, VerifiedFile, copy_verified, verify_directory};
 mod create;
 mod crypt;
 #[cfg(arcforge_variant = "unpacker-free")]
@@ -2339,6 +2339,25 @@ fn check_session_source(
     }
     source.stamp.refresh(current);
     reader.check()
+}
+
+/// Check, between the entries of one pass, that the file read is unchanged,
+/// from the handle read: its stamp is the kept one. Whether the path still
+/// names that file is checked once where the pass starts and once where it
+/// ends ([`verify_source`]); the handle reads the same file in between,
+/// and each entry's local header, read again after its data, and CRC cover
+/// what is read. A stamp that differs takes the full check, which knows
+/// Launch Services' record of an open; a split ZIP's set checks each of its
+/// files, as the full check does.
+fn check_session_handle(
+    reader: &mut BudgetReader,
+    source: &SourceState,
+) -> Result<(), ArchiveError> {
+    reader.check()?;
+    match reader.file() {
+        Some(file) if SourceStamp::of(file)? == source.stamp.get() => reader.check(),
+        _ => check_session_source(reader, source),
+    }
 }
 
 fn verify_source(reader: &mut BudgetReader, source: &SourceState) -> Result<(), ArchiveError> {
