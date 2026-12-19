@@ -155,9 +155,9 @@ with any compression ArcForge reads, as the stream is read, without opening
 the archive first (#871). A compressed TAR is then decoded once instead of
 twice, once to list and once to write. Memory grows with the table of
 output paths that the collision, replacement and link rules need, about
-350 bytes a path, instead of with the listing: on a Linux laptop a TAR of
-39,522 entries peaked at 30 MiB instead of 96 MiB, and a TAR.GZ of 2,487
-entries at 18 MiB, the process's own floor, instead of 21 MiB
+390 bytes a path, instead of with the listing: on a Linux laptop a TAR of
+39,522 entries peaked at 31 MiB instead of 96 MiB, and a TAR.GZ of 2,487
+entries at 18 MiB, near the process's own floor, instead of 21 MiB
 ([measurements](verification/ouch-comparison.md#extract-all-as-the-archive-is-read)).
 `--verbose` notes that the archive was extracted as it was read.
 
@@ -167,11 +167,12 @@ filter, `--inner`, `--dry-run`, `--scan-entries`, `--into`, `--flat`,
 or profile, password option, `--max-read-bytes`, `--time-limit-seconds` or
 action after the extraction; a preset that sets none of these is fine.
 Every other extraction opens the archive as before, and so does a file the
-streamed path does not take: a TAR after other bytes, a numbered part, or a
-file whose first header is damaged, so the open's own error or diagnosis is
-what the user sees. The desktop, the Midnight Commander helper, previews and
-the library keep the opened archive: the desktop already has the listing
-open when Extract All starts, and shows what it extracts.
+streamed path does not take: a TAR after other bytes, a numbered part, a
+file damaged before its first member is complete, or one whose first member
+is refused, so the open's own error or diagnosis is what the user sees. The
+desktop, the Midnight Commander helper, previews and the library keep the
+opened archive: the desktop already has the listing open when Extract All
+starts, and shows what it extracts.
 
 Each member goes through the rules of an extraction from the opened archive
 when it arrives: the path and filename policies, the depth and length
@@ -179,14 +180,17 @@ limits, the names of ArcForge's stages, collisions inside the new folder
 (two spellings of one path, a path below a link or a file), the file kinds
 that are skipped, the download mark and `--preserve-metadata`, which sets
 each folder's time after its contents. A later member with the same path
-replaces the earlier one, as `tar` does: the earlier output is removed and
-reported `superseded`, as the opened archive reports the earlier copy. A
-hard link to a member already written is made at once; symbolic links, and
-hard links to a later member, are made after every other member with the
-same [link rules](#links-and-collisions). An AppleDouble member after its
-item is applied at once; one before its item waits, up to 64 MiB of them,
-and is applied when the item is written; one whose item never comes is
-written as a file at the end, as the opened archive writes it.
+replaces the earlier one, as `tar` does: once the later member passed these
+checks, the earlier output is removed and reported `superseded`, as the
+opened archive reports the earlier copy, and its bytes, warnings and
+metadata leave the report with it. A later member that is refused leaves
+the earlier one as it was. A hard link to a member already written is made
+at once; symbolic links, and hard links to a later member, are made after
+every other member with the same [link rules](#links-and-collisions). An
+AppleDouble member after its item is applied at once; one before its item
+waits, up to 64 MiB of them, and is applied when the item is written; one
+whose item never comes is written as a file at the end, as the opened
+archive writes it.
 
 Where the two extractions differ:
 
@@ -229,7 +233,9 @@ Three of these are the owner's defaults of 2026-12-19, which can change:
 after a refusal the members written before it stay and are reported, as
 `tar` leaves them; the damage warning is in the report of both
 extractions; and the peak of 30 MiB for the TAR of 39,522 entries is
-accepted, so the table of output paths is not made smaller.
+accepted, so the table of output paths is not made smaller (31 MiB after
+the review's fixes, most of the difference being pages of the program
+file).
 
 ## Damaged archives
 

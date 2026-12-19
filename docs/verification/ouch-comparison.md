@@ -726,55 +726,88 @@ half of them.
 ### Extract All as the archive is read
 
 The owner chose to write a whole TAR into a new folder as it is read
-(#871). The same laptop, on 2026-12-19 between 04:22 and 04:30 local time,
-at a 1-minute load of 1.5 to 2.9 with no build running. e2abfc0fb is the
-branch with the review's fixes, which lists the archive and then extracts;
-236aa7e97 streams. The inputs were made again from the same trees:
-`input.tar` of 120,524,800 bytes and `input.tar.gz` of 5,282,164 bytes.
-hyperfine as above, two rounds with both builds in each; a cell gives both
-rounds' means. Peak memory is hyperfine's mean peak resident set; single
-runs under `/usr/bin/time -v` gave 98,416 and 98,392 KiB before and 31,092
-and 31,052 KiB after for the TAR, and 21,776 and 21,812 KiB before and
-18,104 and 18,032 KiB after for the TAR.GZ. Bytes read are what `read` and
-`pread64` returned on the archive's descriptor under `strace -f -y`.
+(#871). The same laptop, on 2026-12-19 between 10:47 and 11:16 local time,
+at a 1-minute load of 1.4 to 2.0 with no build running. e2abfc0fb lists the
+archive and then extracts; ede079a4b streams; b5f955bcb is ede079a4b with
+the fixes of a review: a later entry with an earlier entry's path is
+checked before the earlier output goes, and the report's lists are settled
+once at the end. The inputs were made again from the same trees:
+`input.tar` of 120,524,800 bytes and `input.tar.gz` of 5,282,265 bytes.
+hyperfine as above, two rounds with the three builds in each; a cell gives
+both rounds' means. Peak memory is hyperfine's mean peak resident set;
+single runs under `/usr/bin/time -v` gave 98,400 and 98,744 KiB,
+29,560 and 29,504 KiB, and 32,340 and 32,244 KiB for the TAR, and 21,948
+and 21,908 KiB, 16,368 and 15,880 KiB, and 18,800 and 18,884 KiB for the
+TAR.GZ. Bytes read are what `read` and `pread64` returned on the archive's
+descriptor under `strace -f -y`.
 
-| Command | e2abfc0fb | 236aa7e97 |
-| --- | ---: | ---: |
-| `afc extract input.tar -o output` | 1.792 / 1.926 s | 1.617 / 1.629 s |
-| user / system time | 0.62 / 1.17 s, 0.69 / 1.24 s | 0.46 / 1.15 s, 0.46 / 1.16 s |
-| peak memory | 95.7 / 96.1 MiB | 30.3 / 30.2 MiB |
-| `afc extract input.tar -o output --preserve-metadata` | 2.758 / 2.695 s | 2.385 / 2.374 s |
-| `afc extract input.tar.gz -o output` | 216.3 / 269.2 ms | 156.4 / 125.1 ms |
-| user / system time | 202 / 89 ms, 253 / 111 ms | 133 / 104 ms, 111 / 89 ms |
-| peak memory | 21.3 / 21.3 MiB | 17.6 / 17.6 MiB |
-| `afc extract input.tar.gz -o output --preserve-metadata` | 281.2 / 279.7 ms | 181.0 / 220.6 ms |
+| Command | e2abfc0fb | ede079a4b | b5f955bcb |
+| --- | ---: | ---: | ---: |
+| `afc extract input.tar -o output` | 2.072 / 1.991 s | 1.736 / 1.815 s | 1.682 / 1.789 s |
+| user / system time | 0.71 / 1.36 s, 0.67 / 1.31 s | 0.50 / 1.23 s, 0.51 / 1.30 s | 0.49 / 1.19 s, 0.52 / 1.27 s |
+| peak memory | 96.2 / 96.2 MiB | 28.4 / 28.6 MiB | 31.3 / 31.5 MiB |
+| `afc extract input.tar -o output --preserve-metadata` | 2.831 / 2.967 s | 2.522 / 2.605 s | 2.484 / 2.568 s |
+| `afc extract input.tar.gz -o output` | 242.0 / 230.0 ms | 130.1 / 135.6 ms | 140.9 / 136.7 ms |
+| user / system time | 226 / 102 ms, 216 / 95 ms | 117 / 90 ms, 120 / 96 ms | 127 / 98 ms, 120 / 97 ms |
+| peak memory | 21.4 / 21.5 MiB | 15.7 / 15.8 MiB | 18.1 / 18.0 MiB |
+| `afc extract input.tar.gz -o output --preserve-metadata` | 373.3 / 298.9 ms | 190.9 / 241.2 ms | 194.5 / 273.5 ms |
 
-Two TAR.GZ rounds of 236aa7e97 had outliers, with standard deviations of
-87 and 68 ms; their medians are 131.4 and 200.6 ms. An earlier session of
-the same code, before a change that only Windows compiles, gave 235.8 and
-228.9 ms before and 129.0 and 126.9 ms after for the TAR.GZ, and 1.864 and
-1.872 s before and 1.628 and 1.659 s after for the TAR.
+The TAR.GZ medians of the two streamed builds are 131.6 and 133.9 ms
+before the fixes and 131.9 and 132.9 ms after. Three rounds had outliers:
+the first of e2abfc0fb with metadata (standard deviation 142 ms, median
+288.1 ms) and the second with metadata of both streamed builds (82 and
+113 ms, medians 213.3 and 213.0 ms). An earlier session on the same
+laptop, with the inputs made then, gave 1.792 and 1.926 s for e2abfc0fb
+and 1.617 and 1.629 s for the first streamed commit, 236aa7e97, for the
+TAR, and 216.3 and 269.2 ms and 156.4 and 125.1 ms for the TAR.GZ.
 
-| Extraction | Read from the archive before | After |
+The fixes leave the time where it was and add about 2.9 MiB to the peak,
+the same for both inputs. Most of it is pages of the program file: the
+one-file extraction's floor rose from 14.2 and 14.7 MiB to 16.5 and
+16.8 MiB, and one second into the TAR extraction the program's own
+mappings held 11.4 and 11.5 MiB instead of 8.7 and 9.0 MiB, while the
+anonymous memory differed by 0.7 to 0.9 MiB, about 20 bytes for each of
+the 39,522 entries. Instructions went from 1.53 G to 1.54 G for the TAR
+and stayed at 0.43 G for the TAR.GZ, against 2.51 G and 0.85 G for
+e2abfc0fb.
+
+| Extraction | Read from the archive, e2abfc0fb | Streamed, both builds |
 | --- | ---: | ---: |
 | TAR | 141,042,370 bytes in 79,626 reads | 120,526,530 bytes in 476 reads |
-| TAR.GZ | 10,697,148 bytes in 181 reads | 5,414,984 bytes in 100 reads |
+| TAR.GZ | 10,697,350 bytes in 183 reads | 5,415,085 bytes in 101 reads |
 
 The extraction from the opened TAR.GZ reads the file twice, once to list
 and once to write; the streamed one reads it once, and the 132,820 bytes
 past the file's length are the format detection's own reads of its start
 and end. So the TAR inside is decoded once; a unit test checks that the
-decoded bytes equal the TAR's length. Instructions went from 2.51 G to
-1.53 G for the TAR and from 0.85 G to 0.43 G for the TAR.GZ.
+decoded bytes equal the TAR's length.
 
-Extracting a one-file TAR peaks at 16 to 17 MiB, the process's own floor.
-The TAR.GZ now stays at that floor. The TAR's 14 MiB above it is the table
-of output paths, about 350 bytes for each of 39,522, which the collision,
-replacement and link rules need until the last entry. The TAR extraction
-makes 346,362 syscalls instead of 396,505 (8.8 per entry instead of 10.0),
-with one `statx` more per entry for the identity of each file written,
-which a later entry of the same name or a hard link checks; the TAR.GZ
-makes about 22,410 instead of 22,120.
+The TAR's memory above the floor is the table of output paths, about 390
+bytes for each of 39,522, which the collision, replacement and link rules
+need until the last entry. The TAR extraction makes 346,377 syscalls after
+the fixes, 346,362 before them and 396,505 for e2abfc0fb (8.8 per entry
+instead of 10.0), with one `statx` more per entry for the identity of each
+file written, which a later entry of the same name or a hard link checks;
+the TAR.GZ makes 22,389 to 22,417 instead of 22,134 to 22,139.
+
+The review measured archives where many entries replace one another or
+wait for their items. Before the fixes each replacement filtered the
+report's lists and each new path searched the waiting macOS metadata, so
+the work grew with the square of the count. Means of the same session, two
+rounds; user time in parentheses:
+
+| Archive | e2abfc0fb | ede079a4b | b5f955bcb |
+| --- | ---: | ---: | ---: |
+| 100,000 FIFOs named `p`, gzip, 269,938 bytes | 0.35 / 0.51 s (0.28 / 0.42 s) | 6.63 / 7.46 s (6.43 / 7.24 s) | 0.41 / 0.45 s (0.26 / 0.29 s) |
+| 300,000 FIFOs named `p`, gzip, 807,950 bytes | 2.08 / 2.16 s (1.79 / 1.87 s) | 110.86 / 111.13 s (109.68 / 109.94 s) | 1.81 / 1.66 s (1.18 / 1.08 s) |
+| 30,000 `._wN` members, then 30,000 files `wN` | 1.83 / 1.97 s (0.63 / 0.66 s) | 11.90 / 11.87 s (10.23 / 10.12 s) | 1.92 / 1.92 s (0.56 / 0.55 s) |
+
+Tripling the FIFOs multiplied the streamed time by 15 to 17 before the
+fixes and by 3.7 to 4.4 after; the peaks after are 33.4, 69.9 and 77.1 MiB,
+against 181.7, 418.8 and 125.6 MiB for the opened archive. The builds write
+the same tree from each archive (the 300,000 FIFOs compared for e2abfc0fb
+and b5f955bcb only), and from `input.tar` and `input.tar.gz`. A unit test bounds the bookkeeping of
+replacing and waiting entries to a fixed number of visits per entry.
 
 ### What is still open
 
@@ -783,7 +816,7 @@ makes about 22,410 instead of 22,120.
   All and Extract Selected, `--entry`, filters, `--into`, `--flat`,
   `--dry-run`, Midnight Commander and the library.
 - The streamed extraction's memory grows with the number of output paths,
-  about 350 bytes each.
+  about 390 bytes each.
 
 ## Reproduce
 
