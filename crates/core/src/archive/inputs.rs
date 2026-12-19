@@ -844,6 +844,24 @@ impl PlannedInput {
         })
     }
 
+    /// Whether a format that does not store links leaves this link out
+    /// with `InputSkip::Link`: a link it would add, or one it would refuse
+    /// for its target or its name. A link already left out stays as it is.
+    fn left_out_without_links(&self) -> bool {
+        self.is_link
+            && match &self.action {
+                InputAction::Add => true,
+                InputAction::Skip { reason } => matches!(
+                    reason,
+                    InputSkip::LinkTarget { .. }
+                        | InputSkip::NotPortable { .. }
+                        | InputSkip::Unreadable { .. }
+                        | InputSkip::Missing
+                ),
+                _ => false,
+            }
+    }
+
     /// Do `action` instead, which adds or replaces nothing.
     pub(super) fn leave_out(&mut self, action: InputAction) {
         self.action = action;
@@ -1021,27 +1039,18 @@ impl InputPlan {
     fn without_links(&self) -> Self {
         let mut plan = self.clone();
         for item in &mut plan.items {
-            let as_link = match &item.action {
-                InputAction::Add => item.is_link,
-                InputAction::Skip { reason } => {
-                    item.is_link
-                        && matches!(
-                            reason,
-                            InputSkip::LinkTarget { .. }
-                                | InputSkip::NotPortable { .. }
-                                | InputSkip::Unreadable { .. }
-                                | InputSkip::Missing
-                        )
-                }
-                _ => false,
-            };
-            if as_link {
+            if item.left_out_without_links() {
                 item.leave_out(InputAction::Skip {
                     reason: InputSkip::Link,
                 });
             }
         }
         plan
+    }
+
+    /// Whether a format that does not store links changes the plan.
+    fn has_links_to_leave_out(&self) -> bool {
+        self.items.iter().any(PlannedInput::left_out_without_links)
     }
 
     /// Items that exist but cannot be added as asked.
@@ -1150,7 +1159,7 @@ impl NewArchiveInputs {
     /// The plan as `format` writes it. ZIP and TAR store symbolic links as
     /// links; the other formats leave them out, and the plan says why.
     pub fn for_format(&self, format: &super::CreateFormat) -> std::borrow::Cow<'_, Self> {
-        if format.stores_links() || !self.0.items.iter().any(|item| item.is_link) {
+        if format.stores_links() || !self.0.has_links_to_leave_out() {
             std::borrow::Cow::Borrowed(self)
         } else {
             std::borrow::Cow::Owned(Self(self.0.without_links()))
@@ -1161,7 +1170,7 @@ impl NewArchiveInputs {
     /// out, and the plan says why.
     #[must_use]
     pub fn without_links(self) -> Self {
-        if self.0.items.iter().any(|item| item.is_link) {
+        if self.0.has_links_to_leave_out() {
             Self(self.0.without_links())
         } else {
             self

@@ -554,9 +554,15 @@ fn formats_that_do_not_store_links_leave_them_out_and_say_so() {
     ] {
         assert!(!format.stores_links());
         let adapted = plan.for_format(&format);
+        assert!(matches!(adapted, std::borrow::Cow::Owned(_)), "{name}");
         assert_eq!(
             left_out(adapted.preview()),
             ["root/links/file", "root/links/folder", "root/odd"],
+            "{name}"
+        );
+        // A plan whose links are already left out is not copied again.
+        assert!(
+            matches!(adapted.for_format(&format), std::borrow::Cow::Borrowed(_)),
             "{name}"
         );
         assert_eq!(adapted.preview().summary().problems, 0, "{name}");
