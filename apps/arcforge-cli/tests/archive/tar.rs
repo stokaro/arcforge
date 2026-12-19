@@ -895,24 +895,87 @@ fn a_streamed_tar_stops_at_a_name_that_needs_an_encoding() {
     );
     let revision = success(cli("info", &archive, &["--json"]))["data"]["metadata_revision"].clone();
     assert_eq!(data["metadata_revision"], revision);
-    // What came before the name is written and reported.
+    // What came before the name is written and reported, with the folder
+    // that holds it.
     assert_eq!(
         data["extraction"]["completed_entries"],
         serde_json::json!([0])
     );
     assert_eq!(fs::read(output.join("first.txt")).unwrap(), b"first\n");
+    assert_eq!(
+        data["retained_output"], data["extraction"]["destination"],
+        "{refused}"
+    );
+    assert!(
+        Path::new(data["retained_output"].as_str().unwrap()).ends_with("out"),
+        "{refused}"
+    );
 
-    // The choice the refusal names extracts the archive.
+    // A person is told where it is and what a retry needs.
+    let told = fixture.0.join("told");
+    let text = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .arg("extract")
+        .arg("--output")
+        .arg(&told)
+        .arg("--")
+        .arg(&archive)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .unwrap();
+    assert_eq!(text.status.code(), Some(4));
+    let stderr = String::from_utf8_lossy(&text.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "The entries before that name were extracted into {}, which stays. Remove that folder or choose another --output, then run the command again with the choice.",
+            told.display()
+        )),
+        "{stderr}"
+    );
+
+    // The retry as the refusal describes it: the same command with the
+    // choice, once the folder is removed, or with another --output.
+    let choice = [
+        "--entry-encoding",
+        "1=windows-1252",
+        "--metadata-revision",
+        revision.as_str().unwrap(),
+    ];
+    fs::remove_dir_all(&output).unwrap();
+    success(extract(&archive, &output, &choice));
+    assert_eq!(fs::read(output.join("first.txt")).unwrap(), b"first\n");
+    assert_eq!(fs::read(output.join("café.txt")).unwrap(), b"cafe\n");
     let chosen = fixture.0.join("chosen");
-    success(extract(
-        &archive,
-        &chosen,
-        &[
-            "--entry-encoding",
-            "1=windows-1252",
-            "--metadata-revision",
-            revision.as_str().unwrap(),
-        ],
-    ));
+    success(extract(&archive, &chosen, &choice));
     assert_eq!(fs::read(chosen.join("café.txt")).unwrap(), b"cafe\n");
+}
+
+#[test]
+fn a_tar_cut_inside_its_first_member_is_opened_as_usual() {
+    let fixture = Fixture::new();
+    // A TAR of one file of 100,000 bytes, cut inside its data.
+    let mut header = [0_u8; 512];
+    header[..9].copy_from_slice(b"first.bin");
+    header[100..107].copy_from_slice(b"0000644");
+    header[108..115].copy_from_slice(b"0000000");
+    header[116..123].copy_from_slice(b"0000000");
+    header[124..135].copy_from_slice(format!("{:011o}", 100_000).as_bytes());
+    header[136..147].copy_from_slice(b"14500000000");
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    header[148..156].copy_from_slice(b"        ");
+    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    let mut tar = header.to_vec();
+    tar.extend(std::iter::repeat_n(7_u8, 50_000));
+    let archive = fixture.0.join("cut.tar");
+    fs::write(&archive, &tar).unwrap();
+    let output = fixture.0.join("out");
+    let refused = extract(&archive, &output, &[]);
+    // The open's own diagnosis, with nothing written.
+    let opened = cli("info", &archive, &["--json"]);
+    assert_eq!(refused.status.code(), opened.status.code());
+    assert_ne!(refused.status.code(), Some(0));
+    assert!(!output.exists());
 }

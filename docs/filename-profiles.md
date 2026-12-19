@@ -44,7 +44,10 @@ paths for extraction. Explicit CP437 accepts the current provisional CP437
 interpretation. A concrete valid representation is still required for conflicts.
 
 Unresolved headless extraction or conversion fails with exit code 4 before
-creating output. JSON stderr retains the typed archive error and adds
+creating output. A whole TAR extracted into a new folder as it is read
+stops at the first such name instead, with the entries before it written,
+and adds `retained_output`, the folder that holds them
+([TAR](tar.md#extract-all-into-a-new-folder)). JSON stderr retains the typed archive error and adds
 `filename_resolution`: affected entry IDs, the metadata revision, valid codec
 names, candidate evidence and the relevant option forms. The CLI never reads
 stdin or opens a prompt. Listing, metadata inspection and safe ID-addressed
