@@ -87,16 +87,8 @@ function Explorer-Memory {
 # Progress goes straight to standard output, never into a function's result.
 function Step([string]$Text) { [Console]::Out.WriteLine(("{0:HH:mm:ss} {1}" -f (Get-Date), $Text)) }
 
-# Close Explorer windows, and message boxes that Explorer left open.
+# Close Explorer windows.
 function Close-Explorers {
-    $shells = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
-    foreach ($window in [Desk]::Find('#32770')) {
-        $title = [Desk]::Title($window)
-        if (($shells -contains [Desk]::Process($window)) -and $title -match 'zipped|Error') {
-            Step "closing the message box '$title'"
-            [void][Desk]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
-        }
-    }
     foreach ($window in [Desk]::Find('CabinetWClass')) { [void][Desk]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
     Start-Sleep -Milliseconds 700
 }
@@ -127,15 +119,7 @@ function Save-Window([IntPtr]$Window, [string]$Path) {
     $bitmap = New-Object Drawing.Bitmap $width, $height
     $drawing = [Drawing.Graphics]::FromImage($bitmap)
     try {
-        # The window's own rendering, so nothing that covers it is captured;
-        # the screen only if the window cannot render itself.
-        $printed = $false
-        if (-not [Desk]::IsHungAppWindow($Window)) {
-            $context = $drawing.GetHdc()
-            $printed = [Desk]::PrintWindow($Window, $context, 2)
-            $drawing.ReleaseHdc($context)
-        }
-        if (-not $printed) { $drawing.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object Drawing.Size $width, $height)) }
+        $drawing.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object Drawing.Size $width, $height))
         $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
     } finally { $drawing.Dispose(); $bitmap.Dispose() }
 }
@@ -173,7 +157,7 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch
     }
     $windowMs = $clock.ElapsedMilliseconds
     if ($window -eq [IntPtr]::Zero) { return [ordered]@{ path = $Path; error = 'no Explorer window' } }
-    [void][Desk]::SetWindowPos($window, [IntPtr](-1), 0, 0, 1000, 720, 0x40)
+    [void][Desk]::SetWindowPos($window, [IntPtr](-1), 0, 0, 1000, 720, 0x4040)
     [void][Desk]::SetForegroundWindow($window)
     $count = $null; $countMs = $null; $last = $null
     while ($clock.Elapsed.TotalSeconds -lt $ExplorerTimeout) {
@@ -191,7 +175,7 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch
     $windowProcess = Process-Memory ([Desk]::Process($window))
     $after = Explorer-Memory
     $title = [Desk]::Title($window)
-    [void][Desk]::SetWindowPos($window, [IntPtr](-2), 0, 0, 0, 0, 0x3)
+    [void][Desk]::SetWindowPos($window, [IntPtr](-2), 0, 0, 0, 0, 0x4003)
     Close-Explorers
     [ordered]@{
         path = $Path; title = $title; window_ms = $windowMs; count_ms = $countMs; count = $count
@@ -262,9 +246,10 @@ function Sync-Roots {
 
 # ---------------------------------------------------------------- system
 # The hosted Windows 11 image shows its first-run privacy screen over the
-# desktop. Ending its processes left Explorer unable to open a folder, so
-# it stays, and windows are captured with PrintWindow, which draws the
-# window itself and not what covers it.
+# desktop. Two runs that ended its processes, closed Explorer's message
+# boxes or captured with PrintWindow left Explorer unresponsive, so this
+# run leaves the screen alone; it covers the Arm captures, and the x64
+# runner has no such screen.
 $os = Get-CimInstance Win32_OperatingSystem
 $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
