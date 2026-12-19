@@ -447,3 +447,96 @@ the image keep working. With SIP on, `tccutil reset All
 com.stokaro.arcforge` clears ArcForge's own decisions, but only while
 Launch Services has the bundle registered. Delete the clone afterwards
 by name; `clean` removes only clones named like the script's own.
+
+### Shortcuts actions in a test VM
+
+`scripts/check_shortcuts_vm.py` checks the Shortcuts actions of a packaged
+ArcForge in fresh clones of the golden images. It reproduces the table
+"Runs from the `shortcuts` command" in
+[screenshots/shortcuts/README.md](../screenshots/shortcuts/README.md),
+the comparison with the CLI and the install and removal checks after it:
+
+```sh
+cargo xtask package --target aarch64-apple-darwin --variant free --release
+python3 scripts/check_shortcuts_vm.py --host HOST vm 26 15 --package dist-free
+```
+
+`--package` takes the app ZIP or the folder that holds it. For each
+version, `vm` clones the golden image with `macos_test_vm.py run`, copies
+the package, the script and `check_shortcuts_vm_ui.swift` into the clone,
+runs the script's `guest` part there, copies the report out and deletes
+the clone (`--keep` leaves it running). The guest part:
+
+1. copies ArcForge to /Applications, checks that `pluginkit` lists the
+   extension only after ArcForge was opened once, and quits it;
+2. writes the test files into `~/Documents`: `in/Photos` (6 entries), a
+   1.5 GB random file in `in/big`, a 4.7 GB stored ZIP of three clones of
+   it, a ZIP with a test password and a ZIP with four bytes of `a.txt`
+   flipped;
+3. compiles the Accessibility helper, which then presses Always Allow,
+   Allow or OK in Shortcuts' own consent windows ("access your “out”
+   folder?", "output 1 file?") every second and records each one;
+4. makes one blank shortcut per case in the Shortcuts window (New
+   Shortcut, one Comment action) and writes each case's name and actions
+   over a blank in `~/Library/Shortcuts/Shortcuts.sqlite`;
+5. runs every case with `shortcuts run NAME`, interrupting the long ones
+   with SIGINT where the case says so, and checks the exit status, the
+   message, the files written or left alone, hidden files left in `out`
+   and `ex`, the extension's log lines and that the ArcForge app did not
+   start. The canceled extraction must log the cancel within 3 seconds
+   of the job's start; the runs measure 2.0 to 2.1 seconds, of which 0.5
+   is the wait before the interrupt. A shortcut that runs past its time
+   limit is stopped, with a screenshot in the report;
+6. compares the archives with the CLI's (SHA-256 of `Photos.zip` and
+   `Photos.tar.gz`, of every extracted file, `test` and `extract` of the
+   damaged ZIP) and the `com.apple.quarantine` attribute;
+7. removes the app, runs a shortcut that must fail because ArcForge is
+   not installed, copies the app back and runs it again. Shortcuts can
+   need some seconds more than `pluginkit` to see the action again, so
+   that run is repeated every 5 seconds for up to a minute while
+   Shortcuts reports it missing. Shortcuts words
+   that failure itself, and not always the same way: "This action
+   requires ArcForge to be installed.", on macOS 15 some seconds later
+   "an action could not be found", and on both systems at times
+   `WFActionErrorDomain error 16`. The case accepts each.
+
+Writing the database is for test machines only. Shortcuts imports only
+signed `.shortcut` files, and signing one needs an Apple Account, which
+the test VMs do not have. A shortcut Shortcuts did not make itself does
+not show up in its library, so the check fills blanks that the app made.
+The guest part refuses to run unless `ARCFORGE_DISPOSABLE_MAC=1`, which
+`vm` sets in the clone, and refuses a Mac that already has ArcForge in
+/Applications.
+
+The check prints a pass or FAIL line for each case and check, and exits
+nonzero on any failure. Results land in `target/shortcuts-vm/macos-VERSION`
+(or `--output`): `vm.json` from `macos_test_vm.py`, and in `report/` the
+full `report.json`, `extension.log` (the extension's log during the run)
+and `prompts.json` (each consent window and the button pressed).
+
+The cases are rows of `CASES` in the script: the shortcut's name, the
+README row it reproduces, its actions with their parameters, and the
+expected exit status, message, files and log lines. A new action or
+behavior adds a row there and in the README table. Two kinds of case
+have no row in that table: the install and removal checks, which the
+README describes after it, and `af-format-empty`, a Create Archive
+action with Format left empty on the shortcut's first run. That case
+fails on macOS 26 for now: Shortcuts starts the action and then waits
+without asking for any access, in the Shortcuts app as well as from the
+`shortcuts` command, until the run is stopped. With a Format, or once
+the shortcut has its access, the same action runs, and on macOS 15 it
+runs the first time.
+
+`scripts/test_check_shortcuts_vm.py` runs in CI without a VM; it checks
+that every README row has a case, that the actions use only parameters
+the intents in `crates/shortcuts-macos/swift/Intents.swift` declare, the
+database writer against a reduced schema, and the output, log and report
+parsing.
+
+The check does not cover the Shortcuts editor (how the actions and their
+parameters look there), runs started from the Shortcuts app instead of
+the `shortcuts` command, the full edition beyond the shared cases (it
+skips the two free-edition refusals, and no case checks its 7z archives
+or presets yet), a Mac with System Integrity Protection on, or Intel
+Macs. The sandboxed editions have no Shortcuts actions; the check
+refuses them.

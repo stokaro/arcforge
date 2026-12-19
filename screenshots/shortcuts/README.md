@@ -34,6 +34,8 @@ macOS 15.7.7 (24G720), the same package.
 
 Every shortcut below also ran with `shortcuts run NAME` over SSH, with ArcForge not running, on both systems. The results were the same on macOS 15 and 26; the messages are quoted from macOS 26.
 
+`scripts/check_shortcuts_vm.py` reproduces this table, the comparison with the CLI and the install and removal checks below in fresh macOS 15 and 26 VMs; see [Shortcuts actions in a test VM](../../docs/development.md#shortcuts-actions-in-a-test-vm). The results below are from the runs for #73. The check also runs a Create Archive action with Format left empty on its first run, which on macOS 26 waits without asking for any access until it is stopped.
+
 | Shortcut | Result |
 | --- | --- |
 | Create Archive (ZIP) of `in/Photos` into `out`, then Test Archive | Exit 0, "“Photos.zip” is intact: 6 entries checked." |
