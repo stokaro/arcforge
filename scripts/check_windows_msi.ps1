@@ -1342,6 +1342,25 @@ function Find-Started([datetime]$Since, [string]$Folder) {
     }
     $null
 }
+# Restart Manager may start the application once for each of its sessions:
+# an upgrade that removes the older product has two. The later copy hands its
+# files to the first and quits, so wait for a window of any copy started.
+function Wait-StartedWindow([datetime]$Since, [string]$Folder, [int]$Seconds = 60) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        $started = @(Get-Process -Name arcforge -ErrorAction SilentlyContinue |
+            Where-Object { $_.StartTime -ge $Since -and $_.Path -and $_.Path.StartsWith($Folder, [StringComparison]::OrdinalIgnoreCase) })
+        foreach ($process in $started) {
+            $window = Find-Windows $process.Id | Where-Object { $_[3] -like '*ArcForge*' } | Select-Object -First 1
+            if ($window) {
+                Start-Sleep -Milliseconds 1500
+                return [ordered]@{ window = $window; running = $started.Count }
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    $null
+}
 function Add-OpenGl([string]$Folder) {
     if ($OpenGl) { Copy-Item -LiteralPath $OpenGl -Destination (Join-Path $Folder 'opengl32.dll') }
 }
@@ -1950,9 +1969,10 @@ Invoke-Check 'upgrade-while-running' {
         $details.closed_running_application = $true
         $details.restarted = $null -ne $restarted
         Assert ($null -ne $restarted) 'Restart Manager did not start ArcForge again.'
-        $window = Wait-Window $restarted.Id { $_[3] -like '*ArcForge*' } 60
-        Assert ($null -ne $window) 'The restarted ArcForge opened no window.'
-        $details.restarted_title = $window[3]
+        $shown = Wait-StartedWindow $since $UserPrograms 60
+        Assert ($null -ne $shown) 'The restarted ArcForge opened no window.'
+        $details.restarted_title = $shown.window[3]
+        $details.restarted_copies_running = $shown.running
     }
     # The restarted ArcForge holds the test's OpenGL library open.
     Stop-ArcForge
