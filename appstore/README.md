@@ -59,7 +59,7 @@ identifiers, SKUs and account statuses are not kept in these drafts.
    candidate, including TestFlight installation.
 2. Record the numeric store version, monotonically increasing build number,
    minimum macOS version and tested architectures. The workspace's current
-   `0.1.0-dev` string is not a finished store versioning policy.
+   `-dev` version string is not a finished store versioning policy.
 3. Finish the [privacy, encryption and bundled-license review](audit.md). Do not
    infer an encryption exemption from the fact that archive encryption uses AES.
 4. Publish the completed support and privacy pages at the chosen website URLs.
