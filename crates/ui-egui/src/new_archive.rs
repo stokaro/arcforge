@@ -4588,6 +4588,9 @@ mod tests {
             .find(|entry| entry.name.display == "Field Notes/hosts")
             .unwrap();
         assert_eq!(hosts.kind, arcforge_core::archive::EntryKind::Symlink);
+        // A ZIP keeps a renamed link's target, so a link can be renamed.
+        workspace.selected_entries = std::collections::BTreeSet::from([hosts.id]);
+        assert!(workspace.rename_selection_available());
 
         plan(&mut workspace, &context, vec![source]);
         choose_destination(&mut workspace, &context);

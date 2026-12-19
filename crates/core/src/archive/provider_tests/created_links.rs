@@ -46,7 +46,7 @@ fn link_formats() -> Vec<(&'static str, CreateOptions)> {
 
 /// `root/data/file.txt`, `root/data/sub/inner.txt`, and in `root/links` a
 /// link to the file and one to the folder, both relative and inside.
-fn linked_tree(directory: &Path) -> PathBuf {
+pub(super) fn linked_tree(directory: &Path) -> PathBuf {
     let root = directory.join("root");
     fs::create_dir_all(root.join("data/sub")).unwrap();
     fs::create_dir(root.join("links")).unwrap();
@@ -57,11 +57,11 @@ fn linked_tree(directory: &Path) -> PathBuf {
     root
 }
 
-fn plan_of(sources: &[PathBuf]) -> NewArchiveInputs {
+pub(super) fn plan_of(sources: &[PathBuf]) -> NewArchiveInputs {
     plan_new_archive_inputs(sources, &InputLimits::default(), &CancellationToken::new()).unwrap()
 }
 
-fn create(
+pub(super) fn create(
     plan: &NewArchiveInputs,
     output: &Path,
     options: &CreateOptions,
@@ -85,7 +85,7 @@ fn created(
 }
 
 /// The target of the link entry `name`, as the archive stores it.
-fn link_target(snapshot: &ArchiveSnapshot, name: &str) -> Option<String> {
+pub(super) fn link_target(snapshot: &ArchiveSnapshot, name: &str) -> Option<String> {
     let entry = snapshot
         .entries
         .iter()

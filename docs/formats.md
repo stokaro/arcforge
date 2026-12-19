@@ -53,7 +53,7 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 r
 | transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
 | test | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | create | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
-| rewrite | partial |  | Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones. It refuses an archive that keeps an entry it cannot read, a link or special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only. |
+| rewrite | partial |  | Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones; a symbolic link keeps its target, renamed, moved or copied too. It refuses an archive that keeps an entry it cannot read, a special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |

@@ -25,7 +25,7 @@ use super::super::temporary::{SaveJournal, journal_session};
 use super::super::zip_metadata::policy::REWRITE_POLICY;
 use super::super::zip_metadata::{EntryTime, ZipReplacementMetadata, ZipReplacementPermissions};
 use super::super::{
-    ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId,
+    ArchiveEdits, ArchiveError, ArchiveLimits, CancellationToken, EditReport, EntryId, EntryKind,
     FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidateId, NameState, NewFolders,
     OpenProgressSink, ProviderSource, Publication, ReviewRewrite, RewriteCommentChange,
     RewriteEncryption, RewriteEntryMetadata, RewriteHeaderMetadata, RewriteMetadataPreview,
@@ -43,7 +43,8 @@ use super::representation::{self, CommentWrite, NameWrite, SerializedRepresentat
 use super::stream::begin_zip_stream;
 use super::{
     ProviderRecord, SourceStamp, SourceState, ZipProvider, check_session_source, entry_edit_error,
-    hex, open_source_reader, read_zip, validate_descriptor, validate_local, verify_source,
+    entry_kind, hex, open_source_reader, read_zip, validate_descriptor, validate_local,
+    verify_source,
 };
 
 mod metadata;
@@ -1323,8 +1324,15 @@ fn rewrite_from_reader(
             checked_bytes,
         );
         let mut found = PlainCrc32::default();
+        // A kept link must still be a link; its target, which is its data,
+        // is read and checked as a file's data is.
+        if kept.is_some_and(|index| entry_kind(&source.records[index]) == EntryKind::Symlink)
+            && entry.kind != EntryKind::Symlink
+        {
+            return invalid("a written ZIP link entry is no longer a link");
+        }
         stream
-            .copy_entry(entry.id, &mut found, &mut |_| {})
+            .verify_entry(entry.id, &mut found, &mut |_| {})
             .map_err(|error| match kept {
                 Some(index) => source_damage(source, reader, index, limits, cancel, error),
                 None => error,
@@ -1395,7 +1403,7 @@ fn rewrite_from_reader(
         for (&id, expected) in &files.cleanup_proofs {
             let mut hash = Sha256::new();
             let verified = original
-                .copy_entry(id, &mut hash, &mut |_| {})
+                .verify_entry(id, &mut hash, &mut |_| {})
                 .map_err(|error| match error {
                     ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_) => {
                         ArchiveError::SourceChanged
