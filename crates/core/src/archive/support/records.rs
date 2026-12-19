@@ -90,17 +90,26 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "zip",
         version: "9.8.2",
-        features: &["aes-crypto", "deflate-flate2"],
+        features: &[
+            "aes-crypto",
+            "deflate-flate2-zlib-rs",
+            "deflate-miniz-oxide",
+        ],
     },
     Dependency {
         name: "flate2",
         version: "1.1.11",
-        features: &["rust_backend"],
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "zlib-rs",
+        version: "0.6.9",
+        features: &[],
     },
     Dependency {
         name: "miniz_oxide",
         version: "0.9.1",
-        features: &[],
+        features: &["with-alloc"],
     },
     Dependency {
         name: "crc32fast",
@@ -185,11 +194,11 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             Dependency {
                 name: "flate2",
                 version: "1.1.11",
-                features: &["rust_backend"],
+                features: &["zlib-rs", "runtime_detection"],
             },
             Dependency {
-                name: "miniz_oxide",
-                version: "0.9.1",
+                name: "zlib-rs",
+                version: "0.6.9",
                 features: &[],
             },
         ],
@@ -454,16 +463,16 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
 ];
 
 /// The crates behind cabinets, as `Cargo.lock` pins them: MSZIP through
-/// flate2's pure-Rust backend, LZX through lzxd.
+/// flate2's zlib-rs backend, LZX through lzxd.
 const CAB_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "flate2",
         version: "1.1.11",
-        features: &["rust_backend"],
+        features: &["zlib-rs", "runtime_detection"],
     },
     Dependency {
-        name: "miniz_oxide",
-        version: "0.9.1",
+        name: "zlib-rs",
+        version: "0.6.9",
         features: &[],
     },
     Dependency {
@@ -494,12 +503,17 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "flate2",
         version: "1.1.11",
-        features: &["rust_backend"],
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "zlib-rs",
+        version: "0.6.9",
+        features: &[],
     },
     Dependency {
         name: "miniz_oxide",
         version: "0.9.1",
-        features: &[],
+        features: &["with-alloc"],
     },
     Dependency {
         name: "crc32fast",

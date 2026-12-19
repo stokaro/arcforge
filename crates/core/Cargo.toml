@@ -18,8 +18,9 @@ native-capture = []
 arcforge-platform-fs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-zip = { workspace = true, features = ["deflate-flate2"] }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs", "deflate-miniz-oxide"] }
 flate2.workspace = true
+miniz_oxide.workspace = true
 crc32fast.workspace = true
 sha2.workspace = true
 same-file.workspace = true

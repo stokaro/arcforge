@@ -1,0 +1,35 @@
+[package]
+name = "arcforge-deflate-backends-research"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Deflate backend and parallel gzip measurements for #874 and #875"
+
+# Not a member of the ArcForge workspace: nothing here reaches the product.
+[workspace]
+
+[features]
+# flate2's backend. With both, flate2 uses zlib-rs.
+miniz = ["flate2/rust_backend"]
+zlib-rs = ["flate2/zlib-rs"]
+# zlib-rs and crc32fast choose AVX2, PCLMULQDQ or the Arm CRC instructions
+# when the processor has them, as ArcForge builds flate2.
+detect = ["flate2/runtime_detection"]
+# ouch 0.8.3's parallel gzip writer, for comparison.
+gzp = ["dep:gzp"]
+
+[dependencies]
+flate2 = { version = "=1.1.11", default-features = false }
+crc32fast = "1"
+# ArcForge's direct miniz_oxide encoder, `crates/core/.../encode/deflate.rs`.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+libc = "0.2"
+serde_json = "1"
+# Blocks without a dictionary, as ouch builds it: its dictionary needs C zlib.
+gzp = { version = "=2.0.4", default-features = false, features = ["deflate_rust"], optional = true }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

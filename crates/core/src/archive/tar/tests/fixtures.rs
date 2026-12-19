@@ -176,7 +176,8 @@ impl Raw {
     }
 }
 
-/// The first of `candidates` whose `--version` output contains `marker`.
+/// The first of `candidates` whose `--version` output contains `marker`,
+/// on standard output or, as Apple's gzip writes it, standard error.
 /// Where none is installed, a test that needs it skips with a message, but
 /// fails in CI (where `CI` is set), so a missing reader cannot pass there.
 #[cfg(unix)]
@@ -186,7 +187,10 @@ fn reader(what: &str, candidates: &[&str], marker: &str) -> Option<PathBuf> {
             .arg("--version")
             .output()
             .is_ok_and(|output| {
-                output.status.success() && String::from_utf8_lossy(&output.stdout).contains(marker)
+                output.status.success()
+                    && [&output.stdout, &output.stderr]
+                        .iter()
+                        .any(|text| String::from_utf8_lossy(text).contains(marker))
             })
     });
     match found {
@@ -212,6 +216,12 @@ pub(super) fn gnu_tar() -> Option<PathBuf> {
 #[cfg(unix)]
 pub(super) fn bsdtar() -> Option<PathBuf> {
     reader("bsdtar", &["bsdtar", "tar"], "bsdtar")
+}
+
+/// gzip, whose `-t` checks a gzip stream without a TAR reader in between.
+#[cfg(unix)]
+pub(super) fn gzip() -> Option<PathBuf> {
+    reader("gzip", &["gzip"], "gzip")
 }
 
 /// Python 3, whose `tarfile` module is a third reader.

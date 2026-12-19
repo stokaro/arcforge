@@ -35,6 +35,8 @@ use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "encode/absent.rs")]
 mod codecs;
+pub(in crate::archive) mod deflate;
+mod parallel;
 
 /// The format and level a new stream is written with.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -263,11 +265,13 @@ impl<W: Write> Recorded<W> {
 }
 
 pub(in crate::archive) enum Encoder<W: Write> {
-    Gzip(flate2::write::GzEncoder<W>),
-    /// The data and trailer of a gzip member whose header the caller wrote
-    /// with [`write_gzip_header`].
-    GzipBody(Box<GzipBody<W>>),
+    /// The Deflate data and trailer of a gzip member, compressed on several
+    /// threads. Its header is written when the encoder is made, or by the
+    /// caller with [`write_gzip_header`] when a rewrite keeps the source's.
+    Gzip(Box<parallel::ParallelDeflate<W>>),
     Zlib(flate2::write::ZlibEncoder<W>),
+    /// A zlib stream at a level [`deflate::way`] gives to miniz_oxide.
+    MinizZlib(deflate::MinizWriter<W>),
     Other(codecs::Encoder<W>),
 }
 
@@ -309,28 +313,31 @@ impl<W: Write> Encoder<W> {
         kept: Option<&KeptHeader>,
     ) -> Result<Self, ArchiveError> {
         Ok(match format {
-            // No name, no time and an "unknown" operating system, as
-            // `gzip -n` writes, so the bytes depend only on the data, unless
-            // a rewrite keeps the source's header.
-            StreamFormat::Gzip if kept.is_some_and(|kept| kept.gzip.is_some()) => {
-                Self::GzipBody(Box::new(GzipBody {
-                    encoder: flate2::write::DeflateEncoder::new(
-                        inner,
-                        flate2::Compression::new(level),
-                    ),
-                    crc: crc32fast::Hasher::new(),
-                    size: 0,
-                }))
+            StreamFormat::Gzip => {
+                let mut deflate = parallel::ParallelDeflate::new(inner, level);
+                // No name, no time and an "unknown" operating system, as
+                // `gzip -n` writes, so the bytes depend only on the data,
+                // unless a rewrite keeps the source's header.
+                if !kept.is_some_and(|kept| kept.gzip.is_some()) {
+                    let header = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, gzip_extra_flags(level), 255];
+                    deflate.sink_mut().write_all(&header)?;
+                }
+                Self::Gzip(Box::new(deflate))
             }
-            StreamFormat::Gzip => Self::Gzip(
-                flate2::GzBuilder::new()
-                    .operating_system(255)
-                    .write(inner, flate2::Compression::new(level)),
-            ),
-            StreamFormat::Zlib => Self::Zlib(flate2::write::ZlibEncoder::new(
-                inner,
-                flate2::Compression::new(level),
-            )),
+            StreamFormat::Zlib => {
+                let way = deflate::way(level);
+                match way.backend {
+                    deflate::Backend::MinizOxide => Self::MinizZlib(deflate::MinizWriter::new(
+                        inner,
+                        miniz_oxide::DataFormat::Zlib,
+                        way.level,
+                    )),
+                    deflate::Backend::ZlibRs => Self::Zlib(flate2::write::ZlibEncoder::new(
+                        inner,
+                        flate2::Compression::new(u32::from(way.level)),
+                    )),
+                }
+            }
             StreamFormat::Bzip2
             | StreamFormat::Xz
             | StreamFormat::LzmaAlone
@@ -347,54 +354,31 @@ impl<W: Write> Encoder<W> {
 
     fn writer(&mut self) -> &mut dyn Write {
         match self {
-            Self::Gzip(encoder) => encoder,
-            Self::GzipBody(body) => body.as_mut(),
+            Self::Gzip(deflate) => deflate.as_mut(),
             Self::Zlib(encoder) => encoder,
+            Self::MinizZlib(encoder) => encoder,
             Self::Other(encoder) => encoder.writer(),
         }
     }
 
     fn finish(self) -> io::Result<W> {
         match self {
-            Self::Gzip(encoder) => encoder.finish(),
-            Self::GzipBody(body) => body.finish(),
+            Self::Gzip(deflate) => {
+                // The trailer: the CRC-32 and the size modulo 2^32 of what
+                // was written.
+                let (mut inner, crc, size) = deflate.finish()?;
+                inner.write_all(&crc.to_le_bytes())?;
+                inner.write_all(&size.to_le_bytes())?;
+                Ok(inner)
+            }
             Self::Zlib(encoder) => encoder.finish(),
+            Self::MinizZlib(encoder) => encoder.finish(),
             Self::Other(encoder) => encoder.finish(),
         }
     }
 }
 
-/// The Deflate data of a gzip member and its trailer: the CRC-32 and the
-/// size modulo 2^32 of what was written.
-pub(in crate::archive) struct GzipBody<W: Write> {
-    encoder: flate2::write::DeflateEncoder<W>,
-    crc: crc32fast::Hasher,
-    size: u32,
-}
-
-impl<W: Write> Write for GzipBody<W> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let count = self.encoder.write(bytes)?;
-        self.crc.update(&bytes[..count]);
-        self.size = self.size.wrapping_add(count as u32);
-        Ok(count)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.encoder.flush()
-    }
-}
-
-impl<W: Write> GzipBody<W> {
-    fn finish(self) -> io::Result<W> {
-        let mut inner = self.encoder.finish()?;
-        inner.write_all(&self.crc.finalize().to_le_bytes())?;
-        inner.write_all(&self.size.to_le_bytes())?;
-        Ok(inner)
-    }
-}
-
-/// The extra flags byte flate2 writes for `level`: 2 for the best
+/// The extra flags byte gzip and flate2 write for `level`: 2 for the best
 /// compression, 4 for the fastest.
 pub(in crate::archive) const fn gzip_extra_flags(level: u32) -> u8 {
     match level {
