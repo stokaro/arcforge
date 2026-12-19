@@ -925,10 +925,11 @@ fn a_streamed_tar_stops_at_a_name_that_needs_an_encoding() {
         .unwrap();
     assert_eq!(text.status.code(), Some(4));
     let stderr = String::from_utf8_lossy(&text.stderr);
+    // Text output escapes a backslash, so a Windows path shows doubled ones.
+    let shown = told.display().to_string().replace('\\', "\\\\");
     assert!(
         stderr.contains(&format!(
-            "The entries before that name were extracted into {}, which stays. Remove that folder or choose another --output, then run the command again with the choice.",
-            told.display()
+            "The entries before that name were extracted into {shown}, which stays. Remove that folder or choose another --output, then run the command again with the choice."
         )),
         "{stderr}"
     );
