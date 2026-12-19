@@ -484,7 +484,7 @@ the clone (`--keep` leaves it running). The guest part:
    message, the files written or left alone, hidden files left in `out`
    and `ex`, the extension's log lines and that the ArcForge app did not
    start. The canceled extraction must log the cancel within 3 seconds
-   of the job's start; the runs measure 2.0 to 2.1 seconds, of which 0.5
+   of the job's start; the runs measure 1.9 to 2.3 seconds, of which 0.5
    is the wait before the interrupt. A shortcut that runs past its time
    limit is stopped, with a screenshot in the report;
 6. compares the archives with the CLI's (SHA-256 of `Photos.zip` and
