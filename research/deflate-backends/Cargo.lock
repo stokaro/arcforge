@@ -16,6 +16,7 @@ dependencies = [
  "flate2",
  "gzp",
  "libc",
+ "miniz_oxide",
  "serde_json",
 ]
 

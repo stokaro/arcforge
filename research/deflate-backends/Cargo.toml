@@ -23,6 +23,8 @@ gzp = ["dep:gzp"]
 [dependencies]
 flate2 = { version = "=1.1.11", default-features = false }
 crc32fast = "1"
+# ArcForge's direct miniz_oxide encoder, `crates/core/.../encode/deflate.rs`.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 libc = "0.2"
 serde_json = "1"
 # Blocks without a dictionary, as ouch builds it: its dictionary needs C zlib.

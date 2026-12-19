@@ -928,15 +928,16 @@ On the laptop:
   miniz_oxide's is 5,352,396 bytes both ways. A given build still writes
   the same bytes for the same input.
 
-ArcForge uses zlib-rs at every level: at the default level it needs 37 to
-80 percent of miniz_oxide's CPU time for at most 0.35 percent more size,
-and it decodes in about half the time. The price is paid by levels 1 to 3,
-which give 1.4 to 10.9 percent larger archives, and by level 1 on data that
-does not compress. flate2 compiles one backend for the whole program, so
-keeping miniz_oxide for the low levels would mean a second Deflate
-dependency used directly; that is not done. In the end-to-end runs below,
-`afc`'s TAR.GZ is 0.38 percent larger and its ZIP 0.11 percent larger than
-with miniz_oxide.
+39cd4a288 moved every level to zlib-rs: at the default level it needs 37
+to 80 percent of miniz_oxide's CPU time for at most 0.35 percent more size,
+and it decodes in about half the time. Levels 1 to 3 paid for it with 1.4
+to 10.9 percent larger archives, and level 1 with two to three times the
+time on data that does not compress. [Each level's
+encoder](#each-levels-encoder) gives those levels back to miniz_oxide, or
+to a higher zlib-rs level, wherever zlib-rs at the same level loses. zlib-rs
+decodes everything. In the end-to-end runs below, `afc`'s TAR.GZ at level
+6 is 0.38 percent larger and its ZIP 0.11 percent larger than with
+miniz_oxide.
 
 ### gzip on several threads
 
@@ -1072,6 +1073,167 @@ create's own work: the read-back
 ([#876](https://github.com/stokaro/arcforge/issues/876)) and the PAX
 headers ([#877](https://github.com/stokaro/arcforge/issues/877)).
 
+### Each level's encoder
+
+Moving every level to zlib-rs made the low levels worse: on the corpus,
+level 1 took two to three times as long and wrote 5.3 percent more, and on
+`compiler` levels 1 to 3 wrote 1.4 to 10.9 percent more. A user who picks
+the fastest level must not get a slower or noticeably larger archive than
+before, so each level now keeps miniz_oxide 0.9.1 at its own level, as
+ArcForge wrote it before 39cd4a288, unless a zlib-rs level meets the rule
+below ([#875](https://github.com/stokaro/arcforge/issues/875)).
+
+**Why level 1 falls behind.** zlib-rs's level 1 is zlib-ng's quick
+strategy. It codes every block with the fixed Huffman code and never falls
+back to a stored block, so a byte that does not compress costs 8.44 bits
+instead of 8 (5.5 percent more), and text compresses less than with a code
+built for its block. miniz_oxide's level 1 tries one earlier position per
+byte, builds a code for each block and stores a block that coding would
+not make smaller. `deflate-backends files` compresses each corpus file
+alone, as a ZIP entry; lowest CPU time of five runs, Mac / laptop:
+
+| Corpus files | Bytes | miniz_oxide 1 | zlib-rs 1 | zlib-rs 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 4 of random bytes, 1 MiB each | 4,194,304 | 4,198,216, 13.7 / 29.7 ms | 4,423,758 (+5.37 %), 33.9 / 54.8 ms | 4,195,604 (-0.06 %), 59.9 / 87.6 ms |
+| 32 records: 1 KiB random, 64 KiB text, 128 KiB random shared by all | 6,324,224 | 4,259,131, 11.8 / 31.1 ms | 4,485,978 (+5.33 %), 28.8 / 55.2 ms | 4,253,174 (-0.14 %), 49.7 / 83.7 ms |
+
+On these files zlib-rs's level 1 takes 1.8 to 2.5 times miniz_oxide's
+time and writes 5.3 to 5.4 percent more; on `compiler`'s text it is faster
+but 10.9 percent larger. No zlib-rs level fixes both: level 2 is as small
+and takes 2.7 to 4.4 times miniz_oxide's level 1 here, and a stored
+fallback would not help the text.
+
+**The rule.** Each level is decided for each writer: ZIP, where every file
+is a Deflate stream of its own, and gzip and zlib, where the parallel
+writer compresses a TAR in blocks. The candidates are miniz_oxide at the
+level, and zlib-rs at the level or higher. A candidate has to stay within 1
+percent of what miniz_oxide wrote at that level, on `compiler` and on the
+corpus (for TAR.GZ, its one-thread stream). It replaces miniz_oxide only if
+its CPU time, summed over the two inputs, is lower on both hosts (for
+TAR.GZ, both in the parallel writer); among
+several, the one with the lowest time relative to miniz_oxide's, averaged
+over the hosts, wins. A level never gets a lower encoder than the level
+below it. Without the lower bound on the zlib-rs level, the rule would
+put ZIP levels 3 and 5 to 9 on zlib-rs 5 (level 4 on zlib-rs 4), TAR.GZ
+level 6 on zlib-rs 5 and levels 7 to 9 on zlib-rs 6: within 1 percent of
+miniz_oxide, but up to 1.1 percent larger than zlib-rs at the level asked
+for, so asking for 9 would compress no more than 5.
+
+**Method.** `deflate-backends ways` is one build, with zlib-rs (runtime
+detection) through flate2 and miniz_oxide called directly, that compiles
+ArcForge's own `stream/encode/deflate.rs` and `parallel.rs`. For
+miniz_oxide levels 1 to 9 and zlib-rs levels 1 to 9 it compresses each file
+of a folder alone, the folder's TAR on one thread in 64 KiB writes, as
+ArcForge wrote gzip before #874, and the TAR through the parallel writer
+on all of the host's threads (11 on the Mac, 8 on the laptop), then decodes
+each output with zlib-rs and compares it with its input. Three rounds of
+three runs; a cell gives the lowest of the rounds' medians. The TARs are
+`afc create` output at 47398468c, after the PAX change: `compiler.tar` is
+24,852,480 bytes and `corpus.tar` 10,547,200. The Mac ran on 2026-12-19
+from 13:33 to 13:37 local time at a 1-minute load of 13 to 19; the laptop
+from 13:38 to 13:47 at 2.0 to 4.6, under the lock it shares with other
+work.
+
+CPU ms summed over both inputs, Mac / laptop, for every way within 1
+percent (TAR.GZ in the parallel writer); `*` is faster than miniz_oxide at
+the level on both hosts:
+
+| Level | ZIP | TAR.GZ |
+| ---: | --- | --- |
+| 1 | miniz_oxide 1: 120 / 290; zlib-rs 2: 237 / 447 | miniz_oxide 1: 182 / 656; zlib-rs 2: 269 / 823 |
+| 2 | miniz_oxide 2: 248 / 640; zlib-rs 3: 263 / 502; zlib-rs 4: 282 / 544 | miniz_oxide 2: 367 / 1,536; zlib-rs 3: 334 / 1,028\*; zlib-rs 4: 356 / 1,130\* |
+| 3 | miniz_oxide 3: 279 / 659; zlib-rs 4: 282 / 544; zlib-rs 5: 275 / 578\* | miniz_oxide 3: 479 / 1,867; zlib-rs 4: 356 / 1,130\*; zlib-rs 5: 362 / 1,222\* |
+| 4 | miniz_oxide 4: 305 / 763; zlib-rs 4: 282 / 544\*; zlib-rs 5: 275 / 578\* | miniz_oxide 4: 509 / 1,987; zlib-rs 4: 356 / 1,130\* |
+| 5 | miniz_oxide 5: 337 / 776; zlib-rs 5: 275 / 578\*; zlib-rs 6: 313 / 659\* | miniz_oxide 5: 574 / 2,234; zlib-rs 5: 362 / 1,222\* |
+| 6 | miniz_oxide 6: 429 / 998; zlib-rs 6: 313 / 659\* | miniz_oxide 6: 821 / 2,956; zlib-rs 6: 438 / 1,344\* |
+| 7 | miniz_oxide 7: 490 / 1,104; zlib-rs 7: 392 / 703\* | miniz_oxide 7: 977 / 3,293; zlib-rs 7: 560 / 1,621\* |
+| 8 | miniz_oxide 8: 587 / 1,311; zlib-rs 8: 602 / 1,157; zlib-rs 9: 425 / 930\* | miniz_oxide 8: 1,195 / 3,930; zlib-rs 8: 968 / 2,611\*; zlib-rs 9: 680 / 2,149\* |
+| 9 | miniz_oxide 9: 637 / 1,355; zlib-rs 9: 425 / 930\* | miniz_oxide 9: 1,342 / 4,320; zlib-rs 9: 680 / 2,149\* |
+
+The table shows the nearest candidates; `summarize.py candidates` lists all.
+
+The result. Sizes are the same on both hosts; the change is against
+miniz_oxide at the level, as before:
+
+| Level | ZIP | `compiler` | corpus | TAR.GZ | `compiler` | corpus |
+| ---: | --- | ---: | ---: | --- | ---: | ---: |
+| 1 | miniz_oxide 1 | 7,573,499 (+0.00 %) | 8,457,347 (+0.00 %) | miniz_oxide 1 | 7,471,899 (+0.01 %) | 8,463,194 (+0.00 %) |
+| 2 | miniz_oxide 2 | 6,417,383 (+0.00 %) | 8,442,568 (+0.00 %) | zlib-rs 3 | 5,648,619 (-6.59 %) | 8,454,224 (+0.09 %) |
+| 3 | zlib-rs 5 | 5,827,814 (-2.74 %) | 8,448,778 (+0.07 %) | zlib-rs 4 | 5,436,884 (-0.69 %) | 8,454,127 (+0.09 %) |
+| 4 | zlib-rs 5 | 5,827,814 (-1.60 %) | 8,448,778 (+0.07 %) | zlib-rs 4 | 5,436,884 (+0.16 %) | 8,454,127 (+0.09 %) |
+| 5 | zlib-rs 5 | 5,827,814 (-0.53 %) | 8,448,778 (+0.07 %) | zlib-rs 5 | 5,295,581 (-0.66 %) | 8,454,059 (+0.09 %) |
+| 6 | zlib-rs 6 | 5,808,444 (+0.12 %) | 8,448,778 (+0.07 %) | zlib-rs 6 | 5,267,220 (+0.40 %) | 8,454,056 (+0.09 %) |
+| 7 | zlib-rs 7 | 5,778,728 (-0.22 %) | 8,441,278 (-0.02 %) | zlib-rs 7 | 5,239,133 (+0.13 %) | 8,446,451 (+0.00 %) |
+| 8 | zlib-rs 9 | 5,783,682 (-0.03 %) | 8,441,475 (-0.01 %) | zlib-rs 9 | 5,214,906 (-0.18 %) | 8,446,829 (+0.00 %) |
+| 9 | zlib-rs 9 | 5,783,682 (+0.01 %) | 8,441,475 (-0.01 %) | zlib-rs 9 | 5,214,906 (-0.07 %) | 8,446,829 (+0.00 %) |
+
+Time before → now. ZIP: CPU ms of compressing each file. TAR.GZ: ms on one
+thread before → CPU ms (wall ms) of the parallel writer now. On the Mac:
+
+| Level | ZIP `compiler` | ZIP corpus | TAR.GZ `compiler` | TAR.GZ corpus |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 97.9 → 97.9 | 21.8 → 21.8 | 82.3 → 137 (15.9) | 22.9 → 45.3 (5.0) |
+| 2 | 128 → 128 | 120 → 120 | 105 → 175 (20.2) | 129 → 159 (22.6) |
+| 3 | 159 → 169 | 121 → 105 | 152 → 205 (24.8) | 144 → 150 (27.2) |
+| 4 | 184 → 169 | 121 → 105 | 167 → 205 (24.8) | 136 → 150 (27.2) |
+| 5 | 214 → 169 | 123 → 105 | 224 → 218 (25.5) | 146 → 144 (26.9) |
+| 6 | 301 → 200 | 128 → 113 | 373 → 292 (38.9) | 200 → 146 (25.1) |
+| 7 | 356 → 272 | 134 → 121 | 473 → 414 (46.3) | 240 → 146 (21.1) |
+| 8 | 425 → 310 | 162 → 115 | 619 → 517 (58.5) | 319 → 163 (25.7) |
+| 9 | 488 → 310 | 149 → 115 | 734 → 517 (58.5) | 340 → 163 (25.7) |
+
+On the laptop:
+
+| Level | ZIP `compiler` | ZIP corpus | TAR.GZ `compiler` | TAR.GZ corpus |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 207 → 207 | 82.2 → 82.2 | 196 → 442 (64.7) | 76.2 → 214 (30.6) |
+| 2 | 324 → 324 | 316 → 316 | 273 → 567 (77.1) | 335 → 461 (67.8) |
+| 3 | 357 → 341 | 302 → 236 | 400 → 663 (86.4) | 342 → 467 (62.7) |
+| 4 | 455 → 341 | 308 → 236 | 422 → 663 (86.4) | 330 → 467 (62.7) |
+| 5 | 475 → 341 | 301 → 236 | 519 → 711 (95.6) | 345 → 511 (69.4) |
+| 6 | 677 → 412 | 321 → 247 | 867 → 864 (119) | 422 → 480 (66.2) |
+| 7 | 757 → 499 | 347 → 204 | 1,182 → 1,193 (163) | 557 → 428 (63.4) |
+| 8 | 965 → 683 | 346 → 247 | 1,429 → 1,621 (215) | 549 → 528 (76.6) |
+| 9 | 1,017 → 683 | 338 → 247 | 1,587 → 1,621 (215) | 516 → 528 (76.6) |
+
+- **Level 1** writes miniz_oxide's bytes again: the same ZIP entries as
+  before, and a TAR.GZ 0.01 percent larger for the sync points between
+  blocks. On several threads the TAR.GZ takes a fifth of the one-thread
+  time on the Mac and a third to two fifths on the laptop.
+- **ZIP level 2** stays on miniz_oxide: zlib-rs 3 is 22 percent faster on
+  the laptop but 6 percent slower on the Mac. For TAR.GZ, zlib-rs 3 is
+  faster on both and 6.6 percent smaller on `compiler`.
+- **ZIP levels 3 to 5** all use zlib-rs 5, which is smaller than
+  miniz_oxide's levels 3 to 5 on `compiler` and faster on the corpus. At
+  level 3 it is the closest call of the table: 1.4 percent faster than
+  miniz_oxide 3 on the Mac, summed, and 6 percent slower for `compiler`
+  alone there, which it writes 2.7 percent smaller.
+- **Level 8** uses zlib-rs 9, which is faster than zlib-rs 8 and no larger
+  than miniz_oxide 8.
+- No cell is both slower and larger than before: every larger one, up to
+  0.40 percent, is faster on both hosts, counting the parallel writer's
+  wall time against the one-thread time it replaces. The parallel writer
+  spends more CPU time than one thread did, at level 1 up to 2.8 times on
+  the laptop, where half of the 8 threads are hyperthreads; that is the
+  price of #874.
+- miniz_oxide takes no preset dictionary, so in the parallel writer it
+  compresses the 32 KiB before each block up to a sync flush and drops
+  that output. At level 1 its CPU time there is 1.7 and 2.0 times its
+  one-thread time on the Mac, against 1.5 and 1.2 times for zlib-rs's
+  level 1.
+- The default level 6 is the same zlib-rs 6 as in 32c9ceeb9, so the
+  end-to-end runs above stand.
+
+ArcForge takes this table: ZIP writes levels 1 to 9 with miniz_oxide 1 and
+2, then zlib-rs 5, 5, 5, 6, 7, 9 and 9; gzip and zlib with miniz_oxide 1,
+then zlib-rs 3, 4, 4, 5, 6, 7, 9 and 9. `stream/encode/deflate.rs` holds
+it, and a unit test pins it. A ZIP create test checks that each level's
+entry has the bytes of its encoder, and the parallel writer's tests round
+trip every level of both encoders with the same bytes on one and three
+threads. The ZIP writer reaches miniz_oxide through a patched zip 9.8.2 in
+`vendor/zip` ([notice](../../THIRD_PARTY_NOTICES.md#zip-writer-source)),
+because flate2 builds one backend for the program.
+
 ### Creating an archive
 
 Four more commits on the branch take up follow-up tasks 4, 7 and 8:
@@ -1165,8 +1327,9 @@ contents.
 - TAR.GZ create takes 2.2 to 2.6 times ouch's time with gzip on several
   threads; the remaining time is outside Deflate
   ([both changes in `afc`](#both-changes-in-afc)).
-- Deflate levels 1 to 3 write 1.4 to 10.9 percent larger output on zlib-rs
-  than they did on miniz_oxide ([Deflate on zlib-rs](#deflate-on-zlib-rs)).
+- The Deflate level table rests on two hosts and two inputs. ZIP levels 2
+  and 3 were close calls on the Mac
+  ([each level's encoder](#each-levels-encoder)).
 - ZIP create compresses one entry after another on one thread.
 - The create rows were not measured again on the Mac.
 
@@ -1219,5 +1382,7 @@ d3d52d570 and the checks of the extracted trees. For the Deflate work,
 `deflate-afc.json` the end-to-end report (tools and their SHA-256, inputs,
 validations, hyperfine's summary of each round); `deflate-floor.json` on
 Linux holds hyperfine's exports of the TAR create, the `afc test` and the
-TAR.GZ create without the other builds. The programs are in
+TAR.GZ create without the other builds. `deflate-ways.json` holds every
+run of [each level's encoder](#each-levels-encoder) and `deflate-files.json`
+the corpus file by file at levels 1 and 2. The programs are in
 [`research/deflate-backends`](../../research/deflate-backends/README.md).

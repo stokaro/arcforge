@@ -1,0 +1,4077 @@
+{
+ "host": {
+  "system": "Linux",
+  "release": "7.3.8-1-t2-resolute",
+  "machine": "x86_64",
+  "cpus": 8,
+  "cpu": "Intel(R) Core(TM) i7-1060NG7 CPU @ 1.20GHz"
+ },
+ "runs": [
+  {
+   "round": 1,
+   "binary": "deflate-zlib-rs-detect",
+   "argv": [
+    "bin/deflate-zlib-rs-detect",
+    "files",
+    "Corpus",
+    "--ways",
+    "m1,z1,z2,m2",
+    "--runs",
+    "5"
+   ],
+   "started": "2026-12-19T13:51:52+0100",
+   "load_before": [
+    0.7119140625,
+    1.50830078125,
+    2.37158203125
+   ],
+   "load_after": [
+    0.7353515625,
+    1.49951171875,
+    2.36376953125
+   ],
+   "report": {
+    "backend": "zlib-rs",
+    "files": {
+     "count": 36,
+     "path": "Corpus"
+    },
+    "results": [
+     {
+      "bytes": 1048576,
+      "file": "media/part-32.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 7.04,
+         "min": 6.53,
+         "samples": [
+          6.53,
+          7.0,
+          7.04,
+          7.42,
+          7.54
+         ]
+        },
+        "wall_ms": {
+         "median": 7.04,
+         "min": 6.53,
+         "samples": [
+          6.53,
+          7.0,
+          7.04,
+          7.42,
+          7.54
+         ]
+        }
+       },
+       "compressed_bytes": 1049554
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 33.63,
+         "min": 33.42,
+         "samples": [
+          33.42,
+          33.6,
+          33.63,
+          33.9,
+          34.25
+         ]
+        },
+        "wall_ms": {
+         "median": 33.63,
+         "min": 33.42,
+         "samples": [
+          33.42,
+          33.63,
+          33.63,
+          33.91,
+          34.27
+         ]
+        }
+       },
+       "compressed_bytes": 1048746
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 13.03,
+         "min": 12.99,
+         "samples": [
+          12.99,
+          13.03,
+          13.03,
+          13.08,
+          13.24
+         ]
+        },
+        "wall_ms": {
+         "median": 13.04,
+         "min": 12.99,
+         "samples": [
+          12.99,
+          13.03,
+          13.04,
+          13.08,
+          13.24
+         ]
+        }
+       },
+       "compressed_bytes": 1105909
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 21.32,
+         "min": 21.2,
+         "samples": [
+          21.2,
+          21.22,
+          21.32,
+          21.34,
+          21.45
+         ]
+        },
+        "wall_ms": {
+         "median": 21.32,
+         "min": 21.21,
+         "samples": [
+          21.21,
+          21.22,
+          21.32,
+          21.35,
+          21.45
+         ]
+        }
+       },
+       "compressed_bytes": 1048901
+      }
+     },
+     {
+      "bytes": 1048576,
+      "file": "media/part-33.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 7.79,
+         "min": 7.39,
+         "samples": [
+          7.39,
+          7.64,
+          7.79,
+          7.8,
+          7.92
+         ]
+        },
+        "wall_ms": {
+         "median": 7.79,
+         "min": 7.39,
+         "samples": [
+          7.39,
+          7.64,
+          7.79,
+          7.8,
+          7.92
+         ]
+        }
+       },
+       "compressed_bytes": 1049551
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 34.04,
+         "min": 33.89,
+         "samples": [
+          33.89,
+          34.01,
+          34.04,
+          35.85,
+          39.65
+         ]
+        },
+        "wall_ms": {
+         "median": 34.04,
+         "min": 33.91,
+         "samples": [
+          33.91,
+          34.01,
+          34.04,
+          35.86,
+          39.66
+         ]
+        }
+       },
+       "compressed_bytes": 1048746
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 13.86,
+         "min": 13.75,
+         "samples": [
+          13.75,
+          13.85,
+          13.86,
+          14.06,
+          14.31
+         ]
+        },
+        "wall_ms": {
+         "median": 13.86,
+         "min": 13.75,
+         "samples": [
+          13.75,
+          13.86,
+          13.86,
+          14.06,
+          14.31
+         ]
+        }
+       },
+       "compressed_bytes": 1105945
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 21.69,
+         "min": 21.56,
+         "samples": [
+          21.56,
+          21.59,
+          21.69,
+          21.72,
+          22.08
+         ]
+        },
+        "wall_ms": {
+         "median": 21.7,
+         "min": 21.56,
+         "samples": [
+          21.56,
+          21.6,
+          21.7,
+          21.72,
+          22.09
+         ]
+        }
+       },
+       "compressed_bytes": 1048901
+      }
+     },
+     {
+      "bytes": 1048576,
+      "file": "media/part-34.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 7.95,
+         "min": 7.81,
+         "samples": [
+          7.81,
+          7.88,
+          7.95,
+          8.0,
+          8.8
+         ]
+        },
+        "wall_ms": {
+         "median": 7.95,
+         "min": 7.82,
+         "samples": [
+          7.82,
+          7.88,
+          7.95,
+          8.01,
+          8.8
+         ]
+        }
+       },
+       "compressed_bytes": 1049552
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 35.69,
+         "min": 34.99,
+         "samples": [
+          34.99,
+          35.17,
+          35.69,
+          36.62,
+          37.54
+         ]
+        },
+        "wall_ms": {
+         "median": 35.7,
+         "min": 35.02,
+         "samples": [
+          35.02,
+          35.17,
+          35.7,
+          36.63,
+          37.55
+         ]
+        }
+       },
+       "compressed_bytes": 1048746
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 14.37,
+         "min": 14.0,
+         "samples": [
+          14.0,
+          14.09,
+          14.37,
+          14.39,
+          14.42
+         ]
+        },
+        "wall_ms": {
+         "median": 14.37,
+         "min": 14.0,
+         "samples": [
+          14.0,
+          14.09,
+          14.37,
+          14.39,
+          14.42
+         ]
+        }
+       },
+       "compressed_bytes": 1105960
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 22.34,
+         "min": 22.2,
+         "samples": [
+          22.2,
+          22.32,
+          22.34,
+          22.4,
+          22.82
+         ]
+        },
+        "wall_ms": {
+         "median": 22.34,
+         "min": 22.2,
+         "samples": [
+          22.2,
+          22.33,
+          22.34,
+          22.41,
+          22.83
+         ]
+        }
+       },
+       "compressed_bytes": 1048901
+      }
+     },
+     {
+      "bytes": 1048576,
+      "file": "media/part-35.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 8.68,
+         "min": 7.98,
+         "samples": [
+          7.98,
+          8.0,
+          8.68,
+          9.2,
+          9.24
+         ]
+        },
+        "wall_ms": {
+         "median": 8.69,
+         "min": 7.98,
+         "samples": [
+          7.98,
+          8.0,
+          8.69,
+          9.2,
+          9.24
+         ]
+        }
+       },
+       "compressed_bytes": 1049559
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 35.62,
+         "min": 34.94,
+         "samples": [
+          34.94,
+          35.04,
+          35.62,
+          36.63,
+          36.7
+         ]
+        },
+        "wall_ms": {
+         "median": 35.63,
+         "min": 34.96,
+         "samples": [
+          34.96,
+          35.04,
+          35.63,
+          36.63,
+          36.71
+         ]
+        }
+       },
+       "compressed_bytes": 1048746
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 14.47,
+         "min": 14.07,
+         "samples": [
+          14.07,
+          14.2,
+          14.47,
+          14.7,
+          14.91
+         ]
+        },
+        "wall_ms": {
+         "median": 14.48,
+         "min": 14.09,
+         "samples": [
+          14.09,
+          14.2,
+          14.48,
+          14.7,
+          14.91
+         ]
+        }
+       },
+       "compressed_bytes": 1105944
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 22.87,
+         "min": 22.66,
+         "samples": [
+          22.66,
+          22.75,
+          22.87,
+          23.0,
+          23.12
+         ]
+        },
+        "wall_ms": {
+         "median": 22.87,
+         "min": 22.67,
+         "samples": [
+          22.67,
+          22.75,
+          22.87,
+          23.01,
+          23.12
+         ]
+        }
+       },
+       "compressed_bytes": 1048901
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-00.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.96,
+          0.99,
+          1.0,
+          1.04
+         ]
+        },
+        "wall_ms": {
+         "median": 0.99,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.96,
+          0.99,
+          1.0,
+          1.04
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.18,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.15,
+          4.18,
+          4.23,
+          4.61
+         ]
+        },
+        "wall_ms": {
+         "median": 4.18,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.15,
+          4.18,
+          4.23,
+          4.61
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.73,
+         "min": 1.67,
+         "samples": [
+          1.67,
+          1.68,
+          1.73,
+          1.73,
+          1.74
+         ]
+        },
+        "wall_ms": {
+         "median": 1.73,
+         "min": 1.68,
+         "samples": [
+          1.68,
+          1.68,
+          1.73,
+          1.74,
+          1.74
+         ]
+        }
+       },
+       "compressed_bytes": 140188
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.72,
+         "min": 2.71,
+         "samples": [
+          2.71,
+          2.72,
+          2.72,
+          2.72,
+          2.74
+         ]
+        },
+        "wall_ms": {
+         "median": 2.72,
+         "min": 2.71,
+         "samples": [
+          2.71,
+          2.72,
+          2.72,
+          2.72,
+          2.74
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-01.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.99,
+          0.99,
+          1.0,
+          1.12
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 0.99,
+         "samples": [
+          0.99,
+          0.99,
+          1.0,
+          1.0,
+          1.12
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.14,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.12,
+          4.14,
+          4.15,
+          4.27
+         ]
+        },
+        "wall_ms": {
+         "median": 4.14,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.12,
+          4.14,
+          4.15,
+          4.27
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.76,
+         "min": 1.75,
+         "samples": [
+          1.75,
+          1.75,
+          1.76,
+          1.77,
+          1.79
+         ]
+        },
+        "wall_ms": {
+         "median": 1.76,
+         "min": 1.75,
+         "samples": [
+          1.75,
+          1.75,
+          1.76,
+          1.77,
+          1.8
+         ]
+        }
+       },
+       "compressed_bytes": 140189
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.64,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.63,
+          2.64,
+          2.64,
+          2.65
+         ]
+        },
+        "wall_ms": {
+         "median": 2.64,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.63,
+          2.64,
+          2.64,
+          2.65
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-02.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.95,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.95,
+          0.95,
+          0.99,
+          1.01
+         ]
+        },
+        "wall_ms": {
+         "median": 0.95,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.95,
+          0.95,
+          0.99,
+          1.01
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.17,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.11,
+          4.17,
+          4.21,
+          4.22
+         ]
+        },
+        "wall_ms": {
+         "median": 4.17,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.13,
+          4.17,
+          4.21,
+          4.22
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.76,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.76,
+          1.76,
+          1.76,
+          1.79
+         ]
+        },
+        "wall_ms": {
+         "median": 1.76,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.76,
+          1.76,
+          1.77,
+          1.79
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.6,
+         "min": 2.54,
+         "samples": [
+          2.54,
+          2.6,
+          2.6,
+          2.64,
+          2.64
+         ]
+        },
+        "wall_ms": {
+         "median": 2.6,
+         "min": 2.54,
+         "samples": [
+          2.54,
+          2.6,
+          2.6,
+          2.64,
+          2.64
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-03.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.97,
+          0.99,
+          0.99,
+          0.99
+         ]
+        },
+        "wall_ms": {
+         "median": 0.99,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.97,
+          0.99,
+          0.99,
+          0.99
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.12,
+         "min": 4.1,
+         "samples": [
+          4.1,
+          4.11,
+          4.12,
+          4.14,
+          4.21
+         ]
+        },
+        "wall_ms": {
+         "median": 4.12,
+         "min": 4.1,
+         "samples": [
+          4.1,
+          4.12,
+          4.12,
+          4.16,
+          4.21
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.72,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.71,
+          1.72,
+          1.76,
+          1.76
+         ]
+        },
+        "wall_ms": {
+         "median": 1.72,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.72,
+          1.72,
+          1.76,
+          1.76
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.72,
+         "min": 2.66,
+         "samples": [
+          2.66,
+          2.7,
+          2.72,
+          2.79,
+          2.82
+         ]
+        },
+        "wall_ms": {
+         "median": 2.72,
+         "min": 2.66,
+         "samples": [
+          2.66,
+          2.7,
+          2.72,
+          2.79,
+          2.82
+         ]
+        }
+       },
+       "compressed_bytes": 132913
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-04.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.0,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.01
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.0,
+          1.0,
+          1.01,
+          1.01
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.23,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.21,
+          4.23,
+          4.27,
+          4.28
+         ]
+        },
+        "wall_ms": {
+         "median": 4.23,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.22,
+          4.23,
+          4.27,
+          4.29
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.72,
+         "min": 1.7,
+         "samples": [
+          1.7,
+          1.7,
+          1.72,
+          1.74,
+          1.75
+         ]
+        },
+        "wall_ms": {
+         "median": 1.73,
+         "min": 1.7,
+         "samples": [
+          1.7,
+          1.7,
+          1.73,
+          1.74,
+          1.75
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.61,
+         "min": 2.57,
+         "samples": [
+          2.57,
+          2.61,
+          2.61,
+          2.63,
+          2.63
+         ]
+        },
+        "wall_ms": {
+         "median": 2.62,
+         "min": 2.57,
+         "samples": [
+          2.57,
+          2.62,
+          2.62,
+          2.63,
+          2.63
+         ]
+        }
+       },
+       "compressed_bytes": 132913
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-05.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.0,
+         "min": 0.97,
+         "samples": [
+          0.97,
+          0.97,
+          1.0,
+          1.02,
+          1.04
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 0.97,
+         "samples": [
+          0.97,
+          0.97,
+          1.0,
+          1.02,
+          1.05
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.23,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.22,
+          4.23,
+          4.24,
+          4.28
+         ]
+        },
+        "wall_ms": {
+         "median": 4.23,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.22,
+          4.23,
+          4.24,
+          4.28
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.74,
+          1.75
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.74,
+          1.75
+         ]
+        }
+       },
+       "compressed_bytes": 140183
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.57,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.55,
+          2.57,
+          2.64,
+          2.66
+         ]
+        },
+        "wall_ms": {
+         "median": 2.57,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.55,
+          2.57,
+          2.64,
+          2.66
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-06.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.0,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.0,
+          1.0,
+          1.01,
+          1.04
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.0,
+          1.0,
+          1.01,
+          1.04
+         ]
+        }
+       },
+       "compressed_bytes": 133099
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.22,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.12,
+          4.22,
+          4.22,
+          4.24
+         ]
+        },
+        "wall_ms": {
+         "median": 4.22,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.12,
+          4.22,
+          4.23,
+          4.25
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.75,
+         "min": 1.72,
+         "samples": [
+          1.72,
+          1.74,
+          1.75,
+          1.77,
+          1.79
+         ]
+        },
+        "wall_ms": {
+         "median": 1.75,
+         "min": 1.72,
+         "samples": [
+          1.72,
+          1.74,
+          1.75,
+          1.78,
+          1.79
+         ]
+        }
+       },
+       "compressed_bytes": 140184
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.61,
+         "min": 2.55,
+         "samples": [
+          2.55,
+          2.59,
+          2.61,
+          2.61,
+          2.63
+         ]
+        },
+        "wall_ms": {
+         "median": 2.61,
+         "min": 2.55,
+         "samples": [
+          2.55,
+          2.59,
+          2.61,
+          2.61,
+          2.63
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-07.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.05,
+         "min": 1.01,
+         "samples": [
+          1.01,
+          1.03,
+          1.05,
+          1.05,
+          1.08
+         ]
+        },
+        "wall_ms": {
+         "median": 1.05,
+         "min": 1.01,
+         "samples": [
+          1.01,
+          1.03,
+          1.05,
+          1.05,
+          1.08
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.31,
+         "min": 4.26,
+         "samples": [
+          4.26,
+          4.27,
+          4.31,
+          4.32,
+          4.64
+         ]
+        },
+        "wall_ms": {
+         "median": 4.31,
+         "min": 4.26,
+         "samples": [
+          4.26,
+          4.27,
+          4.31,
+          4.32,
+          4.64
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.73,
+         "min": 1.69,
+         "samples": [
+          1.69,
+          1.72,
+          1.73,
+          1.74,
+          1.78
+         ]
+        },
+        "wall_ms": {
+         "median": 1.73,
+         "min": 1.69,
+         "samples": [
+          1.69,
+          1.72,
+          1.73,
+          1.76,
+          1.79
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.67,
+         "min": 2.64,
+         "samples": [
+          2.64,
+          2.65,
+          2.67,
+          2.81,
+          3.02
+         ]
+        },
+        "wall_ms": {
+         "median": 2.67,
+         "min": 2.64,
+         "samples": [
+          2.64,
+          2.66,
+          2.67,
+          2.81,
+          3.03
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-08.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.99,
+         "samples": [
+          0.99,
+          0.99,
+          0.99,
+          1.0,
+          1.08
+         ]
+        },
+        "wall_ms": {
+         "median": 0.99,
+         "min": 0.99,
+         "samples": [
+          0.99,
+          0.99,
+          0.99,
+          1.0,
+          1.08
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.22,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.13,
+          4.22,
+          4.24,
+          4.31
+         ]
+        },
+        "wall_ms": {
+         "median": 4.22,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.13,
+          4.22,
+          4.24,
+          4.32
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.91,
+         "min": 1.81,
+         "samples": [
+          1.81,
+          1.82,
+          1.91,
+          1.92,
+          1.93
+         ]
+        },
+        "wall_ms": {
+         "median": 1.91,
+         "min": 1.81,
+         "samples": [
+          1.81,
+          1.82,
+          1.91,
+          1.92,
+          1.93
+         ]
+        }
+       },
+       "compressed_bytes": 140182
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.62,
+         "min": 2.55,
+         "samples": [
+          2.55,
+          2.58,
+          2.62,
+          2.62,
+          2.65
+         ]
+        },
+        "wall_ms": {
+         "median": 2.62,
+         "min": 2.55,
+         "samples": [
+          2.55,
+          2.58,
+          2.62,
+          2.62,
+          2.65
+         ]
+        }
+       },
+       "compressed_bytes": 132913
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-09.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.96,
+          0.99,
+          1.0,
+          1.01
+         ]
+        },
+        "wall_ms": {
+         "median": 0.99,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.96,
+          0.99,
+          1.0,
+          1.01
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.15,
+         "min": 4.13,
+         "samples": [
+          4.13,
+          4.15,
+          4.15,
+          4.2,
+          4.22
+         ]
+        },
+        "wall_ms": {
+         "median": 4.16,
+         "min": 4.13,
+         "samples": [
+          4.13,
+          4.15,
+          4.16,
+          4.2,
+          4.22
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.74,
+          1.75
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.74,
+          1.76
+         ]
+        }
+       },
+       "compressed_bytes": 140186
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.65,
+         "min": 2.55,
+         "samples": [
+          2.55,
+          2.59,
+          2.65,
+          2.71,
+          2.84
+         ]
+        },
+        "wall_ms": {
+         "median": 2.65,
+         "min": 2.55,
+         "samples": [
+          2.55,
+          2.59,
+          2.65,
+          2.72,
+          2.84
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-10.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.98,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.98,
+          0.98,
+          1.0,
+          1.01
+         ]
+        },
+        "wall_ms": {
+         "median": 0.98,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.98,
+          0.98,
+          1.0,
+          1.01
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.19,
+         "min": 4.08,
+         "samples": [
+          4.08,
+          4.17,
+          4.19,
+          4.24,
+          4.32
+         ]
+        },
+        "wall_ms": {
+         "median": 4.19,
+         "min": 4.08,
+         "samples": [
+          4.08,
+          4.17,
+          4.19,
+          4.24,
+          4.32
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.73,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.73,
+          1.73,
+          1.74,
+          1.75
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.73,
+          1.74,
+          1.74,
+          1.75
+         ]
+        }
+       },
+       "compressed_bytes": 140185
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.62,
+         "min": 2.52,
+         "samples": [
+          2.52,
+          2.54,
+          2.62,
+          2.64,
+          2.66
+         ]
+        },
+        "wall_ms": {
+         "median": 2.62,
+         "min": 2.52,
+         "samples": [
+          2.52,
+          2.55,
+          2.62,
+          2.64,
+          2.66
+         ]
+        }
+       },
+       "compressed_bytes": 132910
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-11.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.98,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.97,
+          0.98,
+          0.98,
+          0.98
+         ]
+        },
+        "wall_ms": {
+         "median": 0.98,
+         "min": 0.97,
+         "samples": [
+          0.97,
+          0.97,
+          0.98,
+          0.98,
+          0.98
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.17,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.14,
+          4.17,
+          4.22,
+          4.25
+         ]
+        },
+        "wall_ms": {
+         "median": 4.17,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.14,
+          4.17,
+          4.22,
+          4.25
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.72,
+         "min": 1.72,
+         "samples": [
+          1.72,
+          1.72,
+          1.72,
+          1.73,
+          1.74
+         ]
+        },
+        "wall_ms": {
+         "median": 1.73,
+         "min": 1.72,
+         "samples": [
+          1.72,
+          1.72,
+          1.73,
+          1.73,
+          1.75
+         ]
+        }
+       },
+       "compressed_bytes": 140191
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.64,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.63,
+          2.64,
+          2.64,
+          2.67
+         ]
+        },
+        "wall_ms": {
+         "median": 2.64,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.63,
+          2.64,
+          2.64,
+          2.68
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-12.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.97,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.95,
+          0.97,
+          0.98,
+          1.0
+         ]
+        },
+        "wall_ms": {
+         "median": 0.97,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.95,
+          0.97,
+          0.98,
+          1.0
+         ]
+        }
+       },
+       "compressed_bytes": 133099
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.14,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.1,
+          4.14,
+          4.15,
+          4.36
+         ]
+        },
+        "wall_ms": {
+         "median": 4.14,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.1,
+          4.14,
+          4.15,
+          4.36
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.72,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.72,
+          1.72,
+          1.73,
+          1.75
+         ]
+        },
+        "wall_ms": {
+         "median": 1.72,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.72,
+          1.72,
+          1.74,
+          1.75
+         ]
+        }
+       },
+       "compressed_bytes": 140188
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.56,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.54,
+          2.56,
+          2.66,
+          2.77
+         ]
+        },
+        "wall_ms": {
+         "median": 2.56,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.54,
+          2.56,
+          2.66,
+          2.77
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-13.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.99,
+          0.99,
+          1.01,
+          1.05
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.99,
+          1.0,
+          1.01,
+          1.05
+         ]
+        }
+       },
+       "compressed_bytes": 133099
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.15,
+         "min": 4.07,
+         "samples": [
+          4.07,
+          4.09,
+          4.15,
+          4.15,
+          4.16
+         ]
+        },
+        "wall_ms": {
+         "median": 4.15,
+         "min": 4.07,
+         "samples": [
+          4.07,
+          4.09,
+          4.15,
+          4.15,
+          4.17
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.73,
+         "min": 1.72,
+         "samples": [
+          1.72,
+          1.72,
+          1.73,
+          1.74,
+          1.76
+         ]
+        },
+        "wall_ms": {
+         "median": 1.73,
+         "min": 1.72,
+         "samples": [
+          1.72,
+          1.72,
+          1.73,
+          1.74,
+          1.76
+         ]
+        }
+       },
+       "compressed_bytes": 140182
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.63,
+         "min": 2.59,
+         "samples": [
+          2.59,
+          2.63,
+          2.63,
+          2.64,
+          2.69
+         ]
+        },
+        "wall_ms": {
+         "median": 2.64,
+         "min": 2.59,
+         "samples": [
+          2.59,
+          2.63,
+          2.64,
+          2.64,
+          2.69
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-14.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.97,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.96,
+          0.97,
+          0.97,
+          0.98
+         ]
+        },
+        "wall_ms": {
+         "median": 0.97,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.96,
+          0.97,
+          0.97,
+          0.98
+         ]
+        }
+       },
+       "compressed_bytes": 133099
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.12,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.11,
+          4.12,
+          4.15,
+          4.25
+         ]
+        },
+        "wall_ms": {
+         "median": 4.12,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.12,
+          4.12,
+          4.15,
+          4.25
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.65,
+         "min": 1.64,
+         "samples": [
+          1.64,
+          1.65,
+          1.65,
+          1.66,
+          1.69
+         ]
+        },
+        "wall_ms": {
+         "median": 1.66,
+         "min": 1.64,
+         "samples": [
+          1.64,
+          1.65,
+          1.66,
+          1.66,
+          1.69
+         ]
+        }
+       },
+       "compressed_bytes": 140185
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.61,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.61,
+          2.61,
+          2.64,
+          2.64
+         ]
+        },
+        "wall_ms": {
+         "median": 2.61,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.61,
+          2.61,
+          2.64,
+          2.64
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-15.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.98,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.98,
+          0.98,
+          1.03
+         ]
+        },
+        "wall_ms": {
+         "median": 0.98,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.98,
+          0.98,
+          1.03
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.1,
+         "min": 4.07,
+         "samples": [
+          4.07,
+          4.08,
+          4.1,
+          4.1,
+          4.11
+         ]
+        },
+        "wall_ms": {
+         "median": 4.1,
+         "min": 4.07,
+         "samples": [
+          4.07,
+          4.1,
+          4.1,
+          4.1,
+          4.11
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.72,
+         "min": 1.67,
+         "samples": [
+          1.67,
+          1.71,
+          1.72,
+          1.73,
+          1.73
+         ]
+        },
+        "wall_ms": {
+         "median": 1.72,
+         "min": 1.67,
+         "samples": [
+          1.67,
+          1.71,
+          1.72,
+          1.73,
+          1.73
+         ]
+        }
+       },
+       "compressed_bytes": 140188
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.62,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.57,
+          2.62,
+          2.64,
+          2.69
+         ]
+        },
+        "wall_ms": {
+         "median": 2.62,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.57,
+          2.62,
+          2.64,
+          2.69
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-16.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.94,
+         "min": 0.94,
+         "samples": [
+          0.94,
+          0.94,
+          0.94,
+          1.0,
+          1.38
+         ]
+        },
+        "wall_ms": {
+         "median": 0.95,
+         "min": 0.94,
+         "samples": [
+          0.94,
+          0.95,
+          0.95,
+          1.0,
+          1.38
+         ]
+        }
+       },
+       "compressed_bytes": 133100
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.25,
+         "min": 4.22,
+         "samples": [
+          4.22,
+          4.23,
+          4.25,
+          4.27,
+          4.29
+         ]
+        },
+        "wall_ms": {
+         "median": 4.25,
+         "min": 4.22,
+         "samples": [
+          4.22,
+          4.23,
+          4.25,
+          4.27,
+          4.3
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.92,
+         "min": 1.79,
+         "samples": [
+          1.79,
+          1.91,
+          1.92,
+          2.0,
+          2.04
+         ]
+        },
+        "wall_ms": {
+         "median": 1.93,
+         "min": 1.79,
+         "samples": [
+          1.79,
+          1.91,
+          1.93,
+          2.0,
+          2.04
+         ]
+        }
+       },
+       "compressed_bytes": 140188
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 3.01,
+         "min": 2.87,
+         "samples": [
+          2.87,
+          2.97,
+          3.01,
+          3.03,
+          3.25
+         ]
+        },
+        "wall_ms": {
+         "median": 3.01,
+         "min": 2.87,
+         "samples": [
+          2.87,
+          2.97,
+          3.01,
+          3.03,
+          3.25
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-17.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.06,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.01,
+          1.06,
+          1.1,
+          1.12
+         ]
+        },
+        "wall_ms": {
+         "median": 1.06,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.01,
+          1.06,
+          1.1,
+          1.12
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.48,
+         "min": 4.43,
+         "samples": [
+          4.43,
+          4.44,
+          4.48,
+          4.5,
+          4.58
+         ]
+        },
+        "wall_ms": {
+         "median": 4.48,
+         "min": 4.44,
+         "samples": [
+          4.44,
+          4.44,
+          4.48,
+          4.5,
+          4.58
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.82,
+         "min": 1.8,
+         "samples": [
+          1.8,
+          1.81,
+          1.82,
+          1.82,
+          1.98
+         ]
+        },
+        "wall_ms": {
+         "median": 1.82,
+         "min": 1.8,
+         "samples": [
+          1.8,
+          1.81,
+          1.82,
+          1.82,
+          1.98
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.82,
+         "min": 2.71,
+         "samples": [
+          2.71,
+          2.78,
+          2.82,
+          2.84,
+          2.88
+         ]
+        },
+        "wall_ms": {
+         "median": 2.82,
+         "min": 2.71,
+         "samples": [
+          2.71,
+          2.78,
+          2.82,
+          2.84,
+          2.88
+         ]
+        }
+       },
+       "compressed_bytes": 132913
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-18.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.04,
+         "min": 1.01,
+         "samples": [
+          1.01,
+          1.04,
+          1.04,
+          1.05,
+          1.08
+         ]
+        },
+        "wall_ms": {
+         "median": 1.04,
+         "min": 1.01,
+         "samples": [
+          1.01,
+          1.04,
+          1.04,
+          1.05,
+          1.09
+         ]
+        }
+       },
+       "compressed_bytes": 133099
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.38,
+         "min": 4.29,
+         "samples": [
+          4.29,
+          4.38,
+          4.38,
+          4.41,
+          4.5
+         ]
+        },
+        "wall_ms": {
+         "median": 4.39,
+         "min": 4.29,
+         "samples": [
+          4.29,
+          4.38,
+          4.39,
+          4.41,
+          4.5
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.89,
+         "min": 1.83,
+         "samples": [
+          1.83,
+          1.89,
+          1.89,
+          1.89,
+          1.9
+         ]
+        },
+        "wall_ms": {
+         "median": 1.9,
+         "min": 1.83,
+         "samples": [
+          1.83,
+          1.89,
+          1.9,
+          1.9,
+          1.91
+         ]
+        }
+       },
+       "compressed_bytes": 140189
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.94,
+         "min": 2.91,
+         "samples": [
+          2.91,
+          2.94,
+          2.94,
+          2.97,
+          2.97
+         ]
+        },
+        "wall_ms": {
+         "median": 2.94,
+         "min": 2.91,
+         "samples": [
+          2.91,
+          2.94,
+          2.94,
+          2.97,
+          2.98
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-19.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.02,
+         "min": 1.01,
+         "samples": [
+          1.01,
+          1.02,
+          1.02,
+          1.02,
+          1.07
+         ]
+        },
+        "wall_ms": {
+         "median": 1.02,
+         "min": 1.01,
+         "samples": [
+          1.01,
+          1.02,
+          1.02,
+          1.02,
+          1.07
+         ]
+        }
+       },
+       "compressed_bytes": 133099
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.26,
+         "min": 4.24,
+         "samples": [
+          4.24,
+          4.25,
+          4.26,
+          4.27,
+          4.33
+         ]
+        },
+        "wall_ms": {
+         "median": 4.26,
+         "min": 4.25,
+         "samples": [
+          4.25,
+          4.25,
+          4.26,
+          4.27,
+          4.33
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.8,
+         "min": 1.74,
+         "samples": [
+          1.74,
+          1.76,
+          1.8,
+          1.82,
+          1.85
+         ]
+        },
+        "wall_ms": {
+         "median": 1.8,
+         "min": 1.74,
+         "samples": [
+          1.74,
+          1.76,
+          1.8,
+          1.82,
+          1.85
+         ]
+        }
+       },
+       "compressed_bytes": 140190
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.64,
+         "min": 2.61,
+         "samples": [
+          2.61,
+          2.64,
+          2.64,
+          2.66,
+          2.71
+         ]
+        },
+        "wall_ms": {
+         "median": 2.64,
+         "min": 2.61,
+         "samples": [
+          2.61,
+          2.64,
+          2.64,
+          2.66,
+          2.71
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-20.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.99,
+          0.99,
+          1.03
+         ]
+        },
+        "wall_ms": {
+         "median": 0.99,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.99,
+          0.99,
+          1.03
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.28,
+         "min": 4.14,
+         "samples": [
+          4.14,
+          4.14,
+          4.28,
+          4.3,
+          4.69
+         ]
+        },
+        "wall_ms": {
+         "median": 4.28,
+         "min": 4.14,
+         "samples": [
+          4.14,
+          4.14,
+          4.28,
+          4.3,
+          4.7
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.75,
+          1.77
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.76,
+          1.77
+         ]
+        }
+       },
+       "compressed_bytes": 140188
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.77,
+         "min": 2.68,
+         "samples": [
+          2.68,
+          2.7,
+          2.77,
+          2.78,
+          2.95
+         ]
+        },
+        "wall_ms": {
+         "median": 2.78,
+         "min": 2.68,
+         "samples": [
+          2.68,
+          2.7,
+          2.78,
+          2.78,
+          2.96
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-21.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.0,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.99,
+          1.0,
+          1.01,
+          1.03
+         ]
+        },
+        "wall_ms": {
+         "median": 1.01,
+         "min": 0.99,
+         "samples": [
+          0.99,
+          0.99,
+          1.01,
+          1.01,
+          1.03
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.28,
+         "min": 4.26,
+         "samples": [
+          4.26,
+          4.26,
+          4.28,
+          4.29,
+          4.3
+         ]
+        },
+        "wall_ms": {
+         "median": 4.28,
+         "min": 4.26,
+         "samples": [
+          4.26,
+          4.26,
+          4.28,
+          4.3,
+          4.3
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.75,
+          1.84
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.73,
+          1.74,
+          1.75,
+          1.84
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.67,
+         "min": 2.64,
+         "samples": [
+          2.64,
+          2.67,
+          2.67,
+          2.71,
+          2.76
+         ]
+        },
+        "wall_ms": {
+         "median": 2.67,
+         "min": 2.64,
+         "samples": [
+          2.64,
+          2.67,
+          2.67,
+          2.71,
+          2.76
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-22.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.0,
+         "min": 0.99,
+         "samples": [
+          0.99,
+          1.0,
+          1.0,
+          1.02,
+          1.05
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.0,
+          1.0,
+          1.02,
+          1.05
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.31,
+         "min": 4.19,
+         "samples": [
+          4.19,
+          4.28,
+          4.31,
+          4.32,
+          4.42
+         ]
+        },
+        "wall_ms": {
+         "median": 4.31,
+         "min": 4.2,
+         "samples": [
+          4.2,
+          4.29,
+          4.31,
+          4.32,
+          4.43
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.75,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.74,
+          1.75,
+          1.75,
+          1.75
+         ]
+        },
+        "wall_ms": {
+         "median": 1.75,
+         "min": 1.74,
+         "samples": [
+          1.74,
+          1.74,
+          1.75,
+          1.75,
+          1.75
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.78,
+         "min": 2.63,
+         "samples": [
+          2.63,
+          2.77,
+          2.78,
+          3.05,
+          3.16
+         ]
+        },
+        "wall_ms": {
+         "median": 2.78,
+         "min": 2.63,
+         "samples": [
+          2.63,
+          2.78,
+          2.78,
+          3.05,
+          3.16
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-23.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.98,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.98,
+          0.98,
+          1.01
+         ]
+        },
+        "wall_ms": {
+         "median": 0.98,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.98,
+          0.98,
+          1.01
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.26,
+         "min": 4.22,
+         "samples": [
+          4.22,
+          4.22,
+          4.26,
+          4.27,
+          4.27
+         ]
+        },
+        "wall_ms": {
+         "median": 4.26,
+         "min": 4.22,
+         "samples": [
+          4.22,
+          4.23,
+          4.26,
+          4.27,
+          4.27
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.8,
+         "min": 1.76,
+         "samples": [
+          1.76,
+          1.77,
+          1.8,
+          1.85,
+          1.98
+         ]
+        },
+        "wall_ms": {
+         "median": 1.8,
+         "min": 1.77,
+         "samples": [
+          1.77,
+          1.77,
+          1.8,
+          1.85,
+          1.98
+         ]
+        }
+       },
+       "compressed_bytes": 140186
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.68,
+         "min": 2.66,
+         "samples": [
+          2.66,
+          2.68,
+          2.68,
+          2.7,
+          2.75
+         ]
+        },
+        "wall_ms": {
+         "median": 2.68,
+         "min": 2.66,
+         "samples": [
+          2.66,
+          2.68,
+          2.68,
+          2.7,
+          2.75
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-24.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.99,
+          0.99,
+          1.0
+         ]
+        },
+        "wall_ms": {
+         "median": 0.99,
+         "min": 0.98,
+         "samples": [
+          0.98,
+          0.98,
+          0.99,
+          0.99,
+          1.01
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.28,
+         "min": 4.15,
+         "samples": [
+          4.15,
+          4.2,
+          4.28,
+          4.28,
+          4.31
+         ]
+        },
+        "wall_ms": {
+         "median": 4.28,
+         "min": 4.15,
+         "samples": [
+          4.15,
+          4.2,
+          4.28,
+          4.29,
+          4.31
+         ]
+        }
+       },
+       "compressed_bytes": 132736
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.71,
+          1.74,
+          1.75,
+          1.76
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.71,
+         "samples": [
+          1.71,
+          1.71,
+          1.74,
+          1.75,
+          1.77
+         ]
+        }
+       },
+       "compressed_bytes": 140188
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.65,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.65,
+          2.65,
+          2.65,
+          2.68
+         ]
+        },
+        "wall_ms": {
+         "median": 2.65,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.65,
+          2.65,
+          2.65,
+          2.7
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-25.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.98,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.97,
+          0.98,
+          0.98,
+          1.03
+         ]
+        },
+        "wall_ms": {
+         "median": 0.98,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.98,
+          0.98,
+          0.98,
+          1.03
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.23,
+         "min": 4.13,
+         "samples": [
+          4.13,
+          4.17,
+          4.23,
+          4.28,
+          4.33
+         ]
+        },
+        "wall_ms": {
+         "median": 4.23,
+         "min": 4.13,
+         "samples": [
+          4.13,
+          4.17,
+          4.23,
+          4.28,
+          4.33
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.78,
+         "min": 1.75,
+         "samples": [
+          1.75,
+          1.76,
+          1.78,
+          1.78,
+          1.79
+         ]
+        },
+        "wall_ms": {
+         "median": 1.78,
+         "min": 1.75,
+         "samples": [
+          1.75,
+          1.76,
+          1.78,
+          1.78,
+          1.79
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.71,
+         "min": 2.65,
+         "samples": [
+          2.65,
+          2.66,
+          2.71,
+          2.73,
+          2.88
+         ]
+        },
+        "wall_ms": {
+         "median": 2.71,
+         "min": 2.66,
+         "samples": [
+          2.66,
+          2.66,
+          2.71,
+          2.75,
+          2.88
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-26.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.0,
+         "min": 0.97,
+         "samples": [
+          0.97,
+          0.99,
+          1.0,
+          1.0,
+          1.01
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 0.97,
+         "samples": [
+          0.97,
+          0.99,
+          1.0,
+          1.0,
+          1.01
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.14,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.1,
+          4.14,
+          4.27,
+          4.28
+         ]
+        },
+        "wall_ms": {
+         "median": 4.14,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.1,
+          4.14,
+          4.27,
+          4.28
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.73,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.73,
+          1.73,
+          1.75,
+          1.76
+         ]
+        },
+        "wall_ms": {
+         "median": 1.73,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.73,
+          1.73,
+          1.76,
+          1.77
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.66,
+         "min": 2.59,
+         "samples": [
+          2.59,
+          2.61,
+          2.66,
+          2.66,
+          2.66
+         ]
+        },
+        "wall_ms": {
+         "median": 2.66,
+         "min": 2.6,
+         "samples": [
+          2.6,
+          2.62,
+          2.66,
+          2.66,
+          2.67
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-27.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.96,
+         "min": 0.94,
+         "samples": [
+          0.94,
+          0.95,
+          0.96,
+          0.98,
+          0.99
+         ]
+        },
+        "wall_ms": {
+         "median": 0.96,
+         "min": 0.94,
+         "samples": [
+          0.94,
+          0.95,
+          0.96,
+          0.98,
+          0.99
+         ]
+        }
+       },
+       "compressed_bytes": 133097
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.1,
+         "min": 4.06,
+         "samples": [
+          4.06,
+          4.08,
+          4.1,
+          4.11,
+          4.24
+         ]
+        },
+        "wall_ms": {
+         "median": 4.11,
+         "min": 4.06,
+         "samples": [
+          4.06,
+          4.08,
+          4.11,
+          4.11,
+          4.24
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.74,
+          1.74,
+          1.76,
+          1.76
+         ]
+        },
+        "wall_ms": {
+         "median": 1.75,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.74,
+          1.75,
+          1.76,
+          1.77
+         ]
+        }
+       },
+       "compressed_bytes": 140188
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.61,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.54,
+          2.61,
+          2.62,
+          2.67
+         ]
+        },
+        "wall_ms": {
+         "median": 2.62,
+         "min": 2.53,
+         "samples": [
+          2.53,
+          2.54,
+          2.62,
+          2.62,
+          2.67
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-28.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.96,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.95,
+          0.96,
+          0.98,
+          1.02
+         ]
+        },
+        "wall_ms": {
+         "median": 0.96,
+         "min": 0.95,
+         "samples": [
+          0.95,
+          0.95,
+          0.96,
+          0.98,
+          1.02
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.15,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.14,
+          4.15,
+          4.16,
+          4.16
+         ]
+        },
+        "wall_ms": {
+         "median": 4.15,
+         "min": 4.12,
+         "samples": [
+          4.12,
+          4.15,
+          4.15,
+          4.16,
+          4.16
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.75,
+         "min": 1.7,
+         "samples": [
+          1.7,
+          1.7,
+          1.75,
+          1.76,
+          1.83
+         ]
+        },
+        "wall_ms": {
+         "median": 1.75,
+         "min": 1.7,
+         "samples": [
+          1.7,
+          1.7,
+          1.75,
+          1.76,
+          1.83
+         ]
+        }
+       },
+       "compressed_bytes": 140186
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.67,
+         "min": 2.59,
+         "samples": [
+          2.59,
+          2.67,
+          2.67,
+          2.71,
+          2.8
+         ]
+        },
+        "wall_ms": {
+         "median": 2.67,
+         "min": 2.59,
+         "samples": [
+          2.59,
+          2.67,
+          2.67,
+          2.72,
+          2.8
+         ]
+        }
+       },
+       "compressed_bytes": 132910
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-29.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.01,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.0,
+          1.01,
+          1.02,
+          1.06
+         ]
+        },
+        "wall_ms": {
+         "median": 1.01,
+         "min": 1.0,
+         "samples": [
+          1.0,
+          1.0,
+          1.01,
+          1.02,
+          1.07
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.26,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.22,
+          4.26,
+          4.27,
+          4.34
+         ]
+        },
+        "wall_ms": {
+         "median": 4.26,
+         "min": 4.09,
+         "samples": [
+          4.09,
+          4.22,
+          4.26,
+          4.27,
+          4.34
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.74,
+          1.74,
+          1.74,
+          1.77
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.74,
+          1.74,
+          1.74,
+          1.78
+         ]
+        }
+       },
+       "compressed_bytes": 140184
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.62,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.62,
+          2.62,
+          2.62,
+          2.66
+         ]
+        },
+        "wall_ms": {
+         "median": 2.62,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.62,
+          2.62,
+          2.62,
+          2.66
+         ]
+        }
+       },
+       "compressed_bytes": 132912
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-30.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 0.99,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.98,
+          0.99,
+          0.99,
+          0.99
+         ]
+        },
+        "wall_ms": {
+         "median": 0.99,
+         "min": 0.96,
+         "samples": [
+          0.96,
+          0.98,
+          0.99,
+          0.99,
+          0.99
+         ]
+        }
+       },
+       "compressed_bytes": 133098
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.15,
+         "min": 4.13,
+         "samples": [
+          4.13,
+          4.13,
+          4.15,
+          4.17,
+          4.3
+         ]
+        },
+        "wall_ms": {
+         "median": 4.15,
+         "min": 4.13,
+         "samples": [
+          4.13,
+          4.13,
+          4.15,
+          4.17,
+          4.3
+         ]
+        }
+       },
+       "compressed_bytes": 132737
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.69,
+         "min": 1.66,
+         "samples": [
+          1.66,
+          1.66,
+          1.69,
+          1.79,
+          1.88
+         ]
+        },
+        "wall_ms": {
+         "median": 1.69,
+         "min": 1.66,
+         "samples": [
+          1.66,
+          1.67,
+          1.69,
+          1.79,
+          1.88
+         ]
+        }
+       },
+       "compressed_bytes": 140190
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.65,
+         "min": 2.56,
+         "samples": [
+          2.56,
+          2.64,
+          2.65,
+          2.68,
+          2.72
+         ]
+        },
+        "wall_ms": {
+         "median": 2.65,
+         "min": 2.56,
+         "samples": [
+          2.56,
+          2.64,
+          2.65,
+          2.68,
+          2.73
+         ]
+        }
+       },
+       "compressed_bytes": 132913
+      }
+     },
+     {
+      "bytes": 197632,
+      "file": "records/part-31.bin",
+      "miniz_oxide 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.0,
+         "min": 0.97,
+         "samples": [
+          0.97,
+          0.98,
+          1.0,
+          1.04,
+          1.09
+         ]
+        },
+        "wall_ms": {
+         "median": 1.0,
+         "min": 0.97,
+         "samples": [
+          0.97,
+          0.98,
+          1.0,
+          1.04,
+          1.09
+         ]
+        }
+       },
+       "compressed_bytes": 133099
+      },
+      "miniz_oxide 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 4.2,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.19,
+          4.2,
+          4.21,
+          4.23
+         ]
+        },
+        "wall_ms": {
+         "median": 4.2,
+         "min": 4.11,
+         "samples": [
+          4.11,
+          4.19,
+          4.2,
+          4.21,
+          4.23
+         ]
+        }
+       },
+       "compressed_bytes": 132738
+      },
+      "zlib-rs 1": {
+       "compress": {
+        "cpu_ms": {
+         "median": 1.74,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.74,
+          1.74,
+          1.75,
+          1.77
+         ]
+        },
+        "wall_ms": {
+         "median": 1.74,
+         "min": 1.73,
+         "samples": [
+          1.73,
+          1.74,
+          1.74,
+          1.75,
+          1.77
+         ]
+        }
+       },
+       "compressed_bytes": 140187
+      },
+      "zlib-rs 2": {
+       "compress": {
+        "cpu_ms": {
+         "median": 2.67,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.66,
+          2.67,
+          2.7,
+          2.7
+         ]
+        },
+        "wall_ms": {
+         "median": 2.67,
+         "min": 2.62,
+         "samples": [
+          2.62,
+          2.67,
+          2.67,
+          2.7,
+          2.7
+         ]
+        }
+       },
+       "compressed_bytes": 132911
+      }
+     }
+    ],
+    "runs": 5
+   }
+  }
+ ]
+}

@@ -12,10 +12,16 @@ use std::time::Instant;
 use flate2::{Compression, Decompress, FlushDecompress, Status};
 use serde_json::{Value, json};
 
+#[allow(dead_code)]
+#[path = "../../../crates/core/src/archive/stream/encode/deflate.rs"]
+mod deflate;
 #[cfg(feature = "zlib-rs")]
 #[allow(dead_code)]
 #[path = "../../../crates/core/src/archive/stream/encode/parallel.rs"]
 mod parallel;
+
+#[cfg(feature = "zlib-rs")]
+use deflate::{Backend, MinizWriter, Way};
 
 /// What one input arrives in: ArcForge writes a TAR through buffers of this
 /// size.
@@ -34,6 +40,10 @@ fn main() {
     let result = match arguments.first().map(String::as_str) {
         Some("levels") => levels(&arguments[1..]),
         Some("parallel") => parallel_writers(&arguments[1..]),
+        #[cfg(feature = "zlib-rs")]
+        Some("ways") => ways(&arguments[1..]),
+        #[cfg(feature = "zlib-rs")]
+        Some("files") => each_file(&arguments[1..]),
         _ => Err(usage()),
     };
     match result {
@@ -48,7 +58,9 @@ fn main() {
 fn usage() -> io::Error {
     io::Error::other(
         "usage: deflate-backends levels FOLDER TAR [--levels 1-9] [--runs N]\n       \
-         deflate-backends parallel TAR OUT [--level 6] [--runs N] [--threads 1,2,4] [--blocks 131072]",
+         deflate-backends parallel TAR OUT [--level 6] [--runs N] [--threads 1,2,4] [--blocks 131072]\n       \
+         deflate-backends ways FOLDER TAR [--ways m1-9,z1-9] [--runs N] [--threads N]\n       \
+         deflate-backends files FOLDER [--ways m1,z1,z2] [--runs N]",
     )
 }
 
@@ -80,8 +92,7 @@ fn cpu_ms() -> f64 {
         libc::getrusage(libc::RUSAGE_SELF, &mut usage);
         usage
     };
-    let millis =
-        |time: libc::timeval| time.tv_sec as f64 * 1000.0 + time.tv_usec as f64 / 1000.0;
+    let millis = |time: libc::timeval| time.tv_sec as f64 * 1000.0 + time.tv_usec as f64 / 1000.0;
     millis(usage.ru_utime) + millis(usage.ru_stime)
 }
 
@@ -158,7 +169,11 @@ fn inflate(stream: &[u8], size: usize) -> Vec<u8> {
     let status = decompress
         .decompress_vec(stream, &mut output, FlushDecompress::Finish)
         .expect("valid Deflate");
-    assert_eq!(status, Status::StreamEnd, "one call decodes the whole stream");
+    assert_eq!(
+        status,
+        Status::StreamEnd,
+        "one call decodes the whole stream"
+    );
     output
 }
 
@@ -177,7 +192,10 @@ fn gunzip(stream: &[u8], size: usize) -> Vec<u8> {
     let mut output = Vec::with_capacity(size);
     let mut decoder = flate2::bufread::GzDecoder::new(stream);
     decoder.read_to_end(&mut output).expect("valid gzip");
-    assert!(decoder.into_inner().is_empty(), "one member, nothing after it");
+    assert!(
+        decoder.into_inner().is_empty(),
+        "one member, nothing after it"
+    );
     output
 }
 
@@ -260,7 +278,10 @@ fn parallel_writers(arguments: &[String]) -> io::Result<Value> {
     fs::create_dir_all(out)?;
     let mut rows = Vec::new();
     let mut record = |name: String, timing: Value, stream: Vec<u8>| -> io::Result<()> {
-        assert!(gunzip(&stream, tar.len()) == tar, "{name} did not round-trip");
+        assert!(
+            gunzip(&stream, tar.len()) == tar,
+            "{name} did not round-trip"
+        );
         fs::write(out.join(format!("{name}.gz")), &stream)?;
         rows.push(json!({ "writer": name, "compressed_bytes": stream.len(), "timing": timing }));
         Ok(())
@@ -273,7 +294,11 @@ fn parallel_writers(arguments: &[String]) -> io::Result<Value> {
     for &block in &blocks {
         for &count in &threads {
             let (timing, stream) = measure(runs, || blocks_gzip(&tar, level, count, block));
-            record(format!("blocks-t{count}-b{}k", block / 1024), timing, stream)?;
+            record(
+                format!("blocks-t{count}-b{}k", block / 1024),
+                timing,
+                stream,
+            )?;
         }
     }
     #[cfg(not(feature = "zlib-rs"))]
@@ -303,7 +328,8 @@ fn blocks_gzip(data: &[u8], level: u32, threads: usize, block: usize) -> Vec<u8>
         0 | 1 => 4,
         _ => 0,
     };
-    let mut writer = parallel::ParallelDeflate::with_threads(Vec::new(), level, threads, block);
+    let mut writer =
+        parallel::ParallelDeflate::with_threads(Vec::new(), deflate::way(level), threads, block);
     writer
         .sink_mut()
         .extend_from_slice(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, extra, 255]);
@@ -345,4 +371,209 @@ fn gzp_gzip(data: &[u8], level: u32, threads: usize) -> Vec<u8> {
     }
     writer.finish().expect("gzp");
     std::mem::take(&mut *buffer.lock().expect("unpoisoned"))
+}
+
+/// Ways named `m1` to `m9` (miniz_oxide called directly) and `z1` to `z9`
+/// (zlib-rs through flate2), with ranges such as `z1-9`.
+#[cfg(feature = "zlib-rs")]
+fn parse_ways(text: &str) -> io::Result<Vec<Way>> {
+    let mut found = Vec::new();
+    for part in text.split(',') {
+        let (backend, levels) = match part.split_at(1) {
+            ("m", levels) => (Backend::MinizOxide, levels),
+            ("z", levels) => (Backend::ZlibRs, levels),
+            _ => return Err(io::Error::other(format!("unknown way {part}"))),
+        };
+        for level in numbers(levels)? {
+            let level = u8::try_from(level).map_err(io::Error::other)?;
+            found.push(Way { backend, level });
+        }
+    }
+    Ok(found)
+}
+
+#[cfg(feature = "zlib-rs")]
+fn way_name(way: Way) -> String {
+    match way.backend {
+        Backend::MinizOxide => format!("miniz_oxide {}", way.level),
+        Backend::ZlibRs => format!("zlib-rs {}", way.level),
+    }
+}
+
+/// Raw Deflate of `data` in one write, as `deflate` does for flate2.
+#[cfg(feature = "zlib-rs")]
+fn deflate_way(data: &[u8], way: Way) -> Vec<u8> {
+    match way.backend {
+        Backend::MinizOxide => {
+            let mut writer = MinizWriter::new(Vec::new(), miniz_oxide::DataFormat::Raw, way.level);
+            writer.write_all(data).expect("memory");
+            writer.finish().expect("memory")
+        }
+        Backend::ZlibRs => deflate(data, u32::from(way.level)),
+    }
+}
+
+/// gzip of `data` on one thread, in writes of [`WRITE`] bytes, as ArcForge
+/// wrote a TAR before the parallel writer.
+#[cfg(feature = "zlib-rs")]
+fn gzip_way(data: &[u8], way: Way) -> Vec<u8> {
+    match way.backend {
+        Backend::MinizOxide => {
+            let extra = match way.level {
+                9.. => 2,
+                0 | 1 => 4,
+                _ => 0,
+            };
+            let mut stream = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, extra, 255];
+            let mut writer = MinizWriter::new(stream, miniz_oxide::DataFormat::Raw, way.level);
+            for chunk in data.chunks(WRITE) {
+                writer.write_all(chunk).expect("memory");
+            }
+            stream = writer.finish().expect("memory");
+            stream.extend_from_slice(&crc32fast::hash(data).to_le_bytes());
+            stream.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            stream
+        }
+        Backend::ZlibRs => gzip(data, u32::from(way.level)),
+    }
+}
+
+/// ArcForge's block writer at `way`, with its header and trailer.
+#[cfg(feature = "zlib-rs")]
+fn blocks_gzip_way(data: &[u8], way: Way, threads: usize) -> Vec<u8> {
+    let extra = match way.level {
+        9.. => 2,
+        0 | 1 => 4,
+        _ => 0,
+    };
+    let mut writer =
+        parallel::ParallelDeflate::with_threads(Vec::new(), way, threads, parallel::BLOCK);
+    writer
+        .sink_mut()
+        .extend_from_slice(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, extra, 255]);
+    for chunk in data.chunks(WRITE) {
+        writer.write_all(chunk).expect("memory");
+    }
+    let (mut stream, crc, size) = writer.finish().expect("memory");
+    stream.extend_from_slice(&crc.to_le_bytes());
+    stream.extend_from_slice(&size.to_le_bytes());
+    stream
+}
+
+/// Each way on each file alone, on a TAR on one thread, and on a TAR
+/// through the parallel writer; then decoding each by zlib-rs.
+#[cfg(feature = "zlib-rs")]
+fn ways(arguments: &[String]) -> io::Result<Value> {
+    let [folder, tar_path, ..] = arguments else {
+        return Err(usage());
+    };
+    let ways = parse_ways(option(arguments, "--ways").unwrap_or("m1-9,z1-9"))?;
+    let runs: usize = option(arguments, "--runs")
+        .unwrap_or("3")
+        .parse()
+        .map_err(io::Error::other)?;
+    let most = parallel::default_threads();
+    let threads: usize = match option(arguments, "--threads") {
+        Some(text) => text.parse().map_err(io::Error::other)?,
+        None => most,
+    };
+    let files = files(Path::new(folder))?;
+    let tar = fs::read(tar_path)?;
+    let file_bytes: usize = files.iter().map(|(_, data)| data.len()).sum();
+    let mut rows = Vec::new();
+    for &way in &ways {
+        let (compress, streams) = measure(runs, || {
+            files
+                .iter()
+                .map(|(_, data)| deflate_way(data, way))
+                .collect::<Vec<_>>()
+        });
+        let (decompress, decoded) = measure(runs, || {
+            streams
+                .iter()
+                .zip(&files)
+                .map(|(stream, (_, data))| inflate(stream, data.len()))
+                .collect::<Vec<_>>()
+        });
+        for ((path, data), back) in files.iter().zip(&decoded) {
+            assert!(data == back, "{} did not round-trip", path.display());
+        }
+        rows.push(json!({
+            "input": "files",
+            "way": way_name(way),
+            "compressed_bytes": streams.iter().map(Vec::len).sum::<usize>(),
+            "compress": compress,
+            "decompress": decompress,
+        }));
+        let (compress, stream) = measure(runs, || gzip_way(&tar, way));
+        assert!(
+            gunzip(&stream, tar.len()) == tar,
+            "the TAR did not round-trip"
+        );
+        rows.push(json!({
+            "input": "tar-one-thread",
+            "way": way_name(way),
+            "compressed_bytes": stream.len(),
+            "compress": compress,
+        }));
+        let (compress, stream) = measure(runs, || blocks_gzip_way(&tar, way, threads));
+        let (decompress, decoded) = measure(runs, || gunzip(&stream, tar.len()));
+        assert!(decoded == tar, "the TAR did not round-trip");
+        rows.push(json!({
+            "input": "tar-blocks",
+            "way": way_name(way),
+            "compressed_bytes": stream.len(),
+            "compress": compress,
+            "decompress": decompress,
+        }));
+    }
+    Ok(json!({
+        "backend": backend(),
+        "runs": runs,
+        "threads": threads,
+        "files": { "path": folder, "count": files.len(), "bytes": file_bytes },
+        "tar": { "path": tar_path, "bytes": tar.len() },
+        "results": rows,
+    }))
+}
+
+/// Each way on each file alone, file by file.
+#[cfg(feature = "zlib-rs")]
+fn each_file(arguments: &[String]) -> io::Result<Value> {
+    let [folder, ..] = arguments else {
+        return Err(usage());
+    };
+    let ways = parse_ways(option(arguments, "--ways").unwrap_or("m1,z1,z2"))?;
+    let runs: usize = option(arguments, "--runs")
+        .unwrap_or("5")
+        .parse()
+        .map_err(io::Error::other)?;
+    let root = Path::new(folder);
+    let files = files(root)?;
+    let mut rows = Vec::new();
+    for (path, data) in &files {
+        let mut row = serde_json::Map::new();
+        let name = path.strip_prefix(root).unwrap_or(path);
+        row.insert("file".into(), json!(name.to_string_lossy()));
+        row.insert("bytes".into(), json!(data.len()));
+        for &way in &ways {
+            let (compress, stream) = measure(runs, || deflate_way(data, way));
+            assert!(
+                inflate(&stream, data.len()) == *data,
+                "{} did not round-trip",
+                path.display()
+            );
+            row.insert(
+                way_name(way),
+                json!({ "compressed_bytes": stream.len(), "compress": compress }),
+            );
+        }
+        rows.push(Value::Object(row));
+    }
+    Ok(json!({
+        "backend": backend(),
+        "runs": runs,
+        "files": { "path": folder, "count": files.len() },
+        "results": rows,
+    }))
 }
