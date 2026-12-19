@@ -693,10 +693,18 @@ fn create_stores_links_and_warns_about_one_that_leads_out() {
     let source = sample(&fixture);
     std::os::unix::fs::symlink("readings.csv", source.join("latest.csv")).unwrap();
     std::os::unix::fs::symlink("/etc/hosts", source.join("hosts")).unwrap();
+    // The warning quotes a target once: a quote and a format character in
+    // it are escaped, and the text is not escaped again.
+    std::os::unix::fs::symlink("/tmp/say \"hi\"\u{202e}", source.join("quoted")).unwrap();
     let warning = "\"Field Notes/hosts\" is a link to the absolute path \"/etc/hosts\". It is \
                    stored as it is, as tar stores it, so the archive shows a path of this \
                    computer. ArcForge's extraction does not create it as a link; other tools \
                    may, and it then points to that path on their system.";
+    let quoted = "\"Field Notes/quoted\" is a link to the absolute path \
+                  \"/tmp/say \\\"hi\\\"\\u{202e}\". It is stored as it is, as tar stores it, \
+                  so the archive shows a path of this computer. ArcForge's extraction does \
+                  not create it as a link; other tools may, and it then points to that path \
+                  on their system.";
     for (name, format) in [("links.tar.gz", "tar.gz"), ("links.zip", "zip")] {
         let archive = fixture.0.join(name);
         let args = ["--json", "--format", format];
@@ -705,7 +713,11 @@ fn create_stores_links_and_warns_about_one_that_leads_out() {
             &[&source],
             &[&args[..], &["--dry-run"]].concat(),
         ));
-        assert_eq!(plan["data"]["warnings"], json!([warning]), "{format}");
+        assert_eq!(
+            plan["data"]["warnings"],
+            json!([warning, quoted]),
+            "{format}"
+        );
         let items = plan["data"]["plan"]["items"].as_array().unwrap();
         let hosts = items
             .iter()
@@ -719,11 +731,32 @@ fn create_stores_links_and_warns_about_one_that_leads_out() {
         let text = create(&archive, &[&source], &["--format", format, "--dry-run"]);
         let text = String::from_utf8(text.stdout).unwrap();
         assert!(text.contains("link to /etc/hosts"), "{text}");
-        assert!(text.contains(&format!("Warning: {warning}")), "{text}");
+        assert!(text.contains(&format!("Warning: {warning}\n")), "{text}");
+        assert!(text.contains(&format!("Warning: {quoted}\n")), "{text}");
         assert!(!archive.exists());
 
         let created = success(create(&archive, &[&source], &args));
-        assert_eq!(created["data"]["warnings"], json!([warning]), "{format}");
+        assert_eq!(
+            created["data"]["warnings"],
+            json!([warning, quoted]),
+            "{format}"
+        );
+        let report = &created["data"]["report"];
+        assert_eq!(
+            (&report["files"], &report["links"], &report["folders"]),
+            (&json!(3), &json!(3), &json!(2)),
+            "{format}"
+        );
+        // The text counts the links apart from the files too.
+        let again = fixture.0.join(format!("text-{name}"));
+        let text = create(&again, &[&source], &["--format", format]);
+        assert!(text.status.success());
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(
+            text.contains(" with 3 files, 3 links and 2 folders"),
+            "{text}"
+        );
+        assert!(text.contains(&format!("Warning: {quoted}\n")), "{text}");
         let listed = success(cli("list", &archive, &["--json"]));
         let entries = listed["data"]["entries"].as_array().unwrap();
         for (path, kind) in [

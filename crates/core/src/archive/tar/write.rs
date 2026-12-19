@@ -734,11 +734,12 @@ fn write_tar(
     guard: &mut CreationGuard<'_>,
 ) -> Result<CreatedArchive, ArchiveError> {
     let planned = planned(inputs, options, skip_problems, cancel)?;
-    let files = planned
+    let links = planned
         .iter()
-        .filter(|entry| !entry.input.directory)
+        .filter(|entry| entry.input.link.is_some())
         .count();
-    let folders = planned.len() - files;
+    let folders = planned.iter().filter(|entry| entry.input.directory).count();
+    let files = planned.len() - folders - links;
     let bytes_total = inputs.preview().summary().bytes;
     let staging = StagingZip::new(target)?;
     let file = staging.create_file()?;
@@ -881,6 +882,7 @@ fn write_tar(
             destination: target.path.to_string_lossy().into_owned(),
             format: options.variant.id().into(),
             files,
+            links,
             folders,
             skipped: inputs.preview().summary().skipped,
             bytes_written,

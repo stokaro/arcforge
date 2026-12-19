@@ -157,6 +157,13 @@ fn zip_and_tar_store_links_inside_the_archive_as_links() {
         let output = archive.directory.join(name);
         let created =
             create(&plan, &output, &options).unwrap_or_else(|error| panic!("{name}: {error}"));
+        // The report counts links apart from files.
+        let report = &created.report;
+        assert_eq!(
+            (report.files, report.links, report.folders),
+            (2, 2, 4),
+            "{name}"
+        );
         let snapshot = &created.snapshot;
         assert_eq!(
             link_target(snapshot, "root/links/file").as_deref(),
@@ -578,6 +585,7 @@ fn formats_that_do_not_store_links_leave_them_out_and_say_so() {
         let created = create(&plan, &archive.directory.join(name), &options)
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(created.report.skipped, 3, "{name}");
+        assert_eq!((created.report.files, created.report.links), (2, 0));
         let mut names: Vec<_> = created
             .snapshot
             .entries

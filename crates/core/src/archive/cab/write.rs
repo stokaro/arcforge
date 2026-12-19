@@ -407,6 +407,7 @@ fn write_cabinet(
             destination: target.path.to_string_lossy().into_owned(),
             format: "cab".into(),
             files: plan.files.len(),
+            links: 0,
             folders: plan.folders.len(),
             skipped: inputs.preview().summary().skipped,
             bytes_written: u64::from(plan.cabinet_size),
