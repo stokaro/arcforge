@@ -109,7 +109,14 @@ it cannot preserve. ArcForge uses the vendored AES decoder in its bounded
 streaming chain. The vendored adaptation exposes the decoder, redacts password
 debug output, and clears cached keys and password bytes when their last handle
 is dropped. The writer uses the reference tool's 2^19 work factor and uses
-64-bit lengths for encrypted streams and headers. The
+64-bit lengths for encrypted streams and headers. For a packed header,
+`write_encoded_header` in [`src/writer.rs`](vendor/sevenz-rust2/src/writer.rs)
+writes the header's CRC-32 with its block in the unpack info and no
+substreams info, as 7-Zip writes it, through the added
+`write_with_block_crcs` in
+[`src/writer/unpack_info.rs`](vendor/sevenz-rust2/src/writer/unpack_info.rs)
+(2026-12-19): the reader checks a packed header only against a CRC there,
+and KArchive 6.24 counts a substreams info there among the files' sizes. The
 [upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
 the [dependency source notices](licenses/dependency-source-notices.md)
 include its full text for binary distribution.

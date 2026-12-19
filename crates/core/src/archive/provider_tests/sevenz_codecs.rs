@@ -440,3 +440,103 @@ fn created_7z_archives_round_trip_in_every_mode() {
         assert_eq!(found, expected, "{case}");
     }
 }
+
+/// The number at the start of a 7z header's `bytes`, and what follows it.
+fn header_number(bytes: &[u8]) -> (u64, &[u8]) {
+    let extra = bytes[0].leading_ones() as usize;
+    let mut value = [0; 8];
+    value[..extra].copy_from_slice(&bytes[1..=extra]);
+    if extra < value.len() {
+        value[extra] = bytes[0] & (0x7f >> extra);
+    }
+    (u64::from_le_bytes(value), &bytes[1 + extra..])
+}
+
+/// A new 7z keeps the CRC-32 of its packed header with the header's block,
+/// in the unpack info, and writes no substreams info for it, as 7-Zip
+/// does. KArchive 6, which Dolphin and Ark read 7z with, adds the size of
+/// such a substream to the sizes it gives the files, so the first file
+/// with data was read with the header's size and every other one with the
+/// size and offset of the file before it. The parser checks the header
+/// against the CRC only where it now is.
+#[test]
+fn a_created_7z_keeps_its_packed_header_crc_with_its_block() {
+    let place = TempArchive::new(b"");
+    let input = place.directory.join("input");
+    fs::create_dir_all(input.join("sub/empty")).unwrap();
+    fs::write(input.join("a.txt"), b"alpha\n".repeat(4)).unwrap();
+    fs::write(input.join("b.txt"), b"bravo\n".repeat(6)).unwrap();
+    fs::write(input.join("blank.txt"), b"").unwrap();
+    fs::write(input.join("sub/c.txt"), b"charlie\n").unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&input),
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    for solid in [true, false] {
+        let destination = place.directory.join(format!("solid-{solid}.7z"));
+        create_archive_encrypted(
+            &inputs,
+            &destination,
+            &CreateOptions {
+                format: CreateFormat::SevenZip(SevenZipWriteOptions {
+                    solid,
+                    ..SevenZipWriteOptions::level(5)
+                }),
+                ..CreateOptions::default()
+            },
+            None,
+            &StreamLimits::user_started(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let mut bytes = fs::read(&destination).unwrap();
+        let start = super::sevenz::next_header(&bytes);
+        let size = u64::from_le_bytes(bytes[20..28].try_into().unwrap()) as usize;
+        let descriptor = &bytes[start..start + size];
+
+        // kEncodedHeader, and the pack info of its one packed stream, with
+        // the stream's CRC, which this writer adds and 7-Zip leaves out.
+        let rest = descriptor
+            .strip_prefix(&[0x17, 0x06])
+            .expect("a packed header");
+        let (_, rest) = header_number(rest);
+        let (streams, rest) = header_number(rest);
+        assert_eq!(streams, 1);
+        let (_, rest) = header_number(rest.strip_prefix(&[0x09]).unwrap());
+        let rest = rest.strip_prefix(&[0x0a, 0x01]).unwrap();
+        let rest = rest[4..].strip_prefix(&[0x00]).unwrap();
+        // The unpack info: one block of one LZMA coder with five bytes of
+        // properties, and its decoded size.
+        let rest = rest
+            .strip_prefix(&[0x07, 0x0b, 0x01, 0x00, 0x01, 0x23, 0x03, 0x01, 0x01, 0x05])
+            .unwrap();
+        let (decoded, rest) = header_number(rest[5..].strip_prefix(&[0x0c]).unwrap());
+        assert!(decoded > 0);
+        // Then the block's CRC, defined, the ends of the unpack info and the
+        // streams info, and nothing else: no kSubStreamsInfo (0x08).
+        assert_eq!(rest.len(), 2 + 4 + 2, "solid {solid}: {rest:02x?}");
+        assert_eq!(rest[..2], [0x0a, 0x01], "solid {solid}");
+        assert_eq!(rest[6..], [0x00, 0x00], "solid {solid}");
+
+        // The CRC is checked: the header no longer opens with another.
+        let at = start + size - 6;
+        bytes[at] ^= 1;
+        let damaged = TempArchive::new(&super::sevenz::with_start_header_crcs(bytes));
+        let error = open_archive_with_password(
+            &damaged.path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::InvalidArchive(_)),
+            "solid {solid}: {error:?}"
+        );
+    }
+}

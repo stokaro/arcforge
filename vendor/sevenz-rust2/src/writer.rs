@@ -612,8 +612,8 @@ impl<W: Write + Seek> ArchiveWriter<W> {
         header.write_u8(K_ENCODED_HEADER)?;
 
         pack_info.write_to(header)?;
-        unpack_info.write_to(header)?;
-        unpack_info.write_substreams(header)?;
+        // ArcForge: the header's CRC goes with its block, where 7-Zip writes it.
+        unpack_info.write_with_block_crcs(header)?;
 
         header.write_u8(K_END)?;
 
