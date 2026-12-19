@@ -1,0 +1,2191 @@
+{
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "version": "Darwin Kernel Version 27.2.0: Wed Oct 14 23:47:21 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T6030",
+  "machine": "arm64",
+  "processor": "arm"
+ },
+ "cpus": 11,
+ "tools": {
+  "miniz": {
+   "path": "bin/afc-miniz",
+   "sha256": "8e4618dacaf24c40d04746bcc091ed75e6dc4f82aea56f53781136a8ff1d1699"
+  },
+  "zlib-rs": {
+   "path": "bin/afc-zlibrs",
+   "sha256": "b62edb7d474d5297e03405d63a43fedaad8896805e1ff6fbdeac515a3e189f09"
+  },
+  "parallel": {
+   "path": "bin/afc-parallel",
+   "sha256": "55b2e3c7be8990eb0b9d25b367c99abefa6046253605e7a58bd575774c81182b"
+  },
+  "ouch": {
+   "path": "tools/ouch-aarch64-apple-darwin/ouch",
+   "sha256": "1cf1e50184033ddcdcc07fc5128ac55255b6abd97546d40db592e7a9e693fc1d"
+  }
+ },
+ "inputs": {
+  "compiler": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+  "input.zip": {
+   "bytes": 6359222,
+   "sha256": "9b4c544ef5c820bc786100233ba716ccd805d1f913d7dc6f98c90cd100603721"
+  },
+  "input.tar.gz": {
+   "bytes": 5413151,
+   "sha256": "20f09495783e62c0a4ab87dd5987459b9f8806643364886903e72da8738e9a56"
+  }
+ },
+ "validations": {
+  "targz-create miniz": {
+   "exit_code": 0,
+   "bytes": 5352396,
+   "sha256": "06ce61cdd49a6e4826326010cd436d4bf96f3b406bcc4a927f4b9a657efb75d8",
+   "gzip_xfl": 0,
+   "gzip_os": 255,
+   "tar_dialect": "POSIX ustar or pax",
+   "readers": {
+    "gzip -t": 0,
+    "bsdtar -tzf": 0,
+    "tar -tzf": 0,
+    "gzip header": "1f8b08000000000000ff"
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "targz-create zlib-rs": {
+   "exit_code": 0,
+   "bytes": 5372845,
+   "sha256": "2736ad6be16cbb0fb9d30354c13701e2b669d5f560e1d0de0366813f00f31124",
+   "gzip_xfl": 0,
+   "gzip_os": 255,
+   "tar_dialect": "POSIX ustar or pax",
+   "readers": {
+    "gzip -t": 0,
+    "bsdtar -tzf": 0,
+    "tar -tzf": 0,
+    "gzip header": "1f8b08000000000000ff"
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "targz-create parallel": {
+   "exit_code": 0,
+   "bytes": 5373557,
+   "sha256": "cbac3c70bf79574f4836a720226b26a5adee57fdda3fdf507248fb927ad2b2d8",
+   "gzip_xfl": 0,
+   "gzip_os": 255,
+   "tar_dialect": "POSIX ustar or pax",
+   "readers": {
+    "gzip -t": 0,
+    "bsdtar -tzf": 0,
+    "tar -tzf": 0,
+    "gzip header": "1f8b08000000000000ff"
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "targz-create ouch": {
+   "exit_code": 0,
+   "bytes": 5455278,
+   "sha256": "e53ef2984ef52612415162b3c5c1f0acae80ad01bc045b45f11d778c99f35035",
+   "gzip_xfl": 0,
+   "gzip_os": 255,
+   "tar_dialect": "GNU",
+   "readers": {
+    "gzip -t": 0,
+    "bsdtar -tzf": 0,
+    "tar -tzf": 0,
+    "gzip header": "1f8b08000000000000ff"
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-create miniz": {
+   "exit_code": 0,
+   "bytes": 6300810,
+   "sha256": "74f29e8af9bc60fd3283d5c4f01bf8865fa8d6f1e2c63579a961806fa0fbf4b4",
+   "zip_methods": {
+    "store": 324,
+    "deflate": 2163
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-create zlib-rs": {
+   "exit_code": 0,
+   "bytes": 6307906,
+   "sha256": "c20138327e7b0c23756aac6af4b1476f4e42b20cf269a105a94f130bb2de3e5e",
+   "zip_methods": {
+    "store": 324,
+    "deflate": 2163
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-create parallel": {
+   "exit_code": 0,
+   "bytes": 6307906,
+   "sha256": "c20138327e7b0c23756aac6af4b1476f4e42b20cf269a105a94f130bb2de3e5e",
+   "zip_methods": {
+    "store": 324,
+    "deflate": 2163
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-create ouch": {
+   "exit_code": 0,
+   "bytes": 6315881,
+   "sha256": "4edcb94375c42a470e4c93349babc894214ea4e1e5032de1033037ebbb7f70d7",
+   "zip_methods": {
+    "store": 324,
+    "deflate": 2163
+   },
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "targz-extract miniz": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "targz-extract zlib-rs": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "targz-extract parallel": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "targz-extract ouch": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-extract miniz": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-extract zlib-rs": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-extract parallel": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  },
+  "zip-extract ouch": {
+   "exit_code": 0,
+   "mismatches": {
+    "count": 0,
+    "first": []
+   },
+   "round_trip": true
+  }
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "case": "targz-create",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz create output.tar.gz compiler",
+   "started": "2026-12-19T12:30:42+0100",
+   "load_before": [
+    21.06640625,
+    29.0712890625,
+    40.49462890625
+   ],
+   "load_after": [
+    23.17626953125,
+    29.08251953125,
+    40.294921875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 1.0500971583,
+    "stddev": 0.4545754000672147,
+    "median": 0.857439896,
+    "min": 0.650873833,
+    "max": 1.979440666
+   },
+   "user": {
+    "mean": 0.5907351,
+    "stddev": 0.06315752087079135,
+    "median": 0.5884195,
+    "min": 0.516331,
+    "max": 0.664665
+   },
+   "system": {
+    "mean": 0.16639379999999998,
+    "stddev": 0.03510372499639066,
+    "median": 0.1651165,
+    "min": 0.123209,
+    "max": 0.221192
+   },
+   "cpu": {
+    "mean": 0.7571288999999999,
+    "stddev": 0.09763311838652793,
+    "median": 0.752926,
+    "min": 0.63954,
+    "max": 0.881391
+   },
+   "peak_bytes": {
+    "mean": 25162547.2,
+    "stddev": 778993.6823016958,
+    "median": 24936448.0,
+    "min": 24297472.0,
+    "max": 26312704.0
+   },
+   "instructions": {
+    "mean": 6522626348.7,
+    "stddev": 43727545.01235936,
+    "median": 6507948348.0,
+    "min": 6480748073.0,
+    "max": 6608217314.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "targz-create",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs create output.tar.gz compiler",
+   "started": "2026-12-19T12:30:55+0100",
+   "load_before": [
+    23.17626953125,
+    29.08251953125,
+    40.294921875
+   ],
+   "load_after": [
+    25.6181640625,
+    29.42236328125,
+    40.28466796875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.5034713751,
+    "stddev": 0.08221427908687963,
+    "median": 0.47999202100000005,
+    "min": 0.424202542,
+    "max": 0.691007958
+   },
+   "user": {
+    "mean": 0.32348809999999995,
+    "stddev": 0.029414469396502416,
+    "median": 0.313956,
+    "min": 0.29139499999999996,
+    "max": 0.37761999999999996
+   },
+   "system": {
+    "mean": 0.15441149999999998,
+    "stddev": 0.019726123656207777,
+    "median": 0.15314499999999998,
+    "min": 0.126378,
+    "max": 0.184778
+   },
+   "cpu": {
+    "mean": 0.4778995999999999,
+    "stddev": 0.04872158369347203,
+    "median": 0.466149,
+    "min": 0.41777299999999995,
+    "max": 0.562398
+   },
+   "peak_bytes": {
+    "mean": 25477120.0,
+    "stddev": 748382.0320285029,
+    "median": 25059328.0,
+    "min": 24756224.0,
+    "max": 26607616.0
+   },
+   "instructions": {
+    "mean": 4486985064.3,
+    "stddev": 21027503.863913532,
+    "median": 4478491800.5,
+    "min": 4463495324.0,
+    "max": 4519477173.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "targz-create",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel create output.tar.gz compiler",
+   "started": "2026-12-19T12:31:05+0100",
+   "load_before": [
+    25.6181640625,
+    29.42236328125,
+    40.28466796875
+   ],
+   "load_after": [
+    25.248046875,
+    29.2822265625,
+    40.17138671875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.2877250415,
+    "stddev": 0.029338203365736223,
+    "median": 0.286979417,
+    "min": 0.23419083300000001,
+    "max": 0.331957
+   },
+   "user": {
+    "mean": 0.43494019999999994,
+    "stddev": 0.027865975277707004,
+    "median": 0.4446215,
+    "min": 0.368451,
+    "max": 0.45922799999999997
+   },
+   "system": {
+    "mean": 0.1551678,
+    "stddev": 0.013164043998711033,
+    "median": 0.15355,
+    "min": 0.133176,
+    "max": 0.180299
+   },
+   "cpu": {
+    "mean": 0.5901080000000001,
+    "stddev": 0.03622295830301858,
+    "median": 0.6019895,
+    "min": 0.5016269999999999,
+    "max": 0.630244
+   },
+   "peak_bytes": {
+    "mean": 31748915.2,
+    "stddev": 979447.1588379504,
+    "median": 31776768.0,
+    "min": 30179328.0,
+    "max": 33538048.0
+   },
+   "instructions": {
+    "mean": 4661012389.3,
+    "stddev": 33288348.47053559,
+    "median": 4673428564.5,
+    "min": 4610918594.0,
+    "max": 4702182795.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "targz-create",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch compress compiler output.tar.gz",
+   "started": "2026-12-19T12:31:10+0100",
+   "load_before": [
+    25.248046875,
+    29.2822265625,
+    40.17138671875
+   ],
+   "load_after": [
+    25.248046875,
+    29.2822265625,
+    40.17138671875
+   ],
+   "runs": 24,
+   "wall": {
+    "mean": 0.1122870710416667,
+    "stddev": 0.015598234558028841,
+    "median": 0.11043362500000001,
+    "min": 0.09635350000000001,
+    "max": 0.16789920800000002
+   },
+   "user": {
+    "mean": 0.30301091666666663,
+    "stddev": 0.015391991084910715,
+    "median": 0.299941,
+    "min": 0.278708,
+    "max": 0.336763
+   },
+   "system": {
+    "mean": 0.10647741666666667,
+    "stddev": 0.00871411116431607,
+    "median": 0.104636,
+    "min": 0.09527999999999999,
+    "max": 0.124804
+   },
+   "cpu": {
+    "mean": 0.4094883333333334,
+    "stddev": 0.020288912640773232,
+    "median": 0.40735,
+    "min": 0.37994399999999995,
+    "max": 0.452654
+   },
+   "peak_bytes": {
+    "mean": 14897834.666666666,
+    "stddev": 1033367.0348809599,
+    "median": 14647296.0,
+    "min": 13697024.0,
+    "max": 17973248.0
+   },
+   "instructions": {
+    "mean": 3346495387.2083335,
+    "stddev": 117512193.63322528,
+    "median": 3323200082.5,
+    "min": 3233074562.0,
+    "max": 3566106873.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-create",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz create output.zip compiler",
+   "started": "2026-12-19T12:31:13+0100",
+   "load_before": [
+    25.248046875,
+    29.2822265625,
+    40.17138671875
+   ],
+   "load_after": [
+    30.87548828125,
+    30.341796875,
+    40.359375
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 1.0498828625,
+    "stddev": 0.35742616298099583,
+    "median": 0.9083842705,
+    "min": 0.8096573340000001,
+    "max": 1.821513584
+   },
+   "user": {
+    "mean": 0.47265999999999997,
+    "stddev": 0.022554484875518657,
+    "median": 0.477699,
+    "min": 0.43867799999999996,
+    "max": 0.5005689999999999
+   },
+   "system": {
+    "mean": 0.336143,
+    "stddev": 0.02035924428852898,
+    "median": 0.339244,
+    "min": 0.305931,
+    "max": 0.36319199999999996
+   },
+   "cpu": {
+    "mean": 0.8088029999999998,
+    "stddev": 0.04186598446896423,
+    "median": 0.8176824999999999,
+    "min": 0.744609,
+    "max": 0.8579539999999999
+   },
+   "peak_bytes": {
+    "mean": 22447718.4,
+    "stddev": 394688.561208905,
+    "median": 22405120.0,
+    "min": 21921792.0,
+    "max": 23199744.0
+   },
+   "instructions": {
+    "mean": 7372909285.4,
+    "stddev": 19534992.091921963,
+    "median": 7379472912.5,
+    "min": 7341346114.0,
+    "max": 7395725381.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-create",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs create output.zip compiler",
+   "started": "2026-12-19T12:31:29+0100",
+   "load_before": [
+    30.87548828125,
+    30.341796875,
+    40.359375
+   ],
+   "load_after": [
+    32.53759765625,
+    30.77197265625,
+    40.33935546875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.7457542209000001,
+    "stddev": 0.2134018739155932,
+    "median": 0.7025975835,
+    "min": 0.5719143750000001,
+    "max": 1.295651875
+   },
+   "user": {
+    "mean": 0.30812209999999995,
+    "stddev": 0.029915017556961812,
+    "median": 0.3060075,
+    "min": 0.27370099999999997,
+    "max": 0.351476
+   },
+   "system": {
+    "mean": 0.3112005,
+    "stddev": 0.04376249437144906,
+    "median": 0.3136225,
+    "min": 0.262482,
+    "max": 0.379835
+   },
+   "cpu": {
+    "mean": 0.6193226000000001,
+    "stddev": 0.07217792741582739,
+    "median": 0.6230629999999999,
+    "min": 0.537245,
+    "max": 0.731311
+   },
+   "peak_bytes": {
+    "mean": 22455910.4,
+    "stddev": 487694.3145872331,
+    "median": 22274048.0,
+    "min": 22085632.0,
+    "max": 23707648.0
+   },
+   "instructions": {
+    "mean": 6262981725.2,
+    "stddev": 16792371.270775817,
+    "median": 6268647967.0,
+    "min": 6239142905.0,
+    "max": 6282100253.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-create",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel create output.zip compiler",
+   "started": "2026-12-19T12:31:42+0100",
+   "load_before": [
+    32.53759765625,
+    30.77197265625,
+    40.33935546875
+   ],
+   "load_after": [
+    33.07568359375,
+    30.94384765625,
+    40.2880859375
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.826046525,
+    "stddev": 0.5662540496819134,
+    "median": 0.6417933125,
+    "min": 0.55518975,
+    "max": 2.4199495410000003
+   },
+   "user": {
+    "mean": 0.3050034,
+    "stddev": 0.027907884095916536,
+    "median": 0.302023,
+    "min": 0.27258899999999997,
+    "max": 0.349427
+   },
+   "system": {
+    "mean": 0.3096516,
+    "stddev": 0.04211398844722895,
+    "median": 0.302481,
+    "min": 0.255535,
+    "max": 0.378446
+   },
+   "cpu": {
+    "mean": 0.614655,
+    "stddev": 0.06949368269290544,
+    "median": 0.6045039999999999,
+    "min": 0.5299229999999999,
+    "max": 0.727873
+   },
+   "peak_bytes": {
+    "mean": 22491955.2,
+    "stddev": 427298.29386371817,
+    "median": 22265856.0,
+    "min": 22102016.0,
+    "max": 23248896.0
+   },
+   "instructions": {
+    "mean": 6270447592.1,
+    "stddev": 28270579.10365785,
+    "median": 6263745522.5,
+    "min": 6237223931.0,
+    "max": 6323983988.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-create",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch compress compiler output.zip",
+   "started": "2026-12-19T12:31:53+0100",
+   "load_before": [
+    33.07568359375,
+    30.94384765625,
+    40.2880859375
+   ],
+   "load_after": [
+    32.1083984375,
+    30.7783203125,
+    40.1748046875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.46496628310000004,
+    "stddev": 0.16531993061871086,
+    "median": 0.4382310205,
+    "min": 0.318502958,
+    "max": 0.8068502080000001
+   },
+   "user": {
+    "mean": 0.250838,
+    "stddev": 0.022881630157544863,
+    "median": 0.2597665,
+    "min": 0.22242199999999998,
+    "max": 0.27782799999999996
+   },
+   "system": {
+    "mean": 0.13644910000000002,
+    "stddev": 0.027153177409528582,
+    "median": 0.1505135,
+    "min": 0.10284599999999999,
+    "max": 0.163799
+   },
+   "cpu": {
+    "mean": 0.38728709999999994,
+    "stddev": 0.049446658025368885,
+    "median": 0.4137615,
+    "min": 0.325501,
+    "max": 0.44081299999999995
+   },
+   "peak_bytes": {
+    "mean": 14639104.0,
+    "stddev": 212255.54731345264,
+    "median": 14606336.0,
+    "min": 14352384.0,
+    "max": 14958592.0
+   },
+   "instructions": {
+    "mean": 3481802893.7,
+    "stddev": 160485391.19220832,
+    "median": 3496494114.5,
+    "min": 3316378768.0,
+    "max": 3651054267.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "targz-extract",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz extract input.tar.gz -o output",
+   "started": "2026-12-19T12:31:59+0100",
+   "load_before": [
+    32.1083984375,
+    30.7783203125,
+    40.1748046875
+   ],
+   "load_after": [
+    33.85302734375,
+    31.20947265625,
+    40.21826171875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.5154291750000001,
+    "stddev": 0.13562854721049325,
+    "median": 0.5260443335,
+    "min": 0.318261,
+    "max": 0.7010685830000001
+   },
+   "user": {
+    "mean": 0.10580769999999999,
+    "stddev": 0.003894645670661198,
+    "median": 0.10645949999999998,
+    "min": 0.100272,
+    "max": 0.110747
+   },
+   "system": {
+    "mean": 0.2696706,
+    "stddev": 0.0166576781108426,
+    "median": 0.26497699999999996,
+    "min": 0.247578,
+    "max": 0.29619
+   },
+   "cpu": {
+    "mean": 0.37547830000000004,
+    "stddev": 0.01907579830308552,
+    "median": 0.3723525,
+    "min": 0.34785,
+    "max": 0.406937
+   },
+   "peak_bytes": {
+    "mean": 17226137.6,
+    "stddev": 112508.76880709738,
+    "median": 17252352.0,
+    "min": 16973824.0,
+    "max": 17350656.0
+   },
+   "instructions": {
+    "mean": 3254510019.3,
+    "stddev": 57206281.58511434,
+    "median": 3269247991.5,
+    "min": 3144362904.0,
+    "max": 3320434498.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "targz-extract",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs extract input.tar.gz -o output",
+   "started": "2026-12-19T12:32:09+0100",
+   "load_before": [
+    33.85302734375,
+    31.20947265625,
+    40.21826171875
+   ],
+   "load_after": [
+    38.52001953125,
+    32.3603515625,
+    40.470703125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.5205512874000001,
+    "stddev": 0.13280186207400765,
+    "median": 0.5112135210000001,
+    "min": 0.342865833,
+    "max": 0.7097955420000001
+   },
+   "user": {
+    "mean": 0.06993150000000001,
+    "stddev": 0.0011081826213319836,
+    "median": 0.0702785,
+    "min": 0.06823499999999999,
+    "max": 0.071475
+   },
+   "system": {
+    "mean": 0.2938251,
+    "stddev": 0.02182578307338975,
+    "median": 0.295917,
+    "min": 0.26547499999999996,
+    "max": 0.327182
+   },
+   "cpu": {
+    "mean": 0.3637566,
+    "stddev": 0.022723621626453437,
+    "median": 0.36651199999999995,
+    "min": 0.333916,
+    "max": 0.398657
+   },
+   "peak_bytes": {
+    "mean": 17283481.6,
+    "stddev": 158933.24513644085,
+    "median": 17317888.0,
+    "min": 16924672.0,
+    "max": 17530880.0
+   },
+   "instructions": {
+    "mean": 3009224176.5,
+    "stddev": 101397166.07253516,
+    "median": 2964349275.0,
+    "min": 2907021628.0,
+    "max": 3184154057.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "targz-extract",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel extract input.tar.gz -o output",
+   "started": "2026-12-19T12:32:20+0100",
+   "load_before": [
+    38.52001953125,
+    32.3603515625,
+    40.470703125
+   ],
+   "load_after": [
+    41.42138671875,
+    33.18701171875,
+    40.6689453125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.6018419418,
+    "stddev": 0.15183076419687377,
+    "median": 0.5952657295000001,
+    "min": 0.43754708400000003,
+    "max": 0.8927257500000001
+   },
+   "user": {
+    "mean": 0.06953809999999999,
+    "stddev": 0.0020864950648289476,
+    "median": 0.069525,
+    "min": 0.066084,
+    "max": 0.073381
+   },
+   "system": {
+    "mean": 0.2924503,
+    "stddev": 0.025194133867717003,
+    "median": 0.2923535,
+    "min": 0.25920299999999996,
+    "max": 0.34219
+   },
+   "cpu": {
+    "mean": 0.3619884,
+    "stddev": 0.026889923437765487,
+    "median": 0.3627315,
+    "min": 0.32687999999999995,
+    "max": 0.415571
+   },
+   "peak_bytes": {
+    "mean": 17507942.4,
+    "stddev": 69597.18868396274,
+    "median": 17489920.0,
+    "min": 17416192.0,
+    "max": 17629184.0
+   },
+   "instructions": {
+    "mean": 2938161006.0,
+    "stddev": 69557456.16438915,
+    "median": 2926609758.0,
+    "min": 2834381962.0,
+    "max": 3063630179.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "targz-extract",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch decompress input.tar.gz --dir output",
+   "started": "2026-12-19T12:32:30+0100",
+   "load_before": [
+    41.42138671875,
+    33.18701171875,
+    40.6689453125
+   ],
+   "load_after": [
+    46.99951171875,
+    34.77294921875,
+    41.1005859375
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 1.1147997167,
+    "stddev": 0.32489016384791447,
+    "median": 1.119426292,
+    "min": 0.6847575,
+    "max": 1.6664405420000001
+   },
+   "user": {
+    "mean": 0.0746414,
+    "stddev": 0.0033642314691141257,
+    "median": 0.07375849999999999,
+    "min": 0.070481,
+    "max": 0.081221
+   },
+   "system": {
+    "mean": 0.3878937,
+    "stddev": 0.021416613592930348,
+    "median": 0.3838125,
+    "min": 0.356662,
+    "max": 0.427766
+   },
+   "cpu": {
+    "mean": 0.46253510000000003,
+    "stddev": 0.024551696684750726,
+    "median": 0.4585855,
+    "min": 0.428268,
+    "max": 0.508987
+   },
+   "peak_bytes": {
+    "mean": 5024972.8,
+    "stddev": 28950.218409462053,
+    "median": 5021696.0,
+    "min": 4980736.0,
+    "max": 5062656.0
+   },
+   "instructions": {
+    "mean": 3955298072.6,
+    "stddev": 45065756.61422903,
+    "median": 3954122946.0,
+    "min": 3878361975.0,
+    "max": 4036130914.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-extract",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz extract input.zip -o output",
+   "started": "2026-12-19T12:32:48+0100",
+   "load_before": [
+    46.99951171875,
+    34.77294921875,
+    41.1005859375
+   ],
+   "load_after": [
+    52.7626953125,
+    37.11767578125,
+    41.76220703125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 1.2906789501,
+    "stddev": 0.19635556412893082,
+    "median": 1.3015214375,
+    "min": 1.042853875,
+    "max": 1.6021295420000001
+   },
+   "user": {
+    "mean": 0.13677319999999998,
+    "stddev": 0.006294428344002161,
+    "median": 0.13635799999999998,
+    "min": 0.127349,
+    "max": 0.14643799999999998
+   },
+   "system": {
+    "mean": 0.4638897,
+    "stddev": 0.03096290119571413,
+    "median": 0.46430099999999996,
+    "min": 0.41173499999999996,
+    "max": 0.506979
+   },
+   "cpu": {
+    "mean": 0.6006628999999999,
+    "stddev": 0.03687033438793007,
+    "median": 0.6032789999999999,
+    "min": 0.5390839999999999,
+    "max": 0.6534169999999999
+   },
+   "peak_bytes": {
+    "mean": 21700608.0,
+    "stddev": 267019.5493400769,
+    "median": 21651456.0,
+    "min": 21413888.0,
+    "max": 22315008.0
+   },
+   "instructions": {
+    "mean": 5367502898.3,
+    "stddev": 49985211.14891307,
+    "median": 5381288918.0,
+    "min": 5282823083.0,
+    "max": 5427744986.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-extract",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs extract input.zip -o output",
+   "started": "2026-12-19T12:33:10+0100",
+   "load_before": [
+    52.7626953125,
+    37.11767578125,
+    41.76220703125
+   ],
+   "load_after": [
+    48.9677734375,
+    36.8173828125,
+    41.6005859375
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.7664866290999999,
+    "stddev": 0.15364810330240278,
+    "median": 0.7357338330000001,
+    "min": 0.597012917,
+    "max": 1.138959375
+   },
+   "user": {
+    "mean": 0.10732789999999999,
+    "stddev": 0.006125396503265909,
+    "median": 0.1076975,
+    "min": 0.098768,
+    "max": 0.118424
+   },
+   "system": {
+    "mean": 0.4745044,
+    "stddev": 0.01741951175613778,
+    "median": 0.473244,
+    "min": 0.447223,
+    "max": 0.501289
+   },
+   "cpu": {
+    "mean": 0.5818323000000001,
+    "stddev": 0.02227706983549576,
+    "median": 0.5809415,
+    "min": 0.545991,
+    "max": 0.619713
+   },
+   "peak_bytes": {
+    "mean": 21653094.4,
+    "stddev": 464771.9807167572,
+    "median": 21774336.0,
+    "min": 20463616.0,
+    "max": 22167552.0
+   },
+   "instructions": {
+    "mean": 5091900682.7,
+    "stddev": 34717783.56296108,
+    "median": 5096789104.5,
+    "min": 5032360206.0,
+    "max": 5148190427.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-extract",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel extract input.zip -o output",
+   "started": "2026-12-19T12:33:25+0100",
+   "load_before": [
+    48.9677734375,
+    36.8173828125,
+    41.6005859375
+   ],
+   "load_after": [
+    47.546875,
+    37.2685546875,
+    41.64990234375
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.9780576710000002,
+    "stddev": 0.4409407451571347,
+    "median": 0.7304999590000001,
+    "min": 0.6680445,
+    "max": 1.645635667
+   },
+   "user": {
+    "mean": 0.10601370000000002,
+    "stddev": 0.002078019679620213,
+    "median": 0.1065045,
+    "min": 0.103125,
+    "max": 0.108641
+   },
+   "system": {
+    "mean": 0.4638681,
+    "stddev": 0.0107421511858659,
+    "median": 0.466605,
+    "min": 0.446345,
+    "max": 0.477946
+   },
+   "cpu": {
+    "mean": 0.5698818,
+    "stddev": 0.010019169524244805,
+    "median": 0.572225,
+    "min": 0.554986,
+    "max": 0.581716
+   },
+   "peak_bytes": {
+    "mean": 21671116.8,
+    "stddev": 432587.9351183474,
+    "median": 21708800.0,
+    "min": 20692992.0,
+    "max": 22216704.0
+   },
+   "instructions": {
+    "mean": 5106689987.4,
+    "stddev": 47761973.85510379,
+    "median": 5099271767.5,
+    "min": 5051356648.0,
+    "max": 5210290226.0
+   }
+  },
+  {
+   "round": 1,
+   "case": "zip-extract",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch decompress input.zip --dir output",
+   "started": "2026-12-19T12:33:41+0100",
+   "load_before": [
+    47.546875,
+    37.2685546875,
+    41.64990234375
+   ],
+   "load_after": [
+    45.4208984375,
+    36.998046875,
+    41.52880859375
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.37378742090000006,
+    "stddev": 0.019247135272925195,
+    "median": 0.374767333,
+    "min": 0.345271959,
+    "max": 0.40137758300000004
+   },
+   "user": {
+    "mean": 0.0586603,
+    "stddev": 0.0032363758897878342,
+    "median": 0.0596755,
+    "min": 0.053189,
+    "max": 0.062102
+   },
+   "system": {
+    "mean": 0.3076714,
+    "stddev": 0.013141512716916916,
+    "median": 0.30754349999999997,
+    "min": 0.287611,
+    "max": 0.324637
+   },
+   "cpu": {
+    "mean": 0.3663317,
+    "stddev": 0.01610946082310365,
+    "median": 0.36671349999999997,
+    "min": 0.3408,
+    "max": 0.386739
+   },
+   "peak_bytes": {
+    "mean": 7123763.2,
+    "stddev": 129653.47962147238,
+    "median": 7159808.0,
+    "min": 6930432.0,
+    "max": 7258112.0
+   },
+   "instructions": {
+    "mean": 3834719408.2,
+    "stddev": 49590184.41505312,
+    "median": 3832016890.5,
+    "min": 3767356568.0,
+    "max": 3932626225.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-create",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz create output.tar.gz compiler",
+   "started": "2026-12-19T12:33:49+0100",
+   "load_before": [
+    45.4208984375,
+    36.998046875,
+    41.52880859375
+   ],
+   "load_after": [
+    43.6884765625,
+    37.10498046875,
+    41.45849609375
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 1.0864814709000001,
+    "stddev": 0.4119796989928339,
+    "median": 1.0760675835,
+    "min": 0.648077667,
+    "max": 2.013481916
+   },
+   "user": {
+    "mean": 0.5980402,
+    "stddev": 0.06085130028337748,
+    "median": 0.6242475,
+    "min": 0.511042,
+    "max": 0.6596759999999999
+   },
+   "system": {
+    "mean": 0.1602579,
+    "stddev": 0.022721715909626582,
+    "median": 0.164678,
+    "min": 0.127109,
+    "max": 0.191333
+   },
+   "cpu": {
+    "mean": 0.7582980999999999,
+    "stddev": 0.08250968507790797,
+    "median": 0.7917974999999999,
+    "min": 0.638151,
+    "max": 0.838344
+   },
+   "peak_bytes": {
+    "mean": 25455820.8,
+    "stddev": 846208.8835370771,
+    "median": 25518080.0,
+    "min": 24281088.0,
+    "max": 26394624.0
+   },
+   "instructions": {
+    "mean": 6532569296.3,
+    "stddev": 20879939.32123852,
+    "median": 6539133278.5,
+    "min": 6479650750.0,
+    "max": 6555336009.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-create",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs create output.tar.gz compiler",
+   "started": "2026-12-19T12:34:05+0100",
+   "load_before": [
+    43.6884765625,
+    37.10498046875,
+    41.45849609375
+   ],
+   "load_after": [
+    42.75244140625,
+    37.02001953125,
+    41.40283203125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.4681857664000001,
+    "stddev": 0.03177284838726213,
+    "median": 0.46555060400000003,
+    "min": 0.429307708,
+    "max": 0.522923958
+   },
+   "user": {
+    "mean": 0.2990584,
+    "stddev": 0.013104206281445156,
+    "median": 0.29593349999999996,
+    "min": 0.286074,
+    "max": 0.32228799999999996
+   },
+   "system": {
+    "mean": 0.13985829999999996,
+    "stddev": 0.007356897912843429,
+    "median": 0.1396035,
+    "min": 0.12914699999999998,
+    "max": 0.15268299999999999
+   },
+   "cpu": {
+    "mean": 0.43891670000000005,
+    "stddev": 0.02017790991296063,
+    "median": 0.43619949999999996,
+    "min": 0.416466,
+    "max": 0.47384099999999996
+   },
+   "peak_bytes": {
+    "mean": 25174016.0,
+    "stddev": 601007.2646896855,
+    "median": 24821760.0,
+    "min": 24690688.0,
+    "max": 26148864.0
+   },
+   "instructions": {
+    "mean": 4501083109.3,
+    "stddev": 12349860.1834818,
+    "median": 4504695969.5,
+    "min": 4479327822.0,
+    "max": 4519268702.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-create",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel create output.tar.gz compiler",
+   "started": "2026-12-19T12:34:12+0100",
+   "load_before": [
+    42.75244140625,
+    37.02001953125,
+    41.40283203125
+   ],
+   "load_after": [
+    41.97119140625,
+    36.953125,
+    41.353515625
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.318664817,
+    "stddev": 0.02536507735374138,
+    "median": 0.322246813,
+    "min": 0.273620167,
+    "max": 0.358307417
+   },
+   "user": {
+    "mean": 0.4223987,
+    "stddev": 0.0131526902533284,
+    "median": 0.4222765,
+    "min": 0.403948,
+    "max": 0.440585
+   },
+   "system": {
+    "mean": 0.182278,
+    "stddev": 0.006787742432748413,
+    "median": 0.1829695,
+    "min": 0.169953,
+    "max": 0.193043
+   },
+   "cpu": {
+    "mean": 0.6046767,
+    "stddev": 0.014199286250058873,
+    "median": 0.6057714999999999,
+    "min": 0.583909,
+    "max": 0.623077
+   },
+   "peak_bytes": {
+    "mean": 31037849.6,
+    "stddev": 1740927.1052158896,
+    "median": 30679040.0,
+    "min": 28459008.0,
+    "max": 33914880.0
+   },
+   "instructions": {
+    "mean": 4647809058.8,
+    "stddev": 19216316.819733445,
+    "median": 4651448478.5,
+    "min": 4622407292.0,
+    "max": 4668630955.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-create",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch compress compiler output.tar.gz",
+   "started": "2026-12-19T12:34:16+0100",
+   "load_before": [
+    41.97119140625,
+    36.953125,
+    41.353515625
+   ],
+   "load_after": [
+    39.81103515625,
+    36.58837890625,
+    41.19873046875
+   ],
+   "runs": 21,
+   "wall": {
+    "mean": 0.14692821042857146,
+    "stddev": 0.02401120034929565,
+    "median": 0.13830466700000002,
+    "min": 0.119966417,
+    "max": 0.207919667
+   },
+   "user": {
+    "mean": 0.31774471428571427,
+    "stddev": 0.02218837814519767,
+    "median": 0.316781,
+    "min": 0.28196699999999997,
+    "max": 0.35171199999999997
+   },
+   "system": {
+    "mean": 0.13206009523809523,
+    "stddev": 0.013905294930006917,
+    "median": 0.12750799999999998,
+    "min": 0.11689899999999999,
+    "max": 0.162514
+   },
+   "cpu": {
+    "mean": 0.44980480952380947,
+    "stddev": 0.027536671074440067,
+    "median": 0.44831699999999997,
+    "min": 0.402408,
+    "max": 0.49922999999999995
+   },
+   "peak_bytes": {
+    "mean": 14318055.61904762,
+    "stddev": 593609.8605675681,
+    "median": 14221312.0,
+    "min": 13533184.0,
+    "max": 15745024.0
+   },
+   "instructions": {
+    "mean": 3347297144.714286,
+    "stddev": 143372179.91878513,
+    "median": 3252841896.0,
+    "min": 3223913341.0,
+    "max": 3581315667.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-create",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz create output.zip compiler",
+   "started": "2026-12-19T12:34:20+0100",
+   "load_before": [
+    39.81103515625,
+    36.58837890625,
+    41.19873046875
+   ],
+   "load_after": [
+    40.576171875,
+    36.86328125,
+    41.24267578125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.9826215541,
+    "stddev": 0.398936856757659,
+    "median": 0.8489028540000001,
+    "min": 0.719268667,
+    "max": 2.003104458
+   },
+   "user": {
+    "mean": 0.44952559999999997,
+    "stddev": 0.03684159995681212,
+    "median": 0.4433785,
+    "min": 0.415506,
+    "max": 0.512371
+   },
+   "system": {
+    "mean": 0.3079684,
+    "stddev": 0.04357513238891088,
+    "median": 0.2957505,
+    "min": 0.268945,
+    "max": 0.394383
+   },
+   "cpu": {
+    "mean": 0.757494,
+    "stddev": 0.07892698445187595,
+    "median": 0.741798,
+    "min": 0.684528,
+    "max": 0.9067540000000001
+   },
+   "peak_bytes": {
+    "mean": 22190489.6,
+    "stddev": 426417.8850166165,
+    "median": 22126592.0,
+    "min": 21348352.0,
+    "max": 23085056.0
+   },
+   "instructions": {
+    "mean": 7354745321.2,
+    "stddev": 25397843.762461767,
+    "median": 7341873422.0,
+    "min": 7331271570.0,
+    "max": 7397471645.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-create",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs create output.zip compiler",
+   "started": "2026-12-19T12:34:34+0100",
+   "load_before": [
+    40.576171875,
+    36.86328125,
+    41.24267578125
+   ],
+   "load_after": [
+    40.2724609375,
+    36.91748046875,
+    41.21044921875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.7217600210999999,
+    "stddev": 0.08173646590410676,
+    "median": 0.7177654795,
+    "min": 0.5918013750000001,
+    "max": 0.8297314170000001
+   },
+   "user": {
+    "mean": 0.31901609999999997,
+    "stddev": 0.02176905297001023,
+    "median": 0.3194395,
+    "min": 0.280792,
+    "max": 0.354269
+   },
+   "system": {
+    "mean": 0.3283617,
+    "stddev": 0.03078035064073615,
+    "median": 0.3306365,
+    "min": 0.277397,
+    "max": 0.37654299999999996
+   },
+   "cpu": {
+    "mean": 0.6473778,
+    "stddev": 0.05223360921390662,
+    "median": 0.650076,
+    "min": 0.558189,
+    "max": 0.730812
+   },
+   "peak_bytes": {
+    "mean": 22365798.4,
+    "stddev": 213963.0241717272,
+    "median": 22347776.0,
+    "min": 21954560.0,
+    "max": 22691840.0
+   },
+   "instructions": {
+    "mean": 6259304404.7,
+    "stddev": 13896135.99011909,
+    "median": 6253084041.5,
+    "min": 6245817671.0,
+    "max": 6287223949.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-create",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel create output.zip compiler",
+   "started": "2026-12-19T12:34:44+0100",
+   "load_before": [
+    40.2724609375,
+    36.91748046875,
+    41.21044921875
+   ],
+   "load_after": [
+    37.11328125,
+    36.36865234375,
+    40.9384765625
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.7656154250000001,
+    "stddev": 0.2199360540686107,
+    "median": 0.6539197295000001,
+    "min": 0.601673417,
+    "max": 1.22704225
+   },
+   "user": {
+    "mean": 0.3118996,
+    "stddev": 0.024179444094335808,
+    "median": 0.3099345,
+    "min": 0.28441,
+    "max": 0.35967699999999997
+   },
+   "system": {
+    "mean": 0.31856509999999993,
+    "stddev": 0.033392975250791886,
+    "median": 0.30867849999999997,
+    "min": 0.281486,
+    "max": 0.379621
+   },
+   "cpu": {
+    "mean": 0.6304646999999999,
+    "stddev": 0.0572983513415138,
+    "median": 0.6190344999999999,
+    "min": 0.565896,
+    "max": 0.739298
+   },
+   "peak_bytes": {
+    "mean": 22392012.8,
+    "stddev": 275572.8406472597,
+    "median": 22306816.0,
+    "min": 21938176.0,
+    "max": 22937600.0
+   },
+   "instructions": {
+    "mean": 6258223758.5,
+    "stddev": 15969226.106484795,
+    "median": 6253710112.0,
+    "min": 6245295255.0,
+    "max": 6296181374.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-create",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch compress compiler output.zip",
+   "started": "2026-12-19T12:34:55+0100",
+   "load_before": [
+    37.11328125,
+    36.36865234375,
+    40.9384765625
+   ],
+   "load_after": [
+    37.26416015625,
+    36.412109375,
+    40.9267578125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.6993726623000002,
+    "stddev": 0.24112399971976853,
+    "median": 0.5824683125000001,
+    "min": 0.472849375,
+    "max": 1.188217666
+   },
+   "user": {
+    "mean": 0.2505606,
+    "stddev": 0.00991729941062586,
+    "median": 0.2501995,
+    "min": 0.236538,
+    "max": 0.265774
+   },
+   "system": {
+    "mean": 0.13594019999999998,
+    "stddev": 0.012068260528252519,
+    "median": 0.134314,
+    "min": 0.115478,
+    "max": 0.1533
+   },
+   "cpu": {
+    "mean": 0.3865008,
+    "stddev": 0.02066910945133125,
+    "median": 0.38402549999999996,
+    "min": 0.361417,
+    "max": 0.419074
+   },
+   "peak_bytes": {
+    "mean": 14627635.2,
+    "stddev": 251790.5666915352,
+    "median": 14639104.0,
+    "min": 14057472.0,
+    "max": 15024128.0
+   },
+   "instructions": {
+    "mean": 3621842483.8,
+    "stddev": 61871776.77120384,
+    "median": 3644376157.5,
+    "min": 3451167747.0,
+    "max": 3653806181.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-extract",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz extract input.tar.gz -o output",
+   "started": "2026-12-19T12:35:04+0100",
+   "load_before": [
+    37.26416015625,
+    36.412109375,
+    40.9267578125
+   ],
+   "load_after": [
+    42.017578125,
+    37.4921875,
+    41.2587890625
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.34996582510000007,
+    "stddev": 0.13066454713524164,
+    "median": 0.30456118750000005,
+    "min": 0.257346792,
+    "max": 0.699048459
+   },
+   "user": {
+    "mean": 0.09072449999999999,
+    "stddev": 0.01145660384281097,
+    "median": 0.090597,
+    "min": 0.07430199999999999,
+    "max": 0.10852099999999999
+   },
+   "system": {
+    "mean": 0.23526219999999998,
+    "stddev": 0.02027662621947853,
+    "median": 0.229959,
+    "min": 0.216299,
+    "max": 0.284195
+   },
+   "cpu": {
+    "mean": 0.3259867,
+    "stddev": 0.028533502254367578,
+    "median": 0.32142,
+    "min": 0.292837,
+    "max": 0.39271599999999995
+   },
+   "peak_bytes": {
+    "mean": 17070489.6,
+    "stddev": 243314.5053479367,
+    "median": 17162240.0,
+    "min": 16613376.0,
+    "max": 17317888.0
+   },
+   "instructions": {
+    "mean": 3222959443.7,
+    "stddev": 76280439.33922435,
+    "median": 3244621164.0,
+    "min": 3109643270.0,
+    "max": 3326063216.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-extract",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs extract input.tar.gz -o output",
+   "started": "2026-12-19T12:35:12+0100",
+   "load_before": [
+    42.017578125,
+    37.4921875,
+    41.2587890625
+   ],
+   "load_after": [
+    42.49658203125,
+    37.66650390625,
+    41.2978515625
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.26018695820000004,
+    "stddev": 0.016877087881059162,
+    "median": 0.25776610450000004,
+    "min": 0.239003458,
+    "max": 0.2936895
+   },
+   "user": {
+    "mean": 0.053813599999999996,
+    "stddev": 0.0036134165488572647,
+    "median": 0.052818000000000004,
+    "min": 0.049948,
+    "max": 0.060065999999999994
+   },
+   "system": {
+    "mean": 0.2263938,
+    "stddev": 0.007550488428645598,
+    "median": 0.225925,
+    "min": 0.215867,
+    "max": 0.23623999999999998
+   },
+   "cpu": {
+    "mean": 0.2802074,
+    "stddev": 0.009616377779600796,
+    "median": 0.2804795,
+    "min": 0.265815,
+    "max": 0.294765
+   },
+   "peak_bytes": {
+    "mean": 17224499.2,
+    "stddev": 180480.33487754586,
+    "median": 17244160.0,
+    "min": 16973824.0,
+    "max": 17596416.0
+   },
+   "instructions": {
+    "mean": 2907631251.5,
+    "stddev": 79906353.39284919,
+    "median": 2905046740.0,
+    "min": 2802635943.0,
+    "max": 3048016195.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-extract",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel extract input.tar.gz -o output",
+   "started": "2026-12-19T12:35:18+0100",
+   "load_before": [
+    42.49658203125,
+    37.66650390625,
+    41.2978515625
+   ],
+   "load_after": [
+    40.7158203125,
+    37.419921875,
+    41.166015625
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.4105892335,
+    "stddev": 0.14106577744947346,
+    "median": 0.37942737550000005,
+    "min": 0.260583458,
+    "max": 0.65764425
+   },
+   "user": {
+    "mean": 0.064528,
+    "stddev": 0.003955510333699052,
+    "median": 0.065202,
+    "min": 0.058141,
+    "max": 0.06890299999999999
+   },
+   "system": {
+    "mean": 0.2730004,
+    "stddev": 0.02644568307640734,
+    "median": 0.27716699999999994,
+    "min": 0.230737,
+    "max": 0.305567
+   },
+   "cpu": {
+    "mean": 0.33752839999999995,
+    "stddev": 0.030238514128692082,
+    "median": 0.3426435,
+    "min": 0.289182,
+    "max": 0.373011
+   },
+   "peak_bytes": {
+    "mean": 17383424.0,
+    "stddev": 127379.0877935272,
+    "median": 17408000.0,
+    "min": 17154048.0,
+    "max": 17547264.0
+   },
+   "instructions": {
+    "mean": 2921793493.4,
+    "stddev": 25243954.78358269,
+    "median": 2918460562.5,
+    "min": 2879131429.0,
+    "max": 2956405524.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "targz-extract",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch decompress input.tar.gz --dir output",
+   "started": "2026-12-19T12:35:26+0100",
+   "load_before": [
+    40.7158203125,
+    37.419921875,
+    41.166015625
+   ],
+   "load_after": [
+    38.13818359375,
+    37.04638671875,
+    40.96923828125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.8171290084,
+    "stddev": 0.3210778627870386,
+    "median": 0.903729,
+    "min": 0.382911667,
+    "max": 1.429424167
+   },
+   "user": {
+    "mean": 0.07437029999999999,
+    "stddev": 0.004748533224995786,
+    "median": 0.075623,
+    "min": 0.06368,
+    "max": 0.079844
+   },
+   "system": {
+    "mean": 0.40445090000000006,
+    "stddev": 0.04444634847256234,
+    "median": 0.4144905,
+    "min": 0.317125,
+    "max": 0.456484
+   },
+   "cpu": {
+    "mean": 0.4788211999999999,
+    "stddev": 0.04856803152692109,
+    "median": 0.48937949999999997,
+    "min": 0.380805,
+    "max": 0.533235
+   },
+   "peak_bytes": {
+    "mean": 5034803.2,
+    "stddev": 40169.58242473746,
+    "median": 5029888.0,
+    "min": 4964352.0,
+    "max": 5095424.0
+   },
+   "instructions": {
+    "mean": 3921523265.9,
+    "stddev": 89083153.86443034,
+    "median": 3872379577.0,
+    "min": 3845001573.0,
+    "max": 4092081410.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-extract",
+   "build": "miniz",
+   "waited_seconds": 0,
+   "command": "bin/afc-miniz extract input.zip -o output",
+   "started": "2026-12-19T12:35:41+0100",
+   "load_before": [
+    38.13818359375,
+    37.04638671875,
+    40.96923828125
+   ],
+   "load_after": [
+    36.7841796875,
+    36.783203125,
+    40.8291015625
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.6799462625,
+    "stddev": 0.2870315319014331,
+    "median": 0.582737375,
+    "min": 0.47686720800000004,
+    "max": 1.459699917
+   },
+   "user": {
+    "mean": 0.12794499999999998,
+    "stddev": 0.014191377875315702,
+    "median": 0.12360049999999999,
+    "min": 0.11319599999999999,
+    "max": 0.161822
+   },
+   "system": {
+    "mean": 0.4336475999999999,
+    "stddev": 0.06664910654098156,
+    "median": 0.4129435,
+    "min": 0.353199,
+    "max": 0.586689
+   },
+   "cpu": {
+    "mean": 0.5615926,
+    "stddev": 0.08075341018213686,
+    "median": 0.5354539999999999,
+    "min": 0.466395,
+    "max": 0.748511
+   },
+   "peak_bytes": {
+    "mean": 21476147.2,
+    "stddev": 399969.50047633494,
+    "median": 21667840.0,
+    "min": 20545536.0,
+    "max": 21757952.0
+   },
+   "instructions": {
+    "mean": 5306691085.0,
+    "stddev": 36342571.875935666,
+    "median": 5297024451.0,
+    "min": 5265096486.0,
+    "max": 5391657510.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-extract",
+   "build": "zlib-rs",
+   "waited_seconds": 0,
+   "command": "bin/afc-zlibrs extract input.zip -o output",
+   "started": "2026-12-19T12:35:52+0100",
+   "load_before": [
+    36.7841796875,
+    36.783203125,
+    40.8291015625
+   ],
+   "load_after": [
+    33.8447265625,
+    36.162109375,
+    40.56201171875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.5520921374999999,
+    "stddev": 0.07511246125198677,
+    "median": 0.5374852295000001,
+    "min": 0.46734012500000005,
+    "max": 0.663698833
+   },
+   "user": {
+    "mean": 0.09344809999999999,
+    "stddev": 0.006379368193202554,
+    "median": 0.0932655,
+    "min": 0.084925,
+    "max": 0.102555
+   },
+   "system": {
+    "mean": 0.408131,
+    "stddev": 0.039781538093833314,
+    "median": 0.40660299999999994,
+    "min": 0.365152,
+    "max": 0.479678
+   },
+   "cpu": {
+    "mean": 0.5015790999999999,
+    "stddev": 0.04595739329337797,
+    "median": 0.49986849999999994,
+    "min": 0.450492,
+    "max": 0.582176
+   },
+   "peak_bytes": {
+    "mean": 21777612.8,
+    "stddev": 90993.09044928143,
+    "median": 21766144.0,
+    "min": 21659648.0,
+    "max": 21970944.0
+   },
+   "instructions": {
+    "mean": 5029642317.0,
+    "stddev": 19177564.88877061,
+    "median": 5026696733.0,
+    "min": 5001398714.0,
+    "max": 5058572718.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-extract",
+   "build": "parallel",
+   "waited_seconds": 0,
+   "command": "bin/afc-parallel extract input.zip -o output",
+   "started": "2026-12-19T12:36:03+0100",
+   "load_before": [
+    33.8447265625,
+    36.162109375,
+    40.56201171875
+   ],
+   "load_after": [
+    54.12060546875,
+    40.4912109375,
+    41.95654296875
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 1.8729865166,
+    "stddev": 0.42402946524083235,
+    "median": 1.8120322915,
+    "min": 1.289523,
+    "max": 2.6068185
+   },
+   "user": {
+    "mean": 0.10723829999999998,
+    "stddev": 0.007548245506959437,
+    "median": 0.10589499999999999,
+    "min": 0.097133,
+    "max": 0.124246
+   },
+   "system": {
+    "mean": 0.47690829999999995,
+    "stddev": 0.05002221086244258,
+    "median": 0.48151999999999995,
+    "min": 0.40779099999999996,
+    "max": 0.547296
+   },
+   "cpu": {
+    "mean": 0.5841466000000001,
+    "stddev": 0.05659255991775283,
+    "median": 0.5875655,
+    "min": 0.5049239999999999,
+    "max": 0.671542
+   },
+   "peak_bytes": {
+    "mean": 21643264.0,
+    "stddev": 469801.65725075465,
+    "median": 21676032.0,
+    "min": 20594688.0,
+    "max": 22396928.0
+   },
+   "instructions": {
+    "mean": 5045171928.2,
+    "stddev": 25151913.897794157,
+    "median": 5044376916.0,
+    "min": 5017251764.0,
+    "max": 5099246196.0
+   }
+  },
+  {
+   "round": 2,
+   "case": "zip-extract",
+   "build": "ouch",
+   "waited_seconds": 0,
+   "command": "tools/ouch-aarch64-apple-darwin/ouch decompress input.zip --dir output",
+   "started": "2026-12-19T12:36:32+0100",
+   "load_before": [
+    54.12060546875,
+    40.4912109375,
+    41.95654296875
+   ],
+   "load_after": [
+    59.44580078125,
+    42.302734375,
+    42.5751953125
+   ],
+   "runs": 10,
+   "wall": {
+    "mean": 0.8152762998,
+    "stddev": 0.32798682342342883,
+    "median": 0.8526401875,
+    "min": 0.43477275000000004,
+    "max": 1.260722
+   },
+   "user": {
+    "mean": 0.0675356,
+    "stddev": 0.0033763852202548755,
+    "median": 0.06780549999999999,
+    "min": 0.062084999999999994,
+    "max": 0.074667
+   },
+   "system": {
+    "mean": 0.349091,
+    "stddev": 0.030040370156026883,
+    "median": 0.35414749999999995,
+    "min": 0.300493,
+    "max": 0.40815999999999997
+   },
+   "cpu": {
+    "mean": 0.4166266,
+    "stddev": 0.03335528047884206,
+    "median": 0.42175949999999995,
+    "min": 0.362578,
+    "max": 0.48282699999999995
+   },
+   "peak_bytes": {
+    "mean": 7184384.0,
+    "stddev": 118209.79990207616,
+    "median": 7200768.0,
+    "min": 7045120.0,
+    "max": 7372800.0
+   },
+   "instructions": {
+    "mean": 3782555879.3,
+    "stddev": 30943300.95627126,
+    "median": 3783278631.5,
+    "min": 3738273276.0,
+    "max": 3833030556.0
+   }
+  }
+ ]
+}
