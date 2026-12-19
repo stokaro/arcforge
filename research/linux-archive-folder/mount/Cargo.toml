@@ -1,0 +1,19 @@
+[package]
+name = "arcforge-mount-probe"
+description = "Probe: an archive as a read-only FUSE folder over arcforge-core (#881)"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# A probe on its own branch. It is not part of a release and the boundary
+# checker does not know it.
+[target.'cfg(target_os = "linux")'.dependencies]
+arcforge-core.workspace = true
+fuser = { version = "=0.21.0", default-features = false }
+rustix = { workspace = true, features = ["process"] }
+signal-hook = { version = "=0.3.18", default-features = false, features = ["iterator"] }
+
+[lints]
+workspace = true
