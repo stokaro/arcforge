@@ -326,6 +326,14 @@ fn a_new_archive_stores_windows_symbolic_links_with_forward_slashes() {
     }
     symlink_dir(r"data\sub", root.join("folder-link")).unwrap();
     symlink_file(r"C:\Windows\win.ini", root.join("absolute")).unwrap();
+    // A relative link whose first folder is named UNC, inside the archive,
+    // and an absolute one to a volume path: the reparse data's flag, not
+    // the text, says which is which.
+    fs::create_dir(root.join("UNC")).unwrap();
+    fs::write(root.join("UNC").join("notes.txt"), b"notes").unwrap();
+    symlink_file(r"UNC\notes.txt", root.join("rel")).unwrap();
+    let volume = r"\\?\Volume{00000000-1111-2222-3333-444444444444}\Windows\win.ini";
+    symlink_file(volume, root.join("vol")).unwrap();
     let result = std::process::Command::new("cmd")
         .args(["/C", "mklink", "/J"])
         .arg(root.join("junction"))
@@ -361,6 +369,12 @@ fn a_new_archive_stores_windows_symbolic_links_with_forward_slashes() {
         item("root/absolute").link,
         link("C:/Windows/win.ini", Some(LinkWarning::Absolute))
     );
+    assert_eq!(item("root/rel").link, link("UNC/notes.txt", None));
+    let volume_target = "//?/Volume{00000000-1111-2222-3333-444444444444}/Windows/win.ini";
+    assert_eq!(
+        item("root/vol").link,
+        link(volume_target, Some(LinkWarning::Absolute))
+    );
     assert_eq!(
         item("root/junction").action,
         InputAction::Skip {
@@ -395,6 +409,8 @@ fn a_new_archive_stores_windows_symbolic_links_with_forward_slashes() {
         assert_eq!(stored_link(snapshot, "root/file-link"), "data/file.txt");
         assert_eq!(stored_link(snapshot, "root/folder-link"), "data/sub");
         assert_eq!(stored_link(snapshot, "root/absolute"), "C:/Windows/win.ini");
+        assert_eq!(stored_link(snapshot, "root/rel"), "UNC/notes.txt");
+        assert_eq!(stored_link(snapshot, "root/vol"), volume_target);
     }
 
     // A link made again after the review is another link.

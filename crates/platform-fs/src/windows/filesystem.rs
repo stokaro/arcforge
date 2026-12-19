@@ -49,7 +49,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileDispositionInfo, FileDispositionInfoEx, FileIdInfo,
     GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE, SetFileInformationByHandle, WRITE_DAC,
 };
-use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 use windows_sys::Win32::System::Memory::LocalSize;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -174,11 +174,33 @@ pub fn input_file_identity(file: &fs::File) -> io::Result<FileIdentity> {
 /// The tag of a symbolic link's reparse point (`IO_REPARSE_TAG_SYMLINK`).
 const SYMLINK_REPARSE_TAG: u32 = 0xA000_000C;
 
+/// `FSCTL_GET_REPARSE_POINT`, which reads an open reparse point's data.
+const GET_REPARSE_POINT: u32 = 0x0009_00A8;
+
+/// `MAXIMUM_REPARSE_DATA_BUFFER_SIZE`: no reparse point holds more.
+const MAXIMUM_REPARSE_DATA: usize = 16 * 1024;
+
+/// `SYMLINK_FLAG_RELATIVE`: the target is relative to the link's folder.
+const SYMLINK_FLAG_RELATIVE: u32 = 1;
+
+/// A symbolic link's target, as its reparse data records it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SymbolicTarget {
+    /// The substitute name, the path the system follows: `\??\C:\x` or
+    /// `\??\UNC\server\share` for an absolute link, the relative path
+    /// for a relative one. The print name, only for display and free to
+    /// differ, is taken only when the substitute name is empty.
+    pub name: std::ffi::OsString,
+    /// Whether the system reads the name from the link's folder.
+    pub relative: bool,
+}
+
 /// What an item opened itself, with `FILE_FLAG_OPEN_REPARSE_POINT`, is.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OpenedLink {
-    /// A symbolic link, with the identity of the link itself.
-    Symbolic(FileIdentity),
+    /// A symbolic link, with the identity of the link itself and its
+    /// target, both read from the open handle.
+    Symbolic(FileIdentity, SymbolicTarget),
     /// A junction, a mount point or another reparse point that is not a
     /// symbolic link.
     OtherReparsePoint,
@@ -186,9 +208,9 @@ pub enum OpenedLink {
     NotReparsePoint,
 }
 
-/// Tell a symbolic link from a junction and the other reparse points. The
-/// handle, opened without following the reparse point, needs
-/// `FILE_READ_ATTRIBUTES`.
+/// Tell a symbolic link from a junction and the other reparse points, and
+/// read a symbolic link's target. The handle, opened without following the
+/// reparse point, needs `FILE_READ_ATTRIBUTES`.
 pub fn opened_link(file: &fs::File) -> io::Result<OpenedLink> {
     let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
     // SAFETY: The open handle is borrowed and the buffer has exactly the
@@ -207,9 +229,83 @@ pub fn opened_link(file: &fs::File) -> io::Result<OpenedLink> {
     Ok(if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
         OpenedLink::NotReparsePoint
     } else if info.ReparseTag == SYMLINK_REPARSE_TAG {
-        OpenedLink::Symbolic(object_identity(file)?)
+        OpenedLink::Symbolic(object_identity(file)?, symbolic_target(file)?)
     } else {
         OpenedLink::OtherReparsePoint
+    })
+}
+
+/// The target in the reparse data of the open symbolic link `file`.
+fn symbolic_target(file: &fs::File) -> io::Result<SymbolicTarget> {
+    let mut data = vec![0_u8; MAXIMUM_REPARSE_DATA];
+    let mut returned = 0_u32;
+    // SAFETY: The handle is borrowed for the call; the output buffer is
+    // writable for its length, the call writes at most that many bytes and
+    // reports how many, and no overlapped structure is passed.
+    let ok = unsafe {
+        DeviceIoControl(
+            file.as_handle().as_raw_handle(),
+            GET_REPARSE_POINT,
+            ptr::null(),
+            0,
+            data.as_mut_ptr().cast(),
+            data.len() as u32,
+            &raw mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    data.truncate(returned as usize);
+    parse_symbolic_target(&data)
+}
+
+/// Read a symbolic link's `REPARSE_DATA_BUFFER`: the tag, the data length
+/// and a reserved word, then the substitute and print names' offsets and
+/// lengths in bytes into the path buffer, the flags, and the path buffer
+/// in UTF-16. Every offset and length is checked against the data.
+fn parse_symbolic_target(data: &[u8]) -> io::Result<SymbolicTarget> {
+    let damaged = || io::Error::new(io::ErrorKind::InvalidData, "the link's data is damaged");
+    let u16_at = |bytes: &[u8], at: usize| {
+        bytes
+            .get(at..at + 2)
+            .map(|word| usize::from(u16::from_le_bytes([word[0], word[1]])))
+            .ok_or_else(damaged)
+    };
+    let u32_at = |bytes: &[u8], at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+            .ok_or_else(damaged)
+    };
+    if u32_at(data, 0)? != SYMLINK_REPARSE_TAG {
+        return Err(io::Error::other("is no longer a symbolic link"));
+    }
+    let length = u16_at(data, 4)?;
+    let body = data.get(8..8 + length).ok_or_else(damaged)?;
+    let names = body.get(12..).ok_or_else(damaged)?;
+    let name = |offset: usize, length: usize| -> io::Result<Vec<u16>> {
+        if length % 2 != 0 {
+            return Err(damaged());
+        }
+        let bytes = names.get(offset..offset + length).ok_or_else(damaged)?;
+        Ok(bytes
+            .chunks_exact(2)
+            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+            .collect())
+    };
+    let substitute = name(u16_at(body, 0)?, u16_at(body, 2)?)?;
+    let print = name(u16_at(body, 4)?, u16_at(body, 6)?)?;
+    let flags = u32_at(body, 8)?;
+    let name = if substitute.is_empty() {
+        print
+    } else {
+        substitute
+    };
+    Ok(SymbolicTarget {
+        name: std::os::windows::ffi::OsStringExt::from_wide(&name),
+        relative: flags & SYMLINK_FLAG_RELATIVE != 0,
     })
 }
 
@@ -1045,6 +1141,74 @@ fn append_inherited_entries(
         return Err(invalid_acl());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod symbolic_target_tests {
+    use super::*;
+
+    /// A `REPARSE_DATA_BUFFER` of a symbolic link with these names.
+    fn reparse_data(substitute: &str, print: &str, flags: u32) -> Vec<u8> {
+        let wide =
+            |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        let (substitute, print) = (wide(substitute), wide(print));
+        let mut body = Vec::new();
+        for value in [0, substitute.len(), substitute.len(), print.len()] {
+            body.extend_from_slice(&(value as u16).to_le_bytes());
+        }
+        body.extend_from_slice(&flags.to_le_bytes());
+        body.extend_from_slice(&substitute);
+        body.extend_from_slice(&print);
+        let mut data = SYMLINK_REPARSE_TAG.to_le_bytes().to_vec();
+        data.extend_from_slice(&(body.len() as u16).to_le_bytes());
+        data.extend_from_slice(&[0, 0]);
+        data.extend_from_slice(&body);
+        data
+    }
+
+    #[test]
+    fn the_substitute_name_and_the_relative_flag_are_read() {
+        let target = |substitute: &str, print: &str, flags| {
+            parse_symbolic_target(&reparse_data(substitute, print, flags)).unwrap()
+        };
+        assert_eq!(
+            target(r"\??\C:\Windows\win.ini", r"C:\Windows\win.ini", 0),
+            SymbolicTarget {
+                name: r"\??\C:\Windows\win.ini".into(),
+                relative: false,
+            }
+        );
+        assert_eq!(
+            target(r"UNC\notes.txt", r"UNC\notes.txt", SYMLINK_FLAG_RELATIVE),
+            SymbolicTarget {
+                name: r"UNC\notes.txt".into(),
+                relative: true,
+            }
+        );
+        // The print name is for display: the substitute name is followed.
+        assert_eq!(
+            target(r"\??\D:\other", r"C:\shown", 0).name,
+            std::ffi::OsString::from(r"\??\D:\other")
+        );
+        assert_eq!(
+            target("", r"C:\shown", 0).name,
+            std::ffi::OsString::from(r"C:\shown")
+        );
+    }
+
+    #[test]
+    fn damaged_or_foreign_reparse_data_is_refused() {
+        let data = reparse_data(r"\??\C:\x", r"C:\x", 0);
+        for length in [0, 4, 8, 19, data.len() - 1] {
+            assert!(parse_symbolic_target(&data[..length]).is_err(), "{length}");
+        }
+        let mut junction = data.clone();
+        junction[..4].copy_from_slice(&0xA000_0003_u32.to_le_bytes());
+        assert!(parse_symbolic_target(&junction).is_err());
+        let mut odd = data;
+        odd[10] = 3;
+        assert!(parse_symbolic_target(&odd).is_err());
+    }
 }
 
 #[cfg(test)]
