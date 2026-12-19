@@ -286,13 +286,15 @@ fn parse_symbolic_target(data: &[u8]) -> io::Result<SymbolicTarget> {
     let body = data.get(8..8 + length).ok_or_else(damaged)?;
     let names = body.get(12..).ok_or_else(damaged)?;
     let name = |offset: usize, length: usize| -> io::Result<Vec<u16>> {
-        if length % 2 != 0 {
+        if !length.is_multiple_of(2) {
             return Err(damaged());
         }
         let bytes = names.get(offset..offset + length).ok_or_else(damaged)?;
         Ok(bytes
-            .chunks_exact(2)
-            .map(|unit| u16::from_le_bytes([unit[0], unit[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|unit| u16::from_le_bytes(*unit))
             .collect())
     };
     let substitute = name(u16_at(body, 0)?, u16_at(body, 2)?)?;
