@@ -602,11 +602,14 @@ what ArcForge checks; they change how often it checks the same thing.
    in parallel (5.75 cores); its output, which Python's `gzip` module reads,
    is 1.7 percent larger than ArcForge's. Measure a parallel gzip writer at
    level 6 for size and time, with output that any gzip reader accepts.
+   Done after these measurements: ArcForge compresses gzip in blocks on
+   several threads ([gzip on several threads](#gzip-on-several-threads)).
 6. **Measure a zlib-rs Deflate backend.** At the same level, ArcForge's
    flate2 with miniz_oxide needs 859 ms of user time for the ZIP of
    `compiler`, ouch's zlib-rs 453 ms. Compare size and time of both backends
    on this tree and the compression corpus before changing it; a new backend
-   is a dependency and license change.
+   is a dependency and license change. Done after these measurements:
+   ArcForge's flate2 uses zlib-rs ([Deflate on zlib-rs](#deflate-on-zlib-rs)).
 7. **Open each input folder once in create.** For every file `afc create`
    checks each ancestor folder by its absolute path and opens the parent
    folder by its absolute path (4.1 `statx` and 2.2 opens per entry). Keep
@@ -809,6 +812,256 @@ the same tree from each archive (the 300,000 FIFOs compared for e2abfc0fb
 and b5f955bcb only), and from `input.tar` and `input.tar.gz`. A unit test bounds the bookkeeping of
 replacing and waiting entries to a fixed number of visits per entry.
 
+### Deflate on zlib-rs
+
+Follow-up task 6 ([#875](https://github.com/stokaro/arcforge/issues/875)).
+flate2 1.1.11 compresses and decompresses Deflate with miniz_oxide 0.9.1,
+ArcForge's backend until now, or with zlib-rs 0.6.9, the Rust port of zlib
+that ouch uses. 39cd4a288 moves ArcForge to zlib-rs, with runtime CPU
+detection, for ZIP, gzip, zlib and MSZIP alike.
+
+`research/deflate-backends` times the codec alone, with its input in
+memory. Each build compresses every file of a folder on its own with raw
+Deflate, as ZIP does, and the folder's TAR as one gzip stream written in
+64 KiB pieces, at levels 1 to 9, then decompresses each result and compares
+it with its input. Times are the process's CPU time from `getrusage`, the
+median of three runs. Each host ran two rounds with the builds taking
+turns; a cell gives the lower of the two rounds' medians, and the raw
+files keep both. The inputs are the `compiler` tree (2,163 files of
+23,015,556 bytes; its TAR from `afc create` is 27,402,240 bytes) and the
+compression corpus of [archive compression](archive-compression.md) (36
+files of 10,518,528 bytes, mostly random data with runs shared between
+files; its TAR is 10,588,160 bytes). The Mac ran on 2026-12-19 from 11:57
+to 12:02 local time at a 1-minute load of 33 to 74 from other sessions'
+builds. The laptop ran from 12:08 to 12:15 while its load rose from 5.5 to
+70 with other work on the shared machine; the CPU times of the two rounds
+there stay within about 20 percent of each other.
+
+The sizes are the same on both hosts:
+
+| Level | `compiler`, each file: miniz_oxide | zlib-rs | Change | `compiler` TAR as gzip: miniz_oxide | zlib-rs | Change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 7,573,498 | 8,396,142 | +10.86 % | 7,594,907 | 8,097,077 | +6.61 % |
+| 2 | 6,417,383 | 6,506,420 | +1.39 % | 6,146,557 | 6,264,048 | +1.91 % |
+| 3 | 5,992,101 | 6,102,952 | +1.85 % | 5,583,979 | 5,758,343 | +3.12 % |
+| 4 | 5,922,679 | 5,941,510 | +0.32 % | 5,532,085 | 5,552,001 | +0.36 % |
+| 5 | 5,859,031 | 5,827,814 | -0.53 % | 5,441,472 | 5,402,232 | -0.72 % |
+| 6 | 5,801,348 | 5,808,444 | +0.12 % | 5,352,396 | 5,370,988 | +0.35 % |
+| 7 | 5,791,423 | 5,778,728 | -0.22 % | 5,339,634 | 5,341,554 | +0.04 % |
+| 8 | 5,785,523 | 5,765,662 | -0.34 % | 5,332,759 | 5,324,141 | -0.16 % |
+| 9 | 5,782,879 | 5,783,682 | +0.01 % | 5,329,571 | 5,316,309 | -0.25 % |
+
+| Level | Corpus, each file: miniz_oxide | zlib-rs | Change | Corpus TAR as gzip: miniz_oxide | zlib-rs | Change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 8,457,347 | 8,909,736 | +5.35 % | 8,464,957 | 8,915,815 | +5.33 % |
+| 2 | 8,442,568 | 8,448,778 | +0.07 % | 8,449,447 | 8,455,828 | +0.08 % |
+| 3 | 8,442,568 | 8,448,778 | +0.07 % | 8,449,164 | 8,455,731 | +0.08 % |
+| 4 | 8,442,568 | 8,448,778 | +0.07 % | 8,449,035 | 8,455,392 | +0.08 % |
+| 5 | 8,442,568 | 8,448,778 | +0.07 % | 8,448,893 | 8,455,185 | +0.07 % |
+| 6 | 8,442,568 | 8,448,778 | +0.07 % | 8,448,878 | 8,455,161 | +0.07 % |
+| 7 | 8,442,568 | 8,441,278 | -0.02 % | 8,448,859 | 8,447,810 | -0.01 % |
+| 8 | 8,442,568 | 8,441,278 | -0.02 % | 8,449,010 | 8,447,725 | -0.02 % |
+| 9 | 8,442,568 | 8,441,475 | -0.01 % | 8,449,012 | 8,447,841 | -0.01 % |
+
+CPU time in ms, miniz_oxide → zlib-rs, on the Mac:
+
+| Level | `compiler`: compress each file | compress the TAR | decompress each file | decompress the TAR | Corpus: compress each file | compress the TAR | decompress each file | decompress the TAR |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 108 → 87.3 | 88.8 → 61.7 | 72.9 → 35.3 | 67.5 → 28.7 | 23.7 → 70.5 | 27.1 → 81.8 | 18.3 → 22.4 | 20.6 → 24.3 |
+| 2 | 152 → 149 | 119 → 131 | 68.8 → 36.0 | 58.6 → 31.3 | 132 → 93.7 | 145 → 105 | 4.8 → 1.7 | 5.6 → 2.4 |
+| 3 | 178 → 180 | 163 → 147 | 59.4 → 33.4 | 50.8 → 25.4 | 132 → 127 | 167 → 115 | 5.0 → 1.7 | 6.9 → 2.4 |
+| 4 | 194 → 183 | 186 → 178 | 60.1 → 33.3 | 53.3 → 24.1 | 152 → 118 | 168 → 113 | 4.9 → 1.7 | 5.7 → 2.3 |
+| 5 | 224 → 226 | 228 → 221 | 65.3 → 36.1 | 50.4 → 22.5 | 144 → 113 | 179 → 106 | 5.2 → 1.9 | 5.6 → 2.3 |
+| 6 | 334 → 262 | 432 → 206 | 65.5 → 33.0 | 55.8 → 21.6 | 197 → 99.7 | 273 → 101 | 5.7 → 1.7 | 6.2 → 2.3 |
+| 7 | 456 → 280 | 552 → 318 | 70.9 → 28.6 | 48.0 → 21.4 | 185 → 102 | 324 → 104 | 4.8 → 1.8 | 7.1 → 2.2 |
+| 8 | 442 → 529 | 649 → 664 | 57.7 → 29.5 | 50.1 → 24.9 | 194 → 103 | 284 → 107 | 5.2 → 1.7 | 6.7 → 2.3 |
+| 9 | 519 → 377 | 801 → 581 | 58.8 → 32.4 | 49.6 → 25.5 | 197 → 127 | 288 → 138 | 5.5 → 1.6 | 6.4 → 2.4 |
+
+On the laptop:
+
+| Level | `compiler`: compress each file | compress the TAR | decompress each file | decompress the TAR | Corpus: compress each file | compress the TAR | decompress each file | decompress the TAR |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 177 → 130 | 165 → 114 | 102 → 55.4 | 98.1 → 60.8 | 71.2 → 150 | 70.7 → 138 | 34.2 → 36.0 | 33.4 → 28.7 |
+| 2 | 255 → 237 | 234 → 202 | 86.8 → 63.4 | 79.6 → 51.6 | 296 → 199 | 326 → 196 | 8.8 → 2.9 | 10.6 → 4.7 |
+| 3 | 325 → 314 | 358 → 271 | 82.2 → 60.6 | 68.4 → 48.8 | 291 → 230 | 333 → 225 | 8.8 → 3.5 | 10.4 → 4.2 |
+| 4 | 374 → 309 | 403 → 265 | 85.8 → 51.4 | 69.7 → 37.5 | 302 → 236 | 324 → 239 | 9.2 → 3.0 | 10.4 → 4.4 |
+| 5 | 437 → 316 | 502 → 298 | 86.1 → 51.1 | 78.6 → 37.1 | 297 → 241 | 343 → 240 | 9.3 → 2.9 | 12.9 → 4.4 |
+| 6 | 621 → 374 | 791 → 385 | 82.2 → 51.2 | 68.9 → 37.8 | 306 → 244 | 423 → 237 | 8.8 → 3.0 | 11.6 → 4.2 |
+| 7 | 714 → 492 | 1,000 → 527 | 87.0 → 52.4 | 73.5 → 43.2 | 296 → 210 | 475 → 209 | 9.4 → 3.1 | 10.7 → 4.6 |
+| 8 | 871 → 876 | 1,409 → 1,125 | 84.9 → 52.4 | 70.8 → 40.1 | 314 → 219 | 494 → 216 | 8.9 → 3.2 | 11.0 → 4.5 |
+| 9 | 954 → 669 | 1,707 → 836 | 96.0 → 56.6 | 78.8 → 42.8 | 338 → 273 | 515 → 287 | 9.2 → 3.1 | 10.8 → 4.6 |
+
+- **Levels 4 to 9.** zlib-rs writes within 0.72 percent of miniz_oxide's
+  size, larger at some levels and smaller at others; at the default level
+  6, 0.12 percent more for the files of `compiler`, 0.35 percent for its
+  TAR and 0.07 percent for the corpus. It compresses the `compiler` TAR at
+  level 6 in 206 instead of 432 ms on the Mac and 385 instead of 791 ms on
+  the laptop; across both inputs and shapes it needs 37 to 80 percent of
+  miniz_oxide's time at level 6. Level 8 is the exception: on `compiler` it is no faster than miniz_oxide's, and slower
+  than zlib-rs's own level 9.
+- **Levels 1 to 3.** zlib-rs's level 1 is zlib-ng's quick strategy and
+  its levels 2 and 3 the fast one; they write 1.4 to 10.9 percent more than
+  miniz_oxide on `compiler` and 5.3 percent more on the corpus at level 1.
+  Level 1 is faster than miniz_oxide's on `compiler` but two to three times
+  slower on the corpus, which hardly compresses.
+- **Decompression.** zlib-rs takes 39 to 74 percent of miniz_oxide's time
+  on `compiler` at every level, and a third to a half on the corpus at
+  levels 2 to 9, where both store most of it. Every extraction, test and read-back of
+  ZIP, gzip and TAR.GZ decodes this way.
+- **Runtime detection.** Without flate2's `runtime_detection`, zlib-rs on
+  the laptop uses the baseline x86-64 instructions only: it decoded the
+  `compiler` TAR at level 6 in 67.0 instead of 37.8 ms and compressed it in
+  426 instead of 385 ms. ArcForge turns it on.
+- **Pieces.** zlib-rs's output depends a little on how the input arrives.
+  `afc create` hands the TAR over in other pieces than this program, and its
+  TAR.GZ of `compiler` is 5,372,845 bytes, against 5,370,988 here;
+  miniz_oxide's is 5,352,396 bytes both ways. A given build still writes
+  the same bytes for the same input.
+
+ArcForge uses zlib-rs at every level: at the default level it needs 37 to
+80 percent of miniz_oxide's CPU time for at most 0.35 percent more size,
+and it decodes in about half the time. The price is paid by levels 1 to 3,
+which give 1.4 to 10.9 percent larger archives, and by level 1 on data that
+does not compress. flate2 compiles one backend for the whole program, so
+keeping miniz_oxide for the low levels would mean a second Deflate
+dependency used directly; that is not done. In the end-to-end runs below,
+`afc`'s TAR.GZ is 0.38 percent larger and its ZIP 0.11 percent larger than
+with miniz_oxide.
+
+### gzip on several threads
+
+Follow-up task 5 ([#874](https://github.com/stokaro/arcforge/issues/874)).
+ArcForge now writes gzip as pigz does: it cuts the data into blocks of 128
+KiB and compresses each on a thread of its own, with the last 32 KiB before
+the block as a preset dictionary, so matches still reach back across the
+cut. Each block but the last ends with an empty stored block, which leaves
+the output on a byte boundary, and the blocks are joined in order into one
+Deflate stream in one gzip member, with the CRC-32 and size of the whole
+input ([streams](../streams.md)). The writer is ArcForge's own code on the
+standard library's threads and channels, flate2 and crc32fast, so it adds
+no dependency.
+
+gzp 2.0.4, which ouch 0.8.3 uses, was the other candidate. Its dictionary
+between blocks needs a zlib built with C (libz-sys); with the Rust backends
+alone, as ouch builds it, every block is compressed without one. Its gzip
+of `afc`'s TAR of `compiler` is then 3.08 percent larger than one stream
+from the same zlib-rs and 3.44 percent larger than ArcForge's miniz_oxide
+stream before this work, over the 2 percent the task allows.
+
+`research/deflate-backends parallel` compresses the TAR at level 6 in
+memory with each writer: flate2's own writer on one thread, the block
+writer at each thread count with blocks of 64, 128 and 256 KiB, and gzp at
+every logical CPU. A cell gives the lower of two rounds' medians of five
+runs; sizes are against flate2's one stream. On the Mac it ran at 12:29
+at a 1-minute load of 32 to 43 from other sessions; on the laptop at 12:43
+and 12:44 at 4.5 to 5.9 (k3s and other services, no build).
+
+| Writer, `compiler` TAR | Bytes | Size | Mac wall ms | CPU ms | Laptop wall ms | CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| flate2, one thread | 5,370,988 | | 203.8 | 204 | 416.5 | 416 |
+| blocks of 128 KiB, 1 thread | 5,373,557 | +0.05 % | 205.2 | 205 | 486.0 | 486 |
+| 2 threads | 5,373,557 | +0.05 % | 103.7 | 210 | 246.4 | 499 |
+| 4 threads | 5,373,557 | +0.05 % | 53.9 | 216 | 150.4 | 605 |
+| 8 threads | 5,373,557 | +0.05 % | 33.9 | 265 | 154.4 | 929 |
+| 11 threads | 5,373,557 | +0.05 % | 30.6 | 283 | | |
+| blocks of 64 KiB, all threads | 5,378,635 | +0.14 % | 32.5 | 297 | 129.8 | 943 |
+| blocks of 256 KiB, all threads | 5,372,899 | +0.04 % | 30.0 | 280 | 154.9 | 1,039 |
+| gzp, all threads | 5,536,255 | +3.08 % | 29.1 | 272 | 112.1 | 829 |
+
+| Writer, corpus TAR | Bytes | Size | Mac wall ms | CPU ms | Laptop wall ms | CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| flate2, one thread | 8,455,161 | | 99.1 | 99 | 303.1 | 303 |
+| blocks of 128 KiB, 1 thread | 8,456,430 | +0.02 % | 100.0 | 100 | 283.0 | 283 |
+| 2 threads | 8,456,430 | +0.02 % | 51.2 | 103 | 132.1 | 266 |
+| 4 threads | 8,456,430 | +0.02 % | 27.3 | 108 | 97.7 | 385 |
+| 8 threads | 8,456,430 | +0.02 % | 17.5 | 132 | 90.4 | 573 |
+| 11 threads | 8,456,430 | +0.02 % | 14.6 | 141 | | |
+| blocks of 64 KiB, all threads | 8,457,518 | +0.03 % | 19.0 | 152 | 77.0 | 547 |
+| blocks of 256 KiB, all threads | 8,455,792 | +0.01 % | 15.7 | 139 | 73.4 | 527 |
+| gzp, all threads | 8,457,497 | +0.03 % | 14.2 | 129 | 78.8 | 491 |
+
+The Mac has 11 cores and scales to about 6.7 times one thread; the
+laptop's i7-1060NG7 has 4 cores with two threads each and gains little
+past 4 threads, 2.8 to 3.4 times one thread. A block with a dictionary costs more
+than one without: on the laptop gzp's blocks take 112 ms against 150 ms.
+Blocks of 128 KiB, as pigz uses, are within 0.01 percent of 256 KiB in
+size and as fast. Every output, two rounds of both inputs on each host,
+passed `gzip -t` and Python's `gzip` module with the TAR's SHA-256, and
+bsdtar on the Mac and GNU tar on the laptop listed it.
+
+### Both changes in `afc`
+
+The same cases as above for the `compiler` tree, with three `afc` builds
+and ouch beside them: 0a35489e6 (miniz_oxide, before both changes),
+39cd4a288 (zlib-rs) and 525d78523 (zlib-rs and gzip on several threads),
+each `cargo build --locked --release -p arcforge-cli` with Rust 1.100.1.
+`research/deflate-backends/afc.py` first checks what each tool writes: the
+names and data of every entry against the tree with Python's `zipfile`,
+`tarfile` and `gzip`, then `gzip -t`, `tar -tzf` and, on the Mac, bsdtar
+for each TAR.GZ. Every output passed. It then runs hyperfine 2.0.0 with `-N
+--warmup 4` (at least 10 runs) and `--prepare 'rm -rf output'` in two
+rounds, the builds taking turns; a cell gives both rounds' means. The
+extraction inputs are `input.zip` from Info-ZIP (6,359,222 bytes) and
+`input.tar.gz` from GNU tar on the laptop (5,282,232 bytes) and from macOS
+`tar` with `COPYFILE_DISABLE=1` on the Mac (5,413,151 bytes).
+
+The laptop, on 2026-12-19 from 12:45 to 12:49 local time, at a 1-minute
+load of 2.7 to 4.8 with no build running:
+
+| Command | 0a35489e6, miniz_oxide | 39cd4a288, zlib-rs | 525d78523, gzip on threads | ouch 0.8.3 |
+| --- | ---: | ---: | ---: | ---: |
+| `create output.tar.gz compiler` | 1.305 s / 1.397 s | 727.0 ms / 704.8 ms | 364.0 ms / 371.0 ms | 164.5 ms / 159.5 ms |
+| user / system time | 1208 / 56 ms, 1277 / 69 ms | 614 / 56 ms, 596 / 57 ms | 980 / 78 ms, 998 / 79 ms | 894 / 110 ms, 886 / 110 ms |
+| peak memory | 24.8 / 24.6 MiB | 24.9 / 25.0 MiB | 30.1 / 30.4 MiB | 17.6 / 17.5 MiB |
+| `create output.zip compiler` | 1.106 s / 1.136 s | 775.2 ms / 744.5 ms | 753.3 ms / 801.9 ms | 515.2 ms / 573.0 ms |
+| user / system time | 893 / 125 ms, 910 / 131 ms | 569 / 120 ms, 541 / 122 ms | 547 / 117 ms, 568 / 136 ms | 470 / 70 ms, 516 / 84 ms |
+| `extract input.tar.gz -o output` | 141.4 ms / 174.9 ms | 119.6 ms / 138.4 ms | 123.7 ms / 125.9 ms | 245.1 ms / 201.8 ms |
+| user / system time | 128 / 98 ms, 158 / 121 ms | 72 / 93 ms, 86 / 104 ms | 78 / 94 ms, 78 / 96 ms | 108 / 162 ms, 90 / 131 ms |
+| `extract input.zip -o output` | 312.8 ms / 330.0 ms | 316.7 ms / 299.2 ms | 332.8 ms / 300.3 ms | 225.2 ms / 229.2 ms |
+| user / system time | 163 / 149 ms, 175 / 155 ms | 149 / 166 ms, 142 / 157 ms | 154 / 178 ms, 142 / 158 ms | 99 / 147 ms, 103 / 146 ms |
+
+The Mac, from 12:30 to 12:36 at a load of 21 to 59 from other sessions'
+builds. At that load the wall times of one build differ by up to a factor
+of two between rounds; the user times are steadier.
+
+| Command | 0a35489e6, miniz_oxide | 39cd4a288, zlib-rs | 525d78523, gzip on threads | ouch 0.8.3 |
+| --- | ---: | ---: | ---: | ---: |
+| `create output.tar.gz compiler` | 1.050 s / 1.086 s | 503.5 ms / 468.2 ms | 287.7 ms / 318.7 ms | 112.3 ms / 146.9 ms |
+| user / system time | 591 / 166 ms, 598 / 160 ms | 323 / 154 ms, 299 / 140 ms | 435 / 155 ms, 422 / 182 ms | 303 / 106 ms, 318 / 132 ms |
+| peak memory | 24.0 / 24.3 MiB | 24.3 / 24.0 MiB | 30.3 / 29.6 MiB | 14.2 / 13.7 MiB |
+| `create output.zip compiler` | 1.050 s / 982.6 ms | 745.8 ms / 721.8 ms | 826.0 ms / 765.6 ms | 465.0 ms / 699.4 ms |
+| user / system time | 473 / 336 ms, 450 / 308 ms | 308 / 311 ms, 319 / 328 ms | 305 / 310 ms, 312 / 319 ms | 251 / 136 ms, 251 / 136 ms |
+| `extract input.tar.gz -o output` | 515.4 ms / 350.0 ms | 520.6 ms / 260.2 ms | 601.8 ms / 410.6 ms | 1.115 s / 817.1 ms |
+| user / system time | 106 / 270 ms, 91 / 235 ms | 70 / 294 ms, 54 / 226 ms | 70 / 292 ms, 65 / 273 ms | 75 / 388 ms, 74 / 404 ms |
+| `extract input.zip -o output` | 1.291 s / 679.9 ms | 766.5 ms / 552.1 ms | 978.1 ms / 1.873 s | 373.8 ms / 815.3 ms |
+| user / system time | 137 / 464 ms, 128 / 434 ms | 107 / 475 ms, 93 / 408 ms | 106 / 464 ms, 107 / 477 ms | 59 / 308 ms, 68 / 349 ms |
+
+| Archive | 0a35489e6 | 39cd4a288 | 525d78523 | ouch |
+| --- | ---: | ---: | ---: | ---: |
+| `output.tar.gz` | 5,352,396 | 5,372,845 (+0.38 %) | 5,373,557 (+0.40 %) | 5,451,870 on the laptop, 5,455,278 on the Mac |
+| `output.zip` | 6,300,810 | 6,307,906 (+0.11 %) | 6,307,906 | 6,315,881 |
+
+zlib-rs halves the TAR.GZ create and takes about 30 percent off the ZIP
+create on both hosts; the extractions use 14 to 72 ms less user time.
+Compressing on several threads takes another 47 to 50 percent off the
+TAR.GZ create on the laptop and 32 to 43 percent on the Mac, so it is 3.4
+to 3.8 times faster than before both changes, and the archive grows by
+0.40 percent, within the 2 percent #874 allows. The writer's threads add 5
+to 6 MiB to the peak memory at 8 and 11 threads.
+
+#874 also asks for TAR.GZ create within 1.5 times ouch's time. It is not:
+2.21 and 2.33 times on the laptop, 2.56 and 2.17 times on the Mac. Deflate
+is no longer what holds it back. In a session of its own on the laptop at
+a load of 2.6, the 525d78523 build took 221.5 ± 22.7 ms for `afc create
+output.tar compiler`, the same work without compression (58 ms user, 70 ms
+system time), 115.0 ± 10.0 ms for `afc test` of its TAR.GZ, the read-back
+that follows the write, and 387.0 ± 31.5 ms for the TAR.GZ create itself.
+ouch neither reads its archive back nor flushes it. The rest is the
+create's own work: the read-back
+([#873](https://github.com/stokaro/arcforge/issues/873)), the input walk
+([#876](https://github.com/stokaro/arcforge/issues/876)) and the PAX
+headers ([#877](https://github.com/stokaro/arcforge/issues/877)).
+
 ### What is still open
 
 - An extraction that the streamed path does not take still lists the
@@ -817,6 +1070,12 @@ replacing and waiting entries to a fixed number of visits per entry.
   `--dry-run`, Midnight Commander and the library.
 - The streamed extraction's memory grows with the number of output paths,
   about 390 bytes each.
+- TAR.GZ create takes 2.2 to 2.6 times ouch's time with gzip on several
+  threads; the remaining time is outside Deflate
+  ([both changes in `afc`](#both-changes-in-afc)).
+- Deflate levels 1 to 3 write 1.4 to 10.9 percent larger output on zlib-rs
+  than they did on miniz_oxide ([Deflate on zlib-rs](#deflate-on-zlib-rs)).
+- ZIP create compresses one entry after another on one thread.
 
 ## Reproduce
 
@@ -860,4 +1119,11 @@ the round trip, and `afc-read-steps.json` times `afc list` and `afc test`.
 of the profile runs on Linux, and the BSD time figures and Time Profiler
 shares on macOS. `metadata-order.json` on Linux traces the metadata bug,
 and `metadata-fix.json` on each host holds the timings before and after
-d3d52d570 and the checks of the extracted trees.
+d3d52d570 and the checks of the extracted trees. For the Deflate work,
+`deflate-levels.json` holds every run of the backend comparison,
+`deflate-parallel.json` every run of the gzip writers and
+`deflate-afc.json` the end-to-end report (tools and their SHA-256, inputs,
+validations, hyperfine's summary of each round); `deflate-floor.json` on
+Linux holds hyperfine's exports of the TAR create, the `afc test` and the
+TAR.GZ create without the other builds. The programs are in
+[`research/deflate-backends`](../../research/deflate-backends/README.md).
