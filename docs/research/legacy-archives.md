@@ -69,9 +69,9 @@ Offsets are decimal from the start of the file.
 | PAK, ARC methods 10 and 11 | same | none: unarc-rs took its tables from PAK.EXE by disassembly | unarc-rs's fixtures equal the known text | infeasible from that source | Refuse by name; clean description first |
 | ARC password | none: a wrong password only fails the CRC | own reader; XOR with the password in upper case | `garbled.arc` with `SECRET` equals the input | prototype works | Passwords and volumes |
 | HA: CPY, ASC, HSC | `HA` and a count at 0. Weak: check the first header | clean-room reader. ha 0.999 is GPL-2.0 | unarc-rs's three fixtures equal the known text. No second reader was run | prototype works, provenance open | Follow-up 11 |
-| UC2, UE2 | `UC2` `1A` at 0 | klauspost/uc2 and the original source are LGPL-3.0; unarc-rs's module derives from the original | unarc-rs's four fixtures equal the known text; UE2 refused by name | infeasible in MIT code from these sources | Follow-up 12 |
+| UC2, UE2 | `UC2` `1A` at 0 | klauspost/uc2 and the original source are LGPL-3.0; unarc-rs's module derives from the original | unarc-rs's four fixtures equal the known text; UE2 refused by name | infeasible in MIT code from these sources; own reader only | Follow-up 12 |
 | Old JAR `.j` (ARJ Software) | `1A 4A 61 72 1B 00` at 14, after a header CRC | unarc-rs's module states that it is a port of JAR32.EXE from its disassembly, with a dictionary copied out of the program | ten fixtures read; four contain the known text, the rest were not compared. `SAMPLE.J` of the official release gives one file | infeasible from that source | Follow-up 12 |
-| IMP 1.x | `IMP` `0A` at 0 | the publisher's `unimp.c` 1.13: free to distribute unchanged, and for use in other programs only to list or extract IMP files | none | no fixture | Follow-up 12 |
+| IMP 1.x | `IMP` `0A` at 0 | the publisher's `unimp.c` 1.13: free to distribute unchanged, and for use in other programs only to list or extract IMP files | none | no fixture | Follow-up 12: clean-room reader |
 | AIN | no published signature. A wiki gives `21` at 0 and a checksum of the first 22 bytes | none found | none | no fixture | Follow-up 12 |
 | RK, WinRK, RKIVE `.rkv` | `RK` at the end of the file; at least five incompatible formats | none found | none | no fixture | Follow-up 12 |
 | LIMIT `.lim` | unclear: file(1) says `LIM` `1A`, the File Formats wiki `4C 4D 1A` | none found | none | no fixture | Follow-up 12 |
@@ -317,8 +317,13 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
     limit. Fixtures: newly made archives need the old ACE program, so ask
     unarc-rs's author or use its MIT-licensed test files with notice.
 11. **Open HA archives.** Clean-room specification, then a native reader.
-12. **Decide on UC2, old JAR, IMP, AIN, RK and LIMIT**, one at a time.
-    UC2: ask the owner if an LGPL helper is acceptable. Old JAR and
-    AIN, LIMIT, RK: collect legal samples and describe the format from them.
-    IMP: ask the owner about the terms of `unimp.c`. Recognize each by name
-    meanwhile, where the signature is certain.
+12. **Open UC2, old JAR, IMP, AIN, RK and LIMIT**, one at a time.
+    Owner decisions of 2026-12-19:
+    UC2 gets a reader of ArcForge's own, with no LGPL code and no LGPL
+    helper; describe the format from legal samples and public descriptions.
+    IMP is clean-room: one person studies `unimp.c` and writes a
+    specification, another who has not seen `unimp.c` writes the reader from
+    that specification, and tests check it against `unimp`'s output.
+    Old JAR and AIN, LIMIT, RK: collect legal samples and describe the
+    format from them. Recognize each by name meanwhile, where the signature
+    is certain.

@@ -29,7 +29,7 @@ meshes into common files is separate work for every engine.
 **Not now, and not impossible:** GCF, NCF and XZP (no permissive description
 and no legal sample), SGA 3 to 11 (no independent fixture), and every archive
 whose key is outside the file (Wolf RPG, encrypted Godot, Unity China). The last
-group needs an owner decision, see [Keys](#keys-and-obfuscation).
+group opens only with a key the user gives, see [Keys](#keys-and-obfuscation).
 
 ## Every family and variant
 
@@ -67,7 +67,7 @@ generator's input; the fixture column says which. `candidate not run`,
 | MPQ 3, 4 with classic tables | same, 2 or 3 at 12 | same; wow-mpq does not find the files | `v3-sparse`, `v4-zlib` and a 2016 replay equal StormLib | prototype works | Slice 5 |
 | MPQ 3, 4 with HET/BET tables only | hash table size 0 | StormLib, MIT, as the source for a port | none | no fixture | Slice 6 |
 | MPQ without `(listfile)` | hash table without that name | any | `v1-nolist.mpq`: bytes right, names unknown | prototype works | Slice 5: numbered entries |
-| MPQ encrypted, name unknown | flag 10000 (hex) in the block | StormLib finds the key from known file headers | `v1-crypt-nolist.mpq`: StormLib reads it, the prototype says why it does not | prototype works (refusal) | Owner decision, slice 16 |
+| MPQ encrypted, name unknown | flag 10000 (hex) in the block | StormLib finds the key from known file headers | `v1-crypt-nolist.mpq`: StormLib reads it, the prototype says why it does not | prototype works (refusal) | Slice 16: key or name from the user |
 | MPQ PKWARE sectors | codec byte 08 | `implode` 0.1.1 (in mpq) and `pklib` 0.1.0 (in wow-mpq), MIT | `v1-pkware.mpq`: both crates equal the input; our reader refuses it by name | prototype works, in the crates | Slice 5 |
 | MPQ Huffman, ADPCM, LZMA sectors | codec bytes 01, 40 and 80, 12 | StormLib, MIT, as the source for a port | `v1-huffman.mpq`: StormLib reads it, wow-mpq gives wrong bytes, the rest refuse. None for ADPCM and LZMA | no fixture (ADPCM, LZMA) | Slice 6 |
 | MPQ patch files (World of Warcraft) | flag 100000 (hex) | wow-mpq `PatchChain` | none | no fixture | Slice 6 refuses by name |
@@ -110,9 +110,9 @@ Three cases look alike and are different:
 | The key follows from a name in the archive | MPQ encrypted files | Read when the name is known, from `(listfile)` or the user |
 | The key is somewhere else | Wolf RPG (in the engine), encrypted Godot (in the game), Unity China, SGA with AES, MPQ files without a name | Do not search for it or ship it. List what can be listed and say that a key is needed |
 
-For the last case ArcForge could take a key from the user, as it takes passwords.
-Getting a key out of a program, or from known plaintext as StormLib does, is a legal
-question for the owner (slice 16). No prototype does it.
+**Owner decision (2026-12-19):** for the last case ArcForge takes a key from the
+user, as it takes passwords (slice 16). It does not get a key out of a program,
+does not recover one from known plaintext as StormLib does, and ships no key.
 
 ## Named tools
 
