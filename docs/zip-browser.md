@@ -1784,7 +1784,8 @@ ArcForge never follows a link while it creates an archive:
 - The planner finds the link while it reads the folder without following
   links, and reads the link's text relative to that open folder
   (`readlinkat`; on Windows the reparse point is opened itself, without
-  following it). It opens nothing the link points to, so a link to a folder
+  following it, and its type, file ID and target all come from that one
+  handle). It opens nothing the link points to, so a link to a folder
   is not entered, a loop cannot form and nothing outside the selection is
   read. A selected item that is a link is stored as that link.
 - Only the text of the target is stored. Right before the writer stores it,
@@ -1807,7 +1808,15 @@ ArcForge never follows a link while it creates an archive:
   refused there too, since other programs print targets as they are.
 - On Windows, junctions, mount points and other reparse points that are not
   symbolic links are left out with "is a junction or another reparse point,
-  not a symbolic link, and is not added".
+  not a symbolic link, and is not added". A symbolic link's target is the
+  substitute name of its reparse data, the path the system follows (the
+  print name, which is only shown and may differ, is used only when the
+  substitute name is empty), and the link's relative flag says how to read
+  it. A relative target keeps its text, so a link to `UNC\notes.txt` stays
+  `UNC/notes.txt`. An absolute one is written so that it reads as absolute
+  and gets the warning: `C:/...` for a drive path, `//server/share/...` for
+  a share, and `//?/...` for a device or volume path such as
+  `\\?\Volume{...}\...`.
 
 The archive path of a link decides where its target leads: the target is
 read from the folder that holds the link in the archive, as extraction reads
@@ -1836,7 +1845,10 @@ for each in `--dry-run` and after the save, and `--json` lists them in
 has the skip kind `link`, a junction `reparse_point`, and a target that
 cannot be stored `link_target` with its reason. The review of New
 Archive shows each link's target and warning in its row and the first three
-warnings in full, and the window says them again after the save.
+warnings in full, and the window says them again after the save. The Rust
+library gives them in `CreateSummary::warnings`, the C library through
+`arcforge_job_warning_count` and `arcforge_job_warning` after
+`arcforge_create`, and the Shortcuts action in its result message.
 
 ArcForge follows tar here because the links belong to what the user chose to
 archive: a project, a build output or a system folder often has links that
