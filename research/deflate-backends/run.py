@@ -7,6 +7,11 @@ every report with the host and its load (#874, #875).
     python3 -I run.py parallel --bin-dir BIN --rounds 2 --runs 5 \\
         --tar compiler.tar --threads 1,2,4,8 --blocks 131072 \\
         --binary deflate-zlib-rs-detect-gzp --out parallel.json --keep OUT
+    python3 -I run.py ways --bin-dir BIN --rounds 3 --runs 3 \
+        --input compiler compiler.tar --input Corpus corpus.tar \
+        --binary deflate-zlib-rs-detect --ways m1-9,z1-9 --out ways.json
+    python3 -I run.py files --bin-dir BIN --rounds 1 --runs 5 --folder Corpus \
+        --binary deflate-zlib-rs-detect --ways m1,z1,z2,m2 --out files.json
 
 Each round runs every binary on every input once, so the binaries take turns
 and a change in the machine's load falls on all of them.
@@ -45,14 +50,16 @@ def run(argv):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["levels", "parallel"])
+    parser.add_argument("mode", choices=["levels", "parallel", "ways", "files"])
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--binary", action="append", required=True)
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--input", nargs=2, action="append", metavar=("FOLDER", "TAR"))
     parser.add_argument("--levels", default="1-9")
+    parser.add_argument("--ways", default="m1-9,z1-9")
     parser.add_argument("--tar", action="append")
+    parser.add_argument("--folder", action="append")
     parser.add_argument("--level", default="6")
     parser.add_argument("--threads")
     parser.add_argument("--blocks", default="131072")
@@ -67,6 +74,17 @@ def main():
                 for folder, tar in args.input:
                     argv = [binary, "levels", folder, tar, "--levels", args.levels,
                             "--runs", str(args.runs)]
+                    runs.append({"round": round_index + 1, "binary": name, **run(argv)})
+            elif args.mode == "files":
+                for folder in args.folder:
+                    argv = [binary, "files", folder, "--ways", args.ways, "--runs", str(args.runs)]
+                    runs.append({"round": round_index + 1, "binary": name, **run(argv)})
+            elif args.mode == "ways":
+                for folder, tar in args.input:
+                    argv = [binary, "ways", folder, tar, "--ways", args.ways,
+                            "--runs", str(args.runs)]
+                    if args.threads:
+                        argv += ["--threads", args.threads]
                     runs.append({"round": round_index + 1, "binary": name, **run(argv)})
             else:
                 for tar in args.tar:

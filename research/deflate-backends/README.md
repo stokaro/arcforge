@@ -5,9 +5,9 @@ The programs behind the Deflate measurements of
 ([#875](https://github.com/stokaro/arcforge/issues/875),
 [#874](https://github.com/stokaro/arcforge/issues/874)). This folder is its
 own Cargo workspace and nothing here is built into ArcForge. The parallel
-writer it measures is ArcForge's own file,
-`crates/core/src/archive/stream/encode/parallel.rs`, compiled in here as
-it is.
+writer and the miniz_oxide encoder it measures are ArcForge's own files,
+`crates/core/src/archive/stream/encode/parallel.rs` and `deflate.rs`,
+compiled in here as they are.
 
 ## The program
 
@@ -19,6 +19,8 @@ timed runs.
 | --- | --- |
 | `levels FOLDER TAR [--levels 1-9] [--runs N]` | each file of FOLDER compressed alone with raw Deflate, as ZIP does, and TAR as one gzip stream, at each level; then decoding each |
 | `parallel TAR OUT [--level 6] [--threads 1,2,4] [--blocks 131072] [--runs N]` | TAR as one gzip stream by flate2's writer on one thread, by ArcForge's block writer at each thread count and block size, and by gzp; keeps each gzip in OUT for other readers |
+| `ways FOLDER TAR [--ways m1-9,z1-9] [--threads N] [--runs N]` | each way (`m` for miniz_oxide called directly, `z` for zlib-rs through flate2, and the level) on each file alone, on TAR as one gzip stream on one thread, and on TAR through ArcForge's block writer; then decoding each with zlib-rs. Needs the `zlib-rs` feature |
+| `files FOLDER [--ways m1,z1,z2] [--runs N]` | each way on each file alone, reported file by file |
 
 Build it once for each backend. With both features flate2 uses zlib-rs.
 
@@ -48,6 +50,12 @@ python3 -I run.py parallel --bin-dir BIN --binary deflate-zlib-rs-detect-gzp \
     --rounds 2 --runs 5 --tar compiler.tar --tar corpus.tar \
     --threads 1,2,4,8 --keep OUT --out parallel.json
 python3 -I summarize.py parallel parallel.json
+python3 -I run.py ways --bin-dir BIN --binary deflate-zlib-rs-detect \
+    --rounds 3 --runs 3 --input compiler compiler.tar --input Corpus corpus.tar \
+    --ways m1-9,z1-9 --out ways.json
+python3 -I summarize.py candidates ways-mac.json ways-linux.json
+python3 -I summarize.py ways ways-mac.json ways-linux.json \
+    --zip m1,m2,z5,z5,z5,z6,z7,z9,z9 --tar m1,z3,z4,z4,z5,z6,z7,z9,z9
 python3 -I afc.py --work WORK --hyperfine HYPERFINE --ouch OUCH \
     --build miniz=AFC1 --build zlib-rs=AFC2 --case targz-create --out REPORT
 ```
