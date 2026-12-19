@@ -112,7 +112,11 @@ func focusSearch() -> Int32 {
         return 1
     }
     let status = AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-    return status == .success ? 0 : 1
+    guard status == .success else {
+        FileHandle.standardError.write("the search field refused the focus: \(status.rawValue)\n".data(using: .utf8)!)
+        return 1
+    }
+    return 0
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
