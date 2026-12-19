@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+#[cfg(not(unix))]
 use cap_fs_ext::DirExt;
 use cap_std::fs::{Dir, DirBuilder};
 use same_file::Handle;
@@ -85,22 +86,44 @@ impl DestinationParent {
         })
     }
 
+    /// Fail with [`ArchiveError::DestinationChanged`] unless the parent
+    /// path still names the opened parent folder, links followed as when
+    /// it was opened.
     pub fn verify_parent(&self) -> Result<(), ArchiveError> {
-        let current =
-            folder::open(&self.parent_path).map_err(|_| ArchiveError::DestinationChanged)?;
-        if directory_identity(&current)? != self.identity {
+        // One `stat` on Unix: an extraction checks this before each entry.
+        #[cfg(unix)]
+        let same = path_is(&self.parent_path, &self.identity);
+        #[cfg(not(unix))]
+        let same = {
+            let current =
+                folder::open(&self.parent_path).map_err(|_| ArchiveError::DestinationChanged)?;
+            directory_identity(&current)? == self.identity
+        };
+        if !same {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
     }
 
+    /// Fail with [`ArchiveError::DestinationChanged`] unless the parent
+    /// path is unchanged and `leaf` in the opened parent folder is still the
+    /// folder `identity` was taken of, and not a link to it.
     pub fn verify_directory(&self, leaf: &Path, identity: &Handle) -> Result<(), ArchiveError> {
         self.verify_parent()?;
-        let current = self
+        #[cfg(unix)]
+        let same = self
             .parent
-            .open_dir_nofollow(leaf)
-            .map_err(|_| ArchiveError::DestinationChanged)?;
-        if directory_identity(&current)? != *identity {
+            .symlink_metadata(leaf)
+            .is_ok_and(|current| is_identity(&current, identity));
+        #[cfg(not(unix))]
+        let same = {
+            let current = self
+                .parent
+                .open_dir_nofollow(leaf)
+                .map_err(|_| ArchiveError::DestinationChanged)?;
+            directory_identity(&current)? == *identity
+        };
+        if !same {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
@@ -135,6 +158,70 @@ impl DestinationParent {
 
 pub(super) fn directory_identity(directory: &Dir) -> Result<Handle, ArchiveError> {
     Ok(Handle::from_file(directory.try_clone()?.into_std_file())?)
+}
+
+/// Whether `directory` is the folder `identity` was taken of. On Unix this
+/// reads its device and inode without opening a second handle.
+pub(super) fn is_directory(directory: &Dir, identity: &Handle) -> Result<bool, ArchiveError> {
+    #[cfg(unix)]
+    {
+        Ok(is_identity(&directory.dir_metadata()?, identity))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(directory_identity(directory)? == *identity)
+    }
+}
+
+/// Whether `left` and `right` are the same folder.
+pub(super) fn same_directory(left: &Dir, right: &Dir) -> Result<bool, ArchiveError> {
+    #[cfg(unix)]
+    {
+        use cap_std::fs::MetadataExt;
+        let (left, right) = (left.dir_metadata()?, right.dir_metadata()?);
+        Ok((left.dev(), left.ino()) == (right.dev(), right.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(directory_identity(left)? == directory_identity(right)?)
+    }
+}
+
+/// Whether `path`, links followed, names the file `identity` was taken
+/// of. One `stat`.
+#[cfg(unix)]
+pub(super) fn path_is(path: &Path, identity: &Handle) -> bool {
+    std::fs::metadata(path).is_ok_and(|current| is_identity(&current, identity))
+}
+
+/// Whether `metadata` is of the file `identity` was taken of: the same
+/// device and inode, which is what [`Handle`] compares on Unix.
+#[cfg(unix)]
+fn is_identity(metadata: &impl UnixMetadata, identity: &Handle) -> bool {
+    metadata.device_and_inode() == (identity.dev(), identity.ino())
+}
+
+/// The device and inode of std's and cap-std's metadata, both read from
+/// the same `stat` fields as [`Handle`]'s.
+#[cfg(unix)]
+trait UnixMetadata {
+    fn device_and_inode(&self) -> (u64, u64);
+}
+
+#[cfg(unix)]
+impl UnixMetadata for std::fs::Metadata {
+    fn device_and_inode(&self) -> (u64, u64) {
+        use std::os::unix::fs::MetadataExt;
+        (self.dev(), self.ino())
+    }
+}
+
+#[cfg(unix)]
+impl UnixMetadata for cap_std::fs::Metadata {
+    fn device_and_inode(&self) -> (u64, u64) {
+        use cap_std::fs::MetadataExt;
+        (self.dev(), self.ino())
+    }
 }
 
 pub(super) fn private_directory_builder() -> DirBuilder {

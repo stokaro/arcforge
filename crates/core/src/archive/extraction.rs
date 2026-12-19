@@ -22,7 +22,11 @@ use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::apple_double_index::{MembersRead, read_members, unread_members};
-use super::destination::{DestinationParent, directory_identity, private_directory_builder};
+#[cfg(unix)]
+use super::destination::path_is;
+use super::destination::{
+    DestinationParent, directory_identity, is_directory, private_directory_builder, same_directory,
+};
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
 use super::network_flush::{self, Volume};
@@ -2492,10 +2496,19 @@ impl ExistingRoot {
         })
     }
 
+    /// Fail unless the chosen path still names the opened folder, links
+    /// followed as when it was opened.
     fn verify(&self) -> Result<(), ArchiveError> {
-        let current = Dir::open_ambient_dir(&self.path, ambient_authority())
-            .map_err(|_| ArchiveError::DestinationChanged)?;
-        if directory_identity(&current)? != self.identity {
+        // One `stat` on Unix: an extraction checks this before each entry.
+        #[cfg(unix)]
+        let same = path_is(&self.path, &self.identity);
+        #[cfg(not(unix))]
+        let same = {
+            let current = Dir::open_ambient_dir(&self.path, ambient_authority())
+                .map_err(|_| ArchiveError::DestinationChanged)?;
+            directory_identity(&current)? == self.identity
+        };
+        if !same {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
@@ -2584,11 +2597,59 @@ fn join(parent: &str, name: &str) -> String {
 
 /// Open the folder at `path` below `root` without following links.
 fn open_path(root: &Dir, path: &str) -> Result<Dir, ArchiveError> {
+    if let Some(directory) = open_beneath(root, path) {
+        return Ok(directory);
+    }
     let mut directory = root.try_clone()?;
     for component in path.split('/').filter(|component| !component.is_empty()) {
         directory = open_search_directory(&directory, component)?;
     }
     Ok(directory)
+}
+
+/// Open the folder at `path` below `root` with one call, where the
+/// system refuses a link and a `..` anywhere in the path: Linux 5.6 and
+/// later with `openat2` and `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`, and
+/// macOS 11 and later, ArcForge's minimum, with `O_NOFOLLOW_ANY`. An
+/// extraction opens the folder of each entry this way instead of one
+/// component at a time. `None` where the call is not made or fails: the
+/// walk in [`open_path`] then opens the folder, or reports what it
+/// reports, so a refusal reads the same either way.
+fn open_beneath(root: &Dir, path: &str) -> Option<Dir> {
+    // The planned paths are relative, without `.` or `..`; anything else
+    // takes the walk, as every path does on other systems.
+    if path.is_empty()
+        || path
+            .split('/')
+            .any(|component| matches!(component, "" | "." | ".."))
+    {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
+        // The flags cap-std opens each component with, for the whole path.
+        let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let resolve =
+            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+        let fd = openat2(root, path, flags, Mode::empty(), resolve).ok()?;
+        Some(Dir::from_std_file(fd.into()))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use rustix::fs::{Mode, OFlags, openat};
+        // `O_NOFOLLOW_ANY` refuses a link at the last component too; with
+        // `O_NOFOLLOW` beside it the call fails with `EINVAL`. It allows
+        // `..`, which the check above leaves out.
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW_ANY | OFlags::CLOEXEC;
+        let fd = openat(root, path, flags, Mode::empty()).ok()?;
+        Some(Dir::from_std_file(fd.into()))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = root;
+        None
+    }
 }
 
 fn conflict_error(count: u64, paths: Vec<String>) -> ArchiveError {
@@ -3610,7 +3671,8 @@ impl<'p> Output<'_, 'p> {
             // exists without the mark when the destination can store it.
             self.marker
                 .file(&file, self.display_root, on_disk.as_deref())?;
-            let volume = file.try_clone()?;
+            // The file is in `directory`, so on its volume.
+            let volume = &directory;
             let verified = {
                 #[cfg(test)]
                 let mut writer = TestWriter {
@@ -4028,7 +4090,7 @@ impl PendingDirectory<'_> {
     fn verify(&self, root: &Dir) -> Result<(), ArchiveError> {
         let current =
             open_path(root, &self.actual).map_err(|_| ArchiveError::DestinationChanged)?;
-        if directory_identity(&current)? != directory_identity(&self.directory)? {
+        if !same_directory(&current, &self.directory)? {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
@@ -4267,7 +4329,7 @@ impl<'a> Placer<'a> {
                 .ok_or(ArchiveError::DestinationChanged)?;
             current = open_search_directory(&current, name)
                 .map_err(|_| ArchiveError::DestinationChanged)?;
-            if directory_identity(&current)? != *expected {
+            if !is_directory(&current, expected)? {
                 return Err(ArchiveError::DestinationChanged);
             }
         }
@@ -4464,6 +4526,28 @@ impl<'a> Placer<'a> {
                 return Err(ArchiveError::DestinationChanged);
             }
             reviewed.verify(directory, name)?;
+        }
+        // Most names are free: on Unix the exclusive create comes first,
+        // and what holds a taken name is looked at after. It fails for any
+        // file, folder or link there, dangling or not, and follows none.
+        // A reviewed replacement expects the file it reviewed instead.
+        #[cfg(target_os = "macos")]
+        let create_first = self.reviewed_replacement.is_none();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let create_first = true;
+        #[cfg(unix)]
+        if create_first {
+            match create_file_with_read(directory, name, readable) {
+                Ok(file) => {
+                    return Ok(FileTarget::Write {
+                        file,
+                        name: name.to_owned(),
+                        how: WriteKind::New,
+                    });
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
         }
         for _ in 0..3 {
             let Some(existing) = probe(directory, name)? else {
@@ -5317,10 +5401,14 @@ fn linux_stage_permissions(filesystem: u32) -> bool {
 /// Open a directory for identity checks and named child lookups.
 fn open_search_directory(parent: &Dir, leaf: &str) -> io::Result<Dir> {
     let opened = parent.open_dir_nofollow(leaf);
+    // cap-std refuses a name that leaves `parent` with the same error kind,
+    // so only a plain name is opened again without it.
     #[cfg(target_os = "macos")]
     if opened
         .as_ref()
         .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+        && !matches!(leaf, "" | "." | "..")
+        && !leaf.contains('/')
     {
         use rustix::fs::{Mode, OFlags, openat};
         // Darwin's sys/fcntl.h defines O_SEARCH as O_EXEC | O_DIRECTORY.
