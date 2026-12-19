@@ -1192,8 +1192,12 @@ impl Writer<'_, '_> {
             Ok(()) => {}
             Err(Copy::Damaged) => {
                 // The entry is not complete, so it is not an entry, as a
-                // listing leaves it out.
+                // listing leaves it out. Only the file just made is removed.
+                let identity = Identity::of(&file).map_err(ArchiveError::from)?;
                 drop(file);
+                identity
+                    .check_named(&directory, name)
+                    .map_err(|_| ArchiveError::DestinationChanged)?;
                 directory.remove_file(name)?;
                 self.report.incomplete = None;
                 self.unplan(path, entry.size);
