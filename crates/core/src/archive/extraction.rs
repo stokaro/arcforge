@@ -52,6 +52,8 @@ mod metadata;
 mod apple_double;
 #[path = "extraction_links.rs"]
 mod links;
+// Creation applies extraction's rule to the links it stores.
+pub(in crate::archive) use links::{Refusal as LinkRefusal, Target as LinkTarget};
 #[path = "extraction_spool.rs"]
 mod spool;
 #[path = "extraction_stage.rs"]

@@ -140,6 +140,13 @@ impl CreationPlan {
         }
     }
 
+    /// The warnings about the links the archives store, one sentence each.
+    fn link_warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        self.for_each(&mut |plan| warnings.extend(plan.warnings()));
+        warnings
+    }
+
     /// What a plan of Separate Outputs was made for.
     fn batch_output(&self) -> Option<BatchOutput> {
         match self {
@@ -202,6 +209,17 @@ impl CreationPlan {
             };
             if let InputAction::Skip { reason } = &item.action {
                 let _ = write!(path, " · Skip · {reason}");
+            }
+            if let Some(link) = &item.link {
+                let target = if scroll {
+                    escape_display(&link.target)
+                } else {
+                    super::bounded_display(&link.target)
+                };
+                let _ = write!(path, " · Link to {target}");
+                if let Some(warning) = link.warning {
+                    let _ = write!(path, " · {}", warning.label());
+                }
             }
             if zip_metadata && let Some(metadata) = item.metadata() {
                 let _ = write!(path, " · {metadata}");
@@ -289,6 +307,8 @@ pub(super) struct NewArchive {
     /// The plan was made without the ZIP write limits, for a different
     /// container or a single-file stream.
     planned_unlimited: bool,
+    /// The plan stores symbolic links as links, for a ZIP or TAR.
+    planned_links: bool,
     /// The password of the new archive, kept until the archive is written,
     /// No Password is chosen or New Archive closes. A type without
     /// passwords in between leaves it here and is not written. It is never
@@ -625,6 +645,8 @@ impl NewArchive {
     fn needs_new_plan(&self) -> bool {
         self.inputs.as_ref().is_some_and(|plan| {
             self.planned_unlimited != self.unlimited()
+                // A format that stores no links lists them as skipped.
+                || (!plan.separate() && self.planned_links != self.options.format.stores_links())
                 || plan.batch_output().is_some_and(|planned| {
                     BatchOutput::of(&self.options.format).ok() != Some(planned)
                 })
@@ -1296,6 +1318,13 @@ impl NewArchive {
                             let _ = write!(detail, "\n\nA selected folder is skipped: each {name} file holds one file. Choose {zip} in Options…, Format… to include folders.");
                         }
                     }
+                }
+                // Links stored as tar stores them, which ArcForge's own
+                // extraction refuses or which point to nothing here.
+                let links = plan.link_warnings();
+                if !links.is_empty() && (plan.separate() || self.options.format.stores_links()) {
+                    warning = true;
+                    let _ = write!(detail, "\n\n{}", link_warning_text(&links));
                 }
                 if let Some(problem) = self.password_problem() {
                     warning = true;
@@ -2697,12 +2726,14 @@ impl ArchiveWorkspace {
         creation.problem = None;
         creation.limits_refused = false;
         creation.planned_unlimited = creation.unlimited();
+        creation.planned_links = creation.options.format.stores_links();
         let task = Task::PlanCreation {
             sources: creation.sources.clone(),
             separate: creation
                 .batch_output()
                 .or(creation.separate.then_some(BatchOutput::Zip)),
             unlimited: creation.planned_unlimited,
+            links: creation.planned_links,
             filter: creation
                 .preset
                 .as_ref()
@@ -3224,6 +3255,16 @@ impl ArchiveWorkspace {
         if !batch.destination_verified {
             message.push_str(" The destination folder could no longer be verified. These are the paths used when saving.");
         }
+        let links = self
+            .new_archive
+            .as_ref()
+            .and_then(|creation| creation.inputs.as_ref())
+            .map(CreationPlan::link_warnings)
+            .unwrap_or_default();
+        if !links.is_empty() {
+            message.push(' ');
+            message.push_str(&link_warning_text(&links));
+        }
         self.status = title;
         self.error = None;
         self.show_creation_batch_result(
@@ -3234,7 +3275,7 @@ impl ArchiveWorkspace {
                 .map(|report| report.destination)
                 .collect(),
             message,
-            flush_failed || !batch.destination_verified,
+            flush_failed || !batch.destination_verified || !links.is_empty(),
         );
     }
 
@@ -3313,10 +3354,18 @@ impl ArchiveWorkspace {
         mode: ViewMode,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
     ) {
-        let remember = self
-            .new_archive
-            .take()
+        let creation = self.new_archive.take();
+        let remember = creation
+            .as_ref()
             .is_some_and(|creation| creation.remember_password && creation.encryption.is_some());
+        // The links the archive stores with a warning, said again after
+        // the save.
+        let links = creation
+            .as_ref()
+            .filter(|creation| creation.options.format.stores_links())
+            .and_then(|creation| creation.inputs.as_ref())
+            .map(CreationPlan::link_warnings)
+            .unwrap_or_default();
         match view {
             Ok((document, rows)) if self.next_generation() => {
                 self.reset_document_view();
@@ -3327,8 +3376,14 @@ impl ArchiveWorkspace {
                     self.remember_password(path, document.snapshot.password_for_reopen());
                 }
                 self.install_document(document, rows, String::new(), mode);
-                self.error = (!report.post_commit_warnings.is_empty())
-                    .then(|| super::sentences(&report.post_commit_warnings));
+                let mut warnings = Vec::new();
+                if !report.post_commit_warnings.is_empty() {
+                    warnings.push(super::sentences(&report.post_commit_warnings));
+                }
+                if !links.is_empty() {
+                    warnings.push(link_warning_text(&links));
+                }
+                self.error = (!warnings.is_empty()).then(|| warnings.join(" "));
             }
             Err(error) => {
                 self.error = Some(format!(
@@ -3368,6 +3423,27 @@ impl ArchiveWorkspace {
             );
         }
     }
+}
+
+/// The warnings about stored links for a review or a result: the first
+/// few in full, then how many more there are. Each row of the review
+/// names its link and the reason.
+fn link_warning_text(warnings: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let mut text = super::sentences(&warnings[..warnings.len().min(SHOWN)]);
+    if warnings.len() > SHOWN {
+        let _ = write!(
+            text,
+            " {} more {} warnings.",
+            warnings.len() - SHOWN,
+            if warnings.len() - SHOWN == 1 {
+                "link has"
+            } else {
+                "links have"
+            }
+        );
+    }
+    text
 }
 
 /// `count` outputs of Separate Outputs, as in "2 ZIP archives" or "1 gzip
@@ -4451,6 +4527,75 @@ mod tests {
         assert_eq!(snapshot.capabilities().format.id, "wim");
         assert_eq!(snapshot.path(), destination);
         assert_eq!(snapshot.entries.len(), 1);
+    }
+
+    /// A ZIP stores links: the review shows each target and the warning
+    /// about one that leads out, and the window says it again after the
+    /// save. A WIM stores none, so its review lists them as left out.
+    #[cfg(unix)]
+    #[test]
+    fn the_review_shows_stored_links_and_warns_about_one_that_leads_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("notes.txt"), b"Field notes.\n").unwrap();
+        std::os::unix::fs::symlink("notes.txt", source.join("latest")).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", source.join("hosts")).unwrap();
+        let warning = "\"Field Notes/hosts\" is a link to the absolute path \"/etc/hosts\". \
+                       It is stored as it is, as tar stores it, so the archive shows a path \
+                       of this computer. ArcForge's extraction does not create it as a link; \
+                       other tools may, and it then points to that path on their system.";
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source.clone()]);
+        let review = shown(&workspace);
+        assert!(review.detail.contains(warning), "{}", review.detail);
+        let rows = review.details.unwrap();
+        assert!(
+            rows.contains("Field Notes/hosts · Link to /etc/hosts · absolute target"),
+            "{rows}"
+        );
+        assert!(
+            rows.contains("Field Notes/latest · Link to notes.txt ·"),
+            "{rows}"
+        );
+
+        let destination = folder.path().join("Field Notes.zip");
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        finish_job(&mut workspace);
+        let error = workspace.error.clone().unwrap_or_default();
+        assert!(error.contains(warning), "{error}");
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        let hosts = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "Field Notes/hosts")
+            .unwrap();
+        assert_eq!(hosts.kind, arcforge_core::archive::EntryKind::Symlink);
+
+        plan(&mut workspace, &context, vec![source]);
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            folder.path().join("Field Notes.wim"),
+            PanelFormat::Wim,
+            &context,
+        );
+        finish_job(&mut workspace);
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New WIM Image"));
+        assert!(!review.detail.contains(warning), "{}", review.detail);
+        let rows = review.details.unwrap();
+        assert!(
+            rows.contains(
+                "Field Notes/hosts · Skip · is a link; ArcForge stores links only when it \
+                 creates a ZIP or TAR archive"
+            ),
+            "{rows}"
+        );
+        assert!(!rows.contains("Link to"), "{rows}");
     }
 
     #[test]

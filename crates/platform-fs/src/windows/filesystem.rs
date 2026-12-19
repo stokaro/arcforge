@@ -40,14 +40,14 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_FLAG_DELETE,
-    FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
-    FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_ID_INFO,
-    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileBasicInfo, FileDispositionInfo,
-    FileDispositionInfoEx, FileIdInfo, GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE,
-    SetFileInformationByHandle, WRITE_DAC,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
+    FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+    FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+    FILE_GENERIC_WRITE, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo,
+    FileBasicInfo, FileDispositionInfo, FileDispositionInfoEx, FileIdInfo,
+    GetFileInformationByHandleEx, READ_CONTROL, SYNCHRONIZE, SetFileInformationByHandle, WRITE_DAC,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 use windows_sys::Win32::System::Memory::LocalSize;
@@ -168,6 +168,52 @@ pub fn input_file_identity(file: &fs::File) -> io::Result<FileIdentity> {
             "reparse points cannot be ZIP inputs",
         ));
     }
+    object_identity(file)
+}
+
+/// The tag of a symbolic link's reparse point (`IO_REPARSE_TAG_SYMLINK`).
+const SYMLINK_REPARSE_TAG: u32 = 0xA000_000C;
+
+/// What an item opened itself, with `FILE_FLAG_OPEN_REPARSE_POINT`, is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OpenedLink {
+    /// A symbolic link, with the identity of the link itself.
+    Symbolic(FileIdentity),
+    /// A junction, a mount point or another reparse point that is not a
+    /// symbolic link.
+    OtherReparsePoint,
+    /// An ordinary file or folder.
+    NotReparsePoint,
+}
+
+/// Tell a symbolic link from a junction and the other reparse points. The
+/// handle, opened without following the reparse point, needs
+/// `FILE_READ_ATTRIBUTES`.
+pub fn opened_link(file: &fs::File) -> io::Result<OpenedLink> {
+    let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
+    // SAFETY: The open handle is borrowed and the buffer has exactly the
+    // size and alignment required for FileAttributeTagInfo.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_handle().as_raw_handle(),
+            FileAttributeTagInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+        OpenedLink::NotReparsePoint
+    } else if info.ReparseTag == SYMLINK_REPARSE_TAG {
+        OpenedLink::Symbolic(object_identity(file)?)
+    } else {
+        OpenedLink::OtherReparsePoint
+    })
+}
+
+fn object_identity(file: &fs::File) -> io::Result<FileIdentity> {
     let unsupported = || {
         io::Error::new(
             io::ErrorKind::Unsupported,

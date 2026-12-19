@@ -118,6 +118,12 @@ impl CreateFormat {
                 .is_some_and(|format| !format.write_encryption.is_empty())
     }
 
+    /// Whether a new archive in this format holds symbolic links as links.
+    /// ZIP and TAR do; the other formats leave links out.
+    pub const fn stores_links(self) -> bool {
+        matches!(self, Self::Zip | Self::Tar(_))
+    }
+
     /// Whether this is a self-extracting 7z for Windows (#120).
     pub const fn self_extracting(self) -> bool {
         matches!(self, Self::SevenZip(options) if options.self_extracting)
@@ -325,6 +331,7 @@ pub fn check_creation_options(
     if encrypted && let Some(problem) = options.format.encryption_problem(false) {
         return Err(ArchiveError::Unsupported(problem));
     }
+    let inputs = &*inputs.for_format(&options.format);
     match &options.format {
         CreateFormat::Zip => {
             super::provider::check_zip_creation(inputs, options, encrypted, limits, cancel)
@@ -436,6 +443,9 @@ pub fn create_archive_encrypted(
 ) -> Result<CreatedArchive, ArchiveError> {
     super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
+    // A format that does not store links leaves them out, and its report
+    // counts them as skipped.
+    let inputs = &*inputs.for_format(&options.format);
     match &options.format {
         CreateFormat::Zip => super::provider::create_zip(
             inputs,

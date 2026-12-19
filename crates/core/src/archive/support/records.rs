@@ -1038,19 +1038,19 @@ const TAR_CREATE_USTAR: OperationRecord = offered(
     O::Create,
     S::Partial,
     TAR_PROVIDER,
-    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. USTAR holds names up to 255 bytes split at a folder (100 without one), files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before a file is chosen. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+    "Files, folders and symbolic links, never followed, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. USTAR holds names up to 255 bytes split at a folder (100 without one), link targets up to 100 bytes, files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before a file is chosen. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
 );
 const TAR_CREATE_PAX: OperationRecord = offered(
     O::Create,
     S::Partial,
     TAR_PROVIDER,
-    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. PAX holds any name and size and modification times to the nanosecond. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+    "Files, folders and symbolic links, never followed, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. PAX holds any name, link target and size and modification times to the nanosecond. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
 );
 const TAR_CREATE_GNU: OperationRecord = offered(
     O::Create,
     S::Partial,
     TAR_PROVIDER,
-    "Files and folders, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. GNU holds any name and size, through long-name records and base-256 numbers, and modification times in whole seconds. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+    "Files, folders and symbolic links, never followed, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. GNU holds any name, link target and size, through long-name and long-link records and base-256 numbers, and modification times in whole seconds. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
 );
 
 /// The rewrite of a TAR variant, with how a renamed member stores its name.
@@ -2109,7 +2109,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Create,
                 S::Partial,
                 "zip-rs",
-                "ZIP64 records are written when sizes, offsets or counts need them. Writes past 4 GiB are verified on some targets only; see docs/zip64-verification.md.",
+                "ZIP64 records are written when sizes, offsets or counts need them. Writes past 4 GiB are verified on some targets only; see docs/zip64-verification.md. Symbolic links are stored as links, as Info-ZIP's zip -y stores them, and never followed (docs/zip-browser.md#links-in-created-archives).",
             ),
             offered(
                 O::Rewrite,

@@ -20,11 +20,11 @@ use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamW
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
-    ArchiveError, BatchOutput, CreateCompression, CreateFormat, CreateOptions, CreatePhase,
-    CreateProgress, InputFilter, InputLimits, NewArchiveEncryption, StreamLimits, WorkPhase,
-    WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch, check_creation,
-    create_archive_batch_encrypted, create_archive_encrypted, escape_display, plan_create_batch,
-    plan_filtered_archive_inputs,
+    ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
+    CreatePhase, CreateProgress, InputFilter, InputLimits, InputPlan, NewArchiveEncryption,
+    StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch,
+    check_creation, create_archive_batch_encrypted, create_archive_encrypted, escape_display,
+    plan_create_batch, plan_filtered_archive_inputs,
 };
 
 use super::cli::args::Compression;
@@ -194,7 +194,7 @@ fn combined(request: &Request, output: &Path) -> Output {
     }
     let input_limits = InputLimits::from(&request.limits);
     let cancel = super::interrupt::cancellation();
-    let sources = match plan_filtered_archive_inputs(
+    let planned = match plan_filtered_archive_inputs(
         &request.sources,
         request.filter.as_ref(),
         &input_limits,
@@ -203,11 +203,15 @@ fn combined(request: &Request, output: &Path) -> Output {
         Ok(plan) => plan,
         Err(error) => return archive_error(error, request.json),
     };
+    // The plan as the format writes it: one that stores no links lists
+    // them as left out.
+    let sources = planned.for_format(&request.options.format);
+    let sources = &*sources;
     let plan = sources.preview();
     let summary = plan.summary();
     if request.dry_run {
         let blocked = check_creation(
-            &sources,
+            sources,
             output,
             &request.options,
             request.password != PasswordSource::None,
@@ -252,7 +256,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                     "plan": plan_json,
                     "metadata_policy": policy,
                     "summary": summary,
-                    "warnings": warnings(&request.options),
+                    "warnings": warnings(&request.options, plan),
                 }
             }))
         } else {
@@ -285,7 +289,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
-            for warning in warnings(&request.options) {
+            for warning in warnings(&request.options, plan) {
                 let _ = writeln!(text, "Warning: {}", escape_display(&warning));
             }
             write_metadata_policy(&mut text, policy);
@@ -314,7 +318,7 @@ fn combined(request: &Request, output: &Path) -> Output {
         "Creating the archive"
     });
     let created = create_archive_encrypted(
-        &sources,
+        sources,
         output,
         &request.options,
         encryption.as_ref(),
@@ -336,7 +340,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "names_encrypted": request.encrypt_names,
                 "report": created.report,
                 "metadata_policy": created.metadata_policy,
-                "warnings": warnings(&request.options),
+                "warnings": warnings(&request.options, plan),
             },
         })),
         Ok(created) => {
@@ -424,7 +428,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
             }
-            for warning in warnings(&request.options) {
+            for warning in warnings(&request.options, plan) {
                 let _ = writeln!(text, "Warning: {}", escape_display(&warning));
             }
             if report.skipped != 0 {
@@ -438,12 +442,23 @@ fn combined(request: &Request, output: &Path) -> Output {
     }
 }
 
-/// Warnings about the chosen format that do not stop the creation.
-fn warnings(options: &CreateOptions) -> Vec<String> {
-    match options.format {
+/// The warnings about the links each output of Separate Outputs stores.
+fn batch_warnings(plan: &CreateBatchPlan) -> Vec<String> {
+    plan.archives()
+        .iter()
+        .flat_map(|planned| planned.inputs.preview().warnings())
+        .collect()
+}
+
+/// Warnings about the chosen format, and about the links the archive
+/// stores, that do not stop the creation.
+fn warnings(options: &CreateOptions, plan: &InputPlan) -> Vec<String> {
+    let mut warnings: Vec<String> = match options.format {
         CreateFormat::Rar(rar) => rar.warning().map(str::to_owned).into_iter().collect(),
         _ => Vec::new(),
-    }
+    };
+    warnings.extend(plan.warnings());
+    warnings
 }
 
 /// One ZIP, or with a stream `--format` one compressed file, for each
@@ -516,6 +531,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                     "encrypted": request.password != PasswordSource::None,
                     "blocked": blocked,
                     "plan": plan_json,
+                    "warnings": batch_warnings(&plan),
                 },
             }));
         }
@@ -545,6 +561,9 @@ fn separate(request: &Request, directory: &Path) -> Output {
         }
         if let Some(encryption) = request.encryption_text() {
             let _ = writeln!(text, "{encryption}");
+        }
+        for warning in batch_warnings(&plan) {
+            let _ = writeln!(text, "Warning: {}", escape_display(&warning));
         }
         write_metadata_policy(&mut text, Some(plan.metadata_policy));
         if let Some(error) = blocked {
@@ -582,6 +601,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
         Ok(batch) if request.json => {
             let mut data = serde_json::to_value(batch).unwrap_or_default();
             data["encrypted"] = encryption.is_some().into();
+            data["warnings"] = batch_warnings(&plan).into();
             request.json_output(serde_json::json!({"kind": "create-batch", "data": data}))
         }
         Ok(batch) => {
@@ -600,6 +620,9 @@ fn separate(request: &Request, directory: &Path) -> Output {
             }
             if let Some(encryption) = request.encryption_text() {
                 let _ = writeln!(text, "{encryption}");
+            }
+            for warning in batch_warnings(&plan) {
+                let _ = writeln!(text, "Warning: {}", escape_display(&warning));
             }
             if batch.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", batch.skipped);

@@ -683,3 +683,73 @@ fn apple_double_keeps_leaves_out_or_applies_the_members() {
         .unwrap();
     assert!(String::from_utf8_lossy(&help.stdout).contains("--apple-double <choice>"));
 }
+
+/// A link is stored as a link in a new TAR or ZIP, and one that leads out
+/// of the archive is named in a warning before and after the save.
+#[cfg(unix)]
+#[test]
+fn create_stores_links_and_warns_about_one_that_leads_out() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    std::os::unix::fs::symlink("readings.csv", source.join("latest.csv")).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", source.join("hosts")).unwrap();
+    let warning = "\"Field Notes/hosts\" is a link to the absolute path \"/etc/hosts\". It is \
+                   stored as it is, as tar stores it, so the archive shows a path of this \
+                   computer. ArcForge's extraction does not create it as a link; other tools \
+                   may, and it then points to that path on their system.";
+    for (name, format) in [("links.tar.gz", "tar.gz"), ("links.zip", "zip")] {
+        let archive = fixture.0.join(name);
+        let args = ["--json", "--format", format];
+        let plan = success(create(
+            &archive,
+            &[&source],
+            &[&args[..], &["--dry-run"]].concat(),
+        ));
+        assert_eq!(plan["data"]["warnings"], json!([warning]), "{format}");
+        let items = plan["data"]["plan"]["items"].as_array().unwrap();
+        let hosts = items
+            .iter()
+            .find(|item| item["path"] == "Field Notes/hosts")
+            .unwrap();
+        assert_eq!(hosts["action"], "add");
+        assert_eq!(
+            hosts["link"],
+            json!({"target": "/etc/hosts", "warning": "absolute"})
+        );
+        let text = create(&archive, &[&source], &["--format", format, "--dry-run"]);
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(text.contains("link to /etc/hosts"), "{text}");
+        assert!(text.contains(&format!("Warning: {warning}")), "{text}");
+        assert!(!archive.exists());
+
+        let created = success(create(&archive, &[&source], &args));
+        assert_eq!(created["data"]["warnings"], json!([warning]), "{format}");
+        let listed = success(cli("list", &archive, &["--json"]));
+        let entries = listed["data"]["entries"].as_array().unwrap();
+        for (path, kind) in [
+            ("Field Notes/hosts", "symlink"),
+            ("Field Notes/latest.csv", "symlink"),
+        ] {
+            let entry = entries
+                .iter()
+                .find(|entry| entry["name"]["display"] == path)
+                .unwrap_or_else(|| panic!("{format}: {path} is listed"));
+            assert_eq!(entry["kind"], kind, "{format}: {path}");
+        }
+    }
+    // A 7z leaves the links out and says why.
+    let archive = fixture.0.join("links.7z");
+    let plan = success(create(
+        &archive,
+        &[&source],
+        &["--json", "--format", "7z", "--dry-run"],
+    ));
+    assert_eq!(plan["data"]["warnings"], json!([]));
+    let items = plan["data"]["plan"]["items"].as_array().unwrap();
+    let hosts = items
+        .iter()
+        .find(|item| item["path"] == "Field Notes/hosts")
+        .unwrap();
+    assert_eq!(hosts["action"], "skip");
+    assert_eq!(hosts["reason"]["kind"], "link");
+}

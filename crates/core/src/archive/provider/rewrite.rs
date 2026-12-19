@@ -1585,6 +1585,12 @@ fn replacement_extra(
 /// External attributes for an entry written from disk or created: the Unix
 /// type and permission bits in the high half, as zip writes them on Unix,
 /// and the MS-DOS directory and read-only attributes in the low half.
+/// The external attributes of a symbolic link made on Unix, as Info-ZIP
+/// writes them: the link's type and mode in the high half, no DOS bits.
+pub(super) fn link_external_attributes(permissions: u32) -> u32 {
+    (0o120_000 | (permissions & 0o7777)) << 16
+}
+
 pub(super) fn external_attributes(permissions: u32, directory: bool) -> u32 {
     let kind = if directory { 0o040000 } else { 0o100000 };
     let mut dos = if directory { 0x10 } else { 0 };

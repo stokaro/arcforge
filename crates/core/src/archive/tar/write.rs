@@ -10,6 +10,12 @@
 //! disk. Only then is the stage opened as the new document and linked to
 //! the chosen name.
 //!
+//! A symbolic link is stored as a link (`2`) with its target, read again
+//! without following it right before its header is written; it must still
+//! be the link that was planned. A target longer than the 100-byte field
+//! goes into a PAX `linkpath` record or a GNU long-link (`K`) record; USTAR
+//! has neither and refuses it.
+//!
 //! The output depends only on the inputs and options: owners are written
 //! as 0 without names, and nothing else from the machine is stored.
 
@@ -30,7 +36,7 @@ use super::super::metadata_policy::{
     MetadataRuleGroup, MetadataScope,
 };
 use super::super::provider::{
-    SourceStamp, StagingZip, check_zip_destination, copy_verified, verify_directory,
+    SourceStamp, StagingZip, check_zip_destination, copy_verified, verify_directory, verify_link,
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::source::ReadMeter;
@@ -148,8 +154,8 @@ const EXTENDED_ATTRIBUTES: MetadataRule = MetadataRule {
 };
 const LINKS: MetadataRule = MetadataRule {
     field: MetadataField::LinksAndSpecialFiles,
-    action: MetadataAction::Unsupported,
-    description: "Links, devices and FIFOs are skipped in the review.",
+    action: MetadataAction::Preserve,
+    description: "Symbolic links are stored as links with their target, read without following them; a target that is absolute or leads out of the archive is stored with a warning. Hard-linked files are stored as files under each name. Devices and FIFOs are skipped in the review.",
 };
 
 /// A create policy for disk inputs.
@@ -168,7 +174,7 @@ macro_rules! create_policy {
 
 /// What a new USTAR keeps, and what it cannot hold.
 pub const USTAR_CREATE_POLICY: MetadataPolicy = create_policy!(
-    "USTAR holds names up to 255 bytes split at a folder (100 without one), files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before writing. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    "USTAR holds names up to 255 bytes split at a folder (100 without one), link targets up to 100 bytes, files under 8 GiB and modification times in whole seconds from 1970 to 2242; anything else is refused before writing. Each entry keeps its modification time and Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
     create_rules!(
         "Stored in whole seconds from 1970 to 2242; a time outside them is refused before writing."
     ),
@@ -176,13 +182,13 @@ pub const USTAR_CREATE_POLICY: MetadataPolicy = create_policy!(
 
 /// What a new PAX archive keeps.
 pub const PAX_CREATE_POLICY: MetadataPolicy = create_policy!(
-    "PAX holds any name and size. Each entry keeps its modification time to the nanosecond and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    "PAX holds any name, link target and size. Each entry keeps its modification time to the nanosecond and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
     create_rules!("Stored to the nanosecond."),
 );
 
 /// What a new GNU archive keeps.
 pub const GNU_CREATE_POLICY: MetadataPolicy = create_policy!(
-    "GNU holds any name and size, through long-name records and base-256 numbers. Each entry keeps its modification time in whole seconds and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    "GNU holds any name, link target and size, through long-name and long-link records and base-256 numbers. Each entry keeps its modification time in whole seconds and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
     create_rules!("Stored in whole seconds, any time through base-256 numbers."),
 );
 
@@ -202,6 +208,8 @@ impl TarVariant {
 pub(super) enum SpecKind {
     File,
     Directory,
+    /// A symbolic link to [`MemberSpec::link`].
+    Link,
 }
 
 /// One member to write: its fields, before they are fitted to a variant.
@@ -210,6 +218,8 @@ pub(super) struct MemberSpec<'a> {
     /// The name, with a trailing `/` for a folder.
     pub name: &'a [u8],
     pub kind: SpecKind,
+    /// A link's target; empty for a file or folder.
+    pub link: &'a [u8],
     pub size: u64,
     pub mode: u32,
     pub mtime: Timestamp,
@@ -347,13 +357,15 @@ pub(super) fn member_headers(
     let flag = match spec.kind {
         SpecKind::File => b'0',
         SpecKind::Directory => b'5',
+        SpecKind::Link => b'2',
     };
     let mut block = base_block(variant, flag, spec.mode);
     let size = match spec.kind {
         SpecKind::File => spec.size,
-        SpecKind::Directory => 0,
+        SpecKind::Directory | SpecKind::Link => 0,
     };
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    let link = spec.link;
     match variant {
         TarVariant::Ustar => {
             let (prefix, name) = ustar_split(spec.name).ok_or_else(|| {
@@ -364,6 +376,13 @@ pub(super) fn member_headers(
             })?;
             block[..name.len()].copy_from_slice(name);
             block[345..345 + prefix.len()].copy_from_slice(prefix);
+            if link.len() > 100 {
+                return Err(format!(
+                    "the link {} has a target longer than USTAR's 100 bytes; choose PAX or GNU",
+                    text(spec.name)
+                ));
+            }
+            block[157..157 + link.len()].copy_from_slice(link);
             if !number(&mut block, (124, 12), size as i64, false) || size > i64::MAX as u64 {
                 return Err(format!(
                     "{} is 8 GiB or larger, more than USTAR holds; choose PAX or GNU",
@@ -386,6 +405,13 @@ pub(super) fn member_headers(
             }
             block[..name.len()].copy_from_slice(name);
             block[345..345 + prefix.len()].copy_from_slice(prefix);
+            // A target that the field does not hold exactly, in ASCII as
+            // the name, goes into a record of its own.
+            if link.len() > 100 || !link.is_ascii() {
+                records.push(PaxRecord::new("linkpath", link));
+            }
+            let field = truncated(link, 100);
+            block[157..157 + field.len()].copy_from_slice(field);
             if !number(&mut block, (124, 12), size as i64, false) || size > i64::MAX as u64 {
                 put_octal(&mut block[124..136], 0);
                 records.push(PaxRecord::new("size", size.to_string()));
@@ -399,6 +425,11 @@ pub(super) fn member_headers(
             pax_header(&mut out, spec.name, spec.mtime.seconds, &records);
         }
         TarVariant::Gnu => {
+            // GNU tar writes the long link before the long name.
+            if link.len() > 100 {
+                gnu_long(&mut out, b'K', link);
+            }
+            block[157..157 + truncated(link, 100).len()].copy_from_slice(truncated(link, 100));
             if spec.name.len() > 100 {
                 gnu_long(&mut out, b'L', spec.name);
             }
@@ -541,9 +572,12 @@ fn spec<'a>(entry: &'a Planned<'_>, variant: TarVariant) -> MemberSpec<'a> {
         name: entry.name.as_bytes(),
         kind: if entry.input.directory {
             SpecKind::Directory
+        } else if entry.input.link.is_some() {
+            SpecKind::Link
         } else {
             SpecKind::File
         },
+        link: entry.input.link.as_deref().unwrap_or_default().as_bytes(),
         size: entry.input.size,
         mode: entry.input.mode,
         mtime,
@@ -736,6 +770,17 @@ fn write_tar(
                 size: 0,
                 crc32: None,
                 link: Vec::new(),
+            });
+        } else if entry.input.link.is_some() {
+            // The headers hold the planned target; the link must still have it.
+            let target = verify_link(entry.input)?;
+            output.writer().write_all(&headers)?;
+            expected.push(Expected {
+                name: entry.name.as_bytes().to_vec(),
+                kind: MemberKind::Symlink,
+                size: 0,
+                crc32: None,
+                link: target.as_bytes().to_vec(),
             });
         } else {
             output.writer().write_all(&headers)?;

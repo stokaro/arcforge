@@ -525,7 +525,12 @@ fn plan_rows(
         let (verb, note) = match &item.action {
             InputAction::Skip { reason } if problems_only && !reason.is_problem() => continue,
             _ if problems_only && !matches!(item.action, InputAction::Skip { .. }) => continue,
-            InputAction::Add => ("add", None),
+            InputAction::Add => (
+                "add",
+                item.link
+                    .as_ref()
+                    .map(|link| format!("link to {}", link.target)),
+            ),
             InputAction::Replace { .. } => ("replace", None),
             InputAction::Merge => ("merge", None),
             InputAction::Keep { reason } => ("keep", Some(reason.to_string())),

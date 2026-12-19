@@ -15,10 +15,11 @@ USTAR otherwise, Seventh Edition headers included; Info says when every
 header is a V7 header.
 
 Each identity states what it holds. USTAR holds names up to 255 bytes split
-at a folder (100 without one), files under 8 GiB and modification times in
-whole seconds from 1970 to 2242. GNU holds any name and size through
-long-name records and base-256 numbers, and times in whole seconds. PAX
-holds any name, size and time, to the nanosecond. The create policies and
+at a folder (100 without one), link targets up to 100 bytes, files under
+8 GiB and modification times in whole seconds from 1970 to 2242. GNU holds
+any name, link target and size through long-name and long-link records and
+base-256 numbers, and times in whole seconds. PAX holds any name, link
+target, size and time, to the nanosecond. The create policies and
 support records of the three say so, and New Archive shows the chosen
 variant's.
 
@@ -171,7 +172,7 @@ opens as one compressed file, with a warning.
 | AppleDouble members (`._name`) | listed as members, with what each describes and holds | as chosen: applied as the metadata of the item they describe (macOS only, the default there), kept as `._` files, or left out (the default on Windows and Linux) ([macOS metadata](apple-double.md)) | same | not written | copied |
 | Other PAX records | listed by key | not applied | not applied | not written | copied as they are |
 | Sparse maps | shown | holes written as zeros | same | not written | copied |
-| Symbolic and hard links | shown | through the shared link policy | same | skipped in the review | copied; a hard link follows its renamed file |
+| Symbolic and hard links | shown | through the shared link policy | same | a symbolic link is stored as a link, never followed, with its target in the header, a PAX `linkpath` record or a GNU long-link record ([links in created archives](zip-browser.md#links-in-created-archives)); a hard-linked file is stored as a file under each name | copied; a hard link follows its renamed file |
 | Devices and FIFOs | shown as not created | skipped and reported | skipped and reported | skipped in the review | copied |
 
 Nothing privileged is ever applied: owners, groups, ACLs, extended
@@ -265,16 +266,25 @@ change is staged in a protected folder on the same mount, or blocked with
 
 ## Creating
 
-New Archive and `create --format tar|tar.gz|tar.xz|...` write files and
-folders in PAX (the default), GNU or USTAR, raw or in gzip, zlib, bzip2, XZ,
+New Archive and `create --format tar|tar.gz|tar.xz|...` write files,
+folders and symbolic links in PAX (the default), GNU or USTAR, raw or in gzip, zlib, bzip2, XZ,
 Zstandard, Brotli or lzip at the stream's levels. A new TAR has no write
 limits unless the CLI's `--max-*` or `--time-limit-seconds` options set some:
 it shows progress and Stop cancels it. The writer reads each file
 again against the plan, stops before it would use the destination's
-free-space reserve, and reads the stage back before publishing it: names, kinds, sizes
-and the CRC-32 of each file's data, the end marker, no trailing data and the
-stream's own check to its end. A canceled, failed or out-of-space creation
-leaves no file.
+free-space reserve, and reads the stage back before publishing it: names, kinds, sizes,
+link targets and the CRC-32 of each file's data, the end marker, no trailing
+data and the stream's own check to its end. A canceled, failed or out-of-space
+creation leaves no file.
+
+A symbolic link is stored as a link with its target and is never followed:
+the planner reads it without following it, and the writer reads it again
+the same way just before its header and stops when it is no longer the
+link of the review. A target that is absolute or leads out of the archive
+is stored as tar stores it, with a warning, though ArcForge's own extraction
+will not create it. USTAR refuses a target over 100 bytes; PAX and GNU store
+any. [Links in created archives](zip-browser.md#links-in-created-archives)
+has the rules and the reasons.
 
 ## Editing
 

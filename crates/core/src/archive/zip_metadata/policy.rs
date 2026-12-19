@@ -65,50 +65,65 @@ pub(in crate::archive) const fn rewritable_extra(id: u16) -> Option<RewritableEx
     }
 }
 
-const DISK: MetadataRuleGroup = MetadataRuleGroup {
-    scope: DiskInputs,
-    rules: &[
-        MetadataRule {
-            field: ModificationTime,
-            action: Transform,
-            description: "Store UTC whole seconds and local DOS pairs where representable. DOS time has two-second precision. Missing times remain absent.",
-        },
-        MetadataRule {
-            field: Permissions,
-            action: Transform,
-            description: if cfg!(unix) {
-                "Store POSIX permission bits. Strip set-user-ID, set-group-ID, and sticky bits."
-            } else {
-                "Store a portable ZIP mode based on the disk read-only flag."
-            },
-        },
-        MetadataRule {
-            field: OtherTimes,
-            action: Unsupported,
-            description: "Access, creation, and other disk times stay on disk.",
-        },
-        MetadataRule {
-            field: OwnershipAndAcls,
-            action: Unsupported,
-            description: "Ownership and ACLs stay on disk.",
-        },
-        MetadataRule {
-            field: ExtendedAttributesAndResourceForks,
-            action: Unsupported,
-            description: "Extended attributes, alternate streams, and resource forks stay on disk.",
-        },
-        MetadataRule {
-            field: LinksAndSpecialFiles,
-            action: Unsupported,
-            description: "Skip symbolic links and special files. Store hard-linked regular files as independent entries.",
-        },
-        MetadataRule {
-            field: Comments,
-            action: Unsupported,
-            description: "Disk inputs do not supply ZIP comments.",
-        },
-    ],
-};
+/// Disk inputs, with what becomes of their links.
+macro_rules! disk_inputs {
+    ($links:expr) => {
+        MetadataRuleGroup {
+            scope: DiskInputs,
+            rules: &[
+                MetadataRule {
+                    field: ModificationTime,
+                    action: Transform,
+                    description: "Store UTC whole seconds and local DOS pairs where representable. DOS time has two-second precision. Missing times remain absent.",
+                },
+                MetadataRule {
+                    field: Permissions,
+                    action: Transform,
+                    description: if cfg!(unix) {
+                        "Store POSIX permission bits. Strip set-user-ID, set-group-ID, and sticky bits."
+                    } else {
+                        "Store a portable ZIP mode based on the disk read-only flag."
+                    },
+                },
+                MetadataRule {
+                    field: OtherTimes,
+                    action: Unsupported,
+                    description: "Access, creation, and other disk times stay on disk.",
+                },
+                MetadataRule {
+                    field: OwnershipAndAcls,
+                    action: Unsupported,
+                    description: "Ownership and ACLs stay on disk.",
+                },
+                MetadataRule {
+                    field: ExtendedAttributesAndResourceForks,
+                    action: Unsupported,
+                    description: "Extended attributes, alternate streams, and resource forks stay on disk.",
+                },
+                $links,
+                MetadataRule {
+                    field: Comments,
+                    action: Unsupported,
+                    description: "Disk inputs do not supply ZIP comments.",
+                },
+            ],
+        }
+    };
+}
+
+/// Disk inputs added to an existing archive.
+const DISK: MetadataRuleGroup = disk_inputs!(MetadataRule {
+    field: LinksAndSpecialFiles,
+    action: Unsupported,
+    description: "Skip symbolic links and special files. Store hard-linked regular files as independent entries.",
+});
+
+/// Disk inputs of a new archive.
+const CREATED_DISK: MetadataRuleGroup = disk_inputs!(MetadataRule {
+    field: LinksAndSpecialFiles,
+    action: Preserve,
+    description: "Symbolic links are stored as links with their target, read without following them; a target that is absolute or leads out of the archive is stored with a warning. Skip special files. Store hard-linked regular files as independent entries.",
+});
 
 const UNVERIFIED_EXTRA: MetadataRule = MetadataRule {
     field: ExtraFields,
@@ -297,8 +312,8 @@ const EXTRACT_RECOVERED: MetadataRuleGroup = MetadataRuleGroup {
 
 pub(in crate::archive) const CREATE_POLICY: MetadataPolicy = MetadataPolicy::new(
     Create,
-    "ZIP stores modification times and basic permissions. Ownership, ACLs, extended attributes, and resource forks stay on disk.",
-    &[DISK],
+    "ZIP stores modification times, basic permissions and symbolic links. Ownership, ACLs, extended attributes, and resource forks stay on disk.",
+    &[CREATED_DISK],
 );
 
 const UPDATE_POLICY: MetadataPolicy = MetadataPolicy::new(

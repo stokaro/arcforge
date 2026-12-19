@@ -1747,9 +1747,97 @@ entries to verify CRC32 before publishing. Creation stores permission bits and
 uses the same [ZIP modification time rules as updates](#staged-editing-save-and-save-as).
 A missing DOS date leaves zero date and time fields in both ZIP headers.
 Some readers display a fallback date when both time formats are absent.
-Devices, links and other unsupported inputs are reported as skips. `create --json`
+Devices, pipes, sockets and other unsupported inputs are reported as skips;
+symbolic links are stored as [links](#links-in-created-archives). `create --json`
 reports the verified format, file and folder counts, skipped inputs and output
 size. See the [independent verification](#verify-new-zip-creation).
+
+#### Links in created archives
+
+A new ZIP or TAR stores each symbolic link among its inputs as a link, in New
+Archive and in `create`, for every TAR variant and compression and for
+Separate Outputs that write ZIPs. A TAR gets a symbolic link member (type
+`2`) with mode 0777, size 0 and the target in the header: a target over 100
+bytes, or one that is not ASCII, goes into a PAX `linkpath` record, a GNU
+long-link (`K`) record, or is refused by USTAR when it is longer than 100
+bytes. A ZIP gets an entry made on Unix with the link type and mode 0777 in
+its external attributes and the target as its stored data, as Info-ZIP's
+`zip -y` writes it. 7z, WIM, CAB, RAR and single-file streams leave links
+out, and so does adding files to an existing archive: the review lists each
+one with "is a link; ArcForge stores links only when it creates a ZIP or TAR
+archive". A file with several hard links is stored under each name as an
+ordinary file. A new ZIP that holds links opens, tests and extracts, but
+ZIP Save does not write link entries yet, so editing it is refused; a TAR
+with links can be edited.
+
+ArcForge never follows a link while it creates an archive:
+
+- The planner finds the link while it reads the folder without following
+  links, and reads the link's text relative to that open folder
+  (`readlinkat`; on Windows the reparse point is opened itself, without
+  following it). It opens nothing the link points to, so a link to a folder
+  is not entered, a loop cannot form and nothing outside the selection is
+  read. A selected item that is a link is stored as that link.
+- Only the text of the target is stored. Right before the writer stores it,
+  it reads the link again the same way and compares the link's identity,
+  time and target with the review. A link replaced by a file, a folder or
+  another link, or given a new target, stops the creation as a changed file
+  does ("is no longer a link", "was replaced by another link after it was
+  added", "changed after it was added; add it again to save its current
+  content"); the stage is removed and nothing is published.
+- The target is stored in Unicode NFC with `/` between its parts, as names
+  are; a Windows target's `\` becomes `/`. A target that is not valid
+  Unicode or holds a NUL, a control or a Windows-reserved character (a `\`
+  in a macOS or Linux target included), a part that ends in a dot or a
+  space, a reserved device name, or one longer than the path limits, is a
+  problem, as an unreadable file is: the creation stops unless
+  `--skip-problems`, or Create with Eligible Items in New Archive, leaves it
+  out. An absolute target is not checked for where it leads, but a control
+  character is refused there too, since other programs print targets as
+  they are.
+- On Windows, junctions, mount points and other reparse points that are not
+  symbolic links are left out with "is a junction or another reparse point,
+  not a symbolic link, and is not added".
+
+The archive path of a link decides where its target leads: the target is
+read from the folder that holds the link in the archive, as extraction reads
+it. With several selected items each is at the top of the archive, so a
+selected link whose target starts with `..` leads out of it. A link inside a
+macOS package is a link in the package's folder like any other.
+
+A link whose target ArcForge's [extraction](#links) refuses is still stored,
+as it is, as tar, bsdtar and Info-ZIP store it: an absolute or drive path, a
+target that leads out of the archive from the link's folder, and a target
+with `..` after a folder name. Such a link does not stop the save and needs
+no `--skip-problems`; a warning names it and its target and says why it
+matters. A link whose target stays inside the archive but names nothing in
+it, because it dangles or its target is left out, is stored with a warning
+too. For example:
+
+> "docs/hosts" is a link to the absolute path "/etc/hosts". It is stored as
+> it is, as tar stores it, so the archive shows a path of this computer.
+> ArcForge's extraction does not create it as a link; other tools may, and
+> it then points to that path on their system.
+
+The warnings go where creation warnings go. `create` prints a `Warning:` line
+for each in `--dry-run` and after the save, and `--json` lists them in
+`warnings` and gives each planned link its `link` target and `warning` kind
+(`absolute`, `outside`, `after_name` or `not_in_archive`); a link left out
+has the skip kind `link`, a junction `reparse_point`, and a target that
+cannot be stored `link_target` with its reason. The review of New
+Archive shows each link's target and warning in its row and the first three
+warnings in full, and the window says them again after the save.
+
+ArcForge follows tar here because the links belong to what the user chose to
+archive: a project, a build output or a system folder often has links that
+point outside it, and leaving them out would lose them without a trace. Its
+own extraction refuses them for a separate reason. A link created outside
+the destination, or through a name an earlier link could redirect, lets a
+later entry, or a program that trusts the extracted folder, write or read
+outside the destination; that is the usual archive link attack, so the
+[link rules](#links) apply to every archive whoever made it. The warning
+says this before the archive leaves the computer, and points out a target
+that shows a local path.
 
 #### Verify new ZIP creation
 
@@ -2112,7 +2200,7 @@ review expired. Choose **Save** again to review a fresh write.
 
 The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
-Names come from the disk names in Unicode NFC and follow the portable path rules of New Folder. A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored, devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or not portable, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
+Names come from the disk names in Unicode NFC and follow the portable path rules of New Folder. A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored (only a new ZIP or TAR stores them, see [Links in created archives](#links-in-created-archives)), devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or not portable, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
 
 The planner reads each child relative to the open directory that supplied its
 name, without following links. It checks the directory again after scanning
