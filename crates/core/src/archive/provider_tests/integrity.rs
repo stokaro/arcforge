@@ -505,12 +505,19 @@ fn a_stream_checks_the_path_once_per_pass_and_the_file_at_each_entry() {
     let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
     let mut sink = Vec::new();
     stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap();
-    fs::rename(&folder, file.directory.join("moved")).unwrap();
-    fs::create_dir(&folder).unwrap();
-    fs::write(&path, &fixture.bytes).unwrap();
-    stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap();
+    let moved = fs::rename(&folder, file.directory.join("moved"));
+    if cfg!(windows) && moved.is_err() {
+        // Windows does not move a folder that holds an open file.
+        stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap();
+        stream.finish().unwrap();
+    } else {
+        moved.unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(&path, &fixture.bytes).unwrap();
+        stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap();
+        assert_eq!(stream.finish().unwrap_err(), ArchiveError::SourceChanged);
+    }
     assert_eq!(sink, b"onetwo");
-    assert_eq!(stream.finish().unwrap_err(), ArchiveError::SourceChanged);
     drop(snapshot);
 
     // A write to the file itself stops the next entry: each entry checks

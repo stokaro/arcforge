@@ -597,7 +597,9 @@ what ArcForge checks; they change how often it checks the same thing.
    these opens are 15 percent of the ZIP create's samples and 20 percent of
    the ZIP extraction's. Done when `afc test` of the 160 MB TAR takes less
    than half of its 881 ms on the laptop and the ZIP create makes fewer than
-   20 syscalls per entry.
+   20 syscalls per entry. Done on the `perf/extraction` branch
+   ([creating an archive](#creating-an-archive)): the test takes 403 and
+   412 ms, and the ZIP create makes 17.8 syscalls per entry.
 5. **Compress TAR.GZ on more than one core.** ouch's gzp compresses blocks
    in parallel (5.75 cores); its output, which Python's `gzip` module reads,
    is 1.7 percent larger than ArcForge's. Measure a parallel gzip writer at
@@ -614,17 +616,25 @@ what ArcForge checks; they change how often it checks the same thing.
    checks each ancestor folder by its absolute path and opens the parent
    folder by its absolute path (4.1 `statx` and 2.2 opens per entry). Keep
    the folder handles from the planning walk. Done when `strace -c -f` of the
-   TAR create shows fewer than 10 syscalls per entry (22.3 now).
+   TAR create shows fewer than 10 syscalls per entry (22.3 now). Done on
+   the `perf/extraction` branch ([creating an archive](#creating-an-archive)):
+   9.0 per entry. The writer keeps one handle per level of the current path
+   rather than every folder of the plan, which for `rust` would be 2,716
+   descriptors.
 8. **Decide when a TAR entry needs a PAX header.** Every entry gets one, so
    the TAR of `rust` is 33 percent larger than GNU tar's and takes longer to
    write, flush and read back. Write the extended header only for what the
    ustar header cannot hold, and decide whether sub-second times are worth
-   a third more size by default.
+   a third more size by default. Done on the `perf/extraction` branch
+   ([creating an archive](#creating-an-archive)): times are whole seconds
+   unless a member needs an extended header for another reason, and the
+   TAR of `rust` is 0.2 percent smaller than GNU tar's.
 
 ## After the speed work
 
 Four changes on the `perf/extraction` branch take up follow-up tasks 2 and
-3 for TAR:
+3 for TAR; [creating an archive](#creating-an-archive) covers tasks 4, 7
+and 8:
 
 - [#872](https://github.com/stokaro/arcforge/issues/872), 1f62a60e2:
   the TAR index encodes each raw name as hexadecimal once, with a lookup
@@ -1062,6 +1072,88 @@ create's own work: the read-back
 ([#876](https://github.com/stokaro/arcforge/issues/876)) and the PAX
 headers ([#877](https://github.com/stokaro/arcforge/issues/877)).
 
+### Creating an archive
+
+Four more commits on the branch take up follow-up tasks 4, 7 and 8:
+
+- [#877](https://github.com/stokaro/arcforge/issues/877), 43f2142c0: a new
+  PAX archive gives a member an extended header only for what the USTAR
+  header cannot hold, and always to the first member, so the archive reads
+  back as PAX ([TAR](../tar.md)). Times are whole seconds, as GNU tar's
+  default format and bsdtar store them, and to the nanosecond where a
+  member has an extended header anyway.
+- [#873](https://github.com/stokaro/arcforge/issues/873), ae434a911: the
+  read-back of a created TAR reads the stage in order in reads of 256 KiB,
+  and the listing that opens it as the new document reads up to 64 KiB at
+  once after a small member (only work without a read limit). The ZIP
+  reader reads at an offset and never seeks, and a pass over the entries
+  checks the path and the identity it names where it starts and where it
+  ends, and between entries the stamp of the handle it reads.
+- [#876](https://github.com/stokaro/arcforge/issues/876), f50501468: the
+  ZIP and TAR writers open each planned folder once, through the folder
+  that holds it and without following a link, check it against the plan,
+  open the files in it through its handle and check, when they leave it,
+  that its parent still holds it. The planning walk reads a folder's stamp
+  from its own handle and checks its path with one `stat`.
+- [#873](https://github.com/stokaro/arcforge/issues/873), a4683b6df: the
+  ZIP reader reads a local header in one call, and a small entry's header,
+  data and data descriptor in one call of up to 64 KiB.
+
+The laptop is the one above, on 2026-12-19. Each commit was built with
+`cargo build --locked --release -p arcforge-cli` and Rust 1.100.1;
+0a35489e6 is the branch before them. `input.zip` is `zip -q -r` of
+`compiler`, and `base.tar` is the TAR of `rust` that 0a35489e6 writes
+(160,716,800 bytes). Syscalls are from `strace -c -f` of one run, with the
+count per entry in parentheses; the TAR test row tests the TAR that the
+same build wrote ([raw](ouch-comparison/linux-x86_64/create-speed.json)).
+
+| Command | 0a35489e6 | 43f2142c0 | ae434a911 | f50501468 | a4683b6df |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `afc create output.tar rust` | 805,172 (20.4) | 562,675 (14.2) | 448,700 (11.4) | 356,074 (9.0) | 356,074 (9.0) |
+| `afc test output.tar` | 198,122 | 79,548 | 41,659 | 41,659 | 41,659 |
+| `afc create output.zip compiler` | 153,888 (61.9) | 153,887 (61.9) | 62,508 (25.1) | 55,912 (22.5) | 44,185 (17.8) |
+| `afc test output.zip` | 123,360 (49.6) | 123,360 (49.6) | 31,980 (12.9) | 31,980 (12.9) | 20,254 (8.1) |
+| `afc extract input.zip -o output` | 140,725 (56.6) | 140,725 (56.6) | 51,171 (20.6) | 51,171 (20.6) | 46,258 (18.6) |
+
+The TAR create of a4683b6df makes 163,578 `statx`, 73,859 `read`, 47,738
+`close`, 42,261 `openat2` and 11,794 `write` calls: for each file a look
+before opening it, the open, a `stat` before and after reading it, the
+read of its data and the read that finds its end, and the close; and one
+`stat` per entry in the planning walk. The read-back of the TAR makes
+2,100 `pread64` calls instead of 353,201.
+
+Times ran under hyperfine 2.0.0 with `-N --warmup 4 --min-runs 10`, in two
+rounds with the builds in turn, between 13:17 and 13:26 local time at a
+1-minute load of 0.6 to 1.8; a cell gives both rounds' means.
+
+| Command | 0a35489e6 | 43f2142c0 | ae434a911 | f50501468 | a4683b6df |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `afc create output.tar rust` | 1.826 / 2.016 s | 1.385 / 1.624 s | 1.357 / 1.450 s | 1.374 / 1.331 s | 1.308 / 1.296 s |
+| user / system time | 0.90 / 0.75 s, 1.01 / 0.81 s | 0.61 / 0.63 s, 0.71 / 0.74 s | 0.57 / 0.62 s, 0.64 / 0.66 s | 0.65 / 0.57 s, 0.63 / 0.54 s | 0.61 / 0.55 s, 0.60 / 0.54 s |
+| `afc test base.tar` | 571.2 / 655.6 ms | 647.6 / 638.4 ms | 444.2 / 433.4 ms | 394.8 / 428.4 ms | 513.4 / 452.4 ms |
+| `afc create output.zip compiler` | 1.030 / 1.163 s | 1.052 / 1.142 s | 1.127 / 1.094 s | 1.077 / 1.025 s | 1.013 / 1.026 s |
+| `afc extract input.zip -o output` | 305.4 / 343.0 ms | 320.0 / 342.4 ms | 289.8 / 290.3 ms | 272.5 / 283.4 ms | 281.5 / 275.9 ms |
+
+The test of `base.tar` varied most: the a4683b6df cell of the first round
+has a standard deviation of 159 ms. Timed again on its own right after,
+20 runs of each build in two rounds with the order reversed in the second
+and a 30-second pause before each, at a load of 2.2 to 4.1, a4683b6df took
+411.5 and 402.7 ms (medians 381.5 and 387.9 ms; 313 and 305 ms of user
+time) and 0a35489e6 552.8 and 604.3 ms (medians 548.6 and 573.4 ms):
+below half of the 881 ms measured above. Most of the rest is the listing:
+`afc list base.tar` takes 236.7 ms. The ZIP create's time is still
+Deflate's ([task 6](#follow-up-tasks)); its system time went from 115 and
+130 ms to 63 and 61 ms.
+
+The TAR that a4683b6df writes of `rust` is 120,248,320 bytes, against
+160,716,800 before and 120,524,800 for GNU tar 1.35, which writes a
+long-name record for each of the 275 paths over 100 bytes where USTAR's
+155-byte prefix holds them. GNU tar 1.35 extracts it to the same contents,
+symbolic links, modes and modification times (in whole seconds) as
+`rust`; Python 3.14's `tarfile` extracts the same contents and links and
+reads the same modes and times; bsdtar 3.5.3 on the Mac extracts the same
+contents.
+
 ### What is still open
 
 - An extraction that the streamed path does not take still lists the
@@ -1076,6 +1168,7 @@ headers ([#877](https://github.com/stokaro/arcforge/issues/877)).
 - Deflate levels 1 to 3 write 1.4 to 10.9 percent larger output on zlib-rs
   than they did on miniz_oxide ([Deflate on zlib-rs](#deflate-on-zlib-rs)).
 - ZIP create compresses one entry after another on one thread.
+- The create rows were not measured again on the Mac.
 
 ## Reproduce
 
@@ -1115,7 +1208,8 @@ hyperfine's JSON export of each case:
 [Linux x86_64](ouch-comparison/linux-x86_64/report.json).
 `afc-tar-create.json` is the separate timing of the TAR create that failed
 the round trip, and `afc-read-steps.json` times `afc list` and `afc test`.
-`profile.json` holds the syscall counts, flush times and GNU time figures
+`create-speed.json` holds the syscall counts and timings of [creating an
+archive](#creating-an-archive). `profile.json` holds the syscall counts, flush times and GNU time figures
 of the profile runs on Linux, and the BSD time figures and Time Profiler
 shares on macOS. `metadata-order.json` on Linux traces the metadata bug,
 and `metadata-fix.json` on each host holds the timings before and after

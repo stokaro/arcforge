@@ -236,6 +236,16 @@ impl ZipStream<'_> {
             ));
         }
         check_session_handle(&mut self.reader, source)?;
+        // A small entry's local header, data and data descriptor come in
+        // one read. The header is read from the file again after the data.
+        let descriptor = if raw.flags() & 8 != 0 { 24 } else { 0 };
+        let end = record
+            .local
+            .data_end
+            .saturating_add(descriptor)
+            .min(source.footer.directory_offset);
+        self.reader
+            .prefetch(raw.local_offset, end.saturating_sub(raw.local_offset))?;
         let choice = self.policy.choice_for(entry_id);
         let local = validate_local(
             &mut self.reader,
@@ -315,6 +325,7 @@ impl ZipStream<'_> {
                 source.footer.directory_offset,
             )?;
         }
+        self.reader.forget_prefetched();
         let after = validate_local(
             &mut self.reader,
             record,
