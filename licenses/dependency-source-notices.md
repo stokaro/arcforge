@@ -516,7 +516,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-rars@0.13.3+arcforge
+## arcforge-rars@0.13.4+arcforge
 
 Declared license: `Apache-2.0`.
 

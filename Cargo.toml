@@ -108,7 +108,7 @@ jiff = { version = "=1.0.3", default-features = false, features = ["std", "tz-sy
 # RAR 1.3 to 7 (#5, #83): the arcforge branch of ArcForge's fork of rars. See
 # docs/reference/rars.md before changing the commit; `cargo xtask rars-pin`
 # checks it against the branch.
-rars = { package = "arcforge-rars", version = "=0.13.3", git = "https://github.com/stokaro/rars", rev = "62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2" }
+rars = { package = "arcforge-rars", version = "=0.13.4", git = "https://github.com/stokaro/rars", rev = "d32499d3c6d7c6ce601efe2aa3869e3b72dc7367" }
 # Overwrites archive passwords with zeros when they are dropped (#49). Already
 # in the graph through rars, which uses it for its own keys.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

@@ -183,7 +183,7 @@ accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
-| `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
+| `arcforge-rars` 0.13.4+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.4 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
 | `arcforge-zip` 9.8.2+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide` and `write::miniz_oxide_level` ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
 | `arcforge-sevenz-rust2` 0.27.0+arcforge | `vendor/sevenz-rust2` | sevenz-rust2 0.27.0 | Apache-2.0 | Decoder memory bounds, the AES decoder, coder input counts, unread properties ([notices](../THIRD_PARTY_NOTICES.md#7z-parser-source)) | sfx, core, CLI |
 | `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit` ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | sfx (through sevenz-rust2), core, CLI |
