@@ -494,6 +494,7 @@ fn open_presented(
                 },
             )?
             .metered(&meter);
+            input.read_headers_ahead();
             let mut listing = parse::list(&mut input, walk, false, &mut report)?;
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);
