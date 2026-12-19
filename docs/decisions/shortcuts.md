@@ -67,6 +67,25 @@ is the word that presets and `--format` use (`zip`, `tar.gz`), and the
 library checks it like any other request. Keep Both is a switch. The test
 result's Status is text for the same reason.
 
+Format has an empty static default. Without it, Shortcuts on macOS 26.6 never
+ran the first Create Archive of a shortcut whose Format was left empty, from
+the `shortcuts` command or the Shortcuts app: it logged that the action
+started, asked for no access, started no extension, and after 10 seconds
+logged "Action timed out, and did not report whether or not it wants
+progress"; the run then waited until it was stopped. Runs in fresh macOS 26.6
+VMs on 2026-12-19, one change at a time, located the cause in a parameter
+with an options provider that has neither a value nor a static default.
+Leaving Format out of the action's summary, a fixed list of options, a
+provider whose `defaultResult()` gives nil or "zip", or a non-optional Format
+without a default still waited, and the provider was never called; a static
+default ("zip" or empty) or no options provider ran. macOS 15.7 ran the action
+without the default. Swift declares a default beside an options provider only
+from macOS 26 on, so `cargo xtask package` compiles the Swift files a second
+time, for macOS 26 and only for the metadata, and the extension still runs on
+macOS 15. The default is empty, not "zip", so that a preset's format still
+applies: the library reads an empty Format, Archive Name, Folder Name or
+Preset as one left empty.
+
 ### Results and failures
 
 A completed action returns its result. Every other outcome stops the
@@ -179,13 +198,17 @@ keychain access group can lift this; see Follow-up.
 (`DEVELOPER_DIR`; CI uses Xcode 26.3), links them with the static library,
 and runs Apple's `appintentsmetadataprocessor` to write
 `Contents/Resources/Metadata.appintents`, which Shortcuts reads to list the
-actions. The compiler and the processor run with deterministic Swift hashing,
+actions. The processor reads the constant values of a second compilation of
+the same files for macOS 26 with `ARCFORGE_SHORTCUTS_METADATA`, which only
+adds Format's empty default ([Actions](#actions)); its objects are not
+linked. The compiler and the processor run with deterministic Swift hashing,
 so the metadata is the same on every build and on both architectures, as the
 universal merge requires. No Xcode project and no new dependency are added.
 Signing seals the extension after the Share extension and before the app, with
 hardened runtime and its committed entitlements; `verify-package` checks the
 Info.plist, the executable's architecture and macOS 15 deployment target,
-the variant marker and the three actions in the metadata.
+the variant marker, the three actions in the metadata and Format's empty
+default.
 
 ## Evidence
 

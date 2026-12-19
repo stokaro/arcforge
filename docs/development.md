@@ -526,12 +526,11 @@ expected exit status, message, files and log lines. A new action or
 behavior adds a row there and in the README table. Two kinds of case
 have no row in that table: the install and removal checks, which the
 README describes after it, and `af-format-empty`, a Create Archive
-action with Format left empty on the shortcut's first run. That case
-fails on macOS 26 for now: Shortcuts starts the action and then waits
-without asking for any access, in the Shortcuts app as well as from the
-`shortcuts` command, until the run is stopped. With a Format, or once
-the shortcut has its access, the same action runs, and on macOS 15 it
-runs the first time.
+action with Format left empty on the shortcut's first run, which must
+make a ZIP. Before Format had its empty default, Shortcuts on macOS 26
+started that action and then waited without asking for any access until
+the run was stopped ([decision](decisions/shortcuts.md#actions)); the
+case keeps that from coming back.
 
 `scripts/test_check_shortcuts_vm.py` runs in CI without a VM; it checks
 that every README row has a case, that the actions use only parameters
