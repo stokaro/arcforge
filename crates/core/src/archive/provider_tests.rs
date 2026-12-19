@@ -2600,8 +2600,10 @@ fn streaming_actual_expansion_cannot_write_beyond_the_declared_limit() {
 }
 
 #[test]
-fn streaming_detects_replaced_source_before_writing_an_entry() {
+fn streaming_reads_the_opened_file_after_its_path_is_replaced() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"file", b"data")], b"");
+    let replacement = zip_fixture(&[EntryFixture::stored(b"file", b"DATA")], b"");
+    assert_eq!(replacement.bytes.len(), fixture.bytes.len());
     let file = TempArchive::new(&fixture.bytes);
     let snapshot = file.open();
     let mut stream = begin_stream(
@@ -2612,19 +2614,25 @@ fn streaming_detects_replaced_source_before_writing_an_entry() {
     .unwrap();
     let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
     fs::rename(&file.path, file.directory.join("original.zip")).unwrap();
-    fs::write(&file.path, &fixture.bytes).unwrap();
+    fs::write(&file.path, &replacement.bytes).unwrap();
     File::options()
         .write(true)
         .open(&file.path)
         .unwrap()
         .set_times(FileTimes::new().set_modified(modified))
         .unwrap();
-    let mut sink = CountingSink::default();
-    assert_eq!(
-        stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap_err(),
-        ArchiveError::SourceChanged
-    );
-    assert_eq!(sink.written, 0);
+    // Between entries the stream checks the stamp of the handle it reads,
+    // not the path. The rename moves that handle's change time on Unix, and
+    // on Windows unless it lands in the same tick of the clock as the
+    // file's creation, so the entry is refused; otherwise it is read from
+    // the file that was opened, never from the one now at its path.
+    let mut sink = Vec::new();
+    match stream.copy_entry(0, &mut sink, &mut |_| {}) {
+        Err(ArchiveError::SourceChanged) => assert!(sink.is_empty()),
+        Ok(_) => assert_eq!(sink, b"data"),
+        Err(other) => panic!("unexpected error: {other:?}"),
+    }
+    // The pass ends with the full check, which finds the replaced path.
     assert_eq!(stream.finish().unwrap_err(), ArchiveError::SourceChanged);
 }
 
