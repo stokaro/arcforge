@@ -38,6 +38,7 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr context, uint flags);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     public static uint Process(IntPtr window) { uint id; GetWindowThreadProcessId(window, out id); return id; }
@@ -120,7 +121,12 @@ function Save-Window([IntPtr]$Window, [string]$Path) {
     $bitmap = New-Object Drawing.Bitmap $width, $height
     $drawing = [Drawing.Graphics]::FromImage($bitmap)
     try {
-        $drawing.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object Drawing.Size $width, $height))
+        # The window's own rendering, so nothing that covers it is captured;
+        # the screen only if the window cannot render itself.
+        $context = $drawing.GetHdc()
+        $printed = [Desk]::PrintWindow($Window, $context, 2)
+        $drawing.ReleaseHdc($context)
+        if (-not $printed) { $drawing.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object Drawing.Size $width, $height)) }
         $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
     } finally { $drawing.Dispose(); $bitmap.Dispose() }
 }
@@ -245,6 +251,10 @@ function Sync-Roots {
 }
 
 # ---------------------------------------------------------------- system
+# Hosted Windows 11 images can show the first-run privacy screen over the
+# desktop. It belongs to the runner's setup, so it is closed.
+Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+    ForEach-Object { Step "closing the first-run screen ($($_.ProcessName))"; Stop-Process -Id $_.Id -Force }
 $os = Get-CimInstance Win32_OperatingSystem
 $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
