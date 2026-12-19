@@ -6,7 +6,7 @@
   "files": {
     ".gitattributes": "3b51b959736475b4956447db9e0c6b1549624819f83de1febce2d8208c1d802f",
     "Cargo.lock": "14c481e90c9764f3a17e5e596ef393e0f78f54ae261b89675c947ea25f16a5eb",
-    "Cargo.toml": "c2d4801b70274e9ff8656fac490e246ce82cc2dd8974ac5d86de902c554bf28c",
+    "Cargo.toml": "dec76ca91faa1ee432f28ef487914d230ac4000481566bbd3be9e0ac9104881d",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
     "about.toml": "c6ac30a4c7693e53bfe2c5298df43645ace5bb766d9bd9f13e1ba8e3e64da837",
     "apps/arcforge/Cargo.toml": "2f884e9e1a7d5c07102515b2fca5981f9c8141605d9254a7dbd32b66eb0d5b73",
@@ -93,7 +93,7 @@
     "vendor/eframe/LICENSE-MIT": "aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8",
     "vendor/egui-wgpu/Cargo.toml": "5ccb25a26861a5781b5c069be6a66021290865f7d23850adba3beeb78053e51e",
     "vendor/egui-wgpu/LICENSE-MIT": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
-    "vendor/lzma-rust2/Cargo.toml": "f6e34fce72efb204a41f52a2ad7b7ab071cf409a51396260cff5de7128bc4196",
+    "vendor/lzma-rust2/Cargo.toml": "f7b90413451e4f082ac69f3bbdf325f4ffc73b271374ce21c606ef96c760629e",
     "vendor/lzma-rust2/LICENSE": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
     "vendor/pdfcraft-renderer/hayro/Cargo.toml": "efe75cedc81cae62b7a74af2a718b40b0605807874a0f9be37c7b508109decc2",
     "vendor/pdfcraft-renderer/hayro/LICENSE-APACHE": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
