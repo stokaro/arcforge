@@ -182,8 +182,10 @@ pub const USTAR_CREATE_POLICY: MetadataPolicy = create_policy!(
 
 /// What a new PAX archive keeps.
 pub const PAX_CREATE_POLICY: MetadataPolicy = create_policy!(
-    "PAX holds any name, link target and size. Each entry keeps its modification time to the nanosecond and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
-    create_rules!("Stored to the nanosecond."),
+    "PAX holds any name, link target and size. A member gets an extended header only for what USTAR cannot hold, and the first member always gets one, so the archive reads back as PAX. Each entry keeps its modification time in whole seconds, and to the nanosecond where it has an extended header, and its Unix permissions. Owners are written as 0; other times, ACLs and extended attributes are not stored.",
+    create_rules!(
+        "Stored in whole seconds, as GNU tar and bsdtar store it; to the nanosecond in a member's extended header, which the first member, a time outside 1970 to 2242, and a name, link target or size USTAR cannot hold get."
+    ),
 );
 
 /// What a new GNU archive keeps.
@@ -223,6 +225,10 @@ pub(super) struct MemberSpec<'a> {
     pub size: u64,
     pub mode: u32,
     pub mtime: Timestamp,
+    /// Write a PAX extended header even where USTAR holds the member, with
+    /// its exact time: the first member of a new PAX archive has one, so
+    /// the archive reads back as PAX.
+    pub extended: bool,
 }
 
 /// The largest value an octal field of `length` bytes holds.
@@ -416,13 +422,19 @@ pub(super) fn member_headers(
                 put_octal(&mut block[124..136], 0);
                 records.push(PaxRecord::new("size", size.to_string()));
             }
-            if !number(&mut block, (136, 12), spec.mtime.seconds, false) {
+            let time_fits = number(&mut block, (136, 12), spec.mtime.seconds, false);
+            if !time_fits {
                 put_octal(&mut block[136..148], 0);
             }
-            // Every PAX member records its exact time, so the archive reads
-            // back as PAX and keeps the fraction of a second.
-            records.push(PaxRecord::new("mtime", spec.mtime.format()));
-            pax_header(&mut out, spec.name, spec.mtime.seconds, &records);
+            // The header holds whole seconds. The exact time goes into an
+            // extended header that the member has anyway, as bsdtar does;
+            // a fraction alone is not worth one.
+            if !time_fits || spec.extended || !records.is_empty() && spec.mtime.nanos != 0 {
+                records.push(PaxRecord::new("mtime", spec.mtime.format()));
+            }
+            if !records.is_empty() {
+                pax_header(&mut out, spec.name, spec.mtime.seconds, &records);
+            }
         }
         TarVariant::Gnu => {
             // GNU tar writes the long link before the long name.
@@ -581,6 +593,7 @@ fn spec<'a>(entry: &'a Planned<'_>, variant: TarVariant) -> MemberSpec<'a> {
         size: entry.input.size,
         mode: entry.input.mode,
         mtime,
+        extended: false,
     }
 }
 
@@ -760,7 +773,10 @@ fn write_tar(
     let mut expected = Vec::with_capacity(planned.len());
     for (index, entry) in planned.iter().enumerate() {
         cancel.check()?;
-        let spec = spec(entry, options.variant);
+        let spec = MemberSpec {
+            extended: index == 0,
+            ..spec(entry, options.variant)
+        };
         let headers = member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)?;
         if entry.input.directory {
             verify_directory(entry.input)?;
