@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a command in a disposable macOS VM cloned from a golden image.
 
-The VMs run with Tart (https://github.com/openai/tart) on an Apple silicon
+The VMs run with Tart (https://github.com/cirruslabs/tart) on an Apple silicon
 Mac, the VM host. This script runs on a developer Mac and reaches the host
 over SSH (`--host`, default $ARCFORGE_VM_HOST); `--host local` runs Tart
 on this Mac instead. The guests are reached through the
