@@ -149,57 +149,60 @@ impl FrozenBytes {
     }
 }
 
-/// What a [`BudgetReader`] reads: a file through a cursor of its own, or
-/// a source of several files read where they are, such as the parts of a
-/// split ZIP (#491), whose positions the source translates.
+/// What a [`BudgetReader`] reads: a file, or a source of several files
+/// read where they are, such as the parts of a split ZIP (#491), whose
+/// positions the source translates. Every read names its offset, so a seek
+/// costs no call.
 #[derive(Debug)]
 enum Backing {
     File(File),
-    Source {
-        source: Arc<dyn ReadSource>,
-        position: u64,
-    },
+    Source(Arc<dyn ReadSource>),
 }
 
 impl Backing {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::File(file) => file.read(buffer),
-            Self::Source { source, position } => {
-                let count = source
-                    .read_at(*position, buffer)
-                    .map_err(io::Error::other)?;
-                // A source that returned more than asked for would break
-                // the bounds every read relies on.
-                if count > buffer.len() {
-                    return Err(io::Error::other(ArchiveError::InvalidArchive(
-                        "a source returned more bytes than requested".into(),
-                    )));
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = match self {
+            Self::File(file) => loop {
+                match file_read_at(file, buffer, offset) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    result => break result?,
                 }
-                *position = position.checked_add(count as u64).ok_or_else(|| {
-                    io::Error::other(ArchiveError::InvalidArchive(
-                        "a read passed the largest offset".into(),
-                    ))
-                })?;
-                Ok(count)
-            }
+            },
+            Self::Source(source) => source.read_at(offset, buffer).map_err(io::Error::other)?,
+        };
+        // A source that returned more than asked for would break the
+        // bounds every read relies on.
+        if count > buffer.len() {
+            return Err(io::Error::other(ArchiveError::InvalidArchive(
+                "a source returned more bytes than requested".into(),
+            )));
         }
-    }
-
-    fn seek_to(&mut self, offset: u64) -> io::Result<u64> {
-        match self {
-            Self::File(file) => file.seek(SeekFrom::Start(offset)),
-            Self::Source { position, .. } => {
-                *position = offset;
-                Ok(offset)
-            }
-        }
+        Ok(count)
     }
 }
 
-/// One operation owns one fresh file cursor. Cloned identity handles never read it.
-/// Positions count from `base`, where the archive starts in the file, and
-/// never reach past `base + len`.
+/// Read at `offset` without a cursor.
+#[cfg(unix)]
+fn file_read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
+}
+
+/// Read at `offset`. Windows moves the handle's position too, which no
+/// reader of this handle relies on.
+#[cfg(windows)]
+fn file_read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn file_read_at(mut file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    file.seek(SeekFrom::Start(offset))?;
+    file.read(buffer)
+}
+
+/// One operation owns one reader. Positions count from `base`, where the
+/// archive starts in the file, and never reach past `base + len`. Each read
+/// names its offset, so a seek costs no call.
 #[derive(Debug)]
 pub(in crate::archive) struct BudgetReader {
     backing: Backing,
@@ -258,10 +261,7 @@ impl BudgetReader {
     ) -> Self {
         let len = source.len();
         Self {
-            backing: Backing::Source {
-                source,
-                position: 0,
-            },
+            backing: Backing::Source(source),
             base: 0,
             meter,
             len,
@@ -282,7 +282,7 @@ impl BudgetReader {
     pub fn file(&self) -> Option<&File> {
         match &self.backing {
             Backing::File(file) => Some(file),
-            Backing::Source { .. } => None,
+            Backing::Source(_) => None,
         }
     }
 
@@ -298,7 +298,7 @@ impl BudgetReader {
     pub fn source(&self) -> Option<&Arc<dyn ReadSource>> {
         match &self.backing {
             Backing::File(_) => None,
-            Backing::Source { source, .. } => Some(source),
+            Backing::Source(source) => Some(source),
         }
     }
 
@@ -423,7 +423,6 @@ impl BudgetReader {
     pub fn resume_file_reads(&mut self) -> Result<(), ArchiveError> {
         self.frozen = None;
         self.full_view();
-        self.backing.seek_to(self.physical(self.position)?)?;
         self.check()
     }
 
@@ -496,7 +495,8 @@ impl Read for BudgetReader {
                 )));
             }
             let count = count.min(usize::try_from(remaining).unwrap_or(usize::MAX));
-            let count = self.backing.read(&mut buffer[..count])?;
+            let physical = self.physical(self.position).map_err(io::Error::other)?;
+            let count = self.backing.read_at(physical, &mut buffer[..count])?;
             self.bytes_read += count as u64;
             if let Some(meter) = &self.meter {
                 meter.add(count as u64);
@@ -537,12 +537,7 @@ impl Seek for BudgetReader {
                 "seek is outside the source file".into(),
             ))
         })?;
-        if self.frozen.is_none() {
-            let physical = self.physical(offset).map_err(io::Error::other)?;
-            if self.backing.seek_to(physical)? != physical {
-                return Err(io::Error::other(ArchiveError::SourceChanged));
-            }
-        }
+        self.physical(offset).map_err(io::Error::other)?;
         self.position = offset;
         Ok(self.position)
     }

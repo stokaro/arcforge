@@ -717,7 +717,11 @@ fn read_records(
         other => other,
     };
     let mut reader = RecordReader::new(size);
-    let mut buffer = vec![0_u8; 64 * 1024];
+    let padded_size = padded(size).ok_or_else(|| truncated(start))?;
+    // As large as the records and their padding, up to 64 KiB: most are a
+    // few dozen bytes, and a zeroed buffer of 64 KiB for each costs more
+    // than reading them.
+    let mut buffer = vec![0_u8; padded_size.min(64 * 1024) as usize];
     let mut left = size;
     while left > 0 {
         input.check()?;
@@ -730,7 +734,7 @@ fn read_records(
         left -= step as u64;
     }
     reader.finish().map_err(damaged)?;
-    let pad = (padded(size).ok_or_else(|| truncated(start))? - size) as usize;
+    let pad = (padded_size - size) as usize;
     if input.read_full(&mut buffer[..pad])? != pad {
         return Err(truncated(start));
     }
@@ -1522,7 +1526,9 @@ pub(super) fn copy_content(
     maps: &MapStore,
     sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
 ) -> Result<u64, ArchiveError> {
-    let mut buffer = vec![0_u8; 64 * 1024];
+    // No larger than the stored bytes: a zeroed 64 KiB for each small
+    // member costs more than reading it.
+    let mut buffer = vec![0_u8; member.stored_size.clamp(1, 64 * 1024) as usize];
     let mut stored = |input: &mut dyn TarInput,
                       length: u64,
                       sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>|

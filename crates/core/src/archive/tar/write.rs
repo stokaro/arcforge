@@ -968,7 +968,12 @@ pub(super) fn verify_stage(
     // Each read also counts against the write's own read limit, if any.
     let mut source = match compression {
         None => {
-            Source::Raw(FileInput::new(staged.try_clone()?, bytes_written, budget)?.metered(meter))
+            let mut input =
+                FileInput::new(staged.try_clone()?, bytes_written, budget)?.metered(meter);
+            // Every byte is read in order: in large reads, not a header
+            // block at a time.
+            input.read_through(bytes_written);
+            Source::Raw(input)
         }
         Some(format) => Source::Pipe(PipeInput::spawn_metered(
             staged.try_clone()?,
