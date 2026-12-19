@@ -358,7 +358,7 @@ the owner's settings and can raise prompts there. Final PR evidence still
 comes from the GitHub runners: a VM result speeds up a fix, it does not
 replace that evidence.
 
-The VMs run with [Tart](https://github.com/openai/tart) 2.42.0, licensed
+The VMs run with [Tart](https://github.com/cirruslabs/tart) 2.42.0, licensed
 under FSL-1.1-ALv2, which permits internal use with no limit on hosts or
 cores. Tart is unpacked from its signed release into `~/.tart/app` on the
 host, because Homebrew refuses to install while the host's Command Line
