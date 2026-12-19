@@ -62,6 +62,9 @@ pub(in crate::archive) use links::{Refusal as LinkRefusal, Target as LinkTarget}
 mod spool;
 #[path = "extraction_stage.rs"]
 mod stage;
+#[path = "extraction_stream.rs"]
+mod streaming;
+pub use streaming::{StreamedExtraction, StreamedReport, extract_archive_streaming};
 
 #[cfg(target_os = "macos")]
 #[path = "extraction_promise_replace.rs"]
@@ -1076,40 +1079,19 @@ fn prepare_plan(
                 continue;
             }
         }
-        // A link is extracted only when the provider says what it refers
-        // to; its target is checked when it is created.
-        let link = entry.kind == EntryKind::Symlink
-            && matches!(entry.link, Some(EntryLink::Symbolic { .. }));
-        // A device, FIFO or socket is never created: it is reported and the
-        // rest goes on, as nothing is written for it.
-        if entry.kind == EntryKind::Special && is_device_or_fifo(entry) {
+        if let Some(reason) = output_kind(entry)? {
             plan.skipped.push(SkippedOutput {
                 entry_id: Some(id),
                 path: entry.name.display.clone(),
-                reason: SkipReason::SpecialFile,
+                reason,
             });
             continue;
-        }
-        if !(link || matches!(entry.kind, EntryKind::File | EntryKind::Directory)) {
-            return Err(ArchiveError::Unsupported(format!(
-                "entry {id}: links, special files and inconsistent file types cannot be extracted"
-            )));
-        }
-        if entry.kind == EntryKind::Directory && entry.size != 0 {
-            return Err(ArchiveError::Unsupported(format!(
-                "directory entry {id} has file data"
-            )));
         }
         match snapshot.check_entry(EntryAccess::Extract, id) {
             Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
             result => result?,
         }
-        if entry.size > limits.stream.max_entry_bytes {
-            return Err(ArchiveError::LimitExceeded(format!(
-                "entry {id} output bytes"
-            )));
-        }
-        let mut path = validated_path(entry, limits)?;
+        let mut path = output_path(entry, limits)?;
         if layout.flatten {
             if entry.kind == EntryKind::Directory {
                 plan.skipped.push(SkippedOutput {
@@ -1159,49 +1141,13 @@ fn prepare_plan(
                 "total extraction output bytes".into(),
             ));
         }
-        charge_plan(&mut plan_bytes, path.len(), limits)?;
-        let components: Vec<_> = path.split('/').collect();
-        let mut prefix = String::new();
-        for (index, component) in components.iter().enumerate() {
-            check_job(started, limits, cancel)?;
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(component);
-            let key = portable_collision_key(&prefix);
-            let last = index + 1 == components.len();
-            let directory = !last || entry.kind == EntryKind::Directory;
-            if let Some(node) = nodes.get_mut(&key) {
-                if node.spelling != prefix
-                    || !node.directory
-                    || !directory
-                    || (last && node.explicit)
-                {
-                    return Err(ArchiveError::PathCollision {
-                        path: prefix,
-                        entries: vec![node.owner, id],
-                    });
-                }
-                if last {
-                    node.explicit = true;
-                    node.owner = id;
-                }
-            } else {
-                if nodes.len() >= limits.max_output_paths {
-                    return Err(ArchiveError::LimitExceeded("output path count".into()));
-                }
-                charge_plan(&mut plan_bytes, prefix.len() + key.len(), limits)?;
-                nodes.insert(
-                    key,
-                    PathNode {
-                        spelling: prefix.clone(),
-                        directory,
-                        owner: id,
-                        explicit: last,
-                    },
-                );
-            }
-        }
+        add_output(
+            &mut nodes,
+            (&path, entry.kind == EntryKind::Directory, id),
+            limits,
+            &mut plan_bytes,
+            || check_job(started, limits, cancel),
+        )?;
         if entry.kind == EntryKind::File {
             plan.total_files += 1;
         }
@@ -1236,6 +1182,104 @@ fn prepare_plan(
         plan.single_top_level = Some(only.path.clone());
     }
     Ok(plan)
+}
+
+/// What becomes of an entry the plan would write, by its kind: `Some`
+/// skips a device, FIFO or socket, which is reported and never created,
+/// as nothing is written for it. A kind that cannot be extracted is
+/// refused.
+fn output_kind(entry: &ArchiveEntry) -> Result<Option<SkipReason>, ArchiveError> {
+    let id = entry.id;
+    // A link is extracted only when the provider says what it refers to;
+    // its target is checked when it is created.
+    let link =
+        entry.kind == EntryKind::Symlink && matches!(entry.link, Some(EntryLink::Symbolic { .. }));
+    if entry.kind == EntryKind::Special && is_device_or_fifo(entry) {
+        return Ok(Some(SkipReason::SpecialFile));
+    }
+    if !(link || matches!(entry.kind, EntryKind::File | EntryKind::Directory)) {
+        return Err(ArchiveError::Unsupported(format!(
+            "entry {id}: links, special files and inconsistent file types cannot be extracted"
+        )));
+    }
+    if entry.kind == EntryKind::Directory && entry.size != 0 {
+        return Err(ArchiveError::Unsupported(format!(
+            "directory entry {id} has file data"
+        )));
+    }
+    Ok(None)
+}
+
+/// The output path of an entry the plan writes, within the size limit of
+/// one entry and the path policy.
+fn output_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<String, ArchiveError> {
+    if entry.size > limits.stream.max_entry_bytes {
+        return Err(ArchiveError::LimitExceeded(format!(
+            "entry {} output bytes",
+            entry.id
+        )));
+    }
+    validated_path(entry, limits)
+}
+
+/// Add the output `path` of entry `id`, a folder when `directory`, and the
+/// folders above it to `nodes`, by their portable keys. Two spellings of
+/// one key, a file where a folder is, and two entries for one explicit
+/// path collide.
+fn add_output<N: AsMut<PathNode> + From<PathNode>>(
+    nodes: &mut BTreeMap<String, N>,
+    (path, directory_entry, id): (&str, bool, EntryId),
+    limits: &ExtractionLimits,
+    plan_bytes: &mut usize,
+    check: impl Fn() -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    charge_plan(plan_bytes, path.len(), limits)?;
+    let components: Vec<_> = path.split('/').collect();
+    let mut prefix = String::new();
+    for (index, component) in components.iter().enumerate() {
+        check()?;
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(component);
+        let key = portable_collision_key(&prefix);
+        let last = index + 1 == components.len();
+        let directory = !last || directory_entry;
+        if let Some(node) = nodes.get_mut(&key) {
+            let node = node.as_mut();
+            if node.spelling != prefix || !node.directory || !directory || (last && node.explicit) {
+                return Err(ArchiveError::PathCollision {
+                    path: prefix,
+                    entries: vec![node.owner, id],
+                });
+            }
+            if last {
+                node.explicit = true;
+                node.owner = id;
+            }
+        } else {
+            if nodes.len() >= limits.max_output_paths {
+                return Err(ArchiveError::LimitExceeded("output path count".into()));
+            }
+            charge_plan(plan_bytes, prefix.len() + key.len(), limits)?;
+            nodes.insert(
+                key,
+                N::from(PathNode {
+                    spelling: prefix.clone(),
+                    directory,
+                    owner: id,
+                    explicit: last,
+                }),
+            );
+        }
+    }
+    Ok(())
+}
+
+impl AsMut<PathNode> for PathNode {
+    fn as_mut(&mut self) -> &mut PathNode {
+        self
+    }
 }
 
 /// Leave out the folders, explicit or implicit, that hold no planned file.

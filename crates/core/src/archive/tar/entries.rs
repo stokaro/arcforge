@@ -228,7 +228,6 @@ pub(super) fn build(
     let mut apple_double = HashMap::new();
     let mut displays: HashMap<String, EntryId> = HashMap::new();
     let mut folded: HashMap<String, EntryId> = HashMap::new();
-    let codec = outer.map_or("stored", StreamFormat::codec);
     listing.members.for_each(|index, member| {
         if index % 1024 == 0 {
             cancel.check()?;
@@ -252,72 +251,33 @@ pub(super) fn build(
         }
         let id = entries.len() as EntryId;
         legacy_names |= !member.name_declared_utf8 && std::str::from_utf8(&member.name).is_err();
-        let choice = policy.choice_for(first_id + id);
         let stored = trim_current(&member.name);
-        let mut name = resolve(stored, member.name_declared_utf8, choice);
-        if member.kind == MemberKind::Directory
-            && name.provenance != NameProvenance::EscapedBytes
-            && !name.display.ends_with('/')
-        {
-            name.display.push('/');
+        let MemberEntry { mut entry, skip } =
+            member_entry(member, id, policy.choice_for(first_id + id), outer);
+        if let Some(reason) = skip {
+            skips.insert(id, reason);
         }
-        let mut entry_warnings = member.warnings.clone();
-        let (kind, link) = match member.kind {
-            MemberKind::File => (EntryKind::File, None),
-            MemberKind::Directory => (EntryKind::Directory, None),
-            MemberKind::Symlink => {
-                let target = resolve(&member.link, member.link_declared_utf8, choice);
-                (
-                    EntryKind::Symlink,
-                    Some(EntryLink::Symbolic {
-                        target: Some(target.display),
-                        directory: None,
-                        junction: false,
-                    }),
-                )
-            }
-            MemberKind::HardLink if member.stored_size > 0 => {
-                // A hard link that carries data is read as a file.
-                (EntryKind::File, None)
-            }
-            MemberKind::HardLink => {
-                let earlier = by_name.get(trim_current(&member.link)).copied();
-                links.push(HardLink {
-                    id,
-                    named: earlier,
-                    link: earlier
-                        .is_none()
-                        .then(|| trim_current(&member.link).to_vec()),
-                    mode: member.mode,
-                });
-                (EntryKind::Special, None)
-            }
-            MemberKind::CharDevice | MemberKind::BlockDevice | MemberKind::Fifo => {
-                (EntryKind::Special, None)
-            }
-            MemberKind::Other(flag) => {
-                entry_warnings.push(format!(
-                    "Member type '{}' is not read, and extraction skips it.",
-                    char::from(flag).escape_default()
-                ));
-                skips.insert(id, SkipReason::UnknownType);
-                (EntryKind::Special, None)
-            }
-        };
-        let size = match kind {
-            EntryKind::File if !matches!(link, Some(EntryLink::HardLink { .. })) => member.size,
-            _ => 0,
-        };
-        if let Some(&first) = displays.get(&name.display) {
-            entry_warnings.push(format!(
+        if member.kind == MemberKind::HardLink && member.stored_size == 0 {
+            let earlier = by_name.get(trim_current(&member.link)).copied();
+            links.push(HardLink {
+                id,
+                named: earlier,
+                link: earlier
+                    .is_none()
+                    .then(|| trim_current(&member.link).to_vec()),
+                mode: member.mode,
+            });
+        }
+        if let Some(&first) = displays.get(&entry.name.display) {
+            entry.warnings.push(format!(
                 "The name also occurs at entry {}; tar writes the later member over the earlier one.",
                 first_id + first
             ));
         } else {
-            displays.insert(name.display.clone(), id);
-            let key = super::super::extraction::portable_collision_key(&name.display);
+            displays.insert(entry.name.display.clone(), id);
+            let key = super::super::extraction::portable_collision_key(&entry.name.display);
             if let Some(&first) = folded.get(&key) {
-                entry_warnings.push(format!(
+                entry.warnings.push(format!(
                     "The name differs from entry {} only in case or Unicode normalization.",
                     first_id + first
                 ));
@@ -325,51 +285,6 @@ pub(super) fn build(
                 folded.insert(key, id);
             }
         }
-        let data_member = match link {
-            Some(EntryLink::HardLink { source }) => members[source as usize],
-            _ => index,
-        };
-        let mode = member.mode.unwrap_or(0);
-        let seconds = member.mtime.map(|time| time.seconds);
-        // A TAR header has one name: the central and the local name are the
-        // same bytes, encoded once.
-        let raw_name_hex = crate::settings::hex_encode(&member.name);
-        let entry = ArchiveEntry {
-            id,
-            raw_local_name_hex: raw_name_hex.clone(),
-            raw_name_hex,
-            raw_extra_hex: String::new(),
-            raw_comment_hex: String::new(),
-            flags: 0,
-            raw_local_extra_hex: String::new(),
-            local_flags: 0,
-            compressed_size: if outer.is_none() { member.stored_size } else { 0 },
-            size,
-            compression_method: 0,
-            crc32: 0,
-            kind,
-            unix_mode: (type_bits(member.kind) != 0).then(|| type_bits(member.kind) | mode),
-            posix_permissions: matches!(kind, EntryKind::File | EntryKind::Directory)
-                .then_some(mode)
-                .filter(|_| member.mode.is_some()),
-            is_directory: kind == EntryKind::Directory,
-            encrypted: false,
-            local_header_offset: member.header_offset,
-            modified: seconds.and_then(utc_text),
-            modified_time: ModifiedTime {
-                utc_seconds: seconds,
-                dos_seconds: None,
-            },
-            warnings: entry_warnings,
-            container: EntryFacts {
-                size: Some(size),
-                packed_size: outer.is_none().then_some(member.stored_size),
-                checksums: Vec::new(),
-                codec: Some(codec.into()),
-            },
-            link,
-            name,
-        };
         by_name.insert(stored.to_vec(), id);
         if let Some(found) = &member.apple_double
             && entry.kind == EntryKind::File
@@ -378,7 +293,7 @@ pub(super) fn build(
             apple_double.insert(id, found.clone());
         }
         entries.push(entry);
-        data.push(data_member);
+        data.push(index);
         members.push(index);
         Ok(())
     })?;
@@ -404,6 +319,114 @@ pub(super) fn build(
         warnings,
         legacy_names,
     })
+}
+
+/// One member as an entry, and why extraction skips it. A hard link
+/// without data is a special entry until the links are resolved.
+pub(super) struct MemberEntry {
+    pub entry: ArchiveEntry,
+    pub skip: Option<SkipReason>,
+}
+
+/// The entry `id` that `member` is, its name read with `choice`. `outer`
+/// is the compressed stream around the TAR, if any.
+pub(super) fn member_entry(
+    member: &Member,
+    id: EntryId,
+    choice: FilenameChoice,
+    outer: Option<StreamFormat>,
+) -> MemberEntry {
+    let stored = trim_current(&member.name);
+    let mut name = resolve(stored, member.name_declared_utf8, choice);
+    if member.kind == MemberKind::Directory
+        && name.provenance != NameProvenance::EscapedBytes
+        && !name.display.ends_with('/')
+    {
+        name.display.push('/');
+    }
+    let mut warnings = member.warnings.clone();
+    let mut skip = None;
+    let (kind, link) = match member.kind {
+        MemberKind::File => (EntryKind::File, None),
+        MemberKind::Directory => (EntryKind::Directory, None),
+        MemberKind::Symlink => {
+            let target = resolve(&member.link, member.link_declared_utf8, choice);
+            (
+                EntryKind::Symlink,
+                Some(EntryLink::Symbolic {
+                    target: Some(target.display),
+                    directory: None,
+                    junction: false,
+                }),
+            )
+        }
+        // A hard link that carries data is read as a file.
+        MemberKind::HardLink if member.stored_size > 0 => (EntryKind::File, None),
+        MemberKind::HardLink
+        | MemberKind::CharDevice
+        | MemberKind::BlockDevice
+        | MemberKind::Fifo => (EntryKind::Special, None),
+        MemberKind::Other(flag) => {
+            warnings.push(format!(
+                "Member type '{}' is not read, and extraction skips it.",
+                char::from(flag).escape_default()
+            ));
+            skip = Some(SkipReason::UnknownType);
+            (EntryKind::Special, None)
+        }
+    };
+    let size = if kind == EntryKind::File {
+        member.size
+    } else {
+        0
+    };
+    let codec = outer.map_or("stored", StreamFormat::codec);
+    let mode = member.mode.unwrap_or(0);
+    let seconds = member.mtime.map(|time| time.seconds);
+    // A TAR header has one name: the central and the local name are the
+    // same bytes, encoded once.
+    let raw_name_hex = crate::settings::hex_encode(&member.name);
+    let entry = ArchiveEntry {
+        id,
+        raw_local_name_hex: raw_name_hex.clone(),
+        raw_name_hex,
+        raw_extra_hex: String::new(),
+        raw_comment_hex: String::new(),
+        flags: 0,
+        raw_local_extra_hex: String::new(),
+        local_flags: 0,
+        compressed_size: if outer.is_none() {
+            member.stored_size
+        } else {
+            0
+        },
+        size,
+        compression_method: 0,
+        crc32: 0,
+        kind,
+        unix_mode: (type_bits(member.kind) != 0).then(|| type_bits(member.kind) | mode),
+        posix_permissions: matches!(kind, EntryKind::File | EntryKind::Directory)
+            .then_some(mode)
+            .filter(|_| member.mode.is_some()),
+        is_directory: kind == EntryKind::Directory,
+        encrypted: false,
+        local_header_offset: member.header_offset,
+        modified: seconds.and_then(utc_text),
+        modified_time: ModifiedTime {
+            utc_seconds: seconds,
+            dos_seconds: None,
+        },
+        warnings,
+        container: EntryFacts {
+            size: Some(size),
+            packed_size: outer.is_none().then_some(member.stored_size),
+            checksums: Vec::new(),
+            codec: Some(codec.into()),
+        },
+        link,
+        name,
+    };
+    MemberEntry { entry, skip }
 }
 
 /// A hard link without data, as the listing found it.

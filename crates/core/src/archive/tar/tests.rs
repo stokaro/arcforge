@@ -15,4 +15,5 @@ mod read;
 mod retention;
 mod rewrite;
 mod stream_save;
+mod streaming;
 mod write;

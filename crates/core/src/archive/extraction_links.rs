@@ -58,7 +58,7 @@ const AFTER_NAME: &str =
     "a `..` after a folder name could leave the destination through another link";
 
 impl Refusal {
-    fn skip_reason(&self) -> SkipReason {
+    pub(super) fn skip_reason(&self) -> SkipReason {
         match self {
             Self::Outside => SkipReason::LinkTargetOutside,
             Self::AfterName | Self::Unsupported(_) => SkipReason::LinkTargetUnsupported,
@@ -73,7 +73,7 @@ impl Refusal {
         }
     }
 
-    fn sentence(&self, path: &str, target: Option<&str>) -> String {
+    pub(super) fn sentence(&self, path: &str, target: Option<&str>) -> String {
         match (self, target) {
             (Self::Outside, Some(target)) => format!(
                 "Did not create the link {path:?}: its target {target:?} is outside the destination."
@@ -167,6 +167,12 @@ impl Target {
         Ok(target)
     }
 
+    /// Whether the target is the folder that holds the link or one above
+    /// it: `.` or `..` components only.
+    pub(super) fn is_ancestor(&self) -> bool {
+        self.names.is_empty()
+    }
+
     /// The target as written, with `separator` between its components.
     pub(super) fn render(&self, separator: char) -> String {
         let mut parts: Vec<&str> = vec![".."; self.up];
@@ -220,7 +226,7 @@ pub(super) fn create_symlink(
 }
 
 /// Why the system did not create a link, as a phrase.
-fn refusal_text(error: &io::Error) -> String {
+pub(super) fn refusal_text(error: &io::Error) -> String {
     // ERROR_PRIVILEGE_NOT_HELD
     #[cfg(windows)]
     if error.raw_os_error() == Some(1314) {

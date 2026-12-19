@@ -687,7 +687,7 @@ fn invalid(offset: u64, message: impl std::fmt::Display) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("the TAR header at byte {offset} {message}"))
 }
 
-fn truncated(offset: u64) -> ArchiveError {
+pub(super) fn truncated(offset: u64) -> ArchiveError {
     ArchiveError::InvalidArchive(format!(
         "the TAR data ends inside the member that starts at byte {offset}"
     ))
@@ -1595,7 +1595,7 @@ const HEADER_PEEK: u64 = 8;
 
 /// Whether `member` is a plain regular file whose name's last component
 /// starts with `._`: a candidate for macOS metadata.
-fn apple_double_name(member: &Member) -> bool {
+pub(super) fn apple_double_name(member: &Member) -> bool {
     let leaf = member
         .name
         .rsplit(|&byte| byte == b'/')

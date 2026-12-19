@@ -36,7 +36,7 @@ use crate::archive::AppleDoubleResult;
 /// The metadata held at once for items the archive stores after their
 /// members. macOS tar stores each member just before its item, so one
 /// member waits at a time.
-const MAX_WAITING_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const MAX_WAITING_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A file or folder this extraction wrote before a member that describes it
 /// was read.
@@ -625,7 +625,7 @@ impl<'p> Output<'_, 'p> {
     }
 }
 
-fn folder_identity(directory: &Dir) -> io::Result<Identity> {
+pub(super) fn folder_identity(directory: &Dir) -> io::Result<Identity> {
     Identity::of(&File::from_std(directory.try_clone()?.into_std_file()))
 }
 
@@ -633,7 +633,11 @@ fn folder_identity(directory: &Dir) -> io::Result<Identity> {
 /// this extraction wrote. The bytes were checked when they were read;
 /// `None` if they no longer parse.
 #[cfg(target_os = "macos")]
-fn set_on(target: &impl std::os::fd::AsFd, bytes: &[u8], folder: bool) -> Option<Applied> {
+pub(super) fn set_on(
+    target: &impl std::os::fd::AsFd,
+    bytes: &[u8],
+    folder: bool,
+) -> Option<Applied> {
     let metadata = format::parse(bytes).ok()?;
     Some(format::apply(&metadata, folder, |name, value| {
         rustix::fs::fsetxattr(target, name, value, rustix::fs::XattrFlags::empty())
@@ -643,7 +647,7 @@ fn set_on(target: &impl std::os::fd::AsFd, bytes: &[u8], folder: bool) -> Option
 
 /// Only macOS stores this metadata; the plan applies none elsewhere.
 #[cfg(not(target_os = "macos"))]
-fn set_on<T>(_target: &T, bytes: &[u8], folder: bool) -> Option<Applied> {
+pub(super) fn set_on<T>(_target: &T, bytes: &[u8], folder: bool) -> Option<Applied> {
     let metadata = format::parse(bytes).ok()?;
     Some(format::apply(&metadata, folder, |_, _| {
         Err(io::Error::from(io::ErrorKind::Unsupported))

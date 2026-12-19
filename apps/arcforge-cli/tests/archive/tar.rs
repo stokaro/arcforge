@@ -786,3 +786,133 @@ fn create_stores_links_and_warns_about_one_that_leads_out() {
     assert_eq!(hosts["action"], "skip");
     assert_eq!(hosts["reason"]["kind"], "link");
 }
+
+/// `extract --verbose` with the streamed note on standard error, and the
+/// report on standard output.
+fn extract_noting(archive: &Path, destination: &Path, args: &[&str]) -> (Value, String) {
+    let output = extract(archive, destination, &[&["--verbose"], args].concat());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (
+        serde_json::from_slice(&output.stdout).expect("structured success"),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn a_whole_tar_into_a_new_folder_is_extracted_as_it_is_read() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    let archive = fixture.0.join("notes.tar.gz");
+    success(create(
+        &archive,
+        &[&source],
+        &["--json", "--format", "tar.gz"],
+    ));
+    let revision = success(cli("info", &archive, &["--json"]))["data"]["metadata_revision"].clone();
+
+    let streamed = fixture.0.join("streamed");
+    let (report, notes) = extract_noting(&archive, &streamed, &[]);
+    assert!(notes.contains("as it was read"), "{notes}");
+    assert_eq!(report["data"]["metadata_revision"], revision);
+    assert_eq!(report["data"]["report"]["files_written"], 3);
+    assert_eq!(
+        fs::read(streamed.join("Field Notes/Journal/tuesday.txt")).unwrap(),
+        b"wind from the west\n"
+    );
+
+    // A selection, a filter or a review needs the opened archive; the tree
+    // is the same.
+    let opened = fixture.0.join("opened");
+    let (_, notes) = extract_noting(&archive, &opened, &["--include", "**"]);
+    assert!(!notes.contains("as it was read"), "{notes}");
+    for name in [
+        "Field Notes/readings.csv",
+        "Field Notes/Journal/monday.txt",
+        "Field Notes/Journal/tuesday.txt",
+    ] {
+        assert_eq!(
+            fs::read(streamed.join(name)).unwrap(),
+            fs::read(opened.join(name)).unwrap()
+        );
+    }
+
+    // An existing destination is refused as before, with nothing written.
+    let refused = archive_failure(extract(&archive, &streamed, &[]));
+    assert_eq!(
+        refused["data"]["error"]["kind"], "destination_exists",
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_streamed_tar_stops_at_a_name_that_needs_an_encoding() {
+    let fixture = Fixture::new();
+    let first = fixture.0.join("first.txt");
+    fs::write(&first, b"first\n").unwrap();
+    // A TAR of "first.txt" and then a Latin-1 name, written by hand: one
+    // header block, the data block, and two zero blocks at the end.
+    let mut tar = Vec::new();
+    for (name, data) in [
+        (&b"first.txt"[..], &b"first\n"[..]),
+        (b"caf\xe9.txt", b"cafe\n"),
+    ] {
+        let mut header = [0_u8; 512];
+        header[..name.len()].copy_from_slice(name);
+        header[100..107].copy_from_slice(b"0000644");
+        header[108..115].copy_from_slice(b"0000000");
+        header[116..123].copy_from_slice(b"0000000");
+        header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        header[136..147].copy_from_slice(b"14500000000");
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        header[148..156].copy_from_slice(b"        ");
+        let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+        header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        tar.extend_from_slice(&header);
+        let mut block = [0_u8; 512];
+        block[..data.len()].copy_from_slice(data);
+        tar.extend_from_slice(&block);
+    }
+    tar.extend_from_slice(&[0; 1024]);
+    let archive = fixture.0.join("names.tar");
+    fs::write(&archive, &tar).unwrap();
+
+    let output = fixture.0.join("out");
+    let refused = archive_failure(extract(&archive, &output, &[]));
+    let data = &refused["data"];
+    assert_eq!(
+        data["error"]["kind"], "filename_encoding_required",
+        "{refused}"
+    );
+    assert_eq!(
+        data["filename_resolution"]["affected_entry_ids"],
+        serde_json::json!([1])
+    );
+    let revision = success(cli("info", &archive, &["--json"]))["data"]["metadata_revision"].clone();
+    assert_eq!(data["metadata_revision"], revision);
+    // What came before the name is written and reported.
+    assert_eq!(
+        data["extraction"]["completed_entries"],
+        serde_json::json!([0])
+    );
+    assert_eq!(fs::read(output.join("first.txt")).unwrap(), b"first\n");
+
+    // The choice the refusal names extracts the archive.
+    let chosen = fixture.0.join("chosen");
+    success(extract(
+        &archive,
+        &chosen,
+        &[
+            "--entry-encoding",
+            "1=windows-1252",
+            "--metadata-revision",
+            revision.as_str().unwrap(),
+        ],
+    ));
+    assert_eq!(fs::read(chosen.join("café.txt")).unwrap(), b"cafe\n");
+}
