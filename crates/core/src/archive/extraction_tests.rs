@@ -1046,6 +1046,86 @@ fn directory_and_destination_symlink_swaps_cannot_escape() {
     }
 }
 
+/// An entry's folder opens with one call where the system refuses links
+/// for the whole path. That call opens the folder the walk opens, and
+/// refuses what the walk refuses: a link anywhere in the path, even one
+/// that stays inside the destination, and `..`.
+#[cfg(unix)]
+#[test]
+fn an_entry_folder_opens_beneath_the_destination_without_links() {
+    let fixture = Fixture::new(&[]);
+    let root_path = fixture.0.join("root");
+    fs::create_dir_all(root_path.join("a/b/c")).unwrap();
+    let outside = fixture.0.join("outside");
+    fs::create_dir_all(outside.join("c")).unwrap();
+    std::os::unix::fs::symlink(&outside, root_path.join("a/out")).unwrap();
+    std::os::unix::fs::symlink("b", root_path.join("a/inside")).unwrap();
+    let root = Dir::open_ambient_dir(&root_path, ambient_authority()).unwrap();
+
+    let opened = open_path(&root, "a/b/c").unwrap();
+    let walked = ["a", "b", "c"]
+        .into_iter()
+        .fold(root.try_clone().unwrap(), |parent, name| {
+            open_search_directory(&parent, name).unwrap()
+        });
+    assert!(same_directory(&opened, &walked).unwrap());
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    assert!(open_beneath(&root, "a/b/c").is_some());
+    // The handle creates files where the path says.
+    drop(create_file_with_read(&opened, "file", false).unwrap());
+    assert!(root_path.join("a/b/c/file").is_file());
+
+    for refused in [
+        "a/out",
+        "a/out/c",
+        "a/inside",
+        "a/inside/c",
+        "a/../a/b",
+        "a//b",
+    ] {
+        assert!(open_beneath(&root, refused).is_none(), "{refused}");
+    }
+    for refused in ["a/out", "a/out/c", "a/inside", "a/inside/c", "a/../a/b"] {
+        assert!(open_path(&root, refused).is_err(), "{refused}");
+    }
+    assert!(!outside.join("c/file").exists());
+}
+
+/// Before each entry the new destination must still be the folder this
+/// extraction made: a link put in its place stops the extraction, even a
+/// link to that same folder moved aside, as the folder walk refused it.
+#[cfg(unix)]
+#[test]
+fn a_link_to_the_moved_destination_stops_the_next_entry() {
+    let fixture = Fixture::new(&[
+        Entry::file("a.txt", b"first"),
+        Entry::file("b.txt", b"second"),
+    ]);
+    let retained = fixture.0.join("retained");
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &ExtractionOptions::default(),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if stage == TestStage::BeforeEntry(1) {
+                fs::rename(fixture.output(), &retained).unwrap();
+                // Relative, so it stays in the parent folder when followed.
+                std::os::unix::fs::symlink("retained", fixture.output()).unwrap();
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert_eq!(report.error, Some(ArchiveError::DestinationChanged));
+    assert_eq!(fs::read(retained.join("a.txt")).unwrap(), b"first");
+    assert!(!retained.join("b.txt").exists());
+}
+
 #[test]
 fn unicode_destination_and_empty_archive_work_without_lossy_path_reopening() {
     let fixture = Fixture::new(&[]);
