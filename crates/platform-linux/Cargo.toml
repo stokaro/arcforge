@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+# Part of the desktop application, which is not on crates.io.
+publish = false
 
 # The handles of the ArcForge window, on every platform so the API is the
 # same where it only answers "none".

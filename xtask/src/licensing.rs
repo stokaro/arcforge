@@ -1,7 +1,8 @@
 //! The license of each ArcForge crate, as `docs/decisions/licensing.md` sets
 //! it: the code for Windows and macOS only is under PolyForm Strict, the
 //! rest under MIT, and MIT code neither depends on the other nor compiles
-//! its files.
+//! its files. A crate that may go to crates.io carries the license and the
+//! notices it needs, as copies of the repository's own.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -30,6 +31,11 @@ const NATIVE: [&str; 7] = [
 const DESKTOP: &str = "arcforge";
 /// The build tool reads the files of every crate and is in no package.
 const BUILD_TOOL: &str = "xtask";
+/// ArcForge's MIT license, which a crate on crates.io carries as `LICENSE`.
+const MIT_TEXT: &str = "LICENSE";
+/// The notices of adapted code. A published crate keeps copies of the ones
+/// it needs in its own `licenses/` folder, under the same names.
+const NOTICES: &str = "licenses";
 
 /// The directory of a package.
 fn directory(package: &Value) -> Result<PathBuf> {
@@ -166,12 +172,62 @@ fn check(metadata: &Value, text: &[u8]) -> Result<BTreeSet<String>> {
     Ok(violations)
 }
 
+/// Each crate that `cargo publish` would accept carries `LICENSE`, equal to
+/// the repository's, and each file in its `licenses/` folder equals the
+/// repository's file of that name. Cargo packages only the files under the
+/// crate's own folder.
+fn copies(root: &Path, metadata: &Value) -> Result<BTreeSet<String>> {
+    let members = metadata["workspace_members"]
+        .as_array()
+        .ok_or("metadata has no workspace members")?;
+    let license = fs::read(root.join(MIT_TEXT))?;
+    let mut violations = BTreeSet::new();
+    for package in metadata["packages"]
+        .as_array()
+        .ok_or("metadata has no packages")?
+        .iter()
+        .filter(|package| members.contains(&package["id"]))
+        // `publish = false` is an empty list of registries.
+        .filter(|package| {
+            package["publish"]
+                .as_array()
+                .is_none_or(|list| !list.is_empty())
+        })
+    {
+        let name = package["name"].as_str().ok_or("package has no name")?;
+        let folder = directory(package)?;
+        if fs::read(folder.join(MIT_TEXT)).ok() != Some(license.clone()) {
+            violations.insert(format!(
+                "{name} can be published but {} is not a copy of {MIT_TEXT}",
+                folder.join(MIT_TEXT).display()
+            ));
+        }
+        let Ok(entries) = fs::read_dir(folder.join(NOTICES)) else {
+            continue;
+        };
+        for entry in entries {
+            let entry = entry?;
+            let original = root.join(NOTICES).join(entry.file_name());
+            if fs::read(entry.path()).ok() != fs::read(&original).ok() {
+                violations.insert(format!(
+                    "{name}: {} is not a copy of {}",
+                    entry.path().display(),
+                    original.display()
+                ));
+            }
+        }
+    }
+    Ok(violations)
+}
+
 pub fn run(root: &Path) -> Result<()> {
     let text = fs::read(root.join(POLYFORM_STRICT_TEXT))?;
-    let violations = check(&crate::metadata(root, true)?, &text)?;
+    let metadata = crate::metadata(root, true)?;
+    let mut violations = check(&metadata, &text)?;
+    violations.extend(copies(root, &metadata)?);
     if violations.is_empty() {
         println!(
-            "Crate licenses pass; no MIT crate but the desktop program needs native code, and none compiles its files."
+            "Crate licenses pass; no MIT crate but the desktop program needs native code, and none compiles its files; each publishable crate carries its license and notices."
         );
         Ok(())
     } else {
@@ -203,6 +259,47 @@ mod tests {
         let root = crate::workspace_root().unwrap();
         let metadata = crate::metadata(&root, true).unwrap();
         assert_eq!(check(&metadata, b"other").unwrap().len(), NATIVE.len());
+    }
+
+    #[test]
+    fn a_publishable_crate_carries_copies_of_the_license_and_its_notices() {
+        let root = crate::workspace_root().unwrap();
+        let mut metadata = crate::metadata(&root, true).unwrap();
+        assert_eq!(copies(&root, &metadata).unwrap(), BTreeSet::new());
+
+        // A scratch crate that may be published, with a changed license, a
+        // notice that differs from the repository's and one it does not have.
+        let scratch =
+            std::env::temp_dir().join(format!("arcforge-license-copies-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&scratch);
+        fs::create_dir_all(scratch.join(NOTICES)).unwrap();
+        fs::write(scratch.join(MIT_TEXT), "Not the license\n").unwrap();
+        fs::write(scratch.join(NOTICES).join("zip-rs-MIT.txt"), "Changed\n").unwrap();
+        fs::write(scratch.join(NOTICES).join("invented.txt"), "New\n").unwrap();
+        let id = "path+file:///scratch#0.0.0";
+        metadata["workspace_members"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(id));
+        metadata["packages"].as_array_mut().unwrap().push(json!({
+            "id": id,
+            "name": "scratch",
+            "publish": null,
+            "manifest_path": scratch.join("Cargo.toml"),
+        }));
+        let found = copies(&root, &metadata).unwrap();
+        fs::remove_dir_all(&scratch).unwrap();
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found.iter().all(|problem| problem.starts_with("scratch")));
+
+        // `publish = false` needs no copies.
+        let scratch_package = metadata["packages"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        scratch_package["publish"] = json!([]);
+        assert_eq!(copies(&root, &metadata).unwrap(), BTreeSet::new());
     }
 
     #[test]

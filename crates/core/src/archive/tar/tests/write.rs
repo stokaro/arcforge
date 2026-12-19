@@ -58,7 +58,8 @@ pub(super) fn sample(folder: &Folder, long: bool) -> PathBuf {
         fs::create_dir_all(deep.parent().unwrap()).unwrap();
         fs::write(&deep, b"deep").unwrap();
     }
-    // A time with a fraction of a second, which PAX keeps.
+    // A time with a fraction of a second, which only a PAX extended header
+    // keeps.
     let time = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_789);
     fs::File::options()
         .write(true)
@@ -152,31 +153,152 @@ fn new_archives_in_every_variant_and_compression_read_back() {
         let output = folder.path(&format!("{name}-out"));
         extract_all(&snapshot, &output);
         assert_eq!(tree(&output.join("Field Notes")), tree(source), "{name}");
-        // The exact time is shown when it has a fraction of a second: the
-        // one the file system kept of the 123,456,789 ns sample() set,
-        // which NTFS rounds to 100 ns.
+        // Every variant keeps whole seconds of a member USTAR holds; PAX
+        // keeps the fraction only in an extended header the member has
+        // anyway (pax_writes_an_extended_header_only_where_ustar_falls_short).
         let exact = detail(&snapshot, "Field Notes/readings.csv", "Modified (exact)");
-        if variant == TarVariant::Pax {
-            let kept = fs::metadata(source.join("readings.csv"))
-                .unwrap()
-                .modified()
-                .unwrap()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap()
-                .subsec_nanos();
-            assert_ne!(kept, 0, "the file system kept no fraction");
-            let fraction = format!(".{kept:09}");
-            let fraction = fraction.trim_end_matches('0');
-            assert!(
-                exact
-                    .as_deref()
-                    .is_some_and(|time| time.ends_with(&format!(":20{fraction} UTC"))),
-                "{name}: {exact:?}, expected {fraction}"
-            );
+        assert_eq!(exact, None, "{name}");
+    }
+}
+
+/// The members of a raw TAR in order: each name with the records of the
+/// extended header before it, if any, and the time of its own header.
+fn members_with_records(bytes: &[u8]) -> Vec<(String, Option<String>, u64)> {
+    let field = |block: &[u8], at: usize, length: usize| {
+        let text = std::str::from_utf8(&block[at..at + length]).unwrap();
+        u64::from_str_radix(text.trim_matches(['\0', ' ']), 8).unwrap()
+    };
+    let mut members = Vec::new();
+    let mut records = None;
+    let mut at = 0;
+    while bytes[at..at + 512].iter().any(|&byte| byte != 0) {
+        let block = &bytes[at..at + 512];
+        let size = field(block, 124, 12) as usize;
+        let data = &bytes[at + 512..at + 512 + size];
+        let text = |bytes: &[u8]| {
+            let end = bytes
+                .iter()
+                .position(|&byte| byte == 0)
+                .unwrap_or(bytes.len());
+            String::from_utf8_lossy(&bytes[..end]).into_owned()
+        };
+        if block[156] == b'x' {
+            assert!(records.is_none(), "two extended headers in a row");
+            records = Some(String::from_utf8(data.to_vec()).unwrap());
         } else {
-            assert_eq!(exact, None, "{name}");
+            let prefix = text(&block[345..500]);
+            let name = text(&block[..100]);
+            let name = if prefix.is_empty() {
+                name
+            } else {
+                format!("{prefix}/{name}")
+            };
+            members.push((name, records.take(), field(block, 136, 12)));
+        }
+        at += 512 + size.div_ceil(512) * 512;
+    }
+    members
+}
+
+#[test]
+fn pax_writes_an_extended_header_only_where_ustar_falls_short() {
+    let folder = Folder::new();
+    let root = folder.path("Short");
+    fs::create_dir_all(root.join("days")).unwrap();
+    let deep = root.join("x".repeat(90)).join("y".repeat(150));
+    fs::create_dir_all(deep.parent().unwrap()).unwrap();
+    let fraction = SystemTime::UNIX_EPOCH + Duration::new(1_700_000_000, 123_456_789);
+    let before_1970 = SystemTime::UNIX_EPOCH - Duration::from_secs(86_400);
+    let files = [
+        (root.join("a.txt"), fraction),
+        (root.join("days/b.txt"), fraction),
+        (root.join("Привет.txt"), fraction),
+        (deep.clone(), fraction),
+        (root.join("old.txt"), before_1970),
+    ];
+    for (path, time) in &files {
+        fs::write(path, b"data").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(*time)
+            .unwrap();
+    }
+    // What the file system kept of the fraction: NTFS keeps 100 ns.
+    let kept = fs::metadata(root.join("a.txt"))
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let exact = format!("1700000000.{kept:09}");
+    let exact = exact.trim_end_matches('0');
+    let created = create(
+        &folder,
+        &root,
+        "short.tar",
+        &tar_options(TarVariant::Pax, None),
+    )
+    .unwrap();
+    assert_eq!(created.report.format, TarVariant::Pax.id());
+    let members = members_with_records(&fs::read(folder.path("short.tar")).unwrap());
+    let deep_name = format!("Short/{}/{}", "x".repeat(90), "y".repeat(150));
+    for (name, records, seconds) in &members {
+        let records = records.as_deref();
+        match name.as_str() {
+            // The first member has one, so the archive reads back as PAX.
+            "Short/" => {
+                assert!(
+                    records.is_some_and(|text| text.contains(" mtime=")),
+                    "{name}"
+                );
+            }
+            // USTAR holds these: whole seconds, no extended header.
+            "Short/a.txt" | "Short/days/b.txt" => {
+                assert_eq!(records, None, "{name}");
+                assert_eq!(*seconds, 1_700_000_000, "{name}");
+            }
+            "Short/days/" => assert_eq!(records, None, "{name}"),
+            // A name USTAR cannot hold, and with it the exact time.
+            "Short/Привет.txt" => {
+                let records = records.unwrap();
+                assert!(records.contains(" path=Short/Привет.txt\n"), "{records}");
+                assert!(records.contains(&format!(" mtime={exact}\n")), "{records}");
+            }
+            "Short/old.txt" => {
+                let records = records.unwrap();
+                assert!(records.contains(" mtime=-86400\n"), "{records}");
+                assert!(!records.contains(" path="), "{records}");
+            }
+            _ if name.ends_with('/') && name.starts_with("Short/xxx") => {
+                assert_eq!(records, None, "{name}");
+            }
+            _ => {
+                let records = records.unwrap_or_else(|| panic!("{name}: no extended header"));
+                assert!(
+                    records.contains(&format!(" path={deep_name}\n")),
+                    "{records}"
+                );
+                assert!(records.contains(&format!(" mtime={exact}\n")), "{records}");
+            }
         }
     }
+    assert_eq!(members.len(), 8, "{members:?}");
+    // It reads back as PAX, with the exact time where it was kept.
+    let snapshot = open(&folder.path("short.tar")).unwrap();
+    assert_eq!(snapshot.capabilities().format.id, TarVariant::Pax.id());
+    assert_eq!(detail(&snapshot, "Short/a.txt", "Modified (exact)"), None);
+    assert!(
+        detail(&snapshot, "Short/Привет.txt", "Modified (exact)")
+            .is_some_and(|time| time.contains(&exact["1700000000".len()..])),
+        "{:?}",
+        detail(&snapshot, "Short/Привет.txt", "Modified (exact)")
+    );
+    let output = folder.path("out");
+    extract_all(&snapshot, &output);
+    assert_eq!(tree(&output.join("Short")), tree(&root));
 }
 
 #[test]

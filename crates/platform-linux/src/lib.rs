@@ -25,6 +25,9 @@ mod file_icons;
 mod notification;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod portal;
+// The file is the platform-fs crate's, which goes to crates.io and may
+// package only its own files; the desktop takes the same code from it.
+#[path = "../../platform-fs/src/linux/trash.rs"]
 mod trash;
 #[cfg(target_os = "linux")]
 pub mod wayland_drag;

@@ -431,6 +431,32 @@ impl Drop for Session {
     }
 }
 
+/// End a test's `session` and wait until its lock is free, as it is for
+/// the next start after the process ends. Dropping the last handle closes
+/// the lock, but a lock lasts while any copy of its handle is open: a
+/// process that another test starts at that moment holds one until it
+/// runs its program. A lock still held after ten seconds fails the test.
+#[cfg(test)]
+pub(in crate::archive) fn end_session(session: Arc<Session>) {
+    let lock = session.path.join(LOCK_FILE);
+    drop(session);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let Ok(file) = std::fs::OpenOptions::new().write(true).open(&lock) else {
+            return;
+        };
+        if file.try_lock().is_ok() {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the lock of {} is still held",
+            lock.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Write `name` in `dir` in one rename, so a reader sees the old file or the
 /// complete new one, never part of it.
 pub(super) fn write_atomic(dir: &Dir, name: &str, bytes: &[u8]) -> io::Result<()> {

@@ -1,11 +1,16 @@
 [package]
 name = "arcforge-core"
-description = "UI-independent ArcForge commands and application capabilities"
+description = "The archive engine of ArcForge: list, test, extract, create and edit ZIP, 7z, RAR, TAR and other archives"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["archive", "zip", "7z", "rar", "tar"]
+categories = ["compression", "filesystem"]
+# Examples are maintainer probes that need the repository around them.
+exclude = ["examples/"]
 
 [features]
 default = []
@@ -18,8 +23,9 @@ native-capture = []
 arcforge-platform-fs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-zip = { workspace = true, features = ["deflate-flate2"] }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs", "deflate-miniz-oxide"] }
 flate2.workspace = true
+miniz_oxide.workspace = true
 crc32fast.workspace = true
 sha2.workspace = true
 same-file.workspace = true
@@ -64,7 +70,7 @@ sevenz-rust2 = { workspace = true, features = ["compress", "aes256"] }
 arcforge-sfx.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["net", "process"] }
+rustix = { workspace = true, features = ["net", "process", "system"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix-linux-procfs = "=0.1.1"

@@ -44,7 +44,7 @@ ArcForge block, review the backup and remove the marked block manually
 or repair it before retrying. Menus with symlinks or extended ACLs require
 manual setup to preserve the original file and its access rules.
 
-For manual setup, review the [menu fragment](../../integrations/midnight-commander/extract.menu)
+For manual setup, review the [menu fragment](../../apps/arcforge-cli/midnight-commander/extract.menu)
 and use the matching `afc` on `PATH`. The installer leaves
 `mc.ext.ini` and the existing ZIP, TAR, and other file associations in
 place. Descriptor and extfs associations require compatible host and
@@ -146,7 +146,7 @@ afc mc view open /absolute/path/to/view.afview \
 
 Use a report you generated locally. ArcForge matches the report against
 private copies of the MC and CLI executables and loads the
-[uarcforge callback](../../integrations/midnight-commander/uarcforge)
+[uarcforge callback](../../apps/arcforge-cli/midnight-commander/uarcforge)
 in the session profile. This keeps both executables on the tested bytes
 during upgrades. Qualification exercises the same launch path with F3
 and F5, so the tested host must work from that profile.

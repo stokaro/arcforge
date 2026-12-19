@@ -48,6 +48,7 @@ mod recompress;
 mod rewrite;
 mod session;
 mod sparse;
+pub(in crate::archive) mod streaming;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -221,6 +222,26 @@ pub(super) const TAR_EXTRACT_WITH_METADATA_POLICY: MetadataPolicy = MetadataPoli
     EXTRACT_WITH_METADATA_SUMMARY,
     &[EXTRACT_SELECTED, TAR_EXTRACT_SHARED],
 );
+
+/// The warning of an extraction of every member before damage at
+/// `offset`, the same whether the TAR was opened first or extracted as it
+/// was read.
+pub(in crate::archive) fn damage_warning(offset: u64, reason: &str) -> String {
+    format!(
+        "The archive is damaged at byte {offset}: {reason}. The entries before it were extracted."
+    )
+}
+
+/// The metadata policy of an extraction from a TAR, as an opened TAR's
+/// capabilities give it, `preserve` choosing the one that restores times
+/// and permissions.
+pub(in crate::archive) fn extraction_metadata_policy(preserve: bool) -> MetadataPolicy {
+    if preserve {
+        TAR_EXTRACT_WITH_METADATA_POLICY
+    } else {
+        TAR_EXTRACT_POLICY
+    }
+}
 
 fn variant(variant: TarVariant) -> FormatCapabilities {
     let codecs = read_codecs();
@@ -473,6 +494,7 @@ fn open_presented(
                 },
             )?
             .metered(&meter);
+            input.read_headers_ahead();
             let mut listing = parse::list(&mut input, walk, false, &mut report)?;
             let after = input.position_in_file();
             let rest = stamp.length.saturating_sub(after);

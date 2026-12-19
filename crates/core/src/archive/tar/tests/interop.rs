@@ -61,6 +61,21 @@ fn assert_promised(root: &Path, file: &str, micros: u32, name: &str) {
     assert_eq!(modified.subsec_micros(), micros, "{name}");
 }
 
+/// The name in `sample()` that USTAR cannot hold, so a PAX member has an
+/// extended header with the exact time.
+const UNICODE: &str = "Привет, мир.txt";
+
+/// A file's modification time in microseconds since 1970.
+fn modified_micros(path: &Path) -> u128 {
+    fs::metadata(path)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_micros()
+}
+
 /// A command for GNU tar or bsdtar. bsdtar converts names and owner names
 /// to the locale's character set and refuses UTF-8 in the POSIX locale,
 /// which a bare container or CI step may have; on macOS it would add
@@ -228,6 +243,7 @@ with tarfile.open(sys.argv[1]) as archive:
             # An old GNU header's unused map slots read as (0, 0).
             "sparse": member.sparse and [s for s in member.sparse if s != (0, 0)],
             "sha256": digest,
+            "mtime": member.mtime,
         })
     pax = {key: text(value) for key, value in archive.pax_headers.items()}
     print(json.dumps({"global": pax, "members": members}))
@@ -318,6 +334,88 @@ fn assert_tarfile_files(archive: &Path, prefix: &str, expected: &[(String, Vec<u
     }
 }
 
+/// A TAR.GZ of many Deflate blocks, which the gzip writer compresses on
+/// several threads and joins into one member: `gzip -t`, Python's `gzip`
+/// module and both tars must read it, and each must find the TAR that
+/// flate2 decodes from it.
+#[test]
+fn a_tar_gz_compressed_in_blocks_reads_with_gzip_python_and_both_tars() {
+    use super::super::super::StreamLimits;
+    use super::super::super::create_archive;
+    use super::super::super::stream::StreamFormat;
+    use super::super::TarVariant;
+    use super::write::{plan, tar_options};
+
+    let source = Folder::new();
+    let root = source.path("blocks");
+    fs::create_dir_all(&root).unwrap();
+    // Text that repeats within and across files, and a file that does not
+    // compress: about 1.5 MiB, twelve blocks of 128 KiB.
+    for index in 0..12_u32 {
+        let text: String = (0..4_000_u32)
+            .map(|line| format!("{index}: line {} of the notes\n", line * 7 % 991))
+            .collect();
+        fs::write(root.join(format!("notes{index}.txt")), text).unwrap();
+    }
+    let noise: Vec<u8> = (0..300_000_u32)
+        .map(|value| (value.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    fs::write(root.join("noise.bin"), noise).unwrap();
+    let folder = Folder::new();
+    let archive = folder.path("blocks.tar.gz");
+    create_archive(
+        &plan(std::slice::from_ref(&root)),
+        &archive,
+        &tar_options(TarVariant::Pax, Some(StreamFormat::Gzip)),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut tar = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(fs::File::open(&archive).unwrap()),
+        &mut tar,
+    )
+    .unwrap();
+    assert!(tar.len() > 11 * 128 * 1024, "{}", tar.len());
+
+    if let Some(gzip) = super::fixtures::gzip() {
+        assert!(run(Command::new(gzip).arg("-t").arg(&archive)), "gzip -t");
+    }
+    if let Some(python) = super::fixtures::python3() {
+        let output = Command::new(python)
+            .args([
+                "-I",
+                "-c",
+                "import gzip, hashlib, sys\n\
+                 data = gzip.decompress(open(sys.argv[1], 'rb').read())\n\
+                 print(len(data), hashlib.sha256(data).hexdigest())",
+            ])
+            .arg(&archive)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            format!("{} {}", tar.len(), sha256(&tar))
+        );
+    }
+    for (reader, gnu) in tars() {
+        let output = folder.path(if gnu { "gnu" } else { "bsd" });
+        read_with(&reader, &archive, &output, &[]);
+        assert_same_tree(
+            &tree(&output.join("blocks")),
+            &tree(&root),
+            &format!("{reader:?}"),
+        );
+    }
+}
+
 #[test]
 fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
     use std::collections::BTreeSet;
@@ -337,7 +435,7 @@ fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
     let long_folder = Folder::new();
     let long = sample(&long_folder, true);
     // Modes the reader must restore with -p; sample() gives readings.csv a
-    // time with a fraction of a second.
+    // time with a fraction of a second, which its USTAR header drops.
     for root in [&short, &long] {
         fs::set_permissions(root.join("readings.csv"), fs::Permissions::from_mode(0o640)).unwrap();
         fs::set_permissions(root.join("days"), fs::Permissions::from_mode(0o750)).unwrap();
@@ -427,14 +525,39 @@ fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
                 read_with(tar, written, &output, &[]);
                 let root = output.join("Field Notes");
                 assert_same_tree(&tree(&root), &expected, &format!("{tar:?} {label}"));
-                // The promised metadata: modes, and the time to the
-                // nanosecond in PAX or to the second in USTAR and GNU.
-                let fraction = if variant == TarVariant::Pax {
-                    123_456
-                } else {
-                    0
+                // The promised metadata: modes, and the time to the second
+                // where USTAR holds the member.
+                assert_promised(&root, file, 0, &label);
+                // PAX keeps the exact time in the extended header that a
+                // name outside ASCII needs.
+                if variant == TarVariant::Pax {
+                    assert_eq!(
+                        modified_micros(&root.join(UNICODE)),
+                        modified_micros(&source.join(UNICODE)),
+                        "{label}"
+                    );
+                }
+            }
+            if variant == TarVariant::Pax
+                && let Some(read) = tarfile(written)
+            {
+                let mtime = |name: &str| {
+                    read["members"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|member| member["name"] == format!("Field Notes/{name}").as_str())
+                        .unwrap_or_else(|| panic!("tarfile {label}: no {name}"))["mtime"]
+                        .as_f64()
+                        .unwrap()
                 };
-                assert_promised(&root, file, fraction, &label);
+                assert_eq!(mtime(file), 1_700_000_000.0, "tarfile {label}");
+                let micros = modified_micros(&source.join(UNICODE));
+                assert!(
+                    (mtime(UNICODE) - micros as f64 / 1e6).abs() < 1e-6,
+                    "tarfile {label}: {} against {micros} µs",
+                    mtime(UNICODE)
+                );
             }
         }
     }

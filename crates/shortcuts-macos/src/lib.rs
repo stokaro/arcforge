@@ -48,15 +48,16 @@ pub struct CreateRequest {
     /// The folder the archive goes into. It has to exist.
     pub folder: PathBuf,
     /// The archive's file name; ArcForge proposes one when it is `None`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "blank_is_none")]
     pub name: Option<String>,
     /// A format as a preset names it: `zip`, `7z`, `rar`, `tar`, `tar.gz`.
-    #[serde(default)]
+    /// `None` takes the preset's format, or the edition's default.
+    #[serde(default, deserialize_with = "blank_is_none")]
     pub format: Option<String>,
     #[serde(default)]
     pub level: Option<u32>,
     /// The name of a saved create preset.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "blank_is_none")]
     pub preset: Option<String>,
     #[serde(default)]
     pub if_exists: IfExists,
@@ -74,10 +75,10 @@ pub struct ExtractRequest {
     /// The folder the new folder goes into. It has to exist.
     pub folder: PathBuf,
     /// The new folder's name; ArcForge proposes one when it is `None`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "blank_is_none")]
     pub name: Option<String>,
     /// The name of a saved extract preset.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "blank_is_none")]
     pub preset: Option<String>,
     #[serde(default)]
     pub if_exists: IfExists,
@@ -87,6 +88,15 @@ pub struct ExtractRequest {
     pub keep_partial: bool,
     #[serde(default)]
     pub settings: Option<PathBuf>,
+}
+
+/// An optional text that is empty or only spaces, as Shortcuts can pass a
+/// parameter that was cleared or given an empty variable, means the same as
+/// a parameter left empty.
+fn blank_is_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.filter(|text| !text.trim().is_empty()))
 }
 
 /// Read every entry of an archive and check it.

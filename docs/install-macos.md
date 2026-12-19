@@ -275,7 +275,10 @@ Applications again. Finder asks whether to replace the ArcForge that is
 there; choose Replace. Your settings stay. macOS drops the replaced copy's
 Quick Look extension at once and registers the new one when ArcForge
 opens, so until you have opened the new copy once, Space shows the
-system's generic preview for archives.
+system's generic preview for archives. Shortcuts, too, can report
+ArcForge's actions as missing ("an action could not be found") until the
+new copy was opened once. In tests that removed the app and copied it
+back, macOS 15 needed that every time, and macOS 26 in two of five runs.
 
 The new copy is a download Apple has not notarized, so macOS refuses it
 again the first time you open it. Choose Done, then go through
@@ -318,6 +321,11 @@ Quit ArcForge and move it from Applications to the Trash. macOS then stops
 offering it in Open With, gives each format back the default it had before
 ArcForge was installed, and removes its Quick Look extension, already while
 the app is in the Trash. Archives you opened or created are not touched.
+A shortcut that uses ArcForge's actions then stops with a message, which
+Shortcuts words in different ways: "This action requires ArcForge to be
+installed.", "The shortcut could not be run because an action could not be
+found." or "The operation couldn’t be completed. (WFActionErrorDomain error
+16.)".
 
 ArcForge and macOS keep a few files in your Library, which stay until you
 remove them:

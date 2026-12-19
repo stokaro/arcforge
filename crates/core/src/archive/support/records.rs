@@ -90,17 +90,26 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "zip",
         version: "9.8.2",
-        features: &["aes-crypto", "deflate-flate2"],
+        features: &[
+            "aes-crypto",
+            "deflate-flate2-zlib-rs",
+            "deflate-miniz-oxide",
+        ],
     },
     Dependency {
         name: "flate2",
         version: "1.1.11",
-        features: &["rust_backend"],
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "zlib-rs",
+        version: "0.6.9",
+        features: &[],
     },
     Dependency {
         name: "miniz_oxide",
         version: "0.9.1",
-        features: &[],
+        features: &["with-alloc"],
     },
     Dependency {
         name: "crc32fast",
@@ -185,11 +194,11 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             Dependency {
                 name: "flate2",
                 version: "1.1.11",
-                features: &["rust_backend"],
+                features: &["zlib-rs", "runtime_detection"],
             },
             Dependency {
-                name: "miniz_oxide",
-                version: "0.9.1",
+                name: "zlib-rs",
+                version: "0.6.9",
                 features: &[],
             },
         ],
@@ -454,16 +463,16 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
 ];
 
 /// The crates behind cabinets, as `Cargo.lock` pins them: MSZIP through
-/// flate2's pure-Rust backend, LZX through lzxd.
+/// flate2's zlib-rs backend, LZX through lzxd.
 const CAB_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "flate2",
         version: "1.1.11",
-        features: &["rust_backend"],
+        features: &["zlib-rs", "runtime_detection"],
     },
     Dependency {
-        name: "miniz_oxide",
-        version: "0.9.1",
+        name: "zlib-rs",
+        version: "0.6.9",
         features: &[],
     },
     Dependency {
@@ -494,12 +503,17 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "flate2",
         version: "1.1.11",
-        features: &["rust_backend"],
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "zlib-rs",
+        version: "0.6.9",
+        features: &[],
     },
     Dependency {
         name: "miniz_oxide",
         version: "0.9.1",
-        features: &[],
+        features: &["with-alloc"],
     },
     Dependency {
         name: "crc32fast",
@@ -1044,7 +1058,7 @@ const TAR_CREATE_PAX: OperationRecord = offered(
     O::Create,
     S::Partial,
     TAR_PROVIDER,
-    "Files, folders and symbolic links, never followed, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. PAX holds any name, link target and size and modification times to the nanosecond. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
+    "Files, folders and symbolic links, never followed, raw or in gzip, zlib, bzip2, XZ, Zstandard, Brotli or lzip, with permissions. PAX holds any name, link target and size; a member gets an extended header only for what USTAR cannot hold, and keeps its modification time to the nanosecond there and in whole seconds otherwise. Owners are written as 0. The stage is read back, member by member and through the stream's own check, before it is published.",
 );
 const TAR_CREATE_GNU: OperationRecord = offered(
     O::Create,
@@ -1120,7 +1134,7 @@ macro_rules! tar {
                     O::RawExtract,
                     S::Partial,
                     TAR_PROVIDER,
-                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once, up to the last selected member. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar follow the macOS metadata choice of docs/apple-double.md, as in every format: macOS applies them by default as the extended attributes, Finder info and resource fork of the item they describe and writes no ._ file, other systems leave them out by default, and any system can keep them as ordinary ._ files; the review and report name each one.",
+                    "Files, folders, symbolic links and hard links in any order, through the shared placement, link and collision policy; a hard link to a symbolic link is that link, and a path appended again is extracted from its latest member. Sparse files are written with their holes as zeros, within the output and free-space limits. A compressed TAR is decoded once after the listing, up to the last selected member; afc extract of the whole archive into a new folder writes each member as the archive is read, with no listing first. Devices, FIFOs, members with no file to create and hard links to nothing are skipped and reported. AppleDouble members (._name) from macOS tar follow the macOS metadata choice of docs/apple-double.md, as in every format: macOS applies them by default as the extended attributes, Finder info and resource fork of the item they describe and writes no ._ file, other systems leave them out by default, and any system can keep them as ordinary ._ files; the review and report name each one.",
                 ),
                 not_offered(
                     O::TransformedExport,

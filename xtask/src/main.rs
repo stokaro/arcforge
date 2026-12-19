@@ -4,6 +4,7 @@
 
 mod baselines;
 mod cargo_env;
+mod crates_io;
 mod gui_capture;
 mod layers;
 mod library;
@@ -32,6 +33,7 @@ Usage: cargo xtask <command> [options]
   baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
   library-header  Write crates/ffi/include/arcforge.h, the C library's header, with cbindgen
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
+  crates-io  Package the crates that can go to crates.io now and list what the others wait for (needs network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
   build    Build the workspace with the committed dependency lockfile
@@ -185,6 +187,7 @@ fn execute() -> Result<()> {
         Some("baselines-sync") => baselines::sync(&root),
         Some("library-header") => library::write_header(&root),
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
+        Some("crates-io") => crates_io::run(&root),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),

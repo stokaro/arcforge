@@ -1,0 +1,262 @@
+{
+ "timezone": "UTC+1",
+ "sampled": "once a minute while the driver and the split ran",
+ "samples": [
+  {
+   "time": "14:48:46",
+   "load_1m": 77.48,
+   "load_5m": 104.46,
+   "load_15m": 97.06,
+   "cargo": 3,
+   "rustc": 2
+  },
+  {
+   "time": "14:49:46",
+   "load_1m": 62.16,
+   "load_5m": 94.61,
+   "load_15m": 93.84,
+   "cargo": 5,
+   "rustc": 17
+  },
+  {
+   "time": "14:50:46",
+   "load_1m": 80.02,
+   "load_5m": 93.75,
+   "load_15m": 93.56,
+   "cargo": 6,
+   "rustc": 5
+  },
+  {
+   "time": "14:51:46",
+   "load_1m": 54.37,
+   "load_5m": 83.81,
+   "load_15m": 89.85,
+   "cargo": 2,
+   "rustc": 2
+  },
+  {
+   "time": "14:52:46",
+   "load_1m": 43.82,
+   "load_5m": 75.55,
+   "load_15m": 86.35,
+   "cargo": 3,
+   "rustc": 4
+  },
+  {
+   "time": "14:53:46",
+   "load_1m": 68.24,
+   "load_5m": 77.54,
+   "load_15m": 86.4,
+   "cargo": 3,
+   "rustc": 8
+  },
+  {
+   "time": "14:54:46",
+   "load_1m": 90.69,
+   "load_5m": 80.62,
+   "load_15m": 86.84,
+   "cargo": 5,
+   "rustc": 15
+  },
+  {
+   "time": "14:55:47",
+   "load_1m": 113.48,
+   "load_5m": 89.94,
+   "load_15m": 89.95,
+   "cargo": 4,
+   "rustc": 2
+  },
+  {
+   "time": "14:56:47",
+   "load_1m": 76.6,
+   "load_5m": 85.88,
+   "load_15m": 88.57,
+   "cargo": 2,
+   "rustc": 0
+  },
+  {
+   "time": "14:57:47",
+   "load_1m": 64.27,
+   "load_5m": 79.25,
+   "load_15m": 85.82,
+   "cargo": 2,
+   "rustc": 1
+  },
+  {
+   "time": "14:58:47",
+   "load_1m": 67.15,
+   "load_5m": 76.49,
+   "load_15m": 84.28,
+   "cargo": 1,
+   "rustc": 4
+  },
+  {
+   "time": "14:59:47",
+   "load_1m": 43.01,
+   "load_5m": 67.63,
+   "load_15m": 80.42,
+   "cargo": 0,
+   "rustc": 0
+  },
+  {
+   "time": "15:00:47",
+   "load_1m": 32.11,
+   "load_5m": 59.96,
+   "load_15m": 76.68,
+   "cargo": 0,
+   "rustc": 0
+  },
+  {
+   "time": "15:01:47",
+   "load_1m": 40.16,
+   "load_5m": 58.05,
+   "load_15m": 74.87,
+   "cargo": 2,
+   "rustc": 12
+  },
+  {
+   "time": "15:02:47",
+   "load_1m": 31.5,
+   "load_5m": 52.39,
+   "load_15m": 71.61,
+   "cargo": 2,
+   "rustc": 0
+  },
+  {
+   "time": "15:03:47",
+   "load_1m": 36.23,
+   "load_5m": 50.41,
+   "load_15m": 69.59,
+   "cargo": 2,
+   "rustc": 1
+  },
+  {
+   "time": "15:04:47",
+   "load_1m": 43.43,
+   "load_5m": 50.08,
+   "load_15m": 68.16,
+   "cargo": 2,
+   "rustc": 0
+  },
+  {
+   "time": "15:05:48",
+   "load_1m": 32.98,
+   "load_5m": 45.83,
+   "load_15m": 65.34,
+   "cargo": 2,
+   "rustc": 0
+  },
+  {
+   "time": "15:06:48",
+   "load_1m": 29.18,
+   "load_5m": 43.19,
+   "load_15m": 63.08,
+   "cargo": 2,
+   "rustc": 0
+  },
+  {
+   "time": "15:07:48",
+   "load_1m": 36.06,
+   "load_5m": 42.4,
+   "load_15m": 61.41,
+   "cargo": 1,
+   "rustc": 0
+  },
+  {
+   "time": "15:08:48",
+   "load_1m": 21.61,
+   "load_5m": 37.15,
+   "load_15m": 58.15,
+   "cargo": 0,
+   "rustc": 0
+  },
+  {
+   "time": "15:09:48",
+   "load_1m": 14.88,
+   "load_5m": 32.77,
+   "load_15m": 55.11,
+   "cargo": 0,
+   "rustc": 0
+  },
+  {
+   "time": "15:10:48",
+   "load_1m": 15.58,
+   "load_5m": 29.41,
+   "load_15m": 52.31,
+   "cargo": 1,
+   "rustc": 10
+  },
+  {
+   "time": "15:11:48",
+   "load_1m": 16.83,
+   "load_5m": 27.08,
+   "load_15m": 49.87,
+   "cargo": 1,
+   "rustc": 3
+  },
+  {
+   "time": "15:12:48",
+   "load_1m": 24.27,
+   "load_5m": 27.1,
+   "load_15m": 48.3,
+   "cargo": 1,
+   "rustc": 0
+  },
+  {
+   "time": "15:13:48",
+   "load_1m": 26.69,
+   "load_5m": 27.45,
+   "load_15m": 47.0,
+   "cargo": 1,
+   "rustc": 0
+  },
+  {
+   "time": "15:14:48",
+   "load_1m": 37.0,
+   "load_5m": 30.45,
+   "load_15m": 46.79,
+   "cargo": 2,
+   "rustc": 1
+  },
+  {
+   "time": "15:15:48",
+   "load_1m": 27.94,
+   "load_5m": 29.27,
+   "load_15m": 45.25,
+   "cargo": 2,
+   "rustc": 1
+  },
+  {
+   "time": "15:16:48",
+   "load_1m": 63.65,
+   "load_5m": 38.23,
+   "load_15m": 47.45,
+   "cargo": 3,
+   "rustc": 13
+  },
+  {
+   "time": "15:17:49",
+   "load_1m": 92.99,
+   "load_5m": 50.79,
+   "load_15m": 51.49,
+   "cargo": 4,
+   "rustc": 8
+  },
+  {
+   "time": "15:18:49",
+   "load_1m": 86.85,
+   "load_5m": 57.45,
+   "load_15m": 53.97,
+   "cargo": 4,
+   "rustc": 2
+  },
+  {
+   "time": "15:19:49",
+   "load_1m": 47.45,
+   "load_5m": 51.61,
+   "load_15m": 52.03,
+   "cargo": 3,
+   "rustc": 5
+  }
+ ]
+}

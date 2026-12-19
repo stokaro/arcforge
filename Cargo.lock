@@ -355,6 +355,7 @@ dependencies = [
  "lzma-rust2",
  "lzxd",
  "md-5",
+ "miniz_oxide 0.9.1",
  "ppmd-rust",
  "pulldown-cmark",
  "quick-xml",
@@ -6413,8 +6414,6 @@ dependencies = [
 [[package]]
 name = "zip"
 version = "9.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d8dbe089cf6b0448b78f5fc50139ab5aaa40d08ac07cdc1baf2c13add35fcce"
 dependencies = [
  "aes",
  "constant_time_eq 0.6.2",
@@ -6425,6 +6424,7 @@ dependencies = [
  "indexmap",
  "libc",
  "memchr",
+ "miniz_oxide 0.9.1",
  "nix",
  "pbkdf2",
  "sha1",

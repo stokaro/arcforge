@@ -1718,7 +1718,7 @@ impl NewArchive {
                     .is_some_and(|levels| levels.start() != levels.end());
                 (
                     "TAR Format",
-                    "PAX keeps long names, times to the nanosecond and extended attributes; GNU tar, bsdtar and 7-Zip read it. GNU suits older GNU tar. USTAR is the oldest common format: names up to 255 bytes and files up to 8 GiB.".into(),
+                    "PAX keeps long names, large files and extended attributes; GNU tar, bsdtar and 7-Zip read it. GNU suits older GNU tar. USTAR is the oldest common format: names up to 255 bytes and files up to 8 GiB.".into(),
                     [TarVariant::Pax, TarVariant::Gnu, TarVariant::Ustar]
                         .into_iter()
                         .map(|variant| {

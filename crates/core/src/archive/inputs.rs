@@ -125,7 +125,7 @@ impl InputStamp {
     }
 
     #[cfg(not(windows))]
-    fn from_stat(metadata: &Metadata) -> Self {
+    pub(super) fn from_stat(metadata: &Metadata) -> Self {
         #[cfg(unix)]
         let (identity, change_time) = {
             use cap_std::fs::MetadataExt;
@@ -169,6 +169,7 @@ impl InputStamp {
         }
     }
 
+    #[cfg(windows)]
     fn read_file(file: &File) -> io::Result<(Metadata, Self)> {
         let metadata = file.metadata().map(Metadata::from_just_metadata)?;
         let stamp = Self::from_file(file, &metadata)?;
@@ -1534,7 +1535,7 @@ pub(super) enum DiskLink {
 }
 
 /// The folder that holds `source`, opened, and the name of `source` in it.
-pub(super) fn link_parent(source: &Path) -> io::Result<(Dir, &OsStr)> {
+fn link_parent(source: &Path) -> io::Result<(Dir, &OsStr)> {
     let (Some(parent), Some(leaf)) = (source.parent(), source.file_name()) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -1681,20 +1682,61 @@ pub(super) fn link_warning(
     }
 }
 
-fn directory_stamp(directory: &Dir) -> io::Result<(Metadata, InputStamp)> {
-    InputStamp::read_file(&directory.try_clone()?.into_std_file())
+/// The metadata and stamp of an open folder, read from its handle.
+pub(super) fn directory_stamp(directory: &Dir) -> io::Result<(Metadata, InputStamp)> {
+    // Windows reads a folder's identity and change time from a handle of
+    // its own.
+    #[cfg(windows)]
+    return InputStamp::read_file(&directory.try_clone()?.into_std_file());
+    #[cfg(not(windows))]
+    {
+        let metadata = directory.dir_metadata()?;
+        let stamp = InputStamp::from_stat(&metadata);
+        Ok((metadata, stamp))
+    }
 }
 
+/// The metadata and stamp of the folder `name` in `parent`, read without
+/// following a link: a link in its place reads as a link.
+pub(super) fn folder_stamp_in(
+    parent: &Dir,
+    name: &OsStr,
+    path: &Path,
+) -> io::Result<(Metadata, InputStamp)> {
+    #[cfg(windows)]
+    {
+        // A folder's identity needs a handle on Windows, as in the review.
+        let _ = (parent, name);
+        InputStamp::read_path(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        let metadata = parent.symlink_metadata(name)?;
+        let stamp = InputStamp::from_stat(&metadata);
+        Ok((metadata, stamp))
+    }
+}
+
+/// Check that `path` still names the folder that was listed. Outside
+/// Windows the name is looked up, without following a link, which reads
+/// its identity; Windows needs a handle for that.
 fn verify_disk_folder_path(
     path: &Path,
     location: DiskLocation<'_>,
     expected: &Metadata,
     stamp: InputStamp,
 ) -> Result<(), ArchiveError> {
-    let (actual, current) = location
+    #[cfg(windows)]
+    let current = location
         .open_directory(path)
-        .and_then(|directory| directory_stamp(&directory))
-        .map_err(|error| directory_read_error(path, error))?;
+        .and_then(|directory| directory_stamp(&directory));
+    #[cfg(not(windows))]
+    let current = location.metadata(path).map(|metadata| {
+        let stamp = InputStamp::from_stat(&metadata);
+        (metadata, stamp)
+    });
+    let (actual, current) = current.map_err(|error| directory_read_error(path, error))?;
     if current != stamp || !matches_observation(expected, &actual, current) {
         return Err(disk_folder_changed(path));
     }

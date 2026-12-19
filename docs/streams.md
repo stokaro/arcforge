@@ -4,8 +4,8 @@ ArcForge opens a file compressed on its own as a document with one file. The for
 
 | Format | Codec crate | Recognized by | Check | Writes |
 | --- | --- | --- | --- | --- |
-| gzip | flate2 1.1.11 (miniz_oxide) | `1F 8B 08` | CRC-32 and ISIZE per member | levels 1–9, default 6 |
-| zlib | flate2 1.1.11 | `.zz` name and a valid header | Adler-32 | levels 1–9, default 6 |
+| gzip | flate2 1.1.11 (zlib-rs); miniz_oxide 0.9.1 writes level 1 | `1F 8B 08` | CRC-32 and ISIZE per member | levels 1–9, default 6 |
+| zlib | flate2 1.1.11 (zlib-rs); miniz_oxide 0.9.1 writes level 1 | `.zz` name and a valid header | Adler-32 | levels 1–9, default 6 |
 | bzip2 | bzip2 0.6.1 (libbz2-rs-sys) | `BZh1`–`BZh9` | block and stream CRCs | levels 1–9, default 9 |
 | XZ | lzma-rust2 0.26.0 | XZ stream header | each stream's check type, and every index record | presets 0–6, default 6, CRC64 |
 | LZMA | lzma-rust2 0.26.0 | `.lzma` name and a valid header | none | read only |
@@ -20,7 +20,7 @@ lzma-rust2 is built without its `optimization` feature, so it contains no unsafe
 
 ## Routes and fallbacks
 
-The claims follow the backend each crate actually compiles, not its name. flate2 uses its `rust_backend` feature, so Deflate and zlib's Adler-32 run in miniz_oxide 0.9.1 and gzip's CRC-32 in crc32fast; zlib-rs, zlib-ng and the C zlib are not compiled. bzip2 0.6.1 builds libbz2-rs-sys 0.2.7, a Rust implementation behind the libbzip2 API, not the C library. lzma-rust2 implements LZMA, LZMA2, XZ and lzip itself, and sha2 computes the XZ SHA-256 check. ruzstd 0.9.1 decodes Zstandard and writes level 1. zstd-codec 0.10.2, which forbids unsafe code and has no dependencies, writes levels 2 and 3 ([decision](decisions/zstd-encoder.md)). brotli 9.1.3 with brotli-decompressor 6.4.1 is Rust in both directions.
+The claims follow the backend each crate actually compiles, not its name. flate2 uses its `zlib-rs` feature, so Deflate, zlib's Adler-32 and gzip's CRC-32 run in zlib-rs 0.6.9, a Rust port of zlib, which picks AVX2, PCLMULQDQ or the Arm CRC instructions when the processor has them; a rewrite that keeps the source's gzip header computes its CRC-32 with crc32fast. zlib-ng and the C zlib are not compiled. flate2 builds that one backend for the whole program, so where zlib-rs writes larger or slower output than miniz_oxide 0.9.1, ArcForge calls miniz_oxide's compressor directly: level 1 of gzip and zlib, and levels 1 and 2 of ZIP entries through a [patched zip](../THIRD_PARTY_NOTICES.md#zip-writer-source). The other levels run in zlib-rs, some at a higher zlib-rs level than their own number, and zlib-rs decodes every stream ([level table](verification/ouch-comparison.md#each-levels-encoder), [#875](https://github.com/stokaro/arcforge/issues/875)). bzip2 0.6.1 builds libbz2-rs-sys 0.2.7, a Rust implementation behind the libbzip2 API, not the C library. lzma-rust2 implements LZMA, LZMA2, XZ and lzip itself, and sha2 computes the XZ SHA-256 check. ruzstd 0.9.1 decodes Zstandard and writes level 1. zstd-codec 0.10.2, which forbids unsafe code and has no dependencies, writes levels 2 and 3 ([decision](decisions/zstd-encoder.md)). brotli 9.1.3 with brotli-decompressor 6.4.1 is Rust in both directions.
 
 One capability has no Rust route at these versions:
 
@@ -110,6 +110,8 @@ A stream holds one file, so a selected folder cannot become one. The plan lists 
 The outputs are written one after another. A cancel, an input that changes while it is read, or a failed write stops the batch: the outputs already published stay, the one being written leaves no stage, and the inputs are never changed. The error (`create_batch_incomplete`) names the outputs that exist, for example `saved 1 gzip file before stopping`. Like a single stream, the batch has no time or size limit, keeps the free-space reserve on the destination volume, and shows which file of how many it is compressing.
 
 The output is deterministic: no header stores a name, a time or permissions, so the same file and level always give the same bytes. gzip writes operating system 255 (unknown), as `gzip -n` writes no name or time. XZ uses a CRC64 check. Presets 7 to 9 are not offered for XZ and lzip, because they need 186 to 674 MiB of memory to compress. Zstandard writes levels 1 to 3 and a content checksum, with no content size, as `zstd` writes from a pipe. Brotli uses a 4 MiB window. lzip writes one member. LZMA and compress are read only: neither has a check value, and XZ and gzip replace them.
+
+gzip is compressed on several threads, as pigz does, whether it holds one file or a TAR ([#874](https://github.com/stokaro/arcforge/issues/874)). The data is cut into blocks of 128 KiB; each block is compressed on its own with the last 32 KiB before it as a preset dictionary, so matches still reach back across the cut, and ends with an empty stored block that brings the output to a byte boundary. The blocks are joined in order into one Deflate stream in one gzip member, with the CRC-32 and size of the whole input, so every gzip reader reads it. The bytes depend on the data and the level only, not on the number of threads or on how the data arrives; an input under 128 KiB is one block, compressed on the calling thread. At level 6 the output is 0.02 to 0.05 percent larger than one stream compressed on one thread ([measurements](verification/ouch-comparison.md#gzip-on-several-threads)). The writer uses up to 16 threads, one per processor the system offers, and holds at most two blocks per thread in flight, about 9 MiB with 16 threads; a full queue makes the writer wait, so a cancel or a failed write stops it within a few blocks and dropping it stops its threads.
 
 ## Metadata
 

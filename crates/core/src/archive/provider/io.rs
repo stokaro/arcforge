@@ -13,6 +13,8 @@ use super::super::temporary::{PrivateFolder, Sensitivity};
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
 
 const READ_CHUNK: usize = 64 * 1024;
+/// The most bytes [`BudgetReader::prefetch`] keeps.
+pub(super) const PREFETCH_MAX: u64 = 64 * 1024;
 /// The metadata window is read in pieces this large, reporting after each.
 const FREEZE_PIECE: usize = 1024 * 1024;
 // zip 9.8.2 searches this much before the logical EOF while finding its EOCD.
@@ -149,61 +151,68 @@ impl FrozenBytes {
     }
 }
 
-/// What a [`BudgetReader`] reads: a file through a cursor of its own, or
-/// a source of several files read where they are, such as the parts of a
-/// split ZIP (#491), whose positions the source translates.
+/// What a [`BudgetReader`] reads: a file, or a source of several files
+/// read where they are, such as the parts of a split ZIP (#491), whose
+/// positions the source translates. Every read names its offset, so a seek
+/// costs no call.
 #[derive(Debug)]
 enum Backing {
     File(File),
-    Source {
-        source: Arc<dyn ReadSource>,
-        position: u64,
-    },
+    Source(Arc<dyn ReadSource>),
 }
 
 impl Backing {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::File(file) => file.read(buffer),
-            Self::Source { source, position } => {
-                let count = source
-                    .read_at(*position, buffer)
-                    .map_err(io::Error::other)?;
-                // A source that returned more than asked for would break
-                // the bounds every read relies on.
-                if count > buffer.len() {
-                    return Err(io::Error::other(ArchiveError::InvalidArchive(
-                        "a source returned more bytes than requested".into(),
-                    )));
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = match self {
+            Self::File(file) => loop {
+                match file_read_at(file, buffer, offset) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    result => break result?,
                 }
-                *position = position.checked_add(count as u64).ok_or_else(|| {
-                    io::Error::other(ArchiveError::InvalidArchive(
-                        "a read passed the largest offset".into(),
-                    ))
-                })?;
-                Ok(count)
-            }
+            },
+            Self::Source(source) => source.read_at(offset, buffer).map_err(io::Error::other)?,
+        };
+        // A source that returned more than asked for would break the
+        // bounds every read relies on.
+        if count > buffer.len() {
+            return Err(io::Error::other(ArchiveError::InvalidArchive(
+                "a source returned more bytes than requested".into(),
+            )));
         }
-    }
-
-    fn seek_to(&mut self, offset: u64) -> io::Result<u64> {
-        match self {
-            Self::File(file) => file.seek(SeekFrom::Start(offset)),
-            Self::Source { position, .. } => {
-                *position = offset;
-                Ok(offset)
-            }
-        }
+        Ok(count)
     }
 }
 
-/// One operation owns one fresh file cursor. Cloned identity handles never read it.
-/// Positions count from `base`, where the archive starts in the file, and
-/// never reach past `base + len`.
+/// Read at `offset` without a cursor.
+#[cfg(unix)]
+fn file_read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
+}
+
+/// Read at `offset`. Windows moves the handle's position too, which no
+/// reader of this handle relies on.
+#[cfg(windows)]
+fn file_read_at(file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn file_read_at(mut file: &File, buffer: &mut [u8], offset: u64) -> io::Result<usize> {
+    file.seek(SeekFrom::Start(offset))?;
+    file.read(buffer)
+}
+
+/// One operation owns one reader. Positions count from `base`, where the
+/// archive starts in the file, and never reach past `base + len`. Each read
+/// names its offset, so a seek costs no call.
 #[derive(Debug)]
 pub(in crate::archive) struct BudgetReader {
     backing: Backing,
     base: u64,
+    /// Bytes read at once for the reads after them, from the archive offset
+    /// `held_at` ([`Self::prefetch`]).
+    held: Vec<u8>,
+    held_at: u64,
     meter: Option<ReadMeter>,
     len: u64,
     position: u64,
@@ -233,6 +242,8 @@ impl BudgetReader {
         Self {
             backing: Backing::File(file),
             base: window.start(),
+            held: Vec::new(),
+            held_at: 0,
             meter,
             len,
             position: 0,
@@ -258,11 +269,10 @@ impl BudgetReader {
     ) -> Self {
         let len = source.len();
         Self {
-            backing: Backing::Source {
-                source,
-                position: 0,
-            },
+            backing: Backing::Source(source),
             base: 0,
+            held: Vec::new(),
+            held_at: 0,
             meter,
             len,
             position: 0,
@@ -282,7 +292,7 @@ impl BudgetReader {
     pub fn file(&self) -> Option<&File> {
         match &self.backing {
             Backing::File(file) => Some(file),
-            Backing::Source { .. } => None,
+            Backing::Source(_) => None,
         }
     }
 
@@ -298,7 +308,7 @@ impl BudgetReader {
     pub fn source(&self) -> Option<&Arc<dyn ReadSource>> {
         match &self.backing {
             Backing::File(_) => None,
-            Backing::Source { source, .. } => Some(source),
+            Backing::Source(source) => Some(source),
         }
     }
 
@@ -423,7 +433,7 @@ impl BudgetReader {
     pub fn resume_file_reads(&mut self) -> Result<(), ArchiveError> {
         self.frozen = None;
         self.full_view();
-        self.backing.seek_to(self.physical(self.position)?)?;
+        self.forget_prefetched();
         self.check()
     }
 
@@ -461,6 +471,43 @@ impl BudgetReader {
         self.read_exact(buffer)?;
         Ok(())
     }
+
+    /// Read up to `len` bytes at `offset` in one call and keep them, so the
+    /// reads of them that follow, such as a local header's fixed part, name
+    /// and extra field, or a small entry's header, data and descriptor,
+    /// cost no call. They count as read once, here. Nothing is kept beyond
+    /// [`PREFETCH_MAX`], the read limit, or under a frozen view. The bytes
+    /// are what the file held at this read: a caller that must see the file
+    /// again later calls [`Self::forget_prefetched`] first, and every check
+    /// of the source does.
+    pub fn prefetch(&mut self, offset: u64, len: u64) -> Result<(), ArchiveError> {
+        self.held.clear();
+        self.check()?;
+        if self.frozen.is_some() || offset >= self.logical_len {
+            return Ok(());
+        }
+        let len = len.min(self.logical_len - offset);
+        let remaining = self.max_read.saturating_sub(self.bytes_read);
+        if len == 0 || len > PREFETCH_MAX || len > remaining {
+            return Ok(());
+        }
+        let physical = self.physical(offset)?;
+        self.held.resize(len as usize, 0);
+        let count = self.backing.read_at(physical, &mut self.held)?;
+        self.held.truncate(count);
+        self.held_at = offset;
+        self.bytes_read += count as u64;
+        if let Some(meter) = &self.meter {
+            meter.add(count as u64);
+        }
+        self.check()
+    }
+
+    /// Drop the bytes [`Self::prefetch`] kept: the reads after this come
+    /// from the file.
+    pub fn forget_prefetched(&mut self) {
+        self.held.clear();
+    }
 }
 
 impl Read for BudgetReader {
@@ -488,6 +535,16 @@ impl Read for BudgetReader {
                     "dependency read outside the bounded frozen metadata window".into(),
                 )));
             }
+        } else if let Some(held) = self
+            .position
+            .checked_sub(self.held_at)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .and_then(|offset| self.held.get(offset..))
+            .filter(|held| !held.is_empty())
+        {
+            let count = count.min(held.len());
+            buffer[..count].copy_from_slice(&held[..count]);
+            count
         } else {
             let remaining = self.max_read.saturating_sub(self.bytes_read);
             if remaining == 0 {
@@ -496,7 +553,8 @@ impl Read for BudgetReader {
                 )));
             }
             let count = count.min(usize::try_from(remaining).unwrap_or(usize::MAX));
-            let count = self.backing.read(&mut buffer[..count])?;
+            let physical = self.physical(self.position).map_err(io::Error::other)?;
+            let count = self.backing.read_at(physical, &mut buffer[..count])?;
             self.bytes_read += count as u64;
             if let Some(meter) = &self.meter {
                 meter.add(count as u64);
@@ -537,13 +595,96 @@ impl Seek for BudgetReader {
                 "seek is outside the source file".into(),
             ))
         })?;
-        if self.frozen.is_none() {
-            let physical = self.physical(offset).map_err(io::Error::other)?;
-            if self.backing.seek_to(physical)? != physical {
-                return Err(io::Error::other(ArchiveError::SourceChanged));
-            }
-        }
+        self.physical(offset).map_err(io::Error::other)?;
         self.position = offset;
         Ok(self.position)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Seek, SeekFrom, Write};
+
+    use super::super::super::source::SourceWindow;
+    use super::super::super::{ArchiveLimits, CancellationToken};
+    use super::{BudgetReader, PREFETCH_MAX};
+
+    /// A file of `bytes` that the test can write to and remove.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(name: &str, bytes: &[u8]) -> (Self, std::fs::File) {
+            let path = std::env::temp_dir().join(format!(
+                "arcforge-budget-reader-{}-{name}",
+                std::process::id()
+            ));
+            std::fs::write(&path, bytes).unwrap();
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+                .unwrap();
+            (Self(path), file)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn reader(file: std::fs::File, len: u64, max_read_bytes: u64) -> BudgetReader {
+        BudgetReader::windowed(
+            file,
+            SourceWindow::whole(len),
+            None,
+            &ArchiveLimits {
+                max_read_bytes,
+                ..ArchiveLimits::user_started()
+            },
+            &CancellationToken::new(),
+        )
+    }
+
+    #[test]
+    fn prefetched_bytes_are_read_once_and_forgotten_for_the_file() {
+        let (_scratch, mut file) = Scratch::new("kept", b"0123456789");
+        let mut reader = reader(file.try_clone().unwrap(), 10, u64::MAX);
+        reader.prefetch(2, 6).unwrap();
+        assert_eq!(reader.bytes_read(), 6);
+        // The file changes after the prefetch: the kept bytes are what it
+        // held then, and reading them costs nothing more.
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.write_all(b"abcdefghij").unwrap();
+        let mut kept = [0; 4];
+        reader.read_at(3, &mut kept).unwrap();
+        assert_eq!(&kept, b"3456");
+        assert_eq!(reader.bytes_read(), 6);
+        // Past the kept bytes, and after they are forgotten, reads come
+        // from the file.
+        let mut after = [0; 3];
+        reader.read_at(7, &mut after).unwrap();
+        assert_eq!(&after, b"7ij");
+        reader.forget_prefetched();
+        reader.read_at(3, &mut kept).unwrap();
+        assert_eq!(&kept, b"defg");
+        assert_eq!(reader.bytes_read(), 6 + 2 + 4);
+    }
+
+    #[test]
+    fn a_prefetch_keeps_nothing_beyond_its_bound_or_the_read_limit() {
+        let (_scratch, file) = Scratch::new("bound", &vec![7; PREFETCH_MAX as usize + 1]);
+        let len = PREFETCH_MAX + 1;
+        let mut unlimited = reader(file.try_clone().unwrap(), len, u64::MAX);
+        unlimited.prefetch(0, len).unwrap();
+        assert_eq!(unlimited.bytes_read(), 0);
+        let mut limited = reader(file, len, 10);
+        limited.prefetch(0, 11).unwrap();
+        assert_eq!(limited.bytes_read(), 0);
+        let mut byte = [0];
+        limited.seek(SeekFrom::Start(0)).unwrap();
+        limited.read_exact(&mut byte).unwrap();
+        assert_eq!(limited.bytes_read(), 1);
     }
 }

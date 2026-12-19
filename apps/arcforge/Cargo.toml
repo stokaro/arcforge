@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+# The desktop application is not on crates.io: it needs the PolyForm Strict
+# platform crates and a fork of winit from GitHub.
+publish = false
 
 [features]
 default = []

@@ -20,6 +20,9 @@ const UPSTREAM: &str = "https://github.com/bitplane/rars";
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "research/rars-eval/Cargo.toml"];
 const LOCKFILES: [&str; 2] = ["Cargo.lock", "research/rars-eval/Cargo.lock"];
 const REFERENCE: &str = "docs/reference/rars.md";
+/// The fork's package once it is renamed for crates.io; the code still says
+/// `rars` (docs/reference/rars.md#publishing-as-arcforge-rars).
+const PUBLISHED_NAME: &str = "arcforge-rars";
 
 /// Where the two branches are read from: refs fetched into a private
 /// repository, or a clone of the fork the way `ARCFORGE.md` sets one up.
@@ -140,6 +143,13 @@ fn manifest_revision(manifest: &str) -> std::result::Result<String, String> {
             lines.len()
         ));
     };
+    if let Some(package) = quoted(line, "package")
+        && package != PUBLISHED_NAME
+    {
+        return Err(format!(
+            "the rars dependency takes the package {package}, not {PUBLISHED_NAME}"
+        ));
+    }
     let git = quoted(line, "git").ok_or("the rars dependency names no git repository")?;
     if git != FORK {
         return Err(format!("rars comes from {git}, not {FORK}"));
@@ -178,24 +188,32 @@ fn is_full_sha(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// The lockfile holds one rars package, resolved from the fork at
-/// `revision`.
+/// The lockfile holds one rars package, under its own name or as
+/// `arcforge-rars`, resolved from the fork at `revision`.
 fn check_lockfile(lockfile: &str, revision: &str) -> std::result::Result<(), String> {
-    let sources: Vec<Option<&str>> = lockfile
+    let sources: Vec<(&str, Option<&str>)> = lockfile
         .split("[[package]]")
-        .filter(|package| package.lines().any(|line| line.trim() == "name = \"rars\""))
-        .map(|package| {
-            package
+        .filter_map(|package| {
+            let name = package.lines().find_map(|line| {
+                line.trim()
+                    .strip_prefix("name = ")
+                    .map(|name| name.trim_matches('"'))
+            })?;
+            (name == "rars" || name == PUBLISHED_NAME).then_some((name, package))
+        })
+        .map(|(name, package)| {
+            let source = package
                 .lines()
                 .find_map(|line| line.trim().strip_prefix("source = "))
-                .map(|source| source.trim_matches('"'))
+                .map(|source| source.trim_matches('"'));
+            (name, source)
         })
         .collect();
     let expected = format!("git+{FORK}?rev={revision}#{revision}");
     match sources.as_slice() {
-        [Some(source)] if *source == expected => Ok(()),
-        [source] => Err(format!(
-            "rars resolves to {}, not {expected}; run cargo update -p rars",
+        [(_, Some(source))] if *source == expected => Ok(()),
+        [(name, source)] => Err(format!(
+            "{name} resolves to {}, not {expected}; run cargo update -p {name}",
             source.unwrap_or("a path")
         )),
         _ => Err(format!(
@@ -259,6 +277,11 @@ mod tests {
             "[workspace.dependencies]\nrars = {{ git = \"https://github.com/stokaro/rars\", rev = \"{REV}\" }}\nzeroize = \"1\"\n"
         );
         assert_eq!(manifest_revision(&manifest).unwrap(), REV);
+        // Renamed for crates.io, with the version the published crate has.
+        let renamed = format!(
+            "rars = {{ package = \"arcforge-rars\", version = \"=0.13.3\", git = \"https://github.com/stokaro/rars\", rev = \"{REV}\" }}\n"
+        );
+        assert_eq!(manifest_revision(&renamed).unwrap(), REV);
         for (manifest, problem) in [
             ("rars = { path = \"vendor/rars\" }\n", "no git repository"),
             (
@@ -274,6 +297,10 @@ mod tests {
                 "not a full lowercase commit SHA",
             ),
             ("serde = \"1\"\n", "found 0"),
+            (
+                "rars = { package = \"rars-fork\", git = \"https://github.com/stokaro/rars\", rev = \"abc\" }\n",
+                "not arcforge-rars",
+            ),
         ] {
             let error = manifest_revision(manifest).unwrap_err();
             assert!(error.contains(problem), "{manifest}: {error}");
@@ -308,6 +335,13 @@ mod tests {
                 .contains("a path")
         );
         assert!(check_lockfile("", REV).unwrap_err().contains("found 0"));
+        let renamed = lock(&pinned).replace("name = \"rars\"", "name = \"arcforge-rars\"");
+        assert!(check_lockfile(&renamed, REV).is_ok());
+        assert!(
+            check_lockfile(&renamed.replace("#0123", "#ffff"), REV)
+                .unwrap_err()
+                .contains("cargo update -p arcforge-rars")
+        );
     }
 
     #[test]
