@@ -270,13 +270,9 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             contents.join("Info.plist"),
             crate::package::shortcuts::info_plist(&fixture_sdk()),
         )?;
-        let actions: serde_json::Map<String, Value> = crate::package::shortcuts::ACTIONS
-            .iter()
-            .map(|action| ((*action).to_owned(), serde_json::json!({})))
-            .collect();
         fs::write(
             contents.join("Resources/Metadata.appintents/extract.actionsdata"),
-            serde_json::to_vec(&serde_json::json!({ "actions": actions }))?,
+            serde_json::to_vec(&crate::package::shortcuts::fixture_actions())?,
         )?;
         let executable_path = contents
             .join("MacOS")

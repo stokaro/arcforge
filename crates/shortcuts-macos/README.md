@@ -26,6 +26,10 @@ The Swift side passes a request as JSON and reads the outcome as JSON. Plain
 links them with the static library, and writes the metadata Shortcuts reads
 with Apple's `appintentsmetadataprocessor`
 ([`xtask/src/package/shortcuts.rs`](../../xtask/src/package/shortcuts.rs)).
+The metadata comes from a second compilation for macOS 26 with
+`ARCFORGE_SHORTCUTS_METADATA`, which gives Format the empty default that
+Shortcuts on macOS 26 needs; the extension is built for macOS 15
+([decision](../../docs/decisions/shortcuts.md#actions)).
 
 ## Sandbox
 

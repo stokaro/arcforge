@@ -206,7 +206,7 @@ CASES = (
          message="This edition of ArcForge does not create 7z archives. Choose ZIP or TAR.",
          absent=("out/Photos.7z",), unchanged=("out",), editions=("free",)),
     Case("af-preset", "A Preset in the free edition",
-         (create(format="zip", preset="Mine"),), exit=1,
+         (create(preset="Mine"),), exit=1,
          message="Presets are part of ArcForge's paid edition.",
          unchanged=("out",), editions=("free",)),
     Case("af-badname", "Archive Name `../escape.zip`",

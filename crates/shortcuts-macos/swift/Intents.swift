@@ -103,12 +103,30 @@ struct CreateArchiveIntent: AppIntent, ProgressReportingIntent {
     )
     var folder: IntentFile
 
+    // Shortcuts on macOS 26.6 never runs a shortcut's first Create Archive
+    // whose Format has no value and no static default: it asks for no access
+    // and starts no extension. An empty default avoids that and means the
+    // same as no format. Swift offers a default beside an options provider
+    // only from macOS 26 on, so `cargo xtask package` compiles this file a
+    // second time, for macOS 26 and with ARCFORGE_SHORTCUTS_METADATA, for the
+    // metadata alone. The extension is built from the other declaration and
+    // runs on macOS 15 (docs/decisions/shortcuts.md).
+    #if ARCFORGE_SHORTCUTS_METADATA
+    @Parameter(
+        title: "Format",
+        description: "Leave it empty for the preset's format, or ZIP.",
+        default: "",
+        optionsProvider: FormatOptions()
+    )
+    var format: String?
+    #else
     @Parameter(
         title: "Format",
         description: "Leave it empty for the preset's format, or ZIP.",
         optionsProvider: FormatOptions()
     )
     var format: String?
+    #endif
 
     @Parameter(
         title: "Level",
