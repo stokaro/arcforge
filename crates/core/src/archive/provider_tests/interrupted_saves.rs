@@ -12,7 +12,7 @@ use super::super::rar::{RarVersion, RarWriteOptions};
 use super::super::sevenz::SevenZipWriteOptions;
 use super::super::tar::{TarVariant, TarWriteOptions};
 use super::super::temporary::crash::{self, Step};
-use super::super::temporary::{RecoveryScan, ScanLimits, Session, journal_into};
+use super::super::temporary::{RecoveryScan, ScanLimits, Session, end_session, journal_into};
 use super::*;
 
 #[cfg(target_os = "macos")]
@@ -218,7 +218,8 @@ fn interrupted<T>(root: &Path, step: Step, work: impl FnOnce() -> Result<T, Arch
         (Ok(_), Step::Finished) => {}
         (Ok(_), _) => assert!(!crashed, "{step:?}"),
     }
-    drop((result, crash, journal, session));
+    drop((result, crash, journal));
+    end_session(session);
     crashed
 }
 
@@ -711,6 +712,8 @@ fn a_save_that_could_not_publish_is_offered_after_a_normal_exit() {
         assert!(Path::new(recovery_path).is_file());
         // The session ends normally, and keeps the record.
         assert!(!session.end());
+        drop(_journal);
+        end_session(session);
     }
     drop(snapshot);
     assert_eq!(fs::read(&target).unwrap(), original);
@@ -818,7 +821,7 @@ fn cleanup_never_removes_a_checked_save() {
 
     // Once it has ended, the cleanup of private work at the first
     // extraction leaves the save for the recovery offer.
-    drop(running);
+    end_session(running);
     assert_eq!(other.clear_abandoned_work(), 0);
     let [stage] = stages(&place.archives()).try_into().unwrap();
     assert!(stage.join("archive.zip").is_file());
@@ -983,7 +986,7 @@ fn a_save_record_names_only_the_archive_and_its_stage() {
         let _crash = crash::at(Step::Verified);
         save(&snapshot, &removed, SaveTarget::ReplaceSource).unwrap_err();
     }
-    drop(session);
+    end_session(session);
     let records: Vec<PathBuf> = fs::read_dir(&session_path)
         .unwrap()
         .map(|entry| entry.unwrap().path())
