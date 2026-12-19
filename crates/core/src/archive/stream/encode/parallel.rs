@@ -22,9 +22,14 @@
 //! calling thread and starts no thread. Dropping the writer, after an error
 //! or Cancel, stops the threads once each has finished the block it holds.
 //!
-//! This file uses only the standard library, flate2 and crc32fast, so the
-//! measurement program in `research/deflate-backends` compiles the same
-//! code. The dictionary needs flate2's zlib-rs backend.
+//! Each level is compressed by the encoder [`way`] chooses for it. zlib-rs
+//! takes the dictionary as a preset dictionary; miniz_oxide compresses it
+//! first and drops that output ([`miniz_block`]).
+//!
+//! This file uses only the standard library, flate2, crc32fast and its
+//! sibling `deflate.rs`, so the measurement program in
+//! `research/deflate-backends` compiles the same code. The preset dictionary
+//! needs flate2's zlib-rs backend.
 
 use std::collections::VecDeque;
 use std::io::{self, Write};
@@ -33,6 +38,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use flate2::{Compress, Compression, FlushCompress, Status};
+
+use super::deflate::{Backend, Way, miniz_block, way};
 
 /// The input of one block, as pigz's default.
 pub(crate) const BLOCK: usize = 128 * 1024;
@@ -59,7 +66,7 @@ pub(crate) fn default_threads() -> usize {
 /// the CRC-32 and size of its input for a gzip trailer.
 pub(crate) struct ParallelDeflate<W: Write> {
     sink: W,
-    level: Compression,
+    way: Way,
     threads: usize,
     block_size: usize,
     /// The input of the block being filled.
@@ -76,16 +83,17 @@ pub(crate) struct ParallelDeflate<W: Write> {
 impl<W: Write> ParallelDeflate<W> {
     /// A writer at gzip `level` 1 to 9 on [`default_threads`] threads.
     pub(crate) fn new(sink: W, level: u32) -> Self {
-        Self::with_threads(sink, level, default_threads(), BLOCK)
+        Self::with_threads(sink, way(level), default_threads(), BLOCK)
     }
 
-    /// A writer on at most `threads` threads with blocks of `block_size`
-    /// bytes, at least the 32 KiB window.
-    pub(crate) fn with_threads(sink: W, level: u32, threads: usize, block_size: usize) -> Self {
+    /// A writer with the encoder and level of `way`, on at most `threads`
+    /// threads, with blocks of `block_size` bytes, at least the 32 KiB
+    /// window.
+    pub(crate) fn with_threads(sink: W, way: Way, threads: usize, block_size: usize) -> Self {
         let block_size = block_size.max(WINDOW);
         Self {
             sink,
-            level: Compression::new(level),
+            way,
             threads: threads.clamp(1, MAX_THREADS),
             block_size,
             block: Vec::with_capacity(block_size),
@@ -127,10 +135,10 @@ impl<W: Write> ParallelDeflate<W> {
             self.dictionary.replace(tail)
         };
         if self.pool.is_none() && !last && self.threads > 1 {
-            self.pool = Pool::start(self.threads, self.level);
+            self.pool = Pool::start(self.threads, self.way);
         }
         let Some(pool) = &self.pool else {
-            let compressed = deflate_block(self.level, dictionary.as_deref(), &data, last)?;
+            let compressed = deflate_block(self.way, dictionary.as_deref(), &data, last)?;
             return self.sink.write_all(&compressed);
         };
         let limit = pool.threads * IN_FLIGHT_PER_THREAD;
@@ -227,7 +235,7 @@ struct Pool {
 impl Pool {
     /// Start `threads` threads, or none when the system refuses the first;
     /// the calling thread then compresses every block itself.
-    fn start(threads: usize, level: Compression) -> Option<Self> {
+    fn start(threads: usize, way: Way) -> Option<Self> {
         let (jobs, queue) = sync_channel::<Job>(threads * IN_FLIGHT_PER_THREAD);
         let queue = Arc::new(Mutex::new(queue));
         let mut workers = Vec::with_capacity(threads);
@@ -235,7 +243,7 @@ impl Pool {
             let queue = Arc::clone(&queue);
             let spawned = std::thread::Builder::new()
                 .name("deflate-block".into())
-                .spawn(move || work(&queue, level));
+                .spawn(move || work(&queue, way));
             match spawned {
                 Ok(worker) => workers.push(worker),
                 Err(_) => break,
@@ -263,7 +271,7 @@ impl Drop for Pool {
 
 /// Compress blocks from the queue until it closes. A result nobody waits
 /// for any more is dropped.
-fn work(queue: &Mutex<Receiver<Job>>, level: Compression) {
+fn work(queue: &Mutex<Receiver<Job>>, way: Way) {
     loop {
         let job = match queue.lock() {
             Ok(queue) => queue.recv(),
@@ -272,7 +280,7 @@ fn work(queue: &Mutex<Receiver<Job>>, level: Compression) {
         let Ok(job) = job else {
             return;
         };
-        let compressed = deflate_block(level, job.dictionary.as_deref(), &job.data, job.last);
+        let compressed = deflate_block(way, job.dictionary.as_deref(), &job.data, job.last);
         let _ = job.result.send(compressed);
     }
 }
@@ -280,12 +288,25 @@ fn work(queue: &Mutex<Receiver<Job>>, level: Compression) {
 /// The raw Deflate bytes of one block: with `dictionary` as the data before
 /// it, ending with a sync flush, or with the end of the stream when `last`.
 fn deflate_block(
-    level: Compression,
+    way: Way,
     dictionary: Option<&[u8]>,
     data: &[u8],
     last: bool,
 ) -> io::Result<Vec<u8>> {
-    let mut compress = Compress::new(level, false);
+    match way.backend {
+        Backend::MinizOxide => miniz_block(way.level, dictionary, data, last),
+        Backend::ZlibRs => zlib_rs_block(way.level, dictionary, data, last),
+    }
+}
+
+/// [`deflate_block`] by zlib-rs at `level`.
+fn zlib_rs_block(
+    level: u8,
+    dictionary: Option<&[u8]>,
+    data: &[u8],
+    last: bool,
+) -> io::Result<Vec<u8>> {
+    let mut compress = Compress::new(Compression::new(u32::from(level)), false);
     if let Some(dictionary) = dictionary {
         compress
             .set_dictionary(dictionary)
@@ -348,8 +369,14 @@ mod tests {
         out
     }
 
-    fn compress(data: &[u8], threads: usize, block: usize, write: usize) -> (Vec<u8>, u32, u32) {
-        let mut writer = ParallelDeflate::with_threads(Vec::new(), 6, threads, block);
+    fn compress(
+        way: Way,
+        data: &[u8],
+        threads: usize,
+        block: usize,
+        write: usize,
+    ) -> (Vec<u8>, u32, u32) {
+        let mut writer = ParallelDeflate::with_threads(Vec::new(), way, threads, block);
         for chunk in data.chunks(write.max(1)) {
             writer.write_all(chunk).unwrap();
         }
@@ -379,20 +406,40 @@ mod tests {
             5 * BLOCK + 12_345,
         ] {
             let data = sample(length);
-            let (stream, crc, size) = compress(&data, 4, BLOCK, 64 * 1024);
-            assert_eq!(inflate(&stream), data, "{length} bytes");
-            assert_eq!(crc, crc32fast::hash(&data));
-            assert_eq!(size, length as u32);
+            for level in [1, 6] {
+                let (stream, crc, size) = compress(way(level), &data, 4, BLOCK, 64 * 1024);
+                assert_eq!(inflate(&stream), data, "{length} bytes at level {level}");
+                assert_eq!(crc, crc32fast::hash(&data));
+                assert_eq!(size, length as u32);
+            }
+        }
+    }
+
+    #[test]
+    fn every_level_of_both_encoders_round_trips_the_same_for_any_threads() {
+        let data = sample(4 * BLOCK + 4321);
+        for level in 1..=9 {
+            for backend in [Backend::MinizOxide, Backend::ZlibRs] {
+                let way = Way { backend, level };
+                let (one, crc, _) = compress(way, &data, 1, BLOCK, data.len());
+                assert_eq!(inflate(&one), data, "{way:?}");
+                assert_eq!(crc, crc32fast::hash(&data));
+                let (other, _, _) = compress(way, &data, 3, BLOCK, 5000);
+                assert_eq!(other, one, "{way:?} on three threads");
+            }
         }
     }
 
     #[test]
     fn the_bytes_do_not_depend_on_threads_or_writes() {
         let data = sample(7 * BLOCK + 999);
-        let (one, _, _) = compress(&data, 1, BLOCK, data.len());
-        for (threads, write) in [(2, 1), (3, 4096), (8, 100_003), (16, BLOCK)] {
-            let (other, _, _) = compress(&data, threads, BLOCK, write);
-            assert_eq!(other, one, "{threads} threads, writes of {write}");
+        for level in [1, 6] {
+            let way = way(level);
+            let (one, _, _) = compress(way, &data, 1, BLOCK, data.len());
+            for (threads, write) in [(2, 1), (3, 4096), (8, 100_003), (16, BLOCK)] {
+                let (other, _, _) = compress(way, &data, threads, BLOCK, write);
+                assert_eq!(other, one, "{way:?}, {threads} threads, writes of {write}");
+            }
         }
     }
 
@@ -410,18 +457,30 @@ mod tests {
             })
             .collect();
         let data: Vec<u8> = unit.iter().copied().cycle().take(8 * WINDOW).collect();
-        let (with, _, _) = compress(&data, 4, WINDOW, data.len());
-        let alone: usize = data
-            .chunks(WINDOW)
-            .map(|chunk| {
-                let mut encoder =
-                    flate2::write::DeflateEncoder::new(Vec::new(), Compression::new(6));
-                encoder.write_all(chunk).unwrap();
-                encoder.finish().unwrap().len()
-            })
-            .sum();
-        assert_eq!(inflate(&with), data);
-        assert!(with.len() * 3 < alone, "{} against {alone}", with.len());
+        for way in [
+            Way {
+                backend: Backend::ZlibRs,
+                level: 6,
+            },
+            Way {
+                backend: Backend::MinizOxide,
+                level: 1,
+            },
+        ] {
+            let (with, _, _) = compress(way, &data, 4, WINDOW, data.len());
+            let alone: usize = data
+                .chunks(WINDOW)
+                .map(|chunk| deflate_block(way, None, chunk, true).unwrap().len())
+                .sum();
+            assert_eq!(inflate(&with), data, "{way:?}");
+            // miniz_oxide's level 1 keeps one position per hash, so it finds
+            // fewer of the matches than zlib-rs's level 6.
+            assert!(
+                with.len() * 2 < alone,
+                "{way:?}: {} against {alone}",
+                with.len()
+            );
+        }
     }
 
     #[test]
@@ -440,7 +499,7 @@ mod tests {
             }
         }
         let data = sample(40 * BLOCK);
-        let mut writer = ParallelDeflate::with_threads(Full(BLOCK), 6, 4, BLOCK);
+        let mut writer = ParallelDeflate::with_threads(Full(BLOCK), way(6), 4, BLOCK);
         let failed = data
             .chunks(BLOCK)
             .map(|chunk| writer.write_all(chunk))
@@ -453,7 +512,7 @@ mod tests {
     #[test]
     fn dropping_a_busy_writer_stops_its_threads() {
         let data = sample(64 * BLOCK);
-        let mut writer = ParallelDeflate::with_threads(Vec::new(), 9, 8, BLOCK);
+        let mut writer = ParallelDeflate::with_threads(Vec::new(), way(9), 8, BLOCK);
         writer.write_all(&data).unwrap();
         // Blocks are still queued and compressing; the drop must not hang.
         drop(writer);

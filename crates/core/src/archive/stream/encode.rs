@@ -35,6 +35,7 @@ use super::{DecodeBudget, StreamFormat, StreamProvider, decode};
 
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "encode/absent.rs")]
 mod codecs;
+pub(in crate::archive) mod deflate;
 mod parallel;
 
 /// The format and level a new stream is written with.
@@ -269,6 +270,8 @@ pub(in crate::archive) enum Encoder<W: Write> {
     /// caller with [`write_gzip_header`] when a rewrite keeps the source's.
     Gzip(Box<parallel::ParallelDeflate<W>>),
     Zlib(flate2::write::ZlibEncoder<W>),
+    /// A zlib stream at a level [`deflate::way`] gives to miniz_oxide.
+    MinizZlib(deflate::MinizWriter<W>),
     Other(codecs::Encoder<W>),
 }
 
@@ -321,10 +324,20 @@ impl<W: Write> Encoder<W> {
                 }
                 Self::Gzip(Box::new(deflate))
             }
-            StreamFormat::Zlib => Self::Zlib(flate2::write::ZlibEncoder::new(
-                inner,
-                flate2::Compression::new(level),
-            )),
+            StreamFormat::Zlib => {
+                let way = deflate::way(level);
+                match way.backend {
+                    deflate::Backend::MinizOxide => Self::MinizZlib(deflate::MinizWriter::new(
+                        inner,
+                        miniz_oxide::DataFormat::Zlib,
+                        way.level,
+                    )),
+                    deflate::Backend::ZlibRs => Self::Zlib(flate2::write::ZlibEncoder::new(
+                        inner,
+                        flate2::Compression::new(u32::from(way.level)),
+                    )),
+                }
+            }
             StreamFormat::Bzip2
             | StreamFormat::Xz
             | StreamFormat::LzmaAlone
@@ -343,6 +356,7 @@ impl<W: Write> Encoder<W> {
         match self {
             Self::Gzip(deflate) => deflate.as_mut(),
             Self::Zlib(encoder) => encoder,
+            Self::MinizZlib(encoder) => encoder,
             Self::Other(encoder) => encoder.writer(),
         }
     }
@@ -358,6 +372,7 @@ impl<W: Write> Encoder<W> {
                 Ok(inner)
             }
             Self::Zlib(encoder) => encoder.finish(),
+            Self::MinizZlib(encoder) => encoder.finish(),
             Self::Other(encoder) => encoder.finish(),
         }
     }

@@ -16,7 +16,7 @@
 
 use super::super::stream::{
     GzipFields, KeptHeader, MAX_KEPT_DICTIONARY, StreamFormat, StreamHeader, StreamWriteOptions,
-    gzip_extra_flags,
+    gzip_extra_flags, zlib_flevel,
 };
 use super::super::{RewriteStream, RewriteStreamChange};
 use super::session::Outer;
@@ -141,16 +141,6 @@ const fn preset_dictionary(level: u32) -> u32 {
         2 => 2 << 20,
         3 | 4 => 4 << 20,
         _ => 8 << 20,
-    }
-}
-
-/// The zlib FLEVEL zlib-rs writes for `level`, as zlib does.
-const fn zlib_flevel(level: u32) -> u8 {
-    match level {
-        0 | 1 => 0,
-        2..=5 => 1,
-        6 => 2,
-        _ => 3,
     }
 }
 

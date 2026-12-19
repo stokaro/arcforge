@@ -65,6 +65,79 @@ fn creates_a_verified_archive_with_an_empty_folder_and_preserved_input() {
     assert_eq!(bytes, b"original report");
 }
 
+/// Each Deflate level writes its entries with the encoder the level table
+/// gives it (#875): miniz_oxide's bytes, as one call writes them, or
+/// zlib-rs's at the level the table names.
+#[test]
+fn each_deflate_level_writes_entries_with_its_encoder() {
+    use std::io::Read as _;
+
+    use crate::archive::stream::{DeflateBackend, zip_deflate_way};
+
+    let scratch = scratch();
+    // One read of the writer's 64 KiB chunks: text, then bytes that do not
+    // compress.
+    let mut state = 0x9e37_79b9_u32;
+    let data: Vec<u8> = (0..60_000_usize)
+        .map(|index| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            if index < 45_000 {
+                b"each level has its encoder\n"[index % 27]
+            } else {
+                state as u8
+            }
+        })
+        .collect();
+    let source = scratch.directory.join("levels.txt");
+    write_file(&source, &data, Some(1_700_000_000));
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[source], &InputLimits::default(), &cancel).unwrap();
+    for level in 1..=9_u8 {
+        let destination = scratch.directory.join(format!("level-{level}.zip"));
+        create_archive(
+            &plan,
+            &destination,
+            &CreateOptions {
+                compression: CreateCompression::Deflate { level },
+                ..CreateOptions::default()
+            },
+            &StreamLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let way = zip_deflate_way(u32::from(level));
+        let expected = match way.backend {
+            DeflateBackend::MinizOxide => miniz_oxide::deflate::compress_to_vec(&data, way.level),
+            DeflateBackend::ZlibRs => {
+                let mut encoder = flate2::write::DeflateEncoder::new(
+                    Vec::new(),
+                    flate2::Compression::new(u32::from(way.level)),
+                );
+                encoder.write_all(&data).unwrap();
+                encoder.finish().unwrap()
+            }
+        };
+        let mut archive = zip::ZipArchive::new(File::open(&destination).unwrap()).unwrap();
+        let index = archive.index_for_name("levels.txt").unwrap();
+        let mut raw = Vec::new();
+        let mut entry = archive.by_index_raw(index).unwrap();
+        assert_eq!(entry.compression(), zip::CompressionMethod::Deflated);
+        entry.read_to_end(&mut raw).unwrap();
+        drop(entry);
+        assert!(raw == expected, "level {level}: {way:?}");
+        let mut back = Vec::new();
+        archive
+            .by_name("levels.txt")
+            .unwrap()
+            .read_to_end(&mut back)
+            .unwrap();
+        assert!(back == data, "level {level}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn create_review_distinguishes_source_permissions_from_the_zip_mode() {
