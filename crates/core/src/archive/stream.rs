@@ -43,6 +43,9 @@ pub(super) use decode::{
 };
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(super) use decode::{lzma_lc_lp, lzma_memory};
+pub(super) use encode::deflate::{
+    Backend as DeflateBackend, zip_way as zip_deflate_way, zlib_flevel,
+};
 pub(super) use encode::{
     CompressWriter, KeptHeader, MAX_KEPT_DICTIONARY, check_write_options, create_stream_at,
     gzip_extra_flags, new_stream_destination, write_gzip_header, writes_xz_check,

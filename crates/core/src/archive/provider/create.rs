@@ -15,6 +15,7 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter};
 use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
+use super::super::stream::{DeflateBackend, zip_deflate_way};
 use super::super::zip_metadata::EntryTime;
 use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
@@ -516,6 +517,16 @@ pub(in crate::archive) fn check_zip_destination(
     }
 }
 
+/// The level the ZIP writer is given for Deflate `level`: zlib-rs's own
+/// level, or the one that asks for miniz_oxide, as the level table says.
+fn zip_deflate_level(level: u8) -> i64 {
+    let way = zip_deflate_way(u32::from(level));
+    match way.backend {
+        DeflateBackend::MinizOxide => zip::write::miniz_oxide_level(way.level),
+        DeflateBackend::ZlibRs => i64::from(way.level),
+    }
+}
+
 pub(in crate::archive) fn check_zip_creation(
     inputs: &NewArchiveInputs,
     options: &CreateOptions,
@@ -605,7 +616,7 @@ fn entry_options<'a>(
         _ if input.link.is_some() => (CompressionMethod::Stored, None),
         CreateCompression::Stored => (CompressionMethod::Stored, None),
         CreateCompression::Deflate { level } => {
-            (CompressionMethod::Deflated, Some(i64::from(level)))
+            (CompressionMethod::Deflated, Some(zip_deflate_level(level)))
         }
     };
     let attributes = if input.link.is_some() {

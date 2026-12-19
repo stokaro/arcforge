@@ -4,8 +4,8 @@ ArcForge opens a file compressed on its own as a document with one file. The for
 
 | Format | Codec crate | Recognized by | Check | Writes |
 | --- | --- | --- | --- | --- |
-| gzip | flate2 1.1.11 (zlib-rs) | `1F 8B 08` | CRC-32 and ISIZE per member | levels 1–9, default 6 |
-| zlib | flate2 1.1.11 | `.zz` name and a valid header | Adler-32 | levels 1–9, default 6 |
+| gzip | flate2 1.1.11 (zlib-rs); miniz_oxide 0.9.1 writes level 1 | `1F 8B 08` | CRC-32 and ISIZE per member | levels 1–9, default 6 |
+| zlib | flate2 1.1.11 (zlib-rs); miniz_oxide 0.9.1 writes level 1 | `.zz` name and a valid header | Adler-32 | levels 1–9, default 6 |
 | bzip2 | bzip2 0.6.1 (libbz2-rs-sys) | `BZh1`–`BZh9` | block and stream CRCs | levels 1–9, default 9 |
 | XZ | lzma-rust2 0.26.0 | XZ stream header | each stream's check type, and every index record | presets 0–6, default 6, CRC64 |
 | LZMA | lzma-rust2 0.26.0 | `.lzma` name and a valid header | none | read only |
@@ -20,7 +20,7 @@ lzma-rust2 is built without its `optimization` feature, so it contains no unsafe
 
 ## Routes and fallbacks
 
-The claims follow the backend each crate actually compiles, not its name. flate2 uses its `zlib-rs` feature, so Deflate, zlib's Adler-32 and gzip's CRC-32 run in zlib-rs 0.6.9, a Rust port of zlib, which picks AVX2, PCLMULQDQ or the Arm CRC instructions when the processor has them; a rewrite that keeps the source's gzip header computes its CRC-32 with crc32fast. zlib-ng and the C zlib are not compiled. The desktop build also compiles miniz_oxide 0.9.1, because the PNG decoder and the PDF renderer ask for flate2's default features, but flate2 calls zlib-rs whenever its `zlib-rs` feature is on. zlib-rs replaced miniz_oxide after [a comparison](verification/ouch-comparison.md#deflate-on-zlib-rs) of both at every level ([#875](https://github.com/stokaro/arcforge/issues/875)). bzip2 0.6.1 builds libbz2-rs-sys 0.2.7, a Rust implementation behind the libbzip2 API, not the C library. lzma-rust2 implements LZMA, LZMA2, XZ and lzip itself, and sha2 computes the XZ SHA-256 check. ruzstd 0.9.1 decodes Zstandard and writes level 1. zstd-codec 0.10.2, which forbids unsafe code and has no dependencies, writes levels 2 and 3 ([decision](decisions/zstd-encoder.md)). brotli 9.1.3 with brotli-decompressor 6.4.1 is Rust in both directions.
+The claims follow the backend each crate actually compiles, not its name. flate2 uses its `zlib-rs` feature, so Deflate, zlib's Adler-32 and gzip's CRC-32 run in zlib-rs 0.6.9, a Rust port of zlib, which picks AVX2, PCLMULQDQ or the Arm CRC instructions when the processor has them; a rewrite that keeps the source's gzip header computes its CRC-32 with crc32fast. zlib-ng and the C zlib are not compiled. flate2 builds that one backend for the whole program, so where zlib-rs writes larger or slower output than miniz_oxide 0.9.1, ArcForge calls miniz_oxide's compressor directly: level 1 of gzip and zlib, and levels 1 and 2 of ZIP entries through a [patched zip](../THIRD_PARTY_NOTICES.md#zip-writer-source). The other levels run in zlib-rs, some at a higher zlib-rs level than their own number, and zlib-rs decodes every stream ([level table](verification/ouch-comparison.md#each-levels-encoder), [#875](https://github.com/stokaro/arcforge/issues/875)). bzip2 0.6.1 builds libbz2-rs-sys 0.2.7, a Rust implementation behind the libbzip2 API, not the C library. lzma-rust2 implements LZMA, LZMA2, XZ and lzip itself, and sha2 computes the XZ SHA-256 check. ruzstd 0.9.1 decodes Zstandard and writes level 1. zstd-codec 0.10.2, which forbids unsafe code and has no dependencies, writes levels 2 and 3 ([decision](decisions/zstd-encoder.md)). brotli 9.1.3 with brotli-decompressor 6.4.1 is Rust in both directions.
 
 One capability has no Rust route at these versions:
 

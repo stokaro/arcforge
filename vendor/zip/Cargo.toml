@@ -148,6 +148,10 @@ deflate-flate2-zlib-rs = [
     "deflate-flate2",
     "flate2/zlib-rs",
 ]
+deflate-miniz-oxide = [
+    "deflate-flate2",
+    "dep:miniz_oxide",
+]
 deflate-zopfli = [
     "dep:zopfli",
     "_deflate-any",
@@ -233,6 +237,12 @@ features = [
     "optimization",
     "xz",
 ]
+optional = true
+default-features = false
+
+[dependencies.miniz_oxide]
+version = "0.9.1"
+features = ["with-alloc"]
 optional = true
 default-features = false
 

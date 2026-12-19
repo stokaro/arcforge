@@ -90,7 +90,11 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "zip",
         version: "9.8.2",
-        features: &["aes-crypto", "deflate-flate2-zlib-rs"],
+        features: &[
+            "aes-crypto",
+            "deflate-flate2-zlib-rs",
+            "deflate-miniz-oxide",
+        ],
     },
     Dependency {
         name: "flate2",
@@ -101,6 +105,11 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
         name: "zlib-rs",
         version: "0.6.9",
         features: &[],
+    },
+    Dependency {
+        name: "miniz_oxide",
+        version: "0.9.1",
+        features: &["with-alloc"],
     },
     Dependency {
         name: "crc32fast",
@@ -500,6 +509,11 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         name: "zlib-rs",
         version: "0.6.9",
         features: &[],
+    },
+    Dependency {
+        name: "miniz_oxide",
+        version: "0.9.1",
+        features: &["with-alloc"],
     },
     Dependency {
         name: "crc32fast",

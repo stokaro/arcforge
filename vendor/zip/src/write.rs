@@ -32,7 +32,12 @@ use std::io::SeekFrom;
 use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 
+#[cfg(feature = "deflate-miniz-oxide")]
+mod miniz_deflate;
 pub(crate) mod options;
+
+#[cfg(feature = "deflate-miniz-oxide")]
+pub use self::miniz_deflate::miniz_oxide_level;
 
 // re-export from types
 pub use crate::write::options::{
@@ -140,6 +145,8 @@ enum GenericZipWriter<W: Write + Seek> {
     Storer(MaybeEncrypted<W>),
     #[cfg(feature = "deflate-flate2")]
     Deflater(flate2::write::DeflateEncoder<MaybeEncrypted<W>>),
+    #[cfg(feature = "deflate-miniz-oxide")]
+    MinizDeflater(miniz_deflate::MinizDeflateEncoder<MaybeEncrypted<W>>),
     #[cfg(feature = "deflate-zopfli")]
     ZopfliDeflater(zopfli::DeflateEncoder<MaybeEncrypted<W>>),
     #[cfg(feature = "deflate-zopfli")]
@@ -158,6 +165,8 @@ enum NextWriter {
     Stored,
     #[cfg(feature = "deflate-flate2")]
     Deflate(u32),
+    #[cfg(feature = "deflate-miniz-oxide")]
+    MinizDeflate(u8),
     #[cfg(feature = "deflate-zopfli")]
     Zopfli {
         options: zopfli::Options,
@@ -183,6 +192,8 @@ impl<W: Write + Seek> Debug for GenericZipWriter<W> {
             Self::Storer(w) => f.write_fmt(format_args!("Storer({w:?})")),
             #[cfg(feature = "deflate-flate2")]
             Self::Deflater(w) => f.write_fmt(format_args!("Deflater({:?})", w.get_ref())),
+            #[cfg(feature = "deflate-miniz-oxide")]
+            Self::MinizDeflater(w) => f.write_fmt(format_args!("MinizDeflater({:?})", w.get_ref())),
             #[cfg(feature = "deflate-zopfli")]
             Self::ZopfliDeflater(_) => f.write_str("ZopfliDeflater"),
             #[cfg(feature = "deflate-zopfli")]
@@ -274,6 +285,8 @@ pub(crate) mod zip_writer {
                 GenericZipWriter::Storer(w) => w.get_ref(),
                 #[cfg(feature = "deflate-flate2")]
                 GenericZipWriter::Deflater(w) => w.get_ref().get_ref(),
+                #[cfg(feature = "deflate-miniz-oxide")]
+                GenericZipWriter::MinizDeflater(w) => w.get_ref().get_ref(),
                 #[cfg(feature = "deflate-zopfli")]
                 GenericZipWriter::ZopfliDeflater(w) => w.get_ref().get_ref(),
                 #[cfg(feature = "deflate-zopfli")]
@@ -302,6 +315,8 @@ pub(crate) mod zip_writer {
                     GenericZipWriter::Storer(w) => w.get_mut(),
                     #[cfg(feature = "deflate-flate2")]
                     GenericZipWriter::Deflater(w) => w.get_mut().get_mut(),
+                    #[cfg(feature = "deflate-miniz-oxide")]
+                    GenericZipWriter::MinizDeflater(w) => w.get_mut().get_mut(),
                     #[cfg(feature = "deflate-zopfli")]
                     GenericZipWriter::ZopfliDeflater(w) => w.get_mut().get_mut(),
                     #[cfg(feature = "deflate-zopfli")]
@@ -2342,6 +2357,13 @@ impl<W: Write + Seek> GenericZipWriter<W> {
                     Ok(NextWriter::Stored)
                 }
             }
+            // ArcForge: a negative level asks for miniz_oxide at that level
+            // (`miniz_oxide_level`).
+            #[cfg(feature = "deflate-miniz-oxide")]
+            CompressionMethod::Deflated if matches!(compression_level, Some(-9..=-1)) => {
+                let level = compression_level.map_or(0, i64::unsigned_abs);
+                Ok(NextWriter::MinizDeflate(level as u8))
+            }
             #[allow(unreachable_code)]
             #[cfg(feature = "_deflate-any")]
             CompressionMethod::Deflated => {
@@ -2487,6 +2509,8 @@ impl<W: Write + Seek> GenericZipWriter<W> {
             GenericZipWriter::Storer(w) => w,
             #[cfg(feature = "deflate-flate2")]
             GenericZipWriter::Deflater(w) => deflate_cache.park(w)?,
+            #[cfg(feature = "deflate-miniz-oxide")]
+            GenericZipWriter::MinizDeflater(w) => w.finish()?,
             #[cfg(feature = "deflate-zopfli")]
             GenericZipWriter::ZopfliDeflater(w) => w.finish()?,
             #[cfg(feature = "deflate-zopfli")]
@@ -2519,6 +2543,10 @@ impl<W: Write + Seek> GenericZipWriter<W> {
             NextWriter::Deflate(level) => {
                 GenericZipWriter::Deflater(deflate_cache.encoder(bare, level)?)
             }
+            #[cfg(feature = "deflate-miniz-oxide")]
+            NextWriter::MinizDeflate(level) => GenericZipWriter::MinizDeflater(
+                miniz_deflate::MinizDeflateEncoder::new(bare, level),
+            ),
             #[cfg(feature = "deflate-zopfli")]
             NextWriter::Zopfli {
                 options,
@@ -2591,6 +2619,8 @@ impl<W: Write + Seek> GenericZipWriter<W> {
             GenericZipWriter::Storer(w) => Some(w as &mut dyn Write),
             #[cfg(feature = "deflate-flate2")]
             GenericZipWriter::Deflater(w) => Some(w as &mut dyn Write),
+            #[cfg(feature = "deflate-miniz-oxide")]
+            GenericZipWriter::MinizDeflater(w) => Some(w as &mut dyn Write),
             #[cfg(feature = "deflate-zopfli")]
             GenericZipWriter::ZopfliDeflater(w) => Some(w as &mut dyn Write),
             #[cfg(feature = "deflate-zopfli")]

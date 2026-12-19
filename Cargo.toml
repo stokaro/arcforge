@@ -55,6 +55,11 @@ sevenz-rust2 = { path = "vendor/sevenz-rust2", version = "=0.27.0", default-feat
 # faster than miniz_oxide (#875), choosing AVX2, PCLMULQDQ or the Arm CRC
 # instructions when the processor has them.
 flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+# The low Deflate levels, where zlib-rs writes larger or slower output,
+# called directly because flate2 builds one backend (#875). The version
+# flate2's own miniz_oxide backend uses, so the output is what ArcForge wrote
+# before.
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 crc32fast = "1"
 # Standalone compressed streams (#80): pure-Rust codecs only.
 # bzip2 defaults to libbz2-rs-sys, the Rust port of libbzip2; no C library.
@@ -124,6 +129,8 @@ codegen-units = 1
 [patch.crates-io]
 # Bound XZ dictionaries by the largest block window the indexes and headers describe.
 lzma-rust2 = { path = "vendor/lzma-rust2" }
+# Deflate entries at levels 1 and 2 written by miniz_oxide called directly (#875).
+zip = { path = "vendor/zip" }
 # Report the disclosure state, level and index of outline rows (#715).
 accesskit_macos = { path = "vendor/accesskit_macos" }
 # Install an AccessKit adapter for each native Glow viewport.
