@@ -591,7 +591,17 @@ try {
             $entry.sync_roots = Sync-Roots
             $entry.list = Invoke-AsUser "$mode-list" @('list', $root)
             $entry.read = Invoke-AsUser "$mode-read" @('read', (Join-Path $root 'Read me.txt'))
-            $entry.read_by_admin = Invoke-Probe read (Join-Path $root 'Photos\red.bmp')
+            Step "  as the administrator: $mode-read"
+            $out = Join-Path $Output "standard-$mode-admin-read.txt"
+            $reader = Start-Process -FilePath $Probe -ArgumentList @('read', (Join-Path $root 'Photos\red.bmp')) -PassThru `
+                -RedirectStandardOutput $out -RedirectStandardError "$out.err" -NoNewWindow
+            if ($reader.WaitForExit(60000)) {
+                $entry.read_by_admin = try { Get-Content -LiteralPath $out -Raw | ConvertFrom-Json } catch { (Get-Content -LiteralPath $out -Raw) }
+            } else {
+                try { $reader.Kill() } catch { }
+                $entry.read_by_admin = 'no answer in 60 s'
+                Step "  the administrator's read did not end in 60 s"
+            }
             New-Item -ItemType File -Force -Path $stop | Out-Null
             if (-not $process.WaitForExit(60000)) { try { $process.Kill() } catch { } }
         } elseif (-not $process.HasExited) { $process.Kill() }
@@ -601,6 +611,7 @@ try {
         $entry.stdout_tail = @(Get-Content -LiteralPath (Join-Path $userWork "$mode.stdout.txt") -Tail 3 -ErrorAction SilentlyContinue)
         $entry.root_left = (Test-Path -LiteralPath $root)
         $standard[$mode] = $entry
+        Save 'standard-user' $standard
     }
 } catch { $standard.error = $_.Exception.Message }
 finally {
