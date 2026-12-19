@@ -230,8 +230,8 @@ CASES = (
     Case("af-test-removed", ROW_INSTALL, (test("out/Photos.zip"),), exit=1, any_message=NOT_INSTALLED,
          setup="remove-app"),
     # Shortcuts can take some seconds after pluginkit to see the action
-    # again. On macOS 15 it at times does not until ArcForge is opened; the
-    # report's "opened_app" says when that was needed.
+    # again, and at times does not until ArcForge is opened; the report's
+    # "opened_app" says when that was needed.
     Case("af-test-reinstalled", ROW_INSTALL, (test("out/Photos.zip"),),
          message="“Photos.zip” is intact: 6 entries checked.", setup="reinstall-app",
          retry_on=NOT_INSTALLED, retry_seconds=30, open_app_if_stuck=True),
