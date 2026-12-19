@@ -1409,7 +1409,7 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
         lines.push(values.choice(
             key::TAR_FORMAT,
             S::TarFormat,
-            "PAX keeps long names and exact times. USTAR and GNU are for programs that need them.",
+            "PAX keeps long names and large files. USTAR and GNU are for programs that need them.",
             |values| &mut values.tar_format,
             TarVariant::ALL
                 .map(|variant| (variant, variant.name().to_owned()))

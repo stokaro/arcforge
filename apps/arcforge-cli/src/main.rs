@@ -36,11 +36,12 @@ use arcforge_core::archive::{
     MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameState, NewFolders, OpenRequest,
     OutputAction, PasswordChange, PasswordStatus, PlanSummary, Publication, RenameTarget,
     RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
-    TraversalBudget, archive_properties, builtin_registry, check_apple_double, container_listing,
-    diagnose_open, entry_properties, escape_display, export_entry, export_listing_with_progress,
-    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
+    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
+    export_listing_with_progress, extract_archive_streaming, extract_archive_with, plan_copy,
+    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -639,6 +640,11 @@ fn archive_operation(
         },
         None => None,
     };
+    if operation == ArchiveOperation::Extract
+        && let Some(output) = streamed_extraction(&options, &cancel)
+    {
+        return output;
+    }
     let automatic = FilenamePolicy::default();
     let opening_policy = if operation == ArchiveOperation::FilenamePreview {
         &automatic
@@ -1523,6 +1529,144 @@ fn show_metadata_step(
     move |sample| match metadata_step(&sample) {
         Some(step) => line.sink().report(step),
         None => line.clear(),
+    }
+}
+
+/// Extract a whole TAR, raw or compressed, into a new folder as it is
+/// read, without opening it first (#871): a compressed TAR is decoded once.
+/// `None` when the command needs the opened archive: a selection, a filter,
+/// `--inner`, a review, a layout or placement that plans every entry, an
+/// expected revision, a filename profile, a password, a script's read or
+/// time budget, or actions after the extraction. An archive that streaming
+/// does not take, or that fails before anything is written, is opened as
+/// usual, which also gives the open's own diagnosis.
+fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> Option<Output> {
+    let destination = options.output.as_deref()?;
+    let needs_index = options.scan_entries
+        || options.dry_run
+        || !options.entries.is_empty()
+        || options.filter.program.is_some()
+        || options.filter.list
+        || !options.inner.is_empty()
+        || options.after.is_some()
+        || options.metadata_revision.is_some()
+        || options.filename_profile.is_some()
+        || options.password != PasswordSource::None
+        || options.budget.time.is_some()
+        || options.budget.read_bytes.is_some();
+    if needs_index {
+        return None;
+    }
+    let budget =
+        options
+            .budget
+            .traversal(&options.limits, options.traversal_limits.clone(), cancel);
+    let mut sidecars = SidecarPolicy::siblings_of(&options.path);
+    for (name, path) in &options.sidecars {
+        sidecars.approve(&SidecarReference::Derived(name.clone()), path.clone());
+    }
+    let mut request = OpenRequest::new(&options.policy, &options.limits, &budget);
+    request.open_as = options.open_as.as_deref();
+    request.sidecars = Some(&sidecars);
+    let limits = ExtractionLimits {
+        stream: options.stream_limits.clone(),
+        ..ExtractionLimits::default()
+    };
+    let streamed = extract_archive_streaming(
+        &options.path,
+        &request,
+        destination,
+        &options.extraction,
+        &limits,
+        cancel,
+        &mut |_| {},
+    );
+    let Ok(StreamedExtraction::Extracted(streamed)) = streamed else {
+        return None;
+    };
+    if matches!(
+        streamed.report.error,
+        Some(ArchiveError::FilenameEncodingRequired(_))
+    ) {
+        return Some(streamed_names_required(options, cancel, streamed.report));
+    }
+    if style::verbose() {
+        envelope::note(&format!(
+            "Extracted {} as it was read, without opening it first.",
+            escape_display(&options.path.to_string_lossy())
+        ));
+    }
+    Some(extraction_report_output(
+        &streamed.snapshot_id,
+        &streamed.metadata_revision,
+        streamed.report,
+        options.json,
+        options.preset.as_ref(),
+    ))
+}
+
+/// A streamed extraction stopped at a name whose encoding needs a choice.
+/// What it wrote stays, as after any refusal on the way. The refusal is the
+/// one an extraction from the opened archive gives before writing: every
+/// such entry, with the revision a choice binds to, from an open. It names
+/// the folder that holds what was written: the command with a choice needs
+/// a new folder, so that one is removed or another `--output` chosen.
+fn streamed_names_required(
+    options: &ArchiveOptions,
+    cancel: &CancellationToken,
+    report: ExtractionReport,
+) -> Output {
+    let snapshot =
+        match open_with_password(ArchiveOperation::Extract, options, &options.policy, cancel) {
+            Ok(snapshot) => snapshot,
+            Err(_) => {
+                return extraction_report_output(
+                    "",
+                    "",
+                    report,
+                    options.json,
+                    options.preset.as_ref(),
+                );
+            }
+        };
+    let unresolved = snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.name.state != NameState::Resolved)
+        .map(|entry| entry.id)
+        .collect();
+    let refusal = filename_commands::operation_error(
+        &snapshot,
+        ArchiveError::FilenameEncodingRequired(unresolved),
+        options.json,
+    );
+    if options.json {
+        let mut document: serde_json::Value =
+            serde_json::from_str(&refusal.text).unwrap_or_default();
+        if let Some(data) = document
+            .get_mut("data")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            data.insert(
+                "retained_output".into(),
+                serde_json::json!(report.destination),
+            );
+            data.insert("extraction".into(), serde_json::json!(report));
+        }
+        return Output {
+            code: refusal.code,
+            text: format!("{document}\n"),
+        };
+    }
+    let destination = escape_display(&report.destination);
+    Output {
+        code: refusal.code,
+        text: format!(
+            "{}The entries before that name were extracted into {destination}, which stays. Remove that folder or choose another --output, then run the command again with the choice.\nRetained output: {destination}\nCompleted entries: {}\nFiles written: {}\n",
+            refusal.text,
+            report.completed_entries.len(),
+            report.files_written,
+        ),
     }
 }
 

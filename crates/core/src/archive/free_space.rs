@@ -89,16 +89,17 @@ pub(crate) fn check_needed(space: Option<Space>, needed: u64) -> Result<(), Arch
 }
 
 /// A file sink that stops once the destination volume has less than the
-/// reserve free. `volume` is a second handle to the file being written, so
-/// the query asks the volume the bytes actually go to.
-pub(crate) struct SpaceGuard<'a> {
+/// reserve free. `volume` is a second handle to the file being written, or
+/// to the folder it is in, so the query asks the volume the bytes actually
+/// go to.
+pub(crate) struct SpaceGuard<'a, V = cap_std::fs::File> {
     inner: &'a mut dyn io::Write,
-    volume: cap_std::fs::File,
+    volume: V,
     unchecked: u64,
 }
 
-impl<'a> SpaceGuard<'a> {
-    pub(crate) fn new(inner: &'a mut dyn io::Write, volume: cap_std::fs::File) -> Self {
+impl<'a, V: OnVolume> SpaceGuard<'a, V> {
+    pub(crate) fn new(inner: &'a mut dyn io::Write, volume: V) -> Self {
         Self {
             inner,
             volume,
@@ -108,7 +109,7 @@ impl<'a> SpaceGuard<'a> {
     }
 }
 
-impl io::Write for SpaceGuard<'_> {
+impl<V: OnVolume> io::Write for SpaceGuard<'_, V> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if self.unchecked >= CHECK_INTERVAL {
             self.unchecked = 0;
@@ -372,6 +373,26 @@ mod tests {
     }
 
     const MIB: u64 = 1024 * 1024;
+
+    /// An extraction asks about the volume through the handle of the
+    /// folder it writes a file in, which on Linux is an `O_PATH` handle:
+    /// the system must answer for it as for the file.
+    #[test]
+    fn a_folder_handle_answers_for_its_volume_as_a_file_does() {
+        let path =
+            std::env::temp_dir().join(format!("arcforge-volume-handle-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        let dir = cap_std::fs::Dir::open_ambient_dir(&path, cap_std::ambient_authority()).unwrap();
+        let file = dir.create("file").unwrap();
+        let (by_folder, by_file) = (volume_space(&dir), volume_space(&file));
+        drop((dir, file));
+        std::fs::remove_dir_all(&path).unwrap();
+        assert_eq!(by_folder.is_some(), by_file.is_some());
+        assert_eq!(
+            by_folder.map(|space| space.reserve),
+            by_file.map(|space| space.reserve)
+        );
+    }
 
     #[test]
     fn a_small_volume_keeps_a_twentieth_of_its_size() {

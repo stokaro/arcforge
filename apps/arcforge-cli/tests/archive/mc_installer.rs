@@ -104,7 +104,7 @@ esac
                     "host": digest(fs::read(&self.mc).unwrap()),
                     "cli": digest(fs::read(cli).unwrap()),
                     "callback": digest(include_bytes!(
-                        "../../../../integrations/midnight-commander/uarcforge"
+                        "../../midnight-commander/uarcforge"
                     ).to_vec()),
                 },
                 "invalid_cases": {},

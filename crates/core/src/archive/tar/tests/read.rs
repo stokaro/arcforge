@@ -784,6 +784,20 @@ fn undeclared_names_are_utf8_or_need_an_encoding() {
     );
 }
 
+#[test]
+fn raw_names_are_the_stored_bytes_in_lowercase_hex() {
+    // Bytes below 0x10 keep their leading zero, and bytes above 0x7f are
+    // not decoded: the raw name is what the header stores, `./` included.
+    let stored = b"./d\x01r/caf\xe9\x0a\xff.TXT";
+    let mut raw = Raw::default();
+    raw.header(&Header::new(Magic::Ustar, stored, b'0', 0));
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("raw.tar", &raw.end())).unwrap();
+    let expected = "2e2f6401722f636166e90aff2e545854";
+    assert_eq!(snapshot.entries[0].raw_name_hex, expected);
+    assert_eq!(snapshot.entries[0].raw_local_name_hex, expected);
+}
+
 /// `bytes` in Unix compress (LZW, block mode) as `compress(1)` reads it:
 /// literal 9-bit codes only, with a clear code before the code width would
 /// grow. After a clear the reader skips to the end of the current group of
@@ -983,6 +997,47 @@ fn every_compressed_tar_suffix_opens_in_one_step() {
             "{name}: {outcome:?}"
         );
     }
+}
+
+#[test]
+fn only_an_open_without_a_read_limit_reads_ahead_of_headers() {
+    let mut raw = Raw::default();
+    for index in 0..200 {
+        raw.file(Magic::Ustar, &format!("f{index}.txt"), b"data\n");
+        if index == 100 {
+            raw.file(Magic::Ustar, "big.bin", &noise(1024 * 1024, 5));
+        }
+    }
+    let tar = raw.end();
+    let folder = Folder::new();
+    let path = folder.write("small.tar", &tar);
+    let length = tar.len() as u64;
+    let opened = |limits: &ArchiveLimits| {
+        let snapshot = open_archive(
+            &path,
+            &FilenamePolicy::default(),
+            limits,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(snapshot.entries.len(), 201);
+        snapshot.bytes_read_opening().unwrap()
+    };
+    // Work the user starts reads the headers of small members in reads of
+    // up to 64 KiB, which take their data too, and only the header after
+    // the large member.
+    let unlimited = opened(&ArchiveLimits::user_started());
+    assert!(
+        (200 * 1024..300 * 1024).contains(&unlimited),
+        "{unlimited} of {length}"
+    );
+    // An open with a limit reads the headers alone, as before, even one
+    // the whole file fits.
+    let limited = opened(&ArchiveLimits {
+        max_read_bytes: 2 * length,
+        ..ArchiveLimits::default()
+    });
+    assert!(limited < 201 * 512 + 8 * 1024, "{limited} of {length}");
 }
 
 #[test]

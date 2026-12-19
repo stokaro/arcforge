@@ -1,0 +1,1743 @@
+{
+ "host": {
+  "system": "Linux",
+  "release": "7.3.8-1-t2-resolute",
+  "machine": "x86_64",
+  "cpus": 8,
+  "cpu": "Intel(R) Core(TM) i7-1060NG7 CPU @ 1.20GHz"
+ },
+ "runs": [
+  {
+   "round": 1,
+   "binary": "deflate-zlib-rs-detect-gzp",
+   "argv": [
+    "bin/deflate-zlib-rs-detect-gzp",
+    "parallel",
+    "compiler.tar",
+    "results/linux-parallel-keep/round1-deflate-zlib-rs-detect-gzp-compiler",
+    "--level",
+    "6",
+    "--runs",
+    "5",
+    "--blocks",
+    "65536,131072,262144",
+    "--threads",
+    "1,2,4,8"
+   ],
+   "started": "2026-12-19T12:43:30+0100",
+   "load_before": [
+    4.93310546875,
+    5.77880859375,
+    8.98828125
+   ],
+   "load_after": [
+    4.80419921875,
+    5.669921875,
+    8.8662109375
+   ],
+   "report": {
+    "available_parallelism": 8,
+    "backend": "zlib-rs",
+    "level": 6,
+    "results": [
+     {
+      "compressed_bytes": 5370988,
+      "timing": {
+       "cpu_ms": {
+        "median": 471.09,
+        "min": 425.08,
+        "samples": [
+         425.08,
+         439.15,
+         471.09,
+         480.01,
+         646.49
+        ]
+       },
+       "wall_ms": {
+        "median": 471.19,
+        "min": 425.22,
+        "samples": [
+         425.22,
+         439.18,
+         471.19,
+         480.12,
+         658.49
+        ]
+       }
+      },
+      "writer": "flate2-one-thread"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 469.29,
+        "min": 463.86,
+        "samples": [
+         463.86,
+         466.95,
+         469.29,
+         473.69,
+         484.45
+        ]
+       },
+       "wall_ms": {
+        "median": 469.34,
+        "min": 463.91,
+        "samples": [
+         463.91,
+         467.01,
+         469.34,
+         473.78,
+         484.54
+        ]
+       }
+      },
+      "writer": "blocks-t1-b64k"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 523.13,
+        "min": 478.19,
+        "samples": [
+         478.19,
+         491.61,
+         523.13,
+         580.32,
+         605.0
+        ]
+       },
+       "wall_ms": {
+        "median": 255.92,
+        "min": 233.76,
+        "samples": [
+         233.76,
+         240.65,
+         255.92,
+         283.4,
+         295.76
+        ]
+       }
+      },
+      "writer": "blocks-t2-b64k"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 628.42,
+        "min": 619.71,
+        "samples": [
+         619.71,
+         620.48,
+         628.42,
+         628.77,
+         704.29
+        ]
+       },
+       "wall_ms": {
+        "median": 154.92,
+        "min": 152.94,
+        "samples": [
+         152.94,
+         153.24,
+         154.92,
+         154.93,
+         174.37
+        ]
+       }
+      },
+      "writer": "blocks-t4-b64k"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 972.28,
+        "min": 908.69,
+        "samples": [
+         908.69,
+         950.22,
+         972.28,
+         979.36,
+         979.86
+        ]
+       },
+       "wall_ms": {
+        "median": 133.68,
+        "min": 127.03,
+        "samples": [
+         127.03,
+         130.64,
+         133.68,
+         134.03,
+         134.3
+        ]
+       }
+      },
+      "writer": "blocks-t8-b64k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 522.82,
+        "min": 487.15,
+        "samples": [
+         487.15,
+         502.36,
+         522.82,
+         523.88,
+         529.25
+        ]
+       },
+       "wall_ms": {
+        "median": 522.86,
+        "min": 487.24,
+        "samples": [
+         487.24,
+         502.39,
+         522.86,
+         523.99,
+         529.34
+        ]
+       }
+      },
+      "writer": "blocks-t1-b128k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 517.81,
+        "min": 497.52,
+        "samples": [
+         497.52,
+         505.44,
+         517.81,
+         534.47,
+         683.28
+        ]
+       },
+       "wall_ms": {
+        "median": 254.75,
+        "min": 245.01,
+        "samples": [
+         245.01,
+         252.84,
+         254.75,
+         262.44,
+         338.9
+        ]
+       }
+      },
+      "writer": "blocks-t2-b128k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 638.49,
+        "min": 598.31,
+        "samples": [
+         598.31,
+         626.24,
+         638.49,
+         644.86,
+         756.81
+        ]
+       },
+       "wall_ms": {
+        "median": 158.64,
+        "min": 148.63,
+        "samples": [
+         148.63,
+         155.4,
+         158.64,
+         160.5,
+         188.11
+        ]
+       }
+      },
+      "writer": "blocks-t4-b128k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 964.06,
+        "min": 932.61,
+        "samples": [
+         932.61,
+         938.7,
+         964.06,
+         973.0,
+         975.15
+        ]
+       },
+       "wall_ms": {
+        "median": 159.15,
+        "min": 144.85,
+        "samples": [
+         144.85,
+         155.48,
+         159.15,
+         159.9,
+         173.07
+        ]
+       }
+      },
+      "writer": "blocks-t8-b128k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 521.12,
+        "min": 444.1,
+        "samples": [
+         444.1,
+         511.45,
+         521.12,
+         705.41,
+         719.13
+        ]
+       },
+       "wall_ms": {
+        "median": 521.21,
+        "min": 444.17,
+        "samples": [
+         444.17,
+         511.54,
+         521.21,
+         705.57,
+         719.33
+        ]
+       }
+      },
+      "writer": "blocks-t1-b256k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 545.42,
+        "min": 474.98,
+        "samples": [
+         474.98,
+         505.0,
+         545.42,
+         557.84,
+         789.76
+        ]
+       },
+       "wall_ms": {
+        "median": 270.8,
+        "min": 234.81,
+        "samples": [
+         234.81,
+         250.01,
+         270.8,
+         276.31,
+         389.88
+        ]
+       }
+      },
+      "writer": "blocks-t2-b256k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 602.62,
+        "min": 543.3,
+        "samples": [
+         543.3,
+         570.23,
+         602.62,
+         1025.44,
+         1104.02
+        ]
+       },
+       "wall_ms": {
+        "median": 150.87,
+        "min": 135.77,
+        "samples": [
+         135.77,
+         143.53,
+         150.87,
+         256.36,
+         276.63
+        ]
+       }
+      },
+      "writer": "blocks-t4-b256k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 1039.34,
+        "min": 918.48,
+        "samples": [
+         918.48,
+         919.85,
+         1039.34,
+         1337.26,
+         1357.23
+        ]
+       },
+       "wall_ms": {
+        "median": 154.94,
+        "min": 142.8,
+        "samples": [
+         142.8,
+         144.75,
+         154.94,
+         180.39,
+         206.46
+        ]
+       }
+      },
+      "writer": "blocks-t8-b256k"
+     },
+     {
+      "compressed_bytes": 5536255,
+      "timing": {
+       "cpu_ms": {
+        "median": 877.29,
+        "min": 828.46,
+        "samples": [
+         828.46,
+         836.38,
+         877.29,
+         986.58,
+         1299.53
+        ]
+       },
+       "wall_ms": {
+        "median": 154.53,
+        "min": 126.56,
+        "samples": [
+         126.56,
+         146.5,
+         154.53,
+         154.64,
+         170.63
+        ]
+       }
+      },
+      "writer": "gzp-t8"
+     }
+    ],
+    "runs": 5,
+    "tar": {
+     "bytes": 27402240,
+     "path": "compiler.tar"
+    }
+   }
+  },
+  {
+   "round": 1,
+   "binary": "deflate-zlib-rs-detect-gzp",
+   "argv": [
+    "bin/deflate-zlib-rs-detect-gzp",
+    "parallel",
+    "corpus.tar",
+    "results/linux-parallel-keep/round1-deflate-zlib-rs-detect-gzp-corpus",
+    "--level",
+    "6",
+    "--runs",
+    "5",
+    "--blocks",
+    "65536,131072,262144",
+    "--threads",
+    "1,2,4,8"
+   ],
+   "started": "2026-12-19T12:43:55+0100",
+   "load_before": [
+    4.80419921875,
+    5.669921875,
+    8.8662109375
+   ],
+   "load_after": [
+    5.86865234375,
+    5.8525390625,
+    8.8740234375
+   ],
+   "report": {
+    "available_parallelism": 8,
+    "backend": "zlib-rs",
+    "level": 6,
+    "results": [
+     {
+      "compressed_bytes": 8455161,
+      "timing": {
+       "cpu_ms": {
+        "median": 378.18,
+        "min": 258.69,
+        "samples": [
+         258.69,
+         263.05,
+         378.18,
+         433.98,
+         511.79
+        ]
+       },
+       "wall_ms": {
+        "median": 378.25,
+        "min": 258.76,
+        "samples": [
+         258.76,
+         263.1,
+         378.25,
+         447.24,
+         511.94
+        ]
+       }
+      },
+      "writer": "flate2-one-thread"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 289.58,
+        "min": 264.2,
+        "samples": [
+         264.2,
+         280.01,
+         289.58,
+         502.14,
+         527.37
+        ]
+       },
+       "wall_ms": {
+        "median": 289.6,
+        "min": 264.25,
+        "samples": [
+         264.25,
+         280.07,
+         289.6,
+         502.28,
+         527.55
+        ]
+       }
+      },
+      "writer": "blocks-t1-b64k"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 533.81,
+        "min": 305.07,
+        "samples": [
+         305.07,
+         498.9,
+         533.81,
+         535.44,
+         537.0
+        ]
+       },
+       "wall_ms": {
+        "median": 262.25,
+        "min": 150.5,
+        "samples": [
+         150.5,
+         246.4,
+         262.25,
+         264.38,
+         265.03
+        ]
+       }
+      },
+      "writer": "blocks-t2-b64k"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 378.27,
+        "min": 337.48,
+        "samples": [
+         337.48,
+         357.93,
+         378.27,
+         399.22,
+         419.2
+        ]
+       },
+       "wall_ms": {
+        "median": 92.43,
+        "min": 84.46,
+        "samples": [
+         84.46,
+         89.61,
+         92.43,
+         100.06,
+         105.44
+        ]
+       }
+      },
+      "writer": "blocks-t4-b64k"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 783.36,
+        "min": 550.07,
+        "samples": [
+         550.07,
+         579.2,
+         783.36,
+         800.66,
+         819.83
+        ]
+       },
+       "wall_ms": {
+        "median": 108.67,
+        "min": 76.37,
+        "samples": [
+         76.37,
+         81.44,
+         108.67,
+         122.0,
+         122.48
+        ]
+       }
+      },
+      "writer": "blocks-t8-b64k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 288.88,
+        "min": 279.84,
+        "samples": [
+         279.84,
+         283.69,
+         288.88,
+         369.72,
+         518.16
+        ]
+       },
+       "wall_ms": {
+        "median": 288.92,
+        "min": 279.87,
+        "samples": [
+         279.87,
+         283.72,
+         288.92,
+         369.8,
+         518.28
+        ]
+       }
+      },
+      "writer": "blocks-t1-b128k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 265.71,
+        "min": 246.75,
+        "samples": [
+         246.75,
+         260.78,
+         265.71,
+         281.24,
+         285.24
+        ]
+       },
+       "wall_ms": {
+        "median": 132.05,
+        "min": 122.74,
+        "samples": [
+         122.74,
+         129.97,
+         132.05,
+         139.25,
+         139.77
+        ]
+       }
+      },
+      "writer": "blocks-t2-b128k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 488.79,
+        "min": 345.72,
+        "samples": [
+         345.72,
+         392.6,
+         488.79,
+         516.67,
+         538.92
+        ]
+       },
+       "wall_ms": {
+        "median": 124.67,
+        "min": 87.64,
+        "samples": [
+         87.64,
+         96.93,
+         124.67,
+         130.76,
+         135.28
+        ]
+       }
+      },
+      "writer": "blocks-t4-b128k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 778.76,
+        "min": 748.61,
+        "samples": [
+         748.61,
+         755.46,
+         778.76,
+         788.03,
+         798.37
+        ]
+       },
+       "wall_ms": {
+        "median": 111.63,
+        "min": 105.19,
+        "samples": [
+         105.19,
+         108.35,
+         111.63,
+         113.53,
+         114.19
+        ]
+       }
+      },
+      "writer": "blocks-t8-b128k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 271.26,
+        "min": 247.08,
+        "samples": [
+         247.08,
+         251.84,
+         271.26,
+         488.87,
+         497.3
+        ]
+       },
+       "wall_ms": {
+        "median": 271.33,
+        "min": 247.12,
+        "samples": [
+         247.12,
+         251.87,
+         271.33,
+         488.98,
+         497.44
+        ]
+       }
+      },
+      "writer": "blocks-t1-b256k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 270.72,
+        "min": 243.86,
+        "samples": [
+         243.86,
+         263.43,
+         270.72,
+         273.98,
+         300.85
+        ]
+       },
+       "wall_ms": {
+        "median": 134.74,
+        "min": 119.75,
+        "samples": [
+         119.75,
+         130.95,
+         134.74,
+         135.92,
+         149.88
+        ]
+       }
+      },
+      "writer": "blocks-t2-b256k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 355.43,
+        "min": 328.82,
+        "samples": [
+         328.82,
+         344.37,
+         355.43,
+         367.42,
+         386.04
+        ]
+       },
+       "wall_ms": {
+        "median": 88.93,
+        "min": 82.13,
+        "samples": [
+         82.13,
+         86.77,
+         88.93,
+         91.86,
+         96.67
+        ]
+       }
+      },
+      "writer": "blocks-t4-b256k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 526.71,
+        "min": 498.92,
+        "samples": [
+         498.92,
+         508.59,
+         526.71,
+         527.9,
+         538.21
+        ]
+       },
+       "wall_ms": {
+        "median": 73.39,
+        "min": 69.5,
+        "samples": [
+         69.5,
+         72.11,
+         73.39,
+         75.21,
+         77.97
+        ]
+       }
+      },
+      "writer": "blocks-t8-b256k"
+     },
+     {
+      "compressed_bytes": 8457497,
+      "timing": {
+       "cpu_ms": {
+        "median": 491.19,
+        "min": 485.61,
+        "samples": [
+         485.61,
+         490.74,
+         491.19,
+         501.84,
+         508.11
+        ]
+       },
+       "wall_ms": {
+        "median": 79.69,
+        "min": 70.54,
+        "samples": [
+         70.54,
+         75.03,
+         79.69,
+         81.41,
+         81.84
+        ]
+       }
+      },
+      "writer": "gzp-t8"
+     }
+    ],
+    "runs": 5,
+    "tar": {
+     "bytes": 10588160,
+     "path": "corpus.tar"
+    }
+   }
+  },
+  {
+   "round": 2,
+   "binary": "deflate-zlib-rs-detect-gzp",
+   "argv": [
+    "bin/deflate-zlib-rs-detect-gzp",
+    "parallel",
+    "compiler.tar",
+    "results/linux-parallel-keep/round2-deflate-zlib-rs-detect-gzp-compiler",
+    "--level",
+    "6",
+    "--runs",
+    "5",
+    "--blocks",
+    "65536,131072,262144",
+    "--threads",
+    "1,2,4,8"
+   ],
+   "started": "2026-12-19T12:44:11+0100",
+   "load_before": [
+    5.86865234375,
+    5.8525390625,
+    8.8740234375
+   ],
+   "load_after": [
+    5.22265625,
+    5.68994140625,
+    8.73876953125
+   ],
+   "report": {
+    "available_parallelism": 8,
+    "backend": "zlib-rs",
+    "level": 6,
+    "results": [
+     {
+      "compressed_bytes": 5370988,
+      "timing": {
+       "cpu_ms": {
+        "median": 416.47,
+        "min": 409.55,
+        "samples": [
+         409.55,
+         414.49,
+         416.47,
+         426.0,
+         427.55
+        ]
+       },
+       "wall_ms": {
+        "median": 416.51,
+        "min": 409.61,
+        "samples": [
+         409.61,
+         414.59,
+         416.51,
+         426.06,
+         427.61
+        ]
+       }
+      },
+      "writer": "flate2-one-thread"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 471.07,
+        "min": 458.19,
+        "samples": [
+         458.19,
+         466.37,
+         471.07,
+         477.66,
+         480.83
+        ]
+       },
+       "wall_ms": {
+        "median": 471.14,
+        "min": 458.26,
+        "samples": [
+         458.26,
+         466.61,
+         471.14,
+         477.8,
+         480.91
+        ]
+       }
+      },
+      "writer": "blocks-t1-b64k"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 550.22,
+        "min": 469.28,
+        "samples": [
+         469.28,
+         523.13,
+         550.22,
+         561.1,
+         565.79
+        ]
+       },
+       "wall_ms": {
+        "median": 269.57,
+        "min": 229.46,
+        "samples": [
+         229.46,
+         255.82,
+         269.57,
+         274.52,
+         277.12
+        ]
+       }
+      },
+      "writer": "blocks-t2-b64k"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 628.23,
+        "min": 616.38,
+        "samples": [
+         616.38,
+         620.86,
+         628.23,
+         671.0,
+         688.05
+        ]
+       },
+       "wall_ms": {
+        "median": 154.95,
+        "min": 152.27,
+        "samples": [
+         152.27,
+         153.19,
+         154.95,
+         165.49,
+         169.54
+        ]
+       }
+      },
+      "writer": "blocks-t4-b64k"
+     },
+     {
+      "compressed_bytes": 5378635,
+      "timing": {
+       "cpu_ms": {
+        "median": 943.42,
+        "min": 899.37,
+        "samples": [
+         899.37,
+         942.76,
+         943.42,
+         970.56,
+         976.16
+        ]
+       },
+       "wall_ms": {
+        "median": 129.79,
+        "min": 126.14,
+        "samples": [
+         126.14,
+         129.39,
+         129.79,
+         131.55,
+         139.73
+        ]
+       }
+      },
+      "writer": "blocks-t8-b64k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 485.92,
+        "min": 478.25,
+        "samples": [
+         478.25,
+         479.53,
+         485.92,
+         504.77,
+         538.91
+        ]
+       },
+       "wall_ms": {
+        "median": 486.04,
+        "min": 478.3,
+        "samples": [
+         478.3,
+         479.61,
+         486.04,
+         504.86,
+         538.97
+        ]
+       }
+      },
+      "writer": "blocks-t1-b128k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 499.0,
+        "min": 487.75,
+        "samples": [
+         487.75,
+         489.63,
+         499.0,
+         530.51,
+         541.65
+        ]
+       },
+       "wall_ms": {
+        "median": 246.43,
+        "min": 239.48,
+        "samples": [
+         239.48,
+         240.61,
+         246.43,
+         260.48,
+         265.98
+        ]
+       }
+      },
+      "writer": "blocks-t2-b128k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 605.07,
+        "min": 581.87,
+        "samples": [
+         581.87,
+         594.22,
+         605.07,
+         636.82,
+         663.58
+        ]
+       },
+       "wall_ms": {
+        "median": 150.37,
+        "min": 144.66,
+        "samples": [
+         144.66,
+         147.64,
+         150.37,
+         158.77,
+         165.05
+        ]
+       }
+      },
+      "writer": "blocks-t4-b128k"
+     },
+     {
+      "compressed_bytes": 5373557,
+      "timing": {
+       "cpu_ms": {
+        "median": 929.34,
+        "min": 908.05,
+        "samples": [
+         908.05,
+         920.89,
+         929.34,
+         955.16,
+         1004.89
+        ]
+       },
+       "wall_ms": {
+        "median": 154.4,
+        "min": 128.77,
+        "samples": [
+         128.77,
+         140.66,
+         154.4,
+         178.79,
+         223.93
+        ]
+       }
+      },
+      "writer": "blocks-t8-b128k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 422.32,
+        "min": 391.34,
+        "samples": [
+         391.34,
+         395.0,
+         422.32,
+         467.88,
+         719.89
+        ]
+       },
+       "wall_ms": {
+        "median": 422.47,
+        "min": 391.46,
+        "samples": [
+         391.46,
+         395.14,
+         422.47,
+         468.17,
+         720.31
+        ]
+       }
+      },
+      "writer": "blocks-t1-b256k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 457.1,
+        "min": 409.64,
+        "samples": [
+         409.64,
+         438.05,
+         457.1,
+         546.33,
+         930.62
+        ]
+       },
+       "wall_ms": {
+        "median": 225.26,
+        "min": 203.07,
+        "samples": [
+         203.07,
+         216.89,
+         225.26,
+         270.07,
+         462.74
+        ]
+       }
+      },
+      "writer": "blocks-t2-b256k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 613.23,
+        "min": 497.26,
+        "samples": [
+         497.26,
+         549.31,
+         613.23,
+         630.98,
+         970.98
+        ]
+       },
+       "wall_ms": {
+        "median": 154.14,
+        "min": 124.19,
+        "samples": [
+         124.19,
+         137.35,
+         154.14,
+         157.62,
+         240.64
+        ]
+       }
+      },
+      "writer": "blocks-t4-b256k"
+     },
+     {
+      "compressed_bytes": 5372899,
+      "timing": {
+       "cpu_ms": {
+        "median": 1324.22,
+        "min": 898.56,
+        "samples": [
+         898.56,
+         1073.5,
+         1324.22,
+         1342.4,
+         1344.62
+        ]
+       },
+       "wall_ms": {
+        "median": 177.34,
+        "min": 136.51,
+        "samples": [
+         136.51,
+         176.06,
+         177.34,
+         212.35,
+         218.08
+        ]
+       }
+      },
+      "writer": "blocks-t8-b256k"
+     },
+     {
+      "compressed_bytes": 5536255,
+      "timing": {
+       "cpu_ms": {
+        "median": 828.64,
+        "min": 743.56,
+        "samples": [
+         743.56,
+         801.77,
+         828.64,
+         843.91,
+         879.89
+        ]
+       },
+       "wall_ms": {
+        "median": 112.13,
+        "min": 107.26,
+        "samples": [
+         107.26,
+         109.57,
+         112.13,
+         113.36,
+         136.96
+        ]
+       }
+      },
+      "writer": "gzp-t8"
+     }
+    ],
+    "runs": 5,
+    "tar": {
+     "bytes": 27402240,
+     "path": "compiler.tar"
+    }
+   }
+  },
+  {
+   "round": 2,
+   "binary": "deflate-zlib-rs-detect-gzp",
+   "argv": [
+    "bin/deflate-zlib-rs-detect-gzp",
+    "parallel",
+    "corpus.tar",
+    "results/linux-parallel-keep/round2-deflate-zlib-rs-detect-gzp-corpus",
+    "--level",
+    "6",
+    "--runs",
+    "5",
+    "--blocks",
+    "65536,131072,262144",
+    "--threads",
+    "1,2,4,8"
+   ],
+   "started": "2026-12-19T12:44:34+0100",
+   "load_before": [
+    5.22265625,
+    5.68994140625,
+    8.73876953125
+   ],
+   "load_after": [
+    4.501953125,
+    5.50830078125,
+    8.6298828125
+   ],
+   "report": {
+    "available_parallelism": 8,
+    "backend": "zlib-rs",
+    "level": 6,
+    "results": [
+     {
+      "compressed_bytes": 8455161,
+      "timing": {
+       "cpu_ms": {
+        "median": 303.06,
+        "min": 240.52,
+        "samples": [
+         240.52,
+         248.34,
+         303.06,
+         439.09,
+         505.45
+        ]
+       },
+       "wall_ms": {
+        "median": 303.12,
+        "min": 240.57,
+        "samples": [
+         240.57,
+         248.39,
+         303.12,
+         439.21,
+         505.53
+        ]
+       }
+      },
+      "writer": "flate2-one-thread"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 272.43,
+        "min": 252.28,
+        "samples": [
+         252.28,
+         259.52,
+         272.43,
+         474.99,
+         533.37
+        ]
+       },
+       "wall_ms": {
+        "median": 272.47,
+        "min": 252.31,
+        "samples": [
+         252.31,
+         259.55,
+         272.47,
+         475.09,
+         533.43
+        ]
+       }
+      },
+      "writer": "blocks-t1-b64k"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 277.87,
+        "min": 270.62,
+        "samples": [
+         270.62,
+         270.65,
+         277.87,
+         278.16,
+         301.38
+        ]
+       },
+       "wall_ms": {
+        "median": 137.51,
+        "min": 131.84,
+        "samples": [
+         131.84,
+         134.08,
+         137.51,
+         138.15,
+         149.14
+        ]
+       }
+      },
+      "writer": "blocks-t2-b64k"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 350.71,
+        "min": 335.74,
+        "samples": [
+         335.74,
+         345.9,
+         350.71,
+         351.36,
+         409.37
+        ]
+       },
+       "wall_ms": {
+        "median": 86.58,
+        "min": 84.04,
+        "samples": [
+         84.04,
+         86.18,
+         86.58,
+         87.98,
+         103.18
+        ]
+       }
+      },
+      "writer": "blocks-t4-b64k"
+     },
+     {
+      "compressed_bytes": 8457518,
+      "timing": {
+       "cpu_ms": {
+        "median": 546.58,
+        "min": 530.23,
+        "samples": [
+         530.23,
+         544.96,
+         546.58,
+         562.0,
+         562.45
+        ]
+       },
+       "wall_ms": {
+        "median": 77.01,
+        "min": 76.39,
+        "samples": [
+         76.39,
+         76.72,
+         77.01,
+         78.69,
+         81.54
+        ]
+       }
+      },
+      "writer": "blocks-t8-b64k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 282.96,
+        "min": 273.75,
+        "samples": [
+         273.75,
+         275.67,
+         282.96,
+         293.72,
+         315.68
+        ]
+       },
+       "wall_ms": {
+        "median": 283.04,
+        "min": 273.79,
+        "samples": [
+         273.79,
+         275.71,
+         283.04,
+         293.74,
+         315.71
+        ]
+       }
+      },
+      "writer": "blocks-t1-b128k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 281.86,
+        "min": 251.74,
+        "samples": [
+         251.74,
+         268.82,
+         281.86,
+         283.41,
+         293.16
+        ]
+       },
+       "wall_ms": {
+        "median": 139.69,
+        "min": 125.04,
+        "samples": [
+         125.04,
+         131.61,
+         139.69,
+         140.83,
+         145.32
+        ]
+       }
+      },
+      "writer": "blocks-t2-b128k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 385.48,
+        "min": 329.35,
+        "samples": [
+         329.35,
+         350.66,
+         385.48,
+         435.34,
+         475.49
+        ]
+       },
+       "wall_ms": {
+        "median": 97.72,
+        "min": 83.89,
+        "samples": [
+         83.89,
+         88.78,
+         97.72,
+         110.72,
+         119.33
+        ]
+       }
+      },
+      "writer": "blocks-t4-b128k"
+     },
+     {
+      "compressed_bytes": 8456430,
+      "timing": {
+       "cpu_ms": {
+        "median": 573.16,
+        "min": 552.05,
+        "samples": [
+         552.05,
+         569.96,
+         573.16,
+         574.36,
+         577.25
+        ]
+       },
+       "wall_ms": {
+        "median": 90.42,
+        "min": 85.0,
+        "samples": [
+         85.0,
+         87.81,
+         90.42,
+         97.55,
+         119.95
+        ]
+       }
+      },
+      "writer": "blocks-t8-b128k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 234.91,
+        "min": 230.57,
+        "samples": [
+         230.57,
+         232.03,
+         234.91,
+         241.87,
+         245.34
+        ]
+       },
+       "wall_ms": {
+        "median": 234.93,
+        "min": 230.69,
+        "samples": [
+         230.69,
+         232.08,
+         234.93,
+         241.9,
+         245.37
+        ]
+       }
+      },
+      "writer": "blocks-t1-b256k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 271.16,
+        "min": 259.09,
+        "samples": [
+         259.09,
+         271.04,
+         271.16,
+         281.6,
+         298.11
+        ]
+       },
+       "wall_ms": {
+        "median": 134.6,
+        "min": 129.28,
+        "samples": [
+         129.28,
+         132.66,
+         134.6,
+         140.19,
+         148.23
+        ]
+       }
+      },
+      "writer": "blocks-t2-b256k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 393.97,
+        "min": 322.6,
+        "samples": [
+         322.6,
+         353.67,
+         393.97,
+         412.85,
+         424.18
+        ]
+       },
+       "wall_ms": {
+        "median": 99.84,
+        "min": 79.83,
+        "samples": [
+         79.83,
+         89.0,
+         99.84,
+         104.45,
+         108.02
+        ]
+       }
+      },
+      "writer": "blocks-t4-b256k"
+     },
+     {
+      "compressed_bytes": 8455792,
+      "timing": {
+       "cpu_ms": {
+        "median": 539.67,
+        "min": 536.7,
+        "samples": [
+         536.7,
+         539.38,
+         539.67,
+         540.86,
+         544.56
+        ]
+       },
+       "wall_ms": {
+        "median": 82.66,
+        "min": 76.46,
+        "samples": [
+         76.46,
+         78.96,
+         82.66,
+         82.76,
+         82.89
+        ]
+       }
+      },
+      "writer": "blocks-t8-b256k"
+     },
+     {
+      "compressed_bytes": 8457497,
+      "timing": {
+       "cpu_ms": {
+        "median": 516.23,
+        "min": 496.92,
+        "samples": [
+         496.92,
+         501.23,
+         516.23,
+         522.91,
+         525.46
+        ]
+       },
+       "wall_ms": {
+        "median": 78.84,
+        "min": 76.28,
+        "samples": [
+         76.28,
+         77.23,
+         78.84,
+         84.09,
+         87.99
+        ]
+       }
+      },
+      "writer": "gzp-t8"
+     }
+    ],
+    "runs": 5,
+    "tar": {
+     "bytes": 10588160,
+     "path": "corpus.tar"
+    }
+   }
+  }
+ ]
+}

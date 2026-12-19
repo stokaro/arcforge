@@ -284,10 +284,13 @@ fn keep_what_could_not_be_published(place: &Place) {
         let session = Session::start(&place.root()).unwrap();
         let _journal = journal_into(&session);
         provider::fail_next_replace(std::io::ErrorKind::PermissionDenied);
-        match save(&snapshot, &removed, SaveTarget::ReplaceSource) {
+        let kept = match save(&snapshot, &removed, SaveTarget::ReplaceSource) {
             Err(ArchiveError::SaveNotPublished { recovery_path, .. }) => recovery_path,
             other => panic!("{:?}", other.map(|_| ())),
-        }
+        };
+        drop(_journal);
+        end_session(session);
+        kept
     };
     assert_eq!(fs::read(&source).unwrap(), original);
     assert_eq!(entry_names(&open_path(Path::new(&kept))), expected);

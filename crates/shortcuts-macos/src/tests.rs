@@ -405,6 +405,49 @@ fn progress_is_split_between_phases() {
 }
 
 #[test]
+fn an_empty_text_counts_as_a_parameter_left_empty() {
+    let root = tempfile::tempdir().unwrap();
+    let inputs = inputs(root.path());
+    let out = root.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let request = serde_json::json!({
+        "operation": "create",
+        "inputs": inputs,
+        "folder": out,
+        "format": "",
+        "name": " ",
+        "preset": "",
+    });
+    let parsed: Request = serde_json::from_value(request.clone()).unwrap();
+    let Request::Create(parsed) = parsed else {
+        panic!("not a creation")
+    };
+    assert_eq!(
+        (parsed.format, parsed.name, parsed.preset),
+        (None, None, None)
+    );
+    // The edition's default format and a name from the files, as with no value.
+    let outcome: serde_json::Value =
+        serde_json::from_str(&crate::run_json(&request.to_string(), &Job::new())).unwrap();
+    assert_eq!(outcome["status"], "completed", "{outcome}");
+    assert_eq!(names(&out), ["Photos.zip"]);
+    let parsed: Request = serde_json::from_str(
+        r#"{"operation":"extract","archive":"/a.zip","folder":"/out","name":"","preset":"  "}"#,
+    )
+    .unwrap();
+    let Request::Extract(parsed) = parsed else {
+        panic!("not an extraction")
+    };
+    assert_eq!((parsed.name, parsed.preset), (None, None));
+    // A format that is there but unknown is still refused.
+    let mut unknown = request;
+    unknown["format"] = "zipp".into();
+    let outcome: serde_json::Value =
+        serde_json::from_str(&crate::run_json(&unknown.to_string(), &Job::new())).unwrap();
+    assert_eq!(outcome["error"]["code"], "invalid_argument", "{outcome}");
+}
+
+#[test]
 fn the_json_forms_are_the_ones_swift_reads() {
     let request = r#"{"operation":"extract","archive":"/a.zip","folder":"/out","if_exists":"keep_both","keep_partial":true}"#;
     let parsed: Request = serde_json::from_str(request).unwrap();

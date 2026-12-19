@@ -1,0 +1,1018 @@
+{
+ "host": {
+  "machine": "MacBook Air, Intel Core i7-1060NG7, 8 threads",
+  "os": "Ubuntu, Linux 7.3.8-1-t2-resolute, x86_64",
+  "date": "2026-12-19",
+  "tools": {
+   "hyperfine": "2.0.0",
+   "strace": "6.19",
+   "gnu_tar": "1.35",
+   "python": "3.14.4",
+   "rustc": "1.100.1"
+  }
+ },
+ "builds": {
+  "0a35489e6": "base",
+  "43f2142c0": "c877",
+  "ae434a911": "c873",
+  "f50501468": "c876",
+  "a4683b6df": "c873b"
+ },
+ "build_command": "cargo build --locked --release -p arcforge-cli",
+ "inputs": {
+  "rust": "Rust 1.65.0 source tree, 39,522 entries (36,804 files, 2,716 folders, 2 symbolic links)",
+  "compiler": "its compiler folder, 2,487 entries (2,163 files, 324 folders)",
+  "input.tar": "GNU tar 1.35 of rust, 120,524,800 bytes",
+  "input.zip": "Info-ZIP of compiler",
+  "base.tar": "the TAR of rust that 0a35489e6 writes, 160,716,800 bytes"
+ },
+ "strace_c_f": {
+  "commands": {
+   "create-tar": "afc create o.tar rust",
+   "test-tar": "afc test o.tar (the TAR the same build wrote)",
+   "create-zip": "afc create o.zip compiler",
+   "test-zip": "afc test o.zip (the ZIP the same build wrote)",
+   "extract-zip": "afc extract input.zip -o outdir"
+  },
+  "by_commit": {
+   "0a35489e6": {
+    "create-tar": {
+     "total": 805172,
+     "top": {
+      "pread64": 353201,
+      "statx": 160862,
+      "close": 95409,
+      "read": 73859,
+      "openat2": 44977,
+      "openat": 42270,
+      "write": 17162,
+      "fcntl": 10881
+     }
+    },
+    "test-tar": {
+     "total": 198122,
+     "top": {
+      "pread64": 197641,
+      "brk": 220,
+      "mmap": 42,
+      "read": 36,
+      "statx": 28,
+      "munmap": 23,
+      "close": 19,
+      "fcntl": 17
+     }
+    },
+    "create-zip": {
+     "total": 153888,
+     "top": {
+      "statx": 40220,
+      "read": 31112,
+      "lseek": 26724,
+      "fcntl": 21237,
+      "close": 16949,
+      "openat": 12806,
+      "openat2": 3159,
+      "write": 789
+     }
+    },
+    "test-zip": {
+     "total": 123360,
+     "top": {
+      "statx": 29909,
+      "lseek": 26720,
+      "read": 26700,
+      "fcntl": 19939,
+      "close": 9979,
+      "openat": 9974,
+      "brk": 30,
+      "mmap": 25
+     }
+    },
+    "extract-zip": {
+     "total": 140725,
+     "top": {
+      "statx": 35224,
+      "lseek": 24881,
+      "read": 24865,
+      "fcntl": 19949,
+      "close": 14961,
+      "openat": 9978,
+      "openat2": 4974,
+      "write": 3244
+     }
+    },
+    "tar_bytes": 160716800,
+    "zip_bytes": 6300810
+   },
+   "43f2142c0": {
+    "create-tar": {
+     "total": 562675,
+     "top": {
+      "statx": 160862,
+      "pread64": 116075,
+      "close": 95409,
+      "read": 73859,
+      "openat2": 44977,
+      "openat": 42270,
+      "write": 11794,
+      "fcntl": 10881
+     }
+    },
+    "test-tar": {
+     "total": 79548,
+     "top": {
+      "pread64": 79078,
+      "brk": 209,
+      "mmap": 42,
+      "read": 36,
+      "statx": 28,
+      "munmap": 23,
+      "close": 19,
+      "fcntl": 17
+     }
+    },
+    "create-zip": {
+     "total": 153887,
+     "top": {
+      "statx": 40220,
+      "read": 31112,
+      "lseek": 26724,
+      "fcntl": 21237,
+      "close": 16949,
+      "openat": 12806,
+      "openat2": 3159,
+      "write": 789
+     }
+    },
+    "test-zip": {
+     "total": 123360,
+     "top": {
+      "statx": 29909,
+      "lseek": 26720,
+      "read": 26700,
+      "fcntl": 19939,
+      "close": 9979,
+      "openat": 9974,
+      "brk": 30,
+      "mmap": 25
+     }
+    },
+    "extract-zip": {
+     "total": 140725,
+     "top": {
+      "statx": 35224,
+      "lseek": 24881,
+      "read": 24865,
+      "fcntl": 19949,
+      "close": 14961,
+      "openat": 9978,
+      "openat2": 4974,
+      "write": 3244
+     }
+    },
+    "tar_bytes": 120248320,
+    "zip_bytes": 6300810
+   },
+   "ae434a911": {
+    "create-tar": {
+     "total": 448700,
+     "top": {
+      "statx": 160862,
+      "close": 95409,
+      "read": 73859,
+      "openat2": 44977,
+      "openat": 42270,
+      "write": 11794,
+      "fcntl": 10881,
+      "getdents64": 6046
+     }
+    },
+    "test-tar": {
+     "total": 41659,
+     "top": {
+      "pread64": 41189,
+      "brk": 209,
+      "mmap": 42,
+      "read": 36,
+      "statx": 28,
+      "munmap": 23,
+      "close": 19,
+      "fcntl": 17
+     }
+    },
+    "create-zip": {
+     "total": 62508,
+     "top": {
+      "pread64": 26671,
+      "statx": 15350,
+      "close": 7001,
+      "read": 4443,
+      "openat2": 3159,
+      "openat": 2858,
+      "fcntl": 1341,
+      "write": 789
+     }
+    },
+    "test-zip": {
+     "total": 31980,
+     "top": {
+      "pread64": 26682,
+      "statx": 5039,
+      "fcntl": 43,
+      "read": 31,
+      "close": 31,
+      "brk": 30,
+      "openat": 26,
+      "mmap": 25
+     }
+    },
+    "extract-zip": {
+     "total": 51171,
+     "top": {
+      "pread64": 24858,
+      "statx": 10349,
+      "close": 5011,
+      "openat2": 4974,
+      "write": 3244,
+      "fstatfs": 2165,
+      "mkdirat": 325,
+      "fcntl": 49
+     }
+    },
+    "tar_bytes": 120248320,
+    "zip_bytes": 6300810
+   },
+   "f50501468": {
+    "create-tar": {
+     "total": 356074,
+     "top": {
+      "statx": 163578,
+      "read": 73859,
+      "close": 47738,
+      "openat2": 42261,
+      "write": 11794,
+      "getdents64": 6046,
+      "openat": 5463,
+      "fcntl": 2733
+     }
+    },
+    "test-tar": {
+     "total": 41659,
+     "top": {
+      "pread64": 41189,
+      "brk": 209,
+      "mmap": 42,
+      "read": 36,
+      "statx": 28,
+      "munmap": 23,
+      "close": 19,
+      "fcntl": 17
+     }
+    },
+    "create-zip": {
+     "total": 55912,
+     "top": {
+      "pread64": 26671,
+      "statx": 15674,
+      "read": 4443,
+      "close": 3541,
+      "openat2": 2835,
+      "write": 789,
+      "getdents64": 707,
+      "openat": 694
+     }
+    },
+    "test-zip": {
+     "total": 31980,
+     "top": {
+      "pread64": 26682,
+      "statx": 5039,
+      "fcntl": 43,
+      "read": 31,
+      "close": 31,
+      "brk": 30,
+      "openat": 26,
+      "mmap": 25
+     }
+    },
+    "extract-zip": {
+     "total": 51171,
+     "top": {
+      "pread64": 24858,
+      "statx": 10349,
+      "close": 5011,
+      "openat2": 4974,
+      "write": 3244,
+      "fstatfs": 2165,
+      "mkdirat": 325,
+      "fcntl": 49
+     }
+    },
+    "tar_bytes": 120248320,
+    "zip_bytes": 6300810
+   },
+   "a4683b6df": {
+    "create-tar": {
+     "total": 356074,
+     "top": {
+      "statx": 163578,
+      "read": 73859,
+      "close": 47738,
+      "openat2": 42261,
+      "write": 11794,
+      "getdents64": 6046,
+      "openat": 5463,
+      "fcntl": 2733
+     }
+    },
+    "test-tar": {
+     "total": 41659,
+     "top": {
+      "pread64": 41189,
+      "brk": 209,
+      "mmap": 42,
+      "read": 36,
+      "statx": 28,
+      "munmap": 23,
+      "close": 19,
+      "fcntl": 17
+     }
+    },
+    "create-zip": {
+     "total": 44185,
+     "top": {
+      "statx": 15674,
+      "pread64": 14945,
+      "read": 4443,
+      "close": 3541,
+      "openat2": 2835,
+      "write": 789,
+      "getdents64": 707,
+      "openat": 694
+     }
+    },
+    "test-zip": {
+     "total": 20254,
+     "top": {
+      "pread64": 14956,
+      "statx": 5039,
+      "fcntl": 43,
+      "read": 31,
+      "close": 31,
+      "brk": 30,
+      "openat": 26,
+      "mmap": 25
+     }
+    },
+    "extract-zip": {
+     "total": 46258,
+     "top": {
+      "pread64": 19945,
+      "statx": 10349,
+      "close": 5011,
+      "openat2": 4974,
+      "write": 3244,
+      "fstatfs": 2165,
+      "mkdirat": 325,
+      "fcntl": 49
+     }
+    },
+    "tar_bytes": 120248320,
+    "zip_bytes": 6300810
+   }
+  }
+ },
+ "hyperfine": {
+  "settings": "-N --warmup 4 --min-runs 10; --prepare 'rm -rf output.tar', 'rm -rf output.zip' or 'rm -rf output'; -i for afc test, which exits with 11 for a TAR",
+  "commands": {
+   "tar-create": "afc create output.tar rust",
+   "tar-test": "afc test base.tar",
+   "zip-create": "afc create output.zip compiler",
+   "zip-extract": "afc extract input.zip -o output"
+  },
+  "note": "Two rounds, the five builds in turn within each round, 13:17 to 13:26 local time at a 1-minute load of 0.6 to 1.8.",
+  "rows": [
+   {
+    "command": "afc-base create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1826.3,
+    "stddev_ms": 44.1,
+    "median_ms": 1815.7,
+    "min_ms": 1769.5,
+    "max_ms": 1919.6,
+    "user_ms": 895.7,
+    "system_ms": 747.3,
+    "peak_rss_mib": 121.1,
+    "instructions_g": 4.508,
+    "source": "r1-tar-create-base.json"
+   },
+   {
+    "command": "afc-873 create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1356.9,
+    "stddev_ms": 192.8,
+    "median_ms": 1301.5,
+    "min_ms": 1206.7,
+    "max_ms": 1858.5,
+    "user_ms": 568.3,
+    "system_ms": 617.3,
+    "peak_rss_mib": 118.4,
+    "instructions_g": 2.902,
+    "source": "r1-tar-create-c873.json"
+   },
+   {
+    "command": "afc-873b create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1307.5,
+    "stddev_ms": 80.2,
+    "median_ms": 1293.7,
+    "min_ms": 1227.4,
+    "max_ms": 1487.7,
+    "user_ms": 608.5,
+    "system_ms": 548.6,
+    "peak_rss_mib": 120.0,
+    "instructions_g": 3.026,
+    "source": "r1-tar-create-c873b.json"
+   },
+   {
+    "command": "afc-876 create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1373.5,
+    "stddev_ms": 214.3,
+    "median_ms": 1301.7,
+    "min_ms": 1158.7,
+    "max_ms": 1812.8,
+    "user_ms": 651.4,
+    "system_ms": 572.6,
+    "peak_rss_mib": 118.5,
+    "instructions_g": 3.026,
+    "source": "r1-tar-create-c876.json"
+   },
+   {
+    "command": "afc-877 create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1385.0,
+    "stddev_ms": 59.0,
+    "median_ms": 1379.1,
+    "min_ms": 1320.1,
+    "max_ms": 1485.4,
+    "user_ms": 609.8,
+    "system_ms": 627.0,
+    "peak_rss_mib": 118.5,
+    "instructions_g": 2.917,
+    "source": "r1-tar-create-c877.json"
+   },
+   {
+    "command": "afc-base test base.tar",
+    "runs": 10,
+    "mean_ms": 571.2,
+    "stddev_ms": 31.4,
+    "median_ms": 564.0,
+    "min_ms": 513.1,
+    "max_ms": 630.9,
+    "user_ms": 413.6,
+    "system_ms": 157.4,
+    "peak_rss_mib": 94.2,
+    "instructions_g": 1.794,
+    "source": "r1-tar-test-base.json"
+   },
+   {
+    "command": "afc-873 test base.tar",
+    "runs": 10,
+    "mean_ms": 444.2,
+    "stddev_ms": 57.7,
+    "median_ms": 447.3,
+    "min_ms": 370.8,
+    "max_ms": 544.1,
+    "user_ms": 343.8,
+    "system_ms": 99.9,
+    "peak_rss_mib": 91.9,
+    "instructions_g": 1.754,
+    "source": "r1-tar-test-c873.json"
+   },
+   {
+    "command": "afc-873b test base.tar",
+    "runs": 10,
+    "mean_ms": 513.4,
+    "stddev_ms": 159.4,
+    "median_ms": 441.0,
+    "min_ms": 359.2,
+    "max_ms": 830.3,
+    "user_ms": 395.0,
+    "system_ms": 118.2,
+    "peak_rss_mib": 93.4,
+    "instructions_g": 1.754,
+    "source": "r1-tar-test-c873b.json"
+   },
+   {
+    "command": "afc-876 test base.tar",
+    "runs": 10,
+    "mean_ms": 394.8,
+    "stddev_ms": 16.9,
+    "median_ms": 392.5,
+    "min_ms": 370.9,
+    "max_ms": 422.6,
+    "user_ms": 297.5,
+    "system_ms": 97.2,
+    "peak_rss_mib": 92.1,
+    "instructions_g": 1.754,
+    "source": "r1-tar-test-c876.json"
+   },
+   {
+    "command": "afc-877 test base.tar",
+    "runs": 10,
+    "mean_ms": 647.6,
+    "stddev_ms": 169.5,
+    "median_ms": 607.5,
+    "min_ms": 535.6,
+    "max_ms": 1105.5,
+    "user_ms": 457.9,
+    "system_ms": 189.4,
+    "peak_rss_mib": 91.7,
+    "instructions_g": 1.794,
+    "source": "r1-tar-test-c877.json"
+   },
+   {
+    "command": "afc-base create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1029.5,
+    "stddev_ms": 44.8,
+    "median_ms": 1032.1,
+    "min_ms": 958.6,
+    "max_ms": 1098.4,
+    "user_ms": 834.8,
+    "system_ms": 115.0,
+    "peak_rss_mib": 21.2,
+    "instructions_g": 3.979,
+    "source": "r1-zip-create-base.json"
+   },
+   {
+    "command": "afc-873 create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1126.6,
+    "stddev_ms": 201.2,
+    "median_ms": 1069.4,
+    "min_ms": 935.1,
+    "max_ms": 1565.6,
+    "user_ms": 965.4,
+    "system_ms": 76.3,
+    "peak_rss_mib": 19.3,
+    "instructions_g": 3.969,
+    "source": "r1-zip-create-c873.json"
+   },
+   {
+    "command": "afc-873b create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1013.3,
+    "stddev_ms": 92.4,
+    "median_ms": 996.0,
+    "min_ms": 914.3,
+    "max_ms": 1147.5,
+    "user_ms": 861.1,
+    "system_ms": 63.2,
+    "peak_rss_mib": 20.4,
+    "instructions_g": 3.978,
+    "source": "r1-zip-create-c873b.json"
+   },
+   {
+    "command": "afc-876 create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1076.5,
+    "stddev_ms": 179.3,
+    "median_ms": 1031.2,
+    "min_ms": 920.9,
+    "max_ms": 1568.5,
+    "user_ms": 919.0,
+    "system_ms": 71.8,
+    "peak_rss_mib": 19.4,
+    "instructions_g": 3.976,
+    "source": "r1-zip-create-c876.json"
+   },
+   {
+    "command": "afc-877 create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1051.5,
+    "stddev_ms": 62.0,
+    "median_ms": 1046.1,
+    "min_ms": 963.2,
+    "max_ms": 1164.2,
+    "user_ms": 849.2,
+    "system_ms": 125.4,
+    "peak_rss_mib": 19.1,
+    "instructions_g": 3.979,
+    "source": "r1-zip-create-c877.json"
+   },
+   {
+    "command": "afc-base extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 305.4,
+    "stddev_ms": 19.9,
+    "median_ms": 303.6,
+    "min_ms": 282.1,
+    "max_ms": 350.8,
+    "user_ms": 159.6,
+    "system_ms": 145.4,
+    "peak_rss_mib": 21.6,
+    "instructions_g": 0.714,
+    "source": "r1-zip-extract-base.json"
+   },
+   {
+    "command": "afc-873 extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 289.8,
+    "stddev_ms": 28.2,
+    "median_ms": 290.4,
+    "min_ms": 252.7,
+    "max_ms": 349.5,
+    "user_ms": 176.7,
+    "system_ms": 112.6,
+    "peak_rss_mib": 19.0,
+    "instructions_g": 0.705,
+    "source": "r1-zip-extract-c873.json"
+   },
+   {
+    "command": "afc-873b extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 281.5,
+    "stddev_ms": 37.3,
+    "median_ms": 263.6,
+    "min_ms": 242.4,
+    "max_ms": 364.5,
+    "user_ms": 173.7,
+    "system_ms": 107.2,
+    "peak_rss_mib": 20.3,
+    "instructions_g": 0.708,
+    "source": "r1-zip-extract-c873b.json"
+   },
+   {
+    "command": "afc-876 extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 272.5,
+    "stddev_ms": 24.8,
+    "median_ms": 264.6,
+    "min_ms": 243.5,
+    "max_ms": 327.5,
+    "user_ms": 160.8,
+    "system_ms": 111.3,
+    "peak_rss_mib": 19.2,
+    "instructions_g": 0.705,
+    "source": "r1-zip-extract-c876.json"
+   },
+   {
+    "command": "afc-877 extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 320.0,
+    "stddev_ms": 22.3,
+    "median_ms": 317.0,
+    "min_ms": 285.6,
+    "max_ms": 356.9,
+    "user_ms": 171.6,
+    "system_ms": 147.8,
+    "peak_rss_mib": 19.0,
+    "instructions_g": 0.714,
+    "source": "r1-zip-extract-c877.json"
+   },
+   {
+    "command": "afc-base create output.tar rust",
+    "runs": 10,
+    "mean_ms": 2016.2,
+    "stddev_ms": 79.4,
+    "median_ms": 2011.4,
+    "min_ms": 1858.3,
+    "max_ms": 2130.8,
+    "user_ms": 1009.1,
+    "system_ms": 812.2,
+    "peak_rss_mib": 121.2,
+    "instructions_g": 4.508,
+    "source": "r2-tar-create-base.json"
+   },
+   {
+    "command": "afc-873 create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1449.9,
+    "stddev_ms": 181.0,
+    "median_ms": 1419.4,
+    "min_ms": 1280.3,
+    "max_ms": 1898.7,
+    "user_ms": 636.4,
+    "system_ms": 656.1,
+    "peak_rss_mib": 118.8,
+    "instructions_g": 2.901,
+    "source": "r2-tar-create-c873.json"
+   },
+   {
+    "command": "afc-873b create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1296.1,
+    "stddev_ms": 62.8,
+    "median_ms": 1289.2,
+    "min_ms": 1220.5,
+    "max_ms": 1411.1,
+    "user_ms": 599.8,
+    "system_ms": 543.5,
+    "peak_rss_mib": 120.1,
+    "instructions_g": 3.026,
+    "source": "r2-tar-create-c873b.json"
+   },
+   {
+    "command": "afc-876 create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1331.0,
+    "stddev_ms": 131.2,
+    "median_ms": 1302.3,
+    "min_ms": 1150.7,
+    "max_ms": 1547.9,
+    "user_ms": 633.7,
+    "system_ms": 544.0,
+    "peak_rss_mib": 119.1,
+    "instructions_g": 3.027,
+    "source": "r2-tar-create-c876.json"
+   },
+   {
+    "command": "afc-877 create output.tar rust",
+    "runs": 10,
+    "mean_ms": 1624.0,
+    "stddev_ms": 114.0,
+    "median_ms": 1575.3,
+    "min_ms": 1484.0,
+    "max_ms": 1825.7,
+    "user_ms": 708.6,
+    "system_ms": 741.5,
+    "peak_rss_mib": 119.0,
+    "instructions_g": 2.917,
+    "source": "r2-tar-create-c877.json"
+   },
+   {
+    "command": "afc-base test base.tar",
+    "runs": 10,
+    "mean_ms": 655.6,
+    "stddev_ms": 167.0,
+    "median_ms": 591.3,
+    "min_ms": 561.9,
+    "max_ms": 1112.1,
+    "user_ms": 473.1,
+    "system_ms": 182.3,
+    "peak_rss_mib": 94.2,
+    "instructions_g": 1.794,
+    "source": "r2-tar-test-base.json"
+   },
+   {
+    "command": "afc-873 test base.tar",
+    "runs": 10,
+    "mean_ms": 433.4,
+    "stddev_ms": 39.3,
+    "median_ms": 431.4,
+    "min_ms": 377.2,
+    "max_ms": 517.5,
+    "user_ms": 327.2,
+    "system_ms": 106.1,
+    "peak_rss_mib": 92.1,
+    "instructions_g": 1.754,
+    "source": "r2-tar-test-c873.json"
+   },
+   {
+    "command": "afc-873b test base.tar",
+    "runs": 10,
+    "mean_ms": 452.4,
+    "stddev_ms": 21.1,
+    "median_ms": 454.3,
+    "min_ms": 409.5,
+    "max_ms": 491.7,
+    "user_ms": 351.5,
+    "system_ms": 100.8,
+    "peak_rss_mib": 93.4,
+    "instructions_g": 1.754,
+    "source": "r2-tar-test-c873b.json"
+   },
+   {
+    "command": "afc-876 test base.tar",
+    "runs": 10,
+    "mean_ms": 428.4,
+    "stddev_ms": 15.6,
+    "median_ms": 429.7,
+    "min_ms": 406.1,
+    "max_ms": 459.8,
+    "user_ms": 330.3,
+    "system_ms": 97.9,
+    "peak_rss_mib": 92.2,
+    "instructions_g": 1.754,
+    "source": "r2-tar-test-c876.json"
+   },
+   {
+    "command": "afc-877 test base.tar",
+    "runs": 10,
+    "mean_ms": 638.4,
+    "stddev_ms": 64.6,
+    "median_ms": 630.9,
+    "min_ms": 568.1,
+    "max_ms": 781.9,
+    "user_ms": 455.7,
+    "system_ms": 182.2,
+    "peak_rss_mib": 91.8,
+    "instructions_g": 1.794,
+    "source": "r2-tar-test-c877.json"
+   },
+   {
+    "command": "afc-base create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1162.5,
+    "stddev_ms": 159.2,
+    "median_ms": 1100.2,
+    "min_ms": 998.9,
+    "max_ms": 1529.1,
+    "user_ms": 945.4,
+    "system_ms": 130.5,
+    "peak_rss_mib": 21.3,
+    "instructions_g": 3.979,
+    "source": "r2-zip-create-base.json"
+   },
+   {
+    "command": "afc-873 create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1094.2,
+    "stddev_ms": 125.4,
+    "median_ms": 1059.9,
+    "min_ms": 951.6,
+    "max_ms": 1391.3,
+    "user_ms": 923.5,
+    "system_ms": 76.6,
+    "peak_rss_mib": 19.3,
+    "instructions_g": 3.969,
+    "source": "r2-zip-create-c873.json"
+   },
+   {
+    "command": "afc-873b create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1026.3,
+    "stddev_ms": 65.7,
+    "median_ms": 1003.0,
+    "min_ms": 945.6,
+    "max_ms": 1152.7,
+    "user_ms": 880.5,
+    "system_ms": 61.4,
+    "peak_rss_mib": 20.3,
+    "instructions_g": 3.978,
+    "source": "r2-zip-create-c873b.json"
+   },
+   {
+    "command": "afc-876 create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1024.7,
+    "stddev_ms": 50.3,
+    "median_ms": 1032.2,
+    "min_ms": 932.4,
+    "max_ms": 1081.9,
+    "user_ms": 869.9,
+    "system_ms": 70.7,
+    "peak_rss_mib": 19.4,
+    "instructions_g": 3.976,
+    "source": "r2-zip-create-c876.json"
+   },
+   {
+    "command": "afc-877 create output.zip compiler",
+    "runs": 10,
+    "mean_ms": 1142.3,
+    "stddev_ms": 133.8,
+    "median_ms": 1098.8,
+    "min_ms": 1048.4,
+    "max_ms": 1507.0,
+    "user_ms": 924.9,
+    "system_ms": 137.2,
+    "peak_rss_mib": 19.2,
+    "instructions_g": 3.979,
+    "source": "r2-zip-create-c877.json"
+   },
+   {
+    "command": "afc-base extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 343.0,
+    "stddev_ms": 28.1,
+    "median_ms": 350.7,
+    "min_ms": 289.7,
+    "max_ms": 371.3,
+    "user_ms": 180.5,
+    "system_ms": 161.9,
+    "peak_rss_mib": 21.6,
+    "instructions_g": 0.714,
+    "source": "r2-zip-extract-base.json"
+   },
+   {
+    "command": "afc-873 extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 290.3,
+    "stddev_ms": 28.9,
+    "median_ms": 284.7,
+    "min_ms": 257.9,
+    "max_ms": 341.1,
+    "user_ms": 177.1,
+    "system_ms": 112.6,
+    "peak_rss_mib": 19.0,
+    "instructions_g": 0.705,
+    "source": "r2-zip-extract-c873.json"
+   },
+   {
+    "command": "afc-873b extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 275.9,
+    "stddev_ms": 24.7,
+    "median_ms": 287.4,
+    "min_ms": 231.5,
+    "max_ms": 299.7,
+    "user_ms": 171.0,
+    "system_ms": 104.4,
+    "peak_rss_mib": 20.3,
+    "instructions_g": 0.708,
+    "source": "r2-zip-extract-c873b.json"
+   },
+   {
+    "command": "afc-876 extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 283.4,
+    "stddev_ms": 33.7,
+    "median_ms": 273.8,
+    "min_ms": 237.5,
+    "max_ms": 351.9,
+    "user_ms": 172.2,
+    "system_ms": 110.6,
+    "peak_rss_mib": 18.9,
+    "instructions_g": 0.705,
+    "source": "r2-zip-extract-c876.json"
+   },
+   {
+    "command": "afc-877 extract input.zip -o output",
+    "runs": 10,
+    "mean_ms": 342.4,
+    "stddev_ms": 27.2,
+    "median_ms": 333.8,
+    "min_ms": 300.6,
+    "max_ms": 390.8,
+    "user_ms": 181.8,
+    "system_ms": 159.7,
+    "peak_rss_mib": 18.9,
+    "instructions_g": 0.714,
+    "source": "r2-zip-extract-c877.json"
+   }
+  ]
+ },
+ "afc_test_base_tar": {
+  "settings": "-N --warmup 4 --runs 20 -i, 30 s pause before each round, order reversed in round 2; 13:28 to 13:30 at a load of 2.2 to 4.1",
+  "rows": [
+   {
+    "command": "afc-base test base.tar",
+    "runs": 20,
+    "mean_ms": 552.8,
+    "stddev_ms": 24.8,
+    "median_ms": 548.6,
+    "min_ms": 517.9,
+    "max_ms": 587.4,
+    "user_ms": 396.1,
+    "system_ms": 156.5,
+    "peak_rss_mib": 94.2,
+    "instructions_g": 1.794,
+    "source": "r1.json"
+   },
+   {
+    "command": "afc-873b test base.tar",
+    "runs": 20,
+    "mean_ms": 411.5,
+    "stddev_ms": 105.5,
+    "median_ms": 381.5,
+    "min_ms": 347.2,
+    "max_ms": 838.2,
+    "user_ms": 313.3,
+    "system_ms": 98.0,
+    "peak_rss_mib": 93.4,
+    "instructions_g": 1.754,
+    "source": "r1.json"
+   },
+   {
+    "command": "afc-873b test base.tar",
+    "runs": 20,
+    "mean_ms": 402.7,
+    "stddev_ms": 43.4,
+    "median_ms": 387.9,
+    "min_ms": 344.3,
+    "max_ms": 486.4,
+    "user_ms": 305.4,
+    "system_ms": 96.8,
+    "peak_rss_mib": 93.4,
+    "instructions_g": 1.754,
+    "source": "r2.json"
+   },
+   {
+    "command": "afc-base test base.tar",
+    "runs": 20,
+    "mean_ms": 604.3,
+    "stddev_ms": 92.8,
+    "median_ms": 573.4,
+    "min_ms": 515.2,
+    "max_ms": 909.7,
+    "user_ms": 433.2,
+    "system_ms": 170.9,
+    "peak_rss_mib": 94.3,
+    "instructions_g": 1.794,
+    "source": "r2.json"
+   }
+  ]
+ }
+}

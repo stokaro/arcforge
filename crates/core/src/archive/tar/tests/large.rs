@@ -491,3 +491,91 @@ fn a_test_of_many_hard_links_to_one_large_file_has_no_read_limit() {
         report.bytes_read
     );
 }
+
+/// A raw TAR read through to an offset takes more than each read asks
+/// for, but gives the same bytes, never reads past that offset or the read
+/// budget, reads the file again after a seek, and still sees a file cut
+/// short.
+#[test]
+fn reading_through_gives_the_same_bytes_within_the_budget() {
+    use super::super::input::{FileInput, ReadBudget, TarInput};
+    use super::read::noise;
+
+    let bytes = noise(700 * 1024, 5);
+    let folder = Folder::new();
+    let path = folder.write("run.bin", &bytes);
+    let input = |max_read: u64| {
+        FileInput::new(
+            std::fs::File::open(&path).unwrap(),
+            bytes.len() as u64,
+            ReadBudget {
+                max_read,
+                read_limit: "read".into(),
+                deadline: None,
+                time_limit: "time".into(),
+                cancel: CancellationToken::new(),
+                memory: crate::archive::DecoderMemory::Available,
+                recorded_size: None,
+            },
+        )
+        .unwrap()
+    };
+    let read = |input: &mut FileInput, length: usize| {
+        let mut out = vec![0; length];
+        assert_eq!(input.read_full(&mut out).unwrap(), length);
+        out
+    };
+
+    // Small and large reads from 100 to 600 KiB, in order.
+    let (start, end) = (100_usize, 600 * 1024);
+    let mut reader = input(u64::MAX);
+    reader.seek_to(start as u64).unwrap();
+    reader.read_through(end as u64);
+    let mut got = Vec::new();
+    for length in [512, 3, 70_000, 1, 300_000, 512].into_iter().cycle() {
+        let length = length.min(end - start - got.len());
+        if length == 0 {
+            break;
+        }
+        got.extend(read(&mut reader, length));
+    }
+    assert_eq!(got, bytes[start..end]);
+    // Nothing after the run was read ahead.
+    assert!(reader.bytes_read() <= (end - start) as u64);
+    // Back into what was read, and on past the end, the bytes still match.
+    reader.seek_to(start as u64 + 10).unwrap();
+    assert_eq!(read(&mut reader, 20), bytes[start + 10..start + 30]);
+    // A seek drops what was read ahead: the file is read again.
+    let before = reader.bytes_read();
+    reader.seek_to(start as u64 + 40).unwrap();
+    assert_eq!(read(&mut reader, 20), bytes[start + 40..start + 60]);
+    assert_eq!(reader.bytes_read(), before + 20);
+    reader.seek_to(650 * 1024).unwrap();
+    assert_eq!(
+        read(&mut reader, 1000),
+        bytes[650 * 1024..650 * 1024 + 1000]
+    );
+
+    // A budget of exactly the bytes asked for is enough, although the run
+    // goes on.
+    let mut reader = input(4096);
+    reader.read_through(bytes.len() as u64);
+    assert_eq!(read(&mut reader, 4096), bytes[..4096]);
+    assert_eq!(reader.bytes_read(), 4096);
+    let mut more = [0; 1];
+    let error = reader.read(&mut more).unwrap_err();
+    assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+
+    // A file cut short after the open fails the read that reaches its end.
+    let mut reader = input(u64::MAX);
+    reader.read_through(bytes.len() as u64);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(1000)
+        .unwrap();
+    assert_eq!(read(&mut reader, 1000), bytes[..1000]);
+    let error = reader.read(&mut more).unwrap_err();
+    assert_eq!(error, ArchiveError::SourceChanged);
+}

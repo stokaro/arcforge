@@ -1,0 +1,53 @@
+# Third-party notices of arcforge-core
+
+ArcForge's own code in this crate is under the MIT license in
+[LICENSE](LICENSE). The parts below come from other projects and keep their
+notices. The files in [licenses/](licenses/) are copies of the files of the
+same name in the repository's `licenses/` folder; `cargo xtask check` keeps
+them identical. The repository's
+[THIRD_PARTY_NOTICES.md](https://github.com/stokaro/arcforge/blob/main/THIRD_PARTY_NOTICES.md)
+records the revisions and changes in full.
+
+## CP437 filename table
+
+The CP437 high-byte mapping in `src/archive/names.rs` is adapted from
+[zip-rs/zip2](https://github.com/zip-rs/zip2/blob/37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba/src/cp437.rs),
+commit `37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba` (zip 9.8.2).
+Copyright (c) 2014 Mathijs van de Nes. MIT license:
+[licenses/zip-rs-MIT.txt](licenses/zip-rs-MIT.txt).
+
+## CP850 filename table
+
+The CP850 high-byte table in `src/archive/names.rs` is derived from
+Microsoft's `cp850_DOSLatin1` table 2.00 (1996-04-24), distributed by
+Unicode at <https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP850.TXT>.
+Copyright © 1991-2026 Unicode, Inc. Unicode License v3:
+[licenses/Unicode-3.0.txt](licenses/Unicode-3.0.txt).
+
+## WIM decompressors
+
+The XPRESS, LZX and LZMS decompressors in `src/archive/wim/codec/` are
+adapted from the published crate
+[burnout-wim 3.4.1](https://crates.io/crates/burnout-wim/3.4.1) by Stiven
+Gjekaj. MIT license: [licenses/burnout-wim-MIT.txt](licenses/burnout-wim-MIT.txt).
+Its LZMS code is a port of wimlib code by Eric Biggers, who permitted the
+port under the MIT license on 2026-11-13.
+
+## EFF large word list
+
+`src/archive/passphrase/eff_large_wordlist.txt` is the Electronic Frontier
+Foundation's large word list for dice-generated passphrases, unchanged:
+<https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt>, described in
+Joseph Bonneau, "EFF's New Wordlists for Random Passphrases" (2016),
+<https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases>.
+Copyright Electronic Frontier Foundation, under the Creative Commons
+Attribution license: <https://creativecommons.org/licenses/by/4.0/>
+(<https://creativecommons.org/licenses/by/3.0/us/> when the list was
+published).
+
+## Dependencies
+
+The crates this crate depends on keep their own licenses. RAR support comes
+from `rars` (Apache-2.0), 7z from `sevenz-rust2` (Apache-2.0) and XZ from
+`lzma-rust2` (Apache-2.0), each with changes ArcForge records in the
+repository's THIRD_PARTY_NOTICES.md.

@@ -15,6 +15,7 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter};
 use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
+use super::super::stream::{DeflateBackend, zip_deflate_way};
 use super::super::zip_metadata::EntryTime;
 use super::super::zip_metadata::policy::CREATE_POLICY;
 use super::super::{
@@ -123,6 +124,7 @@ pub(in crate::archive) fn create_guarded(
         writer
     };
     let mut checksums = Vec::with_capacity(entries.len());
+    let mut folders = added::InputFolders::default();
     for &(name, input) in &entries {
         cancel.check()?;
         remaining_time(started, limits)?;
@@ -132,7 +134,7 @@ pub(in crate::archive) fn create_guarded(
             .map(|encryption| &encryption.password);
         let file_options = entry_options(input, options, password, time)?;
         let crc32 = if input.directory {
-            added::verify_directory(input)?;
+            folders.enter_directory(input)?;
             writer
                 .add_directory(name, file_options)
                 .map_err(zip_error)?;
@@ -140,13 +142,13 @@ pub(in crate::archive) fn create_guarded(
         } else if input.link.is_some() {
             // A link made on Unix stores its target as its data, as
             // Info-ZIP writes it. It is read again, not followed.
-            let target = added::verify_link(input)?;
+            let target = folders.verify_link(input)?;
             writer.start_file(name, file_options).map_err(zip_error)?;
             writer.write_all(target.as_bytes())?;
             crc32fast::hash(target.as_bytes())
         } else {
             writer.start_file(name, file_options).map_err(zip_error)?;
-            added::copy_verified(input, cancel, |chunk| {
+            folders.copy_verified(input, cancel, |chunk| {
                 remaining_time(started, limits).map_err(io::Error::other)?;
                 writer.write_all(chunk)?;
                 progress_sample.bytes_done += chunk.len() as u64;
@@ -171,6 +173,7 @@ pub(in crate::archive) fn create_guarded(
         progress_sample.entries_done += 1;
         progress(progress_sample);
     }
+    folders.finish()?;
     cancel.check()?;
     remaining_time(started, limits)?;
     let mut file = writer
@@ -514,6 +517,16 @@ pub(in crate::archive) fn check_zip_destination(
     }
 }
 
+/// The level the ZIP writer is given for Deflate `level`: zlib-rs's own
+/// level, or the one that asks for miniz_oxide, as the level table says.
+fn zip_deflate_level(level: u8) -> i64 {
+    let way = zip_deflate_way(u32::from(level));
+    match way.backend {
+        DeflateBackend::MinizOxide => zip::write::miniz_oxide_level(way.level),
+        DeflateBackend::ZlibRs => i64::from(way.level),
+    }
+}
+
 pub(in crate::archive) fn check_zip_creation(
     inputs: &NewArchiveInputs,
     options: &CreateOptions,
@@ -603,7 +616,7 @@ fn entry_options<'a>(
         _ if input.link.is_some() => (CompressionMethod::Stored, None),
         CreateCompression::Stored => (CompressionMethod::Stored, None),
         CreateCompression::Deflate { level } => {
-            (CompressionMethod::Deflated, Some(i64::from(level)))
+            (CompressionMethod::Deflated, Some(zip_deflate_level(level)))
         }
     };
     let attributes = if input.link.is_some() {

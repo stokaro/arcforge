@@ -23,7 +23,7 @@ from probe_mc_extfs import CASES, await_terminal, observed_unsafe, read_terminal
 from probe_mc_extfs import stop_panel, validate_case
 
 
-CALLBACK = Path(__file__).resolve().parents[1] / "integrations/midnight-commander/uarcforge"
+CALLBACK = Path(__file__).resolve().parents[1] / "apps/arcforge-cli/midnight-commander/uarcforge"
 SCHEMA = "arcforge.mc-host-qualification.v1"
 
 DOWN = b"\x1bOB"

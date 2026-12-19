@@ -89,6 +89,23 @@ pub(super) fn read_local(
     room: u64,
 ) -> Result<LocalRecord, ArchiveError> {
     checked_end(central.local_offset, 30, directory_offset, "local header")?;
+    // A local header usually has the central record's name and extra field
+    // lengths: read the three parts in one call, never past the next
+    // header.
+    let expected = 30 + central.name.len() as u64 + central.extra.len() as u64;
+    reader.prefetch(central.local_offset, expected.min(room).max(30))?;
+    let local = read_local_parts(reader, central, directory_offset, remaining_metadata, room);
+    reader.forget_prefetched();
+    local
+}
+
+fn read_local_parts(
+    reader: &mut BudgetReader,
+    central: &CentralRecord,
+    directory_offset: u64,
+    remaining_metadata: u64,
+    room: u64,
+) -> Result<LocalRecord, ArchiveError> {
     let mut header = [0; 30];
     reader.read_at(central.local_offset, &mut header)?;
     if header[..4] != *b"PK\x03\x04" {

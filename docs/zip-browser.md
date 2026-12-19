@@ -1741,7 +1741,12 @@ inputs, `--max-read-bytes` bounds output verification reads and
 deadline; each changes one value of the chosen profile.
 
 Each file is reopened and checked against the planned identity, size and
-modification time. The new archive is staged next to its destination. ArcForge
+modification time. A ZIP or TAR create opens each planned folder once, in the
+folder that holds it and without following a link, checks that it is the
+planned folder, and opens the files, links and folders in it through that
+folder, not by their paths. A folder moved or replaced while its contents are
+read stops the create when the writer leaves it, even when the folder in its
+place holds the same files. The new archive is staged next to its destination. ArcForge
 opens the staged archive, checks the inventory and metadata, and streams its
 entries to verify CRC32 before publishing. Creation stores permission bits and
 uses the same [ZIP modification time rules as updates](#staged-editing-save-and-save-as).
@@ -2807,7 +2812,7 @@ The desktop offers cooperative Cancel, shows actual progress, and retains the ex
 
 ### Default extraction limits
 
-Extraction is started and watched by the user, who can stop it, so it has no size, read or time limit. What keeps a decompression bomb from filling the disk is free space: extraction stops while 256 MiB are still free on the destination volume, or a twentieth of the volume when it is smaller than 5 GiB, so a small USB stick can still be filled almost to the end. When the recorded sizes of the files to write would leave less than that, nothing is written and the error says how much is needed; otherwise the volume is asked every 32 MiB written and at the start of each file, and the file being written is reported as incomplete when the reserve is reached. The query uses the output file's own handle (`fstatvfs` on macOS and Linux, `NtQueryVolumeInformationFile` on Windows), so a mount point inside the destination is measured correctly. Where the system does not report free space, or reports a volume of size zero as ramfs and many FUSE file systems do, the write goes on until the system refuses it. The Midnight Commander copy-out writes the file twice in MC's temporary folder, a stage and then MC's own file, so it needs twice the recorded size up front and checks both writes.
+Extraction is started and watched by the user, who can stop it, so it has no size, read or time limit. What keeps a decompression bomb from filling the disk is free space: extraction stops while 256 MiB are still free on the destination volume, or a twentieth of the volume when it is smaller than 5 GiB, so a small USB stick can still be filled almost to the end. When the recorded sizes of the files to write would leave less than that, nothing is written and the error says how much is needed (a whole TAR that `afc extract --output` writes as it reads it has no such estimate, see [TAR](tar.md#extract-all-into-a-new-folder)); otherwise the volume is asked every 32 MiB written and at the start of each file, and the file being written is reported as incomplete when the reserve is reached. The query uses the output file's own handle (`fstatvfs` on macOS and Linux, `NtQueryVolumeInformationFile` on Windows), so a mount point inside the destination is measured correctly. Where the system does not report free space, or reports a volume of size zero as ramfs and many FUSE file systems do, the write goes on until the system refuses it. The Midnight Commander copy-out writes the file twice in MC's temporary folder, a stage and then MC's own file, so it needs twice the recorded size up front and checks both writes.
 
 | Bound | Default |
 | --- | --- |

@@ -262,6 +262,75 @@ commits that changes what ArcForge sees:
 - bc9c9009 made the rar-like levels the only ladder and the default; see
   [Keep rars's own ladder](#keep-rarss-own-ladder).
 
+## Publishing as arcforge-rars
+
+crates.io refuses a Git dependency, so `arcforge-core` can be published
+only once the fork's library is on crates.io too. The owner decided on
+2026-12-18 to publish it as `arcforge-rars` (#878), with its Apache-2.0
+license and upstream's credits kept; the code of ArcForge and of the fork
+keeps the crate name `rars`. The order and the commands for ArcForge's own
+crates are in [development](../development.md#publishing-on-cratesio).
+
+The rename is one commit on the `arcforge` branch, pushed by the owner. In
+a clone of the fork, on the commit ArcForge pins:
+
+1. In `crates/rars/Cargo.toml`, set `name = "arcforge-rars"`, a
+   description that names upstream (`"ArcForge's build of rars
+   (bitplane/rars): read, extract, write and repair RAR archives"`),
+   `repository = "https://github.com/stokaro/rars"`,
+   `documentation = "https://docs.rs/arcforge-rars"` and
+   `readme = "../../ARCFORGE.md"` in place of the workspace values, and add
+
+   ```toml
+   [lib]
+   name = "rars"
+   ```
+
+   The version stays `0.13.3+arcforge`, and the license, `COPYING`, the
+   homepage, the keywords and the categories stay upstream's. Upstream's
+   manifest names no authors, so none is added.
+2. In the root `Cargo.toml`, `rars = { package = "arcforge-rars", version =
+   "0.13.3", path = "crates/rars" }`; in `crates/rars-benches/Cargo.toml`,
+   `rars = { package = "arcforge-rars", path = "../rars", default-features =
+   false }`; in `crates/rars-python/Cargo.toml` and
+   `crates/rars-wasm/Cargo.toml`, `package = "arcforge-rars"` in the
+   `rars_rs` dependency.
+3. Check and push:
+
+   ```sh
+   cargo test -p arcforge-rars
+   cargo package -p arcforge-rars
+   git commit -am "Publish the library as arcforge-rars"
+   git push origin arcforge
+   cargo publish --dry-run -p arcforge-rars
+   cargo publish -p arcforge-rars
+   ```
+
+At `3dc760ca` the package held 644 files, 13.3 MiB (5.2 MiB compressed),
+and verified. The producer record ArcForge writes into each archive is
+`rars/` and the crate version, so the rename does not change it. A later
+fork change published before upstream's next release needs a new version
+number (crates.io treats two versions that differ only after `+` as one),
+and `RARS_VERSION` in `crates/core/src/archive/rar/mod.rs` follows it.
+
+ArcForge then pins the rename commit under the published name, in the
+root `Cargo.toml` and in `research/rars-eval/Cargo.toml`:
+
+```toml
+rars = { package = "arcforge-rars", git = "https://github.com/stokaro/rars", rev = "<rename commit>" }
+```
+
+`cargo fetch` and `cargo update -p arcforge-rars` in `research/rars-eval`
+record it, and `cargo xtask rars-pin` accepts the lockfile entry under
+either name. The RAR provider's record in
+`crates/core/src/archive/support/records.rs` names its crate as
+`Cargo.lock` does, `arcforge-rars`, or `verify-release` reports a version
+drift. Once the version is on crates.io, the root line also gets
+`version = "=0.13.3"`: the workspace still builds the pinned commit, and a
+package of `arcforge-core` names the published crate, which must hold the
+same source. A new pin that changes the library needs a new release of
+`arcforge-rars` before ArcForge publishes again.
+
 ## Modifications
 
 In the Files and Tests lines, paths are in `crates/rars` of the branch

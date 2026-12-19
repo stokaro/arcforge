@@ -127,6 +127,22 @@ original stream. ArcForge uses the original library source and build
 manifest without importing upstream examples, benchmarks, or tests.
 The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
 
+## ZIP writer source
+
+[`vendor/zip`](vendor/zip/) contains the library source from
+[`zip` 9.8.2](https://crates.io/crates/zip/9.8.2), published from
+[upstream commit `37a9a815`](https://github.com/zip-rs/zip2/tree/37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba).
+ArcForge adds the `deflate-miniz-oxide` feature to its `Cargo.toml` and
+[`src/write/miniz_deflate.rs`](vendor/zip/src/write/miniz_deflate.rs), and
+routes a Deflated entry whose level is negative to that writer in
+[`src/write.rs`](vendor/zip/src/write.rs): `miniz_oxide_level(n)` asks for
+miniz_oxide 0.9.1 at level `n`, called directly, where flate2 builds zlib-rs
+for the whole program. ArcForge writes ZIP entries at Deflate levels 1 and
+2 that way ([#875](https://github.com/stokaro/arcforge/issues/875)). ArcForge uses the
+original library source and build manifest without importing upstream
+examples, benchmarks, or tests; the published `Cargo.toml.orig` is kept as
+it was. The [upstream MIT license](vendor/zip/LICENSE) is unchanged.
+
 ## winit source
 
 ArcForge builds `winit` 0.30.13 from a pinned commit of the

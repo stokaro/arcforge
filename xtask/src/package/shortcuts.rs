@@ -30,6 +30,12 @@ const MODULE: &str = "ArcForgeShortcuts";
 /// file parameters the actions use need macOS 15; the app itself keeps its
 /// own, lower minimum, and on older systems it has no actions.
 pub(crate) const MINIMUM_MACOS: &str = "15.0";
+/// The macOS the metadata's constant values are compiled for: Create
+/// Archive's Format needs a default beside its options provider, which Swift
+/// offers from macOS 26 on. See [`build`].
+const METADATA_MACOS: &str = "26.0";
+/// The compilation condition of the declarations only the metadata uses.
+const METADATA_CONDITION: &str = "ARCFORGE_SHORTCUTS_METADATA";
 /// The committed entitlements, which the signed extension carries exactly.
 pub(crate) const ENTITLEMENTS: &str =
     include_str!("../../../crates/shortcuts-macos/ArcForgeShortcuts.entitlements");
@@ -106,9 +112,9 @@ pub(crate) fn info_plist(sdk: &Sdk) -> String {
     )
 }
 
-/// The Swift target triple of a Rust target, such as
+/// The Swift target triple of a Rust target for a macOS version, such as
 /// `arm64-apple-macosx15.0`.
-fn swift_triple(target: &str) -> Result<String> {
+fn swift_triple(target: &str, macos: &str) -> Result<String> {
     let cpu = match target.split('-').next() {
         Some("aarch64") => "arm64",
         Some("x86_64") => "x86_64",
@@ -116,7 +122,7 @@ fn swift_triple(target: &str) -> Result<String> {
             return Err(format!("the Shortcuts extension is built for macOS, not {target}").into());
         }
     };
-    Ok(format!("{cpu}-apple-macosx{MINIMUM_MACOS}"))
+    Ok(format!("{cpu}-apple-macosx{macos}"))
 }
 
 /// The work folder of the Swift build beside Cargo's output.
@@ -130,8 +136,17 @@ fn work_directory(binary_dir: &Path) -> PathBuf {
 /// (`DEVELOPER_DIR` or `xcode-select`). Swift's hashing is made
 /// deterministic, so the metadata is the same on every build and for both
 /// architectures, as the universal bundle requires.
+///
+/// The metadata comes from a second compilation of the same files for macOS
+/// 26 with [`METADATA_CONDITION`], whose objects are not linked. Shortcuts on
+/// macOS 26.6 never runs the first Create Archive of a shortcut when Format
+/// has no value and no static default, and Swift declares that default
+/// beside an options provider only from macOS 26 on; the processor still
+/// writes the metadata for [`MINIMUM_MACOS`], and the executable is built
+/// for it. [`check_actions`] holds the packaged metadata to that default.
 pub(crate) fn build(root: &Path, binary_dir: &Path, target: &str) -> Result<()> {
-    let triple = swift_triple(target)?;
+    let triple = swift_triple(target, MINIMUM_MACOS)?;
+    let metadata_triple = swift_triple(target, METADATA_MACOS)?;
     let work = work_directory(binary_dir);
     if work.exists() {
         fs::remove_dir_all(&work)?;
@@ -150,49 +165,61 @@ pub(crate) fn build(root: &Path, binary_dir: &Path, target: &str) -> Result<()> 
         .collect();
     let protocols = work.join("protocols.json");
     fs::write(&protocols, serde_json::to_vec(&PROTOCOLS)?)?;
-    let mut map = serde_json::Map::new();
-    let mut objects = Vec::new();
-    let mut constants = Vec::new();
-    for source in &sources {
-        let stem = source
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .ok_or("invalid Swift file name")?;
-        let object = work.join(format!("{stem}.o"));
-        let constant = work.join(format!("{stem}.swiftconstvalues"));
-        map.insert(
-            source.to_string_lossy().into_owned(),
-            serde_json::json!({
-                "object": object.to_string_lossy(),
-                "const-values": constant.to_string_lossy(),
-            }),
-        );
-        objects.push(object);
-        constants.push(constant);
-    }
-    let output_map = work.join("output-file-map.json");
-    fs::write(&output_map, serde_json::to_vec(&map)?)?;
-    let mut compile = swift_command(&swiftc);
-    compile
-        .args(["-sdk", &sdk, "-target", &triple])
-        .args(["-O", "-parse-as-library", "-module-name", MODULE])
-        .args(["-application-extension", "-swift-version", "5"])
-        .arg("-import-objc-header")
-        .arg(root.join(HEADER))
-        .arg("-file-prefix-map")
-        .arg(format!("{}=.", root.display()))
-        .args([
-            "-emit-const-values",
-            "-Xfrontend",
-            "-const-gather-protocols-file",
-        ])
-        .arg("-Xfrontend")
-        .arg(&protocols)
-        .arg("-output-file-map")
-        .arg(&output_map)
-        .arg("-c")
-        .args(&sources);
-    crate::run(&mut compile)?;
+    let compile = |folder: &Path, triple: &str, condition: Option<&str>| -> Result<Compiled> {
+        fs::create_dir_all(folder)?;
+        let mut map = serde_json::Map::new();
+        let mut compiled = Compiled::default();
+        for source in &sources {
+            let stem = source
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .ok_or("invalid Swift file name")?;
+            let object = folder.join(format!("{stem}.o"));
+            let constant = folder.join(format!("{stem}.swiftconstvalues"));
+            map.insert(
+                source.to_string_lossy().into_owned(),
+                serde_json::json!({
+                    "object": object.to_string_lossy(),
+                    "const-values": constant.to_string_lossy(),
+                }),
+            );
+            compiled.objects.push(object);
+            compiled.constants.push(constant);
+        }
+        let output_map = folder.join("output-file-map.json");
+        fs::write(&output_map, serde_json::to_vec(&map)?)?;
+        let mut command = swift_command(&swiftc);
+        command
+            .args(["-sdk", &sdk, "-target", triple])
+            .args(["-O", "-parse-as-library", "-module-name", MODULE])
+            .args(["-application-extension", "-swift-version", "5"])
+            .arg("-import-objc-header")
+            .arg(root.join(HEADER))
+            .arg("-file-prefix-map")
+            .arg(format!("{}=.", root.display()))
+            .args([
+                "-emit-const-values",
+                "-Xfrontend",
+                "-const-gather-protocols-file",
+            ])
+            .arg("-Xfrontend")
+            .arg(&protocols)
+            .arg("-output-file-map")
+            .arg(&output_map);
+        if let Some(condition) = condition {
+            command.arg("-D").arg(condition);
+        }
+        command.arg("-c").args(&sources);
+        crate::run(&mut command)?;
+        Ok(compiled)
+    };
+    let objects = compile(&work, &triple, None)?.objects;
+    let constants = compile(
+        &work.join("metadata"),
+        &metadata_triple,
+        Some(METADATA_CONDITION),
+    )?
+    .constants;
 
     let mut link = swift_command(&swiftc);
     link.args(["-sdk", &sdk, "-target", &triple, "-application-extension"])
@@ -252,6 +279,13 @@ pub(crate) fn build(root: &Path, binary_dir: &Path, target: &str) -> Result<()> 
         }
     }
     Ok(())
+}
+
+/// The objects and constant values of one compilation.
+#[derive(Default)]
+struct Compiled {
+    objects: Vec<PathBuf>,
+    constants: Vec<PathBuf>,
 }
 
 fn swift_command(swiftc: &str) -> Command {
@@ -341,12 +375,55 @@ pub(crate) fn inspect(directory: &Path, target: &crate::release::Target) -> Resu
     .map_err(|error| format!("{APPEX}: no App Intents metadata: {error}"))?;
     let actions: serde_json::Value = serde_json::from_str(&actions)
         .map_err(|error| format!("{APPEX}: the App Intents metadata is not JSON: {error}"))?;
+    check_actions(&actions).map_err(|error| format!("{APPEX}: {error}").into())
+}
+
+/// The static default of Create Archive's Format, as the metadata records
+/// it: empty, which the library reads as no format.
+const FORMAT_DEFAULT: &str = "LNValueTypeSpecificMetadataKeyDefaultValue";
+
+/// Check the App Intents metadata: it declares every action, and Create
+/// Archive's Format has its empty default, without which Shortcuts on macOS
+/// 26.6 does not run the action (see [`build`]).
+pub(crate) fn check_actions(actions: &serde_json::Value) -> std::result::Result<(), String> {
     for action in ACTIONS {
         if actions["actions"].get(action).is_none() {
-            return Err(format!("{APPEX}: the App Intents metadata has no {action}").into());
+            return Err(format!("the App Intents metadata has no {action}"));
         }
     }
+    let format = actions["actions"]["CreateArchiveIntent"]["parameters"]
+        .as_array()
+        .and_then(|parameters| {
+            parameters
+                .iter()
+                .find(|parameter| parameter["name"] == "format")
+        })
+        .ok_or("the App Intents metadata has no Format for Create Archive")?;
+    if format["typeSpecificMetadata"]
+        != serde_json::json!([FORMAT_DEFAULT, {"string": {"wrapper": ""}}])
+    {
+        return Err(
+            "Create Archive's Format has no empty default in the App Intents metadata".into(),
+        );
+    }
     Ok(())
+}
+
+/// The smallest metadata [`check_actions`] accepts, for the package tests.
+#[cfg(test)]
+pub(crate) fn fixture_actions() -> serde_json::Value {
+    let mut actions: serde_json::Map<String, serde_json::Value> = ACTIONS
+        .iter()
+        .map(|action| ((*action).to_owned(), serde_json::json!({})))
+        .collect();
+    actions.insert(
+        "CreateArchiveIntent".into(),
+        serde_json::json!({"parameters": [
+            {"name": "files"},
+            {"name": "format", "typeSpecificMetadata": [FORMAT_DEFAULT, {"string": {"wrapper": ""}}]},
+        ]}),
+    );
+    serde_json::json!({ "actions": actions })
 }
 
 /// The actions the metadata declares, by their Swift type names.
@@ -423,15 +500,50 @@ mod tests {
     #[test]
     fn the_triples_follow_the_rust_targets() -> Result<()> {
         assert_eq!(
-            swift_triple("aarch64-apple-darwin")?,
+            swift_triple("aarch64-apple-darwin", MINIMUM_MACOS)?,
             "arm64-apple-macosx15.0"
         );
         assert_eq!(
-            swift_triple("x86_64-apple-darwin")?,
+            swift_triple("x86_64-apple-darwin", MINIMUM_MACOS)?,
             "x86_64-apple-macosx15.0"
         );
-        assert!(swift_triple("riscv64gc-unknown-linux-gnu").is_err());
+        assert_eq!(
+            swift_triple("aarch64-apple-darwin", METADATA_MACOS)?,
+            "arm64-apple-macosx26.0"
+        );
+        assert!(swift_triple("riscv64gc-unknown-linux-gnu", MINIMUM_MACOS).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn the_metadata_keeps_the_empty_format_default() {
+        assert_eq!(check_actions(&fixture_actions()), Ok(()));
+        // Format as the macOS 15 declaration alone records it: no default.
+        let mut without = fixture_actions();
+        without["actions"]["CreateArchiveIntent"]["parameters"][1]["typeSpecificMetadata"] =
+            serde_json::json!([]);
+        assert!(
+            check_actions(&without)
+                .unwrap_err()
+                .contains("no empty default")
+        );
+        let mut other = fixture_actions();
+        other["actions"]["CreateArchiveIntent"]["parameters"][1]["typeSpecificMetadata"] =
+            serde_json::json!([FORMAT_DEFAULT, {"string": {"wrapper": "zip"}}]);
+        assert!(check_actions(&other).is_err());
+        let mut missing = fixture_actions();
+        missing["actions"]
+            .as_object_mut()
+            .unwrap()
+            .remove("TestArchiveIntent");
+        assert!(
+            check_actions(&missing)
+                .unwrap_err()
+                .contains("TestArchiveIntent")
+        );
+        // Only the metadata compilation declares the default.
+        let intents = include_str!("../../../crates/shortcuts-macos/swift/Intents.swift");
+        assert!(intents.contains(&format!("#if {METADATA_CONDITION}")));
     }
 
     #[test]

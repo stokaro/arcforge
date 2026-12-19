@@ -19,7 +19,7 @@ use crate::cli::commands::McViewOpen;
 const SCHEMA: &str = "arcforge.mc-host-qualification.v1";
 const CALLBACK: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../integrations/midnight-commander/uarcforge"
+    "/midnight-commander/uarcforge"
 ));
 const MAX_REPORT_BYTES: u64 = 1024 * 1024;
 const MAX_EXECUTABLE_BYTES: u64 = 512 * 1024 * 1024;

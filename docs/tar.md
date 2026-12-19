@@ -23,6 +23,20 @@ target, size and time, to the nanosecond. The create policies and
 support records of the three say so, and New Archive shows the chosen
 variant's.
 
+A new PAX archive gives a member an extended header only for what the
+USTAR header cannot hold: a name that does not split into USTAR's 155-byte
+prefix and 100-byte name or is not ASCII, a link target over 100 bytes or
+not ASCII, a size of 8 GiB or more, or a time before 1970 or after 2242.
+The first member always gets one, so the archive reads back as PAX and a
+later rename can use PAX records. Modification times are whole seconds,
+as GNU tar's default format and bsdtar store them; a member that has an
+extended header keeps its time to the nanosecond in it, as bsdtar does.
+A fraction of a second alone is not worth an extended header: it adds
+1,024 bytes to every member, a third more for a tree of small files such as
+the Rust source ([measurements](verification/ouch-comparison.md#tar-create)),
+while GNU tar's default format, bsdtar and ZIP's extended timestamp keep
+whole seconds.
+
 Raw and compressed TAR share these identities. `notes.tar` and
 `notes.tar.gz` holding the same members list the same entries with the same
 IDs, and every command means the same in both; the compression is a fact of
@@ -148,6 +162,95 @@ of its data, the digest is marked unconfirmed and the CLI lists it with a
 note. Filling the holes of a sparse member reports progress and stops when
 canceled.
 
+## Extract All into a new folder
+
+`afc extract ARCHIVE --output NEW` writes a whole TAR, raw or compressed
+with any compression ArcForge reads, as the stream is read, without opening
+the archive first (#871). A compressed TAR is then decoded once instead of
+twice, once to list and once to write. Memory grows with the table of
+output paths that the collision, replacement and link rules need, about
+390 bytes a path, instead of with the listing: on a Linux laptop a TAR of
+39,522 entries peaked at 31 MiB instead of 96 MiB, and a TAR.GZ of 2,487
+entries at 18 MiB, near the process's own floor, instead of 21 MiB
+([measurements](verification/ouch-comparison.md#extract-all-as-the-archive-is-read)).
+`--verbose` notes that the archive was extracted as it was read.
+
+The CLI takes this path only when nothing needs the listing: no `--entry`,
+filter, `--inner`, `--dry-run`, `--scan-entries`, `--into`, `--flat`,
+`--skip-empty-folders`, `--choice`, `--metadata-revision`, filename choice
+or profile, password option, `--max-read-bytes`, `--time-limit-seconds` or
+action after the extraction; a preset that sets none of these is fine.
+Every other extraction opens the archive as before, and so does a file the
+streamed path does not take: a TAR after other bytes, a numbered part, a
+file damaged before its first member is complete, or one whose first member
+is refused, so the open's own error or diagnosis is what the user sees. The
+desktop, the Midnight Commander helper, previews and the library keep the
+opened archive: the desktop already has the listing open when Extract All
+starts, and shows what it extracts.
+
+Each member goes through the rules of an extraction from the opened archive
+when it arrives: the path and filename policies, the depth and length
+limits, the names of ArcForge's stages, collisions inside the new folder
+(two spellings of one path, a path below a link or a file), the file kinds
+that are skipped, the download mark and `--preserve-metadata`, which sets
+each folder's time after its contents. A later member with the same path
+replaces the earlier one, as `tar` does: once the later member passed these
+checks, the earlier output is removed and reported `superseded`, as the
+opened archive reports the earlier copy, and its bytes, warnings and
+metadata leave the report with it. A later member that is refused leaves
+the earlier one as it was. A hard link to a member already written is made
+at once; symbolic links, and hard links to a later member, are made after
+every other member with the same [link rules](#links-and-collisions). An
+AppleDouble member after its item is applied at once; one before its item
+waits, up to 64 MiB of them, and is applied when the item is written; one
+whose item never comes is written as a file at the end, as the opened
+archive writes it.
+
+Where the two extractions differ:
+
+- A refusal stops the extraction at the member it concerns, with the error
+  the opened archive gives before writing anything. The members before it
+  stay written and are reported, as after any failure on the way
+  ([outcomes](zip-browser.md#outcomes-and-cancellation)); an earlier member
+  that the refused one would replace stays as it was. A refusal before
+  anything was written leaves no folder: the archive is then opened and
+  refused as usual. For a name that needs an encoding choice, the CLI opens
+  the archive to name every such entry and the metadata revision a choice
+  needs, and names the folder that holds what was written
+  (`retained_output` in JSON). The command with the choice creates a new
+  folder, so remove that one or choose another `--output` first.
+- Nothing estimates the space up front. The opened archive refuses before
+  writing when the recorded sizes would not leave the free-space reserve; a
+  streamed extraction learns each size when its member arrives, so only the
+  reserve check while writing stops it, with `insufficient_space` and no
+  needed size.
+- Damage before the first member is complete, in its header or in its
+  data, leaves the file to the open, with nothing written: it handles it
+  as [a damaged archive](#damaged-archives). Damage after a complete
+  member, such as a truncated download or a damaged gzip trailer, ends
+  both extractions as `completed` with the members before it, and both
+  reports carry the same warning, which names the place and the reason.
+  The opened archive warns this way when it extracts every entry.
+- A later member with the same path as an earlier one replaces it when it
+  starts. When the archive is damaged inside the later member's data,
+  neither is left, where the opened archive writes the earlier one.
+- Progress counts entries and bytes written with no total.
+- The report's metadata revision is the one an open of the same file gives
+  when the stream was read to its end, and empty after a stop.
+- Two cases of `._` members in an unusual order end differently: when a
+  second member for the same item arrives after the first was applied, the
+  first stays applied and the second is written as a file, where the opened
+  archive pairs neither; and metadata applied to an item that a later member
+  replaces goes with it.
+
+Three of these are the owner's defaults of 2026-12-19, which can change:
+after a refusal the members written before it stay and are reported, as
+`tar` leaves them; the damage warning is in the report of both
+extractions; and the peak of 30 MiB for the TAR of 39,522 entries is
+accepted, so the table of output paths is not made smaller (31 MiB after
+the review's fixes, most of the difference being pages of the program
+file).
+
 ## Damaged archives
 
 A TAR damaged after its first member, such as a truncated download, opens
@@ -155,7 +258,8 @@ with the members before the damage, as GNU tar and bsdtar list them, and a
 warning that names the place and the reason. Editing is turned off, because
 a save would lose what follows. Test reports the damage for the whole
 archive and fails it; the members before the damage are tested as usual,
-and extraction writes them. Damage in the first header leaves nothing that
+and extraction writes them, with a warning about the damage when it
+extracts every entry. Damage in the first header leaves nothing that
 says the file is a TAR: a raw file does not open, and a compressed stream
 opens as one compressed file, with a warning.
 
@@ -164,7 +268,7 @@ opens as one compressed file, with a warning.
 | Field | Info | Extract | Extract with metadata | Create | Save (rewrite) |
 | --- | --- | --- | --- | --- | --- |
 | Name (PAX path, GNU long name, USTAR prefix) | shown, with where it is stored | used through the shared name policy | same | PAX path record, GNU long name or USTAR prefix; USTAR refuses names over 255 bytes | copied; a renamed member gets new name records in the archive's own style |
-| Modification time | shown, with its fraction | filesystem time | applied | PAX to the nanosecond; USTAR and GNU whole seconds; USTAR refuses times before 1970 or after 2242 | copied |
+| Modification time | shown, with its fraction | filesystem time | applied | whole seconds; PAX to the nanosecond in a member's extended header, where it has one; USTAR refuses times before 1970 or after 2242 | copied |
 | Access and change times | shown | not applied | not applied | not stored | copied |
 | Mode | shown | default output permissions | safe permission bits applied; setuid, setgid and sticky never | permission bits, at most 0777 | copied |
 | Owner and group, names and IDs | shown | not applied | never applied | written as 0 without names | copied |

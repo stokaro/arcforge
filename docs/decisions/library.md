@@ -68,6 +68,8 @@ workspace and passes the files; the version is a pre-release on both sides, so
 The core depends on a Git revision of `rars` and on crates patched in
 `vendor/` through `[patch.crates-io]`. crates.io accepts neither, so the facade is
 not published: a Rust program uses a Git dependency and the workspace's patches.
+`arcforge-core` and `arcforge-cli` are prepared for crates.io and wait for the
+same dependencies ([publishing](../development.md#publishing-on-cratesio)).
 `verify-library` builds the facade's example exactly so, outside the workspace,
 with the workspace's lockfile, and fails if a version drifts.
 

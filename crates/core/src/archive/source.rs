@@ -40,6 +40,7 @@ mod tests;
 
 pub(in crate::archive) use budget::MetadataCharge;
 pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
+pub(in crate::archive) use detect::Route;
 pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};

@@ -480,6 +480,66 @@ fn a_cancelled_test_reports_nothing() {
 }
 
 #[test]
+fn a_stream_checks_the_path_once_per_pass_and_the_file_at_each_entry() {
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", b"one"),
+            EntryFixture::stored(b"b.txt", b"two"),
+            EntryFixture::stored(b"c.txt", b"three"),
+        ],
+        b"",
+    );
+    let limits = StreamLimits::user_started();
+    let cancel = CancellationToken::new();
+
+    // The archive's folder moved away and another with the same bytes put
+    // in its place, which leaves the opened file itself untouched: the
+    // stream reads on from the file it opened, the one listed, and its end
+    // finds that the path names another file.
+    let file = TempArchive::new(&fixture.bytes);
+    let folder = file.directory.join("folder");
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("archive.zip");
+    fs::write(&path, &fixture.bytes).unwrap();
+    let snapshot = open_with_limits(&path, &ArchiveLimits::default()).unwrap();
+    let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+    let mut sink = Vec::new();
+    stream.copy_entry(0, &mut sink, &mut |_| {}).unwrap();
+    let moved = fs::rename(&folder, file.directory.join("moved"));
+    if cfg!(windows) && moved.is_err() {
+        // Windows does not move a folder that holds an open file.
+        stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap();
+        stream.finish().unwrap();
+    } else {
+        moved.unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(&path, &fixture.bytes).unwrap();
+        stream.copy_entry(1, &mut sink, &mut |_| {}).unwrap();
+        assert_eq!(stream.finish().unwrap_err(), ArchiveError::SourceChanged);
+    }
+    assert_eq!(sink, b"onetwo");
+    drop(snapshot);
+
+    // A write to the file itself stops the next entry: each entry checks
+    // the file it reads.
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
+    let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+    stream
+        .copy_entry(0, &mut std::io::sink(), &mut |_| {})
+        .unwrap();
+    let mut appended = OpenOptions::new().append(true).open(&file.path).unwrap();
+    appended.write_all(b"more").unwrap();
+    drop(appended);
+    assert_eq!(
+        stream
+            .copy_entry(1, &mut std::io::sink(), &mut |_| {})
+            .unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+#[test]
 fn a_changed_file_fails_the_test() {
     let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"one")], b"");
     let file = TempArchive::new(&fixture.bytes);

@@ -1,11 +1,14 @@
 [package]
 name = "arcforge-cli"
-description = "ArcForge command-line interface"
+description = "afc, the ArcForge command line: create, list, test, extract, convert and edit archives"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["archive", "zip", "7z", "rar", "cli"]
+categories = ["command-line-utilities", "compression"]
 
 [[bin]]
 name = "afc"

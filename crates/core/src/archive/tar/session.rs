@@ -329,16 +329,21 @@ impl Reader {
     /// content, so a caller can report them and the work done for them.
     /// On the way it checks the header records of the members in `headers`
     /// it passes, the same way, and moves them to `headers.checked`.
+    /// `through` is where the bytes the caller reads in order from the
+    /// member's header on end: a raw TAR reads up to there in large reads,
+    /// from the file, when the member comes up.
     fn seek_member(
         &mut self,
         session: &TarSession,
         member: &Member,
+        through: u64,
         headers: &mut AheadHeaders,
         passed: &mut dyn FnMut(u64),
     ) -> Result<&mut dyn TarInput, ArchiveError> {
         let (input, decoded_from): (&mut dyn TarInput, _) = match self {
             Self::Raw(input) => {
                 input.seek_to(member.header_offset)?;
+                input.read_through(through);
                 (input, None)
             }
             Self::Pipe {
@@ -568,6 +573,13 @@ impl ArchiveSession for TarSession {
         })
     }
 
+    fn extraction_damage(&self) -> Option<String> {
+        self.listing
+            .damage
+            .as_ref()
+            .map(|damage| super::damage_warning(damage.offset, &damage.reason))
+    }
+
     fn unlisted_part(&self) -> Option<String> {
         self.damage()
             .or_else(|| {
@@ -727,11 +739,16 @@ impl ArchiveSession for TarSession {
                 .decoded(decoded, to_reach)
         };
         let mut decoded = 0;
-        let input =
-            reader.seek_member(self, &member, &mut AheadHeaders::default(), &mut |passed| {
+        let input = reader.seek_member(
+            self,
+            &member,
+            member.end_offset(),
+            &mut AheadHeaders::default(),
+            &mut |passed| {
                 decoded = passed;
                 progress.report(copying(0, passed));
-            })?;
+            },
+        )?;
         let mut bytes = Vec::with_capacity(member.size as usize);
         parse::copy_content(input, &member, &self.listing.maps, &mut |chunk| {
             bytes.extend_from_slice(chunk);
@@ -882,19 +899,30 @@ impl TarEntries<'_> {
         // like the members before an entry in a solid archive.
         let discarded_before = self.totals.bytes_discarded;
         let mut discarded = 0;
+        // The member's own bytes are read in order from here, its header
+        // and data in one read where they fit.
+        let through = if content {
+            member.end_offset()
+        } else {
+            member.data_offset
+        };
         let result = (|| {
-            let input =
-                self.reader
-                    .seek_member(session, &member, &mut self.headers, &mut |passed| {
-                        discarded = passed;
-                        progress(StreamProgress {
-                            entry_id: entry,
-                            bytes_discarded: discarded_before + passed,
-                            entry_bytes_written: 0,
-                            total_bytes_written: before,
-                            entry_size,
-                        });
-                    })?;
+            let input = self.reader.seek_member(
+                session,
+                &member,
+                through,
+                &mut self.headers,
+                &mut |passed| {
+                    discarded = passed;
+                    progress(StreamProgress {
+                        entry_id: entry,
+                        bytes_discarded: discarded_before + passed,
+                        entry_bytes_written: 0,
+                        total_bytes_written: before,
+                        entry_size,
+                    });
+                },
+            )?;
             if !content {
                 return Ok(0);
             }

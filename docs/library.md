@@ -38,7 +38,9 @@ dependency on a release tag, copy the workspace's `[patch.crates-io]` section
 with the paths pointing into a checkout, and build with the workspace's
 `Cargo.lock` and `rust-toolchain.toml`. `cargo xtask verify-library` builds the
 [example](../crates/sdk/examples/archive.rs) exactly this way, outside the
-workspace, on every release target.
+workspace, on every release target. `arcforge-core` and `afc` are prepared
+for crates.io; [publishing](development.md#publishing-on-cratesio) says what
+they wait for.
 
 ```rust,no_run
 use arcforge_sdk::{Archive, ExtractOptions, Job, Limits, OpenOptions};
