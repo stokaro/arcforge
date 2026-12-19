@@ -334,6 +334,88 @@ fn assert_tarfile_files(archive: &Path, prefix: &str, expected: &[(String, Vec<u
     }
 }
 
+/// A TAR.GZ of many Deflate blocks, which the gzip writer compresses on
+/// several threads and joins into one member: `gzip -t`, Python's `gzip`
+/// module and both tars must read it, and each must find the TAR that
+/// flate2 decodes from it.
+#[test]
+fn a_tar_gz_compressed_in_blocks_reads_with_gzip_python_and_both_tars() {
+    use super::super::super::StreamLimits;
+    use super::super::super::create_archive;
+    use super::super::super::stream::StreamFormat;
+    use super::super::TarVariant;
+    use super::write::{plan, tar_options};
+
+    let source = Folder::new();
+    let root = source.path("blocks");
+    fs::create_dir_all(&root).unwrap();
+    // Text that repeats within and across files, and a file that does not
+    // compress: about 1.5 MiB, twelve blocks of 128 KiB.
+    for index in 0..12_u32 {
+        let text: String = (0..4_000_u32)
+            .map(|line| format!("{index}: line {} of the notes\n", line * 7 % 991))
+            .collect();
+        fs::write(root.join(format!("notes{index}.txt")), text).unwrap();
+    }
+    let noise: Vec<u8> = (0..300_000_u32)
+        .map(|value| (value.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    fs::write(root.join("noise.bin"), noise).unwrap();
+    let folder = Folder::new();
+    let archive = folder.path("blocks.tar.gz");
+    create_archive(
+        &plan(std::slice::from_ref(&root)),
+        &archive,
+        &tar_options(TarVariant::Pax, Some(StreamFormat::Gzip)),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut tar = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(fs::File::open(&archive).unwrap()),
+        &mut tar,
+    )
+    .unwrap();
+    assert!(tar.len() > 11 * 128 * 1024, "{}", tar.len());
+
+    if let Some(gzip) = super::fixtures::gzip() {
+        assert!(run(Command::new(gzip).arg("-t").arg(&archive)), "gzip -t");
+    }
+    if let Some(python) = super::fixtures::python3() {
+        let output = Command::new(python)
+            .args([
+                "-I",
+                "-c",
+                "import gzip, hashlib, sys\n\
+                 data = gzip.decompress(open(sys.argv[1], 'rb').read())\n\
+                 print(len(data), hashlib.sha256(data).hexdigest())",
+            ])
+            .arg(&archive)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            format!("{} {}", tar.len(), sha256(&tar))
+        );
+    }
+    for (reader, gnu) in tars() {
+        let output = folder.path(if gnu { "gnu" } else { "bsd" });
+        read_with(&reader, &archive, &output, &[]);
+        assert_same_tree(
+            &tree(&output.join("blocks")),
+            &tree(&root),
+            &format!("{reader:?}"),
+        );
+    }
+}
+
 #[test]
 fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
     use std::collections::BTreeSet;
