@@ -462,8 +462,17 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
     }
 
     private static let quarantineName = Data("com.apple.quarantine".utf8)
+    /// The kernel keeps file data of the volume in its cache, so reads of
+    /// the statistics file return the first snapshot. Extended attributes
+    /// reach the module on every call: this one returns fresh counters.
+    private static let statsXattrName = Data("org.arcforge.probe.stats".utf8)
 
     func getXattr(named name: FSFileName, of item: FSItem, replyHandler reply: @escaping (Data?, (any Error)?) -> Void) {
+        if name.data == Self.statsXattrName, (item as? ArchiveItem)?.entryID == ArchiveIndex.rootID {
+            var data = statsJSON()
+            while data.last == 0x20 || data.last == 0x0a { data.removeLast() }
+            return reply(data, nil)
+        }
         count {
             $0.xattrGets += 1
             $0.xattrNames[String(decoding: name.data, as: UTF8.self), default: 0] += 1
