@@ -23,6 +23,20 @@ target, size and time, to the nanosecond. The create policies and
 support records of the three say so, and New Archive shows the chosen
 variant's.
 
+A new PAX archive gives a member an extended header only for what the
+USTAR header cannot hold: a name that does not split into USTAR's 155-byte
+prefix and 100-byte name or is not ASCII, a link target over 100 bytes or
+not ASCII, a size of 8 GiB or more, or a time before 1970 or after 2242.
+The first member always gets one, so the archive reads back as PAX and a
+later rename can use PAX records. Modification times are whole seconds,
+as GNU tar's default format and bsdtar store them; a member that has an
+extended header keeps its time to the nanosecond in it, as bsdtar does.
+A fraction of a second alone is not worth an extended header: it adds
+1,024 bytes to every member, a third more for a tree of small files such as
+the Rust source ([measurements](verification/ouch-comparison.md#tar-create)),
+while GNU tar's default format, bsdtar and ZIP's extended timestamp keep
+whole seconds.
+
 Raw and compressed TAR share these identities. `notes.tar` and
 `notes.tar.gz` holding the same members list the same entries with the same
 IDs, and every command means the same in both; the compression is a fact of
@@ -254,7 +268,7 @@ opens as one compressed file, with a warning.
 | Field | Info | Extract | Extract with metadata | Create | Save (rewrite) |
 | --- | --- | --- | --- | --- | --- |
 | Name (PAX path, GNU long name, USTAR prefix) | shown, with where it is stored | used through the shared name policy | same | PAX path record, GNU long name or USTAR prefix; USTAR refuses names over 255 bytes | copied; a renamed member gets new name records in the archive's own style |
-| Modification time | shown, with its fraction | filesystem time | applied | PAX to the nanosecond; USTAR and GNU whole seconds; USTAR refuses times before 1970 or after 2242 | copied |
+| Modification time | shown, with its fraction | filesystem time | applied | whole seconds; PAX to the nanosecond in a member's extended header, where it has one; USTAR refuses times before 1970 or after 2242 | copied |
 | Access and change times | shown | not applied | not applied | not stored | copied |
 | Mode | shown | default output permissions | safe permission bits applied; setuid, setgid and sticky never | permission bits, at most 0777 | copied |
 | Owner and group, names and IDs | shown | not applied | never applied | written as 0 without names | copied |
