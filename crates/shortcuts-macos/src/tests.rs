@@ -101,6 +101,38 @@ fn create_test_and_extract_round_trip() {
     assert_eq!(names(&target), ["Photos-extracted"]);
 }
 
+/// A new ZIP stores symbolic links as links; the message counts them
+/// apart from the files and warns about one that leads out.
+#[test]
+#[cfg(unix)]
+fn a_new_archive_counts_its_links_and_warns_about_one_that_leads_out() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Photos");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("a.txt"), "first file\n").unwrap();
+    std::os::unix::fs::symlink("a.txt", folder.join("latest")).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", folder.join("hosts")).unwrap();
+    let out = root.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let outcome = run(&Request::Create(create(vec![folder], &out)), &Job::new());
+    assert_eq!(outcome.status, Status::Completed, "{outcome:?}");
+    assert!(
+        outcome
+            .message
+            .starts_with("Created “Photos.zip” with 1 file, 2 links and 1 folder ("),
+        "{}",
+        outcome.message
+    );
+    assert!(
+        outcome.message.contains(
+            " \"Photos/hosts\" is a link to the absolute path \"/etc/hosts\". It is stored as \
+             it is, as tar stores it, so the archive shows a path of this computer."
+        ),
+        "{}",
+        outcome.message
+    );
+}
+
 #[test]
 fn an_existing_destination_stops_before_anything_is_written() {
     let root = tempfile::tempdir().unwrap();

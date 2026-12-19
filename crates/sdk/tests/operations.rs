@@ -120,6 +120,53 @@ fn creates_lists_tests_and_extracts_each_format() {
     }
 }
 
+/// ZIP and TAR store symbolic links as links, counted apart from the
+/// files, and warn about a link that leads out of the archive; 7z leaves
+/// them out.
+#[test]
+#[cfg(unix)]
+fn create_counts_links_and_warns_about_one_that_leads_out() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input");
+    fs::create_dir(&input).unwrap();
+    fs::write(input.join("readme.txt"), b"hello from arcforge\n").unwrap();
+    std::os::unix::fs::symlink("readme.txt", input.join("latest")).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", input.join("hosts")).unwrap();
+    for (format, links) in [(Format::Zip, 2), (Format::TarGz, 2), (Format::SevenZip, 0)] {
+        let archive = directory
+            .path()
+            .join(format!("links.{}", format.extension()));
+        let summary = create(
+            &[&input],
+            &archive,
+            &CreateOptions::default().with_format(format),
+            &Job::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            (summary.files, summary.links, summary.folders),
+            (1, links, 1),
+            "{format:?}"
+        );
+        let warned: Vec<_> = summary
+            .warnings
+            .iter()
+            .filter(|warning| {
+                warning.starts_with(
+                    "\"input/hosts\" is a link to the absolute path \"/etc/hosts\". It is stored \
+                     as it is, as tar stores it",
+                )
+            })
+            .collect();
+        assert_eq!(
+            warned.len(),
+            links.min(1) as usize,
+            "{:?}",
+            summary.warnings
+        );
+    }
+}
+
 #[test]
 fn a_limit_stops_extraction_before_it_writes_more() {
     let directory = tempfile::tempdir().unwrap();

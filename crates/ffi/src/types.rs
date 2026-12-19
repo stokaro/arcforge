@@ -345,6 +345,7 @@ pub struct ArcforgeCreateOptions {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ArcforgeCreateResult {
+    /// Files, symbolic links stored as links included.
     pub files: u64,
     pub folders: u64,
     pub bytes_written: u64,
@@ -353,12 +354,13 @@ pub struct ArcforgeCreateResult {
 /// A progress callback, as the `abi` module wraps the caller's.
 pub(crate) type Report = Arc<dyn Fn(Progress) + Send + Sync>;
 
-/// A job: limits, a progress callback, a cancellation flag and the
-/// message of its last failed call.
+/// A job: limits, a progress callback, a cancellation flag, the message
+/// of its last failed call and the warnings of its last call.
 pub struct ArcforgeJob {
     job: Mutex<Job>,
     progress: Mutex<Option<Report>>,
     message: Mutex<CString>,
+    warnings: Mutex<Vec<CString>>,
 }
 
 impl ArcforgeJob {
@@ -367,6 +369,7 @@ impl ArcforgeJob {
             job: Mutex::new(Job::new()),
             progress: Mutex::new(None),
             message: Mutex::new(CString::default()),
+            warnings: Mutex::new(Vec::new()),
         }
     }
 
@@ -406,8 +409,29 @@ impl ArcforgeJob {
     }
 
     pub(crate) fn set_message(&self, text: &str) {
-        let text = CString::new(text.replace('\0', "\\0")).unwrap_or_default();
-        *self.message.lock().unwrap_or_else(PoisonError::into_inner) = text;
+        *self.message.lock().unwrap_or_else(PoisonError::into_inner) = c_text(text);
+    }
+
+    pub(crate) fn set_warnings(&self, warnings: &[String]) {
+        *self.warnings.lock().unwrap_or_else(PoisonError::into_inner) =
+            warnings.iter().map(|text| c_text(text)).collect();
+    }
+
+    pub(crate) fn warning_count(&self) -> usize {
+        self.warnings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// Warning `index`, or NULL past the last. Its bytes stay where they
+    /// are until the next call with this job replaces the warnings.
+    pub(crate) fn warning(&self, index: usize) -> *const c_char {
+        self.warnings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(index)
+            .map_or(std::ptr::null(), |text| text.as_ptr())
     }
 
     /// The message's bytes stay where they are until the next call with
@@ -619,12 +643,18 @@ fn saved(summary: &arcforge_sdk::SaveSummary) -> ArcforgeSaveResult {
     }
 }
 
+/// `text` for C, a NUL in it written as `\0`.
+fn c_text(text: &str) -> CString {
+    CString::new(text.replace('\0', "\\0")).unwrap_or_default()
+}
+
 pub(crate) fn invalid(message: &str) -> Error {
     Error::new(ErrorCode::InvalidArgument, message)
 }
 
+/// Create an archive, and keep the call's warnings in `job`.
 pub(crate) fn create(
-    job: &Job,
+    job: &ArcforgeJob,
     inputs: &[&str],
     destination: &str,
     format: u32,
@@ -649,9 +679,10 @@ pub(crate) fn create(
         options = options.with_password(password);
     }
     let inputs: Vec<&Path> = inputs.iter().map(Path::new).collect();
-    let summary = arcforge_sdk::create(&inputs, Path::new(destination), &options, job)?;
+    let summary = arcforge_sdk::create(&inputs, Path::new(destination), &options, &job.job())?;
+    job.set_warnings(&summary.warnings);
     Ok(ArcforgeCreateResult {
-        files: summary.files,
+        files: summary.files + summary.links,
         folders: summary.folders,
         bytes_written: summary.bytes_written,
     })
@@ -712,6 +743,42 @@ mod tests {
         assert_eq!(limits.max_output_bytes, Some(10));
         assert_eq!(limits.timeout, Some(Duration::from_millis(1500)));
         assert_eq!(limits.max_entries, None);
+    }
+
+    /// A link stored with a target outside the archive is a warning of
+    /// the call, which the job keeps until its next call.
+    #[test]
+    #[cfg(unix)]
+    fn create_keeps_its_warnings_in_the_job() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        std::fs::create_dir(&input).unwrap();
+        std::fs::write(input.join("readme.txt"), b"hello\n").unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", input.join("hosts")).unwrap();
+        let job = ArcforgeJob::new();
+        let archive = directory.path().join("links.zip");
+        let created = create(
+            &job,
+            &[input.to_str().unwrap()],
+            archive.to_str().unwrap(),
+            ArcforgeFormat::Zip as u32,
+            -1,
+            None,
+        )
+        .unwrap();
+        // The structure cannot grow within an ABI version, so `files`
+        // counts the link too.
+        assert_eq!((created.files, created.folders), (2, 1));
+        assert_eq!(job.warning_count(), 1);
+        let warning = job.warnings.lock().unwrap()[0].to_str().unwrap().to_owned();
+        assert!(
+            warning.starts_with("\"input/hosts\" is a link to the absolute path \"/etc/hosts\"."),
+            "{warning}"
+        );
+        assert!(!job.warning(0).is_null());
+        assert!(job.warning(1).is_null());
+        job.set_warnings(&[]);
+        assert_eq!(job.warning_count(), 0);
     }
 
     #[test]
