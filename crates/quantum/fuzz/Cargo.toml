@@ -1,0 +1,28 @@
+# The fuzz target of the Quantum decoder (#828), a workspace of its own:
+#
+#     cargo +nightly fuzz run decode_frames
+#
+# from crates/quantum. See docs/cab.md for the runs recorded.
+
+[package]
+name = "arcforge-quantum-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arcforge-quantum = { path = ".." }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "decode_frames"
+path = "fuzz_targets/decode_frames.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

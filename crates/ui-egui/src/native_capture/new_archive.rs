@@ -17,6 +17,15 @@ const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
 const SEPARATE_STREAM_SETTINGS: &str = "gzip level 6 · Each file on its own, without a ZIP";
 /// The folder the harness writes for the RAR walkthrough.
 pub(super) const RAR_INPUT: &str = "Station Log";
+/// The folder the harness writes for scene 155 (#867): `readme.txt`, a
+/// link `latest` to it and a link `hosts` to an absolute path.
+pub(super) const LINK_INPUT: &str = "Linked Notes";
+/// The target of its `hosts` link as the archive stores it.
+pub(super) const ABSOLUTE_LINK_TARGET: &str = if cfg!(windows) {
+    "C:/Windows/win.ini"
+} else {
+    "/etc/hosts"
+};
 /// The settings the observer's Solid choice produces after the capture
 /// chose RAR 4 and Normal.
 const RAR_SETTINGS: &str = "RAR 4 · Normal · Solid · RAR archive";
@@ -482,6 +491,78 @@ impl ArchiveWorkspace {
             || !alert.detail.contains(SEPARATE_STREAM_SETTINGS)
         {
             return Ok(None);
+        }
+        Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
+            archive_name: super::super::archive_label(document.snapshot.path()),
+            snapshot_id: document.snapshot.id.clone(),
+            document_dirty: false,
+            staged_path: None,
+            alert: Some(alert.into()),
+            error: self.error.clone(),
+            status: self.status.clone(),
+            stream: None,
+            panel: None,
+            options: self.capture_creation_options(),
+        })))
+    }
+
+    /// From the clean Agenda.txt.xz that scene 94's Cancel leaves: plan the
+    /// Linked Notes folder as a ZIP with the default settings (#867). The
+    /// review lists both links with their targets and warns about the
+    /// absolute one. The observer cancels it, so nothing is written, and
+    /// scene 70 opens its RAR in place of the stream.
+    pub(super) fn prepare_created_links_capture(
+        &mut self,
+        context: &egui::Context,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        if self.current.is_some() || self.native_picker_pending() {
+            return Ok(None);
+        }
+        let Some(document) = self.document.clone() else {
+            return Err("the links capture has no open document".into());
+        };
+        if document.snapshot.path() != saved_copy.with_file_name(CREATED_STREAM)
+            || self.has_unsaved_changes()
+        {
+            return Err(format!(
+                "the links capture expected a clean {CREATED_STREAM}"
+            ));
+        }
+        if let Some(error) = &self.error {
+            return Err(format!("the links capture failed: {error}"));
+        }
+        if self.new_archive.is_none() {
+            self.dispatch_command(WorkspaceCommand::NewArchive, context);
+            if self.new_archive.is_none() {
+                return Err("the New Archive command did not start the wizard".into());
+            }
+            self.capture_plan_creation(saved_copy.with_file_name(LINK_INPUT), context);
+            return Ok(None);
+        }
+        let Some(alert) = self.capture_creation_alert() else {
+            return Ok(None);
+        };
+        if alert.question != platform_case("Review New ZIP Archive") {
+            return Ok(None);
+        }
+        // A folder without its links would make a review without them:
+        // the scene fails instead of capturing that.
+        let rows = format!(
+            "{}\n{}",
+            alert.detail,
+            alert.details.as_deref().unwrap_or_default()
+        );
+        for row in [
+            format!("{LINK_INPUT}/latest · Link to readme.txt"),
+            format!("{LINK_INPUT}/hosts · Link to {ABSOLUTE_LINK_TARGET} · absolute target"),
+        ] {
+            if !rows.contains(&row) {
+                return Err(format!(
+                    "the links capture's review does not list \"{row}\"; \
+                     the harness must write {LINK_INPUT} with its symbolic links"
+                ));
+            }
         }
         Ok(Some(ReadyScene::NewArchive(ReadyNewArchive {
             archive_name: super::super::archive_label(document.snapshot.path()),

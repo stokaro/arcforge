@@ -41,7 +41,7 @@ The independent suite is headless:
 ```sh
 cargo build --locked -p arcforge-cli
 python3 scripts/verify_filename_conformance.py \
-  --cli target/debug/arcforge-cli \
+  --cli target/debug/afc \
   --directory target/filename-conformance
 ```
 

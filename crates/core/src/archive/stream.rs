@@ -175,7 +175,7 @@ impl StreamFormat {
     }
 
     /// Short TAR suffixes: `name.tgz` holds `name.tar`.
-    const fn tar_suffixes(self) -> &'static [&'static str] {
+    pub(crate) const fn tar_suffixes(self) -> &'static [&'static str] {
         match self {
             Self::Gzip => &["tgz"],
             Self::Bzip2 => &["tbz", "tbz2", "tb2"],

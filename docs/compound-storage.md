@@ -68,9 +68,9 @@ compressed file, the file key identifies its cabinet member. A leading `#`
 in Media selects an embedded stream. Merge modules use
 [`MergeModule.CABinet`](https://learn.microsoft.com/en-us/windows/win32/msi/mergemodule-cabinet).
 A plain cabinet name can select a file beside the package. The reader reuses
-the [CAB decoder](cab.md) for stored, MSZIP and supported LZX folders.
-Quantum, files spanning linked cabinets and administrative images are
-outside this subset. A loose file at the source root needs individual
+the [CAB decoder](cab.md) for stored, MSZIP, LZX and Quantum folders.
+Files spanning linked cabinets and administrative images are outside this
+subset. A loose file at the source root needs individual
 approval. A source subfolder is never searched by basename.
 
 If media is missing, select the affected file and choose **Preview** to open
@@ -78,7 +78,7 @@ the system file picker. A selection change alone never opens the picker.
 Canceling or choosing a file that cannot supply the entry keeps the original
 document open. In the CLI, supply `--sidecar NAME=PATH` for the expected name.
 For example, to supply a cabinet saved under another name, run
-`arcforge-cli list external.msi --sidecar notes.cab=media/part.cab`.
+`afc list external.msi --sidecar notes.cab=media/part.cab`.
 An approved loose file must have the declared length. That does not establish
 authenticity. ArcForge protects external inputs from output placement and
 refuses to automatically move or trash an installer with shared inputs.

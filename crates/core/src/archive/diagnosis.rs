@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA archives where libarchive's bsdtar is installed, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, saved mail and mailboxes, DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA archives where libarchive's bsdtar is installed, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, Windows images (WIM and ESD), saved mail and mailboxes, DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -373,6 +373,7 @@ impl OpenFailure {
                 "xz" => Some("archive.xz"),
                 "Zstandard" => Some("archive.zst"),
                 "Microsoft Cabinet" => Some("archive.cab"),
+                "Windows Imaging" => Some("archive.wim"),
                 "ARJ" => Some("archive.arj"),
                 "lzip" => Some("archive.lz"),
                 "tar" => Some("archive.tar"),
@@ -528,6 +529,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "xz" => "xz",
         "Zstandard" => "zstd",
         "Microsoft Cabinet" => "cab",
+        "Windows Imaging" => "wim",
         "OLE compound file" => "ole-cfb",
         "PE program" => "pe",
         "object file" => "object-files",
@@ -776,6 +778,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"\xfd7zXZ\x00", "xz"),
         (b"\x28\xb5\x2f\xfd", "Zstandard"),
         (b"MSCF", "Microsoft Cabinet"),
+        (b"MSWIM\0\0\0", "Windows Imaging"),
         (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE compound file"),
         // InstallShield's own cabinets and their headers, which are
         // no Microsoft cabinets.
@@ -1100,6 +1103,7 @@ mod tests {
                 "rpm" => "RPM",
                 "pkg" => "macOS installer packages",
                 "cab" => "CAB",
+                "wim" => "Windows images (WIM and ESD)",
                 "ole-cfb" => "OLE compound files",
                 "msi" => "MSI and MSM databases",
                 "nsis" => "NSIS",

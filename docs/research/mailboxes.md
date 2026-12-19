@@ -44,7 +44,7 @@ list, extract, check, cancel and rebuild EML.
 | Encoding: permute ("compressible") | 1 | native reader | generated in all layouts, and the real PST files and Unicode OST | prototype works | With the reader |
 | Encoding: cyclic ("high") | 2 | native reader | generated in all layouts, matched by libpff. No real file found | prototype works, on generated files only | Find a real file |
 | WIP-encrypted store | encoding byte 16, version 37 ([MS-PST] HEADER) | none: the data is encrypted by Windows Information Protection, and the specification gives no way to decode it | none | infeasible | Detect and say why it does not open |
-| Password flag | property 0x67FF of the store: a CRC-32 of the password; 0 or all ones means none | native reader | generated, and 2 real files: opens, flag reported | prototype works | Owner decision, see "Password" |
+| Password flag | property 0x67FF of the store: a CRC-32 of the password; 0 or all ones means none | native reader | generated, and 2 real files: opens, flag reported | prototype works | Decided: open and report, see "Password" |
 | TBB message base | `20 06 79 19` at offset 0, records start with `21 09 70 19` | native reader; `TheBat::Read_TBB` 0.02 (Perl terms) | generated: 4 of 4 messages match the generator and the Perl module. 1 real base: 14 records end exactly at the end of the file | prototype works | Production view over the mail parser |
 | TBI index | `01 01 47 19` at offset 0 | native comparison only | 1 real index: 14 of 14 rows agree with its base | prototype works, not needed for reading | None, unless memos are asked for |
 | TBN index (The Bat! 4.1 and later, per web sources) | unknown | none | none | no fixture | None: the base is enough |
@@ -114,10 +114,10 @@ Only data blocks are encoded, not the trees.
 
 The password is a checksum that a mail program compares before it opens the
 store; the data is not encrypted with it. [MS-PST] 2.4.3.3 says that an
-implementation must enforce it. **Owner decision:** the recommendation is to open
-the file, show "This file has an Outlook password. Its contents are not
-encrypted." in Info, and not ask. The other choice is to ask for the password and
-compare the checksum, which adds no protection.
+implementation must enforce it. **Owner decision (2026-12-19):** open the file,
+show "This file has an Outlook password. Its contents are not encrypted." in
+Info, and do not ask. Asking for the password and comparing the checksum, the
+other choice, adds no protection.
 
 ### Names, identity and entries
 

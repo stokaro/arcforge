@@ -690,6 +690,7 @@ fn create_single(
                 "rar4".into()
             },
             files,
+            links: 0,
             folders,
             skipped: inputs.preview().summary().skipped,
             bytes_written,
@@ -1094,6 +1095,7 @@ fn create_volumes(
                 "rar4".into()
             },
             files,
+            links: 0,
             folders,
             skipped: inputs.preview().summary().skipped,
             bytes_written,

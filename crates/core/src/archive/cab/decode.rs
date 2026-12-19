@@ -2,11 +2,11 @@
 //!
 //! [`FolderReader`] is the stream of one folder of a [`CabinetSet`]: it
 //! reads each block from the cabinets that store it, compares the block's
-//! checksum when the cabinet records one, and decodes it. MSZIP and LZX
-//! blocks depend on the blocks before them, so a reader of a compressed
-//! folder starts at the folder's start; one of a stored folder starts at
-//! the block that holds the first byte wanted. MSI (#90) reads the files
-//! of its cabinets through this stream, with no copy on disk.
+//! checksum when the cabinet records one, and decodes it. MSZIP, LZX and
+//! Quantum blocks depend on the blocks before them, so a reader of a
+//! compressed folder starts at the folder's start; one of a stored folder
+//! starts at the block that holds the first byte wanted. MSI (#90) reads
+//! the files of its cabinets through this stream, with no copy on disk.
 
 use std::io::{self, Read};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -110,6 +110,7 @@ enum Decoder {
     Stored,
     Mszip(Box<Mszip>),
     Lzx(Box<lzxd::Lzxd>),
+    Quantum(Box<arcforge_quantum::Decoder>),
     /// A decoder that failed, which nothing can read on from.
     Failed(ArchiveError),
 }
@@ -179,9 +180,11 @@ impl<'a> FolderReader<'a> {
             Method::Lzx { window } => Decoder::Lzx(Box::new(lzxd::Lzxd::new(
                 lzx_window(window).expect("an unsupported window is refused above"),
             ))),
-            Method::Quantum { .. } | Method::Unknown(_) => {
-                unreachable!("an unsupported method is refused above")
-            }
+            Method::Quantum { window, .. } => Decoder::Quantum(Box::new(
+                arcforge_quantum::Decoder::new(window)
+                    .expect("an unsupported window is refused above"),
+            )),
+            Method::Unknown(_) => unreachable!("an unsupported method is refused above"),
         };
         // Stored blocks do not depend on each other.
         let next = match decoder {
@@ -341,6 +344,9 @@ impl<'a> FolderReader<'a> {
                     Err(_) => Err(failed("holds damaged LZX data".into())),
                 }
             }
+            Decoder::Quantum(quantum) => quantum
+                .decode_frame(&self.stored, size, &mut self.output)
+                .map_err(|error| failed(format!("holds damaged Quantum data: {error}"))),
             Decoder::Failed(error) => Err(error.clone()),
         }
     }

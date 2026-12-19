@@ -18,6 +18,7 @@ pub(crate) mod macho;
 pub(crate) mod msi;
 pub(crate) mod quicklook;
 pub(crate) mod share;
+pub(crate) mod shortcuts;
 pub(crate) mod spotlight;
 #[cfg(test)]
 mod tests;
@@ -84,6 +85,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         if delivery.variant.has_share_extension() {
             build.args(["-p", share::PACKAGE]);
         }
+        if delivery.variant.has_shortcuts_extension() {
+            build.args(["-p", shortcuts::PACKAGE]);
+        }
         // The published minimum is the one the linker records, so the
         // check below can hold every executable to it.
         build.env("MACOSX_DEPLOYMENT_TARGET", delivery.minimum_macos()?);
@@ -127,7 +131,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     };
     for (name, destination) in [
         ("arcforge", Some(&delivery.gui)),
-        ("arcforge-cli", delivery.cli.as_ref()),
+        ("afc", delivery.cli.as_ref()),
     ] {
         let Some(destination) = destination else {
             continue;
@@ -153,7 +157,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         let app = staging.join(application.bundle).join("Contents");
         fs::create_dir_all(app.join("Resources"))?;
         if let Some(cli) = &delivery.cli {
-            let bundled_cli = app.join("MacOS/arcforge-cli");
+            let bundled_cli = app.join("MacOS/afc");
             if staging.join(cli) != bundled_cli {
                 copy_file(&staging.join(cli), &bundled_cli)?;
             }
@@ -170,6 +174,10 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         }
         if delivery.variant.has_share_extension() {
             share::stage(&binary_dir, &staging, delivery)?;
+        }
+        if delivery.variant.has_shortcuts_extension() {
+            shortcuts::build(root, &binary_dir, &target)?;
+            shortcuts::stage(&binary_dir, &staging, delivery)?;
         }
     }
     for filename in ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"] {
@@ -338,14 +346,14 @@ fn remove_if_present_all(image: &Path) -> Result<()> {
 pub(crate) fn development_bundle_text(version: &str, delivery: &crate::release::Target) -> String {
     let target = &delivery.target;
     let installation = if target.contains("apple") {
-        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. Moved to Applications, the app is offered in Open With for those formats without replacing any default app; see docs/install-macos.md."
+        "Development bundle, signed ad hoc and not notarized; not a production installer.\nArcForge.app contains a Quick Look preview extension for the archive formats ArcForge reads. macOS registers it with the app, and System Settings can turn it off. Moved to Applications, the app is offered in Open With for those formats without replacing any default app; see docs/install-macos.md.\nOn macOS 15 and later, Shortcuts offers ArcForge's Create Archive, Extract Archive and Test Archive actions once the app has been opened."
     } else {
         "Unsigned development bundle, not a production installer.\nNo file associations, shell extensions, signing or notarization are installed."
     };
     let (edition, left_out) = if delivery.variant == Variant::Free {
         (
             ", free edition",
-            "The free edition of the application opens and extracts every format that ArcForge reads and creates ZIP and TAR archives. docs/install-macos.md lists what it leaves out. arcforge-cli is complete.\n",
+            "The free edition of the application opens and extracts every format that ArcForge reads and creates ZIP and TAR archives. docs/install-macos.md lists what it leaves out. The command-line program afc is complete.\n",
         )
     } else {
         ("", "")
@@ -595,13 +603,14 @@ pub(crate) fn mode(path: &Path) -> u32 {
         path.file_name().and_then(|name| name.to_str()),
         Some(
             "arcforge"
-                | "arcforge-cli"
+                | "afc"
                 | "arcforge.exe"
-                | "arcforge-cli.exe"
+                | "afc.exe"
                 | "arcforge-sfx.exe"
                 | "arcforge-alert-gtk"
                 | "arcforge-quicklook"
                 | "arcforge-share"
+                | "arcforge-shortcuts"
         )
     ) {
         0o755
@@ -707,6 +716,16 @@ pub(crate) fn verify_packaged_binary(path: &Path, target: &crate::release::Targe
     verify_complete(path, &target.target)?;
     if let Some(minimum) = &target.minimum_macos {
         let gui = path.file_name().is_some_and(|name| name == "arcforge");
+        // The Shortcuts extension has a minimum of its own
+        // (docs/decisions/shortcuts.md).
+        let minimum = if path
+            .file_name()
+            .is_some_and(|name| name == shortcuts::EXECUTABLE)
+        {
+            shortcuts::MINIMUM_MACOS
+        } else {
+            minimum
+        };
         verify_macos_executable(path, minimum, gui)?;
     }
     if target.target.contains("windows") {
@@ -1264,7 +1283,7 @@ fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Resul
         Some("arcforge.exe") => 2_u16, // IMAGE_SUBSYSTEM_WINDOWS_GUI
         // IMAGE_SUBSYSTEM_WINDOWS_CUI: the self-extracting program runs in
         // a console window too.
-        Some("arcforge-cli.exe" | "arcforge-sfx.exe") => 3_u16,
+        Some("afc.exe" | "arcforge-sfx.exe") => 3_u16,
         _ => return Ok(true),
     };
     // The PE signature and COFF file header precede the optional header.

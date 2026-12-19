@@ -4,7 +4,7 @@
 //! `entry_data` decodes the Stored and Deflate data of an entry.
 
 mod added;
-pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory};
+pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory, verify_link};
 mod create;
 mod crypt;
 #[cfg(arcforge_variant = "unpacker-free")]
@@ -44,7 +44,7 @@ pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::{
     fail_next_link, fail_next_replace, lose_next_link_reply, pause_after_next_publication_stamp,
-    rewrite_publication_for_test as save_publication_with_hook,
+    pause_after_publication_stamp, rewrite_publication_for_test as save_publication_with_hook,
     rewrite_revalidated_for_test as save_revalidated_with_hook,
 };
 
@@ -616,8 +616,9 @@ impl ProviderRecord {
     }
 
     fn check_rewrite_payload(&self, id: EntryId, replacing: bool) -> Result<(), ArchiveError> {
+        // A link is carried over as it is; its target is its data.
         if !replacing {
-            return stream::check_streamable(self, false)
+            return stream::check_streamable(self, true)
                 .map_err(|error| entry_edit_error(id, error));
         }
         if entry_kind(self) != EntryKind::File
@@ -1581,6 +1582,12 @@ impl ArchiveSession for SourceState {
         Ok(Box::new(stream::begin_zip_stream(
             self, policy, limits, cancel,
         )?))
+    }
+
+    /// A ZIP link stores its target as its data, which a save copies
+    /// unchanged under the new name.
+    fn edits_links(&self) -> bool {
+        true
     }
 
     fn check_rename(&self, id: EntryId, name: &str) -> Result<(), ArchiveError> {

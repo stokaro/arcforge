@@ -27,9 +27,10 @@ ArcForge reads, encrypted and multi-volume archives included. It creates ZIP and
 TAR archives and adds and deletes files in them. Compared with the full edition
 it does not have:
 
-- **RAR and 7z for writing.** A new archive is a ZIP, a TAR with or without
-  compression, or one file compressed on its own, such as a `.gz`. A RAR or 7z
-  that you open is read-only, and View → Inspector → Information says so.
+- **RAR, 7z, CAB and WIM for writing.** A new archive is a ZIP, a TAR with or
+  without compression, or one file compressed on its own, such as a `.gz`. A
+  RAR, 7z or WIM that you open is read-only, and View → Inspector →
+  Information says so.
 - **Protection of new archives.** No password, no split volumes and no recovery
   data.
 - **Automation.** No presets, no filters and no actions after an archive is
@@ -125,7 +126,7 @@ Formats only ArcForge previews, such as TAR or RAR, are not affected.
 To see where ArcForge's extension stands, run in Terminal:
 
 ```sh
-/Applications/ArcForge.app/Contents/MacOS/arcforge-cli quicklook status
+/Applications/ArcForge.app/Contents/MacOS/afc quicklook status
 ```
 
 It lists each copy of ArcForge's extension that macOS knows, whether it is
@@ -166,10 +167,64 @@ the Share menu, and off the same way. The free and paid
 downloads have it; the App Store editions do not yet. Details are in the
 [extension's README](../crates/share-macos/README.md).
 
+## Shortcuts
+
+On macOS 15 and later, the Shortcuts app has three ArcForge actions:
+**Create Archive**, **Extract Archive** and **Test Archive**. Search for
+"ArcForge" or "archive" in the action list, or find them under Apps →
+ArcForge. macOS adds them the first time ArcForge is opened; the free and
+paid downloads have them, the App Store editions do not yet.
+
+| Action | What you give it | What it gives the next action |
+| --- | --- | --- |
+| Create Archive | Files and folders, the folder for the archive, a format and level or a preset, a name | The archive |
+| Extract Archive | An archive, the folder to extract into, a folder name or a preset | The new folder |
+| Test Archive | An archive | A result with Status, Message and the damaged items |
+
+The actions work in the background, without opening ArcForge, and show
+their progress on the action. Stopping the shortcut stops the action, and
+nothing it was writing is kept. Two examples:
+
+- **Make and check an archive.** Select Files (or Get Selected Files in
+  Finder) → Create Archive, with a folder → Test Archive. Test Archive takes
+  the new archive; with Stop If Damaged on, the shortcut ends if it is
+  damaged.
+- **Extract into a chosen folder.** Select File → Extract Archive, with the
+  folder to extract into. The action gives the new folder to the next
+  action.
+
+An action never replaces anything. If the archive or folder already exists,
+it stops and says so, unless **Keep Both** is on, which adds a number to the
+new name. An extraction is complete or not there at all; turn on **Keep
+Partial Result** to keep the files that could be extracted from a damaged
+archive. Either way the shortcut stops and names what is missing.
+
+The actions cannot ask questions while a shortcut runs, so some work stays in
+the app:
+
+- Encrypted archives, and presets that set a password: the actions do not
+  read your saved passwords and stop with a message.
+- Presets with a filter, steps after the archive is written, or one archive
+  per item. Put those steps in the shortcut instead, for example with Repeat
+  with Each.
+- Multi-volume archives, whose other parts the action cannot reach.
+- The free edition creates ZIP and TAR archives and has no presets, as in the
+  app.
+
+Shortcuts gives the actions the files and folders you pass, and nothing
+else, so the archive or the extracted folder goes to the folder you choose
+in the action. The actions read presets from ArcForge's settings and change
+nothing there. macOS marks the files they write as coming from a sandboxed
+program, so an application inside an extracted archive asks before its
+first start, as a downloaded one does. To see what an action did, run
+`log show --last 10m --predicate 'subsystem == "com.stokaro.arcforge.shortcuts"'`;
+it logs counts and results, not file names. The
+[decision record](decisions/shortcuts.md) explains the limits.
+
 ## Use the command-line tool
 
 The app contains a standalone tool at
-`ArcForge.app/Contents/MacOS/arcforge-cli`. You can run it by its full path
+`ArcForge.app/Contents/MacOS/afc`. You can run it by its full path
 even when the app is closed.
 
 For a direct download, move ArcForge to Applications, open it there and
@@ -182,7 +237,7 @@ link to the tool.
   `/Applications`. Approve the change in the macOS prompt or cancel to
   leave the link alone.
 
-Open a fresh Terminal window and run `arcforge-cli --version`. ArcForge
+Open a fresh Terminal window and run `afc --version`. ArcForge
 warns if it cannot find the folder on its own `PATH`. Your shell may use
 a different one. If the shell cannot find the command, add the line for
 the location you chose to `~/.zshrc` and open a new window.
@@ -199,10 +254,19 @@ select the same location and confirm **Repair Link**. To undo the install,
 choose **ArcForge → Remove Command-Line Tool…**, select the location and
 confirm **Remove**. The executable stays inside the app.
 
-ArcForge leaves existing files and manually created links alone. Run
-`ls -l ~/.local/bin/arcforge-cli /usr/local/bin/arcforge-cli` to see what
-is there. You can keep a manual link or remove it yourself after checking
-the target. The Mac App Store edition has no link commands.
+ArcForge leaves existing files and manually created links alone. Another
+program called `afc` keeps its place: the alert names it and gives the full
+path of ArcForge's tool, which you can run without a link. When another
+`afc` comes first on ArcForge's `PATH`, the report after the install names
+it, and `afc doctor` says which one a shell runs. Run
+`ls -l ~/.local/bin/afc /usr/local/bin/afc` to see what is there. You can
+keep a manual link or remove it yourself after checking the target. The Mac
+App Store edition has no link commands.
+
+Versions before the rename called the tool `arcforge-cli`. Installing or
+removing `afc` also removes the `arcforge-cli` link that ArcForge made in
+the same place, and only that one; the report says so. When only the old
+link is there, **Remove Command-Line Tool…** offers to remove it.
 
 ## Upgrade
 
@@ -235,7 +299,7 @@ Quick Look shows nothing for an archive after you opened ArcForge, install
 it again: open the disk image, drag ArcForge onto Applications, choose
 Replace, and open ArcForge once. `codesign --verify --deep --strict
 /Applications/ArcForge.app` prints nothing for an intact copy; for a
-damaged one it names the file that changed. Afterwards `arcforge-cli
+damaged one it names the file that changed. Afterwards `afc
 quicklook status` lists one copy, from `/Applications`, and no repair step.
 
 ## Uninstall
@@ -244,10 +308,11 @@ Before moving the app to the Trash, use **Remove Command-Line Tool…**
 for each location you chose, and **Remove Spotlight Importer…** if you
 installed it. Moving an app to the Trash cannot run its
 uninstaller. If you already removed the app, check the exact link with
-`readlink ~/.local/bin/arcforge-cli` or `readlink /usr/local/bin/arcforge-cli`.
+`readlink ~/.local/bin/afc` or `readlink /usr/local/bin/afc`.
 Only if that prints the path to the removed app's CLI, use
-`unlink ~/.local/bin/arcforge-cli` or `sudo unlink /usr/local/bin/arcforge-cli`
-for that link. Leave an unrelated entry alone.
+`unlink ~/.local/bin/afc` or `sudo unlink /usr/local/bin/afc`
+for that link. Leave an unrelated entry alone. A link of an earlier version
+is called `arcforge-cli`; check and remove it the same way.
 
 Quit ArcForge and move it from Applications to the Trash. macOS then stops
 offering it in Open With, gives each format back the default it had before
@@ -266,6 +331,7 @@ remove them:
 | A remaining CLI link | `~/.local/bin/arcforge-cli` or `/usr/local/bin/arcforge-cli` |
 | The Spotlight importer, if you installed it | `~/Library/Spotlight/ArcForgeSpotlight.mdimporter` |
 | The Share extension's sandbox folder | `~/Library/Containers/com.stokaro.arcforge.share` |
+| The Shortcuts actions' sandbox folder | `~/Library/Containers/com.stokaro.arcforge.shortcuts` |
 
 To remove everything:
 

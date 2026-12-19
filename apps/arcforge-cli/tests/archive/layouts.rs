@@ -163,7 +163,7 @@ fn a_split_zip_lists_tests_and_extracts_from_any_of_its_files() {
             "the set is not written"
         );
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["delete", "--json", "--entry", "1", "--output"])
         .arg(fixture.0.join("smaller.zip"))
         .arg("--")
@@ -280,7 +280,7 @@ fn a_split_zips_file_that_cannot_be_read_with_its_set_is_named() {
     let message = String::from_utf8_lossy(&output.stderr);
     assert!(
         message.starts_with(
-            "arcforge-cli: “Disk.zip” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder.\n"
+            "error: “Disk.zip” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder.\n"
         ),
         "{message}"
     );

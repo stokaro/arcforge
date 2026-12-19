@@ -5,21 +5,21 @@
       "target": "x86_64-unknown-linux-gnu",
       "runner": "ubuntu-24.04",
       "archive": "tar.gz",
-      "cli": "arcforge-cli",
+      "cli": "afc",
       "gui": "arcforge"
     },
     {
       "target": "aarch64-unknown-linux-gnu",
       "runner": "ubuntu-24.04-arm",
       "archive": "tar.gz",
-      "cli": "arcforge-cli",
+      "cli": "afc",
       "gui": "arcforge"
     },
     {
       "target": "x86_64-pc-windows-msvc",
       "runner": "windows-2025",
       "archive": "zip",
-      "cli": "arcforge-cli.exe",
+      "cli": "afc.exe",
       "gui": "arcforge.exe",
       "installer": "msi"
     },
@@ -27,7 +27,7 @@
       "target": "aarch64-pc-windows-msvc",
       "runner": "windows-11-arm",
       "archive": "zip",
-      "cli": "arcforge-cli.exe",
+      "cli": "afc.exe",
       "gui": "arcforge.exe",
       "installer": "msi"
     },
@@ -35,7 +35,7 @@
       "target": "x86_64-apple-darwin",
       "runner": "macos-15",
       "archive": "zip",
-      "cli": "arcforge-cli",
+      "cli": "afc",
       "gui": "ArcForge.app/Contents/MacOS/arcforge",
       "disk_image": "dmg",
       "minimum_macos": "11.0"
@@ -44,7 +44,7 @@
       "target": "aarch64-apple-darwin",
       "runner": "macos-15",
       "archive": "zip",
-      "cli": "arcforge-cli",
+      "cli": "afc",
       "gui": "ArcForge.app/Contents/MacOS/arcforge",
       "disk_image": "dmg",
       "minimum_macos": "11.0"

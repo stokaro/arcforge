@@ -77,8 +77,8 @@ compresses another with Python's LZMA-Alone encoder.
 ```sh
 python3 research/firmware-fixtures/generate.py samples --seven-zip 7zz --srec-cat srec_cat
 diff -r tests/fixtures/firmware samples
-arcforge-cli list --json samples/sparse.ihex
-arcforge-cli list --json samples/nested.fv
+afc list --json samples/sparse.ihex
+afc list --json samples/nested.fv
 cargo test --locked --all-features -p arcforge-core --lib -- provider_tests::firmware::
 ```
 

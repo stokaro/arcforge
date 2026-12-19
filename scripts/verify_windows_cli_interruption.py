@@ -128,7 +128,7 @@ def check_ctrl_c_extraction(cli, root, temporary, environment, report):
     partial_size = partial.stat().st_size
     report["partial_file_bytes"] = partial_size
     if not (
-        process.returncode == 130 and stdout == b"" and document["schema_version"] == 1
+        process.returncode == 130 and stdout == b"" and document["schema_version"] == 2
         and document["kind"] == "error" and data["exit_code"] == 130 and data["error"]["kind"] == "cancelled"
         and extracted["status"] == "cancelled" and extracted["completed_entries"] == [0]
         and extracted["files_written"] == 1 and report["source_unchanged"] and report["private_sessions"] == 0
@@ -141,7 +141,7 @@ def check_ctrl_c_extraction(cli, root, temporary, environment, report):
 
 def run(cli, report):
     attach_console()
-    with tempfile.TemporaryDirectory(prefix="arcforge-cli-interrupt-") as directory:
+    with tempfile.TemporaryDirectory(prefix="afc-interrupt-") as directory:
         root = Path(directory)
         temporary = root / "temporary"
         destination = root / "destination"
@@ -156,7 +156,7 @@ def run(cli, report):
         environment = dict(os.environ, PATH="", TEMP=str(temporary), TMP=str(temporary),
                            ARCFORGE_PORTABLE_HOME=str(root / "settings"))
         with subprocess.Popen(
-            [cli, "convert", "--json", "--to", "tar", "--output", destination / "converted.tar", "--", source],
+            [cli, "convert", "--json", "--output", destination / "converted.tar", "--", source],
             env=environment, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
         ) as process:
@@ -179,7 +179,7 @@ def run(cli, report):
         document = json.loads(stderr)
         data = document["data"]
         report["error_document"] = document
-        if not (process.returncode == 130 and stdout == b"" and document["schema_version"] == 1
+        if not (process.returncode == 130 and stdout == b"" and document["schema_version"] == 2
                 and document["kind"] == "error" and data["exit_code"] == 130
                 and data["error"]["kind"] == "cancelled" and report["source_unchanged"]
                 and report["destination_empty"] and report["private_sessions"] == 0):

@@ -1,7 +1,6 @@
-//! `check-volumes`, `rebuild-volumes` and `repair`: RAR recovery volumes
+//! `volumes check`, `volumes rebuild` and `repair`: RAR recovery volumes
 //! and recovery records (#83), as RAR's `rc` and `r` commands use them.
 
-use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::Write;
 use std::path::PathBuf;
@@ -12,117 +11,71 @@ use arcforge_core::archive::rar::{
 };
 use arcforge_core::archive::{ArchiveError, ArchivePassword};
 
+use super::cli::commands::{Repair, VolumesCheck, VolumesRebuild};
 use super::integrity::{DAMAGED, emit};
 use super::password::{self, PasswordSource};
 use super::{Output, archive_error, escape_display, json_output, usage_error};
 
-/// `check-volumes VOLUME [--json]`,
-/// `rebuild-volumes VOLUME [--output DIR] [--json]` and
-/// `repair RAR --output FILE [--ask-password | --password-stdin] [--json]`.
-///
-/// A check's report goes to stdout whatever it found, as `test`'s does; the
-/// exit code says whether a volume is missing or damaged.
-pub(super) fn run(command: &str, args: &[OsString], stdout: &mut dyn Write) -> Output {
-    let mut input = None;
-    let mut output = None;
-    let mut json = false;
-    let mut password = PasswordSource::None;
-    let mut args = args.iter();
-    while let Some(argument) = args.next() {
-        if argument == "--" {
-            match (args.next(), args.next()) {
-                (Some(path), None) if input.is_none() => input = Some(PathBuf::from(path)),
-                _ => return usage_error(&format!("{command} takes one archive")),
-            }
-            break;
-        }
-        if !argument.as_encoded_bytes().starts_with(b"-") {
-            if input.is_some() {
-                return usage_error(&format!("{command} takes one archive"));
-            }
-            input = Some(PathBuf::from(argument));
-            continue;
-        }
-        let flag = argument.to_str();
-        if let Some(source) = flag
-            .filter(|_| command == "repair")
-            .and_then(PasswordSource::from_flag)
-        {
-            if let Err(error) = password.choose(source) {
-                return usage_error(&error);
-            }
-            continue;
-        }
-        match flag {
-            Some("--json") => json = true,
-            Some("--output") if command != "check-volumes" && output.is_none() => {
-                match args
-                    .next()
-                    .filter(|value| !value.as_encoded_bytes().starts_with(b"-"))
-                {
-                    Some(path) => output = Some(PathBuf::from(path)),
-                    None => return usage_error("--output requires a value"),
-                }
-            }
-            _ => {
-                return usage_error(&format!(
-                    "unknown or repeated {command} option {:?}",
-                    argument.to_string_lossy()
-                ));
-            }
-        }
-    }
-    let Some(input) = input else {
-        return usage_error(&format!("{command} needs an archive"));
-    };
-    // Ctrl+C stops the work at its next check, which removes the stage and
-    // publishes nothing.
+/// `volumes check`. Its report goes to stdout whatever it found, as `test`'s
+/// does; the exit code says whether a volume is missing or damaged.
+pub(super) fn check(check: &VolumesCheck, stdout: &mut dyn Write) -> Output {
+    let json = check.json.json;
     let cancel = super::interrupt::cancellation();
-    match command {
-        "check-volumes" => {
-            let progress = super::work_progress::WorkLine::counting("Checking the volumes", "MiB");
-            match check_rar_volume_set(&input, &cancel, progress.sink()) {
-                Ok(check) => check_output(&check, json, stdout),
-                Err(error) => archive_error(error, json),
-            }
-        }
-        "rebuild-volumes" => {
-            // The set's own folder by default, where a missing volume belongs.
-            let folder = output.unwrap_or_else(|| match input.parent() {
-                Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-                _ => PathBuf::from("."),
-            });
-            let progress =
-                super::work_progress::WorkLine::counting("Rebuilding the volumes", "MiB");
-            match rebuild_rar_volume_set(&input, &folder, &cancel, progress.sink()) {
-                Ok(report) if json => json_output(serde_json::json!({
-                    "kind": command,
-                    "data": { "report": report },
-                })),
-                Ok(report) => rebuild_text(&report),
-                Err(error @ ArchiveError::DestinationExists(_)) if !json => {
-                    let mut failed = archive_error(error, json);
-                    failed.text.push_str(
-                        "A damaged volume is never replaced: rebuild it into another folder with --output DIR.\n",
-                    );
-                    failed
-                }
-                Err(error) => archive_error(error, json),
-            }
-        }
-        _ => {
-            let Some(destination) = output else {
-                return usage_error("repair needs --output FILE, a new file");
-            };
-            repair(&input, &destination, password, &cancel, json)
-        }
+    let progress = super::work_progress::WorkLine::counting("Checking the volumes", "MiB");
+    let checked = check_rar_volume_set(&check.volume, &cancel, progress.sink());
+    drop(progress);
+    match checked {
+        Ok(check) => check_output(&check, json, stdout),
+        Err(error) => archive_error(error, json),
     }
+}
+
+/// `volumes rebuild`. Ctrl+C stops the work at its next check, which removes
+/// the stage and publishes nothing.
+pub(super) fn rebuild(rebuild: VolumesRebuild) -> Output {
+    let json = rebuild.json.json;
+    let cancel = super::interrupt::cancellation();
+    // The set's own folder by default, where a missing volume belongs.
+    let folder = rebuild
+        .output
+        .unwrap_or_else(|| match rebuild.volume.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+            _ => PathBuf::from("."),
+        });
+    let progress = super::work_progress::WorkLine::counting("Rebuilding the volumes", "MiB");
+    let rebuilt = rebuild_rar_volume_set(&rebuild.volume, &folder, &cancel, progress.sink());
+    drop(progress);
+    match rebuilt {
+        Ok(report) if json => json_output(serde_json::json!({
+            "kind": "volumes-rebuild",
+            "data": { "report": report },
+        })),
+        Ok(report) => rebuild_text(&report),
+        Err(error @ ArchiveError::DestinationExists(_)) if !json => {
+            let mut failed = archive_error(error, json);
+            failed.text.push_str(
+                "A damaged volume is never replaced: rebuild it into another folder with --output.\n",
+            );
+            failed
+        }
+        Err(error) => archive_error(error, json),
+    }
+}
+
+pub(super) fn repair(repair: &Repair) -> Output {
+    repair_with(
+        &repair.archive,
+        &repair.output,
+        PasswordSource::from(repair.password),
+        &super::interrupt::cancellation(),
+        repair.json.json,
+    )
 }
 
 /// Repair with the password the flags give. With `--ask-password` the
 /// terminal is asked when the headers are encrypted, and again after a
 /// wrong password, at most [`password::TERMINAL_ATTEMPTS`] times.
-fn repair(
+fn repair_with(
     input: &std::path::Path,
     destination: &std::path::Path,
     source: PasswordSource,
@@ -137,7 +90,7 @@ fn repair(
         },
         PasswordSource::Terminal if !password::terminal_available() => {
             return usage_error(
-                "--ask-password needs a terminal; in a script use --password-stdin",
+                "'--ask-password' needs a terminal. In a script use '--password-stdin'",
             );
         }
         _ => None,
@@ -193,7 +146,7 @@ fn check_output(check: &VolumeSetCheck, json: bool, stdout: &mut dyn Write) -> O
     };
     if json {
         let value = serde_json::json!({
-            "kind": "check-volumes",
+            "kind": "volumes-check",
             "data": { "check": check },
         });
         let serialized = json_output(value);
@@ -233,9 +186,9 @@ fn check_output(check: &VolumeSetCheck, json: bool, stdout: &mut dyn Write) -> O
             .any(|volume| volume.condition == VolumeCondition::Damaged);
         let _ = writeln!(
             text,
-            "Rebuild with rebuild-volumes{}.",
+            "Rebuild with 'afc volumes rebuild'{}.",
             if damaged {
-                " --output DIR, a folder outside the set, as a damaged volume is never replaced"
+                " and --output, a folder outside the set, because a damaged volume is never replaced"
             } else {
                 ""
             }

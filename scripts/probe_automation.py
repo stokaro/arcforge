@@ -89,7 +89,7 @@ def verify_conversion(cli, source, directory, typed):
 
     output = directory / "cli-converted.tar"
     command = [
-        cli, "convert", "--json", "--to", "tar", "--output", output,
+        cli, "convert", "--json", "--output", output,
         "--filename-encoding", "utf-8",
     ]
     reviewed = json.loads(invoke([*command, "--dry-run", "--", source]).stdout)

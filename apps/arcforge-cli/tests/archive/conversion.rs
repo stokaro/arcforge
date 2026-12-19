@@ -1,9 +1,16 @@
 use super::*;
 
 fn review(source: &Path, destination: &Path, flags: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
     command
-        .args(["convert", "--dry-run", "--json", "--to", "7z", "--output"])
+        .args([
+            "convert",
+            "--dry-run",
+            "--json",
+            "--format",
+            "7z",
+            "--output",
+        ])
         .arg(destination)
         .args(flags)
         .arg("--")
@@ -76,10 +83,10 @@ fn conversion_review_reports_both_ids_when_portable_names_collide() {
     fs::write(&one, b"first").unwrap();
     fs::write(&two, b"second").unwrap();
     let source = fixture.0.join("collision.zip");
-    let created = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["create", "--json", "--output"])
-        .arg(&source)
+    let created = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["create", "--json"])
         .arg("--")
+        .arg(&source)
         .arg(&one)
         .arg(&two)
         .output()
@@ -171,8 +178,8 @@ fn conversion_review_refuses_a_dangling_destination_link() {
 }
 
 fn convert(source: &Path, destination: &Path, format: &str, flags: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["convert", "--json", "--to", format, "--output"])
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["convert", "--json", "--format", format, "--output"])
         .arg(destination)
         .args(flags)
         .arg("--")
@@ -239,7 +246,7 @@ fn encrypted_conversion_needs_consent_and_the_source_password() {
     let arguments: &[&std::ffi::OsStr] = &[
         "convert".as_ref(),
         "--json".as_ref(),
-        "--to".as_ref(),
+        "--format".as_ref(),
         "tar".as_ref(),
         "--output".as_ref(),
         destination.as_os_str(),
@@ -295,10 +302,10 @@ fn conversion_refuses_a_readable_tar_with_its_end_cut_off() {
     fs::write(&note, b"visible before the damage").unwrap();
     let source = fixture.0.join("cut.tar");
     success(
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-            .args(["create", "--json", "--format", "tar", "--output"])
-            .arg(&source)
+        Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["create", "--json", "--format", "tar"])
             .arg("--")
+            .arg(&source)
             .arg(&note)
             .output()
             .unwrap(),

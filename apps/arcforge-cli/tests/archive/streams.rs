@@ -41,11 +41,23 @@ fn payload(name: &str) -> (u64, String) {
     )
 }
 
-fn create(sources: &[&Path], args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+/// `create --each FOLDER ARGS -- SOURCES`
+fn create_each(folder: &str, sources: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["create", "--each", folder])
+        .args(args)
+        .arg("--")
+        .args(sources)
+        .output()
+        .expect("run create without a display")
+}
+
+fn create(archive: &Path, sources: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
         .args(args)
         .arg("--")
+        .arg(archive)
         .args(sources)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
@@ -252,11 +264,11 @@ fn a_zstd_dictionary_is_given_with_sidecar() {
     );
 }
 
-/// `--separate-into DIR --format FORMAT` compresses each selected file on
+/// `--each DIR --format FORMAT` compresses each selected file on
 /// its own (#379). A selected folder refuses the batch before anything is
 /// written, unless `--skip-problems` lists it as skipped.
 #[test]
-fn separate_into_compresses_each_selected_file_into_a_stream_of_its_own() {
+fn each_compresses_every_selected_file_into_a_stream_of_its_own() {
     let fixture = Fixture::new();
     let first = fixture.0.join("a.txt");
     let second = fixture.0.join("b.txt");
@@ -270,16 +282,10 @@ fn separate_into_compresses_each_selected_file_into_a_stream_of_its_own() {
     let directory = outputs.to_str().unwrap();
     let sources = [first.as_path(), second.as_path(), folder.as_path()];
 
-    let preview = success(create(
+    let preview = success(create_each(
+        directory,
         &sources,
-        &[
-            "--json",
-            "--dry-run",
-            "--format",
-            "xz",
-            "--separate-into",
-            directory,
-        ],
+        &["--json", "--dry-run", "--format", "xz"],
     ));
     assert_eq!(preview["kind"], "create-batch-plan");
     let plan = &preview["data"]["plan"];
@@ -309,9 +315,10 @@ fn separate_into_compresses_each_selected_file_into_a_stream_of_its_own() {
     assert!(fs::read_dir(&outputs).unwrap().next().is_none());
 
     // The folder refuses the batch, and nothing is written.
-    let refused = archive_failure(create(
+    let refused = archive_failure(create_each(
+        directory,
         &sources,
-        &["--json", "--format", "xz", "--separate-into", directory],
+        &["--json", "--format", "xz"],
     ));
     let error = &refused["data"]["error"];
     assert_eq!(error["kind"], "input_unavailable", "{refused}");
@@ -325,7 +332,8 @@ fn separate_into_compresses_each_selected_file_into_a_stream_of_its_own() {
     );
     assert!(fs::read_dir(&outputs).unwrap().next().is_none());
 
-    let created = success(create(
+    let created = success(create_each(
+        directory,
         &sources,
         &[
             "--json",
@@ -334,8 +342,6 @@ fn separate_into_compresses_each_selected_file_into_a_stream_of_its_own() {
             "--level",
             "1",
             "--skip-problems",
-            "--separate-into",
-            directory,
         ],
     ));
     assert_eq!(created["kind"], "create-batch");
@@ -367,29 +373,19 @@ fn separate_into_compresses_each_selected_file_into_a_stream_of_its_own() {
     assert_eq!(written, ["a.txt.xz", "b.txt.xz"]);
 
     // The text report names each file; an existing name refuses the batch.
-    let again = create(
+    let again = create_each(
+        directory,
         &sources,
-        &[
-            "--format",
-            "gzip",
-            "--skip-problems",
-            "--separate-into",
-            directory,
-        ],
+        &["--format", "gzip", "--skip-problems"],
     );
     assert!(again.status.success(), "{again:?}");
     let text = String::from_utf8(again.stdout).unwrap();
     assert!(text.contains("a.txt.gz ("), "{text}");
     assert!(text.contains("Skipped 1 inputs."), "{text}");
-    let taken = create(
+    let taken = create_each(
+        directory,
         &sources,
-        &[
-            "--format",
-            "gzip",
-            "--skip-problems",
-            "--separate-into",
-            directory,
-        ],
+        &["--format", "gzip", "--skip-problems"],
     );
     assert_eq!(taken.status.code(), Some(4));
     assert_eq!(
@@ -408,16 +404,9 @@ fn create_writes_a_deterministic_stream_that_reopens_as_the_selected_file() {
     let second = fixture.0.join("second.txt.xz");
     for output in [&first, &second] {
         let created = success(create(
+            output,
             &[&input],
-            &[
-                "--json",
-                "--format",
-                "xz",
-                "--level",
-                "3",
-                "--output",
-                output.to_str().unwrap(),
-            ],
+            &["--json", "--format", "xz", "--level", "3"],
         ));
         assert_eq!(created["data"]["report"]["format"], "xz");
         assert_eq!(created["data"]["report"]["files"], 1);
@@ -432,15 +421,7 @@ fn create_writes_a_deterministic_stream_that_reopens_as_the_selected_file() {
         fs::read(&input).unwrap()
     );
 
-    let text = create(
-        &[&input],
-        &[
-            "--format",
-            "gzip",
-            "--output",
-            fixture.0.join("r.gz").to_str().unwrap(),
-        ],
-    );
+    let text = create(&fixture.0.join("r.gz"), &[&input], &["--format", "gzip"]);
     assert!(text.status.success());
     assert!(
         String::from_utf8(text.stdout)
@@ -456,30 +437,31 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
     let other = fixture.0.join("b.txt");
     fs::write(&input, b"a").unwrap();
     fs::write(&other, b"b").unwrap();
-    let output = fixture.0.join("out.gz");
+    let output = fixture.0.join("out");
     let target = output.to_str().unwrap();
     for (args, message) in [
         (
             vec!["--format", "gzip", "--level", "10"],
-            "gzip --level must be an integer from 1 to 9",
+            "the level of gzip is 1 to 9",
         ),
         (
             vec!["--format", "zstd", "--level", "4"],
-            "Zstandard --level must be an integer from 1 to 3",
+            "the level of zstd is 1 to 3",
         ),
         (
             vec!["--format", "compress"],
-            "reads Unix compress (.Z) streams and does not write them",
+            "brotli or lzip, not 'compress'",
         ),
-        (vec!["--format", "unknown"], "--format must be"),
+        (
+            vec!["--format", "unknown"],
+            "'--format' takes zip, cab, wim, 7z",
+        ),
         (
             vec!["--format", "gzip", "--compression", "stored"],
-            "apply to ZIP only",
+            "'--compression' does not apply to gzip. It is for zip",
         ),
     ] {
-        let mut all = args.clone();
-        all.extend(["--output", target]);
-        let result = create(&[&input], &all);
+        let result = create(Path::new(target), &[&input], &args);
         assert_eq!(result.status.code(), Some(2), "{args:?}");
         assert!(
             String::from_utf8_lossy(&result.stdout).contains(message)
@@ -489,15 +471,18 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    // The name alone asks for a format that is only read.
+    let only_read = create(&fixture.0.join("out.Z"), &[&input], &[]);
+    assert_eq!(only_read.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&only_read.stderr)
+            .contains("ArcForge reads compress and does not write it")
+    );
     // A compressed TAR is not written per input.
-    let separate = create(
+    let separate = create_each(
+        fixture.0.to_str().unwrap(),
         &[&input],
-        &[
-            "--format",
-            "tar.gz",
-            "--separate-into",
-            fixture.0.to_str().unwrap(),
-        ],
+        &["--format", "tar.gz"],
     );
     assert_eq!(separate.status.code(), Some(2));
     let said = format!(
@@ -506,13 +491,14 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
         String::from_utf8_lossy(&separate.stderr)
     );
     assert!(
-        said.contains("with a stream --format a compressed file, for each input"),
+        said.contains("'--each' does not apply to tar.gz. It is for zip, gzip,"),
         "{said}"
     );
     // Two inputs cannot share one stream.
     let two = create(
+        Path::new(target),
         &[&input, &other],
-        &["--json", "--format", "gzip", "--output", target],
+        &["--json", "--format", "gzip"],
     );
     let failure = archive_failure(two);
     assert!(
@@ -607,14 +593,8 @@ fn info_export_and_dry_run_describe_a_stream_as_it_is() {
     let input = fixture.0.join("report.txt");
     fs::write(&input, "text\n").unwrap();
     let target = fixture.0.join("report.txt.xz");
-    let args = [
-        "--dry-run",
-        "--format",
-        "xz",
-        "--output",
-        target.to_str().unwrap(),
-    ];
-    let text = String::from_utf8(create(&[&input], &args).stdout).unwrap();
+    let args = ["--dry-run", "--format", "xz"];
+    let text = String::from_utf8(create(&target, &[&input], &args).stdout).unwrap();
     assert!(
         text.contains("One file as XZ level 6, without a ZIP."),
         "{text}"
@@ -623,7 +603,7 @@ fn info_export_and_dry_run_describe_a_stream_as_it_is() {
     assert!(!text.contains("DOS"), "{text}");
     let mut json_args = vec!["--json"];
     json_args.extend(args);
-    let plan = success(create(&[&input], &json_args));
+    let plan = success(create(&target, &[&input], &json_args));
     assert!(
         plan["data"]["metadata_policy"]["summary"]
             .as_str()

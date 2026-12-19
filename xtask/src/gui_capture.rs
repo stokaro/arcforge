@@ -127,6 +127,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // Scene 94 plans Separate Outputs from scene 69's stream; its review
     // is canceled, and scene 70 opens its RAR in place of the stream.
     ("94-separate-streams-review", None),
+    // Scene 155 plans a folder with symbolic links from the same stream
+    // (#867); its review is canceled too.
+    ("155-created-links-review", None),
     ("70-rar-entry-details", None),
     ("71-rar-archive-info", None),
     ("72-new-rar-solid", None),
@@ -179,6 +182,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("147-ext4-file", None),
     ("148-squash-file", None),
     ("149-cram-file", None),
+    ("150-wim-image", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -287,6 +291,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "67-new-stream-level"
             | "68-new-stream-review"
             | "94-separate-streams-review"
+            | "155-created-links-review"
             | "72-new-rar-solid"
             | "93-new-rar-options"
             | "73-new-rar-review"
@@ -388,6 +393,25 @@ const STREAM_SETTINGS: &str = "XZ level 0 · One file, without a ZIP";
 /// output is never written.
 const SEPARATE_STREAM: &str = "Agenda.txt.gz";
 const SEPARATE_STREAM_SETTINGS: &str = "gzip level 6 · Each file on its own, without a ZIP";
+/// The folder scene 155 plans as a ZIP (#867): a file, a link to it and a
+/// link to an absolute path. The review is canceled, so no ZIP of it is
+/// written, and the driver removes the folder once the scene is checked,
+/// so that no link is left in the capture folder and Files lists that
+/// folder in scene 79 as before.
+const LINK_INPUT: &str = "Linked Notes";
+const LINK_INPUT_FILE: (&str, &[u8]) = ("readme.txt", b"Notes kept next to their links.\n");
+/// Each link of [`LINK_INPUT`]: its name, the target it is made with and
+/// the target the archive stores, with `/` between its parts.
+#[cfg(not(windows))]
+const LINK_INPUT_LINKS: [(&str, &str, &str); 2] = [
+    ("latest", "readme.txt", "readme.txt"),
+    ("hosts", "/etc/hosts", "/etc/hosts"),
+];
+#[cfg(windows)]
+const LINK_INPUT_LINKS: [(&str, &str, &str); 2] = [
+    ("latest", "readme.txt", "readme.txt"),
+    ("hosts", r"C:\Windows\win.ini", "C:/Windows/win.ini"),
+];
 const AGENDA_UTC_SECONDS: u64 = 1_000;
 #[cfg(unix)]
 const AGENDA_SOURCE_MODE: u32 = 0o1644;
@@ -976,6 +1000,12 @@ fn capture(
     evidence["rar_input"] = json!({
         "folder": RAR_INPUT,
         "files": RAR_INPUT_FILES.map(|(name, _)| name),
+    });
+    write_link_input(directory)?;
+    evidence["link_input"] = json!({
+        "folder": LINK_INPUT,
+        "file": LINK_INPUT_FILE.0,
+        "links": LINK_INPUT_LINKS.map(|(name, _, stored)| json!({"name": name, "target": stored})),
     });
     let filename_fixture = directory.join("filename-evidence.zip");
     let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });
@@ -1667,15 +1697,17 @@ fn capture(
                 }
                 recorded["input_unchanged_and_stream_published_only_on_success"] = json!(true);
             }
-            // Scene 94 reviews from scene 69's stream and writes nothing;
-            // scene 70 checks that the canceled review wrote nothing either.
+            // Scenes 94 and 155 review from scene 69's stream and write
+            // nothing; scene 70 checks that the canceled reviews wrote
+            // nothing either.
             if matches!(
                 *scene,
-                "94-separate-streams-review" | "70-rar-entry-details"
+                "94-separate-streams-review" | "155-created-links-review" | "70-rar-entry-details"
             ) {
                 if fs::read(directory.join("Agenda.txt"))? != AGENDA_BYTES
                     || !directory.join(CREATED_STREAM).try_exists()?
                     || directory.join(SEPARATE_STREAM).try_exists()?
+                    || directory.join(format!("{LINK_INPUT}.zip")).try_exists()?
                     || RAR_INPUT_FILES.iter().any(|(name, bytes)| {
                         fs::read(directory.join(RAR_INPUT).join(name))
                             .ok()
@@ -1684,17 +1716,29 @@ fn capture(
                     })
                 {
                     return Err(format!(
-                        "{scene} changed an input or wrote a Separate Outputs file"
+                        "{scene} changed an input or wrote a Separate Outputs file or a ZIP of {LINK_INPUT}"
                     )
                     .into());
                 }
-                if *scene == "94-separate-streams-review" {
+                if matches!(
+                    *scene,
+                    "94-separate-streams-review" | "155-created-links-review"
+                ) {
                     let opened = read_json(&clients.join("69-new-stream-created.json"))?;
                     if observed["snapshot_id"] != opened["snapshot_id"] {
                         return Err(format!("{scene} no longer shows scene 69's stream").into());
                     }
                 }
                 recorded["inputs_unchanged_and_no_separate_output_written"] = json!(true);
+            }
+            // Scene 155's folder keeps its file and links, and then goes:
+            // the review that planned it is canceled and reads it no more.
+            if *scene == "155-created-links-review" {
+                if !link_input_intact(directory)? {
+                    return Err(format!("{scene} changed {LINK_INPUT} or its links").into());
+                }
+                fs::remove_dir_all(directory.join(LINK_INPUT))?;
+                recorded["link_input_unchanged_and_removed"] = json!(true);
             }
             if matches!(
                 *scene,
@@ -3178,6 +3222,7 @@ fn validate_scene(
             | "147-ext4-file"
             | "148-squash-file"
             | "149-cram-file"
+            | "150-wim-image"
     ) {
         storage::validate_compound(value, scene)?;
     } else if scene == "95-split-zip-info" {
@@ -3845,13 +3890,14 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         "50-save-review" => "expiry",
         "76-rar-save-review" | "119-archive-conversion-review" => "escape",
         // AppKit puts Cancel after the first action of the recovery steps,
-        // of the check, of scene 94's review and of the macOS metadata
-        // choice, so button 1 cancels: nothing is written and the choice
-        // stays.
+        // of the check, of the reviews of scenes 94 and 155 and of the
+        // macOS metadata choice, so button 1 cancels: nothing is written
+        // and the choice stays.
         "89-new-rar-recovery-record"
         | "90-new-rar-recovery-volumes"
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
+        | "155-created-links-review"
         | "100-macos-metadata-choice" => "button 1",
         // The reports and AppleDouble review put their default first.
         "92-repair-result"
@@ -3948,6 +3994,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "94-separate-streams-review" {
         return validate_separate_streams_state(value);
+    }
+    if scene == "155-created-links-review" {
+        return validate_created_links_state(value);
     }
     if matches!(
         scene,
@@ -4127,12 +4176,13 @@ pub(super) fn validate_new_archive_panel(value: &Value) -> Result<()> {
         || !value["workspace_error"].is_null()
         || panel["name"] != "Agenda.txt.zip"
         || panel["selected"] != 0
-        || formats.len() != 19 + usize::from(windows)
+        || formats.len() != 20 + usize::from(windows)
         || !sfx
         || formats.first() != Some(&json!({"name": "ZIP archive", "extension": "zip"}))
         || !offered("7z archive", "7z")
         || !offered("RAR archive", "rar")
         || !offered("CAB archive", "cab")
+        || !offered("WIM image", "wim")
         || !offered("TAR archive", "tar")
         || !offered("TAR archive with gzip", "tar.gz")
         || !offered("XZ file", "xz")
@@ -4297,6 +4347,85 @@ fn validate_separate_streams_state(value: &Value) -> Result<()> {
         && !row("ZIP mode");
     if !valid {
         return Err(format!("{scene} did not present the Separate Outputs review").into());
+    }
+    Ok(())
+}
+
+/// Scene 155 (#867): the default ZIP review of the Linked Notes folder.
+/// The rows name each link's target, the absolute one marked as such, and
+/// the review warns about that link in full. The actions and the settings
+/// behind Options… are the ZIP review's, and scene 69's stream stays open
+/// and clean.
+fn validate_created_links_state(value: &Value) -> Result<()> {
+    let scene = "155-created-links-review";
+    if value["archive_open"] != true
+        || value["archive_name"] != CREATED_STREAM
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || value["document_dirty"] != false
+        || !value["staged_path"].is_null()
+        || !value["workspace_error"].is_null()
+    {
+        return Err(format!("{scene} has the wrong document, edits or error").into());
+    }
+    let review = &value["new_archive_review"];
+    let detail = review["detail"].as_str().unwrap_or_default();
+    // The rows are in the detail or, where the platform scrolls them, in
+    // the details.
+    let rows = format!(
+        "{detail}\n{}",
+        review["details"].as_str().unwrap_or_default()
+    );
+    let row = |path: &str| {
+        let name = format!("{LINK_INPUT}/{path}");
+        rows.lines()
+            .map(str::trim)
+            .find(|line| {
+                line.strip_prefix(name.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(" · "))
+            })
+            .map(str::to_owned)
+    };
+    let [
+        (relative, _, relative_target),
+        (absolute, _, absolute_target),
+    ] = LINK_INPUT_LINKS;
+    let warning = format!(
+        "\"{LINK_INPUT}/{absolute}\" is a link to the absolute path \"{absolute_target}\". \
+         It is stored as it is, as tar stores it, so the archive shows a path of this computer."
+    );
+    let valid = review["question"] == case_of(value, "Review New ZIP Archive")
+        && review["kind"] == "warning"
+        && review["actions"]
+            == cased(
+                value,
+                &["Choose Destination…", "Add More Inputs…", "Options…"],
+            )
+        && review["options"]
+            == cased(
+                value,
+                &[
+                    "Compression…",
+                    "Password…",
+                    "One ZIP per Input…",
+                    "ZIP Write Limits…",
+                ],
+            )
+        && detail.contains("Deflate level")
+        && detail.lines().any(|line| line == "No password.")
+        && detail.contains(&warning)
+        && row(LINK_INPUT_FILE.0).is_some_and(|line| !line.contains("Link to"))
+        && row(relative).is_some_and(|line| {
+            line.contains(&format!("· Link to {relative_target}"))
+                && !line.contains("absolute target")
+        })
+        && row(absolute).is_some_and(|line| {
+            line.contains(&format!("· Link to {absolute_target} · absolute target"))
+        });
+    if !valid {
+        return Err(format!(
+            "{scene} did not show both links with their targets and the warning about the absolute one"
+        )
+        .into());
     }
     Ok(())
 }
@@ -5685,6 +5814,63 @@ fn decode_hex(text: &str) -> Result<Vec<u8>> {
         .collect::<std::result::Result<_, _>>()?)
 }
 
+/// Write the folder scene 155 plans: [`LINK_INPUT_FILE`] and the symbolic
+/// links of [`LINK_INPUT_LINKS`]. A link that cannot be made fails the run
+/// here, rather than letting scene 155 capture a review without links.
+fn write_link_input(directory: &Path) -> Result<()> {
+    let folder = directory.join(LINK_INPUT);
+    fs::create_dir(&folder)?;
+    fs::write(folder.join(LINK_INPUT_FILE.0), LINK_INPUT_FILE.1)?;
+    for (name, target, _) in LINK_INPUT_LINKS {
+        let link = folder.join(name);
+        make_link(target, &link).map_err(|error| {
+            format!(
+                "scene 155 needs symbolic links, and {} could not be made as a link to {target}: {error}{}",
+                link.display(),
+                if cfg!(windows) {
+                    " (Windows lets an administrator, or Developer Mode, create them)"
+                } else {
+                    ""
+                }
+            )
+        })?;
+    }
+    if !link_input_intact(directory)? {
+        return Err(format!("{LINK_INPUT} does not hold the file and the links just made").into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn make_link(target: &str, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn make_link(target: &str, link: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_file(target, link)
+}
+
+/// Whether [`LINK_INPUT`] still holds its file with its bytes, and a
+/// symbolic link for each of [`LINK_INPUT_LINKS`], the relative one to
+/// the file.
+fn link_input_intact(directory: &Path) -> Result<bool> {
+    let folder = directory.join(LINK_INPUT);
+    if fs::read(folder.join(LINK_INPUT_FILE.0))? != LINK_INPUT_FILE.1 {
+        return Ok(false);
+    }
+    for (name, target, _) in LINK_INPUT_LINKS {
+        let link = folder.join(name);
+        if !fs::symlink_metadata(&link)?.file_type().is_symlink() {
+            return Ok(false);
+        }
+        if target == LINK_INPUT_FILE.0 && fs::read_link(&link)? != Path::new(target) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The RAR scenes leave the RAR fixtures, the planned folder and the Save
 /// review target as they were. Scene 73's review and scene 76's review are
 /// canceled, so the only RAR they write is scene 78's saved copy.
@@ -5897,29 +6083,16 @@ fn verify_new_archive(
     let cli = target_directory
         .join(target)
         .join("debug")
-        .join(if cfg!(windows) {
-            "arcforge-cli.exe"
-        } else {
-            "arcforge-cli"
-        });
+        .join(if cfg!(windows) { "afc.exe" } else { "afc" });
     let mut create = Command::new(&cli);
     create
         .current_dir(root)
-        .args([
-            "create",
-            "--compression",
-            "stored",
-            "--size",
-            "auto",
-            "--output",
-        ])
-        .arg(&cli_copy);
+        .args(["create", "--compression", "stored", "--size", "auto"]);
     let create_metadata = verify_agenda_plan(
         Command::new(&cli)
             .current_dir(root)
-            .args(["create", "--dry-run", "--json", "--output"])
+            .args(["create", "--dry-run", "--json", "--"])
             .arg(&cli_copy)
-            .arg("--")
             .arg(&source),
         "create-plan",
     )?;
@@ -5934,7 +6107,7 @@ fn verify_new_archive(
     if cli_copy.try_exists()? {
         return Err("the CLI metadata dry run wrote its destination".into());
     }
-    crate::run(create.arg("--").arg(&source))?;
+    crate::run(create.arg("--").arg(&cli_copy).arg(&source))?;
     crate::run(
         Command::new(&cli)
             .current_dir(root)
@@ -6072,17 +6245,12 @@ fn verify_new_stream(
     let cli = target_directory
         .join(target)
         .join("debug")
-        .join(if cfg!(windows) {
-            "arcforge-cli.exe"
-        } else {
-            "arcforge-cli"
-        });
+        .join(if cfg!(windows) { "afc.exe" } else { "afc" });
     crate::run(
         Command::new(&cli)
             .current_dir(root)
-            .args(["create", "--format", "xz", "--level", "0", "--output"])
+            .args(["create", "--format", "xz", "--level", "0", "--"])
             .arg(&cli_copy)
-            .arg("--")
             .arg(&source),
     )?;
     let bytes = fs::read(&created)?;
@@ -6129,7 +6297,7 @@ assert lzma.decompress(stream, format=lzma.FORMAT_XZ) == payload, 'the stream do
         "format": "xz",
         "level": 0,
         "cli_equivalent_identical": true,
-        "tested_with": "arcforge-cli test",
+        "tested_with": "afc test",
         "decoded_with": "Python lzma",
         "destination_path": "synthetic native picker callback",
     });
@@ -6151,11 +6319,7 @@ fn verify_rar_saved_copy(
     let cli = target_directory
         .join(target)
         .join("debug")
-        .join(if cfg!(windows) {
-            "arcforge-cli.exe"
-        } else {
-            "arcforge-cli"
-        });
+        .join(if cfg!(windows) { "afc.exe" } else { "afc" });
     let saved = directory.join(RAR_SAVED_COPY);
     let entries = |path: &Path| -> Result<Vec<Value>> {
         let listing = agenda_cli_json(
@@ -6236,7 +6400,7 @@ fn verify_rar_saved_copy(
         "removed_entry": RAR_REMOVED,
         "renamed_entry": {"from": RAR_RENAMED_FROM, "to": RAR_RENAMED},
         "entries": expected.len(),
-        "reopened_with": "arcforge-cli list --container, test and info",
+        "reopened_with": "afc list --container, test and info",
     });
     Ok(())
 }
@@ -6801,15 +6965,17 @@ fn record_display_after_helper_exit(report: &mut Value, observed: Value) {
 }
 
 /// New Archive's alerts, which AppKit presents as sheets of the workspace
-/// window: the ZIP, stream and RAR walkthroughs, and scene 94's review of
-/// Separate Outputs as compressed files (#379), whose name follows none of
-/// the walkthroughs' patterns.
+/// window: the ZIP, stream and RAR walkthroughs, scene 94's review of
+/// Separate Outputs as compressed files (#379) and scene 155's review of a
+/// folder with links (#867), whose names follow none of the walkthroughs'
+/// patterns.
 fn new_archive_sheet_scene(scene: &str) -> bool {
     alert_scene(scene)
         && (scene.contains("-new-archive-")
             || scene.contains("-new-stream-")
             || scene.contains("-new-rar-")
-            || scene == "94-separate-streams-review")
+            || scene == "94-separate-streams-review"
+            || scene == "155-created-links-review")
 }
 
 /// How the macOS helper captures the sheet a scene shows, if it shows one.
@@ -7606,6 +7772,7 @@ mod tests {
             "67-new-stream-level",
             "68-new-stream-review",
             "94-separate-streams-review",
+            "155-created-links-review",
             "72-new-rar-solid",
             "93-new-rar-options",
             "73-new-rar-review",
@@ -7637,6 +7804,136 @@ mod tests {
             |answer: &str| json!({"default_button": "Use Eligible Items…", "answer": answer});
         assert!(validate_sheet_buttons(&sheet("button 1"), "94-separate-streams-review").is_ok());
         assert!(validate_sheet_buttons(&sheet("button 0"), "94-separate-streams-review").is_err());
+        let sheet =
+            |answer: &str| json!({"default_button": "Choose Destination…", "answer": answer});
+        assert!(validate_sheet_buttons(&sheet("button 1"), "155-created-links-review").is_ok());
+        assert!(validate_sheet_buttons(&sheet("button 0"), "155-created-links-review").is_err());
+    }
+
+    /// Scene 155 comes right after scene 94, from the same clean stream,
+    /// and before scene 70 opens its RAR in place of it.
+    #[test]
+    fn the_links_review_follows_the_separate_outputs_review() {
+        let position = |scene: &str| SCENES.iter().position(|(name, _)| *name == scene);
+        let links = position("155-created-links-review").unwrap();
+        assert_eq!(position("94-separate-streams-review"), Some(links - 1));
+        assert_eq!(position("70-rar-entry-details"), Some(links + 1));
+        assert!(alert_scene("155-created-links-review"));
+        assert!(!"155-created-links-review".contains("-new-archive-"));
+    }
+
+    #[test]
+    fn created_links_scene_needs_both_links_their_targets_and_the_warning() {
+        let [
+            (relative, _, relative_target),
+            (absolute, _, absolute_target),
+        ] = LINK_INPUT_LINKS;
+        let warning = format!(
+            "\"{LINK_INPUT}/{absolute}\" is a link to the absolute path \"{absolute_target}\". It is stored as it is, as tar stores it, so the archive shows a path of this computer. ArcForge's extraction does not create it as a link; other tools may, and it then points to that path on their system."
+        );
+        let mut review = json!({
+            "archive_open": true,
+            "archive_name": CREATED_STREAM,
+            "snapshot_id": "stream",
+            "document_dirty": false,
+            "staged_path": null,
+            "workspace_error": null,
+            "new_archive_review": {
+                "question": "Review New ZIP Archive",
+                "kind": "warning",
+                "detail": format!(
+                    "4 entries · 32 bytes · Deflate level 6 · ZIP64 when needed\nNo password.\nZIP write limits · No limits\n\n{warning}"
+                ),
+                "details": format!(
+                    "{LINK_INPUT}/\n{LINK_INPUT}/{absolute} · Link to {absolute_target} · absolute target · ZIP mode 0777\n{LINK_INPUT}/{relative} · Link to {relative_target} · ZIP mode 0777\n{LINK_INPUT}/readme.txt · ZIP mode 0644"
+                ),
+                "actions": ["Choose Destination…", "Add More Inputs…", "Options…"],
+                "options": ["Compression…", "Password…", "One ZIP per Input…", "ZIP Write Limits…"],
+            },
+        });
+        let scene = "155-created-links-review";
+        assert!(validate_alert_state(&review, scene).is_ok());
+        let without_warning = "4 entries · Deflate level 6 · ZIP64 when needed\nNo password.";
+        let mut rows_in_detail = review.clone();
+        rows_in_detail["new_archive_review"]["detail"] = json!(format!(
+            "{}\n\n{}",
+            review["new_archive_review"]["detail"].as_str().unwrap(),
+            review["new_archive_review"]["details"].as_str().unwrap()
+        ));
+        rows_in_detail["new_archive_review"]["details"] = json!(null);
+        assert!(validate_alert_state(&rows_in_detail, scene).is_ok());
+        for (pointer, invalid) in [
+            // The warning about the absolute link is in the review.
+            ("/new_archive_review/detail", json!(without_warning)),
+            // A folder whose links could not be made shows no link rows.
+            (
+                "/new_archive_review/details",
+                json!(format!(
+                    "{LINK_INPUT}/\n{LINK_INPUT}/readme.txt · ZIP mode 0644"
+                )),
+            ),
+            // The relative link has no warning, and the absolute one is marked.
+            (
+                "/new_archive_review/details",
+                json!(format!(
+                    "{LINK_INPUT}/{absolute} · Link to {absolute_target}\n{LINK_INPUT}/{relative} · Link to {relative_target} · absolute target\n{LINK_INPUT}/readme.txt"
+                )),
+            ),
+            ("/new_archive_review/kind", json!("question")),
+            (
+                "/new_archive_review/question",
+                json!("Review New TAR Archive"),
+            ),
+            (
+                "/new_archive_review/actions",
+                json!(["Use Eligible Items…", "Add More Inputs…", "Options…"]),
+            ),
+            ("/archive_name", json!("Field Notes.rar")),
+            ("/document_dirty", json!(true)),
+            ("/workspace_error", json!("failed")),
+        ] {
+            let mut changed = review.clone();
+            *changed.pointer_mut(pointer).unwrap() = invalid;
+            assert!(validate_alert_state(&changed, scene).is_err(), "{pointer}");
+        }
+        // Windows writes the title and buttons in sentence case.
+        review["os"] = json!("windows");
+        assert!(validate_alert_state(&review, scene).is_err());
+        review["new_archive_review"]["question"] = json!("Review new ZIP archive");
+        review["new_archive_review"]["actions"] =
+            json!(["Choose destination…", "Add more inputs…", "Options…"]);
+        review["new_archive_review"]["options"] = json!([
+            "Compression…",
+            "Password…",
+            "One ZIP per input…",
+            "ZIP write limits…"
+        ]);
+        assert!(validate_alert_state(&review, scene).is_ok());
+    }
+
+    /// The harness writes the folder with its links, and scene 155's check
+    /// notices a link that is no longer one.
+    #[test]
+    #[cfg(unix)]
+    fn the_links_folder_is_written_with_its_links_and_checked() {
+        let folder =
+            std::env::temp_dir().join(format!("arcforge-link-input-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir(&folder).unwrap();
+        let directory = folder.as_path();
+        write_link_input(directory).unwrap();
+        assert!(link_input_intact(directory).unwrap());
+        let input = directory.join(LINK_INPUT);
+        assert_eq!(
+            fs::read_link(input.join("hosts")).unwrap(),
+            Path::new("/etc/hosts")
+        );
+        // A second run in the same folder fails instead of reusing it.
+        assert!(write_link_input(directory).is_err());
+        fs::remove_file(input.join("latest")).unwrap();
+        fs::write(input.join("latest"), LINK_INPUT_FILE.1).unwrap();
+        assert!(!link_input_intact(directory).unwrap());
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
@@ -7837,6 +8134,7 @@ mod tests {
             ("7z archive", "7z"),
             ("RAR archive", "rar"),
             ("CAB archive", "cab"),
+            ("WIM image", "wim"),
             ("TAR archive", "tar"),
         ]
         .map(|(name, extension)| (name.to_owned(), extension.to_owned()))
@@ -10136,6 +10434,14 @@ mod tests {
                 Some("Read the field notes.\n"),
                 None,
             ),
+            (
+                "150-wim-image",
+                "Workstations.wim",
+                "wim",
+                "Image 2 - Drafts/Draft.txt",
+                None,
+                None,
+            ),
         ] {
             assert!(SCENES.contains(&(name, None)), "{name} is missing");
             let mut observed = scene();
@@ -10166,10 +10472,11 @@ mod tests {
                 other["enclosing_entries"][1][1] = json!("Partition 2.img");
                 assert!(validate_scene(&other, name, None, [1280, 800]).is_err());
             }
-            if name == "142-gpt-partition" {
+            let information = matches!(name, "142-gpt-partition" | "150-wim-image");
+            if information {
                 assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
                 observed["compound"]["inspector_tab"] = json!(1);
-                observed["selected_size"] = json!(32768);
+                observed["selected_size"] = json!(if format == "gpt" { 32_768 } else { 1_560 });
                 let mut stale = observed.clone();
                 stale["selected_size"] = json!(4096);
                 assert!(validate_scene(&stale, name, None, [1280, 800]).is_err());
@@ -10207,7 +10514,7 @@ mod tests {
                 ("/selected_entry_name", json!("other.txt")),
                 (
                     "/compound/inspector_tab",
-                    json!(if name == "142-gpt-partition" { 0 } else { 1 }),
+                    json!(if information { 0 } else { 1 }),
                 ),
                 ("/compound/format", json!("zip")),
                 ("/compound/preview", json!("stale")),

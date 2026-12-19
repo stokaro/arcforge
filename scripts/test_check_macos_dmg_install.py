@@ -156,7 +156,7 @@ class OpenAnywayTests(unittest.TestCase):
             "/private/var/folders/kv/x0/T/AppTranslocation/153206A8-85CB/d/ArcForge.app/Contents/MacOS/arcforge -psn_0"))
         # The bundled CLI is not the app.
         self.assertFalse(check.translocated(
-            "/private/var/folders/kv/x0/T/AppTranslocation/153206A8-85CB/d/ArcForge.app/Contents/MacOS/arcforge-cli"))
+            "/private/var/folders/kv/x0/T/AppTranslocation/153206A8-85CB/d/ArcForge.app/Contents/MacOS/afc"))
 
     def test_makes_an_option_safe_random_password(self):
         first, second = check.new_password(), check.new_password()

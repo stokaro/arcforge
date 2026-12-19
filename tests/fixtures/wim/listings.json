@@ -1,0 +1,535 @@
+{
+ "tool": "wimlib-imagex 1.14.4-1.1+b3 (using wimlib 1.14.4-1.1+b3)",
+ "files": {
+  "none.wim": [
+   {
+    "name": "Notes",
+    "entries": [
+     {
+      "path": "calls.bin",
+      "kind": "file",
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7"
+     },
+     {
+      "path": "Empty folder",
+      "kind": "directory"
+     },
+     {
+      "path": "Empty.txt",
+      "kind": "file",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "long.txt",
+      "kind": "file",
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b"
+     },
+     {
+      "path": "noise.bin",
+      "kind": "file",
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First copy.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+     },
+     {
+      "path": "Заметки",
+      "kind": "directory"
+     },
+     {
+      "path": "Заметки/Привет.txt",
+      "kind": "file",
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76"
+     }
+    ]
+   }
+  ],
+  "xpress-32k.wim": [
+   {
+    "name": "Notes",
+    "entries": [
+     {
+      "path": "calls.bin",
+      "kind": "file",
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7"
+     },
+     {
+      "path": "Empty folder",
+      "kind": "directory"
+     },
+     {
+      "path": "Empty.txt",
+      "kind": "file",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "long.txt",
+      "kind": "file",
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b"
+     },
+     {
+      "path": "noise.bin",
+      "kind": "file",
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First copy.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+     },
+     {
+      "path": "Заметки",
+      "kind": "directory"
+     },
+     {
+      "path": "Заметки/Привет.txt",
+      "kind": "file",
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76"
+     }
+    ]
+   }
+  ],
+  "lzx-32k.wim": [
+   {
+    "name": "Notes",
+    "entries": [
+     {
+      "path": "calls.bin",
+      "kind": "file",
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7"
+     },
+     {
+      "path": "Empty folder",
+      "kind": "directory"
+     },
+     {
+      "path": "Empty.txt",
+      "kind": "file",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "long.txt",
+      "kind": "file",
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b"
+     },
+     {
+      "path": "noise.bin",
+      "kind": "file",
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First copy.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+     },
+     {
+      "path": "Заметки",
+      "kind": "directory"
+     },
+     {
+      "path": "Заметки/Привет.txt",
+      "kind": "file",
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76"
+     }
+    ]
+   }
+  ],
+  "lzms-128k.wim": [
+   {
+    "name": "Notes",
+    "entries": [
+     {
+      "path": "calls.bin",
+      "kind": "file",
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7"
+     },
+     {
+      "path": "Empty folder",
+      "kind": "directory"
+     },
+     {
+      "path": "Empty.txt",
+      "kind": "file",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "long.txt",
+      "kind": "file",
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b"
+     },
+     {
+      "path": "noise.bin",
+      "kind": "file",
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First copy.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+     },
+     {
+      "path": "Заметки",
+      "kind": "directory"
+     },
+     {
+      "path": "Заметки/Привет.txt",
+      "kind": "file",
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76"
+     }
+    ]
+   }
+  ],
+  "two-images.wim": [
+   {
+    "name": "Notes",
+    "entries": [
+     {
+      "path": "calls.bin",
+      "kind": "file",
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7"
+     },
+     {
+      "path": "Empty folder",
+      "kind": "directory"
+     },
+     {
+      "path": "Empty.txt",
+      "kind": "file",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "long.txt",
+      "kind": "file",
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b"
+     },
+     {
+      "path": "noise.bin",
+      "kind": "file",
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First copy.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+     },
+     {
+      "path": "Заметки",
+      "kind": "directory"
+     },
+     {
+      "path": "Заметки/Привет.txt",
+      "kind": "file",
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76"
+     }
+    ]
+   },
+   {
+    "name": "Черновики",
+    "entries": [
+     {
+      "path": "Draft.txt",
+      "kind": "file",
+      "size": 1560,
+      "sha256": "db54914b9d47f993a3b60a4d428b242054d4aaac3d1e0c48566e206a293d98a0"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 1470,
+      "sha256": "a8b6024929efdcb0a08d7ae872b72d35e33426fb114abc0ce39a4579198da7dc"
+     }
+    ]
+   }
+  ],
+  "solid-lzms.esd": [
+   {
+    "name": "Notes",
+    "entries": [
+     {
+      "path": "calls.bin",
+      "kind": "file",
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7",
+      "solid_offset": 0
+     },
+     {
+      "path": "Empty folder",
+      "kind": "directory"
+     },
+     {
+      "path": "Empty.txt",
+      "kind": "file",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "long.txt",
+      "kind": "file",
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b",
+      "solid_offset": 83260
+     },
+     {
+      "path": "noise.bin",
+      "kind": "file",
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4",
+      "solid_offset": 42000
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First copy.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7",
+      "solid_offset": 82000
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7",
+      "solid_offset": 82000
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064",
+      "solid_offset": 235986
+     },
+     {
+      "path": "Заметки",
+      "kind": "directory"
+     },
+     {
+      "path": "Заметки/Привет.txt",
+      "kind": "file",
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76",
+      "solid_offset": 238146
+     }
+    ]
+   }
+  ],
+  "split.swm": [
+   {
+    "name": "Notes",
+    "entries": [
+     {
+      "path": "calls.bin",
+      "kind": "file",
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7"
+     },
+     {
+      "path": "Empty folder",
+      "kind": "directory"
+     },
+     {
+      "path": "Empty.txt",
+      "kind": "file",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     },
+     {
+      "path": "long.txt",
+      "kind": "file",
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b"
+     },
+     {
+      "path": "noise.bin",
+      "kind": "file",
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First copy.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+     },
+     {
+      "path": "Заметки",
+      "kind": "directory"
+     },
+     {
+      "path": "Заметки/Привет.txt",
+      "kind": "file",
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76"
+     }
+    ]
+   },
+   {
+    "name": "Черновики",
+    "entries": [
+     {
+      "path": "Draft.txt",
+      "kind": "file",
+      "size": 1560,
+      "sha256": "db54914b9d47f993a3b60a4d428b242054d4aaac3d1e0c48566e206a293d98a0"
+     },
+     {
+      "path": "Notes",
+      "kind": "directory"
+     },
+     {
+      "path": "Notes/First.txt",
+      "kind": "file",
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+     },
+     {
+      "path": "Notes/Second.txt",
+      "kind": "file",
+      "size": 1470,
+      "sha256": "a8b6024929efdcb0a08d7ae872b72d35e33426fb114abc0ce39a4579198da7dc"
+     }
+    ]
+   }
+  ]
+ }
+}

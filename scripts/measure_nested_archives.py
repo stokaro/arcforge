@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure opening an archive stored inside another with `arcforge-cli --inner` (#331).
+"""Measure opening an archive stored inside another with `afc --inner` (#331).
 
 The fixtures come from independent writers, never from ArcForge: CPython's
 zipfile, tarfile and gzip, Info-ZIP `zip` for a ZipCrypto entry, and the
@@ -8,7 +8,7 @@ CI downloads RAR 7.23, see .github/workflows/ci.yml). The payloads are
 deterministic, so two runs build the same bytes apart from the file times
 that RAR and Info-ZIP record.
 
-For each measured case the script runs a release `arcforge-cli list --json
+For each measured case the script runs a release `afc list --json
 FILE --inner ID ...` and records:
 
 - the median wall time of `--runs` runs after one warm-up run,
@@ -33,7 +33,7 @@ Usage, from the repository root:
 
     cargo build --locked --release -p arcforge-cli
     python3 scripts/measure_nested_archives.py \
-        --cli target/release/arcforge-cli --rar /path/to/rar --core
+        --cli target/release/afc --rar /path/to/rar --core
 
 `--work DIR` keeps the fixtures and `results.json` there (default: a new
 temporary folder, removed afterwards unless `--keep`). The oversized child
@@ -773,7 +773,7 @@ def tool_versions(cli: Path, rar) -> dict:
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version.split()[0],
-        "arcforge-cli": first([str(cli), "--version"]),
+        "afc": first([str(cli), "--version"]),
         "zip": first(["zip", "-v"]) if shutil.which("zip") else None,
         "rar": first([rar]) if rar else None,
     }
@@ -781,7 +781,7 @@ def tool_versions(cli: Path, rar) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--cli", required=True, help="a release arcforge-cli")
+    parser.add_argument("--cli", required=True, help="a release afc")
     parser.add_argument("--rar", help="the official rar (default: rar on PATH; RAR cases are skipped without it)")
     parser.add_argument("--work", help="where to keep fixtures and results.json")
     parser.add_argument("--keep", action="store_true", help="keep the temporary work folder")

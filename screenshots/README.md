@@ -41,6 +41,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Desktop file actions](desktop-file-actions/README.md) | Packaged macOS Finder Services, verified archive test, native extraction chooser, multi-file compression selection, and Desktop Setup |
 | [Share → ArcForge](share-extension/README.md) | The macOS Share extension off by default, ArcForge in the Share menu, New Archive from a cold start and with three shared items on macOS 15 and 26 |
+| [Shortcuts actions](shortcuts/README.md) | ArcForge's Create, Extract and Test Archive actions in Shortcuts on macOS 15 and 26: the format menu, a made and checked archive, an extraction, and the stops for an existing name, a password and a damaged archive |
 | [Rendered HTML and Markdown](formatted-preview/README.md) | The inspector's Rendered view of a Markdown and an HTML entry: structure kept, scripts and remote content dropped, on macOS 15 and 26 |
 | [Self-extracting 7z on Windows](sevenz-sfx/README.md) | The Self-extracting 7z type in the native New Archive save panel on Windows x64 and Arm64 |
 | [Direct Mode](direct-mode/README.md) | The native alert that turns Direct Mode on, and a rename saved over the archive at once with the file still selected, on macOS 15 and 26 |
@@ -174,6 +175,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Packed totals after staging disk files](pending-compression/README.md) | The affected folder and entries show their packed totals after saving |
 | [New Archive](zip-creation/README.md) | Native review, the type in the save panel (#502), compression and compatibility settings, occupied destination, and verified output after retry |
 | [CAB in New Archive](cab-creation/README.md) | The CAB format in the native save-panel readiness records on macOS, Windows, and Linux, plus packaged output checked by 7-Zip |
+| [Links in a new archive's review](created-links/README.md) | New Archive's review of a folder with a link inside it and a link to an absolute path, with the warning, on macOS 15, Windows and Linux |
 | [Compress one file without a ZIP](stream-creation/README.md) | XZ chosen in the save panel (#502), XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
 | [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Native Add and New Archive reviews for macOS, Windows, and Linux, plus the Linux Save refusal after a disk permission change |
 | [ZIP write limits](zip-write-limits/README.md) | No Limits as the default in the ZIP Write Limits dialog and the Add review on macOS 26, Windows and Linux, earlier Linux large-file write scenes, and complete UTC modification labels on macOS, Windows, and Linux |

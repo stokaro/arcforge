@@ -12,7 +12,7 @@ cargo build --locked -p arcforge-cli
 cargo build --locked -p arcforge-core --example automation_probe
 python3 -B scripts/probe_automation.py \
   --probe target/debug/examples/automation_probe \
-  --cli target/debug/arcforge-cli \
+  --cli target/debug/afc \
   --directory target/automation-research --repeat 5
 ```
 

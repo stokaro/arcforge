@@ -58,7 +58,7 @@ fn cp850_cli_interpretation_is_locale_independent_and_does_not_recode_payloads()
             "csPC850Multilingual",
             "CSPC850MULTILINGUAL",
         ] {
-            let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            let output = Command::new(env!("CARGO_BIN_EXE_afc"))
                 .args(["list", "--json", "--filename-encoding", alias])
                 .arg(fixture.path())
                 .env("LC_ALL", locale)
@@ -90,7 +90,7 @@ fn cp850_cli_interpretation_is_locale_independent_and_does_not_recode_payloads()
             );
         }
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args([
             "preview",
             "--json",
@@ -115,17 +115,20 @@ fn cp850_cli_interpretation_is_locale_independent_and_does_not_recode_payloads()
 
 #[test]
 fn help_and_unknown_encoding_diagnostics_use_the_selector_registry() {
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .arg("--help")
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["list", "--help"])
         .output()
         .unwrap();
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
     let choices = help
-        .split_once("--filename-encoding NAME")
+        .split_once("--filename-encoding <encoding>")
         .unwrap()
         .1
-        .split_once("--filename-encoding-mode")
+        .split_once("One of ")
+        .unwrap()
+        .1
+        .split_once('.')
         .unwrap()
         .0;
     let actual: Vec<_> = choices.split(',').map(str::trim).collect();
@@ -138,14 +141,21 @@ fn help_and_unknown_encoding_diagnostics_use_the_selector_registry() {
         .collect();
     assert_eq!(actual, expected);
     for label in ["cp932", "cp936", "cp949", "cp950", "iso-8859-1", "unknown"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let output = Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(["list", "missing.zip", "--filename-encoding", label])
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         let message = String::from_utf8(output.stderr).unwrap();
-        assert!(message.contains(&format!("available choices: {}", expected.join(", "))));
+        let (last, others) = expected.split_last().unwrap();
+        assert!(
+            message.contains(&format!(
+                "'--filename-encoding' takes {} or {last}, not '{label}'",
+                others.join(", ")
+            )),
+            "{message}"
+        );
     }
 }
 

@@ -257,7 +257,7 @@ class SigningTests(unittest.TestCase):
     def test_tampering_is_rejected_before_native_verification(self):
         with patch.object(subprocess, "run", side_effect=self.run_apple_tool):
             macos_sign.sign(self.staging, self.diagnostics)
-        (self.staging / "arcforge-cli").write_bytes(b"replaced after notarization")
+        (self.staging / "afc").write_bytes(b"replaced after notarization")
         with patch.object(subprocess, "run") as run:
             with self.assertRaisesRegex(ValueError, "signed payload changed"):
                 macos_sign.verify(self.staging)
@@ -272,6 +272,7 @@ class SigningTests(unittest.TestCase):
         names = macos_sign.hashed_files(self.staging)
         self.assertIn(macos_sign.SHARE_EXECUTABLE, names)
         self.assertIn(macos_sign.IMPORTER_EXECUTABLE, names)
+        self.assertIn(macos_sign.SHORTCUTS_EXECUTABLE, names)
         report = {
             "schema_version": 1, "team_id": macos_sign.TEAM_ID, "build": self.build,
             "submission_id": SUBMISSION_ID, "status": "Accepted", "stapled": True,
@@ -394,6 +395,23 @@ class SigningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not of the App Store variant"):
             macos_sign.sign_app_store(self.staging)
 
+    def test_the_shortcuts_extension_is_signed_sandboxed_before_the_app(self):
+        shortcuts = self.staging / macos_sign.SHORTCUTS_EXECUTABLE
+        shortcuts.parent.mkdir(parents=True)
+        shortcuts.write_bytes(b"extension")
+        with patch.object(macos_sign, "command") as command, \
+                patch.object(macos_sign, "verify_extension"), \
+                patch.object(macos_sign, "verify_entitlements") as entitlements:
+            macos_sign.sign_bundle(self.staging, "-")
+        signing = [args for args, _ in command.call_args_list if "--sign" in args]
+        self.assertEqual([args[-1] for args in signing[2:]],
+                         [self.staging / macos_sign.SHORTCUTS, self.staging / macos_sign.APP])
+        self.assertIn(macos_sign.SHORTCUTS_ENTITLEMENTS, signing[2])
+        entitlements.assert_called_once_with(self.staging / macos_sign.SHORTCUTS, shortcuts,
+                                             macos_sign.SHORTCUTS_ENTITLEMENTS, "the Shortcuts extension")
+        with self.assertRaisesRegex(ValueError, "not of the App Store variant"):
+            macos_sign.sign_app_store(self.staging)
+
     def test_the_unpacker_is_signed_alone_in_the_sandbox(self):
         signed = []
 
@@ -412,10 +430,10 @@ class SigningTests(unittest.TestCase):
         executable = unpacker / macos_sign.UNPACKER_APP / "Contents/MacOS/arcforge"
         executable.parent.mkdir(parents=True)
         executable.write_bytes(b"executable")
-        cli = executable.with_name("arcforge-cli")
+        cli = executable.with_name("afc")
         cli.write_bytes(b"executable")
         with patch.object(subprocess, "run", side_effect=run):
-            with self.assertRaisesRegex(ValueError, "has no Contents/MacOS/arcforge-cli"):
+            with self.assertRaisesRegex(ValueError, "has no Contents/MacOS/afc"):
                 macos_sign.sign_unpacker(unpacker)
         cli.unlink()
         with patch.object(subprocess, "run", side_effect=run):

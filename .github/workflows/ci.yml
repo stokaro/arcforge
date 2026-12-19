@@ -147,6 +147,8 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p test_update_support_evidence.py -v
       - name: Test which UnRAR the packaged write check runs
         run: python3 -B -m unittest discover -s scripts -p test_verify_packaged_writes.py -v
+      - name: Test the ouch comparison's commands, round-trip checks and tables
+        run: python3 -B -m unittest discover -s scripts -p test_benchmark_ouch_comparison.py -v
       - name: Test the independent ZIP editor acceptance checks
         run: python3 -B -m unittest discover -s xtask/src/gui_capture -p test_verify_editor_extraction.py -v
       - name: Generate native matrix
@@ -173,6 +175,8 @@ jobs:
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
       # The LHA tests run the system's bsdtar and fail here without it (#76).
       ARCFORGE_REQUIRE_BSDTAR: "1"
+      # The completion tests of afc fail, and do not skip, without these.
+      ARCFORGE_REQUIRED_SHELLS: bash,zsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,6 +247,9 @@ jobs:
       # Linux legs install with the reference readers, and fail here
       # without it (#76).
       ARCFORGE_REQUIRE_BSDTAR: "1"
+      # The completion tests of afc fail, and do not skip, without these.
+      # The Linux legs install zsh and fish.
+      ARCFORGE_REQUIRED_SHELLS: ${{ endsWith(matrix.target, '-pc-windows-msvc') && 'pwsh,powershell' || endsWith(matrix.target, '-apple-darwin') && 'bash,zsh' || 'bash,zsh,fish' }}
       # The x86_64 macOS leg cross-compiles with the Apple silicon toolchain.
       RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target == 'x86_64-apple-darwin' && 'aarch64-apple-darwin' || matrix.target }}
       # The macOS package without a Developer ID is the free edition (#784).
@@ -274,6 +281,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+      - name: Install the shells for the completion tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y zsh fish
       # The TAR interoperability tests read every archive ArcForge writes
       # with GNU tar, bsdtar and Python's tarfile, and fail in CI when one
       # is missing. GNU tar runs the compressors as programs.
@@ -414,13 +424,13 @@ jobs:
           fi
           "$runner_python" -B scripts/probe_automation.py \
             --probe "target/$TARGET/debug/examples/automation_probe$extension" \
-            --cli "target/$TARGET/debug/arcforge-cli$extension" \
+            --cli "target/$TARGET/debug/afc$extension" \
             --directory "$RUNNER_TEMP/arcforge-automation" --repeat 3
       - name: Verify Linux CLI interruption as PID 1
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           python3 -B scripts/verify_linux_cli_interruption.py \
-            --context default --cli "target/$TARGET/debug/arcforge-cli"
+            --context default --cli "target/$TARGET/debug/afc"
       - name: Upload automation research measurements
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1427,7 +1437,7 @@ jobs:
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Verify names, comments, raw records, locales and independent extraction
-        run: python3 scripts/verify_filename_conformance.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/filename-conformance"
+        run: python3 scripts/verify_filename_conformance.py --cli target/debug/afc --directory "$RUNNER_TEMP/filename-conformance"
       - name: Retain exact interoperability commands and tool version
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1518,7 +1528,7 @@ jobs:
       - name: Build the headless CLI
         run: cargo build --locked -p arcforge-cli
       - name: Decode ArcForge streams with the reference tools and read theirs back
-        run: python3 scripts/verify_stream_interop.py --cli target/debug/arcforge-cli --directory "$RUNNER_TEMP/stream-interop"
+        run: python3 scripts/verify_stream_interop.py --cli target/debug/afc --directory "$RUNNER_TEMP/stream-interop"
       # Read the conformance fixtures with the independent tools, including
       # innoextract for Inno and msiextract and cabextract for MSM. UnRAR is
       # the Linux build that the native leg downloads.

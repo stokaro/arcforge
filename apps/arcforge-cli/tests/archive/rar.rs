@@ -431,10 +431,14 @@ fn a_later_file_of_a_solid_archive_extracts_alone() {
     assert!(!output.join("Field Notes/Data/readings.csv").exists());
 }
 
-fn create(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+/// `create ARGS -- ARCHIVE INPUT`
+fn create(archive: &Path, input: &str, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
         .args(args)
+        .arg("--")
+        .arg(archive)
+        .arg(input)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .output()
@@ -456,15 +460,11 @@ fn create_writes_rar5_and_rar4_archives_that_reopen_and_extract() {
         ("rar", "smallest", true),
     ] {
         let output = fixture.0.join(format!("{format}-{level}-{solid}.rar"));
-        let target = output.to_str().unwrap();
-        let mut args = vec![
-            "--output", target, "--format", format, "--level", level, "--json",
-        ];
+        let mut args = vec!["--format", format, "--level", level, "--json"];
         if solid {
             args.push("--solid");
         }
-        args.extend(["--", folder]);
-        let created = create(&args);
+        let created = create(&output, folder, &args);
         assert!(
             created.status.success(),
             "{args:?}: {}",
@@ -500,15 +500,7 @@ fn create_writes_rar5_and_rar4_archives_that_reopen_and_extract() {
 
     // The text output names the settings and carries the same warning.
     let output = fixture.0.join("text.rar");
-    let text = create(&[
-        "--output",
-        output.to_str().unwrap(),
-        "--format",
-        "rar4",
-        "--solid",
-        "--",
-        folder,
-    ]);
+    let text = create(&output, folder, &["--format", "rar4", "--solid"]);
     assert!(text.status.success());
     let text = String::from_utf8(text.stdout).unwrap();
     assert!(text.contains(": RAR 4 · Normal · Solid, "), "{text}");
@@ -524,42 +516,34 @@ fn create_refuses_rar_options_it_cannot_honor_before_writing() {
     let input = fixture.0.join("a.txt");
     fs::write(&input, b"a").unwrap();
     let output = fixture.0.join("out.rar");
-    let target = output.to_str().unwrap();
     let input = input.to_str().unwrap();
     for (args, message) in [
         (
             vec!["--format", "rar", "--level", "6"],
-            "RAR --level must be an integer from 0 to 5",
+            "the level of rar is 0 to 5, default 3, or smallest",
         ),
         (
             vec!["--format", "rar4", "--level", "smallest"],
-            "--level smallest packs RAR 5 only",
+            "the level of rar4 is 0 to 5, default 3.",
         ),
         (
-            vec!["--level", "smallest"],
-            "--level smallest packs RAR 5 only",
+            vec!["--format", "7z", "--level", "smallest"],
+            "'--format' says 7z, and the name of the new archive ends in .rar",
         ),
         (
             vec!["--format", "rar", "--level", "best"],
-            "--level must be an integer or smallest",
+            "'--level' does not accept 'best': write a whole number, or smallest for RAR 5",
         ),
-        (vec!["--solid"], "--solid applies to RAR and 7z only"),
         (
             vec!["--format", "rar", "--level", "0", "--solid"],
-            "--solid needs --level 1 to 5",
-        ),
-        (
-            vec!["--format", "gzip", "--solid"],
-            "--solid applies to RAR and 7z only",
+            "'--solid' needs a level above 0",
         ),
         (
             vec!["--format", "rar4", "--compression", "stored"],
-            "apply to ZIP only",
+            "'--compression' does not apply to rar4. It is for zip",
         ),
     ] {
-        let mut all = args.clone();
-        all.extend(["--output", target, "--", input]);
-        let result = create(&all);
+        let result = create(&output, input, &args);
         assert_eq!(result.status.code(), Some(2), "{args:?}");
         let said = format!(
             "{}{}",
@@ -569,15 +553,34 @@ fn create_refuses_rar_options_it_cannot_honor_before_writing() {
         assert!(said.contains(message), "{args:?}: {said}");
         assert!(!output.exists(), "{args:?}");
     }
-    let separate = create(&[
-        "--format",
-        "rar",
-        "--separate-into",
-        fixture.0.to_str().unwrap(),
-        "--",
-        input,
-    ]);
+    for (name, args, message) in [
+        (
+            "out.zip",
+            &["--level", "smallest"][..],
+            "the level of zip is 1 to 9",
+        ),
+        (
+            "out.zip",
+            &["--solid"],
+            "'--solid' does not apply to zip. It is for 7z, rar and rar4",
+        ),
+        ("out.gz", &["--solid"], "'--solid' does not apply to gzip"),
+    ] {
+        let path = fixture.0.join(name);
+        let result = create(&path, input, args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let said = String::from_utf8_lossy(&result.stderr);
+        assert!(said.contains(message), "{args:?}: {said}");
+        assert!(!path.exists(), "{args:?}");
+    }
+    let separate = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["create", "--format", "rar", "--each"])
+        .arg(&fixture.0)
+        .arg(input)
+        .output()
+        .unwrap();
     assert_eq!(separate.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&separate.stderr).contains("'--each' does not apply to rar."));
 }
 
 /// Links in a RAR 5 archive: a symbolic link inside the destination is
@@ -647,7 +650,7 @@ fn links_hard_links_and_copies_extract_under_the_link_rules() {
         );
     }
 
-    let text = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let text = Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("extract")
         .arg("--output")
         .arg(fixture.0.join("text"))
@@ -933,16 +936,11 @@ fn a_save_without_a_recovery_record_says_it_copied_kept_files_unchecked() {
         fs::write(folder.join("a.txt"), "alpha line\n".repeat(400)).unwrap();
         fs::write(folder.join("b.txt"), "beta line\n".repeat(400)).unwrap();
         let path = fixture.0.join("stored.rar");
-        let created = create(&[
-            "--output",
-            path.to_str().unwrap(),
-            "--format",
-            "rar",
-            "--level",
-            "0",
-            "--",
+        let created = create(
+            &path,
             folder.to_str().unwrap(),
-        ]);
+            &["--format", "rar", "--level", "0"],
+        );
         assert!(
             created.status.success(),
             "{}",

@@ -5,9 +5,8 @@
 mod host;
 
 use std::cell::RefCell;
-use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::io::{self, IsTerminal, Read as _, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -24,15 +23,14 @@ use arcforge_core::archive::{
 use serde_json::{Value, json};
 
 use super::Output;
+use crate::cli::args::After;
+use crate::cli::style;
+use crate::cli::usage::Usage;
 use crate::open_progress::{erase, rewrite};
 use host::SystemHost;
 
 /// The archive work succeeded, and an action after it was not done.
 pub(crate) const EXIT_CODE: u8 = 19;
-
-/// Why an option of this module is refused with another command.
-pub(crate) const WRONG_COMMAND: &str =
-    "the --after-* options belong to create, extract and the commands that save an archive";
 
 /// How many lines of a program's output the text report shows. JSON has all
 /// that was kept.
@@ -52,69 +50,26 @@ pub(crate) struct Options {
     resolved: Option<PostActionPlan>,
 }
 
+impl From<After> for Options {
+    fn from(after: After) -> Self {
+        Self {
+            plan: after.after_plan,
+            program: after.after_run,
+            arguments: after.after_run_argument,
+            time_limit: after.after_run_limit,
+            // The parser refuses both together.
+            sources: match after.after_move_sources {
+                Some(folder) => Some(SourceAction::Move { folder }),
+                None => after.after_trash_sources.then_some(SourceAction::Trash),
+            },
+            reveal: after.after_reveal,
+            notify: after.after_notify,
+            resolved: None,
+        }
+    }
+}
+
 impl Options {
-    /// Take `flag` and its value when it is an option of this module.
-    /// `Ok(false)` leaves it to the command.
-    pub(crate) fn take(
-        &mut self,
-        flag: &str,
-        args: &mut std::slice::Iter<'_, OsString>,
-    ) -> Result<bool, String> {
-        // A value may start with a hyphen: an argument of a program often
-        // does.
-        let mut value = || {
-            args.next()
-                .ok_or_else(|| format!("{flag} requires a value"))
-        };
-        let path = |value: &OsString| {
-            if value.is_empty() {
-                return Err(format!("{flag} requires a path"));
-            }
-            std::path::absolute(value)
-                .map_err(|error| format!("{flag}: the path cannot be used: {error}"))
-        };
-        let twice = match flag {
-            "--after-plan" => self.plan.replace(path(value()?)?).is_some(),
-            "--after-run" => self.program.replace(path(value()?)?).is_some(),
-            "--after-run-argument" => {
-                let text = value()?.to_str().ok_or_else(|| {
-                    "--after-run-argument must be valid UTF-8; a path reaches the program as a placeholder or on its standard input"
-                        .to_owned()
-                })?;
-                self.arguments.push(text.to_owned());
-                false
-            }
-            "--after-run-limit" => {
-                let seconds = value()?
-                    .to_str()
-                    .and_then(|text| text.parse().ok())
-                    .ok_or("--after-run-limit requires a number of seconds")?;
-                self.time_limit.replace(seconds).is_some()
-            }
-            "--after-trash-sources" => self.choose(SourceAction::Trash)?,
-            "--after-move-sources" => {
-                let folder = path(value()?)?;
-                self.choose(SourceAction::Move { folder })?
-            }
-            "--after-reveal" => std::mem::replace(&mut self.reveal, true),
-            "--after-notify" => std::mem::replace(&mut self.notify, true),
-            _ => return Ok(false),
-        };
-        if twice {
-            return Err(format!("{flag} may be used once"));
-        }
-        Ok(true)
-    }
-
-    fn choose(&mut self, action: SourceAction) -> Result<bool, String> {
-        match self.sources.replace(action) {
-            Some(_) => {
-                Err("choose one of --after-trash-sources and --after-move-sources, once".to_owned())
-            }
-            None => Ok(false),
-        }
-    }
-
     /// Use `plan`, what a preset and the options gave, instead of the
     /// options.
     pub(crate) fn resolve(&mut self, plan: PostActionPlan) {
@@ -124,7 +79,7 @@ impl Options {
         };
     }
 
-    pub(crate) fn given(&self) -> bool {
+    fn given(&self) -> bool {
         self.resolved.is_some()
             || self.plan.is_some()
             || self.program.is_some()
@@ -137,7 +92,7 @@ impl Options {
 
     /// The plan the options describe, or `None` without any. A plan file is
     /// read now; nothing in it runs.
-    pub(crate) fn into_plan(self) -> Result<Option<PostActionPlan>, String> {
+    pub(crate) fn into_plan(self) -> Result<Option<PostActionPlan>, Usage> {
         if self.resolved.is_some() || !self.given() {
             return Ok(self.resolved);
         }
@@ -149,11 +104,12 @@ impl Options {
                 || self.reveal
                 || self.notify
             {
-                return Err(
-                    "--after-plan holds every action; leave the other --after-* options out".into(),
-                );
+                return Err(Usage::conflict(
+                    "'--after-plan' has every action in it. The other --after options cannot be combined with it",
+                )
+                .about("--after-plan"));
             }
-            return read_plan(&file).map(Some);
+            return Ok(Some(read_plan(&file)?));
         }
         let mut plan = PostActionPlan {
             sources: self.sources.unwrap_or_default(),
@@ -173,9 +129,10 @@ impl Options {
                 time_limit_seconds: self.time_limit.unwrap_or(DEFAULT_TIME_LIMIT_SECONDS),
             }),
             None if !self.arguments.is_empty() || self.time_limit.is_some() => {
-                return Err(
-                    "--after-run-argument and --after-run-limit need --after-run PROGRAM".into(),
-                );
+                return Err(Usage::prerequisite(
+                    "'--after-run-argument' and '--after-run-limit' need '--after-run'",
+                )
+                .about("--after-run"));
             }
             None => {}
         }
@@ -188,7 +145,7 @@ impl Options {
         self,
         json: bool,
         dry_run: bool,
-    ) -> Result<Option<Rc<Actions>>, String> {
+    ) -> Result<Option<Rc<Actions>>, Usage> {
         Ok(self.into_plan()?.map(|plan| {
             Rc::new(Actions {
                 plan,
@@ -254,7 +211,7 @@ impl Actions {
     /// Say what will follow, on standard error before the work starts: as
     /// text, or with --json as one line that holds one document.
     fn show(&self, lines: &[PlanLine]) {
-        if lines.is_empty() {
+        if lines.is_empty() || style::quiet() && !self.json {
             return;
         }
         let text = if self.json {
@@ -340,7 +297,7 @@ impl Actions {
             output.code = EXIT_CODE;
             if !self.json {
                 let _ = io::stderr().lock().write_all(
-                    b"arcforge-cli: the archive work succeeded, but not every action after it was done\n",
+                    b"error: the archive work succeeded, but not every action after it was done\n",
                 );
             }
         }
@@ -375,7 +332,7 @@ impl Actions {
 fn refused(error: &PlanError) -> Output {
     Output {
         code: 2,
-        text: format!("arcforge-cli: {error}. Nothing was changed.\n"),
+        text: format!("error: {error}. Nothing was changed.\n"),
     }
 }
 
@@ -390,10 +347,13 @@ fn plan_text(lines: &[PlanLine]) -> String {
     text
 }
 
+/// The first line of what the actions did.
+pub(crate) const REPORT: &str = "After the archive work:\n";
+
 fn report_text(lines: &[PlanLine], report: &PostActionReport) -> String {
     let mut text = String::new();
     if !report.steps.is_empty() {
-        text.push_str("After the archive work:\n");
+        text.push_str(REPORT);
     }
     for (line, step) in lines.iter().zip(&report.steps) {
         let (word, reason) = match &step.outcome {
@@ -482,7 +442,7 @@ impl Progress {
             || self
                 .drawn
                 .is_some_and(|drawn| now - drawn < Duration::from_millis(100))
-            || !io::stderr().is_terminal()
+            || !style::shows_progress()
         {
             return;
         }

@@ -112,7 +112,12 @@ Every operation takes a **job**: its limits (`arcforge_job_set_limits`), its
 progress callback (`arcforge_job_set_progress`) and its cancellation flag
 (`arcforge_job_cancel`). A call returns an `arcforge_status`; on failure,
 `arcforge_job_message` gives a sentence that says what failed, valid until the
-next call with that job. `arcforge_status_name` names a status.
+next call with that job. `arcforge_status_name` names a status. A successful
+call can also give warnings, sentences about what it did that the caller should
+know, such as a symbolic link `arcforge_create` stored with a target that is
+absolute or leads out of the archive: `arcforge_job_warning_count` and
+`arcforge_job_warning` read them, valid until the next call with the job. In
+Rust they are `CreateSummary::warnings`.
 
 | Status | Meaning |
 | --- | --- |
@@ -145,8 +150,8 @@ numbers.
   `arcforge_string_free`. Each accepts NULL.
 - An entry's `path` and the archive's `arcforge_archive_format` belong to the
   archive handle and stay valid until it is freed.
-- `arcforge_job_message` belongs to the job and stays valid until the next call
-  with it.
+- `arcforge_job_message` and `arcforge_job_warning` belong to the job and stay
+  valid until the next call with it.
 - `arcforge_version` and `arcforge_status_name` are static.
 - The library never frees what the caller passes, and keeps no pointer to it
   after the call returns, except the progress callback's `user_data`, which it
@@ -186,7 +191,7 @@ as in the app hold through both interfaces:
 
 `arcforge_capabilities` and `capabilities().to_json()` return the support report
 of this build on this machine: the same JSON as the `data` member of
-`arcforge-cli formats --json` from the same build. `cargo xtask verify-library`
+`afc formats --json` from the same build. `cargo xtask verify-library`
 compares the two for every release target. A macOS package of the free edition
 reports what the free edition does.
 

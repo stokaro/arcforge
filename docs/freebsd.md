@@ -22,14 +22,14 @@ dependencies. A display server is unnecessary.
 unset DISPLAY WAYLAND_DISPLAY
 rustc -vV
 cargo build --locked --all-features -p arcforge-cli
-target/debug/arcforge-cli --version
-target/debug/arcforge-cli formats --json
-ldd target/debug/arcforge-cli
+target/debug/afc --version
+target/debug/afc formats --json
+ldd target/debug/afc
 ```
 
-The executable is `target/debug/arcforge-cli`. There is no separate GUI
+The executable is `target/debug/afc`. There is no separate GUI
 or helper bundle to install. For a smaller build use `--release` and
-`target/release/arcforge-cli`. See the [CLI examples](zip-browser.md) for
+`target/release/afc`. See the [CLI examples](zip-browser.md) for
 operation syntax. Check the actual binary's format list before choosing
 an operation. A member can be listed without being extractable, and a
 stream with no check value cannot verify its data.

@@ -1,0 +1,50 @@
+{
+  "source_commit": "5652b0a083c5a5ddad6a5a0263eb3d96cbaee3db",
+  "run_id": 50432811720,
+  "theme": "light",
+  "fixture": "Linked Notes",
+  "sources": [
+    {
+      "target": "aarch64-apple-darwin",
+      "artifact_id": 17289562029,
+      "scene": "155-created-links-review",
+      "frame": "aarch64-apple-darwin/01-links-review.png",
+      "sha256": "7a5cde6a60731cc72064255b93150fe5a86b03f15d79238ea2214ca71c7f5877",
+      "pixel_dimensions": [
+        492,
+        570
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "capture_kind": "native-window"
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "artifact_id": 17290160704,
+      "scene": "155-created-links-review",
+      "frame": "x86_64-pc-windows-msvc/01-links-review.png",
+      "sha256": "6b50d2932d209739019713a4d11d5ebfb090bb44f9b9ea2bb8b4f20a1675cfb2",
+      "pixel_dimensions": [
+        577,
+        419
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "capture_kind": "native-window"
+    },
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "artifact_id": 17288659801,
+      "scene": "155-created-links-review",
+      "frame": "x86_64-unknown-linux-gnu/01-links-review.png",
+      "sha256": "206428bd69eb7eed3d5833115bbfe00186ff6ba57282616ae72a34c4d086b657",
+      "pixel_dimensions": [
+        310,
+        867
+      ],
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "capture_kind": "native-window"
+    }
+  ]
+}

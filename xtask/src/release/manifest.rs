@@ -378,16 +378,9 @@ impl Manifest {
                 return Err(format!("unsupported executable architecture {architecture}").into());
             }
             let (expected, installer) = match platform {
-                "unknown-linux-gnu" => (("tar.gz", "arcforge-cli", "arcforge"), None),
-                "pc-windows-msvc" => (("zip", "arcforge-cli.exe", "arcforge.exe"), Some("msi")),
-                "apple-darwin" => (
-                    (
-                        "zip",
-                        "arcforge-cli",
-                        "ArcForge.app/Contents/MacOS/arcforge",
-                    ),
-                    None,
-                ),
+                "unknown-linux-gnu" => (("tar.gz", "afc", "arcforge"), None),
+                "pc-windows-msvc" => (("zip", "afc.exe", "arcforge.exe"), Some("msi")),
+                "apple-darwin" => (("zip", "afc", "ArcForge.app/Contents/MacOS/arcforge"), None),
                 _ => return Err(format!("unsupported executable platform {platform}").into()),
             };
             // Windows rows name their installer, macOS rows their disk

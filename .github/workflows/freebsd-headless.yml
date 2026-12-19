@@ -30,7 +30,7 @@ jobs:
             integrations
             licenses
             release
-            research/compound-fixtures
+            research
             scripts
             tests
             vendor

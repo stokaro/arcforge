@@ -1525,7 +1525,7 @@ BetterZip has no Windows version, so the comparison is with archive managers
 users install on Windows and with Windows' own rules. ArcForge ships one MSI
 per architecture (#59). Double-clicking it shows Windows Installer's own
 progress window and installs for the current user without questions or
-elevation; per-machine installation, another folder and `arcforge-cli` on
+elevation; per-machine installation, another folder and `afc` on
 PATH are msiexec properties. WixUI's wizard dialogs were declined: they
 look like Windows 2000, their bitmaps blur at high DPI, and their folder
 check would add an MS-RL custom action DLL. ArcForge registers its ProgIDs

@@ -97,6 +97,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | tar-ustar, tar-pax, tar-gnu | CPython `tarfile` |
 | 7z | 7-Zip (`7zz` or `7z`) |
 | CAB | 7-Zip (`7zz` or `7z`), extracting the files and their implicit parent directories |
+| WIM | `wimlib-imagex` 1.14.4 lists the images, and the generator hashed each tree before it made them |
 | rar | UnRAR 7 (`ARCFORGE_UNRAR`, or `unrar` on `PATH`) |
 | pe, object-files | 7-Zip checks the ELF sections and bitmap exports against LLVM inputs |
 | aar | Python checks the lengths and SHA-256 fields of the plain Apple Archive sample |

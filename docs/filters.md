@@ -31,12 +31,12 @@ Saved filters are in `settings.json`. One from a newer ArcForge is listed with t
 `list`, `test`, `hash`, `extract`, `delete`, `create` and `update` take a filter:
 
 ```sh
-arcforge-cli list photos.zip --include '*.jpg' --larger-than 10MB
-arcforge-cli extract backup.zip --output docs --include 'docs/**' --exclude '*.tmp' --list-affected
-arcforge-cli delete backup.zip --kind empty-folder --output smaller.zip
-arcforge-cli extract backup.zip --output recent --newer-than 30d
-arcforge-cli extract backup.zip --output raw --filter raw-photos.json
-arcforge-cli create ~/Projects/site --output site.zip --gitignore --exclude '*.log'
+afc list photos.zip --include '*.jpg' --larger-than 10MB
+afc extract backup.zip --output docs --include 'docs/**' --exclude '*.tmp' --list-affected
+afc delete backup.zip --kind empty-folder --output smaller.zip
+afc extract backup.zip --output recent --newer-than 30d
+afc extract backup.zip --output raw --filter raw-photos.json
+afc create site.zip ~/Projects/site --gitignore --exclude '*.log'
 ```
 
 | Option | What it takes |

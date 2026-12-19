@@ -1,0 +1,18 @@
+[package]
+name = "arcforge-toy-wcx"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Harmless WCX module for a toy format, with switches that misbehave on purpose"
+
+[lib]
+name = "toy_wcx"
+crate-type = ["cdylib"]
+
+[dependencies]
+arcforge-plugins-research = { path = ".." }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading"] }

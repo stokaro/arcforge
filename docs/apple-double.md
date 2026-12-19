@@ -85,7 +85,7 @@ something needs them:
   shows: a member of at most 1 MiB that an automatic preview could read
   within its budget at once, a larger one when Read Metadata is chosen,
   with progress and Cancel. See [the inspector](#the-inspector).
-- `arcforge-cli info --entry ID` reads the selected members and those that
+- `afc info --entry ID` reads the selected members and those that
   describe the selected entries.
 
 What a read finds stays with the open document, so a later extraction, the
@@ -213,7 +213,7 @@ the desktop's memory question comes only after a job has ended, and no
 job waits on a review then.
 
 Measured on macOS 27.2.1 (Apple M3 Pro) with release builds of
-`arcforge-cli extract` into a new folder, for a 256 MiB text file followed
+`afc extract` into a new folder, for a 256 MiB text file followed
 by one `._` member: a solid 7z made by 7-Zip (LZMA2, level 5) and a solid
 RAR 5 made by ArcForge. Each case ran 10 times, interleaved with the
 others and with a build of the commit before this change. Other builds
@@ -339,7 +339,7 @@ members names the choice that applies and the menu item that changes it.
 ## Entry properties
 
 Entry properties carry the association for the desktop and
-`arcforge-cli info --json` alike:
+`afc info --json` alike:
 
 - `apple_double`, for an entry named like an AppleDouble file: its `path`,
   its `layout` (`beside` or `sequestered`), the path it `describes`, its

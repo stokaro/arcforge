@@ -8,11 +8,12 @@ use super::*;
 /// The size of the largest file of the sample.
 const LARGEST: usize = 64 * 1024;
 
-fn create(sources: &[&Path], args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+fn create(archive: &Path, sources: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
         .args(args)
         .arg("--")
+        .arg(archive)
         .args(sources)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
@@ -71,13 +72,9 @@ fn rar_tar_and_7z_creates_honor_the_limits_a_script_sets() {
         let output = fixture.0.join(format!("new.{format}"));
         let run = |limits: &[&str]| {
             create(
+                &output,
                 &[&source],
-                &[
-                    &["--json", "--format", format, "--output"][..],
-                    &[output.to_str().unwrap()],
-                    limits,
-                ]
-                .concat(),
+                &[&["--json", "--format", format][..], limits].concat(),
             )
         };
         // The entries are counted as the inputs are planned.
@@ -127,16 +124,7 @@ fn rar_and_tar_edits_honor_the_limits_a_script_sets() {
     let folder = sample(&fixture);
     for (format, name) in [("rar", "RAR"), ("tar", "TAR"), ("tar.gz", "TAR")] {
         let source = fixture.0.join(format!("source.{format}"));
-        success(create(
-            &[&folder],
-            &[
-                "--json",
-                "--format",
-                format,
-                "--output",
-                source.to_str().unwrap(),
-            ],
-        ));
+        success(create(&source, &[&folder], &["--json", "--format", format]));
         let original = fs::read(&source).unwrap();
         let listed = success(cli("list", &source, &["--json"]));
         let monday = listed["data"]["entries"]
@@ -227,10 +215,7 @@ fn rar_and_tar_edits_honor_the_limits_a_script_sets() {
 
     // A ZIP save still takes the profile.
     let source = fixture.0.join("source.zip");
-    success(create(
-        &[&folder],
-        &["--json", "--output", source.to_str().unwrap()],
-    ));
+    success(create(&source, &[&folder], &["--json"]));
     let output = fixture.0.join("saved.zip");
     let saved = success(cli(
         "delete",

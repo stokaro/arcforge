@@ -102,7 +102,7 @@ fn a_volume_set_opens_from_its_last_volume_and_extracts() {
         assert_eq!(&fs::read(path).unwrap(), original, "the set is not written");
     }
     // An edit is refused with the reason.
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["delete", "--json", "--entry", "0", "--output"])
         .arg(fixture.0.join("smaller.rar"))
         .arg("--")
@@ -242,15 +242,18 @@ fn noise(length: usize) -> Vec<u8> {
 }
 
 fn create_set(fixture: &Fixture, args: &[&str]) -> Output {
+    create_named(fixture, "Backup.rar", args)
+}
+
+fn create_named(fixture: &Fixture, name: &str, args: &[&str]) -> Output {
     let input = fixture.0.join("payload.bin");
     if !input.exists() {
         fs::write(&input, noise(30_000)).unwrap();
     }
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
+        .arg(fixture.0.join(name))
         .arg(&input)
-        .arg("--output")
-        .arg(fixture.0.join("Backup.rar"))
         .args(args)
         .output()
         .unwrap()
@@ -288,8 +291,6 @@ fn volume_size_is_checked_before_writing() {
         &["--format", "rar", "--volume-size", "0"][..],
         &["--format", "rar", "--volume-size", "5x"],
         &["--format", "rar", "--volume-size", "-1"],
-        &["--volume-size", "1m"],
-        &["--format", "gzip", "--volume-size", "1m"],
         // RAR 4 sets are not written with a password: said before a
         // password is asked for.
         &[
@@ -303,6 +304,15 @@ fn volume_size_is_checked_before_writing() {
     ] {
         let output = create_set(&fixture, args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+    for (name, format) in [("Backup.zip", "zip"), ("Backup.gz", "gzip")] {
+        let output = create_named(&fixture, name, &["--volume-size", "1m"]);
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        let text = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            text.contains(&format!("'--volume-size' does not apply to {format}")),
+            "{text}"
+        );
     }
     let refused = create_set(
         &fixture,
@@ -340,7 +350,7 @@ fn volume_size_is_checked_before_writing() {
 }
 
 fn run(args: &[&std::ffi::OsStr]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(args)
         .output()
         .unwrap()
@@ -462,7 +472,7 @@ fn an_interrupted_split_leaves_no_stage_and_no_part() {
         .unwrap()
         .set_len(768 << 20)
         .unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["split".as_ref(), input.as_os_str()])
         .args(["--part-size", "1MiB"])
         .stdout(std::process::Stdio::null())

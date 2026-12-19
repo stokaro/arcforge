@@ -510,3 +510,36 @@ fn unselected_mszip_prefix_counts_before_placement() {
     ));
     assert_eq!(reader.totals().bytes_written, 0);
 }
+
+/// A package reads its members from a Quantum folder in its external
+/// cabinet, as cabextract, 7-Zip and expand.exe read them.
+#[test]
+fn installer_files_read_from_a_quantum_cabinet() {
+    const CORPUS: &str = include_str!("../../../../../tests/fixtures/cab-quantum-corpus.txt");
+    let hex = CORPUS
+        .lines()
+        .find_map(|line| line.strip_prefix("quantum-notes.cab "))
+        .expect("the Quantum notes cabinet");
+    let cabinet: Vec<u8> = (0..hex.len() / 2)
+        .map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16).unwrap())
+        .collect();
+    let file = TempArchive::new(EXTERNAL);
+    fs::write(file.directory.join("notes.cab"), &cabinet).unwrap();
+    let doc = file.open();
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert_eq!(read(&doc, GUIDE).unwrap(), b"The second file.\n");
+    assert_eq!(read(&doc, NOTES).unwrap(), b"Read me.\n");
+    let folder = file.directory.join("extracted");
+    let report = extract_archive(
+        &doc,
+        &ExtractionSelection::Entries(vec![id(&doc, "Files/")]),
+        &folder,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(fs::read(folder.join(GUIDE)).unwrap(), b"The second file.\n");
+    assert_eq!(fs::read(folder.join(NOTES)).unwrap(), b"Read me.\n");
+}

@@ -58,7 +58,22 @@ sed -i "s/^Version: .*/Version: $predecessor/" "$scratch/old/DEBIAN/control"
 cp "$scratch/old/usr/share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg" \
     "$scratch/old$retired_icon"
 test -s "$scratch/old/usr/share/doc/arcforge/BUILD-INFO.json"
+# Earlier builds named the command-line program arcforge-cli.
+mv "$scratch/old/usr/bin/afc" "$scratch/old/usr/bin/arcforge-cli"
 dpkg-deb --root-owner-group --build "$scratch/old" "$scratch/arcforge-predecessor.deb"
+
+# A program named afc that no package owns stays, and the install stops.
+printf '#!/bin/sh\necho another afc\n' > /usr/bin/afc
+chmod 0755 /usr/bin/afc
+foreign=$(sha256sum /usr/bin/afc)
+if apt-get install -y --no-install-recommends "$package"; then
+    echo "The package replaced an afc that no package owns" >&2
+    exit 1
+fi
+test "$foreign" = "$(sha256sum /usr/bin/afc)"
+rm /usr/bin/afc
+dpkg --purge arcforge || true
+
 apt-get install -y --no-install-recommends "$scratch/arcforge-predecessor.deb"
 test "$(dpkg-query -W -f='${Status} ${Version}' arcforge)" = "install ok installed $predecessor"
 test -s "$retired_icon"
@@ -67,7 +82,7 @@ check_file_association
 as_user bash -es <<'ORIGINAL_ARCHIVE'
     cd "$HOME"
     printf "Keep this archive through install and removal\n" > existing.txt
-    /usr/bin/arcforge-cli create existing.txt --output existing.zip
+    /usr/bin/arcforge-cli create existing.zip existing.txt
 ORIGINAL_ARCHIVE
 existing_archive=$(sha256sum "$scratch/user/existing.zip")
 
@@ -76,10 +91,11 @@ test "$(dpkg-query -W -f='${Status} ${Version}' arcforge)" = "install ok install
 test ! -e "$retired_icon"
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
-for program in arcforge arcforge-cli arcforge-alert-gtk; do
+for program in arcforge afc arcforge-alert-gtk; do
     test -x "/usr/bin/$program"
     test "$(dpkg-query -S "/usr/bin/$program")" = "arcforge: /usr/bin/$program"
 done
+test ! -e /usr/bin/arcforge-cli
 launcher=/usr/share/applications/org.stokaro.arcforge.desktop
 service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 archive_actions=/usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop
@@ -112,19 +128,19 @@ as_user bash -es <<'ARCHIVE_SMOKE'
     cd "$HOME"
     printf "ArcForge DEB lifecycle fixture\n" > message.txt
     export PATH=/dev/null
-    /usr/bin/arcforge-cli create message.txt --output fixture.zip
-    /usr/bin/arcforge-cli create message.txt --output fixture.7z --format 7z
-    /usr/bin/arcforge-cli create message.txt --output fixture.tar --format tar
-    /usr/bin/arcforge-cli test fixture.zip
-    /usr/bin/arcforge-cli test fixture.7z
+    /usr/bin/afc create fixture.zip message.txt
+    /usr/bin/afc create fixture.7z message.txt
+    /usr/bin/afc create fixture.tar message.txt
+    /usr/bin/afc test fixture.zip
+    /usr/bin/afc test fixture.7z
     for extension in zip 7z tar; do
-        /usr/bin/arcforge-cli extract "fixture.$extension" --output "extracted-$extension"
+        /usr/bin/afc extract "fixture.$extension" --output "extracted-$extension"
         /usr/bin/cmp message.txt "extracted-$extension/message.txt"
     done
 ARCHIVE_SMOKE
 
 dpkg --purge arcforge
-for path in /usr/bin/{arcforge,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" "$archive_actions" \
+for path in /usr/bin/{arcforge,afc,arcforge-cli,arcforge-alert-gtk} "$launcher" "$service" "$archive_actions" \
     /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
     /usr/share/{arcforge,doc/arcforge}; do
     test ! -e "$path"

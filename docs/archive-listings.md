@@ -7,7 +7,7 @@ opening an archive does not persist its filenames or comments elsewhere.
 `list --csv` retains its eight-column stdout schema:
 `entry_id,metadata_revision,kind,size,compressed_size,name_state,path,raw_name_hex`.
 It streams all records with lowercase kind/name-state values and no manifest.
-The explicit `export-listing` command and desktop export use the versioned
+The explicit `export listing` command and desktop export use the versioned
 26-column schema documented below, including scope/source/view metadata and a
 manifest. Their source revalidation and exclusive file-publication guarantees
 do not apply to shell redirection of `list --csv`.
@@ -54,10 +54,10 @@ CRC32 is not a cryptographic digest or evidence of the publisher's identity.
 ## Desktop and CLI scopes
 
 ```sh
-arcforge-cli info sample.zip --entry 1 --json
-arcforge-cli export-listing sample.zip --output inventory.csv --format csv --json
-arcforge-cli export-listing sample.zip --entry 3 --entry 1 --output selected.txt --format text
-arcforge-cli export-listing sample.zip --metadata-revision REVISION --output inventory.csv
+afc info sample.zip --entry 1 --json
+afc export listing sample.zip --output inventory.csv --format csv --json
+afc export listing sample.zip --entry 3 --entry 1 --output selected.txt --format text
+afc export listing sample.zip --metadata-revision REVISION --output inventory.csv
 ```
 
 The output filename must be new and its parent must already exist. Native OS
@@ -136,13 +136,13 @@ Empty/unknown-field rules are the same as CSV.
 
 ## Publication and limits
 
-An export the user starts (the desktop's Export Listing and `arcforge-cli
+An export the user starts (the desktop's Export Listing and `afc
 export-listing`) has no record, output, read or time limit: it reports how far
 it has come, and Stop or Ctrl+C ends it. `ListingLimits::default()` keeps
 100,000 source/output records, 128 MiB of serialized output, the default
 archive read limit for rechecking entry headers and 30 seconds for a caller
 that sets them. A script's `--max-entries`, `--max-read-bytes` and
-`--time-limit-seconds` bound `export-listing` with what the open left. Filter and location text each have a 64 KiB bound. Writes and source checks observe cancellation; an OS-blocked
+`--time-limit-seconds` bound `export listing` with what the open left. Filter and location text each have a 64 KiB bound. Writes and source checks observe cancellation; an OS-blocked
 read/flush cannot be interrupted by cooperative checks.
 
 The provider validates the retained source metadata before and after streaming

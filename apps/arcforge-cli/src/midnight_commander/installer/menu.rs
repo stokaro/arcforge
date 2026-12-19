@@ -111,7 +111,7 @@ fn render_action(executable: &Path, shortcut: u8) -> Result<Vec<u8>, String> {
         body,
         "    if [ \"$(\"$arcforge_cli\" __mc-extract --protocol 2>/dev/null)\" != {MENU_PROTOCOL} ]; then"
     ).expect("write to byte vector");
-    body.extend_from_slice(b"    printf 'ArcForge F2 requires a matching CLI. Run arcforge-cli mc install.\\n' >&2\n    exit 1\n    fi\n");
+    body.extend_from_slice(b"    printf 'ArcForge F2 requires a matching CLI. Run afc mc menu install.\\n' >&2\n    exit 1\n    fi\n");
     let (_, commands) = TEMPLATE.split_at(
         TEMPLATE
             .iter()
@@ -120,7 +120,7 @@ fn render_action(executable: &Path, shortcut: u8) -> Result<Vec<u8>, String> {
             + 1,
     );
     let commands = commands
-        .strip_prefix(b"    exec arcforge-cli ")
+        .strip_prefix(b"    exec afc ")
         .expect("menu CLI command");
     body.extend_from_slice(b"    exec \"$arcforge_cli\" ");
     body.extend_from_slice(commands);

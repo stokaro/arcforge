@@ -298,7 +298,7 @@ formats with large native decoders inside the preview.
   Declaring a content type is not proof that the system chose ArcForge,
   and ArcForge never changes another app's election.
 
-  `arcforge-cli quicklook status` (#684) reads the same list and says what
+  `afc quicklook status` (#684) reads the same list and says what
   to do next. Its advice for a listed copy that is no longer on disk is
   covered by tests with recorded answers only: on macOS 15 a deleted copy
   left pluginkit's list by itself within 10 seconds.
@@ -317,7 +317,7 @@ formats with large native decoders inside the preview.
   - its entry under `PreviewHandlers`;
   - the preview-handler `shellex` key under `SystemFileAssociations` for
     every extension of a format the build lists as readable
-    (`arcforge-cli formats`), except one whose key already names another
+    (`afc formats`), except one whose key already names another
     handler.
 
   This changes neither an extension's ProgID nor the default app that opens

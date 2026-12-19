@@ -4,8 +4,9 @@
 //! files and data blocks, with every count and offset checked against the
 //! cabinet's length, and the checksum of each data block compared when it
 //! is read. Stored and MSZIP folders are decoded here (MSZIP with flate2's
-//! inflate, which the ZIP provider uses too), LZX folders with `lzxd`.
-//! Quantum is named and refused. A set opens from any of its cabinets: the
+//! inflate, which the ZIP provider uses too), LZX folders with `lzxd`, and
+//! Quantum folders with ArcForge's own decoder, `arcforge-quantum`. A set
+//! opens from any of its cabinets: the
 //! ones before and after it are found through the names each cabinet
 //! records, by the resolver of files beside an archive (#84). An MSI
 //! package (#90) reads its cabinets through [`set::CabinetSet`] and
@@ -43,18 +44,15 @@ pub(in crate::archive) mod set;
 mod tests;
 
 use bytes::{host_cabinet, part_cabinet};
-use format::{Cabinet, Method};
+use format::Cabinet;
 use session::CabSession;
 use set::{CabinetSet, SetOpening};
 
 /// The provider's ID in descriptors and support records.
 pub const CAB_PROVIDER: &str = "cab-rs";
 
-/// The issue that tracks a Quantum decoder.
-pub(super) const QUANTUM_ISSUE: u32 = 828;
-
 /// The codecs ArcForge decodes, by their support record IDs.
-const READ_CODECS: [&str; 3] = ["stored", "mszip", "lzx"];
+pub(super) const READ_CODECS: [&str; 4] = ["stored", "mszip", "lzx", "quantum"];
 
 const SHARED: MetadataRuleGroup = MetadataRuleGroup {
     scope: MetadataScope::ExtractionOutputs,
@@ -511,7 +509,7 @@ fn checks(set: &CabinetSet) -> Vec<String> {
     if set
         .folders
         .iter()
-        .any(|folder| matches!(folder.method, Method::Quantum { .. } | Method::Unknown(_)))
+        .any(|folder| folder.method.unsupported().is_some())
     {
         checks.push(
             "Files in a folder whose method ArcForge does not decode are not read.".to_owned(),

@@ -232,9 +232,8 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
             "--self-extracting",
             "--solid",
             "--json",
-            "--output",
-            ARCHIVE,
             "--",
+            ARCHIVE,
             &format!("{INPUT}/{ROOT}"),
         ]),
     )?;

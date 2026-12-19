@@ -52,8 +52,8 @@ def interrupt(context, inputs, evidence, signal, expected):
         context, "create", "--network", "none", "--cpus", "0.25",
         "--label", LABEL, "--env", "TMPDIR=/case/temporary",
         "--env", "ARCFORGE_PORTABLE_HOME=/case/settings", "--env", "PATH=",
-        "--workdir", "/case", "--entrypoint", "/case/arcforge-cli", UBUNTU,
-        "convert", "--json", "--to", "tar", "--output", "/case/output/converted.tar",
+        "--workdir", "/case", "--entrypoint", "/case/afc", UBUNTU,
+        "convert", "--json", "--output", "/case/output/converted.tar",
         "--", "/case/source.zip",
     ).stdout.strip()
     try:
@@ -69,7 +69,7 @@ def interrupt(context, inputs, evidence, signal, expected):
             status != expected
             or output.stdout
             or error.get("kind") != "error"
-            or error.get("schema_version") != 1
+            or error.get("schema_version") != 2
             or error["data"]["exit_code"] != expected
             or error["data"]["error"]["kind"] != "cancelled"
         ):
@@ -103,7 +103,7 @@ def main():
         inputs.mkdir()
         for name in ("temporary", "output"):
             (inputs / name).mkdir()
-        binary = inputs / "arcforge-cli"
+        binary = inputs / "afc"
         shutil.copyfile(args.cli, binary)
         binary.chmod(0o755)
         with zipfile.ZipFile(inputs / "source.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:

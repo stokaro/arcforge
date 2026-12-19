@@ -399,7 +399,7 @@ An ordinary file dragged out of an archive onto an app stays watched after **Clo
 If an editor saves a document package, use Save As in the editor to keep the package outside ArcForge.
 
 To stage changes automatically, configure the editor's successful-save hook to
-run `arcforge-cli editor-saved FILE SHA256` with the full filename and the digest
+run `afc editor-saved FILE SHA256` with the full filename and the digest
 of the exact bytes that save wrote. The hook must capture the digest as part of
 the completed save, before another save can change the file.
 Then turn on **Automatically Stage Confirmed Editor Saves** in the file's row
@@ -707,9 +707,9 @@ reads are, and names it in the prompt, for example “Password for entry 0
 (“enc.rar”) of “outer.zip”:”. Each archive has three tries.
 
 ```sh
-arcforge-cli list locked.rar --ask-password
-printf '%s\n' "$PASSWORD" | arcforge-cli extract locked.rar --output out --password-stdin
-arcforge-cli create --output private.rar --format rar --ask-password --encrypt-names -- project
+afc list locked.rar --ask-password
+printf '%s\n' "$PASSWORD" | afc extract locked.rar --output out --password-stdin
+afc create private.rar project --ask-password --encrypt-names
 ```
 
 ### Encrypted ZIP archives
@@ -809,9 +809,9 @@ The CLI does the same with `create --format zip --ask-password` or
 `--password-stdin`, and `password` changes or removes it:
 
 ```sh
-arcforge-cli create --output private.zip --ask-password -- project
-arcforge-cli password private.zip --ask-password --ask-new-password --output rekeyed.zip
-arcforge-cli password private.zip --ask-password --remove-password --in-place
+afc create private.zip project --ask-password
+afc password private.zip --ask-password --ask-new-password --output rekeyed.zip
+afc password private.zip --ask-password --remove-password --in-place
 ```
 
 With `--password-stdin` and `--new-password-stdin` together, the first line
@@ -965,54 +965,66 @@ opens the archive row menu when the application menu is closed.
 
 ## CLI use
 
+The command-line program is `afc`. On its own it shows the commands used
+most; `afc --help` lists all of them, `afc COMMAND --help` explains one with
+examples, and `afc help TOPIC` covers a subject, such as `afc help exit-codes`
+or `afc help formats`. Help needs no network, no display and no terminal, and
+it is the text of the installed version. `afc completion bash`, `zsh`, `fish`
+or `powershell` prints a completion script, and `afc completion --help` says
+where to save it.
+
+The archive comes first, then what goes in or comes out. A mistake writes
+nothing, exits with code 2 and names one next step: the closest command or
+option, the missing argument, or the help page.
+
 ```sh
-arcforge-cli formats
-arcforge-cli formats --json
-arcforge-cli list archive.zip --json
-arcforge-cli list archive.zip --container --json
-arcforge-cli list archive.zip --csv > listing.csv
-arcforge-cli inventory archive.zip > mc-inventory.json
-arcforge-cli info archive.zip --json
-arcforge-cli test archive.zip --json
-arcforge-cli test archive.zip --entry 0 --entry 3 --json
-arcforge-cli hash archive.zip > SHA256SUMS
-arcforge-cli hash archive.zip --check SHA256SUMS
-arcforge-cli hash archive.zip --entry 0 --expect SHA256 --json
-arcforge-cli preview archive.zip --entry 0 --json
-arcforge-cli convert archive.zip --to 7z --output converted.7z --dry-run
-arcforge-cli convert archive.zip --to 7z --output converted.7z --allow-comment-loss
-arcforge-cli extract archive.zip --output new-output --json
-arcforge-cli extract archive.zip --output selected-output --entry 0 --entry 3 --json
-arcforge-cli extract archive.zip --output photos --include '*.jpg' --exclude 'raw/' --list-affected
-arcforge-cli extract archive.zip --into Downloads --dry-run
-arcforge-cli extract archive.zip --into Downloads --if-exists keep-newer --choice Docs/a.txt=replace --json
-arcforge-cli extract archive.zip --output photos --flat --if-exists keep-both
-arcforge-cli delete archive.zip --entry 1 --entry 2 --output edited.zip --json
-arcforge-cli delete archive.zip --entry 1 --in-place --json
-arcforge-cli rename archive.zip --folder Documents --name Manuals --output renamed.zip --json
-arcforge-cli rename archive.zip --entry 0 --name Notes.txt --output existing.zip --overwrite --json
-arcforge-cli move archive.zip --entry 0 --folder Drafts --to Archive --output moved.zip --json
-arcforge-cli move archive.zip --entry 3 --to / --in-place
-arcforge-cli new-folder archive.zip --parent Documents --name Reports --output with-folder.zip --json
-arcforge-cli copy archive.zip --entry 3 --folder Drafts --to Archive --output copied.zip --json
-arcforge-cli update archive.zip ~/Reports notes.txt --to Documents --dry-run
-arcforge-cli update archive.zip ~/Reports --to Documents --output with-reports.zip --json
-arcforge-cli update archive.zip ~/Sites/site --to site --mode sync --in-place
-arcforge-cli comment archive.zip --text "Release 2.1" --output commented.zip --json
-arcforge-cli comment archive.zip --text-file notes.txt --in-place
-arcforge-cli comment archive.zip --clear --output plain.zip
-arcforge-cli create Photos --output Photos.rar --format rar --volume-size 700m --recovery-record 3% --recovery-volumes 10%
-arcforge-cli create Photos --preset Release --dry-run
-arcforge-cli extract archive.zip --preset Inbox
-arcforge-cli preset list
-arcforge-cli check-volumes Photos.part01.rar --json
-arcforge-cli rebuild-volumes Photos.part01.rar --output rebuilt
-arcforge-cli repair damaged.rar --output repaired.rar --json
-arcforge-cli list legacy.zip --filename-encoding cp866
-arcforge-cli list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
-arcforge-cli preview archive.zip --entry 0 --max-bytes 1048576
-arcforge-cli create Reports --output Reports.zip --after-move-sources Archived
-arcforge-cli list -- -option-like-filename.zip
+afc formats
+afc formats --json
+afc list archive.zip --json
+afc list archive.zip --container --json
+afc list archive.zip --csv > listing.csv
+afc inventory archive.zip > mc-inventory.json
+afc info archive.zip --json
+afc test archive.zip --json
+afc test archive.zip --entry 0 --entry 3 --json
+afc hash archive.zip > SHA256SUMS
+afc hash archive.zip --check SHA256SUMS
+afc hash archive.zip --entry 0 --expect SHA256 --json
+afc preview archive.zip --entry 0 --json
+afc convert archive.zip --output converted.7z --dry-run
+afc convert archive.zip --output converted.7z --allow-comment-loss
+afc extract archive.zip --output new-output --json
+afc extract archive.zip --output selected-output --entry 0 --entry 3 --json
+afc extract archive.zip --output photos --include '*.jpg' --exclude 'raw/' --list-affected
+afc extract archive.zip --into Downloads --dry-run
+afc extract archive.zip --into Downloads --if-exists keep-newer --choice Docs/a.txt=replace --json
+afc extract archive.zip --output photos --flat --if-exists keep-both
+afc delete archive.zip --entry 1 --entry 2 --output edited.zip --json
+afc delete archive.zip --entry 1 --in-place --json
+afc rename archive.zip --folder Documents --name Manuals --output renamed.zip --json
+afc rename archive.zip --entry 0 --name Notes.txt --output existing.zip --overwrite --json
+afc move archive.zip --entry 0 --folder Drafts --to Archive --output moved.zip --json
+afc move archive.zip --entry 3 --to / --in-place
+afc mkdir archive.zip Documents/Reports --output with-folder.zip --json
+afc copy archive.zip --entry 3 --folder Drafts --to Archive --output copied.zip --json
+afc update archive.zip ~/Reports notes.txt --to Documents --dry-run
+afc update archive.zip ~/Reports --to Documents --output with-reports.zip --json
+afc update archive.zip ~/Sites/site --to site --mode sync --in-place
+afc comment archive.zip --text "Release 2.1" --output commented.zip --json
+afc comment archive.zip --text-file notes.txt --in-place
+afc comment archive.zip --clear --output plain.zip
+afc create Photos.rar Photos --volume-size 700m --recovery-record 3% --recovery-volumes 10%
+afc create --preset Release --preset-destination Photos --dry-run
+afc extract archive.zip --preset Inbox
+afc preset list
+afc volumes check Photos.part01.rar --json
+afc volumes rebuild Photos.part01.rar --output rebuilt
+afc repair damaged.rar --output repaired.rar --json
+afc list legacy.zip --filename-encoding cp866
+afc list broken.zip --filename-encoding windows-1251 --filename-encoding-mode force
+afc preview archive.zip --entry 0 --max-bytes 1048576
+afc create Reports.zip Reports --after-move-sources Archived
+afc list -- -option-like-filename.zip
 ```
 
 Entry IDs are zero-based central-directory ordinals. They are scoped to an opened snapshot, not derived from decoded paths. `list` includes both an ephemeral `id` for the open snapshot and a reproducible `metadata_revision`; `info` and `preview` expose `snapshot_id` and `metadata_revision`. A revision is SHA-256 over source length, directory location, original central records, footer/comment, and every retained original local fixed header, filename and extra field. It binds entry ordering and the full collected filename evidence independently of decoding policy. It is not a hash of every payload byte.
@@ -1048,7 +1060,7 @@ representability, and uniqueness before exposing a filesystem view.
 ### Verified export of one entry
 
 ```sh
-arcforge-cli export-entry archive.zip --entry 1 --view-revision VIEW_SHA256 --output member.bin
+afc export entry archive.zip --entry 1 --view-revision VIEW_SHA256 --output member.bin
 ```
 
 Pass the native archive path, entry ID, and revision from one inventory and
@@ -1114,18 +1126,18 @@ failure before consuming the temporary file. The host owns cleanup after
 forced termination and F5 placement, metadata, and conflict handling at
 the final destination. Support for stock MC archive panels remains gated
 on the [extfs compatibility checks](https://github.com/stokaro/arcforge/issues/28).
-The public `export-entry` command always requires a new file.
+The public `export entry` command always requires a new file.
 
 ### Filename policy and metadata revisions
 
 For a per-entry override in another invocation, pass the revision from `list` or `info`:
 
 ```sh
-arcforge-cli list mixed.zip --json
+afc list mixed.zip --json
 # Substitute the metadata_revision returned above:
-arcforge-cli list mixed.zip --metadata-revision REVISION --entry-encoding 3=windows-1251 --json
-arcforge-cli preview mixed.zip --entry 3 --metadata-revision REVISION --recover-entry 3=cp866 --json
-arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-unicode:0 --json
+afc list mixed.zip --metadata-revision REVISION --entry-encoding 3=windows-1251 --json
+afc preview mixed.zip --entry 3 --metadata-revision REVISION --recover-entry 3=cp866 --json
+afc list mixed.zip --metadata-revision REVISION --entry-name 3=local-unicode:0 --json
 ```
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
@@ -1133,10 +1145,10 @@ arcforge-cli list mixed.zip --metadata-revision REVISION --entry-name 3=local-un
 When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `unsupported_layout`, `damaged`, `broken_archive`, `unreadable`, `changed`, `provider_unavailable`, `wrong_password`, `password_required`, `interpretation_required`, `missing_sidecar`, `sidecar_denied` or `other`), the detected `content` or `format` where known, the `layout` not read (`split_zip`, `rar_recovery_volume` or `enclosed_rar_volume`), the `interpretations` to choose from, the `sidecar_kind`, `reference`, `searched` folders, `reason` and `selectable` of a missing or refused file, with `native_reference`, the name's bytes as the file system has them (`encoding` and `hex`, as the inventory's `native_path`), so a script can pass back a name that is not UTF-8, and the `technical` reason. The text names the file to give with `--sidecar NAME=PATH`; a name with anything but letters, digits and `._+-,@%:/` is shown quoted for a POSIX shell, as `$'…'` with `\xNN` for a byte that is not UTF-8 or not printable, so it can be pasted back as the same bytes. On Windows a `NAME=PATH` with a space or a character that cmd or PowerShell treats specially is shown in double quotes as a whole, because PowerShell splits `"NAME"=PATH` after the closing quote. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
 
 ```sh
-arcforge-cli list Download.zip
-# arcforge-cli: “Download.zip” is incomplete.
+afc list Download.zip
+# error: “Download.zip” is incomplete.
 # The end of this ZIP archive is missing, ... (exit code 8)
-arcforge-cli extract Download.zip --scan-entries --output recovered
+afc extract Download.zip --scan-entries --output recovered
 ```
 
 ### Archives inside files
@@ -1166,17 +1178,17 @@ An archive after a program, other than a self-extracting RAR, and every `--inner
 A failure inside an `--inner` archive names the entry and the archives around it, with the exit code of the error; JSON adds `data.inner` with `index`, `entry_id`, `name` and `inside`.
 
 ```sh
-arcforge-cli list picture.png
-# arcforge-cli: “picture.png” has an archive inside it.
+afc list picture.png
+# error: “picture.png” has an archive inside it.
 # ...
 # Choose one:
 #   --open-as zip@700    ZIP end record at byte ... whose central directory and first local header are where its offsets say, ...
-arcforge-cli list picture.png --open-as zip@700
-arcforge-cli info outer.zip --inner 1
+afc list picture.png --open-as zip@700
+afc info outer.zip --inner 1
 # Inside: outer.zip › inner.zip
 # ...
 # Read-only: yes: This archive is inside “outer.zip”. ...
-arcforge-cli extract outer.zip --inner 1 --inner 0=zip --output out
+afc extract outer.zip --inner 1 --inner 0=zip --output out
 ```
 
 JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|move|new_folder|comment|test|hash|hash_check|export_listing", "data": ..., "schema_version": 1 }`; the [command-line contract](automation.md#command-line-contract) gives the envelope, its versioning and what each stream holds. Extraction success data contains `snapshot_id`, `metadata_revision`, and `report`. A failed or cancelled extraction after destination creation includes the complete report in `data.extraction` on stderr, with exit code 4, or 130 or 143 when a signal stopped it; preflight errors have no extraction report. Archive failures produce `{ "kind": "error", "data": { "exit_code": 4, "error": ... }, "schema_version": 1 }` on one line of stderr with empty stdout. Planned operations also return the error envelope when `--json` occurs before `--`, with exit code 3 and a `not_implemented` error containing the command name and message. The CLI rejects the operation before interpreting any input path. Usage errors are text on stderr, and with `--json` before `--` an error of `kind` `usage` with the `message`. `extract --dry-run` returns `extract_preview` with exit code 0, also when outputs are blocked.
@@ -1193,7 +1205,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 7 | A known archive format that this build does not read, or a layout it recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set, a RAR recovery volume, or one volume of a RAR set inside another file (`unsupported_layout`) |
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
-| 10 | `test`, `hash` or `check-volumes` found an entry or volume damaged, or a digest that differs; the report is on stdout |
+| 10 | `test`, `hash` or `volumes check` found an entry or volume damaged, or a digest that differs; the report is on stdout |
 | 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
 | 13 | The format's provider is not available on this computer: an LHA archive where libarchive's `bsdtar` is missing, too old or fails its check. The message names the program and what to install. |
@@ -1205,7 +1217,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 19 | The archive work succeeded, and an action the user asked for after it was not done. The result is on stdout, with each action in `data.post_actions` ([post-actions](post-actions.md)). |
 | 130, 143, 129 | A signal stopped the command (`cancelled`): 130 for Ctrl+C, 143 for SIGTERM, 129 for SIGHUP, which the terminal sends when it closes. On Unix the process then ends by the signal, and this is the status a shell reports for it; on Windows Ctrl+C, Ctrl+Break and closing the console window exit with 130. The JSON `exit_code` is the same number. |
 
-Codes 16 to 18 are given by the open of the selected file and of each `--inner` archive. ArcForge resolves the files beside an archive through one resolver that accepts only plain names in the archive's folder, or a file the user chose with Choose File… or `--sidecar NAME=PATH`; RAR volume sets and numbered byte splits (#84) use it, so their missing parts give 17 and refused ones 18. Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a file that changed while it was read (`changed`) or a limit keeps 4, and a cancelled open gives 130 or 143. Codes 14 and 15 are also given when `preview`, `extract` or `export-entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
+Codes 16 to 18 are given by the open of the selected file and of each `--inner` archive. ArcForge resolves the files beside an archive through one resolver that accepts only plain names in the archive's folder, or a file the user chose with Choose File… or `--sidecar NAME=PATH`; RAR volume sets and numbered byte splits (#84) use it, so their missing parts give 17 and refused ones 18. Codes 5 to 9 and 13 are given only when the archive does not open; a file that cannot be read, a file that changed while it was read (`changed`) or a limit keeps 4, and a cancelled open gives 130 or 143. Codes 14 and 15 are also given when `preview`, `extract` or `export entry` stops at an encrypted entry; `test` and `hash` report a wrong password per entry and keep 11. Before these codes, every failure to open gave 4.
 
 ### Metadata policy
 
@@ -1219,7 +1231,7 @@ report the values and fields the operation actually observed.
 | Operation | Metadata policy |
 | --- | --- |
 | Create | Store eligible modification times and map disk permissions to ZIP attributes. Ownership, ACLs, extended attributes, resource forks, and other timestamps stay on disk. Batch creation reports these rules once for the group. |
-| Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
+| Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. A symbolic link's record and stored target are kept, also when it is renamed, moved or copied. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
 | Convert filenames | Rewrite selected name and comment representations and list their superseded Unicode fields. Keep other supported ZIP fields and unselected raw records. The preview checks the proposed output before staging. |
 | Extract | Use filesystem times and default output permissions or explicitly restore supported UTC timestamps and safe POSIX modes. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive. Symbolic links and hard links are created under the [link rules](#links); special files are not. |
 | Portable cleanup | The cleanup preview lists verified Finder or AppleDouble artifacts and the metadata each removal would discard. The subsequent Save uses the ordinary rewrite policy. |
@@ -1228,9 +1240,9 @@ These rules cover archive records and extracted entries. Filesystem
 attributes on the ZIP file itself follow the Save or Save As publication
 rules. [Outer ZIP file metadata](https://github.com/stokaro/arcforge/issues/252)
 
-Use `--dry-run` with `delete`, `rename`, `move`, `copy`, `new-folder`, or
+Use `--dry-run` with `delete`, `rename`, `move`, `copy`, `mkdir`, or
 `comment` and the intended `--in-place` or `--output` destination. For
-`update`, `convert-filenames`, and `portable-cleanup`, providing a
+`update`, `names convert`, and `cleanup`, providing a
 destination adds a `data.rewrite` object to the existing JSON plan when
 there is an applicable rewrite. A plan without a destination keeps its
 existing layout. All of these previews leave the filesystem untouched.
@@ -1242,9 +1254,9 @@ is needed to test filesystem support, the report marks the effect as
 conditional or unverified. A dry run always has `stage_verified: false`.
 
 ```sh
-arcforge-cli rename legacy.zip --entry 0 --name Guide.txt --in-place --dry-run --json
-arcforge-cli rename legacy.zip --entry 0 --name Guide.txt --in-place --expect-rewrite REVIEW_ID
-arcforge-cli update legacy.zip Guide.txt --output copy.zip --overwrite --dry-run --json
+afc rename legacy.zip --entry 0 --name Guide.txt --in-place --dry-run --json
+afc rename legacy.zip --entry 0 --name Guide.txt --in-place --expect-rewrite REVIEW_ID
+afc update legacy.zip Guide.txt --output copy.zip --overwrite --dry-run --json
 ```
 
 For optional confirmation, pass the plan's `review_id` as
@@ -1356,23 +1368,28 @@ Write Limits… in the ZIP review's Options… does the same. A 7z, RAR, TAR or
 stream chosen later is planned again without them.
 
 ```sh
-arcforge-cli create --output project.zip --dry-run --json -- notes.txt project
-arcforge-cli create --output project.zip --compression deflate --level 6 -- notes.txt project
-arcforge-cli create --separate-into Archives -- notes.txt project
-arcforge-cli create --output empty.zip
+afc create project.zip notes.txt project --dry-run --json
+afc create project.zip notes.txt project --compression deflate --level 6
+afc create --each Archives --format zip notes.txt project
 ```
 
-`create --format gzip|zlib|bzip2|xz|zstd|brotli|lzip --output FILE -- FILE`
-compresses one file as a single-file stream instead of a ZIP; see
+The name of the new archive says its format: `project.zip` is a ZIP and
+`notes.txt.gz` is one file in gzip. `--format` is needed only for a name
+without a known suffix, or for RAR 4. A name whose suffix belongs to another
+format is refused, and so is a create without inputs: an empty archive is not
+written by mistake.
+
+`create FILE.gz FILE`, and the same with `.zz`, `.bz2`, `.xz`, `.zst`, `.br`
+or `.lz`, compresses one file as a single-file stream instead of a ZIP; see
 [single-file streams](streams.md#writing). New Archive offers the same formats
-in the Save panel when exactly one file is selected. With `--separate-into
-DIR` instead of `--output`, each selected file becomes a stream of its own,
+in the Save panel when exactly one file is selected. With `--each DIR` and
+`--format` in place of the archive name, each selected file becomes a stream of its own,
 and a selected folder is skipped; see
 [Separate Outputs](streams.md#separate-outputs).
 
 #### RAR archives
 
-`create --format rar --output FILE -- PATH...` writes a RAR 5 archive and
+`create FILE.rar PATH...` writes a RAR 5 archive and
 `--format rar4` the RAR 2.9 to 4 format, for readers older than RAR 5.
 `--level 0` stores the files; levels 1 to 5 are RAR's Fastest, Fast, Normal
 (the default), Good and Best. `--solid` compresses the files as one stream,
@@ -1383,8 +1400,8 @@ format, the level and solid compression. One ZIP per Input writes ZIPs, or
 with Format… single-file streams, not RAR, 7z or TAR archives.
 
 ```sh
-arcforge-cli create --output project.rar --format rar --solid -- notes.txt project
-arcforge-cli create --output old-readers.rar --format rar4 --level 5 -- project
+afc create project.rar notes.txt project --solid
+afc create old-readers.rar project --format rar4 --level 5
 ```
 
 The inputs are planned and checked as for a ZIP: links and devices are
@@ -1509,7 +1526,7 @@ archives from their records byte for byte and rebuilds their volumes from
 ArcForge's recovery volumes, and ArcForge does the same with RAR's.
 
 **Repair Archive…** in the File menu, **Repair…** in the alert for a damaged
-RAR archive, or `arcforge-cli repair RAR --output FILE`, writes a repaired
+RAR archive, or `afc repair RAR --output FILE`, writes a repaired
 copy of a RAR 2.0 to 7 archive or volume into a new file the user chooses,
 and checks it: repaired again, its record must find nothing left to repair.
 An archive whose headers are damaged so that it does not open is repaired
@@ -1525,9 +1542,9 @@ operation, and says why.
 **Rebuild Volumes…** in the File menu, in the alert for a set with a missing
 volume when recovery volumes of the set are beside it, and in the alert for
 a recovery volume, first checks the set and shows which volumes are missing
-or damaged and how many recovery volumes can be used. `arcforge-cli
-check-volumes VOLUME` prints the same check and exits 10 when a volume is
-missing or damaged; `arcforge-cli rebuild-volumes VOLUME [--output DIR]`
+or damaged and how many recovery volumes can be used. `afc volumes
+check VOLUME` prints the same check and exits 10 when a volume is
+missing or damaged; `afc volumes rebuild VOLUME [--output DIR]`
 rebuilds them. A set can be named by any of its volumes or recovery
 volumes. Each recovery volume rebuilds one volume, so more missing or
 damaged volumes than usable recovery volumes cannot be rebuilt, and the
@@ -1547,9 +1564,9 @@ recovery record (its end-of-archive header lost). rars reads those whole
 and holds the repaired copy too, so they need about twice the archive's
 size in memory. Neither operation has a size or time limit: they show their progress, stop when
 cancelled, and stop while the destination's volume still has its
-free-space reserve. With `--json`, `check-volumes` gives the `check` with
+free-space reserve. With `--json`, `volumes check` gives the `check` with
 each volume's `condition` (`intact`, `missing` or `damaged`) and each
-recovery volume's `usable` and `problem`, `rebuild-volumes` the volumes
+recovery volume's `usable` and `problem`, `volumes rebuild` the volumes
 `written`, and `repair` what it repaired (`data_repaired`,
 `recovery_record_rebuilt`, `end_record_rebuilt`), with paths as
 `display_path` and `native_path`.
@@ -1586,8 +1603,8 @@ the private copies, so an interrupted CLI removes it. A part renamed over
 or rewritten while it is copied fails the open as a changed file, and the
 copy is removed; `join` does the same with its stage. An archive joined from several parts
 saves only as a new file: Save As writes the whole archive, and Save, which
-would write one file over the first part, is turned off with that reason. `arcforge-cli split FILE
---part-size SIZE` and `arcforge-cli join PART --output FILE` write parts
+would write one file over the first part, is turned off with that reason. `afc split FILE
+--part-size SIZE` and `afc join PART --output FILE` write parts
 (`.001` on, with no limit on their count) or a joined file through a stage, checking every length and the SHA-256 before
 any output appears. Each part and the joined file keep the free-space
 reserve of their volume as a ZIP stage does, and a write that would use it
@@ -1702,7 +1719,7 @@ when the operation ended. Per-input ZIP creation shares the file count, input
 bytes, verification reads, and write deadline across the batch; streams have
 none of these limits.
 
-The `--separate-into DIR --dry-run --json` result is a `create-batch-plan`
+The `--each DIR --dry-run --json` result is a `create-batch-plan`
 with a per-input plan and any preflight blocker. A completed batch returns
 `create-batch` with the individual archive reports. An interruption after
 publication returns `create_batch_incomplete` inside the error envelope on
@@ -1730,9 +1747,119 @@ entries to verify CRC32 before publishing. Creation stores permission bits and
 uses the same [ZIP modification time rules as updates](#staged-editing-save-and-save-as).
 A missing DOS date leaves zero date and time fields in both ZIP headers.
 Some readers display a fallback date when both time formats are absent.
-Devices, links and other unsupported inputs are reported as skips. `create --json`
+Devices, pipes, sockets and other unsupported inputs are reported as skips;
+symbolic links are stored as [links](#links-in-created-archives). `create --json`
 reports the verified format, file and folder counts, skipped inputs and output
 size. See the [independent verification](#verify-new-zip-creation).
+
+#### Links in created archives
+
+A new ZIP or TAR stores each symbolic link among its inputs as a link, in New
+Archive and in `create`, for every TAR variant and compression and for
+Separate Outputs that write ZIPs. A TAR gets a symbolic link member (type
+`2`) with mode 0777, size 0 and the target in the header: a target over 100
+bytes, or one that is not ASCII, goes into a PAX `linkpath` record, a GNU
+long-link (`K`) record, or is refused by USTAR when it is longer than 100
+bytes. A ZIP gets an entry made on Unix with the link type and mode 0777 in
+its external attributes and the target as its stored data, as Info-ZIP's
+`zip -y` writes it. 7z, WIM, CAB, RAR and single-file streams leave links
+out, and so does adding files to an existing archive: the review lists each
+one with "is a link; ArcForge stores links only when it creates a ZIP or TAR
+archive". A file with several hard links is stored under each name as an
+ordinary file. The creation report counts links apart from files:
+`report.links` in `--json`, "3 files, 2 links and 1 folders" in the text,
+and "· 2 links" in the status of New Archive.
+
+A ZIP or TAR that holds links can be edited. A ZIP Save, whether it renames,
+deletes, adds, copies or changes the password, carries each link entry over
+as it is: its record and its stored target are copied, or encrypted again
+for a new password, and the read-back checks that the entry is still a link
+and that its target matches the source's checksum. A ZIP link can be renamed,
+moved and copied; it keeps its target text as it is, so a relative target of
+a link moved to another folder may lead elsewhere or out of the archive, and
+the link is not changed to follow. A file cannot replace a link entry.
+
+ArcForge never follows a link while it creates an archive:
+
+- The planner finds the link while it reads the folder without following
+  links, and reads the link's text relative to that open folder
+  (`readlinkat`; on Windows the reparse point is opened itself, without
+  following it, and its type, file ID and target all come from that one
+  handle). It opens nothing the link points to, so a link to a folder
+  is not entered, a loop cannot form and nothing outside the selection is
+  read. A selected item that is a link is stored as that link.
+- Only the text of the target is stored. Right before the writer stores it,
+  it reads the link again the same way and compares the link's identity,
+  time and target with the review. A link replaced by a file, a folder or
+  another link, or given a new target, stops the creation as a changed file
+  does ("is no longer a link", "was replaced by another link after it was
+  added", "changed after it was added; add it again to save its current
+  content"); the stage is removed and nothing is published.
+- The target is stored in Unicode NFC with `/` between its parts, as names
+  are; a Windows target's `\` becomes `/`. A target that is not valid
+  Unicode or holds a NUL, a control or a Windows-reserved character (a `\`
+  in a macOS or Linux target included), a part that ends in a dot or a
+  space, a reserved device name, or one longer than the path limits, is a
+  problem, as an unreadable file is: the creation stops unless
+  `--skip-problems`, or Create with Eligible Items in New Archive, leaves it
+  out. Where a target leads is decided first: an absolute target, or one
+  whose leading `..` leave the archive, skips the checks of its names and
+  length and is stored with a warning (below), but a control character is
+  refused there too, since other programs print targets as they are.
+- On Windows, junctions, mount points and other reparse points that are not
+  symbolic links are left out with "is a junction or another reparse point,
+  not a symbolic link, and is not added". A symbolic link's target is the
+  substitute name of its reparse data, the path the system follows (the
+  print name, which is only shown and may differ, is used only when the
+  substitute name is empty), and the link's relative flag says how to read
+  it. A relative target keeps its text, so a link to `UNC\notes.txt` stays
+  `UNC/notes.txt`. An absolute one is written so that it reads as absolute
+  and gets the warning: `C:/...` for a drive path, `//server/share/...` for
+  a share, and `//?/...` for a device or volume path such as
+  `\\?\Volume{...}\...`.
+
+The archive path of a link decides where its target leads: the target is
+read from the folder that holds the link in the archive, as extraction reads
+it. With several selected items each is at the top of the archive, so a
+selected link whose target starts with `..` leads out of it. A link inside a
+macOS package is a link in the package's folder like any other.
+
+A link whose target ArcForge's [extraction](#links) refuses is still stored,
+as it is, as tar, bsdtar and Info-ZIP store it: an absolute or drive path, a
+target that leads out of the archive from the link's folder, and a target
+with `..` after a folder name. Such a link does not stop the save and needs
+no `--skip-problems`; a warning names it and its target and says why it
+matters. A link whose target stays inside the archive but names nothing in
+it, because it dangles or its target is left out, is stored with a warning
+too. For example:
+
+> "docs/hosts" is a link to the absolute path "/etc/hosts". It is stored as
+> it is, as tar stores it, so the archive shows a path of this computer.
+> ArcForge's extraction does not create it as a link; other tools may, and
+> it then points to that path on their system.
+
+The warnings go where creation warnings go. `create` prints a `Warning:` line
+for each in `--dry-run` and after the save, and `--json` lists them in
+`warnings` and gives each planned link its `link` target and `warning` kind
+(`absolute`, `outside`, `after_name` or `not_in_archive`); a link left out
+has the skip kind `link`, a junction `reparse_point`, and a target that
+cannot be stored `link_target` with its reason. The review of New
+Archive shows each link's target and warning in its row and the first three
+warnings in full, and the window says them again after the save. The Rust
+library gives them in `CreateSummary::warnings`, the C library through
+`arcforge_job_warning_count` and `arcforge_job_warning` after
+`arcforge_create`, and the Shortcuts action in its result message.
+
+ArcForge follows tar here because the links belong to what the user chose to
+archive: a project, a build output or a system folder often has links that
+point outside it, and leaving them out would lose them without a trace. Its
+own extraction refuses them for a separate reason. A link created outside
+the destination, or through a name an earlier link could redirect, lets a
+later entry, or a program that trusts the extracted folder, write or read
+outside the destination; that is the usual archive link attack, so the
+[link rules](#links) apply to every archive whoever made it. The warning
+says this before the archive leaves the computer, and points out a target
+that shows a local path.
 
 #### Verify new ZIP creation
 
@@ -1757,7 +1884,7 @@ fixture before in-place Save. The resulting archive and evidence remain.
 
 ```sh
 cargo build --locked -p arcforge-cli
-python3 -B scripts/verify_zip_creation.py --cli target/debug/arcforge-cli \
+python3 -B scripts/verify_zip_creation.py --cli target/debug/afc \
   --directory target/zip-creation-proof --large-entry --large-offset --entry-count
 ```
 
@@ -1790,7 +1917,7 @@ With `--json` every entry has `entry_id`, `name` and `result` from the table. A 
 
 `--expect` compares exactly one entry to a 64-digit hexadecimal digest. A match exits as the test of that entry would (0, or 11 for a listing from `--scan-entries`), and stdout is the entry's line whatever its path; with `--json`, `matches_expected` reports the comparison itself. A mismatch returns exit 4 and a `hash_mismatch` error with the expected and actual digest, and prints no list.
 
-Nothing is written, so a test has no limit on decoded bytes beyond each entry's declared size, which the provider enforces, and none on the bytes it reads. Before [#543](https://github.com/stokaro/arcforge/issues/543) reads were limited to four times the archive's length plus 8 GiB, which a test of many hard links to one large TAR member reached: each link reads the member's data again. A script's `--max-read-bytes` or `--time-limit-seconds` still bounds a test. There is no time limit: the user started the test, progress shows the entries and bytes checked, and Stop ends it. `arcforge-cli test`, `hash` and `hash --check` rewrite one progress line on standard error ("Testing the archive… 120 of 5000 entries, 812.4 MiB") when standard error is a terminal and the work takes longer than 300 ms, and Ctrl+C stops them. The source is revalidated through a final stream before the report is released. CRC32 detects accidental damage; a SHA-256 digest identifies bytes. Neither says who made the archive.
+Nothing is written, so a test has no limit on decoded bytes beyond each entry's declared size, which the provider enforces, and none on the bytes it reads. Before [#543](https://github.com/stokaro/arcforge/issues/543) reads were limited to four times the archive's length plus 8 GiB, which a test of many hard links to one large TAR member reached: each link reads the member's data again. A script's `--max-read-bytes` or `--time-limit-seconds` still bounds a test. There is no time limit: the user started the test, progress shows the entries and bytes checked, and Stop ends it. `afc test`, `hash` and `hash --check` rewrite one progress line on standard error ("Testing the archive… 120 of 5000 entries, 812.4 MiB") when standard error is a terminal and the work takes longer than 300 ms, and Ctrl+C stops them. The source is revalidated through a final stream before the report is released. CRC32 detects accidental damage; a SHA-256 digest identifies bytes. Neither says who made the archive.
 
 ### CSV listing
 
@@ -1913,7 +2040,7 @@ An opened snapshot retains a file-identity handle, native path, length/modified 
 
 ## Bounded format support
 
-Opening an archive the user chose has no entry, size, read or time limit: in the desktop, with `arcforge-cli` and in Midnight Commander the user waits for it, sees its progress and can stop it. Reopening it (Revert to Saved, the final check of a test) is the same, and reading a saved archive back is bound only by the save's own limits. Work the user did not start, and is not waiting for, keeps the short budget in the second column, such as the automatic preview of the selected entry. A ZIP preview rechecks the whole directory and every local header (see above), a preview of a file in a solid RAR decodes every file before it, one of a member of a solid 7z decodes the members before it in its block and reads the header again, and one of a member of a compressed TAR decodes the stream up to it. When that work is over the budget (more entries, more directory or metadata bytes, a larger earlier solid file, a larger 7z header or block prefix, or more decoded TAR data before the member than the second column allows), the desktop does not load the preview when a file is selected: the inspector says that previewing the file reads more of the archive than an automatic preview and offers **Load Preview**, which the user asks for and which has no entry, read or time limit. **Preview selected**, **Open Preview Window** (Space) and the **Load preview** buttons are the user asking too: they load the preview at once, with the same limits as Load Preview. `arcforge-cli` sets a limit on opening only when a script asks for one: every command that opens an archive accepts `--max-entries`, `--max-read-bytes` and `--time-limit-seconds`. `--max-entries` bounds the open, and the entries an extraction, entry export or save processes. A read or time limit is one budget for the whole command: the open's reads and time are charged to it, with the copy and open of each `--inner` archive, and the operation that follows (extraction, entry export, a save, a test or hash, a preview or an inventory) gets what is left, so a script's cap holds for the command as a whole. `list` and `info` only open within the limits. `export-listing`, the filename commands and the `portable-cleanup` review have no limit of their own (see [work over an opened archive](#work-over-an-opened-archive)); a limit a script sets bounds their work in the same way, with the read and time it has left after the open. While an archive opens, `arcforge-cli` rewrites one progress line on standard error, only when standard error is a terminal and the open takes longer than 300 ms. A RAR 5 archive opened with its password shows “Checking the password… 40%” while the password's key is derived, which an archive can make take a second or more (RAR allows 512 times the iterations WinRAR writes); Stop ends the derivation at once, and one open derives each key once, for every volume of a set whose headers are encrypted and for the reads that follow. The stages below report as they go and check Stop at least as often as they report; measured on a local disk with 200,000 entries, none went more than 112 ms without a report ([decision](decisions/open-progress.md), #563). A slow share stretches each stage in proportion to what it reads. Some stages report nothing yet: the parse of a 7z header after it is decoded, which runs in memory, and the open of a single compressed stream such as a `.gz` file, which reads only the stream's facts. Bytes decoded are shown apart from the bytes of the file and never as a percentage without a total (#564): a compressed TAR's listing shows the TAR it decodes (“Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB · 45.0 MiB decoded”), and the copy of an archive opened with `--inner` shows the members before it in a solid 7z or RAR, or the start of a compressed TAR, as they are decoded (“Copying the archive to a private file… 0.0 MiB of 12.0 MiB · 180.0 MiB decoded to reach it”). The members before an entry of a solid RAR volume set are still decoded without a count. The desktop's list preparation once the archive is read shows one status without a counter (#565). A ZIP reports the bytes of its directory as it copies them, then the same bytes as it hashes the directory again to make sure it did not change (“Verifying archive metadata… 12.0 MiB of 40.0 MiB”), then the entries it reads and the names it checks. A split ZIP reports the bytes of its directory as it reads it across the files. A RAR volume set reports each volume it reads with its number and the number of volumes named beside the first one (“Reading archive metadata… volume 3 of 6 · 1.2 MiB of 4.0 MiB”); opened from a later volume, the count is known once the first volume has been read. A 7z reports the bytes of its header against the header's size, and of the packed header that size names when the header is compressed. A file searched for more than 1 MiB to find where its archive starts, such as a self-extracting RAR with a long program, reports “Looking for the archive… 1.5 MiB of 8.0 MiB”. Scan for Entries reports how far into the file it has read, also inside a long entry, and ends with the entries it found. The ZIP write profiles below still bound a save.
+Opening an archive the user chose has no entry, size, read or time limit: in the desktop, with `afc` and in Midnight Commander the user waits for it, sees its progress and can stop it. Reopening it (Revert to Saved, the final check of a test) is the same, and reading a saved archive back is bound only by the save's own limits. Work the user did not start, and is not waiting for, keeps the short budget in the second column, such as the automatic preview of the selected entry. A ZIP preview rechecks the whole directory and every local header (see above), a preview of a file in a solid RAR decodes every file before it, one of a member of a solid 7z decodes the members before it in its block and reads the header again, and one of a member of a compressed TAR decodes the stream up to it. When that work is over the budget (more entries, more directory or metadata bytes, a larger earlier solid file, a larger 7z header or block prefix, or more decoded TAR data before the member than the second column allows), the desktop does not load the preview when a file is selected: the inspector says that previewing the file reads more of the archive than an automatic preview and offers **Load Preview**, which the user asks for and which has no entry, read or time limit. **Preview selected**, **Open Preview Window** (Space) and the **Load preview** buttons are the user asking too: they load the preview at once, with the same limits as Load Preview. `afc` sets a limit on opening only when a script asks for one: every command that opens an archive accepts `--max-entries`, `--max-read-bytes` and `--time-limit-seconds`. `--max-entries` bounds the open, and the entries an extraction, entry export or save processes. A read or time limit is one budget for the whole command: the open's reads and time are charged to it, with the copy and open of each `--inner` archive, and the operation that follows (extraction, entry export, a save, a test or hash, a preview or an inventory) gets what is left, so a script's cap holds for the command as a whole. `list` and `info` only open within the limits. `export listing`, the filename commands and the `cleanup` review have no limit of their own (see [work over an opened archive](#work-over-an-opened-archive)); a limit a script sets bounds their work in the same way, with the read and time it has left after the open. While an archive opens, `afc` rewrites one progress line on standard error, only when standard error is a terminal and the open takes longer than 300 ms. A RAR 5 archive opened with its password shows “Checking the password… 40%” while the password's key is derived, which an archive can make take a second or more (RAR allows 512 times the iterations WinRAR writes); Stop ends the derivation at once, and one open derives each key once, for every volume of a set whose headers are encrypted and for the reads that follow. The stages below report as they go and check Stop at least as often as they report; measured on a local disk with 200,000 entries, none went more than 112 ms without a report ([decision](decisions/open-progress.md), #563). A slow share stretches each stage in proportion to what it reads. Some stages report nothing yet: the parse of a 7z header after it is decoded, which runs in memory, and the open of a single compressed stream such as a `.gz` file, which reads only the stream's facts. Bytes decoded are shown apart from the bytes of the file and never as a percentage without a total (#564): a compressed TAR's listing shows the TAR it decodes (“Reading archive metadata… 1200 entries · 3.0 MiB of 10.0 MiB · 45.0 MiB decoded”), and the copy of an archive opened with `--inner` shows the members before it in a solid 7z or RAR, or the start of a compressed TAR, as they are decoded (“Copying the archive to a private file… 0.0 MiB of 12.0 MiB · 180.0 MiB decoded to reach it”). The members before an entry of a solid RAR volume set are still decoded without a count. The desktop's list preparation once the archive is read shows one status without a counter (#565). A ZIP reports the bytes of its directory as it copies them, then the same bytes as it hashes the directory again to make sure it did not change (“Verifying archive metadata… 12.0 MiB of 40.0 MiB”), then the entries it reads and the names it checks. A split ZIP reports the bytes of its directory as it reads it across the files. A RAR volume set reports each volume it reads with its number and the number of volumes named beside the first one (“Reading archive metadata… volume 3 of 6 · 1.2 MiB of 4.0 MiB”); opened from a later volume, the count is known once the first volume has been read. A 7z reports the bytes of its header against the header's size, and of the packed header that size names when the header is compressed. A file searched for more than 1 MiB to find where its archive starts, such as a self-extracting RAR with a long program, reports “Looking for the archive… 1.5 MiB of 8.0 MiB”. Scan for Entries reports how far into the file it has read, also inside a long entry, and ends with the entries it found. The ZIP write profiles below still bound a save.
 
 | Bound | Opening an archive the user chose | Automatic preview and other background reads |
 | --- | --- | --- |
@@ -1925,12 +2052,12 @@ Opening an archive the user chose has no entry, size, read or time limit: in the
 | Complete preview output | — | 25 MiB on desktop. CLI defaults to 256 KiB and accepts 1 byte–1 MiB. |
 | Compressed input for one preview | — | 26 MiB on desktop. 16 MiB on CLI. |
 | ZIP64 extensible sector | 64 KiB | 64 KiB |
-| Decoder memory: an XZ, LZMA, lzip or Zstandard window, a 7z dictionary, a decoded 7z header, a RAR 5 or 7 window | What the data needs, while it fits in the memory available, or 256 MiB when that cannot be measured; past it the desktop asks with the amount, once for each document, and `arcforge-cli` names it with `--max-memory-bytes N` ([decision](decisions/decoder-memory.md)). A RAR window over 4 GiB is asked about even when the memory is there, as RAR's `-md` does; a RAR dictionary over 64 GiB is not read | 256 MiB, 2 MiB for a 7z header |
+| Decoder memory: an XZ, LZMA, lzip or Zstandard window, a 7z dictionary, a decoded 7z header, a RAR 5 or 7 window | What the data needs, while it fits in the memory available, or 256 MiB when that cannot be measured; past it the desktop asks with the amount, once for each document, and `afc` names it with `--max-memory-bytes N` ([decision](decisions/decoder-memory.md)). A RAR window over 4 GiB is asked about even when the memory is there, as RAR's `-md` does; a RAR dictionary over 64 GiB is not read | 256 MiB, 2 MiB for a 7z header |
 | Desktop folder view | None; every folder is shown | — |
 
 ### Work over an opened archive
 
-Work the user starts over an opened archive has no entry, size, read or time limit either. The desktop shows how far it has come in the status bar, where Stop ends it. `arcforge-cli` rewrites one progress line on standard error when standard error is a terminal and the work takes longer than 300 ms. Before [#458](https://github.com/stokaro/arcforge/issues/458) each of these had its own budget:
+Work the user starts over an opened archive has no entry, size, read or time limit either. The desktop shows how far it has come in the status bar, where Stop ends it. `afc` rewrites one progress line on standard error when standard error is a terminal and the work takes longer than 300 ms. Before [#458](https://github.com/stokaro/arcforge/issues/458) each of these had its own budget:
 
 | Work | Before | Now |
 | --- | --- | --- |
@@ -1947,7 +2074,7 @@ Work the user starts over an opened archive has no entry, size, read or time lim
 | New 7z archive | 100,000 entries and a 2 MiB header | Any number of entries; a header up to the 128 MiB an open the user starts accepts |
 | Progress of a ZIP or RAR save | The status line and Stop, without a count | The entries checked, written and read back, with the bytes written |
 
-Memory for this work grows with the listing that opening already holds, which the bytes read bound, never with a count the archive claims. The folder view keeps, for each folder, which name holds its path and how long the path is. A name 30,000 folders deep then costs 30,000 small records instead of about 900 MB of copied paths. The review, the UTF-8 check, the export, the cleanup review and a save check for cancellation between entries. A save shows its steps as "Saving the archive… checking 1200 of 100001 entries", "… writing 1200 of 100001 entries, 12.3 MiB" and "… verifying 1200 of 100001 written entries". rars reports the entries of a RAR save as it packs them; it reports the bytes as it writes a RAR 1.5 to 4 archive, and a RAR 5 save shows them once the stage is written. Stop in the desktop, and the first Ctrl+C, SIGTERM or SIGHUP (the terminal closed) in `arcforge-cli` (on Windows also Ctrl+Break and closing the console window), leave the source and the destination as they were and remove the private stage. The command waits for the operation to stop, however long that takes, reports what it kept, then removes its private copies and its session folder and ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. A second signal makes the handler end the programs the command runs after its work, remove the private copies and the session folder and end the command at once; a person at the terminal is told so when the stop takes more than a second, as one waiting in a blocked system call can. After SIGHUP, or when the console window closes, nobody can send a second signal, so an operation that has not stopped within two seconds is ended the same way. On Unix the handler also removes the export's private listing file and its original staging directory, if the directory still matches and is empty. A listing stage can remain on Windows after forced termination. A save's `.arcforge-save-*` stage can remain on any platform after forced termination. A signal that was ignored when the command started stays ignored, such as SIGINT for a command that a shell without job control runs in the background with `&`, and SIGHUP for one that `nohup` started. A limit flag that a command accepts still bounds it, so `convert-filenames --max-entries 100000` refuses a larger archive, and a script's `--max-read-bytes` or `--time-limit-seconds` is one budget for the open and the work after it.
+Memory for this work grows with the listing that opening already holds, which the bytes read bound, never with a count the archive claims. The folder view keeps, for each folder, which name holds its path and how long the path is. A name 30,000 folders deep then costs 30,000 small records instead of about 900 MB of copied paths. The review, the UTF-8 check, the export, the cleanup review and a save check for cancellation between entries. A save shows its steps as "Saving the archive… checking 1200 of 100001 entries", "… writing 1200 of 100001 entries, 12.3 MiB" and "… verifying 1200 of 100001 written entries". rars reports the entries of a RAR save as it packs them; it reports the bytes as it writes a RAR 1.5 to 4 archive, and a RAR 5 save shows them once the stage is written. Stop in the desktop, and the first Ctrl+C, SIGTERM or SIGHUP (the terminal closed) in `afc` (on Windows also Ctrl+Break and closing the console window), leave the source and the destination as they were and remove the private stage. The command waits for the operation to stop, however long that takes, reports what it kept, then removes its private copies and its session folder and ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. A second signal makes the handler end the programs the command runs after its work, remove the private copies and the session folder and end the command at once; a person at the terminal is told so when the stop takes more than a second, as one waiting in a blocked system call can. After SIGHUP, or when the console window closes, nobody can send a second signal, so an operation that has not stopped within two seconds is ended the same way. On Unix the handler also removes the export's private listing file and its original staging directory, if the directory still matches and is empty. A listing stage can remain on Windows after forced termination. A save's `.arcforge-save-*` stage can remain on any platform after forced termination. A signal that was ignored when the command started stays ignored, such as SIGINT for a command that a shell without job control runs in the background with `&`, and SIGHUP for one that `nohup` started. A limit flag that a command accepts still bounds it, so `names convert --max-entries 100000` refuses a larger archive, and a script's `--max-read-bytes` or `--time-limit-seconds` is one budget for the open and the work after it.
 
 These limits remain:
 
@@ -1957,38 +2084,38 @@ These limits remain:
 - Free space: extraction, a private copy, the stage of a ZIP, TAR or 7z write, every RAR write (a new archive, a volume set and the stage of an edit) and the parts of a split or the file a join writes keep 256 MiB free, or a twentieth of a volume under 5 GiB.
 - Cycle checks in the structures the work walks, such as the B-tree of a Finder `.DS_Store` in the cleanup review: a node seen twice ends the walk instead of repeating it forever.
 - Background work the user is not waiting for keeps its short budget: the automatic preview, folder scans in the sidebar and format detection. Nothing shows its progress or offers to stop it.
-- A ZIP create or save keeps a write profile the user chose. The default, No Limits, has no entry, size, read or time limit. Standard refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `arcforge-cli` chooses one with `--zip-write-limits`, and a limit flag changes one value of it.
+- A ZIP create or save keeps a write profile the user chose. The default, No Limits, has no entry, size, read or time limit. Standard refuses more than 100,000 entries; Large Archives has no entry count and keeps its byte and time limits. `afc` chooses one with `--zip-write-limits`, and a limit flag changes one value of it.
 - Explicit loads in the Inspector and ArcForge's preview window offer **Stop** while reading, with byte counts where the provider reports them. Closing the separate preview window stops a read it started. Automatic previews keep the smaller background budget. Eligible macOS images wait for their verified raster before Quick Look opens.
-- Whole-entry previews bound the bytes they hold in memory. Direct paging covers larger plain Stored ZIP entries, and explicit private-file preparation covers eligible sequential entries with large or unknown decoded sizes. [#545](https://github.com/stokaro/arcforge/issues/545) owns the remaining large-file preview paths. Extract, Open in Default App, Open With and `arcforge-cli export-entry` give the whole file without a size limit.
+- Whole-entry previews bound the bytes they hold in memory. Direct paging covers larger plain Stored ZIP entries, and explicit private-file preparation covers eligible sequential entries with large or unknown decoded sizes. [#545](https://github.com/stokaro/arcforge/issues/545) owns the remaining large-file preview paths. Extract, Open in Default App, Open With and `afc export entry` give the whole file without a size limit.
 
 [Size and work limits](reference/limits.md) lists every remaining threshold on the work a user starts, with its source, scope, what the user sees and why it stays. [#544](https://github.com/stokaro/arcforge/issues/544) researches progress and Cancel for the work that still has neither.
 
 The memory of a listing grows with its entries. Measured on an Apple M3 Pro with 36 GB (macOS 27.2, release build) with store-only ZIP64 archives written for the test, one-byte entries named like `d0123/f0123456.txt`; the desktop figures come from the worker's open job and the first frames (the million-entry rows from the open job alone), peak memory is the process's peak footprint, and times vary with other work on the machine:
 
-| Archive | Desktop open | Desktop memory after open | `arcforge-cli list` | Its peak memory |
+| Archive | Desktop open | Desktop memory after open | `afc list` | Its peak memory |
 | --- | --- | --- | --- | --- |
 | 100,000 entries, 6.4 MB directory | 1.1 s | 185 MiB | 1.1–2.9 s | 168 MiB |
 | 100,001 entries with 300-byte entry comments, 36.4 MB directory | 1.4 s | 337 MiB | 2.9–6.1 s | 321 MiB |
 | 1,000,000 entries, 64 MB directory, copied in memory | 8.7–15.1 s | 1,020–1,049 MiB (1,334 MiB at most while opening) | 9.4–12.1 s | 1,620 MiB |
 | 1,000,000 entries with 48-byte entry comments, 112 MB directory, copied to a temporary file | 11.9 s | 1,160 MiB (1,519 MiB at most while opening) | 13.1 s | 1,746 MiB (1,843 MiB in the previous build, which kept the copy in memory) |
 
-The work over an opened archive, measured the same way with `arcforge-cli` on the million entries; each time includes the open:
+The work over an opened archive, measured the same way with `afc` on the million entries; each time includes the open:
 
 | Command | Time | Peak memory |
 | --- | --- | --- |
-| `export-listing` (a 175 MB CSV file) | 30 s | 1,614 MiB |
-| `filename-preview --json` | 24 s | 2,993 MiB |
-| `convert-filenames --dry-run --json` | 21 s | 2,381 MiB |
-| `portable-cleanup --dry-run` | 18 s | 1,614 MiB |
+| `export listing` (a 175 MB CSV file) | 30 s | 1,614 MiB |
+| `names preview --json` | 24 s | 2,993 MiB |
+| `names convert --dry-run --json` | 21 s | 2,381 MiB |
+| `cleanup --dry-run` | 18 s | 1,614 MiB |
 | `rename --folder` to a new file (measured with `--max-entries 1000000`, before No Limits became the default) | 137 s | 2,883 MiB |
 
 The JSON reviews are written from the report directly; a `serde_json` value tree of the whole report had doubled their peak (6.3 and 5.1 GiB).
 
-The opened snapshot keeps about 1.1 KB of heap for each of these entries (1,059 MiB for the million), and this part stays in memory: only the directory copy goes to a temporary file. About half is the public entry model, which also holds each name and comment in hexadecimal; the rest is the ZIP provider's retained records, which a preview, a test, an extraction and a save recheck. `arcforge-cli list --json` and `info --json` write the entries as they serialize them, with the same peak as `list`; building the whole document first had held the million entries in about 10 GiB and 6 GiB.
+The opened snapshot keeps about 1.1 KB of heap for each of these entries (1,059 MiB for the million), and this part stays in memory: only the directory copy goes to a temporary file. About half is the public entry model, which also holds each name and comment in hexadecimal; the rest is the ZIP provider's retained records, which a preview, a test, an extraction and a save recheck. `afc list --json` and `info --json` write the entries as they serialize them, with the same peak as `list`; building the whole document first had held the million entries in about 10 GiB and 6 GiB.
 
 Lengths and offsets remain checked `u64` until bounded allocation. The combined metadata limit covers original directory/comment and local-header input bytes; immutable discovery data, parsed records, hexadecimal representations, strings, and views add overhead in proportion to the entries. There is no whole-file 512 MiB limit in the application provider; sparse ZIP64 beyond 4 GiB is covered by a low-read-budget regression. The development-bundle validator has separate, stricter layout and size limits.
 
-Cancellation/deadline checks run between bounded reads and metadata records; they cannot interrupt an OS-blocked read. The provider preflights EOCD/ZIP64 ranges and allocations, then validates a bounded immutable copy of directory/footer/discovery data before dependency parsing. A copy larger than 64 MiB goes to a file in a private folder of the process's temporary session instead of memory: before and while copying, the open keeps the free-space reserve that extraction keeps (256 MiB, or a twentieth of a volume under 5 GiB), and the file is removed when the open has read the directory, fails or is canceled. Ctrl+C in `arcforge-cli` removes it too, before the command removes its session folder; on Windows a copy still open keeps its folder until the desktop's next start offers it. Local headers must not share or overlap: a header that runs into the next one is refused before its name or extra field is copied. The dependency cannot reread changed allocation headers from the live file. Comment-embedded end signatures cannot select a different unchecked footer. After the immutable central discovery pass, bounded local fixed headers, names and extras are read from the live source under the remaining combined metadata allowance. Final source checks recheck both central and local evidence on the live file.
+Cancellation/deadline checks run between bounded reads and metadata records; they cannot interrupt an OS-blocked read. The provider preflights EOCD/ZIP64 ranges and allocations, then validates a bounded immutable copy of directory/footer/discovery data before dependency parsing. A copy larger than 64 MiB goes to a file in a private folder of the process's temporary session instead of memory: before and while copying, the open keeps the free-space reserve that extraction keeps (256 MiB, or a twentieth of a volume under 5 GiB), and the file is removed when the open has read the directory, fails or is canceled. Ctrl+C in `afc` removes it too, before the command removes its session folder; on Windows a copy still open keeps its folder until the desktop's next start offers it. Local headers must not share or overlap: a header that runs into the next one is refused before its name or extra field is copied. The dependency cannot reread changed allocation headers from the live file. Comment-embedded end signatures cannot select a different unchecked footer. After the immutable central discovery pass, bounded local fixed headers, names and extras are read from the live source under the remaining combined metadata allowance. Final source checks recheck both central and local evidence on the live file.
 
 The initial provider accepts single-disk canonical ZIP layout with a contiguous central directory/footer. SFX/prefixed archives, trailing data, multi-disk layouts, encrypted headers, and inconsistent structural metadata are unsupported. Unsupported compression/encryption may remain inspectable in a structurally valid directory; this does not enable preview. Extraction and staged editing have the separate format and resource limits below.
 
@@ -2095,7 +2222,7 @@ review expired. Choose **Save** again to review a fresh write.
 
 The CLI `update` command takes the archive, then one or more files and folders, an optional `--to FOLDER` (created if missing; `/` or nothing is the root) and `--mode`. `add`, the default, adds new items and replaces files the archive already has. `update` adds new items but replaces only files whose archive copy is older. `freshen` only replaces older copies and adds nothing. `sync` takes one folder and makes `--to FOLDER` match it: it adds new items, replaces every file whose size or time differs, and deletes items the disk folder does not have, only inside that folder, and only where the folder that would hold them on disk was read. A `--to` folder that does not exist is created only when something goes into it. `--dry-run` prints the plan, one line per item with what will happen and why, and changes nothing. A folder is added with its contents. A folder that already exists is merged, and the items inside it are planned one by one. The input budget also bounds directory enumeration. The scan stops at the first child beyond the remaining budget or when canceled, before returning a plan.
 
-Names come from the disk names in Unicode NFC and follow the portable path rules of New Folder. A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored, devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or not portable, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
+Names come from the disk names in Unicode NFC and follow the portable path rules of New Folder. A disk name that differs from an archive item only in Unicode form matches it and keeps the archive's spelling; one that differs in case is skipped, so the archive never holds two items that differ only in case. Symbolic links are not followed or stored (only a new ZIP or TAR stores them, see [Links in created archives](#links-in-created-archives)), devices, pipes and sockets are skipped, and a macOS package is added as a folder with its contents. Inputs that cannot be added as asked are problems: a missing or unreadable path, a name that is not Unicode or not portable, a file where the archive has a folder or the other way round, two inputs with one archive name, a file above the size limit, and an archive copy that is encrypted, a link, has several entries with that name or a name that needs a reading decision. Problems stop the save before anything is written; `--skip-problems` saves the other changes. Links, special files and Freshen's new files are skipped without stopping it.
 
 The planner reads each child relative to the open directory that supplied its
 name, without following links. It checks the directory again after scanning
@@ -2173,7 +2300,7 @@ UTF-8 it retains the original ZIP creator. For a retained legacy creator
 that does not use Unix modes, only the read-only attribute follows the disk
 file. The active [ZIP write limits](#zip-write-limits) apply. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
 
-**Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Cut and Copy put the archive paths on the system clipboard as text. Archive Paste stages edits only while the clipboard matches the paths ArcForge put there for the current archive. As long as that text remains on the clipboard, each Paste after Copy can make another copy. On Windows only one process at a time can have the clipboard open, and security tools and the clipboard history open it after every copy, so there Copy, Cut and Paste, in text fields too, wait up to half a second for it. If the clipboard is still busy, the status line says that the Copy, Cut or Paste did nothing and why. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. Copy and Paste between windows and other apps are described [below](#between-archive-windows-and-other-apps). A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries, links and entries whose name needs a reading decision are refused before anything is staged. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
+**Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Cut and Copy put the archive paths on the system clipboard as text. Archive Paste stages edits only while the clipboard matches the paths ArcForge put there for the current archive. As long as that text remains on the clipboard, each Paste after Copy can make another copy. On Windows only one process at a time can have the clipboard open, and security tools and the clipboard history open it after every copy, so there Copy, Cut and Paste, in text fields too, wait up to half a second for it. If the clipboard is still busy, the status line says that the Copy, Cut or Paste did nothing and why. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. Copy and Paste between windows and other apps are described [below](#between-archive-windows-and-other-apps). A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries and entries whose name needs a reading decision are refused before anything is staged; a symbolic link is copied as a link with its target text as it is. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
 
 ### Direct Mode
 
@@ -2183,7 +2310,7 @@ Turning it on shows an alert that says each change is saved at once and Undo is 
 
 A save that fails or is stopped leaves the archive file as it was and the change staged, and the status says so: "Direct Mode did not save the change. The archive on disk is unchanged, and the change is still staged". Save tries again, Revert to Saved drops the change, and the next change is saved with it. When another program changed the file, nothing is written; the banner offers Reopen. Turning the mode off with a change still staged asks to save or discard it, or only to discard it when the file changed on disk.
 
-Direct Mode is offered for ZIP, ZIP64, RAR, 7z and uncompressed TAR archives that ArcForge saves over their own file. It is not offered, and File > Direct Mode stays unavailable with the reason, for a solid 7z or RAR, where each save would compress again every file after the changed one; a RAR volume set or a split ZIP; a TAR compressed with gzip, bzip2, XZ, Zstandard or another stream, where each save compresses all of it again; an archive inside another or inside a larger file; and an archive whose provider turned editing off. `arcforge-cli info` prints the same answer as `Direct Mode: available` or `Direct Mode: not available: <reason>`, and `direct_mode` in its JSON. The command line has no mode: `--in-place` saves one command's change over the archive.
+Direct Mode is offered for ZIP, ZIP64, RAR, 7z and uncompressed TAR archives that ArcForge saves over their own file. It is not offered, and File > Direct Mode stays unavailable with the reason, for a solid 7z or RAR, where each save would compress again every file after the changed one; a RAR volume set or a split ZIP; a TAR compressed with gzip, bzip2, XZ, Zstandard or another stream, where each save compresses all of it again; an archive inside another or inside a larger file; and an archive whose provider turned editing off. `afc info` prints the same answer as `Direct Mode: available` or `Direct Mode: not available: <reason>`, and `direct_mode` in its JSON. The command line has no mode: `--in-place` saves one command's change over the archive.
 
 ### Between archive windows and other apps
 
@@ -2219,9 +2346,9 @@ other edits are ZIP only for now, and their commands are unavailable for a RAR
 document. [#83](https://github.com/stokaro/arcforge/issues/83)
 
 ```sh
-arcforge-cli delete project.rar --entry 3 --output trimmed.rar
-arcforge-cli rename project.rar --folder Journal --name Diary --in-place
-arcforge-cli comment project.rar --text "Second edition" --in-place
+afc delete project.rar --entry 3 --output trimmed.rar
+afc rename project.rar --folder Journal --name Diary --in-place
+afc comment project.rar --text "Second edition" --in-place
 ```
 
 The rars writer writes the whole archive again. A file of a non-solid archive
@@ -2497,9 +2624,9 @@ interpretation and the raw spelling of retained entries stay independent of
 cleanup.
 
 ```sh
-arcforge-cli portable-cleanup original.zip --dry-run --json
-arcforge-cli portable-cleanup original.zip --output portable.zip --expect-plan "$plan_id"
-arcforge-cli portable-cleanup original.zip --in-place --expect-plan "$plan_id"
+afc cleanup original.zip --dry-run --json
+afc cleanup original.zip --output portable.zip --expect-plan "$plan_id"
+afc cleanup original.zip --in-place --expect-plan "$plan_id"
 ```
 
 Use `data.id` from the reviewed plan. A changed plan requires a new preview.
@@ -2518,14 +2645,14 @@ Choose **Convert Filenames to UTF-8…**, select the whole document or selected 
 Confirming the preview stages one undoable representation change. A CP850 name may look identical before and after while its ZIP bytes change; that is a real dirty edit. Undo/Redo retains original entry IDs and unrelated edits. Resetting the reading policy does not discard a staged converted name/comment. Save and Save As use the same verified transaction; Save As uses the native system panel. No-op already-consistent UTF-8 selections create no history item; the CLI refuses a save with no changes.
 
 ```sh
-arcforge-cli filename-preview legacy.zip --filename-encoding cp850 --json
-arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
+afc names preview legacy.zip --filename-encoding cp850 --json
+afc names convert legacy.zip --filename-encoding cp850 \
   --comment-encoding cp850 --dry-run --json
-arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
+afc names convert legacy.zip --filename-encoding cp850 \
   --comment-encoding cp850 --metadata-revision REVISION --output utf8-copy.zip --json
-arcforge-cli convert-filenames legacy.zip --filename-encoding cp850 \
+afc names convert legacy.zip --filename-encoding cp850 \
   --comment-encoding cp850 --metadata-revision REVISION --in-place --json
-arcforge-cli convert-filenames mixed.zip --entry 3 --entry-encoding 3=cp866 \
+afc names convert mixed.zip --entry 3 --entry-encoding 3=cp866 \
   --comment-encoding cp866 --metadata-revision REVISION --output selected-copy.zip --json
 ```
 
@@ -2628,7 +2755,7 @@ Unix replacement and metadata-bearing directory creation require a volume that e
 
 ArcForge creates and prepares the private stage under an opened parent that protects its directory entries. For a shared destination, such as one other accounts can write to or one owned by another user, the stage goes in a protected folder on the same mount, and only the finished output is renamed into the destination. Nothing is left behind in the shared folder. ArcForge tries these folders in order and uses the first one that protects its entries and is on the destination's mount:
 
-1. a private folder of this process's temporary session, which ArcForge removes with the operation, and which Ctrl+C or SIGTERM in `arcforge-cli` removes, with its private copies, before the command removes its session folder;
+1. a private folder of this process's temporary session, which ArcForge removes with the operation, and which Ctrl+C or SIGTERM in `afc` removes, with its private copies, before the command removes its session folder;
 2. the system temporary folder, when the session folder cannot be made;
 3. `/var/tmp`;
 4. an owner-only `ArcForge` folder in the user's cache folder: `$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS;
@@ -2664,7 +2791,7 @@ A destination that cannot store the mark (FAT or exFAT, or a share without exten
 
 Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead.
 
-**Settings > Extracting > Leave out the download mark** extracts without the mark, for archives you trust, and `arcforge-cli extract --leave-out-download-mark` does the same for one extraction. The report then has `download_mark: "left_out"`. The setting does not apply to the copies ArcForge opens in another application: they keep the mark.
+**Settings > Extracting > Leave out the download mark** extracts without the mark, for archives you trust, and `afc extract --leave-out-download-mark` does the same for one extraction. The report then has `download_mark: "left_out"`. The setting does not apply to the copies ArcForge opens in another application: they keep the mark.
 
 ### Outcomes and cancellation
 
@@ -2672,7 +2799,7 @@ An error returned **before destination creation** means this invocation created 
 
 Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
 
-The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `arcforge-cli` the first Ctrl+C, SIGTERM or SIGHUP (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. The command waits for that report however long the operation takes to stop. A second signal, or after SIGHUP or the console closing a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive), [command-line contract](automation.md#stopping-a-command)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
+The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `afc` the first Ctrl+C, SIGTERM or SIGHUP (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. The command waits for that report however long the operation takes to stop. A second signal, or after SIGHUP or the console closing a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive), [command-line contract](automation.md#stopping-a-command)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
 
 ### What follows an extraction or a save
 
@@ -2690,7 +2817,7 @@ Extraction is started and watched by the user, who can stop it, so it has no siz
 | Path depth | 64 components |
 | Resolved path / component length | 4096 / 255 UTF-8 bytes |
 
-The plan is built from the opened listing, so its memory grows with the listing that opening already holds (opening has no entry limit; see [bounded format support](#bounded-format-support)). The path depth and length limits refuse names that no file system takes. The shared extraction operation accepts explicit limits: `arcforge-cli extract` and `export-entry` take `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes` and `--time-limit-seconds` for a script that processes files it does not trust. A recorded size over such a limit is refused before the destination is created. The desktop and Midnight Commander use the defaults. The CLI supports the opt-in restoration described above. Encrypted payloads, other compression methods, and independent queued jobs remain planned.
+The plan is built from the opened listing, so its memory grows with the listing that opening already holds (opening has no entry limit; see [bounded format support](#bounded-format-support)). The path depth and length limits refuse names that no file system takes. The shared extraction operation accepts explicit limits: `afc extract` and `export entry` take `--max-entries`, `--max-entry-bytes`, `--max-total-bytes`, `--max-read-bytes` and `--time-limit-seconds` for a script that processes files it does not trust. A recorded size over such a limit is refused before the destination is created. The desktop and Midnight Commander use the defaults. The CLI supports the opt-in restoration described above. Encrypted payloads, other compression methods, and independent queued jobs remain planned.
 
 ## Verification
 
@@ -2708,7 +2835,7 @@ The CP437 table in `crates/core/src/archive/names.rs` is adapted from [`src/cp43
 `info` now exposes the shared current-document/selection property projection,
 including actual provider capabilities and explicit unknown fields. The desktop
 inspector and **File → Export Listing…** use the same model. The CLI
-`export-listing ZIP --output FILE --format csv|text [--entry ID]` publishes a
+`export listing ZIP --output FILE --format csv|text [--entry ID]` publishes a
 new listing without reading payloads or changing the source. The [listing
 contract](archive-listings.md) defines scope/order, duplicate IDs, unresolved
 names, comment decoding, escaping, limits and atomic no-clobber publication.

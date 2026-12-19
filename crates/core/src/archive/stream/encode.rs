@@ -877,6 +877,7 @@ fn write_stream(
             destination: target.path.to_string_lossy().into_owned(),
             format: options.format.id().into(),
             files: 1,
+            links: 0,
             folders: 0,
             skipped: inputs.preview().summary().skipped,
             bytes_written,

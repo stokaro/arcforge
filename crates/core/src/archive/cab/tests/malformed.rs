@@ -221,13 +221,14 @@ fn files_without_checksums_are_unverified() {
     );
 }
 
-/// Quantum and methods MS-CAB does not define are named; the files are
+/// Methods and windows MS-CAB does not define are named; the files are
 /// listed and refused, and a test reports them as not read.
 #[test]
 fn methods_arcforge_does_not_decode_are_named() {
     let folder = Folder::new();
     for (method, named) in [
-        (0x1572, "Quantum, level 7, 2 MiB window"),
+        (0x0972, "Quantum and a window of 2^9 bytes"),
+        (0x1672, "Quantum and a window of 2^22 bytes"),
         (0x0005, "method 0x0005"),
         (0x1a03, "LZX and a window of 2^26 bytes"),
     ] {
@@ -249,6 +250,67 @@ fn methods_arcforge_does_not_decode_are_named() {
         );
         let report = test(&snapshot).unwrap();
         assert_ne!(report.outcome, TestOutcome::Verified, "{method:#x}");
+    }
+}
+
+/// A Quantum frame that decodes reads; one cut short, or one of noise,
+/// is reported damaged and never read past, and nothing panics.
+#[test]
+fn damaged_quantum_frames_are_reported() {
+    // "abcabcabc": three literals and a match, in a 1 KiB window.
+    const FRAME: [u8; 7] = [0xc8, 0x53, 0xec, 0x9e, 0xd0, 0x00, 0x00];
+    const QUANTUM_1_KIB: u16 = 0x0a22;
+    let folder = Folder::new();
+    let cabinet = |data: Vec<u8>, checksums: bool| {
+        let mut cabinet = spec(vec![file("a.txt", b"abcabcabc")]);
+        cabinet.method = QUANTUM_1_KIB;
+        cabinet.checksums = checksums;
+        cabinet.blocks = Some(vec![(data, 9)]);
+        build(&cabinet)
+    };
+    let read = |bytes: &[u8]| {
+        let snapshot = open_bytes(&folder, bytes).unwrap();
+        preview_entry(
+            &snapshot,
+            0,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .map(|preview| preview.bytes)
+    };
+    assert_eq!(read(&cabinet(FRAME.to_vec(), true)).unwrap(), b"abcabcabc");
+    let cut = read(&cabinet(FRAME[..3].to_vec(), true));
+    assert!(
+        matches!(&cut, Err(ArchiveError::InvalidArchive(reason))
+            if reason.contains("damaged Quantum data") && reason.contains("ends before")),
+        "{cut:?}"
+    );
+    let snapshot = open_bytes(&folder, &cabinet(FRAME[..3].to_vec(), true)).unwrap();
+    let report = test(&snapshot).unwrap();
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|entry| failure(&entry.verdict).is_some_and(|reason| reason.contains("Quantum"))),
+        "{report:?}"
+    );
+    // Noise of every length up to a few blocks' worth: any result but a
+    // panic, and no file read as more or less than its size.
+    let mut state = 0x828_u64;
+    for length in [2, 5, 64, 700, 4096] {
+        for _ in 0..16 {
+            let noise: Vec<u8> = (0..length)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    (state >> 56) as u8
+                })
+                .collect();
+            if let Ok(bytes) = read(&cabinet(noise, false)) {
+                assert_eq!(bytes.len(), 9);
+            }
+        }
     }
 }
 
@@ -383,11 +445,17 @@ fn trailing_data_and_cut_cabinets_are_reported() {
     assert_eq!(failed, [false, false, false, true, true]);
 }
 
-/// Cancel stops a read between blocks.
+/// Cancel stops a read between blocks, of LZX and of Quantum folders.
 #[test]
 fn cancel_stops_a_read() {
+    for name in ["lzx21.cab", "quantum-folders.cab"] {
+        cancel_stops_reading(name);
+    }
+}
+
+fn cancel_stops_reading(name: &str) {
     let folder = Folder::new();
-    let snapshot = open_bytes(&folder, &fixture("lzx21.cab")).unwrap();
+    let snapshot = open_bytes(&folder, &fixture(name)).unwrap();
     let cancel = CancellationToken::new();
     cancel.cancel();
     let result = test_archive(
@@ -427,8 +495,26 @@ fn cancel_stops_a_read() {
 /// takes.
 #[test]
 fn limits_apply_to_what_reading_takes() {
+    for name in ["lzx21.cab", "quantum-folders.cab"] {
+        limits_apply(name);
+    }
+    // A Quantum folder with a 2 MiB window takes the window and two blocks.
     let folder = Folder::new();
-    let snapshot = open_bytes(&folder, &fixture("lzx21.cab")).unwrap();
+    let snapshot = open_bytes(&folder, &fixture("quantum-far.cab")).unwrap();
+    let limits = ArchiveLimits {
+        decoder_memory: crate::archive::DecoderMemory::Allowed(2 * 1024 * 1024),
+        ..ArchiveLimits::default()
+    };
+    let result = preview_entry(&snapshot, 0, &limits, &CancellationToken::new());
+    assert!(
+        matches!(&result, Err(ArchiveError::LimitExceeded(_))),
+        "{result:?}"
+    );
+}
+
+fn limits_apply(name: &str) {
+    let folder = Folder::new();
+    let snapshot = open_bytes(&folder, &fixture(name)).unwrap();
     let limits = ArchiveLimits {
         max_read_bytes: 1_000,
         ..ArchiveLimits::default()

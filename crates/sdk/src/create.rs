@@ -89,10 +89,17 @@ impl fmt::Debug for CreateOptions {
 pub struct CreateSummary {
     /// Where the archive was written, for display.
     pub destination: String,
+    /// Regular files; symbolic links are counted in `links`.
     pub files: u64,
+    /// Symbolic links stored as links. ZIP and TAR store them; 7z leaves
+    /// them out.
+    pub links: u64,
     pub folders: u64,
     pub bytes_written: u64,
-    /// Problems after the archive was published. The archive is in place.
+    /// What the caller should know about a created archive: each
+    /// symbolic link stored with a target that is absolute or leads out of
+    /// the archive, which ArcForge's extraction does not create, then
+    /// problems after the archive was published. The archive is in place.
     pub warnings: Vec<String>,
 }
 
@@ -172,6 +179,9 @@ pub fn create(
         .collect();
     let limits = job.limits();
     let plan = plan_filtered_archive_inputs(&sources, None, &limits.inputs(), job.token())?;
+    // Links ZIP and TAR store with a target out of the archive; a format
+    // that leaves links out has none.
+    let mut warnings = plan.for_format(&core.format).preview().warnings();
     let reporter = job.reporter();
     let created = create_archive_encrypted(
         &plan,
@@ -194,11 +204,13 @@ pub fn create(
         },
     )?;
     let report = created.report;
+    warnings.extend(report.post_commit_warnings);
     Ok(CreateSummary {
         destination: report.destination,
         files: report.files as u64,
+        links: report.links as u64,
         folders: report.folders as u64,
         bytes_written: report.bytes_written,
-        warnings: report.post_commit_warnings,
+        warnings,
     })
 }

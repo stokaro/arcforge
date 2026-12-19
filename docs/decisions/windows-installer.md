@@ -63,8 +63,9 @@ Contract: [Windows installer](../release.md#windows-installer).
    removes the older version. `ADD_CLI_TO_PATH=0` with
    `REINSTALL=ALL REINSTALLMODE=omus` removes it; uninstallation always
    removes it. The default is off because a PATH entry changes how every
-   shell resolves `arcforge-cli`, and most users start the desktop
-   application.
+   shell resolves `afc`, and most users start the desktop
+   application. The folder goes at the end of PATH, so another program
+   called `afc` keeps its place; `afc doctor` names the one a shell runs.
 6. **Open with, never the default.** Each readable format gets its own
    ProgID (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and
    open command. A `RegisteredApplications` entry with
@@ -77,7 +78,7 @@ Contract: [Windows installer](../release.md#windows-installer).
    name it. The package therefore writes no open command there and removes
    only its own values, never the key. The package never writes an
    extension's default value, `UserChoice` or anything under `FileExts`. The
-   formats come from `arcforge-cli formats --json` of the build being
+   formats come from `afc formats --json` of the build being
    packaged, so the list follows the capability report. Uninstallation
    removes all of these keys and values; another application's default and
    `OpenWithProgids` entries stay as they were. An extension lists its
@@ -184,7 +185,7 @@ It gives way to other programs' handlers as the installer does.
 Signing adds Authenticode signatures and changes file digests, so it must
 happen in this order:
 
-1. Sign `arcforge.exe`, `arcforge-cli.exe` and `arcforge_preview.dll` in the
+1. Sign `arcforge.exe`, `afc.exe` and `arcforge_preview.dll` in the
    staging folder, with SHA-256 and an RFC 3161 timestamp, before the ZIP and
    the MSI are made from it. Both then carry the same signed binaries.
 2. Build the ZIP and the MSI. The cabinet is embedded, so the MSI is one

@@ -6,7 +6,6 @@
 //! named: the default ones are a proposal for the desktop's windows, and a
 //! script must not change when one is chosen there.
 
-use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Write as _};
 use std::path::{Path, PathBuf};
@@ -17,15 +16,22 @@ use arcforge_core::archive::credentials::{
 use arcforge_core::archive::post_action::{ProgramAction, SourceAction, display_path};
 use arcforge_core::archive::preset::{
     CreatePreset, CreateRequest, ExtractPreset, ExtractRequest, Origin, PasswordPolicy, Preset,
-    PresetError, PresetFile, PresetKind, PresetProblem, ResolvedCreate, ResolvedExtract,
-    ResolvedValue, UsedPreset, resolve_create, resolve_extract,
+    PresetError, PresetFile, PresetFormat, PresetKind, PresetProblem, ResolvedCreate,
+    ResolvedExtract, ResolvedValue, UsedPreset, resolve_create, resolve_extract,
 };
 use arcforge_core::archive::{ArchivePassword, escape_display};
 use arcforge_core::settings::saved::{Saved, SavedError, SavedList};
 use arcforge_core::settings::{self, NameInUse, Settings, SettingsError};
 use serde_json::{Value, json};
 
-use super::{Output, error_output, json_output, usage_error};
+use super::{Output, error_output, json_output};
+use crate::cli::args::{Json, PresetUse};
+use crate::cli::commands::{
+    Preset as PresetCommand, PresetDefault, PresetDuplicate, PresetExport, PresetImport,
+    PresetList, PresetRemove, PresetRename, PresetShow,
+};
+use crate::cli::style;
+use crate::cli::usage::Usage;
 
 /// The preset options of create and extract.
 #[derive(Default)]
@@ -35,47 +41,38 @@ pub(super) struct PresetArguments {
     allow_programs: bool,
 }
 
+impl From<PresetUse> for PresetArguments {
+    fn from(preset: PresetUse) -> Self {
+        Self {
+            name: preset.preset,
+            file: preset.preset_file,
+            allow_programs: preset.allow_programs,
+        }
+    }
+}
+
 impl PresetArguments {
-    /// Whether `option` is one of them, and if it is, whether a value
-    /// follows it.
-    pub fn takes_value(option: &str) -> Option<bool> {
-        match option {
-            "--preset" | "--preset-file" => Some(true),
-            "--allow-programs" => Some(false),
-            _ => None,
-        }
-    }
-
-    pub fn set(&mut self, option: &str, value: &OsStr) -> Result<(), String> {
-        if option != "--allow-programs" && value.is_empty() {
-            return Err(format!("{option} requires a value"));
-        }
-        match option {
-            "--preset" => {
-                self.name = Some(
-                    value
-                        .to_str()
-                        .ok_or("--preset requires a UTF-8 name")?
-                        .to_owned(),
-                );
-            }
-            "--preset-file" => self.file = Some(value.into()),
-            "--allow-programs" => self.allow_programs = true,
-            _ => unreachable!("a preset option"),
-        }
-        Ok(())
-    }
-
     /// Whether one of the options was given.
     pub fn is_used(&self) -> bool {
         self.name.is_some() || self.file.is_some() || self.allow_programs
     }
 
     /// Read the preset and the user's settings.
-    pub fn load(self) -> Result<Loaded, String> {
+    pub fn load(self) -> Result<Loaded, Usage> {
+        if self.file.is_none() && self.name.is_none() {
+            return Err(Usage::prerequisite(
+                "'--allow-programs' is about the programs of a '--preset', which is missing",
+            )
+            .about("--allow-programs"));
+        }
+        self.read()
+            .map_err(|message| Usage::prerequisite(message).about("--preset"))
+    }
+
+    fn read(self) -> Result<Loaded, String> {
         let (settings, _) = load_settings()?;
         let (name, preset, approved) = match (&self.file, &self.name) {
-            (None, None) => return Err("--allow-programs is for the programs of a --preset".into()),
+            (None, None) => unreachable!("a preset was named"),
             (None, Some(name)) => {
                 let presets = settings.presets();
                 let saved = find(&presets, name)?;
@@ -152,7 +149,7 @@ fn settings_path() -> Result<PathBuf, String> {
 fn find<'a>(presets: &'a SavedList<Preset>, name: &str) -> Result<&'a Saved<Preset>, String> {
     presets
         .named(name)
-        .ok_or_else(|| format!("there is no preset named “{name}”; see preset list"))
+        .ok_or_else(|| format!("there is no preset named “{name}”; 'afc preset list' shows them"))
 }
 
 fn readable(saved: &Saved<Preset>) -> Result<&Preset, String> {
@@ -171,12 +168,21 @@ pub(super) struct Loaded {
 }
 
 impl Loaded {
-    fn wrong_kind(&self) -> String {
-        format!(
+    fn wrong_kind(&self) -> Usage {
+        Usage::invalid(format!(
             "“{}” is a preset for {}",
             self.name,
             self.preset.kind().purpose()
-        )
+        ))
+        .about("--preset")
+    }
+
+    /// The format the preset gives a new archive, when it gives one.
+    pub fn format(&self) -> Option<PresetFormat> {
+        match &self.preset {
+            Preset::Create(values) => values.format,
+            Preset::Extract(_) => None,
+        }
     }
 
     /// Resolve a create. `request` comes without its preset.
@@ -184,7 +190,7 @@ impl Loaded {
         &self,
         request: CreateRequest<'_>,
         dry_run: bool,
-    ) -> Result<(ResolvedCreate, Plan), String> {
+    ) -> Result<(ResolvedCreate, Plan), Usage> {
         let Preset::Create(values) = &self.preset else {
             return Err(self.wrong_kind());
         };
@@ -210,7 +216,7 @@ impl Loaded {
         &self,
         request: ExtractRequest<'_>,
         dry_run: bool,
-    ) -> Result<(ResolvedExtract, Plan), String> {
+    ) -> Result<(ResolvedExtract, Plan), Usage> {
         let Preset::Extract(values) = &self.preset else {
             return Err(self.wrong_kind());
         };
@@ -246,24 +252,27 @@ impl Loaded {
         problems: &[PresetProblem],
         unapproved: &[ProgramAction],
         dry_run: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Usage> {
         if !problems.is_empty() {
             let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
-            return Err(format!(
+            return Err(Usage::prerequisite(format!(
                 "the preset “{}” cannot be used as it is. {}",
                 self.name,
                 problems.join(". ")
-            ));
+            ))
+            .about("--preset"));
         }
         if dry_run {
             return Ok(());
         }
         if !unapproved.is_empty() {
-            return Err(format!(
-                "the preset “{}” runs {}, which nobody approved on this computer. Nothing was done. Look at the whole plan with --dry-run, then add --allow-programs or approve the preset in ArcForge",
+            return Err(Usage::prerequisite(format!(
+                "the preset “{}” runs {}, which nobody approved on this computer. Nothing was done",
                 self.name,
                 program_names(unapproved)
-            ));
+            ))
+            .about("--preset")
+            .next("Look at the whole plan with '--dry-run', then add '--allow-programs' or approve the preset in ArcForge."));
         }
         Ok(())
     }
@@ -341,7 +350,7 @@ impl Plan {
     /// Show the plan before the work starts to a person who can stop it.
     pub fn show(&self) {
         let mut stderr = io::stderr().lock();
-        if stderr.is_terminal() {
+        if stderr.is_terminal() && !style::quiet() {
             let _ = stderr.write_all(self.text.as_bytes());
         }
     }
@@ -385,142 +394,68 @@ pub(super) fn system_password(id: &CredentialId) -> Option<ArchivePassword> {
 }
 
 /// Why a `preset` command did nothing.
-enum Failure {
-    /// The arguments are wrong.
-    Usage(String),
-    /// Nothing was changed.
-    Refused(String),
-}
+struct Failure(String);
 
 impl From<SettingsError> for Failure {
     fn from(error: SettingsError) -> Self {
-        Self::Refused(error.to_string())
+        Self(error.to_string())
     }
 }
 
 impl From<SavedError> for Failure {
     fn from(error: SavedError) -> Self {
-        Self::Refused(error.to_string())
+        Self(error.to_string())
     }
 }
 
 impl From<PresetError> for Failure {
     fn from(error: PresetError) -> Self {
-        Self::Refused(error.to_string())
+        Self(error.to_string())
     }
 }
 
-/// The arguments of a `preset` command.
-#[derive(Default)]
-struct Arguments {
-    names: Vec<String>,
-    output: Option<PathBuf>,
-    json: bool,
-    keep_names: bool,
-    clear: bool,
-}
-
-impl Arguments {
-    fn parse(action: &str, args: &[OsString]) -> Result<Self, String> {
-        let mut parsed = Self::default();
-        let mut args = args.iter();
-        let mut positional = false;
-        while let Some(argument) = args.next() {
-            let text = argument
-                .to_str()
-                .ok_or("a preset name must be valid UTF-8")?;
-            match text {
-                _ if positional || !text.starts_with('-') => parsed.names.push(text.to_owned()),
-                "--" => positional = true,
-                "--json" => parsed.json = true,
-                "--keep-names" if action == "import" => parsed.keep_names = true,
-                "--clear" if action == "default" => parsed.clear = true,
-                "--output" if action == "export" => {
-                    let path = args
-                        .next()
-                        .filter(|path| !path.is_empty())
-                        .ok_or("--output requires a path")?;
-                    parsed.output = Some(path.into());
-                }
-                _ => {
-                    return Err(format!(
-                        "unrecognized argument {text:?} of preset {action}; use -- before a name that starts with -"
-                    ));
-                }
-            }
+/// `preset …`.
+pub(super) fn run(command: PresetCommand) -> Output {
+    let (json, result) = match command {
+        PresetCommand::List(PresetList { json }) => (json, list(json.json)),
+        PresetCommand::Show(PresetShow { name, json }) => (json, show(&name, json.json)),
+        PresetCommand::Import(PresetImport {
+            file,
+            keep_names,
+            json,
+        }) => (json, import(&file, keep_names, json.json)),
+        PresetCommand::Export(PresetExport { names, output }) => {
+            (Json::default(), export(&names, output.as_deref()))
         }
-        Ok(parsed)
-    }
-}
-
-const ACTIONS: &str =
-    "preset needs one of list, show, import, export, rename, duplicate, remove and default";
-
-/// `preset ACTION …`.
-pub(super) fn run(args: &[OsString]) -> Output {
-    let Some(action) = args.first().and_then(|action| action.to_str()) else {
-        return usage_error(ACTIONS);
-    };
-    // The import file may have any name, and the rest are names of presets.
-    let (file, rest) = match (action, &args[1..]) {
-        ("import", rest) => {
-            let at = rest
-                .iter()
-                .position(|argument| !argument.as_encoded_bytes().starts_with(b"-"));
-            match at {
-                Some(at) => {
-                    let mut rest = rest.to_vec();
-                    (Some(PathBuf::from(rest.remove(at))), rest)
-                }
-                None => (None, rest.to_vec()),
-            }
+        PresetCommand::Rename(PresetRename {
+            name,
+            new_name,
+            json,
+        }) => (json, rename(&name, &new_name, json.json)),
+        PresetCommand::Duplicate(PresetDuplicate {
+            name,
+            new_name,
+            json,
+        }) => (json, duplicate(&name, new_name.as_deref(), json.json)),
+        PresetCommand::Remove(PresetRemove { names, json }) => (json, remove(&names, json.json)),
+        PresetCommand::Default(PresetDefault { name, clear, json }) => {
+            (json, default(name.as_deref(), clear, json.json))
         }
-        (_, rest) => (None, rest.to_vec()),
-    };
-    let arguments = match Arguments::parse(action, &rest) {
-        Ok(arguments) => arguments,
-        Err(error) => return usage_error(&error),
-    };
-    let json = arguments.json;
-    let result = match (action, arguments.names.as_slice()) {
-        ("list", []) => list(json),
-        ("show", [name]) => show(name, json),
-        ("import", []) if file.is_some() => {
-            import(&file.unwrap_or_default(), arguments.keep_names, json)
-        }
-        ("export", names) => export(names, arguments.output.as_deref(), json),
-        ("rename", [from, to]) => rename(from, to, json),
-        ("duplicate", [name]) => duplicate(name, None, json),
-        ("duplicate", [name, copy]) => duplicate(name, Some(copy), json),
-        ("remove", [_, ..]) => remove(&arguments.names, json),
-        ("default", names) => default(names, arguments.clear, json),
-        ("list", _) => Err(Failure::Usage("preset list takes no name".into())),
-        ("show", _) => Err(Failure::Usage("preset show needs one NAME".into())),
-        ("import", _) => Err(Failure::Usage("preset import needs one FILE".into())),
-        ("rename", _) => Err(Failure::Usage(
-            "preset rename needs a NAME and its NEW-NAME".into(),
-        )),
-        ("duplicate", _) => Err(Failure::Usage(
-            "preset duplicate needs a NAME and at most one NEW-NAME".into(),
-        )),
-        ("remove", _) => Err(Failure::Usage("preset remove needs a NAME".into())),
-        _ => Err(Failure::Usage(ACTIONS.into())),
     };
     match result {
         Ok(output) => output,
-        Err(Failure::Usage(message)) => usage_error(&message),
-        Err(Failure::Refused(message)) if json => {
+        Err(Failure(message)) if json.json => {
             error_output(4, json!({"error": {"kind": "preset", "message": message}}))
         }
-        Err(Failure::Refused(message)) => Output {
+        Err(Failure(message)) => Output {
             code: 4,
-            text: format!("arcforge-cli: {}\n", display_path(Path::new(&message))),
+            text: format!("error: {}\n", display_path(Path::new(&message))),
         },
     }
 }
 
 fn refused(message: String) -> Failure {
-    Failure::Refused(message)
+    Failure(message)
 }
 
 /// Change the settings file, or nothing when `change` fails.
@@ -701,12 +636,7 @@ fn attention(preset: &Preset) -> Vec<String> {
     lines
 }
 
-fn export(names: &[String], output: Option<&Path>, json: bool) -> Result<Output, Failure> {
-    if json {
-        return Err(Failure::Usage(
-            "preset export writes JSON already and takes no --json".into(),
-        ));
-    }
+fn export(names: &[String], output: Option<&Path>) -> Result<Output, Failure> {
     let (settings, _) = load_settings().map_err(refused)?;
     let presets = settings.presets();
     let items = if names.is_empty() {
@@ -798,7 +728,7 @@ fn rename(from: &str, to: &str, json: bool) -> Result<Output, Failure> {
     Ok(changed(json, &id, &name, sentence))
 }
 
-fn duplicate(name: &str, copy: Option<&String>, json: bool) -> Result<Output, Failure> {
+fn duplicate(name: &str, copy: Option<&str>, json: bool) -> Result<Output, Failure> {
     let (id, new) = change(|settings| {
         let id = id(settings, name)?;
         let new = settings.duplicate_preset(&id)?;
@@ -853,40 +783,27 @@ fn remove(names: &[String], json: bool) -> Result<Output, Failure> {
         let _ = writeln!(lines, "Removed “{}”.", escape_display(name));
     }
     if let Some(kept) = kept {
-        let _ = writeln!(lines, "{}", escape_display(&kept));
+        let _ = writeln!(lines, "Warning: {}", escape_display(&kept));
     }
     Ok(text(lines))
 }
 
-fn default(names: &[String], clear: bool, json: bool) -> Result<Output, Failure> {
-    match (names, clear) {
-        ([], false) => {}
-        ([name], false) => {
-            change(|settings| {
-                let presets = settings.presets();
-                let saved = find(&presets, name).map_err(refused)?;
-                readable(saved).map_err(refused)?;
-                settings.set_default_preset(&saved.id)?;
-                Ok(())
-            })?;
-        }
-        ([kind], true) => {
-            let kind = PresetKind::ALL
-                .into_iter()
-                .find(|known| known.name() == kind)
-                .ok_or_else(|| {
-                    Failure::Usage("preset default --clear needs create or extract".into())
-                })?;
-            change(|settings| {
-                settings.clear_default_preset(kind);
-                Ok(())
-            })?;
-        }
-        _ => {
-            return Err(Failure::Usage(
-                "preset default takes one NAME, or --clear with create or extract".into(),
-            ));
-        }
+/// Show the defaults, after a change when one was asked for.
+fn default(name: Option<&str>, clear: Option<PresetKind>, json: bool) -> Result<Output, Failure> {
+    if let Some(name) = name {
+        change(|settings| {
+            let presets = settings.presets();
+            let saved = find(&presets, name).map_err(refused)?;
+            readable(saved).map_err(refused)?;
+            settings.set_default_preset(&saved.id)?;
+            Ok(())
+        })?;
+    }
+    if let Some(kind) = clear {
+        change(|settings| {
+            settings.clear_default_preset(kind);
+            Ok(())
+        })?;
     }
     let (settings, _) = load_settings().map_err(refused)?;
     let name = |kind| settings.default_preset(kind).map(|saved| saved.name);

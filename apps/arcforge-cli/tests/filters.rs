@@ -67,7 +67,7 @@ impl Drop for Fixture {
 }
 
 fn run(arguments: &[&str], paths: &[&Path]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(arguments)
         .arg("--")
         .args(paths)
@@ -388,7 +388,7 @@ fn options_that_do_not_fit_together_are_refused() {
         ),
         (
             vec!["test", "--entry", "1", "--include", "*"],
-            "not with both",
+            "'--entry' cannot be combined with '--include'",
         ),
         (
             vec!["list", "--filter", &rules, "--include", "*"],
@@ -398,21 +398,27 @@ fn options_that_do_not_fit_together_are_refused() {
             vec!["list", "--filter", &rules, "--match-case"],
             "cannot be combined",
         ),
+        (vec!["list", "--match-case"], "'--match-case' is about"),
         (
-            vec!["list", "--match-case"],
-            "applies to --include and --exclude",
+            vec!["list", "--gitignore"],
+            "unknown option '--gitignore' for 'list'",
         ),
-        (vec!["list", "--gitignore"], "create and update option"),
         (vec!["list", "--list-affected"], "needs a filter"),
-        (vec!["info", "--include", "*"], "a filter is an option of"),
+        (
+            vec!["info", "--include", "*"],
+            "unknown option '--include' for 'info'",
+        ),
         (
             vec!["test", "--csv", "--include", "*"],
-            "--csv is an option of list",
+            "'--csv' is about the listing of '--list-affected'",
         ),
-        (vec!["list", "--kind", "socket"], "--kind must be"),
+        (
+            vec!["list", "--kind", "socket"],
+            "'--kind' takes file, folder, empty-folder, link or special, not 'socket'",
+        ),
         (
             vec!["list", "--larger-than", "big"],
-            "--larger-than must be",
+            "'--larger-than' does not accept 'big'",
         ),
         (vec!["list", "--older-than", "yesterday"], "enter a date"),
         (
@@ -421,11 +427,11 @@ fn options_that_do_not_fit_together_are_refused() {
         ),
         (
             vec!["list", "--older-than", "1d", "--older-than", "2d"],
-            "only once",
+            "was given more than once",
         ),
         (
-            vec!["create", "--output", "x.zip", "--list-affected"],
-            "--dry-run",
+            vec!["create", "x.zip", "--list-affected"],
+            "'create' shows what it takes with '--dry-run', not with '--list-affected'",
         ),
     ] {
         let error = refused(&arguments, &[&archive], 2);
@@ -451,12 +457,11 @@ fn create_and_update_leave_out_what_the_filter_and_gitignore_do() {
     let output = output.to_str().unwrap();
     let create = [
         "create",
+        output,
         "--json",
         "--gitignore",
         "--exclude",
         "*.md",
-        "--output",
-        output,
     ];
     let plan = json_of(&[&create[..], &["--dry-run"]].concat(), &[&project]);
     let reasons: Vec<_> = plan["data"]["plan"]["items"]

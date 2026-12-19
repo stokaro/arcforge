@@ -57,6 +57,7 @@ pub mod preset;
 mod preview_range;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod views;
+pub use folder::assume_files_only;
 pub use preview_range::{
     EntryPreviewPage, EntryPreviewRange, EntryPreviewReader, EntryPreviewWindow,
     PREVIEW_WINDOW_BYTES, PreviewRangeIntegrity,
@@ -85,6 +86,8 @@ pub mod support;
 pub mod tar;
 pub mod temporary;
 mod utf8;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "wim/absent.rs")]
+pub mod wim;
 mod work_progress;
 mod write_budget;
 mod zip_metadata;
@@ -138,9 +141,9 @@ pub(crate) use folder::may_save;
 pub use free_space::FREE_SPACE_RESERVE;
 pub use inputs::{
     ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
-    MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary, PlannedInput,
-    StagedFiles, StagedInput, UpdateMode, plan_filtered_archive_inputs, plan_inputs,
-    plan_new_archive_inputs,
+    LinkWarning, MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary,
+    PlannedInput, PlannedLink, StagedFiles, StagedInput, UpdateMode, plan_filtered_archive_inputs,
+    plan_inputs, plan_new_archive_inputs,
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
@@ -550,6 +553,14 @@ impl ArchiveSnapshot {
         }
     }
 
+    /// Whether a rename or a copy of an entry of `kind` can be staged:
+    /// regular files and folders in every format that renames, and
+    /// symbolic links where the save keeps their target as it is (ZIP).
+    pub fn renames_kind(&self, kind: EntryKind) -> bool {
+        matches!(kind, EntryKind::File | EntryKind::Directory)
+            || (kind == EntryKind::Symlink && self.session.edits_links())
+    }
+
     pub fn capabilities(&self) -> &ArchiveCapabilities {
         &self.capabilities
     }
@@ -579,6 +590,17 @@ impl ArchiveSnapshot {
             self.capabilities.format.label,
             capability.name()
         )))
+    }
+
+    /// Check that the entries can be deleted, before the deletion is staged.
+    pub fn check_deletion<'a>(
+        &self,
+        entries: impl IntoIterator<Item = &'a EntryId>,
+    ) -> Result<(), ArchiveError> {
+        self.require(ArchiveCapability::Delete)?;
+        entries
+            .into_iter()
+            .try_for_each(|&id| self.session.check_deletion(id))
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {

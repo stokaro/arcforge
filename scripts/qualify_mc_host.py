@@ -72,7 +72,7 @@ class Profile:
         for directory in (self.dest, self.views, base / "tmp", base / "bin"):
             directory.mkdir(mode=0o700)
         shutil.copy2(CALLBACK, self.plugin / "uarcforge")
-        (base / "bin/arcforge-cli").symlink_to(self.cli)
+        (base / "bin/afc").symlink_to(self.cli)
         self.env = {
             "PATH": str(base/"bin") + ":" + os.defpath,
             "HOME": str(base),
@@ -118,7 +118,7 @@ exit 7
 
     def prepare(self, *choices):
         return subprocess.check_output(
-            [self.cli, "mc", "prepare-view", self.views, self.source, *choices],
+            [self.cli, "mc", "view", "prepare", self.source, self.views, *choices],
             env=self.env, cwd=self.base, text=True, timeout=10,
         ).strip()
 
@@ -327,7 +327,7 @@ def verify_adapter(root, mc, cli, evidence):
 
 
 def view_profiles():
-    """Session profiles of `mc open-view`; the launcher keeps them in /tmp."""
+    """Session profiles of `afc mc view open`; the launcher keeps them in /tmp."""
     return set(Path("/tmp").glob("arcforge-mc-view-*"))
 
 
@@ -335,7 +335,7 @@ def start_view(profile, report):
     """Start a qualified session on the profile's archive in a new PTY."""
     report_path = profile.base / "candidate-report.json"
     report_path.write_text(json.dumps(report), encoding="utf-8")
-    argv = [profile.cli, "mc", "open-view", profile.prepare(), "--mc", profile.mc,
+    argv = [profile.cli, "mc", "view", "open", profile.prepare(), "--host", profile.mc,
             "--qualification", str(report_path)]
     before = view_profiles()
     child, master = pty.fork()
@@ -441,7 +441,7 @@ def verify_qualified_launch(profile, report):
 
     profile.panel(
         "qualified-launch",
-        ["mc", "open-view", descriptor, "--mc", profile.mc, "--qualification", report_path],
+        ["mc", "view", "open", descriptor, "--host", profile.mc, "--qualification", report_path],
         interact,
         qualified_launch=True,
     )
@@ -525,7 +525,7 @@ def qualify(root, mc, cli, evidence):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mc", default="mc", type=executable)
-    parser.add_argument("--arcforge-cli", required=True, type=executable)
+    parser.add_argument("--afc", required=True, type=executable)
     parser.add_argument("--terminal-logs", type=Path, help="write synthetic PTY evidence here")
     args = parser.parse_args()
     if not __debug__:
@@ -534,7 +534,7 @@ def main():
         if args.terminal_logs:
             args.terminal_logs.mkdir(parents=True)
         with tempfile.TemporaryDirectory(prefix="af-mc-qualify-", dir="/tmp") as name:
-            return qualify(Path(name).resolve(), args.mc, args.arcforge_cli, args.terminal_logs)
+            return qualify(Path(name).resolve(), args.mc, args.afc, args.terminal_logs)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"MC host qualification failed: {error}", file=sys.stderr)
         return 1

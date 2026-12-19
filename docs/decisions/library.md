@@ -35,7 +35,7 @@ but it calls back into foreign code through generated scaffolding with unsafe
 code, and its C-level interface is an implementation detail of those bindings,
 not one a C program is meant to use. The issue asks for a C library that C, C++
 and any language with a C FFI can use, with a header and a stable ABI. A
-hand-written ABI is small here (24 functions), keeps the unsafe code to one
+hand-written ABI is small here (26 functions), keeps the unsafe code to one
 audited module, and stays readable in the header. Language bindings are out of
 scope for #397; a later one may generate from the header or add UniFFI over the
 Rust facade.
@@ -82,7 +82,7 @@ with the workspace's lockfile, and fails if a version drifts.
   on two threads at once and never after its call returns, so a C program needs
   no lock around its callback state.
 - The capability report is the app's support report: the same JSON as
-  `arcforge-cli formats --json` reports in `data`. The library builds with the
+  `afc formats --json` reports in `data`. The library builds with the
   bundle in one Cargo invocation, so the variant (for example the free macOS
   edition) is the same.
 

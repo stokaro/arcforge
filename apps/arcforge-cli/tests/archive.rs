@@ -60,9 +60,10 @@ impl Drop for Fixture {
     }
 }
 
+/// `afc COMMAND ARGS -- ARCHIVE`, where a command can have several words.
 fn cli(command: &str, archive: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .arg(command)
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(command.split(' '))
         .args(args)
         .arg("--")
         .arg(archive)
@@ -70,6 +71,19 @@ fn cli(command: &str, archive: &Path, args: &[&str]) -> Output {
         .env_remove("WAYLAND_DISPLAY")
         .output()
         .expect("run independent CLI process")
+}
+
+/// `afc create ARGS -- ARCHIVE INPUT`.
+fn create(archive: &Path, input: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .arg("create")
+        .args(args)
+        .arg("--")
+        .args([archive, input])
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .expect("run creation without a display")
 }
 
 fn success(output: Output) -> Value {
@@ -83,7 +97,7 @@ fn success(output: Output) -> Value {
 }
 
 fn extract(archive: &Path, destination: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("extract")
         .arg("--json")
         .args(args)
@@ -327,9 +341,10 @@ fn inventory_retains_duplicate_records_and_unknown_metadata() {
 }
 
 fn export_entry(archive: &Path, output: &Path, id: &str, view: &str, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .args([
-            "export-entry",
+            "export",
+            "entry",
             "--entry",
             id,
             "--view-revision",
@@ -337,6 +352,7 @@ fn export_entry(archive: &Path, output: &Path, id: &str, view: &str, args: &[&st
             "--output",
         ])
         .arg(output)
+        .arg("--json")
         .args(args)
         .arg("--")
         .arg(archive)
@@ -361,7 +377,7 @@ fn export_entry_selects_the_exact_duplicate_and_uses_the_caller_filename() {
     let leaf = std::ffi::OsStr::new("caller-資料");
     let output = fixture.0.join(leaf);
     let result = success(export_entry(&path, &output, "1", view, &policy));
-    assert_eq!(result["kind"], "entry_export");
+    assert_eq!(result["kind"], "export-entry");
     assert_eq!(result["data"]["view_revision"], view);
     assert_eq!(result["data"]["entry_id"], 1);
     assert_eq!(result["data"]["bytes_written"], 7);
@@ -517,7 +533,7 @@ fn inventory_anchors_a_drive_relative_source_across_working_directories() {
     let relative = format!("{drive}:sample.zip");
     let run_from = |path: &Path, working: &Path| {
         success(
-            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            Command::new(env!("CARGO_BIN_EXE_afc"))
                 .current_dir(working)
                 .arg("inventory")
                 .arg("--")
@@ -610,7 +626,7 @@ fn rename_and_extract_require_an_unambiguous_destination() {
     let fixture = Fixture::new();
     let source = fs::read(fixture.path()).unwrap();
     let run = |operation: &str, arguments: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        Command::new(env!("CARGO_BIN_EXE_afc"))
             .arg(operation)
             .arg("sample.zip")
             .args(arguments)
@@ -624,13 +640,13 @@ fn rename_and_extract_require_an_unambiguous_destination() {
             &["--entry", "0", "--name", "renamed", "--output", spelling],
         );
         assert_eq!(omitted.status.code(), Some(2), "{spelling}");
-        assert!(String::from_utf8_lossy(&omitted.stderr).contains("--output requires a path"));
+        assert!(String::from_utf8_lossy(&omitted.stderr).contains("'--output' needs a value"));
         assert!(!fixture.0.join(spelling).exists());
 
         fs::create_dir(fixture.0.join(spelling)).unwrap();
         let omitted = run("extract", &["--into", spelling]);
         assert_eq!(omitted.status.code(), Some(2), "{spelling}");
-        assert!(String::from_utf8_lossy(&omitted.stderr).contains("--into requires a path"));
+        assert!(String::from_utf8_lossy(&omitted.stderr).contains("'--into' needs a value"));
         assert_eq!(fs::read_dir(fixture.0.join(spelling)).unwrap().count(), 0);
         success(run("extract", &["--json", "--into", explicit]));
         assert!(fs::read_dir(fixture.0.join(spelling)).unwrap().count() > 0);
@@ -881,23 +897,23 @@ fn replacing_saves_report_unchanged_outcomes_and_reject_ambiguous_targets() {
         (
             "delete",
             vec!["--entry", "0", "--in-place", "--output", missing],
-            "cannot be combined with --output",
+            "'--in-place' cannot be combined with '--output'",
         ),
         (
             "delete",
             vec!["--entry", "0", "--overwrite"],
-            "--overwrite requires --output",
+            "'--overwrite' is about the file of '--output', which is missing",
         ),
         (
             "list",
             vec!["--in-place"],
-            "delete, rename, move, copy, new-folder, comment, password, convert-filenames and update options",
+            "unknown option '--in-place' for 'list'",
         ),
-        ("delete", vec!["--entry", "0"], "or --in-place"),
+        ("delete", vec!["--entry", "0"], "or '--in-place'"),
         (
-            "convert-filenames",
+            "names convert",
             vec!["--dry-run", "--in-place", "--output", missing],
-            "cannot be combined with --output",
+            "'--in-place' cannot be combined with '--output'",
         ),
     ] {
         let output = cli(operation, &source, &args);
@@ -1016,16 +1032,16 @@ fn comment_rejects_missing_conflicting_or_invalid_text_before_writing() {
     for (args, message) in [
         (
             vec!["--output", output_path],
-            "comment requires one of --text",
+            "'comment' needs one of '--text'",
         ),
         (
             vec!["--text", "a", "--clear", "--output", output_path],
-            "comment requires one of --text",
+            "'--text' cannot be combined with '--clear'",
         ),
         (vec!["--text", "a"], "--in-place"),
         (
             vec!["--text", "a", "--entry", "0", "--output", output_path],
-            "--entry",
+            "unknown option '--entry' for 'comment'",
         ),
         (
             vec![
@@ -1049,12 +1065,16 @@ fn comment_rejects_missing_conflicting_or_invalid_text_before_writing() {
     }
     let result = cli("list", &source, &["--clear"]);
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("are comment options"));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("unknown option '--clear' for 'list'")
+    );
     // The file is read only after the arguments are valid.
     let missing = fixture.0.join("missing.txt");
     let result = cli("list", &source, &["--text-file", missing.to_str().unwrap()]);
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("are comment options"));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("unknown option '--text-file' for 'list'")
+    );
 }
 
 #[test]
@@ -1514,8 +1534,8 @@ fn explicit_listing_export_preserves_record_identity_and_refuses_overwrite() {
         info["data"]["entry_properties"],
         serde_json::to_value([entry_properties(&snapshot, &snapshot.entries[1])]).unwrap()
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["export-listing"])
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["export", "listing"])
         .arg(&source)
         .args(["--entry", "1", "--format", "csv", "--output"])
         .arg(&destination)
@@ -1532,8 +1552,8 @@ fn explicit_listing_export_preserves_record_identity_and_refuses_overwrite() {
     assert_eq!(result["data"]["scope"], "selection");
     let exported = fs::read(&destination).unwrap();
     assert!(String::from_utf8_lossy(&exported).contains("\"entry\""));
-    let second = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .arg("export-listing")
+    let second = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["export", "listing"])
         .arg(&source)
         .arg("--output")
         .arg(&destination)
@@ -1730,11 +1750,15 @@ fn ordinary_rewrites_plan_the_existing_destination_without_writing_either_file()
     for (command, operands) in [
         ("delete", &["--entry", "0"][..]),
         ("move", &["--entry", "0", "--to", "dest"][..]),
-        ("new-folder", &["--name", "fresh"][..]),
+        ("mkdir", &[][..]),
         ("comment", &["--text", "new archive comment"][..]),
     ] {
         let args = [common.as_slice(), operands].concat();
-        let preview = success(cli(command, &source, &args));
+        let preview = success(if command == "mkdir" {
+            mkdir(&source, "fresh", &args)
+        } else {
+            cli(command, &source, &args)
+        });
         assert_eq!(preview["kind"], "rewrite_metadata_preview", "{command}");
         assert_eq!(preview["data"]["publication"], "replace_existing");
         assert_eq!(preview["data"]["file_metadata"]["stage_verified"], false);
@@ -1940,10 +1964,13 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
     let output = fixture.0.join("never.zip");
     let output_path = output.to_str().unwrap();
     for (args, message) in [
-        (vec!["--entry", "0", "--output", output_path], "--to FOLDER"),
+        (
+            vec!["--entry", "0", "--output", output_path],
+            "'move' needs --to <folder>",
+        ),
         (
             vec!["--to", "folder", "--output", output_path],
-            "--entry ID or --folder PATH",
+            "at least one '--entry' or '--folder'",
         ),
         (vec!["--entry", "0", "--to", "folder"], "--in-place"),
         (
@@ -1957,7 +1984,7 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
                 "--output",
                 output_path,
             ],
-            "--name is a rename and new-folder option",
+            "unknown option '--name' for 'move'",
         ),
         (
             vec![
@@ -2034,10 +2061,7 @@ fn move_rejects_incomplete_or_impossible_requests_before_writing() {
         &["--entry", "0", "--name", "x", "--to", "/", "--in-place"],
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&result.stderr)
-            .contains("--to is a move, copy, update and convert option")
-    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("unknown option '--to' for 'rename'"));
     assert_eq!(fs::read(&source).unwrap(), original);
 }
 
@@ -2052,20 +2076,12 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
     .unwrap();
     let output = fixture.0.join("folders.zip");
     let output_path = output.to_str().unwrap();
-    let added = success(cli(
-        "new-folder",
+    let added = success(mkdir(
         &source,
-        &[
-            "--json",
-            "--parent",
-            "docs",
-            "--name",
-            "Reports",
-            "--output",
-            output_path,
-        ],
+        "docs/Reports",
+        &["--json", "--output", output_path],
     ));
-    assert_eq!(added["kind"], "new_folder");
+    assert_eq!(added["kind"], "mkdir");
     assert_eq!(added["data"]["folders_created"], 1);
     assert_eq!(added["data"]["entries_retained"], 3);
     let listed = success(cli("list", &output, &["--json"]));
@@ -2077,55 +2093,49 @@ fn new_folder_adds_an_empty_folder_record_or_explains_the_refusal() {
     assert_eq!(last["name"]["display"], "docs/Reports/");
     assert_eq!(last["is_directory"], true);
 
-    let text = cli("new-folder", &source, &["--name", "Empty", "--in-place"]);
+    // A slash at either end changes nothing: the path is inside the archive.
+    let text = mkdir(&source, "/Empty/", &["--in-place"]);
     assert_eq!(text.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&text.stdout).contains("(1 folder added)"));
 
     let original = fs::read(&source).unwrap();
     let never = fixture.0.join("never.zip");
     let never_path = never.to_str().unwrap();
-    for (args, message) in [
-        (vec!["--output", never_path], "--name NAME"),
-        (vec!["--name", "x"], "--in-place"),
+    for (folder, args, message) in [
+        ("x", vec![], "--in-place"),
         (
-            vec!["--name", "x", "--to", "docs", "--output", never_path],
-            "--to is a move, copy, update and convert option",
+            "x",
+            vec!["--to", "docs", "--output", never_path],
+            "unknown option '--to' for 'mkdir'",
         ),
         (
-            vec!["--name", "x", "--entry", "0", "--output", never_path],
-            "--entry is supported by",
+            "x",
+            vec!["--entry", "0", "--output", never_path],
+            "unknown option '--entry' for 'mkdir'",
         ),
         (
-            vec![
-                "--name", "x", "--parent", "docs", "--parent", "docs", "--output", never_path,
-            ],
-            "only once",
+            "x",
+            vec!["--output", never_path, "--output", never_path],
+            "'--output' was given more than once",
         ),
+        ("/", vec!["--output", never_path], "has no name in it"),
+        ("", vec!["--output", never_path], "has no name in it"),
     ] {
-        let result = cli("new-folder", &source, &args);
-        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let result = mkdir(&source, folder, &args);
+        assert_eq!(result.status.code(), Some(2), "{folder} {args:?}");
         let stderr = String::from_utf8_lossy(&result.stderr);
-        assert!(stderr.contains(message), "{args:?}: {stderr}");
+        assert!(stderr.contains(message), "{folder} {args:?}: {stderr}");
     }
-    let result = cli(
-        "move",
-        &source,
-        &["--entry", "0", "--parent", "docs", "--output", never_path],
-    );
-    assert!(String::from_utf8_lossy(&result.stderr).contains("--parent is a new-folder option"));
-    for (parent, name, detail) in [
-        ("", "DOCS", "already exists"),
-        ("", "B.TXT", "already exists"),
-        ("missing", "x", "does not exist"),
-        ("", "a:b", "cannot be used"),
+    let result = cli("mkdir", &source, &["--output", never_path]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("'mkdir' needs <folder>"));
+    for (name, detail) in [
+        ("DOCS", "already exists"),
+        ("B.TXT", "already exists"),
+        ("missing/x", "does not exist"),
+        ("a:b", "cannot be used"),
     ] {
-        let failure = archive_failure(cli(
-            "new-folder",
-            &source,
-            &[
-                "--json", "--parent", parent, "--name", name, "--output", never_path,
-            ],
-        ));
+        let failure = archive_failure(mkdir(&source, name, &["--json", "--output", never_path]));
         assert_eq!(failure["data"]["error"]["kind"], "unsupported", "{name}");
         assert!(
             failure["data"]["error"]["detail"]
@@ -2162,6 +2172,8 @@ mod cab;
 mod sevenz;
 #[path = "archive/streams.rs"]
 mod streams;
+#[path = "archive/wim.rs"]
+mod wim;
 
 #[path = "archive/rar.rs"]
 mod rar;
@@ -2213,9 +2225,23 @@ mod mc_extfs;
 #[path = "archive/mc_installer.rs"]
 mod mc_installer;
 
+/// `mkdir ARGS... -- ARCHIVE FOLDER`
+fn mkdir(archive: &Path, folder: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .arg("mkdir")
+        .args(args)
+        .arg("--")
+        .arg(archive)
+        .arg(folder)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .expect("run independent CLI process")
+}
+
 /// `update ARGS... -- ARCHIVE PATHS...`
 fn update(archive: &Path, paths: &[&Path], args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("update")
         .args(args)
         .arg("--")
@@ -2432,22 +2458,22 @@ fn update_rejects_incomplete_or_conflicting_options() {
     let never = fixture.0.join("never.zip");
     let never = never.to_str().unwrap();
     for (paths, args, message) in [
-        (vec![], vec!["--output", never], "at least one PATH"),
-        (vec![file.as_path()], vec![], "--in-place or --dry-run"),
+        (vec![], vec!["--output", never], "'update' needs <path>..."),
+        (vec![file.as_path()], vec![], "or '--in-place'"),
         (
             vec![file.as_path()],
             vec!["--dry-run", "--output", never, "--in-place"],
-            "cannot be combined with --output",
+            "'--output' cannot be combined with '--in-place'",
         ),
         (
             vec![file.as_path()],
             vec!["--mode", "merge", "--dry-run"],
-            "--mode must be",
+            "'--mode' takes add, update, freshen or sync, not 'merge'",
         ),
         (
             vec![file.as_path()],
             vec!["--entry", "0", "--dry-run"],
-            "--entry is supported",
+            "unknown option '--entry' for 'update'",
         ),
     ] {
         let result = update(&source, &paths, &args);
@@ -2461,10 +2487,7 @@ fn update_rejects_incomplete_or_conflicting_options() {
         &["--entry", "0", "--to", "/", "--mode", "add", "--in-place"],
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&result.stderr)
-            .contains("--mode and --skip-problems are update options")
-    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("unknown option '--mode' for 'move'"));
     assert!(!Path::new(never).exists());
 }
 
@@ -2535,7 +2558,7 @@ fn copy_duplicates_entries_and_folders_and_names_copies_like_the_file_manager() 
         &["--entry", "1", "--output", same.to_str().unwrap()],
     );
     assert_eq!(result.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&result.stderr).contains("copy requires"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("'copy' needs --to <folder>"));
 }
 
 #[test]
@@ -2557,24 +2580,17 @@ fn portable_cleanup_previews_and_removes_verified_sidecars_only() {
     fs::write(folder.join("._standalone.txt"), &apple_double).unwrap();
     let source = fixture.0.join("source.zip");
     let output = fixture.0.join("clean.zip");
-    let created = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["create", "--json", "--output"])
-        .arg(&source)
-        .arg("--")
-        .arg(&folder)
-        .output()
-        .unwrap();
-    success(created);
+    success(create(&source, &folder, &["--json"]));
     let original = fs::read(&source).unwrap();
-    let preview = success(cli("portable-cleanup", &source, &["--dry-run", "--json"]));
-    assert_eq!(preview["kind"], "portable-cleanup-plan");
+    let preview = success(cli("cleanup", &source, &["--dry-run", "--json"]));
+    assert_eq!(preview["kind"], "cleanup-plan");
     let plan = &preview["data"];
     assert_eq!(plan["removals"].as_array().unwrap().len(), 1);
     assert_eq!(plan["removals"][0]["path"], "Input/._notes.txt");
     assert_eq!(plan["retained_candidates"].as_array().unwrap().len(), 2);
     assert!(!output.exists());
     let targeted = success(cli(
-        "portable-cleanup",
+        "cleanup",
         &source,
         &["--dry-run", "--output", output.to_str().unwrap(), "--json"],
     ));
@@ -2589,7 +2605,7 @@ fn portable_cleanup_previews_and_removes_verified_sidecars_only() {
     assert_eq!(fs::read(&source).unwrap(), original);
     let wrong = "0".repeat(64);
     let stale = archive_failure(cli(
-        "portable-cleanup",
+        "cleanup",
         &source,
         &[
             "--output",
@@ -2610,7 +2626,7 @@ fn portable_cleanup_previews_and_removes_verified_sidecars_only() {
         targeted["data"]["rewrite"]["review_id"].as_str().unwrap(),
         "--json",
     ];
-    success(cli("portable-cleanup", &source, &args));
+    success(cli("cleanup", &source, &args));
     let listed = success(cli("list", &output, &["--json"]));
     let paths: Vec<_> = listed["data"]["entries"]
         .as_array()
@@ -2644,9 +2660,9 @@ fn create_separate_names_duplicate_inputs_and_leaves_sources_in_place() {
     fs::write(&one, b"first").unwrap();
     fs::write(&two, b"second").unwrap();
     let run = |preview| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
         command
-            .args(["create", "--json", "--separate-into"])
+            .args(["create", "--json", "--format", "zip", "--each"])
             .arg(&output);
         if preview {
             command.arg("--dry-run");
@@ -2690,17 +2706,10 @@ fn create_previews_then_writes_a_selected_native_folder() {
     fs::create_dir(inputs.join("empty")).unwrap();
     fs::write(inputs.join("café.txt"), b"native input").unwrap();
     let output = fixture.0.join("created.zip");
-    let output_argument = output.to_str().unwrap();
-    let options = [
-        "--json",
-        "--compression",
-        "stored",
-        "--output",
-        output_argument,
-    ];
+    let options = ["--json", "--compression", "stored"];
 
-    let planned = success(cli(
-        "create",
+    let planned = success(create(
+        &output,
         &inputs,
         &[&options[..], &["--dry-run"]].concat(),
     ));
@@ -2720,7 +2729,7 @@ fn create_previews_then_writes_a_selected_native_folder() {
     );
     assert!(!output.exists());
 
-    let created = success(cli("create", &inputs, &options));
+    let created = success(create(&output, &inputs, &options));
     assert_eq!(created["kind"], "create");
     assert_eq!(created["data"]["metadata_policy"], *policy);
     assert_eq!(created["data"]["report"]["files"], 1);
@@ -2734,7 +2743,7 @@ fn create_previews_then_writes_a_selected_native_folder() {
     assert!(extraction.join("-inputs/empty").is_dir());
 
     let original = fs::read(&output).unwrap();
-    let failure = archive_failure(cli("create", &inputs, &options));
+    let failure = archive_failure(create(&output, &inputs, &options));
     assert_eq!(failure["data"]["error"]["kind"], "destination_exists");
     assert_eq!(fs::read(&output).unwrap(), original);
     assert_eq!(fs::read(inputs.join("café.txt")).unwrap(), b"native input");
@@ -2747,12 +2756,11 @@ fn create_requires_explicit_skipping_and_valid_compression_options() {
     let output = fixture.0.join("out.zip");
     let missing = fixture.0.join("missing");
     let execute = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-            .args(["create", "--json", "--output"])
-            .arg(&output)
+        Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["create", "--json"])
             .args(extra)
             .arg("--")
-            .args([&existing, &missing])
+            .args([&output, &existing, &missing])
             .output()
             .unwrap()
     };
@@ -2775,17 +2783,7 @@ fn create_uses_the_supported_deflate_levels_on_actual_files() {
     fs::write(&input, "input to compress".repeat(500)).unwrap();
     for level in ["0", "1", "9"] {
         let output = fixture.0.join(format!("level-{level}.zip"));
-        let run = cli(
-            "create",
-            &input,
-            &[
-                "--json",
-                "--output",
-                output.to_str().unwrap(),
-                "--level",
-                level,
-            ],
-        );
+        let run = create(&output, &input, &["--json", "--level", level]);
         if level == "0" {
             assert_eq!(run.status.code(), Some(2));
             assert!(!output.exists());
@@ -2798,20 +2796,24 @@ fn create_uses_the_supported_deflate_levels_on_actual_files() {
 }
 
 #[test]
-fn create_does_not_consume_an_option_as_the_destination() {
+fn create_takes_a_name_like_an_option_only_where_it_cannot_be_one() {
     let fixture = Fixture::new();
     let run = |arguments: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(arguments)
             .current_dir(&fixture.0)
             .output()
             .unwrap()
     };
-    let missing_path = run(&["create", "--output", "--json"]);
+    let missing_path = run(&["create", "--json", "sample.zip"]);
     assert_eq!(missing_path.status.code(), Some(2));
-    assert!(!fixture.0.join("--json").exists());
-    success(run(&["create", "--json", "--output", "./--json"]));
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
+    // After -- and behind ./ it is a name.
+    let zip = ["create", "--json", "--format", "zip"];
+    success(run(&[&zip[..], &["--", "--json", "sample.zip"]].concat()));
     assert!(fixture.0.join("--json").is_file());
+    success(run(&[&zip[..], &["./--help", "sample.zip"]].concat()));
+    assert!(fixture.0.join("--help").is_file());
 }
 
 #[test]
@@ -2830,16 +2832,20 @@ fn file_outputs_reject_directory_spellings_without_publishing_sibling_files() {
         for (operation, kind) in [
             ("create", "invalid_destination"),
             ("delete", "invalid_destination"),
-            ("export-listing", "invalid_destination"),
-            ("filename-profile", "filename_profile"),
+            ("export listing", "invalid_destination"),
+            ("names export-profile", "filename_profile"),
         ] {
             let mut args = vec!["--json", "--output", &raw_output];
             if operation == "delete" {
                 args.extend(["--entry", "0"]);
             }
-            let error = archive_failure(cli(operation, &input, &args));
+            let error = archive_failure(if operation == "create" {
+                create(Path::new(&raw_output), &input, &["--json"])
+            } else {
+                cli(operation, &input, &args)
+            });
             assert_eq!(error["data"]["error"]["kind"], kind, "{operation}: {error}");
-            if operation == "filename-profile" {
+            if operation == "names export-profile" {
                 assert_eq!(
                     error["data"]["error"]["detail"]["detail"],
                     "invalid destination: new filename profile under an existing parent"
@@ -2865,26 +2871,16 @@ fn create_preflight_reports_an_occupied_destination_and_bounds_all_verification_
     let input = fixture.path();
     let occupied = fixture.0.join("occupied.zip");
     fs::write(&occupied, b"existing").unwrap();
-    let preview = success(cli(
-        "create",
-        &input,
-        &[
-            "--json",
-            "--dry-run",
-            "--output",
-            occupied.to_str().unwrap(),
-        ],
-    ));
+    let preview = success(create(&occupied, &input, &["--json", "--dry-run"]));
     assert_eq!(preview["data"]["blocked"]["kind"], "destination_exists");
     assert_eq!(fs::read(occupied).unwrap(), b"existing");
 
     let output = fixture.0.join("too-little.zip");
-    let rejected = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["create", "--json", "--max-read-bytes", "70", "--output"])
-        .arg(&output)
-        .output()
-        .unwrap();
-    let error = archive_failure(rejected);
+    let error = archive_failure(create(
+        &output,
+        &input,
+        &["--json", "--max-read-bytes", "70"],
+    ));
     assert_eq!(error["data"]["error"]["kind"], "limit_exceeded");
     assert!(!output.exists());
 }

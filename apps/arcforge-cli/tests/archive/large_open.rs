@@ -61,13 +61,13 @@ fn every_command_that_opens_an_archive_accepts_the_open_limits() {
         ("hash", &["--json"]),
         ("preview", &["--json", "--entry", "0"]),
         ("inventory", &[]),
-        ("filename-preview", &["--json"]),
+        ("names preview", &["--json"]),
         (
-            "export-listing",
+            "export listing",
             &["--json", "--format", "csv", "--output", listing],
         ),
         ("list", &["--json"]),
-        ("portable-cleanup", &["--json", "--dry-run"]),
+        ("cleanup", &["--json", "--dry-run"]),
     ];
     for (command, args) in commands {
         // A limit the archive is over refuses the open, not the option.
@@ -179,10 +179,10 @@ fn a_read_limit_is_one_budget_for_the_open_and_the_review() {
     let listing = listing.to_str().unwrap();
     let commands: [(&str, &[&str]); 2] = [
         (
-            "export-listing",
+            "export listing",
             &["--json", "--format", "csv", "--output", listing],
         ),
-        ("portable-cleanup", &["--json", "--dry-run"]),
+        ("cleanup", &["--json", "--dry-run"]),
     ];
     for (command, args) in commands {
         let limited = cli(
@@ -229,7 +229,7 @@ fn listing_filename_and_cleanup_commands_have_no_default_limit() {
 
     let listing = fixture.0.join("listing.csv");
     let exported = success(cli(
-        "export-listing",
+        "export listing",
         &path,
         &["--json", "--output", listing.to_str().unwrap()],
     ));
@@ -237,29 +237,29 @@ fn listing_filename_and_cleanup_commands_have_no_default_limit() {
     let text = fs::read_to_string(&listing).unwrap();
     assert!(text.contains(&many_entries_name(count - 1)));
 
-    let preview = success(cli("filename-preview", &path, &["--json"]));
-    assert_eq!(preview["kind"], "filename_preview");
+    let preview = success(cli("names preview", &path, &["--json"]));
+    assert_eq!(preview["kind"], "names-preview");
     assert_eq!(
         preview["data"]["rows"].as_array().unwrap().len(),
         count as usize
     );
 
-    let plan = success(cli("convert-filenames", &path, &["--json", "--dry-run"]));
-    assert_eq!(plan["kind"], "convert_filenames_preview");
+    let plan = success(cli("names convert", &path, &["--json", "--dry-run"]));
+    assert_eq!(plan["kind"], "names-convert-plan");
     assert_eq!(
         plan["data"]["rows"].as_array().unwrap().len(),
         count as usize
     );
     // A limit a script sets still bounds it.
     let limited = cli(
-        "convert-filenames",
+        "names convert",
         &path,
         &["--json", "--dry-run", "--max-entries", "100000"],
     );
     assert_eq!(limited.status.code(), Some(4));
 
-    let cleanup = success(cli("portable-cleanup", &path, &["--json", "--dry-run"]));
-    assert_eq!(cleanup["kind"], "portable-cleanup-plan");
+    let cleanup = success(cli("cleanup", &path, &["--json", "--dry-run"]));
+    assert_eq!(cleanup["kind"], "cleanup-plan");
     assert_eq!(cleanup["data"]["removals"], json!([]));
 
     // Nothing was written beside the archive and the listing.
@@ -289,12 +289,11 @@ fn a_zip_create_and_save_of_many_entries_need_no_option_and_standard_refuses_the
         }
     }
     let create = |output: &Path, args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(["create", "--json", "--compression", "stored"])
             .args(args)
-            .arg("--output")
-            .arg(output)
             .arg("--")
+            .arg(output)
             .arg(&inputs)
             .output()
             .unwrap()
@@ -367,8 +366,8 @@ fn ctrl_c_stops_an_export_and_leaves_no_stage_copy_or_session() {
     fs::create_dir(&temporary).unwrap();
     fs::create_dir(&destination).unwrap();
     let listing = destination.join("listing.csv");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["export-listing", "--json", "--inner", "0", "--output"])
+    let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["export", "listing", "--json", "--inner", "0", "--output"])
         .arg(&listing)
         .arg("--")
         .arg(&outer)
@@ -412,7 +411,7 @@ fn ctrl_c_stops_an_export_and_leaves_no_stage_copy_or_session() {
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(error["data"]["error"]["kind"], "cancelled");
     assert_eq!(error["data"]["exit_code"], 130);
-    assert_eq!(error["schema_version"], 1);
+    assert_eq!(error["schema_version"], 2);
     assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
     assert_eq!(session_folders(&temporary), Vec::<PathBuf>::new());
 }
@@ -433,11 +432,10 @@ fn a_command_started_with_sigint_ignored_keeps_ignoring_it() {
     let output_path = fixture.0.join("blocked.rar");
     let mut child = Command::new("sh")
         .args(["-c", "trap '' INT; exec \"$0\" \"$@\""])
-        .arg(env!("CARGO_BIN_EXE_arcforge-cli"))
+        .arg(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
-        .arg(fixture.path())
-        .arg("--output")
         .arg(&output_path)
+        .arg(fixture.path())
         .args(["--format", "rar", "--password-stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -489,7 +487,7 @@ fn a_blocked_command_waits_for_a_second_signal_or_ends_after_a_hang_up() {
     let fixture = Fixture::new();
     // Start the binary once, so the system has read and checked it before
     // the timed runs.
-    let version = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let version = Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("--version")
         .output()
         .unwrap();
@@ -503,11 +501,10 @@ fn a_blocked_command_waits_for_a_second_signal_or_ends_after_a_hang_up() {
     .enumerate()
     {
         let output_path = fixture.0.join(format!("blocked-{index}.rar"));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
             .arg("create")
-            .arg(fixture.path())
-            .arg("--output")
             .arg(&output_path)
+            .arg(fixture.path())
             .args(["--format", "rar", "--password-stdin"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

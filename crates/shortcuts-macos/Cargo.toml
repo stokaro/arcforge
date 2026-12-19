@@ -1,0 +1,42 @@
+[package]
+name = "arcforge-shortcuts-macos"
+description = "ArcForge actions in Shortcuts on macOS: create, extract and test archives"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+publish = false
+repository.workspace = true
+
+# The extension's Swift code links the static library into the executable
+# of ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex; xtask builds
+# both (xtask/src/package/shortcuts.rs). The rlib serves the tests.
+[lib]
+name = "arcforge_shortcuts"
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+arcforge-core.workspace = true
+arcforge-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Shortcuts runs on the Mac; the workspace also builds the crate elsewhere.
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile = "=3.27.0"
+
+# The C ABI is the crate's only native boundary. abi.rs documents and
+# locally permits the pointer reads and exported symbols; the rest denies it.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+# As in the workspace's lints, which this crate cannot inherit.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

@@ -383,7 +383,7 @@ impl ArchiveWorkspace {
                 RowKey::Entry(id) => {
                     let entry = document.entry(*id)?;
                     if entry.name.state != NameState::Resolved
-                        || !matches!(entry.kind, EntryKind::File | EntryKind::Directory)
+                        || !document.snapshot.renames_kind(entry.kind)
                     {
                         return None;
                     }

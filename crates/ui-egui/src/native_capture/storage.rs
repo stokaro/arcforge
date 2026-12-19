@@ -122,6 +122,7 @@ impl ArchiveWorkspace {
             Scene::ExtFile => ("Archive.ext4", "Cards/Field notes.txt"),
             Scene::SquashFile => ("Samples.sqfs", "Notes/Blue.txt"),
             Scene::CramFile => ("Guides.cramfs", "Guide.txt"),
+            Scene::WimImage => ("Workstations.wim", "Image 2 - Drafts/Draft.txt"),
             _ => return Err(format!("{} is not a compound scene", scene.name())),
         };
         let fixture = saved_copy.with_file_name(STORAGE_FOLDER).join(archive);
@@ -168,7 +169,8 @@ impl ArchiveWorkspace {
             self.show_inspector = true;
             return Ok(None);
         }
-        let tab = u8::from(scene == Scene::GptPartition);
+        let information = matches!(scene, Scene::GptPartition | Scene::WimImage);
+        let tab = u8::from(information);
         if self.inspector_tab != tab {
             self.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), context);
             return Ok(None);
@@ -200,7 +202,7 @@ impl ArchiveWorkspace {
         };
         let mut image_size = None;
         let preview = match &self.preview {
-            _ if scene == Scene::GptPartition => None,
+            _ if information => None,
             Some(loaded)
                 if loaded.preview.entry_id == entry.id && scene == Scene::ResourceBitmap =>
             {

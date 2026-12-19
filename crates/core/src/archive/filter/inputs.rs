@@ -92,9 +92,8 @@ impl InputFilter {
                 ),
                 kind: match &item.action {
                     _ if item.directory => FilterKind::Folder,
-                    InputAction::Skip {
-                        reason: InputSkip::Link,
-                    } => FilterKind::Link,
+                    // Stored as a link, or left out as one.
+                    _ if item.is_link() => FilterKind::Link,
                     InputAction::Skip {
                         reason: InputSkip::Special,
                     } => FilterKind::Special,

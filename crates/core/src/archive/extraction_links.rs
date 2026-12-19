@@ -42,20 +42,34 @@ use super::{ConflictChoice, Decision, ExtractionPhase, RenamedOutput, ReplacedOu
 /// hard link or copy is written at once from the archive.
 const WAITING_FOLDERS: usize = 32;
 
-/// Why a symbolic link is not created.
+/// Why a symbolic link is not created. Creating an archive asks the same
+/// question of a link on disk ([`super::super::inputs`]).
 #[derive(Debug, Eq, PartialEq)]
-pub(super) enum Refusal {
+pub(in crate::archive) enum Refusal {
     /// Absolute, or leads out of the destination.
     Outside,
+    /// A `..` after a folder name, which another link could move elsewhere.
+    AfterName,
     /// Not a target ArcForge writes safely; the text says why.
     Unsupported(&'static str),
 }
+
+const AFTER_NAME: &str =
+    "a `..` after a folder name could leave the destination through another link";
 
 impl Refusal {
     fn skip_reason(&self) -> SkipReason {
         match self {
             Self::Outside => SkipReason::LinkTargetOutside,
-            Self::Unsupported(_) => SkipReason::LinkTargetUnsupported,
+            Self::AfterName | Self::Unsupported(_) => SkipReason::LinkTargetUnsupported,
+        }
+    }
+
+    fn reason(&self) -> Option<&'static str> {
+        match self {
+            Self::Outside => None,
+            Self::AfterName => Some(AFTER_NAME),
+            Self::Unsupported(reason) => Some(reason),
         }
     }
 
@@ -67,12 +81,14 @@ impl Refusal {
             (Self::Outside, None) => {
                 format!("Did not create the link {path:?}: its target is outside the destination.")
             }
-            (Self::Unsupported(reason), Some(target)) => {
-                format!("Did not create the link {path:?} to {target:?}: {reason}.")
-            }
-            (Self::Unsupported(reason), None) => {
-                format!("Did not create the link {path:?}: {reason}.")
-            }
+            (refusal, Some(target)) => format!(
+                "Did not create the link {path:?} to {target:?}: {}.",
+                refusal.reason().unwrap_or_default()
+            ),
+            (refusal, None) => format!(
+                "Did not create the link {path:?}: {}.",
+                refusal.reason().unwrap_or_default()
+            ),
         }
     }
 }
@@ -81,7 +97,7 @@ const TOO_LONG: &str = "the target is longer than an extracted path may be";
 
 /// A link target checked to stay inside the destination.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct Target {
+pub(in crate::archive) struct Target {
     /// Leading `..` components.
     up: usize,
     names: Vec<String>,
@@ -90,13 +106,16 @@ pub(super) struct Target {
 impl Target {
     /// Check `text`, a target with `/` between its components, for a link
     /// `depth` folders below the destination.
-    pub(super) fn check(text: &str, depth: usize, max_bytes: usize) -> Result<Self, Refusal> {
+    pub(in crate::archive) fn check(
+        text: &str,
+        depth: usize,
+        max_bytes: usize,
+    ) -> Result<Self, Refusal> {
         if text.is_empty() {
             return Err(Refusal::Unsupported("the target is empty"));
         }
-        if text.len() > max_bytes {
-            return Err(Refusal::Unsupported(TOO_LONG));
-        }
+        // Where the target leads comes first, so that a target out of the
+        // destination is refused as that, whatever its names are.
         if text.starts_with('/') {
             return Err(Refusal::Outside);
         }
@@ -104,6 +123,17 @@ impl Target {
         let first = text.split('/').next().unwrap_or_default();
         if first.len() == 2 && first.ends_with(':') && first.as_bytes()[0].is_ascii_alphabetic() {
             return Err(Refusal::Outside);
+        }
+        let up = text
+            .split('/')
+            .filter(|component| !matches!(*component, "" | "."))
+            .take_while(|component| *component == "..")
+            .count();
+        if up > depth {
+            return Err(Refusal::Outside);
+        }
+        if text.len() > max_bytes {
+            return Err(Refusal::Unsupported(TOO_LONG));
         }
         if text
             .chars()
@@ -121,11 +151,7 @@ impl Target {
             match component {
                 "" | "." => {}
                 ".." if target.names.is_empty() => target.up += 1,
-                ".." => {
-                    return Err(Refusal::Unsupported(
-                        "a `..` after a folder name could leave the destination through another link",
-                    ));
-                }
+                ".." => return Err(Refusal::AfterName),
                 name => {
                     if name.len() > 255 || name.ends_with(['.', ' ']) || reserved_device_name(name)
                     {
@@ -137,9 +163,7 @@ impl Target {
                 }
             }
         }
-        if target.up > depth {
-            return Err(Refusal::Outside);
-        }
+        debug_assert!(target.up <= depth);
         Ok(target)
     }
 
@@ -155,7 +179,7 @@ impl Target {
     }
 
     /// The planned path the target names, for a link in folder `parent`.
-    fn resolve(&self, parent: &str) -> String {
+    pub(in crate::archive) fn resolve(&self, parent: &str) -> String {
         let mut components: Vec<&str> = parent.split('/').filter(|c| !c.is_empty()).collect();
         components.truncate(components.len().saturating_sub(self.up));
         components.extend(self.names.iter().map(String::as_str));
@@ -1324,25 +1348,35 @@ mod tests {
             ("C:/Windows", 2),
             ("c:", 2),
             ("/??/C:/target", 2),
+            // Where a target leads is decided before its names are judged,
+            // as for an absolute target.
+            ("../../What?.txt", 1),
+            ("./../x\\y", 0),
+            ("../name.", 0),
+            ("../con", 0),
+            ("/What?.txt", 0),
         ] {
             assert!(outside(text, depth), "{text} at depth {depth}");
         }
+        let long = format!("../{}", "a".repeat(20));
+        assert_eq!(Target::check(&long, 0, 16), Err(Refusal::Outside));
+        assert_eq!(
+            Target::check(&format!("/{}", "a".repeat(20)), 0, 16),
+            Err(Refusal::Outside)
+        );
     }
 
     #[test]
     fn targets_that_could_leave_through_another_link_are_refused() {
+        for text in ["sub/../../x", "sub/..", "a/b/../c"] {
+            assert_eq!(
+                Target::check(text, 5, 4096),
+                Err(Refusal::AfterName),
+                "{text:?}"
+            );
+        }
         for text in [
-            "sub/../../x",
-            "sub/..",
-            "a/b/../c",
-            "x\\y",
-            "a:b",
-            "name.",
-            "name ",
-            "con",
-            "nul.txt",
-            "a\u{7}b",
-            "",
+            "x\\y", "a:b", "name.", "name ", "con", "nul.txt", "a\u{7}b", "",
         ] {
             assert!(
                 matches!(Target::check(text, 5, 4096), Err(Refusal::Unsupported(_))),

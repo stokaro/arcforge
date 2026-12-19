@@ -15,12 +15,13 @@ The Rust workspace provides ZIP/ZIP64 metadata, bounded Stored/Deflate previews,
 | `crates/platform-windows` | `arcforge-platform-windows` | Windows task dialog for document alerts, Win32 context menus and their appearance, behind typed request/answer boundaries |
 | `crates/preview-windows` | `arcforge-preview-windows` | `arcforge_preview.dll`, the File Explorer preview pane handler: a COM server that reads a lent `IStream` through `load_preview` and shows the archive's hierarchy in native Win32 controls |
 | `crates/platform-fs` | `arcforge-platform-fs` | The system calls the core and the command-line program need, without a window: filesystem operations on an already-open handle, the Windows console, the credential store and the free memory |
+| `crates/quantum` | `arcforge-quantum` | The decoder of Quantum folders in Microsoft cabinets, written for ArcForge from public descriptions of the format; no dependencies |
 | `crates/save-name` | `arcforge-save-name` | The one rule by which every platform's save panel, and ArcForge's check of its answer, gives a new file the chosen type's suffix; no dependencies |
 | `crates/sfx-windows` | `arcforge-sfx` | The console program at the start of a self-extracting 7z archive for Windows (#120): it finds the archive after its own image, checks every name, and extracts files and folders into a new folder. The core uses its PE and payload checks to put an archive where it looks; it depends only on sevenz-rust2's decoders and crc32fast |
 | `crates/platform-linux` | `arcforge-platform-linux` | The Linux desktop's light or dark preference from the XDG Settings portal over D-Bus, and the window identifier another process uses to attach a dialog to the ArcForge window, without unsafe code |
 | `crates/alert-gtk` | `arcforge-alert-gtk` | Linux-only helper executable that shows a document alert as a libadwaita message dialog, transient for the window it is given |
 | `apps/arcforge` | `arcforge` | Desktop executable and platform entry point |
-| `apps/arcforge-cli` | `arcforge-cli` | Headless command-line interface over the same core |
+| `apps/arcforge-cli` | `afc` | Headless command-line interface over the same core |
 | `crates/sdk` | `arcforge-sdk` | The [library](library.md) other Rust programs use: a small, documented facade over the core's operations, with jobs, limits and one error type; no UI or platform type |
 | `crates/ffi` | `arcforge-ffi` | `libarcforge`, the C library over the facade, with its header written by cbindgen |
 | `xtask` | `xtask` | Checks, builds, tests, and portable development packaging |
@@ -206,7 +207,7 @@ The peak temporary disk is the private copy of the whole entry. The budget held 
 
 ### External provider boundary
 
-An external integration can register a host-side `ArchiveProvider` adapter and return an `ArchiveSession` for each opened source. The adapter can translate the shared operations to a negotiated worker protocol. The protocol would carry stable IDs, capability declarations, bounded metadata and entry streams, limits, cancellation and typed errors. The host would own input authorization, destination placement, secret handling and publication. The in-process Rust interfaces are implementation contracts. [Issue #114](https://github.com/stokaro/arcforge/issues/114) tracks version negotiation, execution isolation and loading. The support records and container entry model below are the registry side of that boundary.
+An external integration can register a host-side `ArchiveProvider` adapter and return an `ArchiveSession` for each opened source. The adapter can translate the shared operations to a negotiated worker protocol. The protocol would carry stable IDs, capability declarations, bounded metadata and entry streams, limits, cancellation and typed errors. The host would own input authorization, destination placement, secret handling and publication. The in-process Rust interfaces are implementation contracts. The [plugin research](research/plugins.md) defines that protocol, its version negotiation and the isolation a worker needs; no plugin loads yet. The support records and container entry model below are the registry side of that boundary.
 
 ### Format support records
 
@@ -516,7 +517,7 @@ dragged copy, the file identities recorded after that Save stand in for the
 drag's, so Update can reopen the saved archive once it has closed.
 
 Automatic staging is per-copy and explicitly enabled in the row menu. The
-editor's successful-save hook calls `arcforge-cli editor-saved FILE SHA256`. The
+editor's successful-save hook calls `afc editor-saved FILE SHA256`. The
 command binds a receipt to the active session, the exact private relative
 path, the native file stamp, and a complete content fingerprint. It writes the
 receipt atomically in the private copy folder. The watcher requires a receipt

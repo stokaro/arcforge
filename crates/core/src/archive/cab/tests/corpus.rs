@@ -70,7 +70,12 @@ fn every_fixture_lists_and_reads_as_cabextract_does() {
 #[test]
 fn a_set_opens_from_any_of_its_cabinets() {
     let expected = expected();
-    for (stem, count) in [("mszip-set", 3), ("lzx-set", 3), ("none-set", 2)] {
+    for (stem, count) in [
+        ("mszip-set", 3),
+        ("lzx-set", 3),
+        ("none-set", 2),
+        ("quantum-set", 3),
+    ] {
         let folder = Folder::new();
         let paths = write_set(&folder, stem);
         assert_eq!(paths.len(), count, "{stem}");
@@ -146,6 +151,8 @@ fn extraction_writes_the_files_of_a_set_and_unicode_names() {
         ("lzx-set1.cab", "docs/readme.txt", 5700),
         ("mszip-set1.cab", "data/zeros.bin", 40_000),
         ("gcab-mszip.cab", "unicode/Привет – naïve.txt", 37),
+        ("quantum-set1.cab", "last.txt", 170_173),
+        ("quantum-folders.cab", "slots.bin", 2_200_000),
     ] {
         let snapshot = open_fixture(&folder, name);
         let output = folder.0.join(format!("out-{name}"));
@@ -173,7 +180,14 @@ fn extraction_writes_the_files_of_a_set_and_unicode_names() {
 #[test]
 fn previews_read_one_file() {
     let folder = Folder::new();
-    for name in ["mszip.cab", "lzx21.cab", "none.cab", "reserve.cab"] {
+    for name in [
+        "mszip.cab",
+        "lzx21.cab",
+        "none.cab",
+        "reserve.cab",
+        "quantum-text.cab",
+        "quantum-window10.cab",
+    ] {
         let snapshot = open_fixture(&folder, name);
         for entry in &snapshot.entries {
             let preview = preview_entry(
@@ -268,4 +282,26 @@ fn info_shows_folders_attributes_and_cabinets() {
     );
     assert_eq!(readme.modified.as_deref(), Some("2024-02-29 14:37:42"));
     assert_eq!(readme.container.codec.as_deref(), Some("mszip"));
+}
+
+/// A cabinet that the original Quantum compressor wrote: exav's test
+/// fixture `mszip_lzx_qtm.cab`, whose files are compressed with MSZIP, LZX
+/// and Quantum. It probably comes from libmspack's tests, so it is not
+/// copied here; docs/cab.md says where to get it.
+#[test]
+#[ignore = "needs ARCFORGE_QUANTUM_SAMPLE, the path of a cabinet the repository does not hold"]
+fn the_original_compressors_cabinet_reads_as_cabextract_does() {
+    let path = std::env::var_os("ARCFORGE_QUANTUM_SAMPLE")
+        .expect("ARCFORGE_QUANTUM_SAMPLE names the cabinet");
+    let snapshot = open(std::path::Path::new(&path)).unwrap();
+    let quantum = found(&snapshot)
+        .into_iter()
+        .find(|entry| entry.path == "qtm.txt")
+        .expect("the Quantum file");
+    // cabextract 1.11 and 7-Zip 25.01 extract the same 59 bytes.
+    assert_eq!(quantum.size, 59);
+    assert_eq!(
+        quantum.sha256,
+        "bdcfdaf09e54d61f950b165b201d4ad5f5acfdecff1fc5641e382aa382c74b45"
+    );
 }

@@ -3,23 +3,23 @@
 //! contract.
 //!
 //! With `--json` every document is `{"data": …, "kind": …,
-//! "schema_version": 1}`. A result goes to standard output; a failure is one
+//! "schema_version": 2}`. A result goes to standard output; a failure is one
 //! line on standard error with the exit status in `data.exit_code`, which is
 //! also the status of the process.
 
 use std::cell::Cell;
-use std::ffi::OsString;
 use std::io::{self, Write as _};
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::cli::style;
 use super::{Output, interrupt};
 
 /// The version of the envelope and of the documents in it. A version only
 /// gains members, kinds and values; removing or renaming one, or changing
 /// what one means, takes a new version.
-pub(crate) const SCHEMA_VERSION: u32 = 1;
+pub(crate) const SCHEMA_VERSION: u32 = 2;
 
 /// One JSON document, members in the sorted order `json!` gives them.
 #[derive(Serialize)]
@@ -63,7 +63,7 @@ fn pretty(document: &impl Serialize) -> Output {
         }
         Err(error) => Output {
             code: 1,
-            text: format!("arcforge-cli: serialization failed: {error}\n"),
+            text: format!("error: serialization failed: {error}\n"),
         },
     }
 }
@@ -73,7 +73,7 @@ fn pretty(document: &impl Serialize) -> Output {
 pub(crate) fn json_line(kind: &str, data: impl Serialize) -> String {
     match serde_json::to_string(&Document::new(kind, data)) {
         Ok(text) => format!("{text}\n"),
-        Err(error) => format!("arcforge-cli: serialization failed: {error}\n"),
+        Err(error) => format!("error: serialization failed: {error}\n"),
     }
 }
 
@@ -95,12 +95,15 @@ pub(crate) fn error_output(code: u8, mut data: Value) -> Output {
 }
 
 /// Tell the user `message`, a sentence, on standard error while the
-/// command goes on: as a `note` document when JSON was asked for.
+/// command goes on: as a `note` document when JSON was asked for. With
+/// `--quiet` a person is not told; a script that asked for JSON still is.
 pub(crate) fn note(message: &str) {
     let text = if json_requested() {
         json_line("note", json!({"message": message}))
+    } else if style::quiet() {
+        return;
     } else {
-        format!("arcforge-cli: {message}\n")
+        format!("note: {message}\n")
     };
     let _ = io::stderr().lock().write_all(text.as_bytes());
 }
@@ -116,25 +119,16 @@ pub(crate) fn json_requested() -> bool {
     JSON.get()
 }
 
-/// Remember for this thread whether `args`, a command and its arguments,
-/// ask for JSON: `--json` before `--` (after it, an archive may have that
-/// name), or `inventory` and `export-entry`, which write only JSON.
-pub(crate) fn note_request(args: &[OsString]) {
-    let implied = args
-        .first()
-        .is_some_and(|name| name == "inventory" || name == "export-entry");
-    let asked = args
-        .iter()
-        .skip(1)
-        .take_while(|argument| *argument != "--")
-        .any(|argument| argument == "--json");
-    JSON.set(implied || asked);
+/// Remember for this thread whether the command was asked for JSON.
+pub(crate) fn set_json(json: bool) {
+    JSON.set(json);
 }
 
 /// With JSON requested, a failure that a command reported as text, such as
 /// invalid usage, becomes an error document, so standard error holds only
-/// documents. `kind` is `usage` for exit status 2, `output` for 1 and
-/// `failed` otherwise; `message` is the text without the program's name.
+/// documents. `kind` is `output` for exit status 1 and `failed` otherwise;
+/// `message` is the text without `error: `. A usage error is a document
+/// already.
 pub(crate) fn as_json(output: Output) -> Output {
     let failed = !matches!(output.code, 0 | super::post_actions::EXIT_CODE);
     if !json_requested() || !failed || output.text.is_empty() || output.text.starts_with('{') {
@@ -142,17 +136,15 @@ pub(crate) fn as_json(output: Output) -> Output {
     }
     let kind = match output.code {
         1 => "output",
-        2 => "usage",
         _ => "failed",
     };
     let message = output
         .text
         .trim_end()
         .lines()
-        .map(|line| line.strip_prefix("arcforge-cli: ").unwrap_or(line))
+        .map(|line| line.strip_prefix("error: ").unwrap_or(line))
         .collect::<Vec<_>>()
         .join("\n");
-    let message = message.strip_suffix(" See --help.").unwrap_or(&message);
     error_output(
         output.code,
         json!({"error": {"kind": kind, "message": message}}),
@@ -163,11 +155,10 @@ pub(crate) fn as_json(output: Output) -> Output {
 mod tests {
     use super::*;
 
-    fn with_request(args: &[&str], test: impl FnOnce()) {
-        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        note_request(&args);
+    fn with_json(json: bool, test: impl FnOnce()) {
+        set_json(json);
         test();
-        JSON.set(false);
+        set_json(false);
     }
 
     #[test]
@@ -176,17 +167,17 @@ mod tests {
         let value: Value = serde_json::from_str(&output.text).unwrap();
         assert_eq!(
             value,
-            json!({"data": {"a": 1}, "kind": "list", "schema_version": 1})
+            json!({"data": {"a": 1}, "kind": "list", "schema_version": 2})
         );
         let output = json_output(json!({"kind": "delete", "data": {"changed": false}}));
         assert!(
-            output.text.ends_with("\"schema_version\": 1\n}\n"),
+            output.text.ends_with("\"schema_version\": 2\n}\n"),
             "{}",
             output.text
         );
         assert_eq!(
             json_line("note", json!({"message": "m"})),
-            "{\"data\":{\"message\":\"m\"},\"kind\":\"note\",\"schema_version\":1}\n"
+            "{\"data\":{\"message\":\"m\"},\"kind\":\"note\",\"schema_version\":2}\n"
         );
     }
 
@@ -197,40 +188,31 @@ mod tests {
         assert_eq!(output.text.lines().count(), 1);
         let value: Value = serde_json::from_str(&output.text).unwrap();
         assert_eq!(value["kind"], "error");
-        assert_eq!(value["schema_version"], 1);
+        assert_eq!(value["schema_version"], 2);
         assert_eq!(value["data"]["exit_code"], 4);
         assert_eq!(value["data"]["outcome"], "unchanged");
     }
 
     #[test]
     fn a_text_failure_becomes_a_document_only_when_json_was_asked_for() {
-        let usage = || Output {
-            code: 2,
-            text: "arcforge-cli: unrecognized argument \"--x\". See --help.\n".into(),
+        let failure = || Output {
+            code: 4,
+            text: "error: the volume is damaged\n".into(),
         };
-        with_request(&["list", "--json", "a.zip"], || {
-            let output = as_json(usage());
-            assert_eq!(output.code, 2);
+        with_json(true, || {
+            let output = as_json(failure());
+            assert_eq!(output.code, 4);
             let value: Value = serde_json::from_str(&output.text).unwrap();
-            assert_eq!(value["data"]["error"]["kind"], "usage");
-            assert_eq!(
-                value["data"]["error"]["message"],
-                "unrecognized argument \"--x\"."
-            );
+            assert_eq!(value["data"]["error"]["kind"], "failed");
+            assert_eq!(value["data"]["error"]["message"], "the volume is damaged");
             let success = as_json(Output {
                 code: 0,
                 text: "Listed.\n".into(),
             });
             assert_eq!(success.text, "Listed.\n");
         });
-        with_request(&["list", "--", "--json"], || {
-            assert_eq!(as_json(usage()).text, usage().text);
-        });
-        with_request(&["inventory", "a.zip"], || {
-            assert!(as_json(usage()).text.starts_with('{'));
-        });
-        with_request(&["list", "a.zip"], || {
-            assert_eq!(as_json(usage()).text, usage().text);
+        with_json(false, || {
+            assert_eq!(as_json(failure()).text, failure().text);
         });
     }
 }

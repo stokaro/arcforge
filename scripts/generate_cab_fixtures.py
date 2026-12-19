@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the cabinet reference corpus (#86).
+"""Generate the cabinet reference corpus (#86) and the Quantum corpus (#828).
 
 Every cabinet is written by a cabinet tool and read back by others; ArcForge
 is never used. Windows writes the most of them, gcab and lcab the rest:
@@ -8,6 +8,14 @@ is never used. Windows writes the most of them, gcab and lcab the rest:
     # Windows: generate_cab_fixtures.ps1 IN OUT, in a throwaway container
     python3 -I generate_cab_fixtures.py debian IN OUT > debian.part
     python3 -I generate_cab_fixtures.py join debian.part > tests/fixtures/cab-corpus.txt
+
+No current tool writes Quantum, so the test encoder of arcforge-quantum
+writes those cabinets, with the files it encoded listed in OUT/expected.txt.
+The same three readers must give exactly those files:
+
+    cargo run -p arcforge-quantum --example quantum_cabinets -- OUT
+    # Windows: generate_cab_fixtures.ps1 -ExpandOnly OUT OUT
+    python3 -I generate_cab_fixtures.py quantum OUT > tests/fixtures/cab-quantum-corpus.txt
 
 The debian stage runs in a Debian container with gcab, lcab, cabextract and
 7-Zip; docs/cab.md says where lcab comes from. It writes the gcab and lcab
@@ -134,28 +142,19 @@ def cabextract_entries(cabinet):
     return found, data
 
 
-def debian(source, out):
-    tool("gcab", ["gcab", "--version"])
-    tool("lcab", ["dpkg-query", "-W", "-f", "lcab ${Version}", "lcab"])
+def reader_tools(out):
     tool("cabextract", ["cabextract", "--version"])
     tool("7-Zip", ["sh", "-c", "7z | head -2 | tail -1"])
     with open(os.path.join(out, "tools.txt"), encoding="utf-8-sig") as handle:
         for line in handle:
             if line.startswith(("os ", "makecab.exe", "expand.exe", "sign ")):
                 tools.append(f"# tool windows {line.strip()}")
-    work = tempfile.mkdtemp()
-    # gcab and lcab store the names they are given, so they run in the
-    # input folder.
-    names = ["hello.txt", "docs/readme.txt", "empty.txt", "unicode/Привет – naïve.txt"]
-    for command in (
-        ["gcab", "-c", "-z", os.path.join(out, "gcab-mszip.cab"), *names, "data/zeros.bin"],
-        ["gcab", "-c", os.path.join(out, "gcab-none.cab"), *names],
-        ["lcab", "-q", "docs/readme.txt", "data/random.bin", "hello.txt", os.path.join(out, "lcab.cab")],
-    ):
-        code, output = run(command, cwd=source)
-        if code:
-            sys.exit(f"{command[0]}: {output}")
-    windows = expand_report(out)
+
+
+def compare(out, work, windows, wanted_by=None):
+    """Read every cabinet in out with cabextract and 7-Zip, compare both and
+    what expand.exe wrote, and with wanted_by[cabinet] when given: the size,
+    SHA-256 and path of each file, in order."""
     for name in sorted(os.listdir(out)):
         if name.endswith((".cab", ".tx_")):
             with open(os.path.join(out, name), "rb") as handle:
@@ -164,8 +163,12 @@ def debian(source, out):
         path = os.path.join(out, cabinet)
         found, data = cabextract_entries(path)
         if found is None:
+            if wanted_by is not None:
+                sys.exit(f"cabextract refused {cabinet}: {data}")
             refused.append(f"# refused {cabinet} cabextract: {data.strip().splitlines()[-1]}")
             continue
+        if wanted_by is not None and found != wanted_by.get(cabinet):
+            sys.exit(f"cabextract and the encoder disagree on {cabinet}: {found} {wanted_by.get(cabinet)}")
         by_7zip = subprocess.run(["7z", "x", "-so", path], stdout=subprocess.PIPE, check=False)
         if by_7zip.returncode or by_7zip.stdout != data:
             sys.exit(f"7-Zip and cabextract disagree on the data of {cabinet}")
@@ -184,16 +187,62 @@ def debian(source, out):
             if code:
                 sys.exit(f"{reader} refused {cabinet}: {output}")
             trees[reader] = {name: facts for name, facts in tree(target).items() if name in unique}
-        if cabinet in windows:
-            trees["expand.exe"] = {name: facts for name, facts in windows[cabinet].items() if name in unique}
+        if cabinet in windows and "-set" not in cabinet:
+            # expand.exe names the file of a one-file cabinet after the
+            # cabinet. It does not read a set, though it writes the files
+            # complete in the first cabinet before it stops.
+            written = windows[cabinet]
+            if len(found) == 1 and list(written) == [cabinet]:
+                written = {found[0][2]: written[cabinet]}
+            trees["expand.exe"] = {name: facts for name, facts in written.items() if name in unique}
+        elif wanted_by is not None and "-set" not in cabinet:
+            sys.exit(f"expand.exe did not extract {cabinet}")
         wanted = {name: (size, sha) for size, sha, name in found if name in unique}
         for reader, written in trees.items():
             if written != wanted:
                 sys.exit(f"{reader} and cabextract disagree on {cabinet}: {written} {wanted}")
         for size, sha, name in found:
             expected.append(f"# expect {cabinet} {size} {sha} {json.dumps(name, ensure_ascii=False)}")
+
+
+def debian(source, out):
+    tool("gcab", ["gcab", "--version"])
+    tool("lcab", ["dpkg-query", "-W", "-f", "lcab ${Version}", "lcab"])
+    reader_tools(out)
+    work = tempfile.mkdtemp()
+    # gcab and lcab store the names they are given, so they run in the
+    # input folder.
+    names = ["hello.txt", "docs/readme.txt", "empty.txt", "unicode/Привет – naïve.txt"]
+    for command in (
+        ["gcab", "-c", "-z", os.path.join(out, "gcab-mszip.cab"), *names, "data/zeros.bin"],
+        ["gcab", "-c", os.path.join(out, "gcab-none.cab"), *names],
+        ["lcab", "-q", "docs/readme.txt", "data/random.bin", "hello.txt", os.path.join(out, "lcab.cab")],
+    ):
+        code, output = run(command, cwd=source)
+        if code:
+            sys.exit(f"{command[0]}: {output}")
+    compare(out, work, expand_report(out))
     shutil.rmtree(work)
     for line in tools + refused + expected + rows:
+        print(line)
+
+
+def quantum(out):
+    """The Quantum corpus: the encoder's cabinets in out, which cabextract,
+    7-Zip and expand.exe must each read as exactly the files it encoded."""
+    reader_tools(out)
+    wanted_by = {}
+    with open(os.path.join(out, "expected.txt"), encoding="utf-8") as handle:
+        for line in handle:
+            cabinet, size, sha, name = line.rstrip("\n").split(" ", 3)
+            wanted_by.setdefault(cabinet, []).append((int(size), sha, json.loads(name)))
+    work = tempfile.mkdtemp()
+    compare(out, work, expand_report(out), wanted_by)
+    shutil.rmtree(work)
+    print("# Quantum cabinet corpus (#828).")
+    print("# Written by the test encoder of arcforge-quantum and read by the tools below;")
+    print("# regenerate with scripts/generate_cab_fixtures.py; see docs/cab.md.")
+    for line in tools + expected + rows:
         print(line)
 
 
@@ -213,6 +262,8 @@ def main():
         debian(sys.argv[2], sys.argv[3])
     elif stage == "join":
         join(sys.argv[2:])
+    elif stage == "quantum" and len(sys.argv) == 3:
+        quantum(sys.argv[2])
     else:
         sys.exit(__doc__)
 

@@ -3,9 +3,9 @@
   "version": 1,
   "sets": [
     {
-      "id": "split-zip",
-      "revision": "cedabbc828cca44d588fd59b3faac3bf6928f33a",
-      "inputs_sha256": "a545646e4f0556d664640f51eff7b32a0b9a2d5576f62355a38ec773e56c326f",
+      "id": "7z",
+      "revision": "44bee5a6a688c519edcc4e6f2077e2060160fd6c",
+      "inputs_sha256": "131d23d425a18ad9bf3e733e74d85b1c3692fcc91e09ecaceb9ca4de2bac7cf1",
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
@@ -18,12 +18,31 @@
         "x86_64-apple-darwin": "rosetta-2"
       },
       "runs": [
-        "https://github.com/stokaro/arcforge/actions/runs/48683258179"
+        "https://github.com/stokaro/arcforge/actions/runs/50319519724"
+      ]
+    },
+    {
+      "id": "split-zip",
+      "revision": "44bee5a6a688c519edcc4e6f2077e2060160fd6c",
+      "inputs_sha256": "975c1a768d5286b0af9e123f84d72d0d410a1027c24c397c8bda09f5102d731d",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "translated": {
+        "x86_64-apple-darwin": "rosetta-2"
+      },
+      "runs": [
+        "https://github.com/stokaro/arcforge/actions/runs/50319519724"
       ]
     },
     {
       "id": "zip",
-      "revision": "cedabbc828cca44d588fd59b3faac3bf6928f33a",
+      "revision": "44bee5a6a688c519edcc4e6f2077e2060160fd6c",
       "inputs_sha256": "48fc2b346babe12916c61241514b5fd6b1d4dc67c818eb4950d21771084e3026",
       "targets": [
         "aarch64-apple-darwin",
@@ -37,12 +56,12 @@
         "x86_64-apple-darwin": "rosetta-2"
       },
       "runs": [
-        "https://github.com/stokaro/arcforge/actions/runs/48683258179"
+        "https://github.com/stokaro/arcforge/actions/runs/50319519724"
       ]
     },
     {
       "id": "zip-comments",
-      "revision": "cedabbc828cca44d588fd59b3faac3bf6928f33a",
+      "revision": "44bee5a6a688c519edcc4e6f2077e2060160fd6c",
       "inputs_sha256": "976f2d60a0d9c3902039a7d6f9e325c6e80637e40fd7feaecf88efb9b045a3b8",
       "targets": [
         "aarch64-apple-darwin",
@@ -56,7 +75,45 @@
         "x86_64-apple-darwin": "rosetta-2"
       },
       "runs": [
-        "https://github.com/stokaro/arcforge/actions/runs/48683258179"
+        "https://github.com/stokaro/arcforge/actions/runs/50319519724"
+      ]
+    },
+    {
+      "id": "zip-encryption",
+      "revision": "44bee5a6a688c519edcc4e6f2077e2060160fd6c",
+      "inputs_sha256": "cbc5d40e80582f557bf5d2ea4e5f3d1af272ef9fa7dd43c0d3936c811181e764",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "translated": {
+        "x86_64-apple-darwin": "rosetta-2"
+      },
+      "runs": [
+        "https://github.com/stokaro/arcforge/actions/runs/50319519724"
+      ]
+    },
+    {
+      "id": "zip-methods",
+      "revision": "44bee5a6a688c519edcc4e6f2077e2060160fd6c",
+      "inputs_sha256": "c12b07e629c7734714f154ade2f15eedc14611e9c87a6756018e66598da29567",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "translated": {
+        "x86_64-apple-darwin": "rosetta-2"
+      },
+      "runs": [
+        "https://github.com/stokaro/arcforge/actions/runs/50319519724"
       ]
     }
   ]

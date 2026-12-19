@@ -188,7 +188,7 @@ only, and `regsvr32 /u arcforge_preview.dll` removes it. Registration writes:
 - its value under `HKCU\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers`;
 - `HKCU\Software\Classes\SystemFileAssociations\.<ext>\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}`
   naming the class, for every extension of a format the build lists as
-  readable (`arcforge-cli formats`). An extension whose key already names
+  readable (`afc formats`). An extension whose key already names
   another handler, the user's or the machine's, is left to it.
 
 The [Windows installer](../../docs/decisions/windows-installer.md) writes the

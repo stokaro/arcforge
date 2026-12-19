@@ -35,7 +35,9 @@ On this corpus, the solid 7z recipe compressed the shared regions between
 records and wrote about half as many bytes as ZIP Deflate. The recipe took
 about 629 ms and 26.5 MiB peak RSS on this host. These observations cover
 creation on one machine with warm filesystem caches. [#66](https://github.com/stokaro/arcforge/issues/66)
-tracks the remaining regression thresholds.
+tracks the remaining regression thresholds. The [comparison with ouch and the
+system tools](ouch-comparison.md) times creation and extraction beside other
+programs.
 
 ## Reproduce
 

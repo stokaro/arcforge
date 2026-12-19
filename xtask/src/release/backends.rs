@@ -259,6 +259,8 @@ fn purpose(relative: &str) -> &'static str {
         "the Spotlight importer's library"
     } else if relative.ends_with(crate::package::share::EXECUTABLE) {
         "the Share extension's executable"
+    } else if relative.ends_with(crate::package::shortcuts::EXECUTABLE) {
+        "the executable of the Shortcuts actions"
     } else if relative.contains("cli") {
         "the command-line interface"
     } else {
@@ -296,6 +298,13 @@ pub(crate) fn components(target: &Target) -> Vec<String> {
             "{}/Contents/MacOS/{}",
             crate::package::share::APPEX,
             crate::package::share::EXECUTABLE
+        ));
+    }
+    if target.target.contains("apple") && target.variant.has_shortcuts_extension() {
+        components.push(format!(
+            "{}/Contents/MacOS/{}",
+            crate::package::shortcuts::APPEX,
+            crate::package::shortcuts::EXECUTABLE
         ));
     }
     components

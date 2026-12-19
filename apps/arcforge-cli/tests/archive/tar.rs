@@ -4,11 +4,12 @@
 
 use super::*;
 
-fn create(sources: &[&Path], args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+fn create(archive: &Path, sources: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
         .args(args)
         .arg("--")
+        .arg(archive)
         .args(sources)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
@@ -53,16 +54,9 @@ fn a_new_tar_gz_lists_tests_extracts_and_saves_edits() {
     let archive = fixture.0.join("notes.tar.gz");
 
     let plan = create(
+        &archive,
         &[&source],
-        &[
-            "--format",
-            "tar.gz",
-            "--tar-format",
-            "gnu",
-            "--output",
-            archive.to_str().unwrap(),
-            "--dry-run",
-        ],
+        &["--format", "tar.gz", "--tar-format", "gnu", "--dry-run"],
     );
     assert!(plan.status.success());
     let plan = String::from_utf8(plan.stdout).unwrap();
@@ -70,16 +64,9 @@ fn a_new_tar_gz_lists_tests_extracts_and_saves_edits() {
     assert!(!archive.exists());
 
     let created = success(create(
+        &archive,
         &[&source],
-        &[
-            "--json",
-            "--format",
-            "tar.gz",
-            "--tar-format",
-            "gnu",
-            "--output",
-            archive.to_str().unwrap(),
-        ],
+        &["--json", "--format", "tar.gz", "--tar-format", "gnu"],
     ));
     assert_eq!(created["data"]["report"]["format"], "tar-gnu");
     assert_eq!(created["data"]["report"]["files"], 3);
@@ -206,27 +193,31 @@ fn a_new_tar_gz_lists_tests_extracts_and_saves_edits() {
 fn tar_create_options_are_checked_before_writing() {
     let fixture = Fixture::new();
     let source = sample(&fixture);
-    let archive = fixture.0.join("bad.tar");
+    let archive = fixture.0.join("bad.out");
     for (args, message) in [
         (
             vec!["--format", "tar", "--level", "3"],
-            "--level needs a compressed TAR",
+            "'--level' does not apply to tar. It is for",
         ),
         (
             vec!["--format", "zip", "--tar-format", "gnu"],
-            "--tar-format applies",
+            "'--tar-format' does not apply to zip. It is for tar, tar.gz,",
         ),
-        (vec!["--format", "tar.Z"], "does not write them"),
-        (vec!["--format", "tar.gz", "--level", "12"], "from 1 to 9"),
+        (
+            vec!["--format", "tar.Z"],
+            "tar.lz, gzip, zlib, bzip2, xz, zstd, brotli or lzip, not 'tar.Z'",
+        ),
+        (
+            vec!["--format", "tar.gz", "--level", "12"],
+            "the level of tar.gz is 1 to 9",
+        ),
         (
             vec!["--format", "tar", "--tar-format", "v7"],
-            "ustar, pax or gnu",
+            "'--tar-format' takes pax, ustar or gnu, not 'v7'",
         ),
     ] {
-        let mut all = args.clone();
-        all.extend(["--output", archive.to_str().unwrap()]);
-        let output = create(&[&source], &all);
-        assert!(!output.status.success(), "{args:?}");
+        let output = create(&archive, &[&source], &args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(message), "{args:?}: {stderr}");
         assert!(!archive.exists());
@@ -238,16 +229,7 @@ fn hash_lists_the_digests_of_a_plain_tar_as_unconfirmed() {
     let fixture = Fixture::new();
     let source = sample(&fixture);
     let archive = fixture.0.join("notes.tar");
-    success(create(
-        &[&source],
-        &[
-            "--json",
-            "--format",
-            "tar",
-            "--output",
-            archive.to_str().unwrap(),
-        ],
-    ));
+    success(create(&archive, &[&source], &["--json", "--format", "tar"]));
     // A plain TAR records no checksum of its data: every file's digest is
     // listed, and the exit code says nothing confirmed them.
     let output = cli("hash", &archive, &[]);
@@ -278,16 +260,7 @@ fn a_read_limit_charges_a_tar_open_only_for_its_headers() {
     fs::write(root.join("big.bin"), &big).unwrap();
     fs::write(root.join("small.txt"), b"small\n").unwrap();
     let archive = fixture.0.join("data.tar");
-    success(create(
-        &[&root],
-        &[
-            "--json",
-            "--format",
-            "tar",
-            "--output",
-            archive.to_str().unwrap(),
-        ],
-    ));
+    success(create(&archive, &[&root], &["--json", "--format", "tar"]));
     let cap = (512 * 1024).to_string();
     // The open reads a few header blocks, not the whole file, so most of a
     // 512 KiB budget is left for the extraction of a small file.
@@ -328,14 +301,9 @@ fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
     let source = sample(&fixture);
     let archive = fixture.0.join("notes.tar.gz");
     success(create(
+        &archive,
         &[&source],
-        &[
-            "--json",
-            "--format",
-            "tar.gz",
-            "--output",
-            archive.to_str().unwrap(),
-        ],
+        &["--json", "--format", "tar.gz"],
     ));
 
     let info = success(cli("info", &archive, &["--json"]));
@@ -380,14 +348,9 @@ fn a_tar_gz_opens_as_a_tar_and_as_its_stream_on_request() {
 
     let outer = fixture.0.join("outer.zip");
     success(create(
+        &outer,
         &[&archive],
-        &[
-            "--json",
-            "--compression",
-            "stored",
-            "--output",
-            outer.to_str().unwrap(),
-        ],
+        &["--json", "--compression", "stored"],
     ));
     let inner = id(&outer, "notes.tar.gz");
     let nested = success(cli("list", &outer, &["--json", "--inner", &inner]));
@@ -413,32 +376,14 @@ fn the_dry_run_lists_what_a_save_changes_in_the_stream() {
     let fixture = Fixture::new();
     let source = sample(&fixture);
     let tar = fixture.0.join("notes.tar");
-    success(create(
-        &[&source],
-        &[
-            "--json",
-            "--format",
-            "tar",
-            "--output",
-            tar.to_str().unwrap(),
-        ],
-    ));
+    success(create(&tar, &[&source], &["--json", "--format", "tar"]));
     let bytes = fs::read(&tar).unwrap();
     let mut joined = Vec::new();
     for (index, part) in [&bytes[..1024], &bytes[1024..]].into_iter().enumerate() {
         let input = fixture.0.join(format!("part{index}"));
         fs::write(&input, part).unwrap();
         let output = fixture.0.join(format!("part{index}.gz"));
-        success(create(
-            &[&input],
-            &[
-                "--json",
-                "--format",
-                "gzip",
-                "--output",
-                output.to_str().unwrap(),
-            ],
-        ));
+        success(create(&output, &[&input], &["--json", "--format", "gzip"]));
         joined.extend(fs::read(&output).unwrap());
     }
     let archive = fixture.0.join("two.tar.gz");
@@ -505,7 +450,7 @@ fn a_tar_from_macos_tar_extracts_with_its_apple_double_members_reported() {
             "{item}"
         );
     }
-    let text = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let text = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["extract", "--dry-run", "--output"])
         .arg(&destination)
         .arg("--")
@@ -521,7 +466,7 @@ fn a_tar_from_macos_tar_extracts_with_its_apple_double_members_reported() {
     };
     assert!(text.contains(expected), "{text}");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["extract", "--output"])
         .arg(&destination)
         .arg("--")
@@ -663,7 +608,7 @@ fn apple_double_keeps_leaves_out_or_applies_the_members() {
         )
         .is_err()
     );
-    let text = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let text = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["extract", "--apple-double", "keep", "--output"])
         .arg(fixture.0.join("kept text"))
         .arg("--")
@@ -703,7 +648,7 @@ fn apple_double_keeps_leaves_out_or_applies_the_members() {
         let message = String::from_utf8(output.stderr).unwrap();
         assert!(
             message.contains(
-                "--apple-double apply needs macOS, which stores this metadata; use keep or skip"
+                "'--apple-double apply' needs macOS, which stores this metadata. Use keep or skip"
             ),
             "{message}"
         );
@@ -716,18 +661,128 @@ fn apple_double_keeps_leaves_out_or_applies_the_members() {
         &["--apple-double", "maybe"],
     );
     assert_eq!(unknown.status.code(), Some(2));
+    // apply is offered only where it works.
+    let values = if cfg!(target_os = "macos") {
+        "apply, keep or skip"
+    } else {
+        "keep or skip"
+    };
     assert!(
         String::from_utf8_lossy(&unknown.stderr)
-            .contains("--apple-double must be apply (macOS only), keep or skip")
+            .contains(&format!("'--apple-double' takes {values}, not 'maybe'"))
     );
     let elsewhere = cli("list", &archive, &["--apple-double", "keep"]);
     assert_eq!(elsewhere.status.code(), Some(2));
     assert!(
-        String::from_utf8_lossy(&elsewhere.stderr).contains("--apple-double is an extract option")
+        String::from_utf8_lossy(&elsewhere.stderr)
+            .contains("unknown option '--apple-double' for 'list'")
     );
-    let help = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .arg("--help")
+    let help = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["extract", "--help"])
         .output()
         .unwrap();
-    assert!(String::from_utf8_lossy(&help.stdout).contains("--apple-double CHOICE"));
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--apple-double <choice>"));
+}
+
+/// A link is stored as a link in a new TAR or ZIP, and one that leads out
+/// of the archive is named in a warning before and after the save.
+#[cfg(unix)]
+#[test]
+fn create_stores_links_and_warns_about_one_that_leads_out() {
+    let fixture = Fixture::new();
+    let source = sample(&fixture);
+    std::os::unix::fs::symlink("readings.csv", source.join("latest.csv")).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", source.join("hosts")).unwrap();
+    // The warning quotes a target once: a quote and a format character in
+    // it are escaped, and the text is not escaped again.
+    std::os::unix::fs::symlink("/tmp/say \"hi\"\u{202e}", source.join("quoted")).unwrap();
+    let warning = "\"Field Notes/hosts\" is a link to the absolute path \"/etc/hosts\". It is \
+                   stored as it is, as tar stores it, so the archive shows a path of this \
+                   computer. ArcForge's extraction does not create it as a link; other tools \
+                   may, and it then points to that path on their system.";
+    let quoted = "\"Field Notes/quoted\" is a link to the absolute path \
+                  \"/tmp/say \\\"hi\\\"\\u{202e}\". It is stored as it is, as tar stores it, \
+                  so the archive shows a path of this computer. ArcForge's extraction does \
+                  not create it as a link; other tools may, and it then points to that path \
+                  on their system.";
+    for (name, format) in [("links.tar.gz", "tar.gz"), ("links.zip", "zip")] {
+        let archive = fixture.0.join(name);
+        let args = ["--json", "--format", format];
+        let plan = success(create(
+            &archive,
+            &[&source],
+            &[&args[..], &["--dry-run"]].concat(),
+        ));
+        assert_eq!(
+            plan["data"]["warnings"],
+            json!([warning, quoted]),
+            "{format}"
+        );
+        let items = plan["data"]["plan"]["items"].as_array().unwrap();
+        let hosts = items
+            .iter()
+            .find(|item| item["path"] == "Field Notes/hosts")
+            .unwrap();
+        assert_eq!(hosts["action"], "add");
+        assert_eq!(
+            hosts["link"],
+            json!({"target": "/etc/hosts", "warning": "absolute"})
+        );
+        let text = create(&archive, &[&source], &["--format", format, "--dry-run"]);
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(text.contains("link to /etc/hosts"), "{text}");
+        assert!(text.contains(&format!("Warning: {warning}\n")), "{text}");
+        assert!(text.contains(&format!("Warning: {quoted}\n")), "{text}");
+        assert!(!archive.exists());
+
+        let created = success(create(&archive, &[&source], &args));
+        assert_eq!(
+            created["data"]["warnings"],
+            json!([warning, quoted]),
+            "{format}"
+        );
+        let report = &created["data"]["report"];
+        assert_eq!(
+            (&report["files"], &report["links"], &report["folders"]),
+            (&json!(3), &json!(3), &json!(2)),
+            "{format}"
+        );
+        // The text counts the links apart from the files too.
+        let again = fixture.0.join(format!("text-{name}"));
+        let text = create(&again, &[&source], &["--format", format]);
+        assert!(text.status.success());
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(
+            text.contains(" with 3 files, 3 links and 2 folders"),
+            "{text}"
+        );
+        assert!(text.contains(&format!("Warning: {quoted}\n")), "{text}");
+        let listed = success(cli("list", &archive, &["--json"]));
+        let entries = listed["data"]["entries"].as_array().unwrap();
+        for (path, kind) in [
+            ("Field Notes/hosts", "symlink"),
+            ("Field Notes/latest.csv", "symlink"),
+        ] {
+            let entry = entries
+                .iter()
+                .find(|entry| entry["name"]["display"] == path)
+                .unwrap_or_else(|| panic!("{format}: {path} is listed"));
+            assert_eq!(entry["kind"], kind, "{format}: {path}");
+        }
+    }
+    // A 7z leaves the links out and says why.
+    let archive = fixture.0.join("links.7z");
+    let plan = success(create(
+        &archive,
+        &[&source],
+        &["--json", "--format", "7z", "--dry-run"],
+    ));
+    assert_eq!(plan["data"]["warnings"], json!([]));
+    let items = plan["data"]["plan"]["items"].as_array().unwrap();
+    let hosts = items
+        .iter()
+        .find(|item| item["path"] == "Field Notes/hosts")
+        .unwrap();
+    assert_eq!(hosts["action"], "skip");
+    assert_eq!(hosts["reason"]["kind"], "link");
 }

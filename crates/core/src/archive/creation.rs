@@ -13,6 +13,7 @@ use super::rar::RarWriteOptions;
 use super::sevenz::SevenZipWriteOptions;
 use super::stream::{StreamFormat, StreamWriteOptions};
 use super::tar::TarWriteOptions;
+use super::wim::WimWriteOptions;
 use super::{
     ArchiveError, ArchivePassword, ArchiveSnapshot, CancellationToken, DownloadMark,
     FormatCapabilities, NewArchiveInputs, StreamLimits,
@@ -82,6 +83,8 @@ pub enum CreateFormat {
     Rar(RarWriteOptions),
     /// One standalone cabinet with stored files (#86).
     Cab,
+    /// A Windows image file with one image (#87).
+    Wim(WimWriteOptions),
     /// A standalone 7z archive (#78).
     SevenZip(SevenZipWriteOptions),
     /// A TAR, raw or inside a compressed stream (#79).
@@ -113,6 +116,12 @@ impl CreateFormat {
             && self
                 .capabilities()
                 .is_some_and(|format| !format.write_encryption.is_empty())
+    }
+
+    /// Whether a new archive in this format holds symbolic links as links.
+    /// ZIP and TAR do; the other formats leave links out.
+    pub const fn stores_links(self) -> bool {
+        matches!(self, Self::Zip | Self::Tar(_))
     }
 
     /// Whether this is a self-extracting 7z for Windows (#120).
@@ -157,6 +166,7 @@ impl CreateFormat {
         match self {
             Self::Zip => "zip",
             Self::Cab => "cab",
+            Self::Wim(_) => "wim",
             Self::Stream(options) => options.format.extension(),
             Self::Rar(_) => "rar",
             Self::SevenZip(options) if options.self_extracting => "exe",
@@ -254,7 +264,10 @@ pub struct CreateReport {
     /// Display path only. The returned snapshot has the native path.
     pub destination: String,
     pub format: String,
+    /// Regular files; symbolic links are counted in `links`.
     pub files: usize,
+    /// Symbolic links stored as links, which only ZIP and TAR store.
+    pub links: usize,
     pub folders: usize,
     pub skipped: usize,
     pub bytes_written: u64,
@@ -321,12 +334,16 @@ pub fn check_creation_options(
     if encrypted && let Some(problem) = options.format.encryption_problem(false) {
         return Err(ArchiveError::Unsupported(problem));
     }
+    let inputs = &*inputs.for_format(&options.format);
     match &options.format {
         CreateFormat::Zip => {
             super::provider::check_zip_creation(inputs, options, encrypted, limits, cancel)
         }
         CreateFormat::Cab => {
             super::cab::check_creation(inputs, options.skip_problems, limits, cancel)
+        }
+        CreateFormat::Wim(_) => {
+            super::wim::check_creation(inputs, options.skip_problems, limits, cancel)
         }
         CreateFormat::SevenZip(sevenz) => {
             super::sevenz::check_creation(inputs, sevenz, options.skip_problems, limits, cancel)
@@ -373,6 +390,7 @@ pub fn check_creation(
     match options.format {
         CreateFormat::Zip => super::provider::new_zip_destination(destination).map(|_| ()),
         CreateFormat::Cab => super::cab::new_destination(destination).map(|_| ()),
+        CreateFormat::Wim(_) => super::wim::new_destination(destination).map(|_| ()),
         CreateFormat::Stream(_) => super::stream::new_stream_destination(destination).map(|_| ()),
         CreateFormat::Rar(rar) => super::rar::new_rar_destination(destination, &rar).map(|_| ()),
         CreateFormat::SevenZip(sevenz) => {
@@ -428,6 +446,9 @@ pub fn create_archive_encrypted(
 ) -> Result<CreatedArchive, ArchiveError> {
     super::capabilities::require_creating()?;
     check_encryption(options, encryption)?;
+    // A format that does not store links leaves them out, and its report
+    // counts them as skipped.
+    let inputs = &*inputs.for_format(&options.format);
     match &options.format {
         CreateFormat::Zip => super::provider::create_zip(
             inputs,
@@ -449,6 +470,15 @@ pub fn create_archive_encrypted(
         CreateFormat::Cab => super::cab::create_cabinet(
             inputs,
             destination,
+            options.skip_problems,
+            limits,
+            cancel,
+            progress,
+        ),
+        CreateFormat::Wim(wim) => super::wim::create_image(
+            inputs,
+            destination,
+            wim,
             options.skip_problems,
             limits,
             cancel,

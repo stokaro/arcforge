@@ -1,0 +1,122 @@
+{
+  "tool": "wimlib-imagex 1.14.4-1.1+b3 (using wimlib 1.14.4-1.1+b3)",
+  "modified": 1768566600,
+  "notes": {
+    "Notes/First.txt": {
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+    },
+    "Notes/Second.txt": {
+      "size": 2160,
+      "sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064"
+    },
+    "Notes/First copy.txt": {
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+    },
+    "Заметки/Привет.txt": {
+      "size": 32,
+      "sha256": "c2f687e9047fb2738d88a733581e49c48d40406ec6e2826abc44e295a2606a76"
+    },
+    "Empty.txt": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "calls.bin": {
+      "size": 42000,
+      "sha256": "902e896325c8c3b1de28cf83474c9ee70bd0112eec2c22f686f48ecc923612b7"
+    },
+    "long.txt": {
+      "size": 152726,
+      "sha256": "57be799bb8f56c7fc47fe24d0c9a5d11551d8f22fd5554433ad377fb7a01ea0b"
+    },
+    "noise.bin": {
+      "size": 40000,
+      "sha256": "f8efccae09c1c6a449fa8719173a985070c04a77a630254f8417ef64747b82b4"
+    }
+  },
+  "drafts": {
+    "Notes/First.txt": {
+      "size": 1260,
+      "sha256": "6dae074c042276a5ca0a414e7162039c813f09715000d92ceb1518c08a7594f7"
+    },
+    "Notes/Second.txt": {
+      "size": 1470,
+      "sha256": "a8b6024929efdcb0a08d7ae872b72d35e33426fb114abc0ce39a4579198da7dc"
+    },
+    "Draft.txt": {
+      "size": 1560,
+      "sha256": "db54914b9d47f993a3b60a4d428b242054d4aaac3d1e0c48566e206a293d98a0"
+    }
+  },
+  "files": {
+    "empty.wim": {
+      "size": 1152,
+      "sha256": "d7ec32a4c28619cd66013c367a56af1c224393a3eff5278bbbcb379f761a2d51"
+    },
+    "lzms-128k.wim": {
+      "size": 49576,
+      "sha256": "eb7a5c91d1f4dd195d9bf18b4e6dc51bd734bbb3c24249bfea124359d0c3bb2f"
+    },
+    "lzx-2m.wim": {
+      "size": 48750,
+      "sha256": "4223ef5401220b3ebe905746a59b6e9db35ea8e3e1b7dedec5197c2002e85db3"
+    },
+    "lzx-32k.wim": {
+      "size": 49634,
+      "sha256": "37d103d4e91fca28c4375533fc9f08dcb988eabe8eef3264da931d91441361e8"
+    },
+    "lzx-64k.wim": {
+      "size": 48762,
+      "sha256": "6f657507d67a2884f4e8a7284d07283e887c5df48281ff241ba81137468296ac"
+    },
+    "none.wim": {
+      "size": 241154,
+      "sha256": "fb57d4a80b6c8f8fad22dcc709c9db83b74ae6c945017cc18921196d38d129ff"
+    },
+    "ntfs.wim": {
+      "size": 2516,
+      "sha256": "f2f8f52de25fdc8f6046af9590b803960c4827651eca7d793a657915fce99239"
+    },
+    "solid-lzms-64m.esd": {
+      "size": 49726,
+      "sha256": "2dde49cf1d5a625e64cf276043a30ae6b4ea098f44cf0dd7c674b695239a5e89"
+    },
+    "solid-lzms.esd": {
+      "size": 50100,
+      "sha256": "165dad652334f20043d440fcf40545653aae599a0382939d801486b4760be678"
+    },
+    "solid-lzx.wim": {
+      "size": 49080,
+      "sha256": "0f53101324d3a14579f7e616e69af0d34b80d72e3767231824f34f6982d14001"
+    },
+    "split.swm": {
+      "size": 10608,
+      "sha256": "5989c693997a897d757c6b0c0e0756b1175cc19488a3f9b45111e7082f86e046"
+    },
+    "split2.swm": {
+      "size": 41950,
+      "sha256": "fbd8c0cde1fd09d1b6f6f8a3c384d72d33c99ed90f329edbdb31729ac3232b06"
+    },
+    "split3.swm": {
+      "size": 2232,
+      "sha256": "12deb3f0421181c8f1bdb9499b47f707746761245e2329a2e54cb2c11cc6635a"
+    },
+    "two-images.wim": {
+      "size": 52244,
+      "sha256": "4c6010e745df73d8c7a5133c4ea4b345a96378c032ee5344adbf84033ef47ec0"
+    },
+    "xpress-32k.wim": {
+      "size": 61983,
+      "sha256": "5fa6bfeece34fbfac648d52eb90022394d6de50dce070a5f05dfe79c349e5315"
+    },
+    "xpress-4k.wim": {
+      "size": 75146,
+      "sha256": "f5ee8c6c972a675529db0d2e104078472e52d4c809baa29803d2e044794ad3d4"
+    },
+    "xpress-64k.wim": {
+      "size": 61159,
+      "sha256": "f21aba57da9b82783f96ae6e0727f770af6037c719ff35774fb50a31dd1b11ff"
+    }
+  }
+}

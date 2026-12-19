@@ -78,7 +78,7 @@ messages say so. On a corpus of 23 MB (word lists, a 7 MiB text, 12 MiB of
 an arm64 executable, a 1 MiB random file and 55 small files), the rebuilt
 branch's ladder wrote the same packed data as upstream `3cbd367c` at levels
 1 to 5, RAR 5 and RAR 7, solid and not, on all cores and on three threads.
-`arcforge-cli` built against the rebuilt branch wrote the same archives,
+`afc` built against the rebuilt branch wrote the same archives,
 byte for byte, as at `a595a5b0` at levels 1 to 5 and Smallest, solid and
 not, on all 11 cores, on three threads and on one (`RAYON_NUM_THREADS`,
 macOS arm64).
@@ -144,7 +144,7 @@ spool files kept out of the working directory (#1105), the release's
 fixture check (#1119), and `cmov` 0.5.4 in rars's own lockfiles (#1121).
 No fixture ArcForge copies changed.
 
-`arcforge-cli` built at `50c83466` and at `86affa07` in ArcForge's release
+`afc` built at `50c83466` and at `86affa07` in ArcForge's release
 profile was measured in Docker on Linux x86_64 (`rust:1.100-bookworm`), on a
 Ryzen 7 8840HS (16 threads) and a Xeon E-2276G (6 CPUs): 10 rounds of runs
 taken in turn, each started while other work on the host was below one CPU

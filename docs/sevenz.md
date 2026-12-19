@@ -8,7 +8,7 @@ The reader checks the signature and next-header ranges, and checks the memory of
 
 A 7z stored in another archive, such as a ZIP or a TAR, opens through a private copy of that entry (`--inner` in the CLI), and `--open-as 7z` names it among a file's interpretations.
 
-The list can describe entries outside this read subset: a file in a method ArcForge does not decode is listed, and a read of it names the method. Links and special records need separate coverage. Volumes as 7-Zip writes them (name.7z.001, name.7z.002, …) are numbered byte splits of one archive: they open from any part as the joined 7z, as any byte split does, and a missing or misordered part is named or refused there (#84). `arcforge-cli split` writes them from a 7z; New Archive does not offer 7z volumes. A split 7z opens read-only and saves only as a new file. ArcForge writes a self-extracting 7z only when asked, on Windows ([below](#self-extracting-archives-for-windows)); an ordinary 7z it writes is never one.
+The list can describe entries outside this read subset: a file in a method ArcForge does not decode is listed, and a read of it names the method. Links and special records need separate coverage. Volumes as 7-Zip writes them (name.7z.001, name.7z.002, …) are numbered byte splits of one archive: they open from any part as the joined 7z, as any byte split does, and a missing or misordered part is named or refused there (#84). `afc split` writes them from a 7z; New Archive does not offer 7z volumes. A split 7z opens read-only and saves only as a new file. ArcForge writes a self-extracting 7z only when asked, on Windows ([below](#self-extracting-archives-for-windows)); an ordinary 7z it writes is never one.
 
 ## Methods, filters and encryption
 
@@ -58,8 +58,10 @@ readable and how many files are encrypted or decrypted.
 
 The CLI uses the same operation as the desktop.
 
-    arcforge-cli password private.7z --ask-password --ask-new-password --encrypt-names --output rekeyed.7z
-    arcforge-cli password private.7z --ask-password --remove-password --output readable.7z
+```sh
+afc password private.7z --ask-password --ask-new-password --encrypt-names --output rekeyed.7z
+afc password private.7z --ask-password --remove-password --output readable.7z
+```
 
 Use --no-encrypt-names with a new password to leave the names readable.
 Without either name option, a new password preserves the source's header
@@ -75,7 +77,7 @@ planned encryption, entries and checksums before publishing.
 
 ## Create a standalone 7z archive
 
-Use File > New Archive, review the inputs and choose **7z archive** in the save panel's file types (#502). Then choose LZMA2 or Store and review the 7z archive before saving it; **Options…** in the review asks for the method again, and **Password…** for a password, with the choice to encrypt the names. The CLI accepts `arcforge-cli create --format 7z --output Example.7z -- InputFolder`, with `--solid`, and `--ask-password` or `--password-stdin` with `--encrypt-names`. A preset can set the level, solid blocks and the password. Level 0 stores files. Levels 1 through 9 compress with LZMA2, each nonempty file in a block of its own, or with `--solid` in solid blocks of up to 256 MiB, a new one started before a file that would pass that size. The default is level 5, not solid.
+Use File > New Archive, review the inputs and choose **7z archive** in the save panel's file types (#502). Then choose LZMA2 or Store and review the 7z archive before saving it; **Options…** in the review asks for the method again, and **Password…** for a password, with the choice to encrypt the names. The CLI accepts `afc create Example.7z InputFolder`, with `--solid`, and `--ask-password` or `--password-stdin` with `--encrypt-names`. A preset can set the level, solid blocks and the password. Level 0 stores files. Levels 1 through 9 compress with LZMA2, each nonempty file in a block of its own, or with `--solid` in solid blocks of up to 256 MiB, a new one started before a file that would pass that size. The default is level 5, not solid.
 
 With a password, every block is encrypted with AES-256 under one random salt for the archive and a random IV for each block, with 2^19 rounds of SHA-256 for the key, as 7-Zip does. With encrypted names the header is encrypted too, and the archive does not list without the password. The staged archive is opened again with the password before it is published, and every entry must read as encrypted.
 
@@ -90,7 +92,7 @@ replacement data from being published without the archive's password.
 A self-extracting 7z is a Windows program with a 7z archive after it: run, it extracts the archive into a new folder beside itself (#120). ArcForge for Windows writes one when asked: choose **Self-extracting 7z archive** (`.exe`) as the type in New Archive's save panel, or type a name ending in `.exe` there, then LZMA2 or Store as for a 7z; the review offers no Password… for it, and the panel on macOS and Linux does not list the type. Or run
 
 ```sh
-arcforge-cli create --format 7z --self-extracting --output Photos.exe -- Photos
+afc create Photos.exe Photos --format 7z --self-extracting
 ```
 
 with `--level` and `--solid` as for a 7z. The file starts with `arcforge-sfx.exe`, the program the Windows package installs beside `arcforge.exe`, copied byte for byte; the 7z follows the program's image. `--json` reports the program, its processor, size and SHA-256, and where the archive starts.

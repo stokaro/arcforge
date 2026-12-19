@@ -101,6 +101,7 @@ pub fn plan_new_folder(
             "enter a folder name without a folder separator".into(),
         ));
     }
+    snapshot.session.check_new_entries(parent)?;
     let path = if parent.is_empty() {
         name.to_owned()
     } else {
@@ -612,7 +613,7 @@ pub fn plan_rename_with_edits(
             if removed.contains(&id) {
                 return Err(ArchiveError::EntryNotFound(id));
             }
-            require_renamable(entry)?;
+            require_renamable(snapshot, entry)?;
             (&*entry.name.display, entry.is_directory, Some(id))
         }
         RenameTarget::Folder(path) => (path, true, None),
@@ -670,7 +671,7 @@ pub fn plan_rename_with_edits(
         } else {
             continue;
         };
-        require_renamable(entry)?;
+        require_renamable(snapshot, entry)?;
         check_staged_length(entry.id, &proposed)?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
@@ -787,7 +788,7 @@ pub fn plan_move(
                 if removed.contains(&id) {
                     return Err(ArchiveError::EntryNotFound(id));
                 }
-                require_renamable(entry)?;
+                require_renamable(snapshot, entry)?;
                 (&*entry.name.display, entry.is_directory, Some(id))
             }
             RenameTarget::Folder(path) => (path, true, None),
@@ -870,7 +871,7 @@ pub fn plan_move(
         let Some(proposed) = proposed else {
             continue;
         };
-        require_renamable(entry)?;
+        require_renamable(snapshot, entry)?;
         check_staged_length(entry.id, &proposed)?;
         renamed.insert(entry.id, Arc::from(proposed));
     }
@@ -1093,7 +1094,7 @@ pub(super) fn validate_names(
         }
         // Full staged names are explicit intent. Resetting the reading policy
         // must not discard them just because the original bytes become unclear.
-        require_editable_kind(entry)?;
+        require_editable_kind(snapshot, entry)?;
         let conversion = edits.utf8.get(&id);
         let name = edits
             .renamed
@@ -1436,7 +1437,7 @@ pub(super) fn rewrites_encrypted(snapshot: &ArchiveSnapshot) -> bool {
 }
 
 fn require_copyable(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Result<(), ArchiveError> {
-    if !matches!(entry.kind, EntryKind::File | EntryKind::Directory) {
+    if !snapshot.renames_kind(entry.kind) {
         return Err(ArchiveError::Unsupported(format!(
             "{} is not a regular file or folder and cannot be copied",
             entry.name.display
@@ -1458,16 +1459,19 @@ fn entry_by_id(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<&ArchiveEntry,
     snapshot.entry(id).ok_or(ArchiveError::EntryNotFound(id))
 }
 
-fn require_renamable(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
-    require_editable_kind(entry)?;
+fn require_renamable(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Result<(), ArchiveError> {
+    require_editable_kind(snapshot, entry)?;
     if entry.name.state != NameState::Resolved {
         return Err(ArchiveError::FilenameEncodingRequired(vec![entry.id]));
     }
     Ok(())
 }
 
-fn require_editable_kind(entry: &ArchiveEntry) -> Result<(), ArchiveError> {
-    if !matches!(entry.kind, EntryKind::File | EntryKind::Directory) {
+fn require_editable_kind(
+    snapshot: &ArchiveSnapshot,
+    entry: &ArchiveEntry,
+) -> Result<(), ArchiveError> {
+    if !snapshot.renames_kind(entry.kind) {
         return Err(ArchiveError::Unsupported(
             "only regular files and folders can be renamed".into(),
         ));

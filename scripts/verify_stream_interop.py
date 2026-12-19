@@ -133,7 +133,7 @@ def main():
                 for copy in ("a", "b"):
                     output = written / f"{name}.{level}{copy}.{suffix}"
                     created = arcforge("create", "--json", "--format", format_id, "--level", level,
-                                       "--output", output, "--", inputs / name)
+                                       "--", output, inputs / name)
                     require(created["report"]["format"] == format_id, "reported format")
                     outputs.append(output.read_bytes())
                 require(outputs[0] == outputs[1], f"{format_id} {level} {name}: deterministic output")

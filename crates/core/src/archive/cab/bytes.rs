@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::ArchiveError;
-use super::super::source::{HostFile, PartFile, ReadSource};
+use super::super::source::{PartFile, ReadSource};
 
 /// Random access to the bytes of one cabinet.
 pub(in crate::archive) trait CabinetBytes: fmt::Debug + Send + Sync {
@@ -40,10 +40,11 @@ impl CabinetBytes for PartBytes {
     }
 }
 
-/// The file an open was given, every byte read from it counted.
+/// The file an open was given, or the part of it that holds the archive,
+/// every byte read from it counted.
 #[derive(Debug)]
 pub(super) struct HostBytes {
-    pub host: Arc<HostFile>,
+    pub host: Arc<dyn ReadSource>,
     pub read: Arc<AtomicU64>,
 }
 
@@ -234,12 +235,17 @@ impl<'a> Ahead<'a> {
     }
 }
 
-/// The bytes of the file an open was given, as a cabinet.
-pub(super) fn host_cabinet(host: Arc<HostFile>, read: Arc<AtomicU64>, name: &str) -> CabinetFile {
+/// The bytes an open was given, as a cabinet. WIM reads its parts through
+/// this and [`part_cabinet`] too.
+pub(in crate::archive) fn host_cabinet(
+    host: Arc<dyn ReadSource>,
+    read: Arc<AtomicU64>,
+    name: &str,
+) -> CabinetFile {
     CabinetFile::new(Arc::new(HostBytes { host, read }), name)
 }
 
 /// A file of a set, as a cabinet.
-pub(super) fn part_cabinet(file: Arc<PartFile>, name: &str) -> CabinetFile {
+pub(in crate::archive) fn part_cabinet(file: Arc<PartFile>, name: &str) -> CabinetFile {
     CabinetFile::new(Arc::new(PartBytes(file)), name)
 }

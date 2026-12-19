@@ -35,11 +35,11 @@ cargo run --locked -p arcforge-cli -- test example.zip --json
 cargo run --locked -p arcforge-cli -- hash example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- preview example.zip --entry 0 --json
 cargo run --locked -p arcforge-cli -- extract example.zip --output new-output --json
-cargo run --locked -p arcforge-cli -- create --output new.zip -- notes.txt
-cargo run --locked -p arcforge-cli -- convert example.zip --to 7z --output converted.7z --dry-run --json
+cargo run --locked -p arcforge-cli -- create new.zip notes.txt
+cargo run --locked -p arcforge-cli -- convert example.zip --output converted.7z --dry-run --json
 cargo run --locked -p arcforge-cli -- delete example.zip --entry 0 --output edited.zip --json
 cargo run --locked -p arcforge-cli -- rename example.zip --entry 0 --name new.txt --output renamed.zip --json
-cargo run --locked -p arcforge-cli -- export-listing example.zip --format csv --output listing.csv --json
+cargo run --locked -p arcforge-cli -- export listing example.zip --format csv --output listing.csv --json
 cargo xtask check
 cargo xtask package
 ```
@@ -54,6 +54,7 @@ cargo xtask package
 - Double-click a file to open a verified temporary copy in the system's default application. [ZIP file-opening behavior](docs/zip-browser.md#open-a-file-in-the-default-app)
 - RAR archives of every generation, RAR 1.3 to RAR 7, solid or not: browse, preview, test, hash and extract, through ArcForge's copy of the rars Rust crate. A solid archive is decoded once for a whole extraction or test. Symbolic links are created when their target stays inside the destination, and hard links and file copies are linked to or copied from their file. Encrypted files and archives, headers included, open with a password asked for in the platform's own prompt, and volume sets open from any of their volumes. [Encrypted RAR archives](docs/zip-browser.md#encrypted-rar-archives) · [Volume sets](docs/zip-browser.md#rar-volume-sets) New Archive and `create --format rar|rar4` write RAR 5 or RAR 4 archives, stored or at RAR's five levels, solid or not, and decode each one before publishing it. Save and Save As delete and rename entries and folders and set or clear the comment in RAR 1.5 to 5 archives: the archive is written again with every retained file packed again, and decoded and compared with the source before it is published. Encrypted, locked, RAR 1.3 and RAR 7-compressed archives are not edited. New RAR archives can carry a recovery record, and RAR 5 volume sets recovery volumes; Repair Archive writes a repaired copy from a recovery record, and Rebuild Volumes rebuilds missing or damaged volumes from recovery volumes, as RAR's `r` and `rc` do, never changing the files they read. [Format support](docs/formats.md#rar-rar) · [Editing RAR archives](docs/zip-browser.md#editing-rar-archives) · [RAR recovery data](docs/zip-browser.md#rar-recovery-data)
 - AR, CPIO and XAR archives, and Debian, RPM and macOS installer packages: browse, preview, test, hash and extract, read only. A package opens as the files it would install, with its control files, headers, scripts and signature members in Package Data; scripts are shown as text and never run, and signatures are reported, never checked. [Packages](docs/packages.md) · [Format support](docs/formats.md)
+- Windows images, without mounting them: WIM, ESD and split SWM files with stored, XPRESS, LZX and LZMS data open with a folder for each image. ArcForge also creates a WIM with one image and edits files inside the images of a WIM that is not split or solid; the images it does not touch stay as they were. [Windows images](docs/wim.md)
 - Selected/all Stored/Deflate extraction into a new folder or directly into an existing one, with explicit choices for existing files and folders (ask or stop, skip, replace, keep both, keep newer, merge), a list of existing items in the desktop, a dry run in the CLI, flat layout and skipped empty folders. Portable name/collision checks, bounded streaming, CRC verification, cancellation, and an explicit report of completed, replaced, skipped and partial output. Replacement never truncates the old file and links are never followed.
 - Rename or delete entries in classic ZIP, undo or redo staged changes, then Save over the opened archive or use Save As for another name. Both verify the new ZIP before it replaces anything.
 - ZIP files in Deflate64, BZIP2, LZMA, Zstandard, XZ and PPMd, and files encrypted with WinZip AES or ZipCrypto, are previewed, tested and extracted; a wrong password, a missing one, unsupported encryption and damage are told apart. New Archive, Save, File > Set Password… and the CLI's `create` and `password` write AES-256 and decrypt the result before publishing it; ZipCrypto is never written. A save refuses a change that would break the signature of a JAR, APK or Office file. [Encrypted ZIP archives](docs/zip-browser.md#encrypted-zip-archives)
@@ -67,7 +68,7 @@ cargo xtask package
 
 `formats` lists every tracked format family with the status of each operation, the provider that implements it and the issues that own the rest; [docs/formats.md](docs/formats.md) is generated from the same records. `doctor --json` reports compiled capabilities per format variant. `info ARCHIVE --json` reports the provider and operations for that archive. ZIP64 supports browsing and extraction. Classic ZIP also supports staged delete, rename, Save and Save As (`replace_archive` and `save_copy`). The CLI creates verified ZIP and ZIP64 archives from disk inputs. Desktop creation and adding or replacing entries are tracked in the M1 roadmap. [Provider architecture](docs/architecture.md#shared-operations) · [Filename encoding roadmap](https://github.com/stokaro/arcforge/issues/7)
 
-Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md). Other programs can use the same operations through `libarcforge`, a C library, or its Rust facade `arcforge-sdk`; see [the library](docs/library.md).
+Scripts can use the headless CLI with native arguments and structured results. See the [automation examples and architecture decision](docs/automation.md). On macOS 15 and later, the Shortcuts app has ArcForge's Create Archive, Extract Archive and Test Archive actions, which work without opening the app; see [Shortcuts](docs/install-macos.md#shortcuts). Other programs can use the same operations through `libarcforge`, a C library, or its Rust facade `arcforge-sdk`; see [the library](docs/library.md).
 
 ## Workspace
 
@@ -96,7 +97,7 @@ Browse an archive like a folder, preview its contents, extract selected items, e
 - Further desktop and CLI operations through the shared Rust core.
 - Platform integrations and automated build, package, and release workflows.
 
-The macOS packages of CI are the free edition of ArcForge. It opens every format but writes only ZIP and TAR, and it has no passwords or volumes for new archives, no presets and filters, no renaming inside an archive and no Update from Disk; [installing on macOS](docs/install-macos.md#what-the-free-edition-leaves-out) has the list. A build from this source, the Windows and Linux builds, and `arcforge-cli` everywhere have everything described here.
+The macOS packages of CI are the free edition of ArcForge. It opens every format but writes only ZIP and TAR, and it has no passwords or volumes for new archives, no presets and filters, no renaming inside an archive and no Update from Disk; [installing on macOS](docs/install-macos.md#what-the-free-edition-leaves-out) has the list. A build from this source, the Windows and Linux builds, and `afc` everywhere have everything described here.
 
 The epic defines the format-by-format capability matrix, implementation phases, and acceptance criteria. Planned capabilities are not claims of existing implementation.
 
@@ -124,7 +125,7 @@ egui/eframe is the initial GUI toolkit. Native integration, broader format suppo
 
 ArcForge's original source has two licenses, by folder:
 
-- The code that only the Windows and macOS applications use, in `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos` and `crates/preview-windows`, is source-available under the [PolyForm Strict License 1.0.0](licenses/PolyForm-Strict-1.0.0.txt). You may read it, and build and use the applications with it for personal and other noncommercial purposes. Changing it, sharing copies, reusing it and any commercial use need written permission from Stokaro.
+- The code that only the Windows and macOS applications use, in `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos`, `crates/shortcuts-macos` and `crates/preview-windows`, is source-available under the [PolyForm Strict License 1.0.0](licenses/PolyForm-Strict-1.0.0.txt). You may read it, and build and use the applications with it for personal and other noncommercial purposes. Changing it, sharing copies, reusing it and any commercial use need written permission from Stokaro.
 - Everything else, which includes the core, the command-line program, the shared interface and the Linux integration, is open source under the [MIT License](LICENSE).
 
 The Windows and macOS applications contain code under both licenses. The command-line program and the Linux application contain ArcForge code under MIT only. Versions published before this change were released under MIT and stay under it. This summary helps you read the licenses; their texts are what applies. The [licensing decision](docs/decisions/licensing.md) has the reasons and the rules for new code.

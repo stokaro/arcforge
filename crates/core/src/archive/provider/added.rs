@@ -19,9 +19,11 @@ use flate2::write::DeflateEncoder;
 use sha2::{Digest, Sha256};
 
 use super::super::folder;
-use super::super::inputs::InputStamp;
+use super::super::inputs::{DiskLink, InputStamp, link_parent, link_text, read_disk_link};
 use super::super::zip_metadata::EntryTime;
-use super::super::{ArchiveEntry, ArchiveError, ArchivePassword, CancellationToken, StagedInput};
+use super::super::{
+    ArchiveEntry, ArchiveError, ArchivePassword, CancellationToken, EntryKind, StagedInput,
+};
 use super::ProviderRecord;
 use super::crypt::{AES_METHOD, AES_VERSION, AesEncoder, AesField, ENCRYPTED_FLAG};
 use super::headers::{checked_write_end, classic_u32};
@@ -34,14 +36,34 @@ pub(super) fn metadata_matches(
     time: EntryTime,
     permissions: u32,
 ) -> bool {
+    let attributes = super::rewrite::external_attributes(permissions, entry.is_directory);
+    times_and_mode_match(entry, record, time, attributes >> 16)
+}
+
+/// [`metadata_matches`] for a new symbolic link entry.
+pub(super) fn link_metadata_matches(
+    entry: &ArchiveEntry,
+    record: &ProviderRecord,
+    time: EntryTime,
+    permissions: u32,
+) -> bool {
+    let attributes = super::rewrite::link_external_attributes(permissions);
+    entry.kind == EntryKind::Symlink && times_and_mode_match(entry, record, time, attributes >> 16)
+}
+
+fn times_and_mode_match(
+    entry: &ArchiveEntry,
+    record: &ProviderRecord,
+    time: EntryTime,
+    unix_mode: u32,
+) -> bool {
     let mut dos_time = [0; 4];
     dos_time[..2].copy_from_slice(&time.dos_time.to_le_bytes());
     dos_time[2..].copy_from_slice(&time.dos_date.to_le_bytes());
     entry.modified_time.utc_seconds == time.utc_seconds().map(i64::from)
         && record.local.header[10..14] == dos_time
         && record.raw.header[12..16] == dos_time
-        && entry.unix_mode
-            == Some(super::rewrite::external_attributes(permissions, entry.is_directory) >> 16)
+        && entry.unix_mode == Some(unix_mode)
 }
 
 pub(super) const STORED: u16 = 0;
@@ -491,6 +513,40 @@ pub(in crate::archive) fn verify_directory(input: &StagedInput) -> Result<(), Ar
         ));
     }
     input.verify_permissions(&metadata)
+}
+
+/// Read a staged symbolic link again, without following it, through its
+/// folder, and check that it is still the link that was staged: the same
+/// link with the same time, and the same target. Returns the target, which
+/// is all a writer stores of a link.
+pub(in crate::archive) fn verify_link(input: &StagedInput) -> Result<&str, ArchiveError> {
+    let Some(target) = input.link.as_deref() else {
+        return Err(unavailable(input, "is not a link".into()));
+    };
+    let open_error = |error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound => unavailable(input, "no longer exists".into()),
+        _ => unreadable(input, &error),
+    };
+    let (parent, leaf) = link_parent(&input.source).map_err(open_error)?;
+    let metadata = parent.symlink_metadata(leaf).map_err(open_error)?;
+    if !metadata.file_type().is_symlink() {
+        return Err(unavailable(input, "is no longer a link".into()));
+    }
+    let DiskLink::Symbolic(found, stamp) =
+        read_disk_link(&parent, leaf, &metadata).map_err(open_error)?
+    else {
+        return Err(unavailable(input, "is no longer a symbolic link".into()));
+    };
+    if !input.stamp.same_file(stamp) {
+        return Err(unavailable(
+            input,
+            "was replaced by another link after it was added".into(),
+        ));
+    }
+    if input.stamp != stamp || link_text(&found).as_deref() != Ok(target) {
+        return Err(changed(input));
+    }
+    Ok(target)
 }
 
 fn check_unchanged(file: &File, input: &StagedInput) -> Result<InputStamp, ArchiveError> {

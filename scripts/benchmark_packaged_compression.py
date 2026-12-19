@@ -213,7 +213,7 @@ def benchmark(bundle, lockfile, expected_source, output):
     info = json.loads((bundle / "BUILD-INFO.json").read_text())
     if info["source_commit"] != expected_source or info["source_dirty"] is not False:
         raise ValueError("The package does not match the requested clean source commit.")
-    cli = bundle / "arcforge-cli"
+    cli = bundle / "afc"
     product = json.loads(run([cli, "version", "--json"]).stdout)["data"]["version"]
     sevenzip = shutil.which("7zz") or shutil.which("7z")
     zstd = shutil.which("zstd")
@@ -248,8 +248,7 @@ def benchmark(bundle, lockfile, expected_source, output):
         observed_methods = set()
         for index in range(RUNS):
             archive = output / f"{recipe}-{index + 1}{suffix}"
-            arguments = ["create", "--format", format_name, *flags, "--output", archive.name,
-                         "--json", "--", ROOT]
+            arguments = ["create", "--format", format_name, *flags, "--json", "--", archive.name, ROOT]
             sample = timed_create(cli, arguments, output)
             verified, methods = independent_inventory(archive, recipe, output / "verify", sevenzip, zstd)
             if verified != expected:

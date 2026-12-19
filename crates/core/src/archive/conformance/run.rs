@@ -12,6 +12,7 @@ use crate::archive::rar::RarWriteOptions;
 use crate::archive::sevenz::SevenZipWriteOptions;
 use crate::archive::stream::{StreamFormat, StreamWriteOptions};
 use crate::archive::tar::{TarVariant, TarWriteOptions};
+use crate::archive::wim::WimWriteOptions;
 use crate::archive::{
     AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveCapability, ArchiveEdits,
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
@@ -453,6 +454,7 @@ impl Run<'_> {
         let format = match spec.writer.as_str() {
             "zip" => CreateFormat::Zip,
             "cab" => CreateFormat::Cab,
+            "wim" => CreateFormat::Wim(WimWriteOptions::default()),
             "7z" => CreateFormat::SevenZip(SevenZipWriteOptions::default()),
             "rar" => CreateFormat::Rar(RarWriteOptions::default()),
             "stream" => CreateFormat::Stream(stream_options(spec.stream.as_deref().unwrap())),

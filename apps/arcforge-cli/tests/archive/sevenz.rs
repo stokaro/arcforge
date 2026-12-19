@@ -116,7 +116,7 @@ fn packed_lzma2_reads_without_a_tool_on_path() {
     )
     .unwrap();
     let result = success(
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+        Command::new(env!("CARGO_BIN_EXE_afc"))
             .args(["preview", "--entry", "4", "--json", "--"])
             .arg(&path)
             .current_dir(&fixture.0)
@@ -156,7 +156,7 @@ fn reference_solid_filters_decode_both_members_without_an_external_program() {
         let destination = fixture.0.join("extracted");
         fs::write(&path, &original).unwrap();
         let checked = success(
-            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+            Command::new(env!("CARGO_BIN_EXE_afc"))
                 .args(["test", "--json", "--"])
                 .arg(&path)
                 .current_dir(&fixture.0)
@@ -239,12 +239,10 @@ fn cli_creates_and_reopens_a_7z_without_an_external_program() {
 
         let path = fixture.0.join("created.7z");
         let create = || {
-            Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-                .args([
-                    "create", "--format", "7z", "--level", level, "--json", "--output",
-                ])
-                .arg(&path)
+            Command::new(env!("CARGO_BIN_EXE_afc"))
+                .args(["create", "--format", "7z", "--level", level, "--json"])
                 .arg("--")
+                .arg(&path)
                 .arg(&docs)
                 .env("PATH", "")
                 .output()
@@ -287,12 +285,10 @@ fn written_lzma2_supports_matches_past_the_previous_dictionary_power_of_two() {
     fs::write(&source, &data).unwrap();
     let path = fixture.0.join("dictionary.7z");
     success(
-        Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-            .args([
-                "create", "--format", "7z", "--level", "9", "--json", "--output",
-            ])
-            .arg(&path)
+        Command::new(env!("CARGO_BIN_EXE_afc"))
+            .args(["create", "--format", "7z", "--level", "9", "--json"])
             .arg("--")
+            .arg(&path)
             .arg(&source)
             .output()
             .unwrap(),
@@ -311,7 +307,7 @@ fn sevenz_creation_does_not_publish_when_verification_exceeds_its_read_budget() 
     let source = fixture.0.join("input.txt");
     fs::write(&source, b"source data").unwrap();
     let path = fixture.0.join("budget.7z");
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args([
             "create",
             "--format",
@@ -319,10 +315,9 @@ fn sevenz_creation_does_not_publish_when_verification_exceeds_its_read_budget() 
             "--max-read-bytes",
             "32",
             "--json",
-            "--output",
         ])
-        .arg(&path)
         .arg("--")
+        .arg(&path)
         .arg(&source)
         .output()
         .unwrap();
@@ -333,11 +328,12 @@ fn sevenz_creation_does_not_publish_when_verification_exceeds_its_read_budget() 
 }
 
 /// Run `create` with `args` over `sources`, with no display.
-fn create_from(sources: &[&Path], args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+fn create_from(archive: &Path, sources: &[&Path], args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("create")
         .args(args)
         .arg("--")
+        .arg(archive)
         .args(sources)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
@@ -356,14 +352,9 @@ fn a_7z_opens_by_its_format_and_inside_a_tar() {
     fs::write(docs.join("Guide.txt"), b"ArcForge nested 7z\n").unwrap();
     let archive = fixture.0.join("inner.7z");
     success(create_from(
+        &archive,
         &[&docs],
-        &[
-            "--json",
-            "--format",
-            "7z",
-            "--output",
-            archive.to_str().unwrap(),
-        ],
+        &["--json", "--format", "7z"],
     ));
     for choice in ["7z", "7Z", "7z@0", "sevenz-rust2"] {
         let info = success(cli("info", &archive, &["--json", "--open-as", choice]));
@@ -372,14 +363,9 @@ fn a_7z_opens_by_its_format_and_inside_a_tar() {
 
     let outer = fixture.0.join("outer.tar");
     success(create_from(
+        &outer,
         &[&archive],
-        &[
-            "--json",
-            "--format",
-            "tar",
-            "--output",
-            outer.to_str().unwrap(),
-        ],
+        &["--json", "--format", "tar"],
     ));
     let listed = success(cli("list", &outer, &["--json"]));
     let inner = listed["data"]["entries"]
@@ -416,10 +402,10 @@ fn a_7z_with_a_header_over_the_background_allowance_is_created_and_reopened() {
         fs::write(docs.join(format!("{index:05}-{}.txt", "b".repeat(120))), []).unwrap();
     }
     let path = fixture.0.join("names.7z");
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .args(["create", "--format", "7z", "--json", "--output"])
-        .arg(&path)
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["create", "--format", "7z", "--json"])
         .arg("--")
+        .arg(&path)
         .arg(&docs)
         .output()
         .unwrap();
@@ -618,22 +604,14 @@ fn self_extracting_needs_a_7z_without_a_password() {
     let input = fixture.0.join("input.txt");
     fs::write(&input, b"inside").unwrap();
     let path = fixture.0.join("setup.exe");
-    let output = path.to_str().unwrap();
     for (args, message) in [
         (
-            vec!["--self-extracting", "--json", "--output", output],
-            "add --format 7z",
+            vec!["--self-extracting", "--json"],
+            "does not say the format of the new archive: add '--format'",
         ),
         (
-            vec![
-                "--format",
-                "zip",
-                "--self-extracting",
-                "--json",
-                "--output",
-                output,
-            ],
-            "add --format 7z",
+            vec!["--format", "zip", "--self-extracting", "--json"],
+            "'--self-extracting' does not apply to zip. It is for 7z",
         ),
         (
             vec![
@@ -642,10 +620,8 @@ fn self_extracting_needs_a_7z_without_a_password() {
                 "--self-extracting",
                 "--password-stdin",
                 "--json",
-                "--output",
-                output,
             ],
-            "cannot have a password",
+            "'--self-extracting' cannot be combined with '--password-stdin'",
         ),
         (
             vec![
@@ -655,13 +631,11 @@ fn self_extracting_needs_a_7z_without_a_password() {
                 "--preset",
                 "Normal",
                 "--json",
-                "--output",
-                output,
             ],
-            "not part of a preset",
+            "'--self-extracting' cannot be combined with '--preset'",
         ),
     ] {
-        let refused = create_from(&[&input], &args);
+        let refused = create_from(&path, &[&input], &args);
         assert_eq!(refused.status.code(), Some(2), "{args:?}");
         let value: Value = serde_json::from_slice(&refused.stderr).unwrap();
         let text = value["data"]["error"]["message"].as_str().unwrap();
@@ -680,15 +654,9 @@ fn self_extracting_archives_are_created_only_on_windows() {
     fs::write(&input, b"inside").unwrap();
     let output = fixture.0.join("setup.exe");
     let refused = archive_failure(create_from(
+        &output,
         &[&input],
-        &[
-            "--format",
-            "7z",
-            "--self-extracting",
-            "--json",
-            "--output",
-            output.to_str().unwrap(),
-        ],
+        &["--format", "7z", "--self-extracting", "--json"],
     ));
     let detail = refused["data"]["error"]["detail"].as_str().unwrap();
     assert!(detail.contains("only ArcForge for Windows"), "{detail}");
@@ -703,23 +671,16 @@ fn self_extracting_archives_start_with_the_program_beside_the_cli() {
     let fixture = Fixture::new();
     let package = fixture.0.join("package");
     fs::create_dir(&package).unwrap();
-    let packaged = package.join("arcforge-cli.exe");
-    fs::copy(env!("CARGO_BIN_EXE_arcforge-cli"), &packaged).unwrap();
+    let packaged = package.join("afc.exe");
+    fs::copy(env!("CARGO_BIN_EXE_afc"), &packaged).unwrap();
     let input = fixture.0.join("input.txt");
     fs::write(&input, b"inside").unwrap();
     let output = fixture.0.join("setup.exe");
     let create = || {
         Command::new(&packaged)
-            .args([
-                "create",
-                "--format",
-                "7z",
-                "--self-extracting",
-                "--json",
-                "--output",
-            ])
-            .arg(&output)
+            .args(["create", "--format", "7z", "--self-extracting", "--json"])
             .arg("--")
+            .arg(&output)
             .arg(&input)
             .output()
             .unwrap()

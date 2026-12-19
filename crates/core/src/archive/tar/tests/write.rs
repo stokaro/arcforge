@@ -932,7 +932,13 @@ fn each_variant_states_what_it_holds() {
         created("tar-ustar"),
         record("tar-ustar", SupportOperation::Create),
     ] {
-        for limit in ["255 bytes", "8 GiB", "1970 to 2242", "whole seconds"] {
+        for limit in [
+            "255 bytes",
+            "link targets up to 100 bytes",
+            "8 GiB",
+            "1970 to 2242",
+            "whole seconds",
+        ] {
             assert!(text.contains(limit), "{limit}: {text}");
         }
     }
@@ -940,14 +946,14 @@ fn each_variant_states_what_it_holds() {
         created("tar-gnu"),
         record("tar-gnu", SupportOperation::Create),
     ] {
-        assert!(text.contains("any name and size"), "{text}");
+        assert!(text.contains("any name, link target and size"), "{text}");
         assert!(text.contains("whole seconds"), "{text}");
     }
     for text in [
         created("tar-pax"),
         record("tar-pax", SupportOperation::Create),
     ] {
-        assert!(text.contains("any name and size"), "{text}");
+        assert!(text.contains("any name, link target and size"), "{text}");
         assert!(text.contains("nanosecond"), "{text}");
     }
     assert!(record("tar-ustar", SupportOperation::Rewrite).contains("231 in a star header"));

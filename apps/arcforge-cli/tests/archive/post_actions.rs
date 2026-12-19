@@ -36,7 +36,7 @@ fn census(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
 }
 
 fn command(fixture: &Fixture, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
     command
         .args(args)
         .current_dir(&fixture.0)
@@ -71,10 +71,9 @@ fn inputs_move_after_the_archive_was_compared_and_the_plan_comes_first() {
         &fixture,
         &[
             "create",
+            "out/new.zip",
             "in/Project",
             "in/letter.txt",
-            "--output",
-            "out/new.zip",
             "--after-move-sources",
             "done",
             "--json",
@@ -112,9 +111,8 @@ fn a_kept_source_is_an_exit_code_of_its_own_beside_a_good_archive() {
     for json in [true, false] {
         let mut args = vec![
             "create",
-            "in/letter.txt",
-            "--output",
             if json { "out/a.zip" } else { "out/b.zip" },
+            "in/letter.txt",
             "--after-move-sources",
             "done",
         ];
@@ -123,7 +121,7 @@ fn a_kept_source_is_an_exit_code_of_its_own_beside_a_good_archive() {
         }
         let output = run(&fixture, &args);
         assert_eq!(output.status.code(), Some(19));
-        assert!(fixture.0.join(args[3]).exists());
+        assert!(fixture.0.join(args[1]).exists());
         assert_eq!(census(&fixture.0.join("in")), before);
         assert_eq!(census(&fixture.0.join("done")), done);
         if json {
@@ -199,7 +197,6 @@ fn a_plan_that_cannot_be_carried_out_stops_the_command_before_it_starts() {
         r#"{"version":1,"sources":{"action":"trash"},"delete":true}"#,
     )
     .unwrap();
-    let create = ["create", "in/Project", "--output"];
     for (args, why) in [
         (
             vec!["in/Project/new.zip", "--after-move-sources", "done"],
@@ -212,11 +209,11 @@ fn a_plan_that_cannot_be_carried_out_stops_the_command_before_it_starts() {
         (vec!["out/a.zip", "--after-run", "missing"], "is not there"),
         (
             vec!["out/a.zip", "--after-run-argument", "x"],
-            "need --after-run",
+            "need '--after-run'",
         ),
         (
             vec!["out/a.zip", "--after-reveal", "--after-reveal"],
-            "used once",
+            "'--after-reveal' was given more than once",
         ),
         (
             vec![
@@ -225,7 +222,7 @@ fn a_plan_that_cannot_be_carried_out_stops_the_command_before_it_starts() {
                 "--after-move-sources",
                 "done",
             ],
-            "choose one",
+            "cannot be combined with",
         ),
         (
             vec!["out/a.zip", "--after-plan", "newer.json"],
@@ -237,10 +234,13 @@ fn a_plan_that_cannot_be_carried_out_stops_the_command_before_it_starts() {
         ),
         (
             vec!["out/a.zip", "--after-plan", "extra.json", "--after-reveal"],
-            "holds every action",
+            "'--after-plan' has every action in it",
         ),
     ] {
-        let args: Vec<&str> = create.iter().copied().chain(args).collect();
+        let args: Vec<&str> = ["create", args[0], "in/Project"]
+            .into_iter()
+            .chain(args[1..].iter().copied())
+            .collect();
         let output = run(&fixture, &args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(output.stdout.is_empty());
@@ -286,9 +286,8 @@ fn a_dry_run_shows_the_plan_and_runs_nothing() {
     let before = census(&fixture.0);
     let args = [
         "create",
-        "in/Project",
-        "--output",
         "out/new.zip",
+        "in/Project",
         "--after-move-sources",
         "done",
         "--dry-run",
@@ -328,10 +327,12 @@ fn each_separate_archive_lets_its_own_input_go() {
         &fixture,
         &[
             "create",
+            "--each",
+            "out",
+            "--format",
+            "zip",
             "in/Project",
             "in/letter.txt",
-            "--separate-into",
-            "out",
             "--after-move-sources",
             "done",
             "--json",
@@ -403,9 +404,8 @@ mod programs {
         );
         let args = [
             "create",
-            "in/Project",
-            "--output",
             "out/-new.zip",
+            "in/Project",
             "--after-run",
             "tool",
             "--after-run-argument",
@@ -487,9 +487,8 @@ mod programs {
             &fixture,
             &[
                 "create",
-                "in/Project",
-                "--output",
                 "out/new.zip",
+                "in/Project",
                 "--after-run",
                 "tool",
                 "--after-move-sources",
@@ -544,11 +543,10 @@ mod programs {
         }
     }
 
-    const CREATE: [&str; 9] = [
+    const CREATE: [&str; 8] = [
         "create",
-        "in/Project",
-        "--output",
         "out/new.zip",
+        "in/Project",
         "--after-run",
         "tool",
         "--after-move-sources",
@@ -643,7 +641,7 @@ mod programs {
         let mut shell = Command::new("/bin/sh");
         shell
             .args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
-            .arg(env!("CARGO_BIN_EXE_arcforge-cli"))
+            .arg(env!("CARGO_BIN_EXE_afc"))
             .args(CREATE)
             .current_dir(&fixture.0);
         let process = started(&fixture, shell);
@@ -664,10 +662,9 @@ fn the_trash_of_the_desktop_takes_the_sources() {
     let before = census(&fixture.0.join("in"));
     let args = [
         "create",
+        "out/new.zip",
         "in/Project",
         "in/letter.txt",
-        "--output",
-        "out/new.zip",
         "--after-trash-sources",
     ];
     // Without the program for it, the command does not even start.

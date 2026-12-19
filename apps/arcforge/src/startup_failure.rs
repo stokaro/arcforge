@@ -33,10 +33,10 @@ pub(crate) struct Report {
 pub(crate) fn report(cause: Cause, details: String, arm: bool) -> Report {
     let content = match (cause, arm) {
         (Cause::Graphics, true) => {
-            "ArcForge draws its window with OpenGL 2.0 or later, and Windows did not provide it. On Windows on Arm, install the OpenCL, OpenGL, and Vulkan Compatibility Pack from the Microsoft Store, or update the graphics driver from the PC maker. arcforge-cli works without it."
+            "ArcForge draws its window with OpenGL 2.0 or later, and Windows did not provide it. On Windows on Arm, install the OpenCL, OpenGL, and Vulkan Compatibility Pack from the Microsoft Store, or update the graphics driver from the PC maker. afc, the command-line program, works without it."
         }
         (Cause::Graphics, false) => {
-            "ArcForge draws its window with OpenGL 2.0 or later, and Windows did not provide it. Install or update the graphics driver from the PC maker or the graphics card maker; a virtual or remote machine may need its 3D acceleration turned on. arcforge-cli works without it."
+            "ArcForge draws its window with OpenGL 2.0 or later, and Windows did not provide it. Install or update the graphics driver from the PC maker or the graphics card maker; a virtual or remote machine may need its 3D acceleration turned on. afc, the command-line program, works without it."
         }
         (Cause::Window, _) => {
             "Windows could not create the ArcForge window. Try again, and restart Windows if it happens again."
@@ -65,7 +65,10 @@ mod tests {
         assert!(x64.content.contains("OpenGL 2.0"));
         assert!(x64.content.contains("graphics driver"));
         assert!(!x64.content.contains("Compatibility Pack"));
-        assert!(x64.content.contains("arcforge-cli works without it"));
+        assert!(
+            x64.content
+                .contains("afc, the command-line program, works without it")
+        );
         assert_eq!(x64.details, "egui_glow requires opengl 2.0+");
         let arm = report(Cause::Graphics, String::new(), true);
         assert!(

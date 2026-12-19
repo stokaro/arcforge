@@ -1,0 +1,661 @@
+# ArcForge beside ouch and the system archivers
+
+[ouch](https://github.com/ouch-org/ouch) publishes a benchmark of six
+cases ([`benchmarks/results.md`](https://github.com/ouch-org/ouch/blob/7b082b59c550c66ca0a14e3f241e199f52c2b6a4/benchmarks/results.md)):
+creating and extracting a TAR, a TAR.GZ and a ZIP from the Rust 1.65.0
+source tree, each timed by hyperfine beside `tar`, `zip` and `unzip`. This
+page runs the same cases with ArcForge's `afc` added, on macOS arm64 and on
+Linux x86_64, with every row of a table from one run on one machine
+([#867](https://github.com/stokaro/arcforge/issues/867)).
+
+ArcForge was built from `efa0c12fe145fc9e2a5b254808bfdfc9d86987a7`. On these
+two machines `afc` was slower than ouch or the system tool in every case it
+completed, and its TAR of the full tree failed the round trip because `afc
+create` leaves out symbolic links. The [causes](#causes) section names what
+the profiles show for each case, and [follow-up tasks](#follow-up-tasks)
+lists the work they suggest.
+
+The [TAR.GZ extraction with `--preserve-metadata`](#metadata-out-of-archive-order)
+took 7.45 s on the Mac instead of 0.42 s, because of a bug: the entries were
+re-sorted and every step backward restarted the gzip decoder. d3d52d570
+fixes it in the pull request that adds this page; with that build the same extraction uses 0.20
+to 0.25 s of user time on both hosts. The tables keep the efa0c12f numbers.
+
+zstd is not part of this comparison. ouch's results also list zstd cases;
+they are left out here.
+
+## Method
+
+`scripts/benchmark_ouch_comparison.py` runs the six cases. It follows ouch's
+[`setup-benchmarks.sh`](https://github.com/ouch-org/ouch/blob/7b082b59c550c66ca0a14e3f241e199f52c2b6a4/benchmarks/setup-benchmarks.sh)
+and [`run-benchmarks.sh`](https://github.com/ouch-org/ouch/blob/7b082b59c550c66ca0a14e3f241e199f52c2b6a4/benchmarks/run-benchmarks.sh):
+
+- The input is `git clone -b 1.65.0 --depth 1` of rust-lang/rust, commit
+  `897e37553bba8b42751c67658967889d11ecd120`, copied without `.git` as
+  `rust`, and its `compiler` folder copied as `compiler`. `rust` holds
+  36,804 files (90,117,407 bytes), 2 symbolic links and 2,716 folders;
+  `compiler` holds 2,163 files (23,015,556 bytes) and 324 folders. The
+  report records a SHA-256 of each tree's sorted path, type and content
+  digest list: `981228a8…a87a2f` for `rust` and `e6994938…f9441796eb4744f8ed40dcf6b863`
+  for `compiler`, the same on both hosts. Nothing of the tree is committed.
+- TAR uses `rust`; TAR.GZ and ZIP use `compiler`.
+- hyperfine 2.0.0 runs each case with `--warmup 4` and its default number of
+  runs (at least 10 and at least 3 seconds), and a `--prepare` command that
+  removes the previous output. Each command runs without a shell, with
+  `PATH` set to the folders of `afc` and `ouch` and then `/usr/bin:/bin`,
+  `LC_ALL=C`, and `HOME` and `TMPDIR` in the work folder. Output goes to
+  `/dev/null`, hyperfine's default.
+- Each case has ArcForge's command, ouch's command and the system tool's
+  command from ouch's script, word for word. Beside them the driver adds a
+  quiet variant of every command that prints one line per name, and, for
+  extraction, `afc extract --preserve-metadata`, explained under
+  [fairness](#fairness).
+- Relative time is a row's mean divided by the fastest mean in the case.
+  CPU/wall is the mean user plus system time divided by the mean wall
+  time: a value above 1 means the command used more than one core.
+
+Before the timed runs, the driver runs each command once more and checks
+what it wrote with Python's own `zipfile`, `tarfile` and `gzip` modules,
+which share no code with any of the tools. Each archive must hold exactly
+the input tree: the same paths, the same SHA-256 of every file, the same
+link targets and the same folders. Each extracted tree must match the input
+the same way, read from disk. A command that fails this check is reported
+as a failure and is not timed.
+
+Before each case the driver waits until the 1-minute load average is below
+3 and no `cargo`, `rustc` or `xtask` process runs, and it records the load
+before and after the case.
+
+## Fairness
+
+- **One archive to extract.** Each extraction case reads one archive made
+  once by the system tool (`tar -cf`, `tar -czf`, `zip -q -r`). ouch's
+  script makes it with ouch. The archive was read back by the independent
+  reader before use.
+- **Printing every name.** `tar -v`, `zip` and `unzip` without `-q`, and
+  ouch without `--quiet` print one line per entry, and the time includes
+  it. Each such command has a quiet row beside it. `afc` prints a summary
+  only.
+- **Metadata on extraction.** `tar`, `unzip` and ouch restore modification
+  times and permissions by default (`utimensat` and `fchmod` in their
+  traces; ouch sets the times of files, not folders). `afc extract` does so
+  only with `--preserve-metadata`, so that row is the comparable one.
+- **Checks only ArcForge makes.** `afc create` writes the archive under a
+  temporary name, flushes it to disk, reads it back and checks every entry,
+  and only then gives it its name. `afc extract` checks each file against
+  the archive's checksum while it writes, where the format has one, refuses
+  names and links that lead out of the folder, and never follows a link in
+  the destination. The other
+  tools do none of the flushes or the read-back.
+- **macOS extended attributes.** Every input file on the Mac carries a
+  `com.apple.provenance` attribute that the system adds to files this
+  session's processes write. macOS `tar` stores extended attributes as an
+  AppleDouble `._` entry per file, which doubled the entries of its archive
+  in a trial run. The driver sets `COPYFILE_DISABLE=1` on macOS so `tar`
+  stores no `._` entries, as ArcForge and ouch do. It still writes the
+  attribute into a PAX header of every entry, which makes its TAR of `rust`
+  160,708,096 bytes; as a user other than root it does not restore
+  attributes on extraction.
+- **Warm caches.** As in ouch's script, nothing empties the file system
+  cache; the four warm-up runs fill it.
+
+### Methods, levels and threads
+
+| Tool | TAR | TAR.GZ | ZIP | Threads |
+| --- | --- | --- | --- | --- |
+| `afc` 0.1.0-dev | PAX: an extended header per entry with the time to the nanosecond; owners 0; links, devices and FIFOs left out | Deflate level 6 (flate2 1.1.11 with miniz_oxide), one gzip member | Deflate level 6 (zip 9.8.2, flate2 with miniz_oxide); folders stored | Create on one core (CPU/wall 0.91–0.99); TAR.GZ extraction decodes on a second thread (1.07–1.35) |
+| ouch 0.8.3 | tar crate, GNU headers; links stored as links | gzp `ParCompress` at flate2's default level, 6; ouch builds flate2 with zlib-rs | zip crate 8.6 with `deflate-flate2-zlib-rs`, Deflate at its default level; ZIP64 extra fields on every entry | gzip on every logical CPU (11 on the Mac, 8 on the laptop); otherwise one |
+| macOS `tar` (bsdtar 3.5.3, libarchive 3.7.4) | restricted PAX; here a PAX header per entry for the time and the `com.apple.provenance` attribute | zlib 1.2.12, default level (6) | — | One |
+| GNU tar 1.35 | GNU format | pipes through `gzip` 1.14, level 6, in a second process | — | Two processes with `-z` |
+| Info-ZIP Zip 3.0, UnZip 6.00 | — | — | Deflate level 6; a file that does not shrink is stored | One |
+
+The ouch settings come from its 0.8.3 source: `src/commands/compress.rs`
+builds gzp with `Compression::default()` and `logical_thread_count()`,
+`src/archive/zip.rs` uses `SimpleFileOptions::default().large_file(true)`,
+and the default `use_zlib` feature selects `flate2/zlib-rs`.
+CPU/wall in the tables confirms the thread counts that matter: ouch's
+TAR.GZ create used 5.75 cores on the laptop and 3.51 on the Mac, GNU tar
+with `-z` 1.06.
+
+## macOS arm64
+
+A MacBook Pro (Mac15,6) with an Apple M3 Pro (5 performance and 6
+efficiency cores) and 36 GB of memory, on AC power. macOS 27.2.1 (26B131),
+APFS on the internal SSD; the work folder was on the Data volume. macOS
+`tar` (bsdtar 3.5.3, libarchive 3.7.4, zlib 1.2.12), Info-ZIP Zip 3.0 and
+UnZip 6.00 with Apple's changes, all from `/usr/bin`; ouch 0.8.3
+(`ouch-aarch64-apple-darwin.tar.gz`, SHA-256
+`969c1bd9105b5033cc9cac0a37c011d23482948d681b43f97c6f79311f3263d0`),
+hyperfine 2.0.0 (`hyperfine-v2.0.0-aarch64-apple-darwin.tar.gz`,
+`590b839cfea386b384ce0b42d16daf2910277cf30950656194bb3a5f20dea81e`), Python
+3.15.2 for the checks.
+
+`afc` came from `cargo xtask package --target aarch64-apple-darwin --variant
+free --release` at the clean commit: `arcforge-0.1.0-dev-aarch64-apple-darwin-free.zip`,
+SHA-256 `8545c1c75ea6153370872ea35c7cf26fc3bf2b68284a7e60943cb6289980fc78`,
+checked against its sidecar; `BUILD-INFO.json` names the commit and
+`source_dirty: false`.
+
+The Mac is shared with other work, and its load was rarely below 3. The
+first five cases ran between 11:24 and 17:17 local time on 2026-12-18, each
+started by the driver's check (load below 3, no `cargo`, `rustc` or
+`xtask`). The case itself raises the load: a minute-by-minute record showed
+5.3 to 8.5 during TAR extract, when macOS's file system event and Spotlight
+services also handled the 39,522 new files, and 2.7 to 4.4 during the
+shorter cases. After ZIP create the driver waited from 17:17 to 22:45 without
+a quiet minute: the 1-minute load had a median of 21 and a maximum of 308,
+with other sessions' builds. ZIP extract was then timed without the wait,
+with 20 runs, at a load of 13 to 26 with `cargo` and `rustc` running, so
+its row is marked below. The validations of the first five cases come from
+a second, untimed run of the driver on the same package and inputs; macOS
+`tar` writes the time into the gzip header, so only the TAR.GZ input of that
+run differs from the timed one, which the report lists
+([report](ouch-comparison/macos-arm64/report.json)).
+
+| Case | Command | Mean ± σ | Min | Max | Relative | CPU/wall | Archive bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TAR create | `afc create output.tar rust` | failed round trip | | | | | 160,706,560 |
+| TAR create | `ouch compress rust output.tar` | 1.733 s ± 74.7 ms | 1.642 s | 1.844 s | 1.01 | 1.03 | 120,519,168 |
+| TAR create | `ouch compress --quiet rust output.tar` | 1.720 s ± 45.4 ms | 1.669 s | 1.790 s | 1.00 | 1.05 | 120,519,168 |
+| TAR create | `tar -cvf output.tar rust` | 3.103 s ± 318.1 ms | 2.754 s | 3.593 s | 1.80 | 0.95 | 160,708,096 |
+| TAR create | `tar -cf output.tar rust` | 2.782 s ± 64.5 ms | 2.688 s | 2.875 s | 1.62 | 0.98 | 160,708,096 |
+| TAR extract | `afc extract input.tar -o output` | 6.446 s ± 361.7 ms | 6.133 s | 7.380 s | 1.78 | 0.98 | 160,708,096 |
+| TAR extract | `afc extract input.tar -o output --preserve-metadata` | 9.366 s ± 309.4 ms | 9.096 s | 10.192 s | 2.59 | 0.98 | 160,708,096 |
+| TAR extract | `ouch decompress input.tar --dir output` | 4.769 s ± 762.5 ms | 4.220 s | 6.755 s | 1.32 | 0.99 | 160,708,096 |
+| TAR extract | `ouch decompress --quiet input.tar --dir output` | 4.637 s ± 273.9 ms | 4.313 s | 5.143 s | 1.28 | 1.01 | 160,708,096 |
+| TAR extract | `tar -xv -C output -f input.tar` | 3.647 s ± 201.1 ms | 3.419 s | 4.071 s | 1.01 | 0.96 | 160,708,096 |
+| TAR extract | `tar -x -C output -f input.tar` | 3.612 s ± 244.1 ms | 3.291 s | 4.101 s | 1.00 | 0.96 | 160,708,096 |
+| TAR.GZ create | `afc create output.tar.gz compiler` | 621.2 ms ± 8.2 ms | 611.4 ms | 633.5 ms | 6.44 | 0.99 | 5,374,435 |
+| TAR.GZ create | `ouch compress compiler output.tar.gz` | 96.5 ms ± 2.0 ms | 93.2 ms | 100.3 ms | 1.00 | 3.51 | 5,455,200 |
+| TAR.GZ create | `ouch compress --quiet compiler output.tar.gz` | 99.3 ms ± 4.0 ms | 92.6 ms | 114.5 ms | 1.03 | 3.45 | 5,455,200 |
+| TAR.GZ create | `tar -cvzf output.tar.gz compiler` | 568.9 ms ± 8.4 ms | 561.2 ms | 588.2 ms | 5.90 | 0.99 | 5,444,035 |
+| TAR.GZ create | `tar -czf output.tar.gz compiler` | 556.9 ms ± 11.0 ms | 550.5 ms | 587.6 ms | 5.77 | 1.00 | 5,444,035 |
+| TAR.GZ extract | `afc extract input.tar.gz -o output` | 421.8 ms ± 12.5 ms | 407.9 ms | 451.0 ms | 1.67 | 1.12 | 5,444,035 |
+| TAR.GZ extract | `afc extract input.tar.gz -o output --preserve-metadata` (a bug, fixed in this pull request by d3d52d570; [below](#metadata-out-of-archive-order)) | 7.454 s ± 19.9 ms | 7.424 s | 7.475 s | 29.51 | 1.07 | 5,444,035 |
+| TAR.GZ extract | `ouch decompress input.tar.gz --dir output` | 344.5 ms ± 16.0 ms | 320.2 ms | 369.6 ms | 1.36 | 0.98 | 5,444,035 |
+| TAR.GZ extract | `ouch decompress --quiet input.tar.gz --dir output` | 333.4 ms ± 16.4 ms | 318.2 ms | 372.0 ms | 1.32 | 1.00 | 5,444,035 |
+| TAR.GZ extract | `tar -xvz -C output -f input.tar.gz` | 266.3 ms ± 17.4 ms | 248.2 ms | 311.8 ms | 1.05 | 0.97 | 5,444,035 |
+| TAR.GZ extract | `tar -xz -C output -f input.tar.gz` | 252.6 ms ± 6.1 ms | 242.9 ms | 262.9 ms | 1.00 | 0.98 | 5,444,035 |
+| ZIP create | `afc create output.zip compiler` | 630.3 ms ± 12.8 ms | 615.6 ms | 656.7 ms | 2.20 | 0.97 | 6,300,810 |
+| ZIP create | `ouch compress compiler output.zip` | 286.9 ms ± 5.8 ms | 280.2 ms | 296.7 ms | 1.00 | 1.02 | 6,315,881 |
+| ZIP create | `ouch compress --quiet compiler output.zip` | 289.7 ms ± 4.8 ms | 282.7 ms | 295.4 ms | 1.01 | 1.02 | 6,315,881 |
+| ZIP create | `zip output.zip -r compiler` | 406.1 ms ± 7.8 ms | 399.4 ms | 421.8 ms | 1.42 | 1.00 | 6,359,222 |
+| ZIP create | `zip -q -r output.zip compiler` | 403.2 ms ± 8.0 ms | 394.5 ms | 417.0 ms | 1.41 | 1.00 | 6,359,222 |
+| ZIP extract, under load | `afc extract input.zip -o output` | 1.063 s ± 172.8 ms | 797.6 ms | 1.438 s | 2.70 | 0.73 | 6,359,222 |
+| ZIP extract, under load | `afc extract input.zip -o output --preserve-metadata` | 1.220 s ± 396.9 ms | 863.6 ms | 2.178 s | 3.09 | 0.77 | 6,359,222 |
+| ZIP extract, under load | `ouch decompress input.zip --dir output` | 448.7 ms ± 317.1 ms | 297.3 ms | 1.606 s | 1.14 | 0.74 | 6,359,222 |
+| ZIP extract, under load | `ouch decompress --quiet input.zip --dir output` | 394.5 ms ± 38.5 ms | 328.4 ms | 484.7 ms | 1.00 | 0.97 | 6,359,222 |
+| ZIP extract, under load | `unzip input.zip -d output` | 426.6 ms ± 62.6 ms | 365.9 ms | 549.9 ms | 1.08 | 0.92 | 6,359,222 |
+| ZIP extract, under load | `unzip -q input.zip -d output` | 544.1 ms ± 151.1 ms | 377.4 ms | 895.0 ms | 1.38 | 0.83 | 6,359,222 |
+
+In short, the fastest row of each tool:
+
+| Case | afc | Fastest ouch | Fastest system tool | afc vs ouch | afc vs system |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TAR create | failed round trip | 1.720 s | 2.782 s | | |
+| TAR extract | 6.446 s | 4.637 s | 3.612 s | 1.39× | 1.78× |
+| TAR.GZ create | 621.2 ms | 96.5 ms | 556.9 ms | 6.44× | 1.12× |
+| TAR.GZ extract | 421.8 ms | 333.4 ms | 252.6 ms | 1.26× | 1.67× |
+| ZIP create | 630.3 ms | 286.9 ms | 403.2 ms | 2.20× | 1.56× |
+| ZIP extract, under load | 1.063 s | 394.5 ms | 426.6 ms | 2.70× | 2.49× |
+
+ZIP extract was timed at a load of 13 to 26 and is less reliable than the
+other rows: its standard deviation reaches 70 percent of the mean for ouch.
+Its medians of 20 runs are 1.042 s for `afc`, 1.024 s with
+`--preserve-metadata`, 345 ms and 382 ms for ouch, and 397 ms and 492 ms for
+UnZip; the table gives mean, standard deviation, minimum and maximum. The
+median user time varies less: 143 ms for `afc`, 54 to 62 ms for ouch and
+140 to 147 ms for UnZip, against a median system time of 625 ms for `afc`
+and 242 to 319 ms for the others. The 1-minute load was 24.4 before the
+case and 13.0 after it.
+
+## Linux x86_64
+
+A MacBook Air (MacBookAir9,1) with an Intel Core i7-1060NG7 (4 cores, 8
+threads, 1.2 GHz base, 3.8 GHz turbo), 16 GB of memory and an APPLE SSD
+AP1024N, on AC power with the `powersave` governor. Ubuntu 26.04.1 LTS,
+kernel 7.3.8-1-t2-resolute, ext4 on `/`. GNU tar 1.35, gzip 1.14, Info-ZIP
+Zip 3.0 and UnZip 6.00 from `/usr/bin`, ouch 0.8.3
+(`ouch-x86_64-unknown-linux-gnu.tar.gz`, SHA-256
+`f0664cbb3bf8c5c781637da2c8bb86b4561a8709f7e10ddb1188150e68e619a7`),
+hyperfine 2.0.0 (`hyperfine-v2.0.0-x86_64-unknown-linux-gnu.tar.gz`,
+`ae2beda2ac99c098427e4f755244552daf20e514422889cca6d44421e2d93c87`), Python
+3.14.4 for the checks.
+
+`afc` here is not a package. `cargo xtask package --target
+x86_64-unknown-linux-gnu --release` stopped because the laptop has no
+`pkg-config`, which `glib-sys` of the desktop build needs, and nothing could
+be installed there. The CLI was built from the same clean commit with
+`cargo build --locked --release --target x86_64-unknown-linux-gnu -p
+arcforge-cli` and Rust 1.100.1 (binary SHA-256
+`e1282ec20626c74cf1a682f31bac2ab5f72200530e5b5d16015217919ded8619`). The
+packager passes the same flags but builds the desktop app in the same Cargo
+invocation, so some shared dependencies get more features there; per `cargo
+tree -e features`, flate2 gains `default` and `runtime_detection` and
+`simd-adler32` gains `std`. The report records the binary as a development
+build.
+
+The run started at 09:47 UTC on 2026-12-18. The 1-minute load was 1.9–2.4
+before and after each case, most of it from the driver's own checks just
+before; no build ran. The laptop's times vary more than those of the Mac's
+first five cases: the standard deviation is 9.6 percent of the mean in the
+median row and up to 36 percent, against 2.8 and 16 percent on the Mac.
+
+| Case | Command | Mean ± σ | Min | Max | Relative | CPU/wall | Archive bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TAR create | `afc create output.tar rust` | failed round trip | | | | | 160,706,560 |
+| TAR create | `ouch compress rust output.tar` | 880.7 ms ± 162.4 ms | 708.9 ms | 1.298 s | 2.26 | 1.29 | 120,519,168 |
+| TAR create | `ouch compress --quiet rust output.tar` | 804.8 ms ± 77.4 ms | 712.4 ms | 952.4 ms | 2.06 | 1.28 | 120,519,168 |
+| TAR create | `tar -cvf output.tar rust` | 390.3 ms ± 34.7 ms | 353.9 ms | 472.4 ms | 1.00 | 1.00 | 120,524,800 |
+| TAR create | `tar -cf output.tar rust` | 402.3 ms ± 143.1 ms | 309.7 ms | 791.6 ms | 1.03 | 1.00 | 120,524,800 |
+| TAR extract | `afc extract input.tar -o output` | 2.630 s ± 239.8 ms | 2.393 s | 3.200 s | 2.74 | 1.00 | 120,524,800 |
+| TAR extract | `afc extract input.tar -o output --preserve-metadata` | 3.604 s ± 272.1 ms | 3.398 s | 4.133 s | 3.75 | 1.00 | 120,524,800 |
+| TAR extract | `ouch decompress input.tar --dir output` | 2.205 s ± 169.3 ms | 2.017 s | 2.569 s | 2.29 | 1.12 | 120,524,800 |
+| TAR extract | `ouch decompress --quiet input.tar --dir output` | 2.124 s ± 175.9 ms | 1.796 s | 2.371 s | 2.21 | 1.11 | 120,524,800 |
+| TAR extract | `tar -xv -C output -f input.tar` | 983.7 ms ± 161.8 ms | 848.5 ms | 1.405 s | 1.02 | 1.00 | 120,524,800 |
+| TAR extract | `tar -x -C output -f input.tar` | 960.9 ms ± 195.5 ms | 813.9 ms | 1.462 s | 1.00 | 0.99 | 120,524,800 |
+| TAR.GZ create | `afc create output.tar.gz compiler` | 1.294 s ± 187.8 ms | 1.150 s | 1.789 s | 7.71 | 0.96 | 5,358,952 |
+| TAR.GZ create | `ouch compress compiler output.tar.gz` | 167.8 ms ± 16.1 ms | 136.3 ms | 196.0 ms | 1.00 | 5.75 | 5,451,752 |
+| TAR.GZ create | `ouch compress --quiet compiler output.tar.gz` | 180.4 ms ± 20.4 ms | 157.0 ms | 220.8 ms | 1.08 | 5.53 | 5,451,752 |
+| TAR.GZ create | `tar -cvzf output.tar.gz compiler` | 804.6 ms ± 184.7 ms | 699.9 ms | 1.315 s | 4.80 | 1.06 | 5,281,917 |
+| TAR.GZ create | `tar -czf output.tar.gz compiler` | 784.1 ms ± 47.7 ms | 684.6 ms | 842.7 ms | 4.67 | 1.06 | 5,281,917 |
+| TAR.GZ extract | `afc extract input.tar.gz -o output` | 278.7 ms ± 99.5 ms | 209.7 ms | 546.5 ms | 2.17 | 1.35 | 5,281,917 |
+| TAR.GZ extract | `afc extract input.tar.gz -o output --preserve-metadata` | 337.2 ms ± 53.4 ms | 285.0 ms | 451.6 ms | 2.62 | 1.27 | 5,281,917 |
+| TAR.GZ extract | `ouch decompress input.tar.gz --dir output` | 189.6 ms ± 14.5 ms | 178.0 ms | 219.3 ms | 1.47 | 1.09 | 5,281,917 |
+| TAR.GZ extract | `ouch decompress --quiet input.tar.gz --dir output` | 200.7 ms ± 15.7 ms | 170.6 ms | 228.3 ms | 1.56 | 1.08 | 5,281,917 |
+| TAR.GZ extract | `tar -xvz -C output -f input.tar.gz` | 128.7 ms ± 14.5 ms | 107.8 ms | 152.8 ms | 1.00 | 1.56 | 5,281,917 |
+| TAR.GZ extract | `tar -xz -C output -f input.tar.gz` | 139.7 ms ± 45.4 ms | 100.4 ms | 253.5 ms | 1.09 | 1.55 | 5,281,917 |
+| ZIP create | `afc create output.zip compiler` | 1.080 s ± 67.8 ms | 959.8 ms | 1.187 s | 2.17 | 0.91 | 6,300,810 |
+| ZIP create | `ouch compress compiler output.zip` | 498.1 ms ± 46.8 ms | 430.8 ms | 579.6 ms | 1.00 | 1.04 | 6,315,881 |
+| ZIP create | `ouch compress --quiet compiler output.zip` | 546.3 ms ± 194.0 ms | 432.1 ms | 1.080 s | 1.10 | 1.04 | 6,315,881 |
+| ZIP create | `zip output.zip -r compiler` | 759.8 ms ± 46.1 ms | 679.9 ms | 835.5 ms | 1.53 | 1.00 | 6,359,222 |
+| ZIP create | `zip -q -r output.zip compiler` | 846.9 ms ± 124.0 ms | 718.9 ms | 1.133 s | 1.70 | 1.00 | 6,359,222 |
+| ZIP extract | `afc extract input.zip -o output` | 333.4 ms ± 19.4 ms | 305.9 ms | 361.1 ms | 1.60 | 1.00 | 6,359,222 |
+| ZIP extract | `afc extract input.zip -o output --preserve-metadata` | 426.2 ms ± 31.4 ms | 386.9 ms | 482.0 ms | 2.04 | 1.00 | 6,359,222 |
+| ZIP extract | `ouch decompress input.zip --dir output` | 208.6 ms ± 14.9 ms | 185.2 ms | 234.7 ms | 1.00 | 1.08 | 6,359,222 |
+| ZIP extract | `ouch decompress --quiet input.zip --dir output` | 213.3 ms ± 17.0 ms | 187.1 ms | 243.6 ms | 1.02 | 1.08 | 6,359,222 |
+| ZIP extract | `unzip input.zip -d output` | 297.5 ms ± 44.6 ms | 255.5 ms | 410.9 ms | 1.43 | 1.00 | 6,359,222 |
+| ZIP extract | `unzip -q input.zip -d output` | 279.6 ms ± 24.3 ms | 251.5 ms | 333.7 ms | 1.34 | 1.00 | 6,359,222 |
+
+In short, the fastest row of each tool:
+
+| Case | afc | Fastest ouch | Fastest system tool | afc vs ouch | afc vs system |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TAR create | failed round trip | 804.8 ms | 390.3 ms | | |
+| TAR extract | 2.630 s | 2.124 s | 960.9 ms | 1.24× | 2.74× |
+| TAR.GZ create | 1.294 s | 167.8 ms | 784.1 ms | 7.71× | 1.65× |
+| TAR.GZ extract | 278.7 ms | 189.6 ms | 128.7 ms | 1.47× | 2.17× |
+| ZIP create | 1.080 s | 498.1 ms | 759.8 ms | 2.17× | 1.42× |
+| ZIP extract | 333.4 ms | 208.6 ms | 279.6 ms | 1.60× | 1.19× |
+
+## Causes
+
+The Linux figures come from `strace -c -f` and GNU time on the laptop. The
+Mac has no `strace`, and this work did not use `dtruss`, which needs root
+(System Integrity Protection is enabled there). The macOS figures come from
+BSD `time -l` and the Time Profiler of `xctrace` 27.2, one run each with
+the package's `afc` ([summary](ouch-comparison/macos-arm64/profile.json)).
+A share is the percent of the process's 1 ms stack samples that were in a
+function or below it. The Mac's 1-minute load was 6.8 to 32 during the
+profiles, with other sessions' builds, so the shares say more than the
+durations of these runs.
+
+### TAR create
+
+`afc create output.tar rust` exits with success and reports `Skipped 2
+inputs`: ArcForge leaves out symbolic links when it creates an archive
+(`links_and_special_files` is `unsupported` in its metadata policy). The two
+links in `src/tools/clippy/rustc_tools_util` are missing from the archive,
+so the row is a failure. That is a difference of function, not of speed.
+[Follow-up task 1](#follow-up-tasks) has since made `afc create` store
+them as links.
+
+Timed apart from the comparison with the same hyperfine settings, it took
+2.079 s ± 92.8 ms (1.953–2.192 s, 10 runs) on the laptop
+([raw](ouch-comparison/linux-x86_64/afc-tar-create.json)), against 390 ms
+for `tar -cvf` and 805 ms for ouch. The profile shows where the time goes:
+
+- **Read-back.** `afc test` of the archive `afc` wrote takes 881 ms on the
+  laptop ([raw](ouch-comparison/linux-x86_64/afc-read-steps.json)), about
+  40 percent of the create. The read-back reads the archive one 512-byte
+  header block at a time: the create makes 427,042 reads for 301,659,687
+  bytes, 158,132 of them for 512 bytes and 70,865 each for 30 and 482.
+- **PAX headers.** Every entry gets an extended header, so the archive is
+  160,706,560 bytes against 120,524,800 for GNU tar: a third more to write,
+  flush and read back.
+- **Syscalls per entry.** 881,542 syscalls for 39,522 entries, 22.3 per
+  entry, against 6.8 for GNU tar. For each file `afc` checks every ancestor
+  folder with `statx` on its absolute path, opens the parent folder by its
+  absolute path, checks the file before opening it, after opening it and
+  after reading it, and reads one byte past its end to see that it did not
+  grow. The input tree is also walked once before writing, to plan the
+  archive. That is 4.1 `statx`, 2.2 folder opens and 10.8 reads per entry.
+- **Flushes.** Three `fsync` calls took 191 ms: the session journal, the
+  archive (145 ms) and the folder.
+- **Memory.** 120 MiB peak, against 3.4 MiB for GNU tar and 11 MiB for
+  ouch.
+
+On the Mac the failed row was timed the same way after the profiles, at a
+load of 7 to 9: 2.576 s ± 151.5 ms (2.360–2.790 s, 10 runs;
+[raw](ouch-comparison/macos-arm64/afc-tar-create.json)), against 1.720 s
+for ouch and 2.782 s for `tar -cf`, which also writes a PAX header per
+entry, for the extended attribute. The system time is 1.918 s for `afc`,
+1.643 s for ouch and 2.395 s for `tar`; the user time 528 ms, 158 ms and
+340 ms. 80 percent of `afc`'s samples are in the kernel. Opening the input
+files takes 48 percent (`open_input`): 18 percent in `open` with a path
+and 25 percent in `openat`. The planning walk takes 15 percent and the
+read-back 19 percent; `afc test` of the archive takes 420 ms
+([raw](ouch-comparison/macos-arm64/afc-read-steps.json)). Peak RSS is
+130 MiB against 4.5 MiB for ouch.
+
+### TAR extract
+
+`afc` took 2.630 s on the laptop, against 961 ms for `tar -x` (2.74×) and
+2.124 s for ouch (1.24×). With `--preserve-metadata`, the comparable row,
+3.604 s.
+
+- **Index before extracting.** Opening the TAR reads all 39,522 headers
+  first. `afc list input.tar` alone takes 466 ms, 388 ms of it user time,
+  and 89 MiB; the extraction peaks at 101 MiB.
+- **Syscalls per entry.** 1,400,550 syscalls, 35.4 per entry, against 4.6
+  for GNU tar. For each entry `afc` opens the working folder by its
+  absolute path and checks it, opens the destination folder and checks it,
+  walks every component of the entry's path with `openat2` and
+  `RESOLVE_BENEATH` from the destination root, checks free space with
+  `fstatfs`, and seeks back to read the entry's header again before its
+  data, so it reads 131,158,497 bytes from the 120,524,800-byte archive in
+  116,628 reads. That is 12.3 `close`, 7.4 `openat2`, 3.9 `fcntl`, 3.0
+  `statx` and 2.9 `lseek` per entry; system time is 1.66 s against 0.87 s
+  for GNU tar.
+- **Metadata.** `--preserve-metadata` adds 0.97 s and 21 syscalls per
+  entry, 2,241,574 in all.
+
+ouch's own gap to `tar` is in system time too: 607,504 `readlink` calls,
+15.4 per entry.
+
+On the Mac `afc` took 6.446 s, against 3.612 s for `tar -x` (1.78×) and
+4.637 s for ouch (1.39×). The gap is in system time: 5.761 s against
+3.209 s for `tar` and 4.323 s for ouch; the user time is 534 ms. 92 percent
+of the samples are in the kernel and 60 percent in `openat`. Half of
+those, 30.7 percent of all samples, open the destination's folders again
+for each entry (`open_search_directory`), and another 8.2 percent are
+`open` calls with a path for each entry: together about 2.4 s of the
+6.4 s, close to the 2.55 s of system time over `tar`. Reading the index
+(`open_presented`) takes 4.4 percent. `afc list input.tar` alone takes
+326 ms, and 30 percent of its samples format each entry's raw name as
+hexadecimal, twice, with one `format!` call per byte (`hex` in
+`crates/core/src/archive/tar/entries.rs`).
+
+With `--preserve-metadata` (9.366 s) each folder is made through a staging
+folder: `create_output_directory` takes 14.8 percent of the samples, in
+`mkdirat`, `renameatx_np`, `renameat` and `unlinkat`, and setting modes and
+times (`fchmod`, `fsetattrlist`) another 8.7 percent.
+
+### TAR.GZ create
+
+`afc` took 1.294 s on the laptop, against 168 ms for ouch (7.71×) and 784
+ms for `tar -czf` (1.65×).
+
+- **One thread.** CPU/wall is 0.96 for `afc`. ouch compresses with gzp on
+  all 8 logical CPUs (CPU/wall 5.75); GNU tar runs `gzip` as a second
+  process (1.06).
+- **Compression and read-back on the same core.** `afc` uses 1.19 s of user
+  time against 0.78 s for GNU tar and `gzip` together. The read-back alone,
+  `afc test` of the same archive, takes 185 ms.
+- **Flushes.** Three `fsync` calls, 78 ms.
+
+The archive is 5,358,952 bytes, between GNU tar's 5,281,917 and ouch's
+5,451,752.
+
+On the Mac `afc` took 621.2 ms, against 96.5 ms for ouch (6.44×) and
+556.9 ms for `tar -czf` (1.12×). ouch used 3.51 cores, `afc` and `tar` one.
+Deflate with miniz_oxide takes 57 percent of `afc`'s samples, the
+read-back's decode 16 percent (`afc test` of the archive takes 122 ms),
+opening the inputs 12 percent and the planning walk 5 percent. `afc`'s
+archive is 5,374,435 bytes, ouch's 5,455,200 and `tar`'s 5,444,035, with
+its attribute headers.
+
+### TAR.GZ extract
+
+`afc` took 279 ms on the laptop, against 129 ms for `tar -xvz` (2.17×) and
+190 ms for ouch (1.47×).
+
+- **Two passes over the stream.** The extraction reads 10,696,654 bytes
+  from the 5,281,917-byte archive: it decodes the whole gzip stream once to
+  index the entries (`afc list input.tar.gz` alone takes 103 ms, nearly all
+  user time) and again to extract them.
+- **Syscalls per entry.** 26.7 per entry (66,334 in all) against 6.5 for
+  GNU tar, from the same per-entry folder walk and checks as the TAR.
+- **Metadata out of archive order (a bug, fixed in this pull request by
+  d3d52d570).** See [below](#metadata-out-of-archive-order).
+
+On the Mac `afc` took 421.8 ms, against 252.6 ms for `tar -xz` (1.67×) and
+333.4 ms for ouch (1.26×). Half of the samples are in `openat`, 28 percent
+of all of them in the per-entry folder walk. The gzip stream is decoded on
+a second thread (CPU/wall 1.12), 21 percent of the samples;
+`afc list input.tar.gz` alone takes 75 ms of decoding before the
+extraction decodes the stream again. With `--preserve-metadata` it took
+7.454 s, the bug described next.
+
+#### Metadata out of archive order
+
+With efa0c12f, `afc extract input.tar.gz -o output --preserve-metadata`
+took 7.454 s ± 19.9 ms on the Mac, 7.031 s of it user time, against 421.8 ms
+without `--preserve-metadata`. The archive is the one macOS `tar` made for
+the timed run: `COPYFILE_DISABLE=1 tar -czf input.tar.gz compiler` with
+`LC_ALL=C` and `PATH=/usr/bin:/bin`, run by the driver in its work folder on
+the `compiler` folder of Rust 1.65.0, whose files carry the
+`com.apple.provenance` attribute. It is 5,444,035 bytes, SHA-256
+`2c3dfebc93fe76a98fc1a3821ca3c5d61ade430c6106e99ff2eaaf20d7a3aa9b`, and holds
+the same tree as the input (inventory `e6994938…f9441796eb4744f8ed40dcf6b863`).
+
+macOS `tar` lists the subfolders of a folder together with its files and
+writes their contents later. With `--preserve-metadata`, `afc` sorted the
+entries by subtree and placed sibling folders by their own entries, which
+moved 2,485 of the 2,487 entries and made 234 steps backward. It also read
+each folder entry from the stream to check its header records after its
+subfolders' contents. Each step backward in a gzip stream decodes it again
+from the start. On the laptop the same archive took 10.48 s against 208 ms
+without `--preserve-metadata`, and one traced run read 742,385,913 bytes from
+the 5,444,035-byte file with 195 seeks back to its start
+([raw](ouch-comparison/linux-x86_64/metadata-order.json)). GNU tar's archive
+is already in subtree order and was not affected (337 ms).
+
+d3d52d570, in the same pull request, places a folder by the first entry other than
+a folder that it holds, and has the compressed TAR check the headers of the
+folders and links an extraction announces as the stream passes them. A
+release CLI built from it (`cargo build --locked --release -p arcforge-cli`)
+extracted the same archive with the same tree, times and modes, checked by
+the same reader as the comparison. The two builds were timed side by side
+with the same hyperfine settings:
+
+| Host | Build | Command | Mean ± σ | Median | User |
+| --- | --- | --- | ---: | ---: | ---: |
+| macOS | efa0c12f package | `afc extract input.tar.gz -o output --preserve-metadata` | 13.944 s ± 6.172 s | 10.005 s | 8.186 s |
+| macOS | d3d52d570 | `afc extract input.tar.gz -o output --preserve-metadata` | 1.187 s ± 299.6 ms | 1.091 s | 198.6 ms |
+| macOS | d3d52d570 | `afc extract input.tar.gz -o output` | 1.585 s ± 559.1 ms | 1.512 s | 203.9 ms |
+| Linux | efa0c12f | `afc extract macos-tar.tar.gz -o output --preserve-metadata` | 10.855 s ± 396.6 ms | 10.877 s | 10.896 s |
+| Linux | d3d52d570 | `afc extract macos-tar.tar.gz -o output --preserve-metadata` | 339.0 ms ± 28.7 ms | 346.3 ms | 254.3 ms |
+| Linux | d3d52d570 | `afc extract macos-tar.tar.gz -o output` | 249.5 ms ± 13.1 ms | 253.1 ms | 230.0 ms |
+| Linux | efa0c12f | `afc extract input.tar.gz -o output --preserve-metadata` (GNU tar) | 267.8 ms ± 13.8 ms | 266.3 ms | 188.5 ms |
+| Linux | d3d52d570 | `afc extract input.tar.gz -o output --preserve-metadata` (GNU tar) | 281.3 ms ± 16.1 ms | 276.4 ms | 205.1 ms |
+
+The Mac was busy during this run (load 24 to 40 with `cargo` and `rustc`
+of other sessions), so its wall times spread widely; user time shows the
+change, 8.186 s to 0.199 s. The laptop's load was 1.1 to 1.9; there the
+time went from 10.855 s to 339.0 ms, 90 ms more than the fixed build needs
+without `--preserve-metadata`. On GNU tar's archive the two builds differ
+by less than one standard deviation.
+
+Both builds gave every entry of the macOS archive its time and mode on both
+hosts. From GNU tar's archive on the laptop, both builds restored the times,
+and files stored as 0664 became 0644 and folders 0775 became 0755. That
+follows the documented rule that `--preserve-metadata` restores only safe
+permissions and strips group and other write
+([restoring extraction metadata](../zip-browser.md#restoring-extraction-metadata)). Raw:
+[macOS](ouch-comparison/macos-arm64/metadata-fix.json),
+[Linux](ouch-comparison/linux-x86_64/metadata-fix.json).
+
+To rerun it, extract the archive with each build from a folder that holds
+it, with `HOME` and `TMPDIR` set to that folder:
+
+```sh
+hyperfine --warmup 4 --shell none --prepare 'rm -rf output' \
+    './afc extract input.tar.gz -o output --preserve-metadata'
+```
+
+The archive is not committed. To make one like it, run the driver on macOS
+with `--case tar.gz-extract --keep-inputs`: its `work/input.tar.gz` is made
+the same way and differs only in the time in the gzip header.
+
+
+### ZIP create
+
+`afc` took 1.080 s on the laptop, against 498 ms for ouch (2.17×) and 760 ms
+for `zip -r` (1.42×).
+
+- **Deflate.** `afc` uses 859 ms of user time, ouch 453 ms and Info-ZIP
+  713 ms, all at level 6 on one core. ouch's zip and flate2 use zlib-rs;
+  ArcForge's flate2 uses miniz_oxide.
+- **Read-back.** `afc test` of the ZIP `afc` wrote takes 197 ms.
+- **Flushes.** Three `fsync` calls, 77 ms.
+- **Syscalls in the read-back.** 153,909 syscalls against 32,354 for ouch
+  and 34,186 for Info-ZIP, 62 per entry against 13. Most come after the
+  archive is flushed: 26,669 reads and 26,718 seeks, because each local
+  header is read in three small reads (the fixed part, the name, the extra
+  field) and the headers are read more than once; and 9,970 opens of the
+  archive by its absolute path with 29,934 `statx`, 4 opens per entry, to
+  confirm that it is still the same file.
+
+On the Mac `afc` took 630.3 ms, against 286.9 ms for ouch (2.20×) and
+403.2 ms for `zip -q -r` (1.56×). Deflate takes 43 percent of `afc`'s
+samples. The read-back takes 32 percent, and most of it is not reading:
+15 percent of all samples are `open` calls that open the archive again by
+its path to confirm that it is the same file (`open_for_reading`). Opening
+the inputs takes 12 percent. `afc test` of the ZIP takes 233 ms, 139 ms of
+it system time. The user time is 377 ms against 207 ms for ouch and 342 ms
+for Info-ZIP.
+
+### ZIP extract
+
+`afc` took 333 ms on the laptop, against 209 ms for ouch (1.60×) and 280 ms
+for `unzip -q` (1.19×); with `--preserve-metadata`, 426 ms.
+
+- **Syscalls per entry.** 184,815 syscalls, 74 per entry, against 22.7 for
+  ouch and 12.5 for UnZip: 15 `statx`, 14.5 `close` and 11.9 `fcntl` per
+  entry, from the same folder walk and checks as the TAR.
+- **Inflate is not the gap.** `afc`'s user time is 167 ms, UnZip's 193 ms;
+  `afc`'s system time is 166 ms against UnZip's 86 ms.
+
+On the Mac this row was timed under load ([above](#macos-arm64)). One run
+of each during the profiles took 0.72 s for `afc`, 0.30 s for ouch and
+0.45 s for `unzip -q`. Opening the archive again by its path to confirm
+its identity takes 20 percent of `afc`'s samples (`check_source_identity`),
+the per-entry folder walk 18 percent and inflate 7 percent. `afc test
+input.zip` takes 231 ms, against 29 ms for `afc list input.zip`.
+
+## Follow-up tasks
+
+Each task names the measurement that should change. None of them changes
+what ArcForge checks; they change how often it checks the same thing.
+
+1. **Store symbolic links in created TAR and ZIP archives.** Done after
+   these measurements: `afc create` now stores a link as a link in a ZIP or
+   TAR and names, in the review and after the save, each link whose target
+   leads out of the archive
+   ([links in created archives](../zip-browser.md#links-in-created-archives)).
+   The tables above are for `efa0c12f`, before the change; the TAR create
+   row passes its round trip when this page is measured again.
+2. **Walk the destination once per extraction, not once per entry.** For
+   every entry `afc extract` opens and checks the working folder and the
+   destination again, then opens every folder of the entry's path from the
+   destination root. Keep the destination's verified handle and the handles
+   of folders it created for the whole extraction, and open only the last
+   component of each entry under its parent's handle, still with
+   `RESOLVE_BENEATH` and `O_NOFOLLOW`. On the Mac the walk and the
+   per-entry `open` calls take 39 percent of the TAR extraction's samples.
+   Done when `strace -c -f` of the TAR extract on Linux shows fewer than 12
+   syscalls per entry (35.4 now) and the extraction safety tests pass.
+3. **Extract a TAR in one pass.** Opening a TAR reads all headers into an
+   index (466 ms and 89 MiB for 39,522 entries), and extraction then seeks
+   back and reads each header again before its data. When the whole archive
+   is extracted, stream the entries in order, or keep the header bytes in
+   the index. For TAR.GZ, extract while decoding instead of decoding the
+   stream twice. The index also formats each raw name as hexadecimal twice,
+   with one `format!` call per byte: 30 percent of `afc list input.tar` on
+   the Mac. Done when TAR extract's peak RSS is below 20 MiB and a TAR.GZ
+   extraction decodes the stream once.
+4. **Read back a created archive with large reads and one identity
+   check.** The read-back of a created TAR reads one 512-byte header block
+   per call (427,042 reads for one create), and the read-back of a ZIP
+   reads each local header in three small reads and opens the archive by its
+   path 4 times per entry to confirm its identity. Read through a buffer of
+   at least 64 KiB and confirm the identity once per pass, on the handle that
+   is read. ZIP extraction makes the same check for each entry. On the Mac
+   these opens are 15 percent of the ZIP create's samples and 20 percent of
+   the ZIP extraction's. Done when `afc test` of the 160 MB TAR takes less
+   than half of its 881 ms on the laptop and the ZIP create makes fewer than
+   20 syscalls per entry.
+5. **Compress TAR.GZ on more than one core.** ouch's gzp compresses blocks
+   in parallel (5.75 cores); its output, which Python's `gzip` module reads,
+   is 1.7 percent larger than ArcForge's. Measure a parallel gzip writer at
+   level 6 for size and time, with output that any gzip reader accepts.
+6. **Measure a zlib-rs Deflate backend.** At the same level, ArcForge's
+   flate2 with miniz_oxide needs 859 ms of user time for the ZIP of
+   `compiler`, ouch's zlib-rs 453 ms. Compare size and time of both backends
+   on this tree and the compression corpus before changing it; a new backend
+   is a dependency and license change.
+7. **Open each input folder once in create.** For every file `afc create`
+   checks each ancestor folder by its absolute path and opens the parent
+   folder by its absolute path (4.1 `statx` and 2.2 opens per entry). Keep
+   the folder handles from the planning walk. Done when `strace -c -f` of the
+   TAR create shows fewer than 10 syscalls per entry (22.3 now).
+8. **Decide when a TAR entry needs a PAX header.** Every entry gets one, so
+   the TAR of `rust` is 33 percent larger than GNU tar's and takes longer to
+   write, flush and read back. Write the extended header only for what the
+   ustar header cannot hold, and decide whether sub-second times are worth
+   a third more size by default.
+
+## Reproduce
+
+Use the unpacked package's archive with its SHA-256 sidecar beside it,
+Python 3.11 or later, Git, ouch and hyperfine 2.0 or later, and the
+system's `tar`, `zip` and `unzip` in `/usr/bin` or `/bin`. The driver
+unpacks the package after it checks the sidecar, clones the Rust 1.65.0 tag
+(or copies `--rust-clone`, an existing `git clone -b 1.65.0 --depth 1`),
+makes the inputs, checks every command's output and runs hyperfine. It
+needs about 1.5 GB of free space in the output folder.
+
+```sh
+python3 -B scripts/benchmark_ouch_comparison.py \
+    --package dist-free/arcforge-0.1.0-dev-aarch64-apple-darwin-free.zip \
+    --source "$(git rev-parse HEAD)" \
+    --ouch "$OUCH" --hyperfine "$HYPERFINE" \
+    --output "$NEW_DIR"
+```
+
+`--cli PATH` replaces `--package` for a binary that is not from a package,
+and the report says so. `--case` runs one case, `--runs` and `--warmup`
+change hyperfine's counts for a quick trial, and `--max-load 0` skips the
+wait for a quiet machine. The driver writes `report.json`, `summary.md` (the
+table on this page) and hyperfine's exports in `raw/`, and exits with 1 when
+a command fails the round trip. `scripts/test_benchmark_ouch_comparison.py`
+checks its commands, readers and table without running the tools.
+
+The six cases ran with the driver as added in 85ee2c945 (SHA-256
+`762762b3045062e54868a22f659dc23be51f8e475a1920efc371f655a757a825`).
+
+## Raw evidence
+
+Each host's folder holds the driver's `report.json` (host, tools and their
+SHA-256, inputs, every validation, load before and after each case) and
+hyperfine's JSON export of each case:
+[macOS arm64](ouch-comparison/macos-arm64/report.json),
+[Linux x86_64](ouch-comparison/linux-x86_64/report.json).
+`afc-tar-create.json` is the separate timing of the TAR create that failed
+the round trip, and `afc-read-steps.json` times `afc list` and `afc test`.
+`profile.json` holds the syscall counts, flush times and GNU time figures
+of the profile runs on Linux, and the BSD time figures and Time Profiler
+shares on macOS. `metadata-order.json` on Linux traces the metadata bug,
+and `metadata-fix.json` on each host holds the timings before and after
+d3d52d570 and the checks of the extracted trees.

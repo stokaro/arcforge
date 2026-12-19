@@ -8,19 +8,19 @@ an error, and the action preserves the archive bytes and the marks.
 
 ## Install for one user
 
-Run the CLI from its intended permanent location. Plan and installation
-support native macOS and Linux builds of Midnight Commander 4.8.33.
+Run the CLI from its intended permanent location. The dry run and the
+installation support native macOS and Linux builds of Midnight Commander 4.8.33.
 
 ```sh
-arcforge-cli mc plan
-arcforge-cli mc install
-arcforge-cli mc plan --remove
-arcforge-cli mc uninstall
+afc mc menu install --dry-run
+afc mc menu install
+afc mc menu uninstall --dry-run
+afc mc menu uninstall
 ```
 
-The plan reports the effective menu and association sources, the CLI
+The dry run reports the effective menu and association sources, the CLI
 that the action will run, and the backup needed for an edit. It queries
-the installed MC in a disposable profile so a plan leaves the target
+the installed MC in a disposable profile so a dry run leaves the target
 profile untouched. Use `--mc PATH` if MC is outside `PATH`. Use the same
 `HOME`, `MC_PROFILE_ROOT`, and absolute XDG settings as MC, or specify the
 absolute `--config-dir` and `--data-dir` overrides for an intentional
@@ -29,7 +29,7 @@ target. The configured MC supplies system paths. [MC path discovery](https://git
 Installation adds one marked action to the user menu. When a system or
 legacy menu supplies the defaults, the installer copies it into the new
 user menu and appends the action. Existing menu actions remain usable.
-An unchanged installation is a no-op. Run `mc install` from the updated
+An unchanged installation is a no-op. Run `mc menu install` from the updated
 CLI if it moves or a matching helper is unavailable. Reopen F2 to load
 the change. A trusted `.mc.menu` in the open directory takes precedence
 over the user menu. Change directories or add the action to that menu
@@ -45,14 +45,14 @@ or repair it before retrying. Menus with symlinks or extended ACLs require
 manual setup to preserve the original file and its access rules.
 
 For manual setup, review the [menu fragment](../../integrations/midnight-commander/extract.menu)
-and use the matching `arcforge-cli` on `PATH`. The installer leaves
+and use the matching `afc` on `PATH`. The installer leaves
 `mc.ext.ini` and the existing ZIP, TAR, and other file associations in
 place. Descriptor and extfs associations require compatible host and
 adapter behavior. WSL, FreeBSD, and Windows MC ports remain unverified.
 
 ## Prepared read-only archive views
 
-On macOS and Linux, `arcforge-cli mc prepare-view PRIVATE-DIRECTORY ZIP`
+On macOS and Linux, `afc mc view prepare ZIP PRIVATE-DIRECTORY`
 writes a mode-`0400` `.afview` descriptor and prints its absolute path.
 Use an existing private directory. The descriptor preserves the native
 archive path, the identity and revision at preparation, and the selected
@@ -114,7 +114,7 @@ user. Use a fresh directory for each run and keep the artifacts local.
 mkdir -p .research
 evidence_dir=$(mktemp -d .research/mc-qualification.XXXXXX)
 python3 scripts/qualify_mc_host.py --mc "$host_prefix/bin/mc" \
-  --arcforge-cli /path/to/arcforge-cli \
+  --afc /path/to/afc \
   --terminal-logs "$evidence_dir/terminal" > "$evidence_dir/report.json"
 ```
 
@@ -139,8 +139,9 @@ for the exact host and CLI installed on the current system.
 Open the prepared descriptor with the same tested MC and CLI in a terminal.
 
 ```sh
-arcforge-cli mc open-view /absolute/path/to/view.afview \
-  --mc /absolute/path/to/mc --qualification "$evidence_dir/report.json"
+report="$(pwd)/$evidence_dir/report.json"
+afc mc view open /absolute/path/to/view.afview \
+  --host /absolute/path/to/mc --qualification "$report"
 ```
 
 Use a report you generated locally. ArcForge matches the report against
@@ -164,17 +165,17 @@ session described above. Quit it with F10 to return to the original MC.
 
 ```sh
 report="$(pwd)/$evidence_dir/report.json"
-arcforge-cli mc plan-view --host /absolute/path/to/qualified/mc --qualification "$report"
-arcforge-cli mc install-view --host /absolute/path/to/qualified/mc --qualification "$report"
-arcforge-cli mc plan-view --remove
-arcforge-cli mc uninstall-view
+afc mc view install --dry-run --host /absolute/path/to/qualified/mc --qualification "$report"
+afc mc view install --host /absolute/path/to/qualified/mc --qualification "$report"
+afc mc view uninstall --dry-run
+afc mc view uninstall
 ```
 
 By default, the installer discovers the profile from `mc` on `PATH`.
 Use `--mc PATH` if you open it with a different executable. `--host`
 selects the qualified executable that opens the view. Keep the report
 and both executables at the paths shown in the plan. To change one of
-them, qualify the pair again and run `mc install-view` with the updated
+them, qualify the pair again and run `mc view install` with the updated
 paths. Restart the original Midnight Commander after each actual edit.
 
 The installer copies the complete stock `mc.ext.ini` when the user has
@@ -205,8 +206,8 @@ Commander closing a view, which it never reports.
 
 | Item | Owner | Lifetime and removal |
 | --- | --- | --- |
-| Prepared view (`.afview`) | The user, in the private directory given to `mc prepare-view` | Kept until removed. `mc prune-views DIRECTORY` removes the views whose archive is gone or has changed, and `--all` removes every view there. Other files, and damaged views, stay. A view is at most 2 MiB, mode `0400`, and named after its contents. |
-| Session profile (`/tmp/arcforge-mc-view-*`) | ArcForge, one for each `mc open-view` | Holds the session's settings and copies of both executables, mode `0700`. The launcher removes it when Midnight Commander exits, also after the terminal closes or after a termination request, which it passes on to Midnight Commander. A profile that a killed launcher left behind is removed by the next `mc open-view` once no session holds its lock and it is a minute old. A profile from a version without the lock is removed when it is a day old. |
+| Prepared view (`.afview`) | The user, in the private directory given to `mc view prepare` | Kept until removed. `mc view prune DIRECTORY` removes the views whose archive is gone or has changed, and `--all` removes every view there. Other files, and damaged views, stay. A view is at most 2 MiB, mode `0400`, and named after its contents. |
+| Session profile (`/tmp/arcforge-mc-view-*`) | ArcForge, one for each `mc view open` | Holds the session's settings and copies of both executables, mode `0700`. The launcher removes it when Midnight Commander exits, also after the terminal closes or after a termination request, which it passes on to Midnight Commander. A profile that a killed launcher left behind is removed by the next `mc view open` once no session holds its lock and it is a minute old. A profile from a version without the lock is removed when it is a day old. |
 | F3 and F5 files in `MC_TMPDIR` | Midnight Commander | ArcForge writes the member to the name Midnight Commander gives and removes its partial output when the copy fails. Midnight Commander removes the file after use. |
 | F2 reports | The user, in the report directory | Kept, mode `0600`. Remove them like any other file. |
 
@@ -216,11 +217,11 @@ refuses the following before any listing reaches Midnight Commander:
 
 - a split archive, because the view watches one file for changes;
 - a view copied elsewhere, such as the local copy Midnight Commander makes when a view is entered from a remote panel: open the original view instead;
-- an archive with an encrypted entry. The view has no safe way to ask for a password, so it never asks, and no password is part of a view, a command line or a listing. Use F2 or `arcforge-cli extract` with a password.
+- an archive with an encrypted entry. The view has no safe way to ask for a password, so it never asks, and no password is part of a view, a command line or a listing. Use F2 or `afc extract` with a password.
 
 F2 extraction treats an encrypted archive the same way: it reports the
 archive as failed and asks for no password. Extract it with
-`arcforge-cli extract --ask-password`.
+`afc extract --ask-password`.
 
 A view lists stored and deflated ZIP members. Each F5 reads only its
 member by seeking, so copying files out one by one reads no more than one
@@ -239,7 +240,7 @@ extraction, and a cache added only if the measurement needs one.
 
 F2 extracts every format ArcForge can extract. Views show ZIP archives
 with stored and deflated members only. For anything else, or a view that
-refuses an archive, use F2 or `arcforge-cli extract`.
+refuses an archive, use F2 or `afc extract`.
 
 ## Menu and terminal choices
 
@@ -263,7 +264,7 @@ the way to decode it anyway, and nothing is written for it:
 
 ```text
 long.txt.zst: decoding needs 2 GiB of memory, and 1 GiB is available now
-  To decode it anyway, extract it with arcforge-cli extract and --max-memory-bytes 2149842945.
+  To decode it anyway, extract it with afc extract and --max-memory-bytes 2149842945.
 ```
 
 The amount is what the decoder takes: for this 2 GiB window, ruzstd's
@@ -275,7 +276,7 @@ take, whatever is available, as the CLI option does.
 For direct extraction without the menu, use the normal CLI.
 
 ```sh
-arcforge-cli extract --output extracted --filename-encoding cp850 -- archive.zip
+afc extract --output extracted --filename-encoding cp850 -- archive.zip
 ```
 
 ## Reports and cancellation

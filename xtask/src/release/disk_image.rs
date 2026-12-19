@@ -224,7 +224,7 @@ fn check_volume(
     super::extensions::records(volume, target)?;
     for path in [
         app.join("Contents/MacOS/arcforge"),
-        app.join("Contents/MacOS/arcforge-cli"),
+        app.join("Contents/MacOS/afc"),
         volume
             .join(crate::package::quicklook::APPEX)
             .join("Contents/MacOS")
@@ -233,7 +233,7 @@ fn check_volume(
         crate::package::verify_packaged_binary(&path, target)?;
     }
     // The CLI runs from the image, with nothing on PATH.
-    let mut cli = Command::new(app.join("Contents/MacOS/arcforge-cli"));
+    let mut cli = Command::new(app.join("Contents/MacOS/afc"));
     cli.env("PATH", "").arg("--version").stdin(Stdio::null());
     let stdout = super::run_smoke_command(work, "disk-image-cli", &mut cli)?;
     super::validate_smoke_output(0, &stdout)?;

@@ -1,0 +1,709 @@
+{
+ "schema_version": 1,
+ "tools": "BSD /usr/bin/time -l for one run of each command after one warm-up; the Time Profiler template of xcrun xctrace 27.2 for a third run of each afc command, exported as time-profile samples and grouped by the function on top of the stack and by every ArcForge function on it. Shares are percent of all samples of the process. ouch's release binary has no symbols, so its profile is left out.",
+ "package_afc_sha256": "0e680bffaf9b5d0e3c0e5eb9ad82894ad1bedd07aa0d7820e38884ac71ba4d96",
+ "inputs": "rust and compiler copied from the Rust 1.65.0 clone; input.tar, input.tar.gz and input.zip are the timed run's archives (input.tar.gz SHA-256 2c3dfebc93fe76a98fc1a3821ca3c5d61ade430c6106e99ff2eaaf20d7a3aa9b)",
+ "load": {
+  "note": "1-minute load average every 30 s from 23:08:45 to 23:14:46 local time on 2026-12-18; cargo and rustc of other sessions ran throughout",
+  "samples": [
+   {
+    "time": "23:08:45",
+    "load_1m": 23.66
+   },
+   {
+    "time": "23:09:15",
+    "load_1m": 20.6
+   },
+   {
+    "time": "23:09:45",
+    "load_1m": 22.73
+   },
+   {
+    "time": "23:10:15",
+    "load_1m": 19.38
+   },
+   {
+    "time": "23:10:45",
+    "load_1m": 27.73
+   },
+   {
+    "time": "23:11:15",
+    "load_1m": 32.0
+   },
+   {
+    "time": "23:11:45",
+    "load_1m": 24.11
+   },
+   {
+    "time": "23:12:16",
+    "load_1m": 20.84
+   },
+   {
+    "time": "23:12:46",
+    "load_1m": 14.99
+   },
+   {
+    "time": "23:13:16",
+    "load_1m": 12.08
+   },
+   {
+    "time": "23:13:46",
+    "load_1m": 10.2
+   },
+   {
+    "time": "23:14:16",
+    "load_1m": 8.89
+   },
+   {
+    "time": "23:14:46",
+    "load_1m": 6.84
+   }
+  ]
+ },
+ "runs": {
+  "tar-create.afc": {
+   "command": "afc create output.tar rust",
+   "time": {
+    "wall_s": 7.26,
+    "user_s": 0.7,
+    "system_s": 2.53,
+    "max_rss_bytes": 136626176,
+    "peak_memory_footprint_bytes": 128238144,
+    "voluntary_switches": 173,
+    "involuntary_switches": 3942,
+    "instructions_retired": 33555051103
+   },
+   "time_profiler": {
+    "samples": 3233,
+    "top_of_stack_percent": {
+     "__openat": 33.3,
+     "__open": 18.0,
+     "read": 10.2,
+     "fstatat": 5.3,
+     "madvise": 4.7,
+     "write": 3.6,
+     "_platform_memmove": 1.5,
+     "_xzm_free_tc": 1.4,
+     "core::fmt::write": 1.2,
+     "__getdirentries64": 1.2,
+     "close": 1.2,
+     "fstat": 1.1
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::tar::write::create_guarded": 84.0,
+     "arcforge_core::archive::tar::write::create_tar": 84.0,
+     "arcforge_core::archive::tar::write::create_guarded::{closure#0}": 83.1,
+     "arcforge_core::archive::provider::added::open_input": 47.7,
+     "arcforge_core::archive::inputs::plan_filtered_archive_inputs": 15.4,
+     "arcforge_core::archive::tar::write::open_created": 11.5,
+     "arcforge_core::archive::tar::open_presented": 11.5,
+     "arcforge_core::archive::tar::write::verify_stage": 7.3,
+     "arcforge_core::archive::tar::finish_open": 6.7,
+     "arcforge_core::archive::tar::entries::build": 6.5,
+     "arcforge_core::archive::tar::entries::build::{closure#0}": 6.2,
+     "arcforge_core::archive::tar::parse::read_records": 4.9,
+     "arcforge_core::archive::tar::parse::list": 4.8,
+     "arcforge_core::archive::tar::write::member_headers": 4.3,
+     "arcforge_core::archive::recovery::hex": 4.3,
+     "<arcforge_core::archive::tar::write::Counting<alloc::io::buffered::bufwriter::BufWriter<>> as core::io::write::Write>::w": 3.6,
+     "<alloc::io::buffered::bufwriter::BufWriter<arcforge_core::archive::free_space::SpaceChecked<>>>::write_cold": 3.6,
+     "arcforge_core::archive::inputs::verify_disk_folder_path": 3.1,
+     "<alloc::io::buffered::bufwriter::BufWriter<arcforge_core::archive::free_space::SpaceChecked<>>>::flush_buf": 3.0,
+     "arcforge_core::archive::tar::parse::copy_content": 2.3,
+     "arcforge_core::archive::tar::write::planned": 2.2,
+     "arcforge_core::archive::tar::write::pax_header": 2.1,
+     "arcforge_core::archive::tar::write::pax_block": 1.5
+    }
+   }
+  },
+  "tar-create.ouch": {
+   "command": "ouch compress --quiet rust output.tar",
+   "time": {
+    "wall_s": 2.37,
+    "user_s": 0.21,
+    "system_s": 2.09,
+    "max_rss_bytes": 4669440,
+    "peak_memory_footprint_bytes": 2474368,
+    "voluntary_switches": 94,
+    "involuntary_switches": 35626,
+    "instructions_retired": 22591626223
+   }
+  },
+  "tar-create.system": {
+   "command": "tar -cf output.tar rust",
+   "time": {
+    "wall_s": 15.32,
+    "user_s": 0.53,
+    "system_s": 3.71,
+    "max_rss_bytes": 2408448,
+    "peak_memory_footprint_bytes": 2310480,
+    "voluntary_switches": 20546,
+    "involuntary_switches": 8774,
+    "instructions_retired": 39646408945
+   }
+  },
+  "tar.gz-create.afc": {
+   "command": "afc create output.tar.gz compiler",
+   "time": {
+    "wall_s": 2.14,
+    "user_s": 0.67,
+    "system_s": 0.18,
+    "max_rss_bytes": 24412160,
+    "peak_memory_footprint_bytes": 14320096,
+    "voluntary_switches": 23,
+    "involuntary_switches": 1824,
+    "instructions_retired": 6736616306
+   },
+   "time_profiler": {
+    "samples": 793,
+    "top_of_stack_percent": {
+     "miniz_oxide::deflate::core::compress_inner": 55.0,
+     "__openat": 8.4,
+     "miniz_oxide::inflate::core::transfer": 8.3,
+     "miniz_oxide::inflate::core::decompress_fast": 6.1,
+     "__open": 4.0,
+     "fstatat": 2.4,
+     "miniz_oxide::deflate::core::flush_block": 2.0,
+     "madvise": 1.8,
+     "read": 1.1,
+     "_platform_memmove": 0.9,
+     "close": 0.6,
+     "write": 0.5
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::tar::write::create_guarded": 79.3,
+     "arcforge_core::archive::tar::write::create_tar": 79.3,
+     "arcforge_core::archive::tar::write::create_guarded::{closure#0}": 78.6,
+     "<arcforge_core::archive::tar::write::Counting<arcforge_core::archive::stream::encode::CompressWriter<alloc::io::buffered": 57.9,
+     "<flate2::gz::write::GzEncoder<arcforge_core::archive::stream::encode::Recorded<alloc::io::buffered::bufwriter::BufWriter": 57.9,
+     "<flate2::zio::Writer<arcforge_core::archive::stream::encode::Recorded<alloc::io::buffered::bufwriter::BufWriter<>>, flat": 57.8,
+     "miniz_oxide::deflate::stream::deflate": 57.3,
+     "arcforge_core::archive::stream::decode::decode_with": 15.5,
+     "arcforge_core::archive::stream::decode::copy_member": 15.1,
+     "miniz_oxide::inflate::stream::inflate": 14.4,
+     "arcforge_core::archive::provider::added::open_input": 12.1,
+     "arcforge_core::archive::inputs::plan_filtered_archive_inputs": 4.5,
+     "arcforge_core::archive::tar::write::open_created": 2.4,
+     "arcforge_core::archive::tar::open_presented": 2.4,
+     "arcforge_core::archive::tar::write::verify_stage": 2.0,
+     "arcforge_core::archive::tar::parse::read_records": 1.6,
+     "arcforge_core::archive::tar::entries::build": 1.4,
+     "arcforge_core::archive::tar::finish_open": 1.4,
+     "arcforge_core::archive::inputs::verify_disk_folder_path": 1.3,
+     "arcforge_core::archive::tar::entries::build::{closure#0}": 1.3,
+     "arcforge_core::archive::tar::write::member_headers": 1.1,
+     "arcforge_core::archive::tar::parse::list": 1.0
+    }
+   }
+  },
+  "tar.gz-create.ouch": {
+   "command": "ouch compress --quiet compiler output.tar.gz",
+   "time": {
+    "wall_s": 0.27,
+    "user_s": 0.28,
+    "system_s": 0.14,
+    "max_rss_bytes": 15400960,
+    "peak_memory_footprint_bytes": 13107656,
+    "voluntary_switches": 59,
+    "involuntary_switches": 3109,
+    "instructions_retired": 3592235940
+   }
+  },
+  "tar.gz-create.system": {
+   "command": "tar -czf output.tar.gz compiler",
+   "time": {
+    "wall_s": 1.84,
+    "user_s": 0.55,
+    "system_s": 0.26,
+    "max_rss_bytes": 2670592,
+    "peak_memory_footprint_bytes": 2572624,
+    "voluntary_switches": 0,
+    "involuntary_switches": 1229,
+    "instructions_retired": 5410980217
+   }
+  },
+  "zip-create.afc": {
+   "command": "afc create output.zip compiler",
+   "time": {
+    "wall_s": 2.81,
+    "user_s": 0.52,
+    "system_s": 0.38,
+    "max_rss_bytes": 22872064,
+    "peak_memory_footprint_bytes": 13861344,
+    "voluntary_switches": 44,
+    "involuntary_switches": 1055,
+    "instructions_retired": 7474389296
+   },
+   "time_profiler": {
+    "samples": 769,
+    "top_of_stack_percent": {
+     "miniz_oxide::deflate::core::compress_inner": 39.4,
+     "__open": 18.7,
+     "__openat": 10.0,
+     "read": 3.6,
+     "miniz_oxide::inflate::core::transfer": 3.3,
+     "miniz_oxide::inflate::core::decompress_fast": 3.0,
+     "miniz_oxide::deflate::core::flush_block": 2.6,
+     "fstat": 2.3,
+     "fstatat": 1.7,
+     "write": 1.6,
+     "_platform_memset": 1.2,
+     "_platform_memmove": 1.0
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::provider::create::create_guarded": 92.8,
+     "arcforge_core::archive::creation::create_archive_encrypted": 92.8,
+     "arcforge_core::archive::provider::added::copy_verified::<>": 51.9,
+     "miniz_oxide::deflate::stream::deflate": 42.8,
+     "<flate2::deflate::write::DeflateEncoder<zip::write::MaybeEncrypted<zip::write::StreamWriter<alloc::io::buffered::bufwrit": 38.6,
+     "arcforge_core::archive::provider::create::verify_contents": 29.5,
+     "arcforge_core::archive::provider::check_source_identity": 17.0,
+     "arcforge_core::archive::provider::check_session_source": 17.0,
+     "arcforge_core::archive::source::open_for_reading": 15.7,
+     "arcforge_core::archive::provider::added::open_input": 12.2,
+     "<zip::crc32::Crc32Reader<zip::compression::LazyDecompressor<alloc::io::buffered::bufreader::BufReader<zip::read::readers": 8.7,
+     "<zip::compression::LazyDecompressor<alloc::io::buffered::bufreader::BufReader<zip::read::readers::CryptoReader<>>> as al": 8.7,
+     "miniz_oxide::inflate::stream::inflate": 7.5,
+     "arcforge_core::archive::source::identity_at": 7.0,
+     "<zip::write::zip_writer::ZipWriter<zip::write::StreamWriter<alloc::io::buffered::bufwriter::BufWriter<arcforge_core::arc": 6.8,
+     "arcforge_core::archive::inputs::plan_filtered_archive_inputs": 6.1,
+     "<flate2::zio::Writer<zip::write::MaybeEncrypted<zip::write::StreamWriter<alloc::io::buffered::bufwriter::BufWriter<arcfo": 5.9,
+     "<zip::write::GenericZipWriter<zip::write::StreamWriter<alloc::io::buffered::bufwriter::BufWriter<arcforge_core::archive:": 5.9,
+     "arcforge_core::archive::provider::verify_local_evidence": 2.3,
+     "arcforge_core::archive::provider::read_zip_from": 2.2,
+     "arcforge_core::archive::provider::read_zip_window": 2.2,
+     "arcforge_core::archive::provider::create::read_staged_zip": 2.2,
+     "<zip::write::MaybeEncrypted<zip::write::StreamWriter<alloc::io::buffered::bufwriter::BufWriter<arcforge_core::archive::f": 1.6,
+     "<alloc::io::buffered::bufwriter::BufWriter<arcforge_core::archive::free_space::SpaceChecked<>>>::write_cold": 1.6,
+     "arcforge_core::archive::provider::validate_local": 1.6,
+     "arcforge_core::archive::inputs::verify_disk_folder_path": 1.3,
+     "<alloc::io::buffered::bufwriter::BufWriter<arcforge_core::archive::free_space::SpaceChecked<>>>::flush_buf": 1.2,
+     "arcforge_core::archive::provider::verify_source": 1.2
+    }
+   }
+  },
+  "zip-create.ouch": {
+   "command": "ouch compress --quiet compiler output.zip",
+   "time": {
+    "wall_s": 0.32,
+    "user_s": 0.21,
+    "system_s": 0.1,
+    "max_rss_bytes": 13844480,
+    "peak_memory_footprint_bytes": 11567512,
+    "voluntary_switches": 4,
+    "involuntary_switches": 2585,
+    "instructions_retired": 3655069258
+   }
+  },
+  "zip-create.system": {
+   "command": "zip -q -r output.zip compiler",
+   "time": {
+    "wall_s": 0.47,
+    "user_s": 0.39,
+    "system_s": 0.08,
+    "max_rss_bytes": 3145728,
+    "peak_memory_footprint_bytes": 3113200,
+    "voluntary_switches": 1,
+    "involuntary_switches": 330,
+    "instructions_retired": 3454291410
+   }
+  },
+  "tar-extract.afc": {
+   "command": "afc extract input.tar -o output",
+   "time": {
+    "wall_s": 8.03,
+    "user_s": 0.64,
+    "system_s": 6.52,
+    "max_rss_bytes": 120995840,
+    "peak_memory_footprint_bytes": 111854120,
+    "voluntary_switches": 565,
+    "involuntary_switches": 13266,
+    "instructions_retired": 84982056435
+   },
+   "time_profiler": {
+    "samples": 9569,
+    "top_of_stack_percent": {
+     "__openat": 60.0,
+     "__open": 8.2,
+     "close": 7.5,
+     "write": 7.0,
+     "read": 1.9,
+     "fstatat": 1.9,
+     "mkdirat": 1.6,
+     "madvise": 0.9,
+     "__fcntl": 0.8,
+     "fstatfs": 0.6,
+     "__lseek": 0.5,
+     "_xzm_free_tc": 0.5
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::extraction::extract_archive_with": 95.4,
+     "arcforge_core::archive::extraction::extract_selected": 95.3,
+     "arcforge_core::archive::extraction::extract_selected::{closure#14}": 93.6,
+     "arcforge_core::archive::extraction::open_search_directory": 31.2,
+     "arcforge_core::archive::extraction::open_path": 30.9,
+     "arcforge_core::archive::tar::parse::copy_content": 8.9,
+     "arcforge_core::archive::source::nested::open_host": 4.4,
+     "arcforge_core::archive::source::nested::open_file": 4.4,
+     "arcforge_core::archive::source::nested::open_detected": 4.4,
+     "arcforge_core::archive::source::nested::open_interpretation": 4.4,
+     "arcforge_core::archive::source::nested::open_whole": 4.4,
+     "arcforge_core::archive::tar::open_presented": 4.4,
+     "arcforge_core::archive::tar::finish_open": 2.5,
+     "arcforge_core::archive::tar::entries::build": 2.4,
+     "arcforge_core::archive::tar::entries::build::{closure#0}": 2.3,
+     "arcforge_core::archive::placement::probe": 2.1,
+     "arcforge_core::archive::tar::parse::list": 1.8,
+     "arcforge_core::archive::extraction::create_output_directory": 1.6,
+     "arcforge_core::archive::recovery::hex": 1.5,
+     "arcforge_core::archive::extraction::prepare_plan": 1.5,
+     "arcforge_core::archive::tar::parse::read_records": 1.0
+    }
+   }
+  },
+  "tar-extract.afc-meta": {
+   "command": "afc extract input.tar -o output --preserve-metadata",
+   "time": {
+    "wall_s": 14.14,
+    "user_s": 1.01,
+    "system_s": 11.21,
+    "max_rss_bytes": 121618432,
+    "peak_memory_footprint_bytes": 113836584,
+    "voluntary_switches": 539,
+    "involuntary_switches": 21595,
+    "instructions_retired": 119282777227
+   },
+   "time_profiler": {
+    "samples": 10160,
+    "top_of_stack_percent": {
+     "__openat": 53.8,
+     "close": 5.8,
+     "__open": 5.4,
+     "__fchmod": 4.8,
+     "write": 4.3,
+     "fsetattrlist": 3.9,
+     "mkdirat": 2.6,
+     "__renameatx_np": 2.5,
+     "__unlinkat": 2.0,
+     "__renameat": 1.8,
+     "fstatat": 1.5,
+     "read": 1.2
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::extraction::extract_archive_with": 96.6,
+     "arcforge_core::archive::extraction::extract_selected": 96.5,
+     "arcforge_core::archive::extraction::extract_selected::{closure#14}": 95.2,
+     "arcforge_core::archive::extraction::open_path": 29.6,
+     "arcforge_core::archive::extraction::open_search_directory": 29.0,
+     "arcforge_core::archive::extraction::open_output_directory": 28.4,
+     "arcforge_core::archive::extraction::create_output_directory": 14.8,
+     "arcforge_core::archive::tar::parse::copy_content": 5.0,
+     "arcforge_core::archive::extraction::metadata::set_file_time": 4.1,
+     "arcforge_core::archive::extraction::stage::lock_stage": 3.5,
+     "arcforge_core::archive::source::nested::open_interpretation": 3.3,
+     "arcforge_core::archive::source::nested::open_host": 3.3,
+     "arcforge_core::archive::source::nested::open_file": 3.3,
+     "arcforge_core::archive::source::nested::open_detected": 3.3,
+     "arcforge_core::archive::source::nested::open_whole": 3.3,
+     "arcforge_core::archive::tar::open_presented": 3.3,
+     "arcforge_core::archive::tar::finish_open": 1.7,
+     "arcforge_core::archive::tar::entries::build": 1.7,
+     "arcforge_core::archive::tar::entries::build::{closure#0}": 1.7,
+     "arcforge_core::archive::tar::parse::list": 1.6,
+     "arcforge_core::archive::placement::probe": 1.4,
+     "arcforge_core::archive::recovery::hex": 1.3
+    }
+   }
+  },
+  "tar-extract.ouch": {
+   "command": "ouch decompress --quiet input.tar --dir output",
+   "time": {
+    "wall_s": 7.57,
+    "user_s": 0.36,
+    "system_s": 4.57,
+    "max_rss_bytes": 4587520,
+    "peak_memory_footprint_bytes": 2539928,
+    "voluntary_switches": 1311,
+    "involuntary_switches": 55289,
+    "instructions_retired": 56214874916
+   }
+  },
+  "tar-extract.system": {
+   "command": "tar -x -C output -f input.tar",
+   "time": {
+    "wall_s": 4.25,
+    "user_s": 0.28,
+    "system_s": 3.68,
+    "max_rss_bytes": 3112960,
+    "peak_memory_footprint_bytes": 2998584,
+    "voluntary_switches": 292,
+    "involuntary_switches": 8974,
+    "instructions_retired": 45971431505
+   }
+  },
+  "tar.gz-extract.afc": {
+   "command": "afc extract input.tar.gz -o output",
+   "time": {
+    "wall_s": 0.45,
+    "user_s": 0.17,
+    "system_s": 0.34,
+    "max_rss_bytes": 25755648,
+    "peak_memory_footprint_bytes": 15139296,
+    "voluntary_switches": 1,
+    "involuntary_switches": 1710,
+    "instructions_retired": 5634277657
+   },
+   "time_profiler": {
+    "samples": 449,
+    "top_of_stack_percent": {
+     "__openat": 51.2,
+     "miniz_oxide::inflate::core::transfer": 14.3,
+     "miniz_oxide::inflate::core::decompress_fast": 6.7,
+     "__open": 5.3,
+     "write": 4.0,
+     "close": 3.8,
+     "mkdirat": 2.0,
+     "_platform_memmove": 1.8,
+     "fstatat": 1.8,
+     "read": 0.9,
+     "fstatfs": 0.7,
+     "madvise": 0.7
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::extraction::extract_selected": 73.1,
+     "arcforge_core::archive::extraction::extract_archive_with": 73.1,
+     "arcforge_core::archive::extraction::extract_selected::{closure#14}": 71.7,
+     "arcforge_core::archive::extraction::open_search_directory": 28.3,
+     "arcforge_core::archive::extraction::open_path": 28.1,
+     "arcforge_core::archive::stream::decode::decode_with": 22.5,
+     "arcforge_core::archive::stream::decode::copy_member": 22.5,
+     "miniz_oxide::inflate::stream::inflate": 20.9,
+     "arcforge_core::archive::tar::parse::copy_content": 5.8,
+     "arcforge_core::archive::source::nested::open_host": 3.3,
+     "arcforge_core::archive::source::nested::open_file": 3.1,
+     "arcforge_core::archive::source::nested::open_detected": 3.1,
+     "arcforge_core::archive::source::nested::open_interpretation": 2.4,
+     "arcforge_core::archive::source::nested::open_whole": 2.4,
+     "arcforge_core::archive::tar::open_presented": 2.4,
+     "arcforge_core::archive::extraction::create_output_directory": 2.0,
+     "arcforge_core::archive::tar::finish_open": 1.8,
+     "arcforge_core::archive::tar::entries::build::{closure#0}": 1.8,
+     "arcforge_core::archive::tar::entries::build": 1.8,
+     "arcforge_core::archive::placement::probe": 1.8,
+     "arcforge_core::archive::recovery::hex": 1.6
+    }
+   }
+  },
+  "tar.gz-extract.afc-meta": {
+   "command": "afc extract input.tar.gz -o output --preserve-metadata",
+   "time": {
+    "wall_s": 8.05,
+    "user_s": 7.3,
+    "system_s": 0.99,
+    "max_rss_bytes": 25165824,
+    "peak_memory_footprint_bytes": 14451168,
+    "voluntary_switches": 7,
+    "involuntary_switches": 65796,
+    "instructions_retired": 70776311016
+   },
+   "time_profiler": {
+    "samples": 8081,
+    "top_of_stack_percent": {
+     "miniz_oxide::inflate::core::transfer": 49.2,
+     "miniz_oxide::inflate::core::decompress_fast": 33.8,
+     "__openat": 4.1,
+     "_platform_memmove": 1.5,
+     "miniz_oxide::inflate::core::init_tree": 1.1,
+     "miniz_oxide::inflate::core::decompress_with_limit": 1.0,
+     "read": 0.9,
+     "__open": 0.7,
+     "close": 0.7,
+     "<>::update": 0.6,
+     "semaphore_signal_trap": 0.6,
+     "mkdirat": 0.5
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::stream::decode::decode_with": 89.2,
+     "arcforge_core::archive::stream::decode::copy_member": 89.2,
+     "miniz_oxide::inflate::stream::inflate": 85.4,
+     "arcforge_core::archive::extraction::extract_selected": 10.3,
+     "arcforge_core::archive::extraction::extract_archive_with": 10.3,
+     "arcforge_core::archive::extraction::extract_selected::{closure#14}": 10.2,
+     "arcforge_core::archive::extraction::create_output_directory": 2.3,
+     "arcforge_core::archive::extraction::open_search_directory": 1.8,
+     "arcforge_core::archive::extraction::open_path": 1.8,
+     "arcforge_core::archive::extraction::open_output_directory": 1.8
+    }
+   }
+  },
+  "tar.gz-extract.ouch": {
+   "command": "ouch decompress --quiet input.tar.gz --dir output",
+   "time": {
+    "wall_s": 0.75,
+    "user_s": 0.07,
+    "system_s": 0.35,
+    "max_rss_bytes": 4751360,
+    "peak_memory_footprint_bytes": 2638232,
+    "voluntary_switches": 32,
+    "involuntary_switches": 3699,
+    "instructions_retired": 3919581495
+   }
+  },
+  "tar.gz-extract.system": {
+   "command": "tar -xz -C output -f input.tar.gz",
+   "time": {
+    "wall_s": 0.26,
+    "user_s": 0.03,
+    "system_s": 0.21,
+    "max_rss_bytes": 2490368,
+    "peak_memory_footprint_bytes": 2375992,
+    "voluntary_switches": 90,
+    "involuntary_switches": 305,
+    "instructions_retired": 3090432864
+   }
+  },
+  "zip-extract.afc": {
+   "command": "afc extract input.zip -o output",
+   "time": {
+    "wall_s": 0.72,
+    "user_s": 0.13,
+    "system_s": 0.55,
+    "max_rss_bytes": 21676032,
+    "peak_memory_footprint_bytes": 12452344,
+    "voluntary_switches": 6,
+    "involuntary_switches": 1269,
+    "instructions_retired": 7097260873
+   },
+   "time_profiler": {
+    "samples": 631,
+    "top_of_stack_percent": {
+     "__openat": 40.4,
+     "__open": 24.1,
+     "close": 5.4,
+     "write": 4.8,
+     "miniz_oxide::inflate::core::transfer": 4.3,
+     "miniz_oxide::inflate::core::decompress_fast": 2.5,
+     "mkdirat": 2.2,
+     "fstatat": 1.6,
+     "__fcntl": 1.6,
+     "read": 1.3,
+     "__lseek": 1.1,
+     "sha2::sha256::compress256": 1.1
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::extraction::extract_selected": 96.5,
+     "arcforge_core::archive::extraction::extract_archive_with": 96.5,
+     "arcforge_core::archive::extraction::extract_selected::{closure#14}": 94.5,
+     "arcforge_core::archive::provider::check_session_source": 20.4,
+     "arcforge_core::archive::provider::check_source_identity": 19.8,
+     "arcforge_core::archive::source::open_for_reading": 19.0,
+     "arcforge_core::archive::extraction::open_search_directory": 17.6,
+     "arcforge_core::archive::extraction::open_path": 17.6,
+     "arcforge_core::archive::source::identity_at": 9.8,
+     "<zip::crc32::Crc32Reader<zip::compression::LazyDecompressor<alloc::io::buffered::bufreader::BufReader<zip::read::readers": 8.4,
+     "<zip::compression::LazyDecompressor<alloc::io::buffered::bufreader::BufReader<zip::read::readers::CryptoReader<>>> as al": 7.9,
+     "miniz_oxide::inflate::stream::inflate": 7.4,
+     "arcforge_core::archive::source::nested::open_interpretation": 2.7,
+     "arcforge_core::archive::source::nested::open_window": 2.7,
+     "arcforge_core::archive::source::nested::open_host": 2.7,
+     "arcforge_core::archive::source::nested::open_file": 2.7,
+     "arcforge_core::archive::provider::read_zip_from": 2.7,
+     "arcforge_core::archive::source::nested::open_detected": 2.7,
+     "arcforge_core::archive::provider::read_zip_window": 2.7,
+     "arcforge_core::archive::provider::validate_local": 2.2,
+     "arcforge_core::archive::extraction::create_output_directory": 2.2,
+     "arcforge_core::archive::provider::verify_local_evidence": 1.7,
+     "arcforge_core::archive::placement::probe": 1.7,
+     "arcforge_core::archive::provider::verify_source": 1.1,
+     "arcforge_core::archive::provider::headers::read_local": 1.0
+    }
+   }
+  },
+  "zip-extract.afc-meta": {
+   "command": "afc extract input.zip -o output --preserve-metadata",
+   "time": {
+    "wall_s": 0.86,
+    "user_s": 0.12,
+    "system_s": 0.69,
+    "max_rss_bytes": 22085632,
+    "peak_memory_footprint_bytes": 12665312,
+    "voluntary_switches": 12,
+    "involuntary_switches": 580,
+    "instructions_retired": 10227772584
+   },
+   "time_profiler": {
+    "samples": 846,
+    "top_of_stack_percent": {
+     "__openat": 31.2,
+     "__open": 18.4,
+     "close": 5.1,
+     "miniz_oxide::inflate::core::decompress_fast": 4.1,
+     "write": 3.8,
+     "__unlinkat": 3.5,
+     "mkdirat": 3.4,
+     "__renameatx_np": 3.2,
+     "__fchmod": 3.1,
+     "__renameat": 2.6,
+     "miniz_oxide::inflate::core::transfer": 2.4,
+     "fsetattrlist": 2.4
+    },
+    "inclusive_percent": {
+     "arcforge_core::archive::extraction::extract_selected": 96.9,
+     "arcforge_core::archive::extraction::extract_archive_with": 96.9,
+     "arcforge_core::archive::extraction::extract_selected::{closure#14}": 95.2,
+     "arcforge_core::archive::extraction::create_output_directory": 20.0,
+     "arcforge_core::archive::provider::check_session_source": 16.4,
+     "arcforge_core::archive::provider::check_source_identity": 16.1,
+     "arcforge_core::archive::source::open_for_reading": 15.2,
+     "arcforge_core::archive::extraction::open_search_directory": 12.4,
+     "arcforge_core::archive::extraction::open_path": 12.2,
+     "arcforge_core::archive::extraction::open_output_directory": 11.5,
+     "<zip::crc32::Crc32Reader<zip::compression::LazyDecompressor<alloc::io::buffered::bufreader::BufReader<zip::read::readers": 8.0,
+     "<zip::compression::LazyDecompressor<alloc::io::buffered::bufreader::BufReader<zip::read::readers::CryptoReader<>>> as al": 7.7,
+     "miniz_oxide::inflate::stream::inflate": 7.2,
+     "arcforge_core::archive::source::identity_at": 6.3,
+     "arcforge_core::archive::extraction::stage::lock_stage": 4.8,
+     "arcforge_core::archive::extraction::metadata::set_file_time": 2.5,
+     "arcforge_core::archive::provider::verify_local_evidence": 2.4,
+     "arcforge_core::archive::source::nested::open_host": 2.2,
+     "arcforge_core::archive::source::nested::open_window": 2.2,
+     "arcforge_core::archive::source::nested::open_file": 2.2,
+     "arcforge_core::archive::provider::read_zip_from": 2.2,
+     "arcforge_core::archive::source::nested::open_detected": 2.2,
+     "arcforge_core::archive::provider::read_zip_window": 2.2,
+     "arcforge_core::archive::source::nested::open_interpretation": 2.2,
+     "arcforge_core::archive::provider::validate_local": 1.9
+    }
+   }
+  },
+  "zip-extract.ouch": {
+   "command": "ouch decompress --quiet input.zip --dir output",
+   "time": {
+    "wall_s": 0.3,
+    "user_s": 0.05,
+    "system_s": 0.25,
+    "max_rss_bytes": 6963200,
+    "peak_memory_footprint_bytes": 4866480,
+    "voluntary_switches": 4,
+    "involuntary_switches": 2641,
+    "instructions_retired": 3735980935
+   }
+  },
+  "zip-extract.system": {
+   "command": "unzip -q input.zip -d output",
+   "time": {
+    "wall_s": 0.45,
+    "user_s": 0.14,
+    "system_s": 0.27,
+    "max_rss_bytes": 2654208,
+    "peak_memory_footprint_bytes": 2605272,
+    "voluntary_switches": 1,
+    "involuntary_switches": 1186,
+    "instructions_retired": 3588913600
+   }
+  },
+  "list-tar.afc": {
+   "command": "afc list input.tar"
+  }
+ }
+}

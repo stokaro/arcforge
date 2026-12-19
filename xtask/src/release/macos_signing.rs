@@ -16,8 +16,8 @@ pub(crate) const EXTRA_FILES: [&str; 3] = [
 ];
 const HASHED_FILES: [&str; 7] = [
     "ArcForge.app/Contents/MacOS/arcforge",
-    "ArcForge.app/Contents/MacOS/arcforge-cli",
-    "arcforge-cli",
+    "ArcForge.app/Contents/MacOS/afc",
+    "afc",
     "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/MacOS/arcforge-quicklook",
     "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex/Contents/_CodeSignature/CodeResources",
     "ArcForge.app/Contents/_CodeSignature/CodeResources",
@@ -26,7 +26,7 @@ const HASHED_FILES: [&str; 7] = [
 /// The bundles that a variant may leave out. The report hashes the executable
 /// and the signature of each one the package holds, as
 /// `scripts/macos_sign.py` writes it.
-const OPTIONAL_HASHED: [(&str, [&str; 2]); 2] = [
+const OPTIONAL_HASHED: [(&str, [&str; 2]); 3] = [
     (
         "ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter",
         [
@@ -39,6 +39,13 @@ const OPTIONAL_HASHED: [(&str, [&str; 2]); 2] = [
         [
             "ArcForge.app/Contents/PlugIns/ArcForgeShare.appex/Contents/MacOS/arcforge-share",
             "ArcForge.app/Contents/PlugIns/ArcForgeShare.appex/Contents/_CodeSignature/CodeResources",
+        ],
+    ),
+    (
+        "ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex",
+        [
+            "ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex/Contents/MacOS/arcforge-shortcuts",
+            "ArcForge.app/Contents/Extensions/ArcForgeShortcuts.appex/Contents/_CodeSignature/CodeResources",
         ],
     ),
 ];

@@ -1,5 +1,5 @@
 use arcforge_core::EditionFeature;
-use arcforge_core::archive::{EntryKind, NameState};
+use arcforge_core::archive::NameState;
 use egui::{
     Event, ImeEvent, TextBuffer,
     text::{CCursor, CCursorRange},
@@ -100,13 +100,12 @@ impl ArchiveWorkspace {
             && (self.selected_folders.len() == 1
                 || self.selected_staged.len() == 1
                 || self.selected_entries.iter().next().is_some_and(|id| {
-                    self.document
-                        .as_ref()
-                        .and_then(|doc| doc.entry(*id))
-                        .is_some_and(|entry| {
-                            matches!(entry.kind, EntryKind::File | EntryKind::Directory)
+                    self.document.as_ref().is_some_and(|doc| {
+                        doc.entry(*id).is_some_and(|entry| {
+                            doc.snapshot.renames_kind(entry.kind)
                                 && entry.name.state == NameState::Resolved
                         })
+                    })
                 }))
     }
 

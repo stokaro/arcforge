@@ -41,6 +41,10 @@ use crate::{Options, Result};
 const EVIDENCE_CLASS: &str = "native-command-smoke";
 /// Version 2 added the packaged provider conformance cases (#43).
 const EVIDENCE_SCHEMA: u64 = 2;
+/// The most a bundle's evidence file may hold. It carries a record of every
+/// packaged conformance case, which grows with each format: 303 cases came
+/// to 262,480 bytes on Windows x64, past the earlier 256 KiB.
+const EVIDENCE_LIMIT: u64 = 1024 * 1024;
 const SMOKE_STAGE: &str = "zip-staged-editing";
 const SMOKE_RENAMED_ZIP: &str = "arcforge-smoke-renamed.zip";
 const SMOKE_EXTRACT_DIRECTORY: &str = "arcforge-smoke-output";
@@ -579,7 +583,7 @@ fn verify_delivery(
     for host in target.evidence_hosts() {
         let evidence: Value = serde_json::from_slice(&read_small(
             &dist.join(target.evidence_filename(host)),
-            256 * 1024,
+            EVIDENCE_LIMIT,
         )?)?;
         extensions::validate(&evidence, &directory.0, target)?;
         validate_evidence(&evidence, target, build, digest)?;
@@ -716,7 +720,7 @@ fn inspect_package(
         if let Some(cli) = &target.cli {
             same_file(
                 &directory.0.join(cli),
-                &directory.0.join(application.contents("MacOS/arcforge-cli")),
+                &directory.0.join(application.contents("MacOS/afc")),
             )?;
         }
         let plist = directory.0.join(application.contents("Info.plist"));
@@ -734,6 +738,9 @@ fn inspect_package(
         }
         if target.variant.has_share_extension() {
             crate::package::share::inspect(&directory.0, target)?;
+        }
+        if target.variant.has_shortcuts_extension() {
+            crate::package::shortcuts::inspect(&directory.0, target)?;
         }
     }
     Ok((directory, digest))
@@ -809,11 +816,12 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
         let application = target.variant.application();
         expected.insert(application.contents("Info.plist"));
         if target.cli.is_some() {
-            expected.insert(application.contents("MacOS/arcforge-cli"));
+            expected.insert(application.contents("MacOS/afc"));
         }
         expected.extend(crate::package::quicklook::bundle_files(target.variant));
         expected.extend(crate::package::spotlight::bundle_files(target.variant));
         expected.extend(crate::package::share::bundle_files(target.variant));
+        expected.extend(crate::package::shortcuts::bundle_files(target.variant));
         for relative in [
             "LICENSE",
             "NOTICE",
@@ -951,10 +959,9 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "create",
                 "--compression",
                 "stored",
-                "--output",
-                SMOKE_CREATED_ZIP,
                 "--json",
                 "--",
+                SMOKE_CREATED_ZIP,
                 SMOKE_CREATE_INPUT,
             ],
         ),
@@ -970,10 +977,9 @@ fn smoke_commands(target: &Target) -> Vec<(&str, Vec<&'static str>)> {
                 "7z",
                 "--level",
                 "5",
-                "--output",
-                SMOKE_CREATED_SEVENZ,
                 "--json",
                 "--",
+                SMOKE_CREATED_SEVENZ,
                 SMOKE_SEVENZ_INPUT,
             ],
         ),
@@ -1324,50 +1330,66 @@ fn validate_smoke_source(directory: &Path, original: &[u8]) -> Result<()> {
     }
 }
 
-/// The commands an unpacked CLI lists as implemented on this system: the
-/// shared catalog's and the program's own.
+/// The commands an unpacked `afc` lists on this system, by their words
+/// after `afc`. ArcForge's own entry points are not among them.
 fn smoke_implemented_commands() -> Vec<&'static str> {
     let mut commands = vec![
-        "version",
-        "commands",
-        "doctor",
-        "formats",
+        "create",
+        "extract",
+        "convert",
+        "update",
         "list",
-        "inventory",
         "info",
         "preview",
-        "extract",
-        "export-entry",
+        "test",
+        "hash",
         "delete",
         "rename",
         "move",
         "copy",
-        "update",
-        "new-folder",
+        "mkdir",
         "comment",
         "password",
-        "test",
-        "hash",
-        "export-listing",
-        "filename-preview",
-        "filename-profile",
-        "convert-filenames",
-        "convert",
-        "create",
-        "portable-cleanup",
-        "check-volumes",
-        "rebuild-volumes",
+        "names preview",
+        "names export-profile",
+        "names convert",
+        "cleanup",
+        "export listing",
+        "export entry",
+        "inventory",
+        "volumes check",
+        "volumes rebuild",
         "repair",
         "split",
         "join",
-        "preset",
-        "editor-saved",
+        "preset list",
+        "preset show",
+        "preset import",
+        "preset export",
+        "preset rename",
+        "preset duplicate",
+        "preset remove",
+        "preset default",
+        "formats",
+        "commands",
+        "doctor",
+        "version",
+        "completion",
+        "help",
     ];
     if cfg!(any(target_os = "linux", target_os = "macos")) {
-        commands.push("mc");
+        commands.extend([
+            "mc menu install",
+            "mc menu uninstall",
+            "mc view install",
+            "mc view uninstall",
+            "mc view prepare",
+            "mc view open",
+            "mc view prune",
+        ]);
     }
     if cfg!(target_os = "macos") {
-        commands.push("quicklook");
+        commands.push("quicklook status");
     }
     commands
 }
@@ -1383,8 +1405,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
     } else {
         let value: Value = serde_json::from_slice(stdout)?;
         // The command-line contract's version (docs/automation.md).
-        if value["schema_version"] != 1 {
-            return Err("unpacked CLI wrote a JSON document without schema_version 1".into());
+        if value["schema_version"] != 2 {
+            return Err("unpacked CLI wrote a JSON document without schema_version 2".into());
         }
         if matches!(
             index,
@@ -1393,20 +1415,19 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             return validate_reference_sevenz_output(index, &value);
         }
         if index == 1 {
-            let commands = value["data"]
+            let commands = value["data"]["commands"]
                 .as_array()
                 .ok_or("commands response has no array")?;
             let implemented = smoke_implemented_commands();
             let mut names = BTreeSet::new();
             if value["kind"] != "commands"
+                || value["data"]["program"] != "afc"
                 || commands.len() != implemented.len()
                 || commands.iter().any(|command| {
-                    let Some(name) = command["name"].as_str() else {
+                    let Some(name) = command["path"].as_str() else {
                         return true;
                     };
-                    !names.insert(name)
-                        || !implemented.contains(&name)
-                        || command["availability"] != "implemented"
+                    !names.insert(name) || !implemented.contains(&name)
                 })
             {
                 return Err("unpacked CLI violated command discovery contract".into());
@@ -1417,7 +1438,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 13
+                || value["data"]["archive_provider_count"] != 14
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1448,6 +1469,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "nsis",
                         "inno",
                         "cab",
+                        "wim",
                         "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "eml", "mht", "mbox", "tnef", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha"
                     ])
                 || value["data"]["providers"][0]["operations"]
@@ -1563,34 +1585,48 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][7]["write"] != true
                 || value["data"]["providers"][7]["variants"][0]["write_compression"] != json!(["stored"])
                 || value["data"]["providers"][7]["encrypted_content"] != false
-                || value["data"]["providers"][8]["name"] != "compound-rs"
+                // LZMS and solid data of Windows images are read and not
+                // written (#87).
+                || value["data"]["providers"][8]["name"] != "wim-rs"
                 || value["data"]["providers"][8]["operations"]
-                    != json!(["list", "info", "preview", "extract", "test", "hash"])
-                || value["data"]["providers"][8]["write"] != false
+                    != json!([
+                        "list", "info", "preview", "create", "extract", "delete", "rename",
+                        "new_folder", "test", "add_files", "hash"
+                    ])
+                || value["data"]["providers"][8]["extraction_compression"]
+                    != json!(["stored", "xpress", "lzx", "lzms"])
+                || value["data"]["providers"][8]["write"] != true
+                || value["data"]["providers"][8]["variants"][0]["write_compression"]
+                    != json!(["stored", "xpress", "lzx"])
                 || value["data"]["providers"][8]["encrypted_content"] != false
-                || value["data"]["providers"][9]["name"] != "object-views-rs"
+                || value["data"]["providers"][9]["name"] != "compound-rs"
                 || value["data"]["providers"][9]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][9]["write"] != false
                 || value["data"]["providers"][9]["encrypted_content"] != false
-                // Saved mail and mailboxes are read only (#109).
-                || value["data"]["providers"][10]["name"] != "mail-rs"
+                || value["data"]["providers"][10]["name"] != "object-views-rs"
                 || value["data"]["providers"][10]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][10]["write"] != false
                 || value["data"]["providers"][10]["encrypted_content"] != false
-                || value["data"]["providers"][11]["name"] != "disk-images-rs"
+                // Saved mail and mailboxes are read only (#109).
+                || value["data"]["providers"][11]["name"] != "mail-rs"
                 || value["data"]["providers"][11]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][11]["write"] != false
                 || value["data"]["providers"][11]["encrypted_content"] != false
+                || value["data"]["providers"][12]["name"] != "disk-images-rs"
+                || value["data"]["providers"][12]["operations"]
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][12]["write"] != false
+                || value["data"]["providers"][12]["encrypted_content"] != false
                 // LHA is read through the system's bsdtar, and listed here
                 // whether the program is there or not (#76).
-                || value["data"]["providers"][12]["name"] != "libarchive-helper"
-                || value["data"]["providers"][12]["operations"]
+                || value["data"]["providers"][13]["name"] != "libarchive-helper"
+                || value["data"]["providers"][13]["operations"]
                     != json!(["list", "info", "preview", "extract", "hash"])
-                || value["data"]["providers"][12]["write"] != false
-                || value["data"]["providers"][12]["encrypted_content"] != false)
+                || value["data"]["providers"][13]["write"] != false
+                || value["data"]["providers"][13]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

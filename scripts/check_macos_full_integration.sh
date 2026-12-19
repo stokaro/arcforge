@@ -30,7 +30,7 @@ if [[ -s "$work/entitlements.plist" ]]; then
 fi
 test ! -e "$app/Contents/_MASReceipt"
 test ! -e "$app/Contents/embedded.provisionprofile"
-cli="$app/Contents/MacOS/arcforge-cli"
+cli="$app/Contents/MacOS/afc"
 test -x "$cli"
 
 # Use the actual F2 helper protocol and the other panel's empty directory.

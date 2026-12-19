@@ -36,7 +36,7 @@ impl Fixture {
     }
     fn export(&self) {
         let report = success(cli(
-            "filename-profile",
+            "names export-profile",
             &self.source(),
             &[
                 "--json",
@@ -46,7 +46,7 @@ impl Fixture {
                 self.profile().to_str().unwrap(),
             ],
         ));
-        assert_eq!(report["kind"], "filename_profile");
+        assert_eq!(report["kind"], "names-export-profile");
         assert_eq!(report["data"]["profile"]["schema_version"], 1);
     }
 }
@@ -58,8 +58,8 @@ impl Drop for Fixture {
 }
 
 fn cli(command: &str, archive: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
-        .arg(command)
+    Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(command.split(' '))
         .args(arguments)
         .arg("--")
         .arg(archive)
@@ -99,11 +99,11 @@ fn filename_preview_shows_before_after_and_group_scope_without_mutation() {
     let fixture = Fixture::new();
     let original = fs::read(fixture.source()).unwrap();
     let preview = success(cli(
-        "filename-preview",
+        "names preview",
         &fixture.source(),
         &["--json", "--filename-encoding", "cp850"],
     ));
-    assert_eq!(preview["kind"], "filename_preview");
+    assert_eq!(preview["kind"], "names-preview");
     assert_eq!(preview["data"]["rows"][0]["previous_path"], "S¢ren.txt");
     assert_eq!(preview["data"]["rows"][0]["proposed_path"], "Søren.txt");
     assert_eq!(preview["data"]["rows"][0]["previous_state"], "provisional");
@@ -111,7 +111,7 @@ fn filename_preview_shows_before_after_and_group_scope_without_mutation() {
     assert_eq!(preview["data"]["rows"][1]["proposed_path"], "café.txt");
     assert_eq!(preview["data"]["can_place"], true);
     let group = success(cli(
-        "filename-preview",
+        "names preview",
         &fixture.source(),
         &["--json", "--entry", "0", "--filename-encoding", "cp850"],
     ));
@@ -237,7 +237,7 @@ fn conversion_previews_full_effects_then_saves_a_readable_utf8_copy_with_same_pa
     ));
     let revision = listing["data"]["metadata_revision"].as_str().unwrap();
     let preview = success(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -248,7 +248,7 @@ fn conversion_previews_full_effects_then_saves_a_readable_utf8_copy_with_same_pa
             revision,
         ],
     ));
-    assert_eq!(preview["kind"], "convert_filenames_preview");
+    assert_eq!(preview["kind"], "names-convert-plan");
     assert_eq!(
         preview["data"]["metadata_policy"]["operation"],
         "convert_filenames"
@@ -274,7 +274,7 @@ fn conversion_previews_full_effects_then_saves_a_readable_utf8_copy_with_same_pa
     assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
     let destination = fixture.0.join("utf8.zip");
     let converted = success(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -286,7 +286,7 @@ fn conversion_previews_full_effects_then_saves_a_readable_utf8_copy_with_same_pa
             destination.to_str().unwrap(),
         ],
     ));
-    assert_eq!(converted["kind"], "convert_filenames");
+    assert_eq!(converted["kind"], "names-convert");
     assert_eq!(converted["data"]["report"]["entries_converted"], 1);
     assert_eq!(converted["data"]["report"]["retained_crc32_verified"], true);
     assert_eq!(converted["data"]["plan"]["rows"], preview["data"]["rows"]);
@@ -348,7 +348,7 @@ fn selected_conversion_requires_a_revision_and_preserves_an_unresolved_unselecte
     let revision = before["data"]["metadata_revision"].as_str().unwrap();
     let destination = fixture.0.join("selected.zip");
     let missing = cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -361,7 +361,7 @@ fn selected_conversion_requires_a_revision_and_preserves_an_unresolved_unselecte
     assert_eq!(missing.status.code(), Some(2));
     assert!(!destination.exists());
     let saved = success(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -419,7 +419,7 @@ fn legacy_entry_comments_require_an_independent_explicit_conversion_choice() {
     fs::write(fixture.source(), &bytes).unwrap();
     let destination = fixture.0.join("comments.zip");
     let refused = failure(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -432,7 +432,7 @@ fn legacy_entry_comments_require_an_independent_explicit_conversion_choice() {
     assert_eq!(refused["data"]["error"]["kind"], "unsupported");
     assert!(!destination.exists());
     let preview = success(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -445,7 +445,7 @@ fn legacy_entry_comments_require_an_independent_explicit_conversion_choice() {
             "--dry-run",
         ],
     ));
-    assert_eq!(preview["kind"], "convert_filenames_preview");
+    assert_eq!(preview["kind"], "names-convert-plan");
     assert_eq!(preview["data"]["rows"][0]["comment_before_hex"], "9b");
     let rewrite = &preview["data"]["rewrite"];
     assert_eq!(rewrite["publication"], "new_file");
@@ -453,7 +453,7 @@ fn legacy_entry_comments_require_an_independent_explicit_conversion_choice() {
     assert!(!destination.exists());
     assert_eq!(fs::read(fixture.source()).unwrap(), bytes);
     let saved = success(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -479,7 +479,7 @@ fn profile_and_conversion_failures_preserve_existing_destinations() {
     let fixture = Fixture::new();
     let original = fs::read(fixture.source()).unwrap();
     let profile_failure = failure(cli(
-        "filename-profile",
+        "names export-profile",
         &fixture.source(),
         &[
             "--json",
@@ -491,7 +491,7 @@ fn profile_and_conversion_failures_preserve_existing_destinations() {
     ));
     assert_eq!(profile_failure["data"]["error"]["detail"]["kind"], "exists");
     let conversion_failure = failure(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -565,7 +565,7 @@ fn explicit_profile_and_preview_are_locale_independent_and_ignore_gui_store() {
     .unwrap();
     for locale in ["C", "en_US.UTF-8", "ru_RU.UTF-8"] {
         for explicit in [false, true] {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"));
+            let mut command = Command::new(env!("CARGO_BIN_EXE_afc"));
             command.args(["list", "--json"]);
             if explicit {
                 command.arg("--filename-profile").arg(fixture.profile());
@@ -597,9 +597,10 @@ fn explicit_profile_and_preview_are_locale_independent_and_ignore_gui_store() {
 }
 
 fn export_native_profile(fixture: &Fixture, path: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .args([
-            "filename-profile",
+            "names",
+            "export-profile",
             "--json",
             "--filename-encoding",
             "cp850",
@@ -616,7 +617,7 @@ fn export_native_profile(fixture: &Fixture, path: &Path) -> Output {
 }
 
 fn load_native_profile(fixture: &Fixture, path: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["list", "--json", "--filename-profile"])
         .arg(path)
         .arg("--")
@@ -712,7 +713,7 @@ fn conversion_noop_is_explicit_and_does_not_create_an_empty_change_copy() {
     let listing = success(cli("list", &fixture.source(), &["--json"]));
     let revision = listing["data"]["metadata_revision"].as_str().unwrap();
     let plan = success(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -726,7 +727,7 @@ fn conversion_noop_is_explicit_and_does_not_create_an_empty_change_copy() {
     assert_eq!(plan["data"]["rows"][0]["representation_changed"], false);
     let output = fixture.0.join("no-change.zip");
     let rejected = failure(cli(
-        "convert-filenames",
+        "names convert",
         &fixture.source(),
         &[
             "--json",
@@ -757,13 +758,17 @@ fn mixed_entry_profile_matches_the_shared_preview_policy_across_processes() {
         "--entry-name",
         "1=local-efs",
     ];
-    let preview = success(cli("filename-preview", &fixture.source(), &flags));
+    let preview = success(cli("names preview", &fixture.source(), &flags));
     assert_eq!(preview["data"]["rows"][0]["proposed_path"], "Søren.txt");
     assert_eq!(preview["data"]["rows"][1]["proposed_path"], "café.txt");
     let mut export_flags = flags.to_vec();
     let profile_path = fixture.profile();
     export_flags.extend(["--output", profile_path.to_str().unwrap()]);
-    success(cli("filename-profile", &fixture.source(), &export_flags));
+    success(cli(
+        "names export-profile",
+        &fixture.source(),
+        &export_flags,
+    ));
     let loaded = success(cli(
         "list",
         &fixture.source(),
@@ -779,7 +784,7 @@ fn mixed_entry_profile_matches_the_shared_preview_policy_across_processes() {
         "local-efs"
     );
     let profile_preview = success(cli(
-        "filename-preview",
+        "names preview",
         &fixture.source(),
         &[
             "--json",

@@ -95,7 +95,7 @@ fn text_output_explains_and_offers_the_scan() {
     assert_eq!(output.status.code(), Some(8));
     let text = String::from_utf8(output.stderr).unwrap();
     assert!(
-        text.starts_with("arcforge-cli: “download.zip” is incomplete.\n"),
+        text.starts_with("error: “download.zip” is incomplete.\n"),
         "{text}"
     );
     assert!(text.contains("--scan-entries"), "{text}");
@@ -121,7 +121,7 @@ fn scan_entries_lists_and_extracts_what_the_headers_describe() {
     assert_eq!(listed["data"]["capabilities"]["id"], "zip-recovered");
 
     let destination = fixture.0.join("out");
-    let output = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
         .args(["extract", "--json", "--scan-entries", "--output"])
         .arg(&destination)
         .arg("--")
@@ -302,7 +302,7 @@ fn a_fifo_given_as_the_archive_fails_without_waiting() {
             .unwrap()
             .success()
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arcforge-cli"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_afc"))
         .arg("list")
         .arg(&fifo)
         .arg("--json")

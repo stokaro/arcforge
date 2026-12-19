@@ -90,9 +90,16 @@ fn mac_fixture_code(name: &str, cpu: u32, variant: Variant) -> String {
 fn mac_executable(target: &str, path: &Path, variant: Variant) -> Vec<u8> {
     use crate::package::macho::{CPU_ARM64, CPU_X86_64, fixtures};
     let name = path.file_name().unwrap().to_string_lossy();
+    // The Shortcuts extension runs on macOS 15 and later.
+    let minimum = if name == crate::package::shortcuts::EXECUTABLE {
+        0x000f_0000
+    } else {
+        0x000b_0000
+    };
     let image = |cpu: u32| {
-        fixtures::signed(
+        fixtures::signed_for(
             cpu,
+            minimum,
             mac_fixture_code(&name, cpu, variant).as_bytes(),
             format!("signature of {target}").as_bytes(),
         )
@@ -206,7 +213,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             fs::copy(staging.0.join(filename), resources.join(filename))?;
         }
         if let Some(cli) = &target.cli {
-            let bundled_cli = application.contents("MacOS/arcforge-cli");
+            let bundled_cli = application.contents("MacOS/afc");
             if *cli != bundled_cli {
                 fs::copy(staging.0.join(cli), staging.0.join(bundled_cli))?;
             }
@@ -219,6 +226,7 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
             .into_iter()
             .chain(crate::package::spotlight::bundle_files(target.variant))
             .chain(crate::package::share::bundle_files(target.variant))
+            .chain(crate::package::shortcuts::bundle_files(target.variant))
         {
             let destination = staging.0.join(relative);
             fs::create_dir_all(destination.parent().unwrap())?;
@@ -248,6 +256,31 @@ fn bundle_fixture(root: &Path, dist: &Path, target: &Target, build: &Value) -> R
         let executable_path = extension
             .join("Contents/MacOS")
             .join(crate::package::share::EXECUTABLE);
+        fs::write(
+            &executable_path,
+            variant_executable(target, &executable_path),
+        )?;
+    }
+    if target.target.contains("apple") && target.variant.has_shortcuts_extension() {
+        let contents = staging
+            .0
+            .join(crate::package::shortcuts::APPEX)
+            .join("Contents");
+        fs::write(
+            contents.join("Info.plist"),
+            crate::package::shortcuts::info_plist(&fixture_sdk()),
+        )?;
+        let actions: serde_json::Map<String, Value> = crate::package::shortcuts::ACTIONS
+            .iter()
+            .map(|action| ((*action).to_owned(), serde_json::json!({})))
+            .collect();
+        fs::write(
+            contents.join("Resources/Metadata.appintents/extract.actionsdata"),
+            serde_json::to_vec(&serde_json::json!({ "actions": actions }))?,
+        )?;
+        let executable_path = contents
+            .join("MacOS")
+            .join(crate::package::shortcuts::EXECUTABLE);
         fs::write(
             &executable_path,
             variant_executable(target, &executable_path),
@@ -1025,8 +1058,8 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
     bundle_fixture(&root, &dist, store, &store_build)?;
     let (unpacked, _) = inspect_package(&root, &dist, store, &store_build)?;
     assert_eq!(store.cli, None);
-    assert!(!unpacked.0.join("arcforge-cli").exists());
-    let bundled_cli = "ArcForge.app/Contents/MacOS/arcforge-cli";
+    assert!(!unpacked.0.join("afc").exists());
+    let bundled_cli = "ArcForge.app/Contents/MacOS/afc";
     assert!(!unpacked.0.join(bundled_cli).exists());
     assert!(unpacked.0.join(crate::package::quicklook::APPEX).is_dir());
 
@@ -1172,8 +1205,8 @@ fn the_unpacker_package_is_its_application_alone() -> Result<()> {
     assert!(app.join("Resources/ArcForgeUnpackerFree.icns").is_file());
     for absent in [
         "ArcForge.app",
-        "arcforge-cli",
-        "ArcForge Unpacker Free.app/Contents/MacOS/arcforge-cli",
+        "afc",
+        "ArcForge Unpacker Free.app/Contents/MacOS/afc",
         "ArcForge Unpacker Free.app/Contents/PlugIns",
     ] {
         assert!(!unpacked.0.join(absent).exists(), "{absent}");
@@ -1280,62 +1313,60 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         format!("ArcForge {VERSION} (zip-staged-editing)\n").as_bytes(),
     )?;
     assert!(
-        validate_smoke_output(1, br#"{"schema_version":1,"kind":"commands","data":[]}"#).is_err()
+        validate_smoke_output(1, br#"{"schema_version":2,"kind":"commands","data":{}}"#).is_err()
     );
     let command_rows: Vec<_> = smoke_implemented_commands()
         .into_iter()
-        .map(|name| json!({"name": name, "availability": "implemented"}))
+        .map(|path| json!({"path": path, "summary": "A command."}))
         .collect();
-    let commands = json!({"schema_version":1,"kind":"commands", "data": command_rows});
+    let commands = json!({"schema_version":2,"kind":"commands",
+        "data": {"program": "afc", "commands": command_rows}});
     validate_smoke_output(1, &serde_json::to_vec(&commands)?)?;
-    for name in [
+    for path in [
         "inventory",
-        "export-entry",
-        "filename-preview",
-        "filename-profile",
-        "convert-filenames",
+        "export entry",
+        "names preview",
+        "names export-profile",
+        "names convert",
         "convert",
-        "portable-cleanup",
+        "cleanup",
         "password",
         "split",
-        "preset",
+        "preset import",
     ] {
         let mut missing = commands.clone();
-        missing["data"]
+        missing["data"]["commands"]
             .as_array_mut()
             .unwrap()
-            .retain(|row| row["name"] != name);
+            .retain(|row| row["path"] != path);
         assert!(validate_smoke_output(1, &serde_json::to_vec(&missing)?).is_err());
-        let mut planned = commands.clone();
-        let row = planned["data"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|row| row["name"] == name)
-            .unwrap();
-        row["availability"] = json!("planned");
-        assert!(validate_smoke_output(1, &serde_json::to_vec(&planned)?).is_err());
     }
+    let mut renamed = commands.clone();
+    renamed["data"]["program"] = json!("arcforge-cli");
+    assert!(validate_smoke_output(1, &serde_json::to_vec(&renamed)?).is_err());
     let mut unversioned = commands.clone();
     unversioned
         .as_object_mut()
         .unwrap()
         .remove("schema_version");
     assert!(validate_smoke_output(1, &serde_json::to_vec(&unversioned)?).is_err());
+    let mut older = commands.clone();
+    older["schema_version"] = json!(1);
+    assert!(validate_smoke_output(1, &serde_json::to_vec(&older)?).is_err());
     let mut duplicate = commands.clone();
-    duplicate["data"][0] = duplicate["data"][1].clone();
+    duplicate["data"]["commands"][0] = duplicate["data"]["commands"][1].clone();
     assert!(validate_smoke_output(1, &serde_json::to_vec(&duplicate)?).is_err());
     assert!(
-        validate_smoke_output(2, br#"{"schema_version":1,"kind":"doctor","data":{}}"#).is_err()
+        validate_smoke_output(2, br#"{"schema_version":2,"kind":"doctor","data":{}}"#).is_err()
     );
     assert!(
         validate_smoke_output(
             4,
-            br#"{"schema_version":1,"kind":"list","data":{"entries":[]}}"#
+            br#"{"schema_version":2,"kind":"list","data":{"entries":[]}}"#
         )
         .is_err()
     );
-    let mut preview = json!({"schema_version":1,"kind":"preview","data":{"preview":{
+    let mut preview = json!({"schema_version":2,"kind":"preview","data":{"preview":{
         "entry_id":1,"text":"Привет из ZIP.\n","crc32_verified":true
     }}});
     validate_smoke_output(5, &serde_json::to_vec(&preview)?)?;
@@ -1344,19 +1375,19 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     preview["data"]["preview"]["crc32_verified"] = json!(true);
     preview["data"]["preview"]["entry_id"] = json!(0);
     validate_smoke_output(8, &serde_json::to_vec(&preview)?)?;
-    let mut deletion = json!({"schema_version":1,"kind":"delete","data":{
+    let mut deletion = json!({"schema_version":2,"kind":"delete","data":{
         "entries_removed":1,"entries_renamed":0,"entries_retained":1,"bytes_written":100,"retained_crc32_verified":true,
     }});
     validate_smoke_output(7, &serde_json::to_vec(&deletion)?)?;
     deletion["data"]["retained_crc32_verified"] = json!(false);
     assert!(validate_smoke_output(7, &serde_json::to_vec(&deletion)?).is_err());
-    let mut rename = json!({"schema_version":1,"kind":"rename","data":{
+    let mut rename = json!({"schema_version":2,"kind":"rename","data":{
         "entries_removed":0,"entries_renamed":1,"entries_retained":2,"bytes_written":120,"retained_crc32_verified":true,
     }});
     validate_smoke_output(9, &serde_json::to_vec(&rename)?)?;
     rename["data"]["entries_renamed"] = json!(0);
     assert!(validate_smoke_output(9, &serde_json::to_vec(&rename)?).is_err());
-    let extraction = json!({"schema_version":1,"kind":"extract","data":{"report":{
+    let extraction = json!({"schema_version":2,"kind":"extract","data":{"report":{
         "status":"completed","destination_created":true,"entries_planned":2,
         "completed_entries":[0,1],"files_written":2,"directories_created":1,
         "bytes_written":SMOKE_EXTRACT_BYTES,"incomplete":null,"error":null,
@@ -1373,11 +1404,11 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     assert!(
         validate_smoke_output(
             12,
-            br#"{"schema_version":1,"kind":"test","data":{"report":{"whole_archive":true}}}"#
+            br#"{"schema_version":2,"kind":"test","data":{"report":{"whole_archive":true}}}"#
         )
         .is_err()
     );
-    let tested = json!({"schema_version":1,"kind":"test","data":{"report":{
+    let tested = json!({"schema_version":2,"kind":"test","data":{"report":{
         "outcome":"verified","whole_archive":true,"verified":2,
         "bytes_verified":SMOKE_EXTRACT_BYTES,
         "entries":[
@@ -1394,7 +1425,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
         *failed.pointer_mut(pointer).unwrap() = value;
         assert!(validate_smoke_output(12, &serde_json::to_vec(&failed)?).is_err());
     }
-    let hashed = json!({"schema_version":1,"kind":"hash","data":{
+    let hashed = json!({"schema_version":2,"kind":"hash","data":{
         "algorithm":"sha256","byte_domain":"uncompressed_entry","matches_expected":true,
         "report":{"entries":[
             {"entry_id":0,"name":"hello.txt","result":"verified","bytes":21,"sha256":SMOKE_SHA256}
@@ -1407,18 +1438,18 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     assert!(
         validate_smoke_output(
             13,
-            br#"{"schema_version":1,"kind":"hash","data":{"matches_expected":true}}"#
+            br#"{"schema_version":2,"kind":"hash","data":{"matches_expected":true}}"#
         )
         .is_err()
     );
     assert!(validate_smoke_output(14, b"entry_id,path\r\n0,hello.txt\r\n").is_err());
-    let mut created = json!({"schema_version":1,"kind":"create","data":{"report":{
+    let mut created = json!({"schema_version":2,"kind":"create","data":{"report":{
         "format":"zip","files":1,"folders":0,"skipped":0,"bytes_written":134
     }}});
     validate_smoke_output(15, &serde_json::to_vec(&created)?)?;
     created["data"]["report"]["files"] = json!(0);
     assert!(validate_smoke_output(15, &serde_json::to_vec(&created)?).is_err());
-    let mut payload = json!({"schema_version":1,"kind":"preview","data":{"preview":{
+    let mut payload = json!({"schema_version":2,"kind":"preview","data":{"preview":{
         "entry_id":0,"text":SMOKE_CREATE_TEXT,"crc32_verified":true
     }}});
     validate_smoke_output(16, &serde_json::to_vec(&payload)?)?;
@@ -1563,13 +1594,13 @@ fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result
 
 #[test]
 fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<()> {
-    let doctor = json!({"schema_version":1,"kind":"doctor", "data": {
+    let doctor = json!({"schema_version":2,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":13,
+        "archive_provider_count":14,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha"],
+            "deb","rpm","pkg","nsis","inno","cab","wim","ole-cfb","msi","pe","object-files","ihex","uefi","eml","mht","mbox","tnef","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1614,6 +1645,13 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "operations":["list","info","preview","reinterpret_names","create","extract","test","hash"],
             "write":true,
             "variants":[{"write_compression":["stored"]}],
+            "encrypted_content":false,
+        }, {
+            "name":"wim-rs",
+            "operations":["list","info","preview","create","extract","delete","rename","new_folder","test","add_files","hash"],
+            "extraction_compression":["stored","xpress","lzx","lzms"],
+            "write":true,
+            "variants":[{"write_compression":["stored","xpress","lzx"]}],
             "encrypted_content":false,
         }, {
             "name":"compound-rs",
@@ -1685,11 +1723,11 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     assert!(validate_smoke_output(2, &serde_json::to_vec(&not_decrypting)?).is_err());
     // A build that does not list the LHA provider fails.
     let mut without_lha = doctor.clone();
-    without_lha["data"]["archive_provider_count"] = json!(12);
+    without_lha["data"]["archive_provider_count"] = json!(13);
     without_lha["data"]["providers"]
         .as_array_mut()
         .unwrap()
-        .truncate(12);
+        .truncate(13);
     assert!(validate_smoke_output(2, &serde_json::to_vec(&without_lha)?).is_err());
     // A build without the TAR provider fails.
     let mut without_tar = doctor.clone();
@@ -2090,6 +2128,13 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "cab/stored-set",
         "cab/mszip-set",
         "cab/lzx-set",
+        "wim/stored",
+        "wim/xpress",
+        "wim/lzx",
+        "wim/lzms",
+        "wim/two-images",
+        "wim/solid",
+        "wim/split",
         "deflate-raw/text.deflate",
         "lzma2-raw/text.lzma2",
         "ole-cfb/storage-v3",
@@ -2175,7 +2220,7 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
 }
 
 /// Runs the packaged conformance cases against a CLI a developer built,
-/// for example `ARCFORGE_CONFORMANCE_CLI=target/release/arcforge-cli`, and
+/// for example `ARCFORGE_CONFORMANCE_CLI=target/release/afc`, and
 /// with `ARCFORGE_CONFORMANCE_READERS=1` the independent readers too.
 /// Without the variable the test has nothing to run.
 #[test]
@@ -2662,12 +2707,24 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
 
     let records = universal::compare(&merged, &parts)?;
     // Two slices each of the app, its CLI, the standalone CLI, the Quick
-    // Look extension, the Spotlight importer and the Share extension.
-    assert_eq!(records.len(), 12);
-    assert_eq!(records[0]["file"], GUI);
-    assert_eq!(records[0]["architecture"], "x86_64");
-    assert_eq!(records[1]["architecture"], "arm64");
-    assert_ne!(records[0]["code_sha256"], records[1]["code_sha256"]);
+    // Look extension, the Spotlight importer, and the Share and Shortcuts
+    // extensions.
+    assert_eq!(records.len(), 14);
+    // The two slices of one file are next to each other, Intel first.
+    let gui = |records: &[Value]| {
+        records
+            .iter()
+            .position(|record| record["file"] == GUI)
+            .expect("the app is in the records")
+    };
+    let first = gui(&records);
+    assert_eq!(records[first]["architecture"], "x86_64");
+    assert_eq!(records[first + 1]["file"], GUI);
+    assert_eq!(records[first + 1]["architecture"], "arm64");
+    assert_ne!(
+        records[first]["code_sha256"],
+        records[first + 1]["code_sha256"]
+    );
 
     let refused = |expected: &str| {
         let error = universal::compare(&merged, &parts)
@@ -2692,8 +2749,9 @@ fn the_universal_bundle_holds_the_code_and_files_of_its_parts() -> Result<()> {
         ]),
     )?;
     let signed = universal::compare(&merged, &parts)?;
-    assert_eq!(signed[0]["code_sha256"], records[0]["code_sha256"]);
-    assert_ne!(signed[0]["bytes"], records[0]["bytes"]);
+    let again = gui(&signed);
+    assert_eq!(signed[again]["code_sha256"], records[first]["code_sha256"]);
+    assert_ne!(signed[again]["bytes"], records[first]["bytes"]);
 
     // One architecture's code from another build.
     let mut other = code(CPU_ARM64);
@@ -2753,7 +2811,7 @@ fn universal_store_bundles_keep_their_own_files_and_thin_code() -> Result<()> {
         let application = variant.application();
         let files = relative_files(&merged, &merged)?;
         assert!(files.contains(&target.gui));
-        assert!(files.iter().all(|file| !file.ends_with("arcforge-cli")));
+        assert!(files.iter().all(|file| !file.ends_with("afc")));
         assert!(!files.contains(&application.contents("Resources/BUILD-INFO.json")));
         assert!(!files.contains(&application.contents("_CodeSignature/CodeResources")));
         assert_eq!(

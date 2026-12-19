@@ -5,12 +5,11 @@ use arcforge_core::archive::{
     MetadataAction, WorkPhase, WorkProgress, convert_archive, escape_display, review_conversion,
 };
 
-pub(super) use arcforge_core::archive::{ConversionConsent as Consent, ConversionFormat as Format};
+pub(super) use arcforge_core::archive::ConversionConsent as Consent;
 
+use super::options::ArchiveOptions;
 use super::work_progress::WorkLine;
-use super::{
-    ArchiveOptions, Document, Output, archive_error, stream_json, stream_output, warning_lines,
-};
+use super::{Document, Output, archive_error, stream_json, stream_output, warning_lines};
 
 pub(super) fn opens_encrypted_payload(
     operation: arcforge_core::ArchiveOperation,

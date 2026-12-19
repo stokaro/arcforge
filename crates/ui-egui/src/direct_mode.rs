@@ -2,7 +2,7 @@
 //! at once, by the same verified save as Save. The mode belongs to the open
 //! archive: it is off when an archive opens, and only an archive the core
 //! offers it for can turn it on (`ArchiveSnapshot::direct_mode`, which
-//! `arcforge-cli info` reports too). Undo is off while it is on. Staged
+//! `afc info` reports too). Undo is off while it is on. Staged
 //! changes are saved or discarded through an alert before the mode turns on
 //! or off; the mode never writes them by itself.
 

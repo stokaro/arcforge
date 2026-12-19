@@ -6,8 +6,8 @@ Status: owner-decided, 11 December 2026.
 
 | Component | License |
 | --- | --- |
-| `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos`, `crates/preview-windows` | [PolyForm Strict 1.0.0](../../licenses/PolyForm-Strict-1.0.0.txt) |
-| Everything else: the core, the command-line program, `crates/platform-fs`, the shared interface (`crates/ui-egui`, `crates/form`, `crates/save-name`), `apps/arcforge`, the Linux crates, `xtask` and the scripts | [MIT](../../LICENSE) |
+| `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos`, `crates/shortcuts-macos`, `crates/preview-windows` | [PolyForm Strict 1.0.0](../../licenses/PolyForm-Strict-1.0.0.txt) |
+| Everything else: the core, the Quantum decoder (`crates/quantum`), the command-line program, `crates/platform-fs`, the shared interface (`crates/ui-egui`, `crates/form`, `crates/save-name`), `apps/arcforge`, the Linux crates, `xtask` and the scripts | [MIT](../../LICENSE) |
 
 The core and the command-line program stay open source without limits. The
 native parts of the Windows and macOS applications can be read, built and used
@@ -23,7 +23,7 @@ or macOS on the MIT parts; the owner accepted that.
 - The Windows and macOS packages contain code under both licenses, and both
   texts ship in them: `LICENSE` and `licenses/PolyForm-Strict-1.0.0.txt`.
   `NOTICE` says which folders are under which.
-- `arcforge-cli` and the Linux packages contain ArcForge code under MIT only.
+- `afc` and the Linux packages contain ArcForge code under MIT only.
 - PolyForm Strict allows no commercial use and no sharing of copies. It applies
   to the free macOS build and to the Windows application. The paid editions
   need terms of their own for their buyers: macOS in

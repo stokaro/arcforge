@@ -447,6 +447,12 @@ pub(crate) mod fixtures {
     /// An image for macOS 11.0 that holds `code`, signed with `signature`
     /// at its end, as the linker and codesign lay it out.
     pub(crate) fn signed(cpu: u32, code: &[u8], signature: &[u8]) -> Vec<u8> {
+        signed_for(cpu, 0x000b_0000, code, signature)
+    }
+
+    /// The same for the minimum macOS `minimum`, encoded as in the load
+    /// command (`0x000f_0000` for 15.0).
+    pub(crate) fn signed_for(cpu: u32, minimum: u32, code: &[u8], signature: &[u8]) -> Vec<u8> {
         const COMMANDS: usize = 24 + 72 + 16;
         let start = (HEADER_SIZE + COMMANDS) as u64;
         let code_end = start + code.len() as u64;
@@ -457,7 +463,7 @@ pub(crate) mod fixtures {
             LC_BUILD_VERSION,
             24,
             PLATFORM_MACOS,
-            0x000b_0000,
+            minimum,
             0x001a_0200,
             0,
         ]));

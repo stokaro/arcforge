@@ -8,10 +8,12 @@
 //! may not read for searching only, which keeps every check made through
 //! the folder's handle, and stages a new file in the folder macOS gives for
 //! replacing that one. The other variants open a folder to read it, and
-//! report a refusal.
+//! report a refusal, unless the process runs in the sandbox and says so with
+//! [`assume_files_only`].
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use cap_fs_ext::DirExt as _;
 use cap_std::ambient_authority;
@@ -22,13 +24,26 @@ use super::ArchiveError;
 use super::destination::{DestinationParent, directory_identity, private_directory_builder};
 use crate::BuildVariant;
 
-/// Whether this build has the files the user chose and not their folders.
+/// Set by [`assume_files_only`].
+static PROCESS_FILES_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Treat the work of this process as the sandboxed variants' from now on:
+/// it has the files and folders the user chose, and not the folders they
+/// are in. A sandboxed extension of a direct-download app, such as the
+/// Shortcuts actions (#73), calls this before any archive work, since its
+/// build variant does not say it. It cannot be undone.
+pub fn assume_files_only() {
+    PROCESS_FILES_ONLY.store(true, Ordering::Relaxed);
+}
+
+/// Whether this build, or this process, has the files the user chose and
+/// not their folders.
 pub(in crate::archive) fn has_files_only() -> bool {
     #[cfg(all(test, target_os = "macos"))]
     if FILES_ONLY.with(std::cell::Cell::get) {
         return true;
     }
-    BuildVariant::CURRENT.is_sandboxed()
+    BuildVariant::CURRENT.is_sandboxed() || PROCESS_FILES_ONLY.load(Ordering::Relaxed)
 }
 
 /// Whether the App Sandbox refused this. It answers `EPERM`; a folder that

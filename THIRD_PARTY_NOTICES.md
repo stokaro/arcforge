@@ -228,6 +228,19 @@ rars repository's legacy fixtures (Apache-2.0). The archives it commits under
 `research/rars-eval/corpus/reference` were made by RAR 7.23 from data the
 harness generates.
 
+## burnout-wim decompressors
+
+The XPRESS, LZX and LZMS decompressors of the WIM reader, in
+`crates/core/src/archive/wim/codec/`, are adapted from the published crate
+[`burnout-wim` 3.4.1](https://crates.io/crates/burnout-wim/3.4.1) by Stiven
+Gjekaj, SHA-256
+`d5cb37a45c1bf7804a4e528714008ac549cf7fa8b988fe252c49fea2673a197a`, under the
+[MIT license](licenses/burnout-wim-MIT.txt). Its LZMS code is a port of
+wimlib code by Eric Biggers, who permitted the port under the MIT license on
+2026-11-13. The upstream repository is GPL-3.0 since 2026-12-07, so ArcForge
+takes nothing newer than that crate. The
+[reuse inventory](docs/burnout-wim-reuse.md) lists the files and changes.
+
 ## libarchive LHA test archives
 
 The LHA tests read seven archives from libarchive's test suite, uudecoded

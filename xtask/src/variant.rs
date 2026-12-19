@@ -137,6 +137,14 @@ impl Variant {
         !self.sandboxed()
     }
 
+    /// Whether the macOS application carries the Shortcuts actions (#73).
+    /// As for the Share extension, the App Store edition's would need that
+    /// edition's signing checked first (#640); Unpacker Free creates
+    /// nothing.
+    pub(crate) fn has_shortcuts_extension(self) -> bool {
+        !self.sandboxed()
+    }
+
     /// The Cargo commands of `operation` (`build`, `test` or `clippy`), each
     /// as its arguments before and after `--`; `None` for the whole
     /// workspace. ArcForge Unpacker Free compiles the application and the

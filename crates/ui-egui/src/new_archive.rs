@@ -22,6 +22,7 @@ use arcforge_core::archive::sevenz::{
 };
 use arcforge_core::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, StreamWriteOptions};
 use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
+use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputPlan,
@@ -139,6 +140,13 @@ impl CreationPlan {
         }
     }
 
+    /// The warnings about the links the archives store, one sentence each.
+    fn link_warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        self.for_each(&mut |plan| warnings.extend(plan.warnings()));
+        warnings
+    }
+
     /// What a plan of Separate Outputs was made for.
     fn batch_output(&self) -> Option<BatchOutput> {
         match self {
@@ -201,6 +209,17 @@ impl CreationPlan {
             };
             if let InputAction::Skip { reason } = &item.action {
                 let _ = write!(path, " · Skip · {reason}");
+            }
+            if let Some(link) = &item.link {
+                let target = if scroll {
+                    escape_display(&link.target)
+                } else {
+                    super::bounded_display(&link.target)
+                };
+                let _ = write!(path, " · Link to {target}");
+                if let Some(warning) = link.warning {
+                    let _ = write!(path, " · {}", warning.label());
+                }
             }
             if zip_metadata && let Some(metadata) = item.metadata() {
                 let _ = write!(path, " · {metadata}");
@@ -288,6 +307,8 @@ pub(super) struct NewArchive {
     /// The plan was made without the ZIP write limits, for a different
     /// container or a single-file stream.
     planned_unlimited: bool,
+    /// The plan stores symbolic links as links, for a ZIP or TAR.
+    planned_links: bool,
     /// The password of the new archive, kept until the archive is written,
     /// No Password is chosen or New Archive closes. A type without
     /// passwords in between leaves it here and is not written. It is never
@@ -384,6 +405,8 @@ const TAR_COMPRESSION: [Option<StreamFormat>; 8] = [
 pub(super) enum PanelFormat {
     Zip,
     Cab,
+    /// A WIM with one image, compressed with LZX (#87).
+    Wim,
     SevenZip,
     /// A 7z after ArcForge's program for Windows, in a .exe (#120).
     SevenZipSfx,
@@ -398,6 +421,7 @@ impl PanelFormat {
         match format {
             CreateFormat::Zip => Self::Zip,
             CreateFormat::Cab => Self::Cab,
+            CreateFormat::Wim(_) => Self::Wim,
             CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => Self::SevenZipSfx,
             CreateFormat::SevenZip(_) => Self::SevenZip,
             CreateFormat::Rar(_) => Self::Rar,
@@ -413,6 +437,7 @@ impl PanelFormat {
         match self {
             Self::Zip => "ZIP archive".into(),
             Self::Cab => "CAB archive".into(),
+            Self::Wim => "WIM image".into(),
             Self::SevenZip => "7z archive".into(),
             Self::SevenZipSfx => "Self-extracting 7z archive".into(),
             Self::Rar => "RAR archive".into(),
@@ -426,7 +451,7 @@ impl PanelFormat {
     /// TARs, or one file on its own.
     const fn group(self) -> u8 {
         match self {
-            Self::Zip | Self::SevenZip | Self::SevenZipSfx | Self::Rar | Self::Cab => 0,
+            Self::Zip | Self::SevenZip | Self::SevenZipSfx | Self::Rar | Self::Cab | Self::Wim => 0,
             Self::Tar(_) => 1,
             Self::Stream(_) => 2,
         }
@@ -437,6 +462,7 @@ impl PanelFormat {
         match self {
             Self::Zip => "zip",
             Self::Cab => "cab",
+            Self::Wim => "wim",
             Self::SevenZip => "7z",
             Self::SevenZipSfx => "exe",
             Self::Rar => "rar",
@@ -451,11 +477,12 @@ impl PanelFormat {
 
     /// The format with its settings at their defaults: Deflate at level 6
     /// and ZIP64 when needed, RAR's own defaults, LZMA2 at 7z's default
-    /// level, a PAX TAR, and each stream's default level.
+    /// level, LZX in a WIM, a PAX TAR, and each stream's default level.
     fn default_format(self) -> CreateFormat {
         match self {
             Self::Zip => CreateFormat::Zip,
             Self::Cab => CreateFormat::Cab,
+            Self::Wim => CreateFormat::Wim(WimWriteOptions::default()),
             Self::SevenZip => {
                 CreateFormat::SevenZip(SevenZipWriteOptions::level(SEVENZ_DEFAULT_LEVEL))
             }
@@ -618,6 +645,8 @@ impl NewArchive {
     fn needs_new_plan(&self) -> bool {
         self.inputs.as_ref().is_some_and(|plan| {
             self.planned_unlimited != self.unlimited()
+                // A format that stores no links lists them as skipped.
+                || (!plan.separate() && self.planned_links != self.options.format.stores_links())
                 || plan.batch_output().is_some_and(|planned| {
                     BatchOutput::of(&self.options.format).ok() != Some(planned)
                 })
@@ -880,6 +909,7 @@ impl NewArchive {
                 },
             ),
             CreateFormat::Cab => ("Store".into(), "CAB archive"),
+            CreateFormat::Wim(wim) => (wim.compression.label().into(), "WIM with one image"),
             CreateFormat::Tar(tar) => (
                 tar.compression.map_or_else(
                     || "Not compressed".to_owned(),
@@ -1006,7 +1036,7 @@ impl NewArchive {
 fn first_step(format: PanelFormat) -> Option<Step> {
     match format {
         PanelFormat::Zip => Some(Step::Compression),
-        PanelFormat::Cab => None,
+        PanelFormat::Cab | PanelFormat::Wim => None,
         PanelFormat::SevenZip => Some(Step::SevenZipCompression(false)),
         PanelFormat::SevenZipSfx => Some(Step::SevenZipCompression(true)),
         PanelFormat::Rar => Some(Step::RarFormat),
@@ -1024,14 +1054,14 @@ fn first_step(format: PanelFormat) -> Option<Step> {
 }
 
 /// The types of New Archive's save panel: ZIP, 7z, with `self_extracting`
-/// a self-extracting 7z, and RAR, the TARs, and for one file the
+/// a self-extracting 7z, RAR, CAB and WIM, the TARs, and for one file the
 /// single-file formats.
 fn panel_formats(single_file: bool, self_extracting: bool) -> Vec<PanelFormat> {
     let mut formats = vec![PanelFormat::Zip, PanelFormat::SevenZip];
     if self_extracting {
         formats.push(PanelFormat::SevenZipSfx);
     }
-    formats.extend([PanelFormat::Rar, PanelFormat::Cab]);
+    formats.extend([PanelFormat::Rar, PanelFormat::Cab, PanelFormat::Wim]);
     formats.extend(TAR_COMPRESSION.into_iter().map(PanelFormat::Tar));
     if single_file {
         formats.extend(STREAM_FORMATS.into_iter().map(PanelFormat::Stream));
@@ -1135,6 +1165,7 @@ impl NewArchive {
         match self.options.format {
             CreateFormat::Zip => "ZIP",
             CreateFormat::Cab => "CAB archive",
+            CreateFormat::Wim(_) => "WIM image",
             CreateFormat::Stream(stream) => stream.format.name(),
             CreateFormat::Rar(_) => "RAR archive",
             CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => "self-extracting archive",
@@ -1261,6 +1292,9 @@ impl NewArchive {
                 } else if self.options.format == CreateFormat::Cab {
                     #[cfg(not(arcforge_variant = "unpacker-free"))]
                     let _ = write!(detail, "\n\n{}", CAB_CREATE_POLICY.summary);
+                } else if matches!(self.options.format, CreateFormat::Wim(_)) {
+                    // Nor to a WIM.
+                    let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", WIM_CREATE_POLICY.summary);
                 } else if let Some(tar) = tar {
                     // Nor to a TAR; each variant says what it holds.
                     let _ = write!(detail, "\nNo time or size limit · progress is shown and Stop cancels\n\n{}", tar.variant.create_policy().summary);
@@ -1284,6 +1318,13 @@ impl NewArchive {
                             let _ = write!(detail, "\n\nA selected folder is skipped: each {name} file holds one file. Choose {zip} in Options…, Format… to include folders.");
                         }
                     }
+                }
+                // Links stored as tar stores them, which ArcForge's own
+                // extraction refuses or which point to nothing here.
+                let links = plan.link_warnings();
+                if !links.is_empty() && (plan.separate() || self.options.format.stores_links()) {
+                    warning = true;
+                    let _ = write!(detail, "\n\n{}", link_warning_text(&links));
                 }
                 if let Some(problem) = self.password_problem() {
                     warning = true;
@@ -1352,6 +1393,7 @@ impl NewArchive {
                     match self.options.format {
                         CreateFormat::Zip => "Review New ZIP Archive",
                         CreateFormat::Cab => "Review New CAB Archive",
+                        CreateFormat::Wim(_) => "Review New WIM Image",
                         CreateFormat::Stream(_) => "Review New Compressed File",
                         CreateFormat::Rar(_) => "Review New RAR Archive",
                         CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => {
@@ -1383,6 +1425,7 @@ impl NewArchive {
                 let title = match self.options.format {
                     CreateFormat::Zip => "ZIP Options",
                     CreateFormat::Cab => "CAB Options",
+                    CreateFormat::Wim(_) => "WIM Options",
                     CreateFormat::Stream(_) => "Compression Options",
                     CreateFormat::Rar(_) => "RAR Options",
                     CreateFormat::SevenZip(sevenz) if sevenz.self_extracting => {
@@ -2230,7 +2273,7 @@ impl ArchiveWorkspace {
             let Some(present) = &mut self.native_passwords else {
                 creation.step = Step::Review;
                 creation.problem = Some(
-                    "ArcForge cannot show a password prompt on this desktop. Use arcforge-cli create with --ask-password."
+                    "ArcForge cannot show a password prompt on this desktop. Use afc create with --ask-password."
                         .into(),
                 );
                 return;
@@ -2284,7 +2327,7 @@ impl ArchiveWorkspace {
             eprintln!("arcforge: the password prompt could not be shown: {reason}");
             creation.step = Step::Review;
             creation.problem = Some(
-                "ArcForge could not show a password prompt. Use arcforge-cli create with --ask-password."
+                "ArcForge could not show a password prompt. Use afc create with --ask-password."
                     .into(),
             );
             context.request_repaint();
@@ -2632,6 +2675,7 @@ impl ArchiveWorkspace {
                     CreateFormat::Stream(_) => "Checking compression settings…",
                     CreateFormat::Zip => "Checking ZIP settings…",
                     CreateFormat::Cab => "Checking CAB inputs…",
+                    CreateFormat::Wim(_) => "Checking WIM inputs…",
                 };
                 self.submit(task, true, message, context);
                 if self.current.is_none() || self.current == previous {
@@ -2682,12 +2726,14 @@ impl ArchiveWorkspace {
         creation.problem = None;
         creation.limits_refused = false;
         creation.planned_unlimited = creation.unlimited();
+        creation.planned_links = creation.options.format.stores_links();
         let task = Task::PlanCreation {
             sources: creation.sources.clone(),
             separate: creation
                 .batch_output()
                 .or(creation.separate.then_some(BatchOutput::Zip)),
             unlimited: creation.planned_unlimited,
+            links: creation.planned_links,
             filter: creation
                 .preset
                 .as_ref()
@@ -2819,7 +2865,10 @@ impl ArchiveWorkspace {
         if let Some(creation) = &mut self.new_archive {
             let problem = if matches!(
                 creation.options.format,
-                CreateFormat::Cab | CreateFormat::SevenZip(_) | CreateFormat::Tar(_)
+                CreateFormat::Cab
+                    | CreateFormat::Wim(_)
+                    | CreateFormat::SevenZip(_)
+                    | CreateFormat::Tar(_)
             ) {
                 native_path::archive_error(error)
             } else {
@@ -2983,6 +3032,7 @@ impl ArchiveWorkspace {
             CreateFormat::Tar(_) => "Creating TAR archive…",
             CreateFormat::Zip => "Creating ZIP archive…",
             CreateFormat::Cab => "Creating CAB archive…",
+            CreateFormat::Wim(_) => "Creating WIM image…",
         };
         // It reads its inputs and writes the destination: another job
         // that writes either waits for it, and the window's worker stays
@@ -3205,6 +3255,16 @@ impl ArchiveWorkspace {
         if !batch.destination_verified {
             message.push_str(" The destination folder could no longer be verified. These are the paths used when saving.");
         }
+        let links = self
+            .new_archive
+            .as_ref()
+            .and_then(|creation| creation.inputs.as_ref())
+            .map(CreationPlan::link_warnings)
+            .unwrap_or_default();
+        if !links.is_empty() {
+            message.push(' ');
+            message.push_str(&link_warning_text(&links));
+        }
         self.status = title;
         self.error = None;
         self.show_creation_batch_result(
@@ -3215,7 +3275,7 @@ impl ArchiveWorkspace {
                 .map(|report| report.destination)
                 .collect(),
             message,
-            flush_failed || !batch.destination_verified,
+            flush_failed || !batch.destination_verified || !links.is_empty(),
         );
     }
 
@@ -3294,10 +3354,18 @@ impl ArchiveWorkspace {
         mode: ViewMode,
         view: Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError>,
     ) {
-        let remember = self
-            .new_archive
-            .take()
+        let creation = self.new_archive.take();
+        let remember = creation
+            .as_ref()
             .is_some_and(|creation| creation.remember_password && creation.encryption.is_some());
+        // The links the archive stores with a warning, said again after
+        // the save.
+        let links = creation
+            .as_ref()
+            .filter(|creation| creation.options.format.stores_links())
+            .and_then(|creation| creation.inputs.as_ref())
+            .map(CreationPlan::link_warnings)
+            .unwrap_or_default();
         match view {
             Ok((document, rows)) if self.next_generation() => {
                 self.reset_document_view();
@@ -3308,8 +3376,14 @@ impl ArchiveWorkspace {
                     self.remember_password(path, document.snapshot.password_for_reopen());
                 }
                 self.install_document(document, rows, String::new(), mode);
-                self.error = (!report.post_commit_warnings.is_empty())
-                    .then(|| super::sentences(&report.post_commit_warnings));
+                let mut warnings = Vec::new();
+                if !report.post_commit_warnings.is_empty() {
+                    warnings.push(super::sentences(&report.post_commit_warnings));
+                }
+                if !links.is_empty() {
+                    warnings.push(link_warning_text(&links));
+                }
+                self.error = (!warnings.is_empty()).then(|| warnings.join(" "));
             }
             Err(error) => {
                 self.error = Some(format!(
@@ -3332,9 +3406,17 @@ impl ArchiveWorkspace {
         } else {
             super::archive_label(path)
         };
+        let entries = (report.files + report.links + report.folders) as u64;
+        let mut contents = super::counted(entries, "entry", "entries");
+        if report.links != 0 {
+            let _ = write!(
+                contents,
+                " · {}",
+                super::counted(report.links as u64, "link", "links")
+            );
+        }
         self.status = format!(
-            "Created {created} · {} · {}",
-            super::counted((report.files + report.folders) as u64, "entry", "entries"),
+            "Created {created} · {contents} · {}",
             super::format_bytes(report.bytes_written)
         );
         if !report.recovery_volumes.is_empty() {
@@ -3349,6 +3431,27 @@ impl ArchiveWorkspace {
             );
         }
     }
+}
+
+/// The warnings about stored links for a review or a result: the first
+/// few in full, then how many more there are. Each row of the review
+/// names its link and the reason.
+fn link_warning_text(warnings: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let mut text = super::sentences(&warnings[..warnings.len().min(SHOWN)]);
+    if warnings.len() > SHOWN {
+        let _ = write!(
+            text,
+            " {} more {} warnings.",
+            warnings.len() - SHOWN,
+            if warnings.len() - SHOWN == 1 {
+                "link has"
+            } else {
+                "links have"
+            }
+        );
+    }
+    text
 }
 
 /// `count` outputs of Separate Outputs, as in "2 ZIP archives" or "1 gzip
@@ -3683,7 +3786,7 @@ mod tests {
         without.retain(|format| {
             !matches!(
                 format,
-                PanelFormat::Rar | PanelFormat::SevenZip | PanelFormat::Cab
+                PanelFormat::Rar | PanelFormat::SevenZip | PanelFormat::Cab | PanelFormat::Wim
             )
         });
         assert_eq!(formats(&free), without);
@@ -3722,6 +3825,7 @@ mod tests {
         assert!(!checked(PanelFormat::Rar.default_format(), false));
         assert!(!checked(PanelFormat::SevenZip.default_format(), false));
         assert!(!checked(PanelFormat::Cab.default_format(), false));
+        assert!(!checked(PanelFormat::Wim.default_format(), false));
     }
 
     /// Answer action `index` of the alert New Archive shows, then let a job
@@ -4229,19 +4333,20 @@ mod tests {
             .iter()
             .map(|format| (format.name.as_str(), format.extension.as_str()))
             .collect::<Vec<_>>();
-        assert_eq!(types.len(), 19);
+        assert_eq!(types.len(), 20);
         assert_eq!(
-            types[..6],
+            types[..7],
             [
                 ("ZIP archive", "zip"),
                 ("7z archive", "7z"),
                 ("RAR archive", "rar"),
                 ("CAB archive", "cab"),
+                ("WIM image", "wim"),
                 ("TAR archive", "tar"),
                 ("TAR archive with gzip", "tar.gz"),
             ]
         );
-        assert_eq!(types[12..14], [("gzip file", "gz"), ("XZ file", "xz")]);
+        assert_eq!(types[13..15], [("gzip file", "gz"), ("XZ file", "xz")]);
         let separated = formats
             .formats
             .iter()
@@ -4249,7 +4354,7 @@ mod tests {
             .filter(|(_, format)| format.separated)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        assert_eq!(separated, [4, 12]);
+        assert_eq!(separated, [5, 13]);
 
         // The panel chose an XZ file and kept the name it was given; the
         // name gets the type's suffix, and XZ's levels follow, the default
@@ -4356,7 +4461,7 @@ mod tests {
         // Two files offer no single-file format, and the name the panel
         // chose comes back as a ZIP.
         let (_, name, _, formats) = creation.destination_request();
-        assert_eq!(formats.formats.len(), 12);
+        assert_eq!(formats.formats.len(), 13);
         assert_eq!(name, "notes.txt.zip");
     }
 
@@ -4394,6 +4499,120 @@ mod tests {
         assert_eq!(snapshot.capabilities().format.id, "cab");
         assert_eq!(snapshot.path(), destination);
         assert_eq!(snapshot.entries.len(), 1);
+    }
+
+    #[test]
+    fn wim_selection_reviews_one_image_without_a_compression_prompt() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("notes.txt");
+        std::fs::write(&source, b"Field notes.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let destination = folder.path().join("Notes.wim");
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            destination.clone(),
+            PanelFormat::Wim,
+            &context,
+        );
+        finish_job(&mut workspace);
+
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New WIM Image"));
+        assert!(review.detail.contains("LZX · WIM with one image"));
+        assert_eq!(
+            names(&workspace),
+            cased(&["Choose Destination…", "Add More Inputs…"])
+        );
+
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.capabilities().format.id, "wim");
+        assert_eq!(snapshot.path(), destination);
+        assert_eq!(snapshot.entries.len(), 1);
+    }
+
+    /// A ZIP stores links: the review shows each target and the warning
+    /// about one that leads out, and the window says it again after the
+    /// save. A WIM stores none, so its review lists them as left out.
+    #[cfg(unix)]
+    #[test]
+    fn the_review_shows_stored_links_and_warns_about_one_that_leads_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("notes.txt"), b"Field notes.\n").unwrap();
+        std::os::unix::fs::symlink("notes.txt", source.join("latest")).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", source.join("hosts")).unwrap();
+        let warning = "\"Field Notes/hosts\" is a link to the absolute path \"/etc/hosts\". \
+                       It is stored as it is, as tar stores it, so the archive shows a path \
+                       of this computer. ArcForge's extraction does not create it as a link; \
+                       other tools may, and it then points to that path on their system.";
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source.clone()]);
+        let review = shown(&workspace);
+        assert!(review.detail.contains(warning), "{}", review.detail);
+        let rows = review.details.unwrap();
+        assert!(
+            rows.contains("Field Notes/hosts · Link to /etc/hosts · absolute target"),
+            "{rows}"
+        );
+        assert!(
+            rows.contains("Field Notes/latest · Link to notes.txt ·"),
+            "{rows}"
+        );
+
+        let destination = folder.path().join("Field Notes.zip");
+        choose_destination(&mut workspace, &context);
+        save_as_reviewed(&mut workspace, destination.clone(), &context);
+        finish_job(&mut workspace);
+        let error = workspace.error.clone().unwrap_or_default();
+        assert!(error.contains(warning), "{error}");
+        // The folder, the file and the two links, which are counted apart.
+        assert!(
+            workspace.status.contains(" · 4 entries · 2 links · "),
+            "{}",
+            workspace.status
+        );
+        let snapshot = &workspace.document.as_ref().unwrap().snapshot;
+        assert_eq!(snapshot.path(), destination);
+        let hosts = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "Field Notes/hosts")
+            .unwrap();
+        assert_eq!(hosts.kind, arcforge_core::archive::EntryKind::Symlink);
+        // A ZIP keeps a renamed link's target, so a link can be renamed.
+        workspace.selected_entries = std::collections::BTreeSet::from([hosts.id]);
+        assert!(workspace.rename_selection_available());
+
+        plan(&mut workspace, &context, vec![source]);
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            folder.path().join("Field Notes.wim"),
+            PanelFormat::Wim,
+            &context,
+        );
+        finish_job(&mut workspace);
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New WIM Image"));
+        assert!(!review.detail.contains(warning), "{}", review.detail);
+        let rows = review.details.unwrap();
+        assert!(
+            rows.contains(
+                "Field Notes/hosts · Skip · is a link; ArcForge stores links only when it \
+                 creates a ZIP or TAR archive"
+            ),
+            "{rows}"
+        );
+        assert!(!rows.contains("Link to"), "{rows}");
     }
 
     #[test]

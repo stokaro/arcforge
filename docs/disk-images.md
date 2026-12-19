@@ -20,10 +20,10 @@ lists **Partition 2 - Files.img** at index 1. Its eight sectors occupy
 
 ```sh
 image=tests/fixtures/disk/gpt-4096.img
-arcforge-cli list "$image" --json
-arcforge-cli info "$image" --entry 1 --json
-arcforge-cli extract "$image" --entry 1 --output selected
-arcforge-cli list "$image" --open-as raw-disk --json
+afc list "$image" --json
+afc info "$image" --entry 1 --json
+afc extract "$image" --entry 1 --output selected
+afc list "$image" --open-as raw-disk --json
 ```
 
 With a recognized partition table or file system, **Open As** also offers **Raw disk
@@ -104,9 +104,9 @@ file you want in place of `FILE_ID`.
 
 ```sh
 gzip -dc tests/fixtures/disk/journal.img.gz > Journal.img
-arcforge-cli list Journal.img --json
-arcforge-cli list Journal.img --inner 0 --json
-arcforge-cli extract Journal.img --inner 0 --entry FILE_ID --output selected
+afc list Journal.img --json
+afc list Journal.img --inner 0 --json
+afc extract Journal.img --inner 0 --entry FILE_ID --output selected
 ```
 
 The [bundled Rust reader](../crates/core/src/archive/views/disk/) uses
@@ -349,8 +349,8 @@ for file in volume-check/*; do
   cmp "$file" "tests/fixtures/disk/${file##*/}" || exit 1
 done
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::compressed::
-arcforge-cli list tests/fixtures/disk/fragment.sqfs --json
-arcforge-cli extract tests/fixtures/disk/little.cramfs --entry 0 --output selected
+afc list tests/fixtures/disk/fragment.sqfs --json
+afc extract tests/fixtures/disk/little.cramfs --entry 0 --output selected
 ```
 
 ## Apple file systems (#117)
@@ -434,7 +434,7 @@ python3 research/disk-fixtures/apple.py apple-check   # on macOS
 python3 research/disk-fixtures/hfs.py hfs-check --hfsplus tests/fixtures/disk/hfsplus.img.gz   # on Debian 12
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apple:: source::tests::filesystems::hfs::
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::udif::dmgs_that_hdiutil_creates
-arcforge-cli list tests/fixtures/disk/apfs.dmg --inner 0 --inner 0
+afc list tests/fixtures/disk/apfs.dmg --inner 0 --inner 0
 ```
 
 ## Optical images (#106)
@@ -500,8 +500,8 @@ python3 research/optical-fixtures/optical.py check optical-out
 python3 research/optical-fixtures/optical.py pack optical-out
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::optical::
 gunzip -c tests/fixtures/disk/optical-rock-ridge-joliet.iso.gz > rock-ridge.iso
-arcforge-cli list rock-ridge.iso --json
-arcforge-cli extract rock-ridge.iso --entry 7 --output selected
+afc list rock-ridge.iso --json
+afc extract rock-ridge.iso --entry 7 --output selected
 ```
 
 genisoimage writes the current time into its descriptors, so the bridge
@@ -579,6 +579,6 @@ python3 research/optical-fixtures/wrappers.py write optical-plain.iso optical-hd
 python3 research/optical-fixtures/wrappers.py check wrap-out
 python3 research/optical-fixtures/wrappers.py pack wrap-out
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::discs::
-arcforge-cli list wrap-out/cue-mode1.cue --json
-arcforge-cli list wrap-out/mds-sessions.mds --inner 1 --json
+afc list wrap-out/cue-mode1.cue --json
+afc list wrap-out/mds-sessions.mds --inner 1 --json
 ```

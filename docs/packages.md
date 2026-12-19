@@ -167,7 +167,7 @@ a new directory and an ArcForge CLI build. It creates its own sample files.
 ```sh
 cargo build --locked -p arcforge-cli
 python3 -I research/apple-fixtures/generate.py /tmp/arcforge-aa-example \
-    --check-cli "${CARGO_TARGET_DIR:-target}/debug/arcforge-cli"
+    --check-cli "${CARGO_TARGET_DIR:-target}/debug/afc"
 diff -rq tests/fixtures/apple-archive /tmp/arcforge-aa-example
 ```
 
@@ -194,7 +194,7 @@ without following them to disk. In the desktop app, request a preview and
 choose the matching file. With the CLI, approve each input separately.
 
 ```sh
-arcforge-cli extract --output unpacked --sidecar short.txt=short.txt \
+afc extract --output unpacked --sidecar short.txt=short.txt \
     --sidecar odd.txt=odd.txt -- thin.a
 ```
 
@@ -337,11 +337,11 @@ as root, in a throwaway container for Linux:
 
 ```sh
 cargo build -p arcforge-cli
-docker --context vcluster-mac cp target/debug/arcforge-cli b6pkg-debian:/interop/bin/
+docker --context vcluster-mac cp target/debug/afc b6pkg-debian:/interop/bin/
 docker --context vcluster-mac cp scripts/verify_package_interop.py b6pkg-debian:/interop/scripts/
 docker --context vcluster-mac cp tests/fixtures/package-corpus.txt b6pkg-debian:/interop/corpus.txt
 docker --context vcluster-mac exec b6pkg-debian python3 -I /interop/scripts/verify_package_interop.py \
-    --cli /interop/bin/arcforge-cli --corpus /interop/corpus.txt --directory /interop/out
+    --cli /interop/bin/afc --corpus /interop/corpus.txt --directory /interop/out
 ```
 
 The Linux CLI was built for arm64 in a `debian:trixie` container and run in

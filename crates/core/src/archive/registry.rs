@@ -767,6 +767,23 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// Whether a save renames and copies a symbolic link entry, keeping its
+    /// target as it is. Renaming and copying refuse links otherwise.
+    fn edits_links(&self) -> bool {
+        false
+    }
+
+    /// Check that new files and folders may go into `folder`, a path without
+    /// its last slash, or the top of the archive when it is empty.
+    fn check_new_entries(&self, _folder: &str) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+
+    /// Check that `entry` may be deleted from an archive whose entries can be.
+    fn check_deletion(&self, _entry: EntryId) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+
     /// Check that `comment` can be written as this archive's comment.
     fn check_archive_comment(&self, _comment: &str) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::EditComment))
@@ -1109,6 +1126,9 @@ impl ProviderRegistry {
             registry
                 .register(super::cab::CabProvider)
                 .expect("the built-in cabinet descriptor is valid");
+            registry
+                .register(super::wim::WimProvider)
+                .expect("the built-in Windows image descriptor is valid");
             registry
                 .register(super::compound::CompoundProvider)
                 .expect("the compound storage descriptor is valid");

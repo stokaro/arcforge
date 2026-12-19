@@ -35,7 +35,7 @@ pub enum BuildVariant {
 /// A part of the desktop app that an edition can leave out. The window asks
 /// [`BuildVariant::has`] where it makes a command, a menu or a page, and
 /// the worker asks again before it writes. The core's own operations and
-/// `arcforge-cli` have every feature in every build but the unpacker.
+/// `afc` have every feature in every build but the unpacker.
 ///
 /// The unpacker has none of these, and its executable must not hold their
 /// code. The libraries of the formats it lacks are not among its
@@ -45,8 +45,8 @@ pub enum BuildVariant {
 /// reads the finished executables to check it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EditionFeature {
-    /// Writing RAR, 7z, and CAB archives.
-    RarSevenZipAndCabWriting,
+    /// Writing RAR, 7z, CAB and WIM archives.
+    RarSevenZipCabAndWimWriting,
     /// Writing a new archive by converting an existing one.
     Conversion,
     /// A password, volumes or recovery data for a new archive.
@@ -73,7 +73,7 @@ pub enum EditionFeature {
 
 impl EditionFeature {
     pub const ALL: [Self; 11] = [
-        Self::RarSevenZipAndCabWriting,
+        Self::RarSevenZipCabAndWimWriting,
         Self::Conversion,
         Self::ProtectedArchives,
         Self::Automation,
@@ -130,7 +130,7 @@ impl BuildVariant {
 
     /// Whether Help offers Install Command-Line Tool. The tool and its
     /// Midnight Commander setup are written outside the container, and the
-    /// store editions do not carry `arcforge-cli`.
+    /// store editions do not carry `afc`.
     pub const fn installs_command_line_tool(self) -> bool {
         !self.is_sandboxed()
     }
@@ -162,7 +162,7 @@ impl BuildVariant {
         match self {
             Self::Full | Self::AppStore => true,
             Self::Free => match feature {
-                EditionFeature::RarSevenZipAndCabWriting
+                EditionFeature::RarSevenZipCabAndWimWriting
                 | EditionFeature::Conversion
                 | EditionFeature::ProtectedArchives
                 | EditionFeature::Automation
@@ -200,9 +200,10 @@ impl BuildVariant {
             CreateFormat::Zip | CreateFormat::Stream(_) | CreateFormat::Tar(_) => {
                 self.has(EditionFeature::Creating)
             }
-            CreateFormat::Rar(_) | CreateFormat::SevenZip(_) | CreateFormat::Cab => {
-                self.has(EditionFeature::RarSevenZipAndCabWriting)
-            }
+            CreateFormat::Rar(_)
+            | CreateFormat::SevenZip(_)
+            | CreateFormat::Cab
+            | CreateFormat::Wim(_) => self.has(EditionFeature::RarSevenZipCabAndWimWriting),
         }
     }
 
@@ -229,6 +230,7 @@ mod tests {
     use crate::archive::rar::RarWriteOptions;
     use crate::archive::sevenz::SevenZipWriteOptions;
     use crate::archive::tar::TarWriteOptions;
+    use crate::archive::wim::WimWriteOptions;
 
     use super::*;
 
@@ -259,12 +261,12 @@ mod tests {
             formats
         };
         let full = written(BuildVariant::Full);
-        for format in ["7z", "rar", "tar-pax", "zip", "gzip"] {
+        for format in ["7z", "rar", "wim", "tar-pax", "zip", "gzip"] {
             assert!(full.iter().any(|id| id == format), "{format}: {full:?}");
         }
         assert_eq!(full, written(BuildVariant::AppStore));
         let mut free = full;
-        free.retain(|id| !matches!(id.as_str(), "7z" | "rar" | "cab"));
+        free.retain(|id| !matches!(id.as_str(), "7z" | "rar" | "cab" | "wim"));
         assert_eq!(free, written(BuildVariant::Free));
         assert!(written(BuildVariant::UnpackerFree).is_empty());
     }
@@ -278,6 +280,7 @@ mod tests {
         for format in [
             CreateFormat::Rar(RarWriteOptions::default()),
             CreateFormat::SevenZip(SevenZipWriteOptions::default()),
+            CreateFormat::Wim(WimWriteOptions::default()),
         ] {
             assert!(!free.creates(format));
             assert!(BuildVariant::Full.creates(format));

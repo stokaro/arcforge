@@ -28,9 +28,11 @@ struct Graph {
 
 fn layer(name: &str) -> Option<i8> {
     match name {
-        "arcforge-form" | "arcforge-platform-fs" | "arcforge-save-name" | "arcforge-sfx" => {
-            Some(-1)
-        }
+        "arcforge-form"
+        | "arcforge-platform-fs"
+        | "arcforge-quantum"
+        | "arcforge-save-name"
+        | "arcforge-sfx" => Some(-1),
         "arcforge-core" => Some(0),
         "arcforge-ui-egui"
         | "arcforge-platform-macos"
@@ -43,7 +45,7 @@ fn layer(name: &str) -> Option<i8> {
         | "arcforge-preview-windows"
         | "arcforge-sdk"
         | "arcforge-cli" => Some(1),
-        "arcforge" | "arcforge-ffi" => Some(2),
+        "arcforge" | "arcforge-ffi" | "arcforge-shortcuts-macos" => Some(2),
         "xtask" => Some(3),
         _ => None,
     }
