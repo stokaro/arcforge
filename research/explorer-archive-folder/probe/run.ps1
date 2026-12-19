@@ -599,7 +599,8 @@ try {
         if ($ready) {
             $entry.sync_roots = Sync-Roots
             $entry.list = Invoke-AsUser "$mode-list" @('list', $root)
-            $entry.read = Invoke-AsUser "$mode-read" @('read', (Join-Path $root 'Read me.txt'))
+            # Windows PowerShell joins -ArgumentList with spaces and does not quote.
+            $entry.read = Invoke-AsUser "$mode-read" @('read', ('"' + (Join-Path $root 'Read me.txt') + '"'))
             Step "  as the administrator: $mode-read"
             $out = Join-Path $Output "standard-$mode-admin-read.txt"
             $reader = Start-Process -FilePath $Probe -ArgumentList @('read', (Join-Path $root 'Photos\red.bmp')) -PassThru `
