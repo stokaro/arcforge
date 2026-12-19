@@ -494,10 +494,10 @@ the clone (`--keep` leaves it running). The guest part:
    not installed, copies the app back and runs it again. Shortcuts can
    need some seconds more than `pluginkit` to see the action again, so
    that run is repeated every 5 seconds for up to 30 seconds while
-   Shortcuts reports it missing. On macOS 15 it at times still does after
-   that, until ArcForge is opened; the check then opens it once, as a
-   user would, tries for another 30 seconds and notes the opening in the
-   report and the table. Shortcuts words
+   Shortcuts reports it missing. On both systems it at times still does
+   after that, until ArcForge is opened; the check then opens it once, as
+   a user would, tries for another 30 seconds and notes the opening in
+   the report and the table. Shortcuts words
    that failure itself, and not always the same way: "This action
    requires ArcForge to be installed.", on macOS 15 some seconds later
    "an action could not be found", and on both systems at times
@@ -512,7 +512,10 @@ The guest part refuses to run unless `ARCFORGE_DISPOSABLE_MAC=1`, which
 /Applications.
 
 The check prints a pass or FAIL line for each case and check, and exits
-nonzero on any failure. Results land in `target/shortcuts-vm/macos-VERSION`
+nonzero on any failure. One version takes about 13 minutes from clone to
+delete on the shared host; most of it goes to the test files, the blank
+shortcuts and the TAR, bzip2 case, which took 190 to 450 seconds
+depending on the host's load. Results land in `target/shortcuts-vm/macos-VERSION`
 (or `--output`): `vm.json` from `macos_test_vm.py`, and in `report/` the
 full `report.json`, `extension.log` (the extension's log during the run)
 and `prompts.json` (each consent window and the button pressed).
