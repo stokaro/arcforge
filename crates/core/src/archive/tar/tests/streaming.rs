@@ -52,15 +52,34 @@ fn streamed_with(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(super::super::super::ExtractionProgress),
 ) -> Result<StreamedExtraction, ArchiveError> {
-    let policy = FilenamePolicy::default();
-    let limits = ArchiveLimits::default();
-    let budget = TraversalBudget::new(TraversalLimits::default(), cancel);
-    extract_archive_streaming(
+    streamed_within(
         path,
-        &OpenRequest::new(&policy, &limits, &budget),
         output,
         options,
         &ExtractionLimits::default(),
+        (cancel, progress),
+    )
+}
+
+fn streamed_within(
+    path: &Path,
+    output: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    (cancel, progress): (
+        &CancellationToken,
+        &mut dyn FnMut(super::super::super::ExtractionProgress),
+    ),
+) -> Result<StreamedExtraction, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let archive_limits = ArchiveLimits::default();
+    let budget = TraversalBudget::new(TraversalLimits::default(), cancel);
+    extract_archive_streaming(
+        path,
+        &OpenRequest::new(&policy, &archive_limits, &budget),
+        output,
+        options,
+        limits,
         cancel,
         progress,
     )
@@ -670,5 +689,296 @@ fn a_damaged_first_header_writes_nothing() {
     for (name, bytes) in [("bad.tar", bytes.clone()), ("bad.tar.gz", gzip(&bytes))] {
         let path = folder.write(name, &bytes);
         not_written(&path, &folder.path(&format!("{name}-out")));
+    }
+}
+
+fn indexed_within(
+    path: &Path,
+    output: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+) -> Result<ExtractionReport, ArchiveError> {
+    extract_archive_with(
+        &open(path)?,
+        &ExtractionSelection::All,
+        output,
+        options,
+        limits,
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+}
+
+/// Bytes that do not compress, so that a cut in a compressed copy falls
+/// where it falls in the TAR.
+fn noise(length: usize, seed: u32) -> Vec<u8> {
+    (0..length as u32)
+        .map(|at| (at.wrapping_add(seed).wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect()
+}
+
+#[test]
+fn replacing_and_waiting_entries_take_work_in_proportion_to_their_number() {
+    let metadata = build([0; 32], &[("com.example.x", b"x")], b"");
+    let mut raw = Raw::default();
+    // A FIFO named `p` again and again: each replaces the one before.
+    let fifo = super::fixtures::Header::new(Magic::Ustar, b"p", b'6', 0);
+    let replaced = 2_000;
+    for _ in 0..replaced {
+        raw.header(&fifo);
+    }
+    // Members that wait for their items, which come after all of them.
+    let waiting = 1_000;
+    for index in 0..waiting {
+        raw.file(Magic::Ustar, &format!("._w{index}"), &metadata);
+    }
+    for index in 0..waiting {
+        raw.file(Magic::Ustar, &format!("w{index}"), b"w\n");
+    }
+    let entries = replaced + 2 * waiting;
+    let folder = Folder::new();
+    let path = folder.write("repeated.tar", &raw.end());
+    for &choice in AppleDoubleChoice::AVAILABLE {
+        let options = ExtractionOptions {
+            apple_double: choice,
+            ..ExtractionOptions::default()
+        };
+        let output = folder.path(&format!("{choice:?}"));
+        super::super::super::extraction::take_visits();
+        let stream = streamed(&path, &output, &options).unwrap();
+        let visits = super::super::super::extraction::take_visits();
+        assert_eq!(stream.report.status, ExtractionStatus::Completed);
+        // Each record and member is visited a few times, not once for
+        // every entry after it.
+        assert!(
+            visits <= 8 * entries,
+            "{choice:?}: {visits} visits for {entries} entries"
+        );
+    }
+}
+
+#[test]
+fn damage_inside_the_first_member_leaves_the_file_to_the_open() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "deep/er/first.bin", &noise(100_000, 1))
+        .file(Magic::Ustar, "second.txt", b"second\n");
+    let tar = raw.end();
+    let packed = gzip(&tar);
+    let folder = Folder::new();
+    // Cut inside the first file's data: raw, and where the compressed
+    // copy decodes about 40,000 bytes of it.
+    for (name, bytes) in [
+        ("first.tar", &tar[..512 + 50_000]),
+        ("first.tar.gz", &packed[..packed.len() * 4 / 10]),
+    ] {
+        let path = folder.write(name, bytes);
+        not_written(&path, &folder.path(&format!("{name}-out")));
+    }
+}
+
+#[test]
+fn a_refusal_before_anything_is_written_leaves_no_folder() {
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "../escape.txt", b"outside\n")
+        .file(Magic::Ustar, "last.txt", b"last\n");
+    let path = folder.write("unsafe.tar", &raw.end());
+    not_written(&path, &folder.path("unsafe-out"));
+    // A name that needs an encoding choice, in a folder made for it.
+    let mut raw = Raw::default();
+    raw.header(&super::fixtures::Header::new(
+        Magic::Ustar,
+        b"dir/caf\xe9.txt",
+        b'0',
+        0,
+    ));
+    let path = folder.write("latin.tar", &raw.end());
+    not_written(&path, &folder.path("latin-out"));
+}
+
+#[test]
+fn a_later_entry_that_is_refused_leaves_the_earlier_one() {
+    let small = ExtractionLimits {
+        stream: super::super::super::StreamLimits {
+            max_entry_bytes: 16,
+            ..ExtractionLimits::default().stream
+        },
+        ..ExtractionLimits::default()
+    };
+    let later = |raw: &mut Raw| {
+        raw.file(Magic::Ustar, "a", b"precious");
+    };
+    let mut empty_name = Raw::default();
+    later(&mut empty_name);
+    empty_name.directory(Magic::Ustar, "a//");
+    let mut too_large = Raw::default();
+    later(&mut too_large);
+    too_large.file(Magic::Ustar, "a", &[b'x'; 32]);
+    let folder = Folder::new();
+    for (name, mut raw) in [("empty-name.tar", empty_name), ("too-large.tar", too_large)] {
+        let path = folder.write(name, &raw.end());
+        let refused = indexed_within(
+            &path,
+            &folder.path(&format!("{name}-indexed")),
+            &ExtractionOptions::default(),
+            &small,
+        )
+        .unwrap_err();
+        let output = folder.path(&format!("{name}-out"));
+        let StreamedExtraction::Extracted(stream) = streamed_within(
+            &path,
+            &output,
+            &ExtractionOptions::default(),
+            &small,
+            (&CancellationToken::new(), &mut |_| {}),
+        )
+        .unwrap() else {
+            panic!("{name}: not streamed");
+        };
+        let report = stream.report;
+        assert_eq!(report.status, ExtractionStatus::Failed, "{name}");
+        assert_eq!(report.error, Some(refused), "{name}");
+        // The earlier entry stays written and reported.
+        assert_eq!(fs::read(output.join("a")).unwrap(), b"precious", "{name}");
+        assert_eq!(report.files_written, 1, "{name}");
+        assert_eq!(report.bytes_written, 8, "{name}");
+        assert_eq!(report.completed_entries, vec![0], "{name}");
+        assert_eq!(report.outputs, vec!["a".to_owned()], "{name}");
+        assert!(report.skipped.is_empty(), "{name}: {:?}", report.skipped);
+    }
+
+    // A file where a folder with a file in it is collides with that folder,
+    // which stays the folder entry's.
+    let mut raw = Raw::default();
+    raw.directory(Magic::Ustar, "f/")
+        .file(Magic::Ustar, "f/x", b"x\n")
+        .file(Magic::Ustar, "f", b"a file\n");
+    let path = folder.write("collision.tar", &raw.end());
+    let Err(ArchiveError::PathCollision { path: collided, .. }) = indexed(
+        &path,
+        &folder.path("collision-indexed"),
+        &ExtractionOptions::default(),
+    ) else {
+        panic!("a collision");
+    };
+    let output = folder.path("collision-out");
+    let report = streamed(&path, &output, &ExtractionOptions::default())
+        .unwrap()
+        .report;
+    // The folder entry, which stays, is the one the file collides with.
+    assert_eq!(
+        report.error,
+        Some(ArchiveError::PathCollision {
+            path: collided,
+            entries: vec![0, 2]
+        })
+    );
+    assert_eq!(fs::read(output.join("f/x")).unwrap(), b"x\n");
+    assert_eq!(report.completed_entries, vec![0, 1]);
+    assert_eq!(report.outputs, vec!["f".to_owned(), "f/x".to_owned()]);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+}
+
+/// `skipped`, in one order.
+fn sorted_skips(report: &ExtractionReport) -> Vec<String> {
+    let mut skips: Vec<String> = report
+        .skipped
+        .iter()
+        .map(|skipped| {
+            format!(
+                "{:?} {} {:?}",
+                skipped.entry_id, skipped.path, skipped.reason
+            )
+        })
+        .collect();
+    skips.sort();
+    skips
+}
+
+#[test]
+fn a_replaced_entry_leaves_no_trace_in_the_report() {
+    let metadata = |value: &[u8]| build([0; 32], &[("com.example.x", value)], b"");
+    let mut raw = Raw::default();
+    // A link that is refused, with a warning, then a file in its place.
+    raw.link(b'2', "s", "../../outside")
+        .file(Magic::Ustar, "s", b"a file now\n")
+        .file(Magic::Ustar, "a", b"a longer first copy\n")
+        .file(Magic::Ustar, "a", b"a\n")
+        // Metadata for `x` twice: only the later member counts.
+        .file(Magic::Ustar, "x", b"x\n")
+        .file(Magic::Ustar, "._x", &metadata(b"first"))
+        .file(Magic::Ustar, "._x", &metadata(b"second"))
+        // One that waits for its item, replaced before the item comes.
+        .file(Magic::Ustar, "._y", &metadata(b"first"))
+        .file(Magic::Ustar, "._y", &metadata(b"second"))
+        .file(Magic::Ustar, "y", b"y\n");
+    let bytes = raw.end();
+    for &choice in AppleDoubleChoice::AVAILABLE {
+        for preserve_metadata in [false, true] {
+            let options = ExtractionOptions {
+                apple_double: choice,
+                preserve_metadata,
+                ..ExtractionOptions::default()
+            };
+            let (indexed, streamed) = same_tree("replaced.tar", &bytes, &options);
+            let report = &streamed.report;
+            let case = format!("{choice:?}, metadata {preserve_metadata}");
+            assert_eq!(report.warnings, indexed.warnings, "{case}");
+            assert_eq!(report.bytes_written, indexed.bytes_written, "{case}");
+            assert_eq!(report.files_written, indexed.files_written, "{case}");
+            assert_eq!(report.metadata, indexed.metadata, "{case}");
+            assert_eq!(report.apple_double, indexed.apple_double, "{case}");
+            assert_eq!(sorted_skips(report), sorted_skips(&indexed), "{case}");
+            assert_eq!(
+                report.completed_entries.len(),
+                indexed.completed_entries.len(),
+                "{case}"
+            );
+        }
+    }
+}
+
+#[test]
+fn damage_after_complete_members_is_reported_by_both_extractions() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "one.txt", b"one\n")
+        .file(Magic::Ustar, "two.bin", &noise(64 * 1024, 2))
+        .file(Magic::Ustar, "three.txt", b"three\n");
+    let tar = raw.end();
+    let packed = gzip(&tar);
+    let mut trailer = packed.clone();
+    let at = trailer.len() - 8;
+    trailer[at] ^= 0xff;
+    let folder = Folder::new();
+    // Cut inside the second file's data, raw and compressed, and a damaged
+    // gzip trailer after every member.
+    for (name, bytes) in [
+        ("cut.tar", &tar[..3 * 512 + 30_000]),
+        ("cut.tar.gz", &packed[..packed.len() / 2]),
+        ("trailer.tar.gz", &trailer[..]),
+    ] {
+        let path = folder.write(name, bytes);
+        let planned = indexed(
+            &path,
+            &folder.path(&format!("{name}-indexed")),
+            &ExtractionOptions::default(),
+        )
+        .unwrap();
+        let output = folder.path(&format!("{name}-out"));
+        let stream = streamed(&path, &output, &ExtractionOptions::default()).unwrap();
+        let report = &stream.report;
+        assert_eq!(report.status, ExtractionStatus::Completed, "{name}");
+        assert_eq!(planned.status, ExtractionStatus::Completed, "{name}");
+        assert!(
+            planned.warnings.iter().any(|warning| warning
+                .starts_with("The archive is damaged at byte ")
+                && warning.ends_with(". The entries before it were extracted.")),
+            "{name}: {:?}",
+            planned.warnings
+        );
+        assert_eq!(report.warnings, planned.warnings, "{name}");
+        // No byte of the cut file counts.
+        assert_eq!(report.bytes_written, planned.bytes_written, "{name}");
+        assert_eq!(report.files_written, planned.files_written, "{name}");
     }
 }

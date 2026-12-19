@@ -12,11 +12,13 @@
 //! filename policy, the path policy, the kinds that can be extracted, the
 //! limits and the collisions with the outputs before it. A later entry
 //! with the path of an earlier one replaces it, as tar writes it over the
-//! earlier one and as the plan of an opened TAR keeps only the later one.
+//! earlier one and as the plan of an opened TAR keeps only the later one;
+//! the earlier one is removed only once the later one passed its checks.
 //! What differs is when a check fails: as the entry arrives, with the
-//! entries before it written, instead of before anything is written. The
-//! space needed is not known before the end, so it is not checked before
-//! writing; the free-space reserve still stops a write.
+//! entries before it written, instead of before anything is written. A
+//! stop before any entry is written leaves no folder, and the file to an
+//! open. The space needed is not known before the end, so it is not
+//! checked before writing; the free-space reserve still stops a write.
 //!
 //! macOS metadata is paired as it comes. A member that describes an item
 //! written earlier is applied to it, reopened and checked; one that comes
@@ -33,6 +35,7 @@ use std::io::{self, Write as _};
 use std::path::Path;
 use std::time::Instant;
 
+use cap_fs_ext::DirExt as _;
 use cap_std::fs::{Dir, File};
 
 use super::super::apple_double::{self as format, NotAppliedMetadata};
@@ -40,7 +43,7 @@ use super::super::apple_double_index::{apple_double_describes, classify};
 use super::super::registry::{builtin_registry, snapshot_id};
 use super::super::source::{OpenRequest, Route, SplitName};
 use super::super::tar::streaming::{Next, StreamedMember, TarStream};
-use super::super::tar::{TAR_PROVIDER, extraction_metadata_policy};
+use super::super::tar::{TAR_PROVIDER, damage_warning, extraction_metadata_policy};
 use super::apple_double::{MAX_WAITING_BYTES, folder_identity, set_on};
 use super::links::{Identity, Target, create_symlink, refusal_text};
 use super::metadata::{Restored, restore_time, with_owner_write};
@@ -52,10 +55,10 @@ use super::{
     ExtractionProgress, ExtractionReport, ExtractionStatus, IncompleteExtractionEntry, Marker,
     NameState, PathNode, Placement, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput,
     SpaceGuard, StageHomes, Volume, add_output, check_job, check_options, checking, conflict_error,
-    create_file_with_read, create_output_directory, flush_failed, folder_metadata, network_flush,
-    open_path, open_search_directory, output_kind, output_path, portable_collision_key,
-    private_directory_builder, require_absent_extraction_target, split_path,
-    validated_apple_double_path,
+    create_file_with_read, create_output_directory, directory_identity, flush_failed,
+    folder_metadata, network_flush, open_path, open_search_directory, output_kind, output_path,
+    portable_collision_key, private_directory_builder, require_absent_extraction_target,
+    split_path, validated_apple_double_path,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -64,8 +67,9 @@ use crate::archive::AppleDoubleResult;
 pub enum StreamedExtraction {
     /// The archive was extracted as it was read.
     Extracted(Box<StreamedReport>),
-    /// Streaming does not apply, for the reason given, and nothing was
-    /// written. Open the archive and extract it as usual.
+    /// Streaming does not apply, or stopped before it wrote any entry, for
+    /// the reason given, and nothing is left. Open the archive and extract
+    /// it as usual.
     NotStreamed(&'static str),
 }
 
@@ -104,13 +108,16 @@ fn options_refuse(options: &ExtractionOptions) -> Option<&'static str> {
 /// a TAR, raw or compressed, and `options` place every entry in a new
 /// folder as the archive names it. A compressed TAR is decoded once.
 ///
-/// [`StreamedExtraction::NotStreamed`] says that streaming does not apply.
-/// `Err` means that nothing was written, as for
-/// [`super::extract_archive_with`]. Once the destination is created, every
-/// outcome is a report: a refused entry, an error or a cancel leaves the
-/// entries before it written, as a failed extraction from an opened
-/// archive leaves what it wrote. Damage after complete entries ends the
-/// pass as it ends a listing, with those entries; a warning says where.
+/// [`StreamedExtraction::NotStreamed`] says that streaming does not apply,
+/// or that the pass stopped before it wrote any entry, such as at damage
+/// in the first member or a refusal of the first entry: nothing is left,
+/// and an open decides. `Err` means that nothing was written, as for
+/// [`super::extract_archive_with`]. Otherwise every outcome is a report: a
+/// refused entry, an error or a cancel leaves the entries before it
+/// written, as a failed extraction from an opened archive leaves what it
+/// wrote. Damage after complete entries ends the pass as it ends a
+/// listing, with those entries; a warning says where, as it does in an
+/// extraction of every entry of the opened archive.
 pub fn extract_archive_streaming(
     path: &Path,
     request: &OpenRequest<'_>,
@@ -157,7 +164,6 @@ pub fn extract_archive_streaming(
         (limits, cancel),
         progress,
     )
-    .map(|report| StreamedExtraction::Extracted(Box::new(report)))
 }
 
 fn stream_tar(
@@ -167,7 +173,7 @@ fn stream_tar(
     options: &ExtractionOptions,
     (limits, cancel): (&ExtractionLimits, &CancellationToken),
     progress: &mut dyn FnMut(ExtractionProgress),
-) -> Result<StreamedReport, ArchiveError> {
+) -> Result<StreamedExtraction, ArchiveError> {
     let started = Instant::now();
     progress(checking());
     check_options(options)?;
@@ -246,9 +252,12 @@ fn stream_tar(
     };
     let homes = StageHomes::new(&display_root);
     let mut outcomes = BTreeMap::new();
+    let mut ledger = Ledger::default();
     let mut ended = None;
+    let mut identity = None;
+    // The folders made before a stop that wrote no entry.
+    let mut unwritten = None;
     let operation = (|| -> Result<(), ArchiveError> {
-        let mut identity = None;
         let root_dir = root.open(&mut identity)?;
         marker.directory(&root_dir)?;
         let mut writer = Writer {
@@ -257,7 +266,7 @@ fn stream_tar(
             cancel,
             started,
             root: &root,
-            identity,
+            identity: identity.as_ref(),
             root_dir: &root_dir,
             display_root: &display_root,
             volume: Volume::of(&root_dir, &display_root),
@@ -266,6 +275,8 @@ fn stream_tar(
             report: &mut report,
             progress: &mut *progress,
             outcomes: &mut outcomes,
+            ledger: &mut ledger,
+            replaced: None,
             nodes: BTreeMap::new(),
             plan_bytes: 0,
             total_bytes: 0,
@@ -279,13 +290,11 @@ fn stream_tar(
             pinned: HashMap::new(),
             apple: Apple::default(),
         };
-        let mut next = first;
-        while let Next::Entry(member) = next {
-            writer.check()?;
-            if writer.entry(&mut stream, *member)? == Flow::Stop {
-                break;
+        if let Err(error) = writer.walk(&mut stream, first) {
+            if writer.ledger.done_count == 0 && writer.report.incomplete.is_none() {
+                unwritten = Some(writer.created_folders());
             }
-            next = stream.next()?;
+            return Err(error);
         }
         writer.check()?;
         writer.finish_links()?;
@@ -294,16 +303,22 @@ fn stream_tar(
         writer.check()?;
         writer.publish(ExtractionPhase::Finalizing, None);
         let pass = stream.finish()?;
-        if let Some((offset, reason)) = &pass.damage {
-            writer.report.warnings.push(format!(
-                "The archive is damaged at byte {offset}: {reason}. The entries before it were extracted."
-            ));
-        }
-        root.verify(writer.identity.as_ref())?;
+        root.verify(writer.identity)?;
         writer.finish_folders()?;
         ended = Some(pass);
         Ok(())
     })();
+    // A stop before any entry was written, other than a cancel, leaves no
+    // folder: the file is left to an open, which refuses or diagnoses it
+    // before writing, as it would have without streaming.
+    if let (Err(error), Some(created)) = (&operation, &unwritten)
+        && *error != ArchiveError::Cancelled
+        && remove_unwritten(&root, identity.take(), created)
+    {
+        return Ok(StreamedExtraction::NotStreamed(
+            "the extraction stopped before it wrote anything",
+        ));
+    }
     report.warnings.extend(homes.take_warnings());
     report.apple_double = outcomes.into_values().collect();
     if left_out {
@@ -316,6 +331,13 @@ fn stream_tar(
             DownloadMarkOutcome::Kept
         };
     }
+    // As an extraction from the opened archive reports it.
+    if operation.is_ok()
+        && let Some((offset, reason)) = ended.as_ref().and_then(|ended| ended.damage.as_ref())
+    {
+        report.warnings.push(damage_warning(*offset, reason));
+    }
+    ledger.settle(&mut report);
     if let Err(error) = operation {
         report.status = if error == ArchiveError::Cancelled {
             ExtractionStatus::Cancelled
@@ -328,13 +350,61 @@ fn stream_tar(
         || (String::new(), 0, 0),
         |ended| (ended.metadata_revision, ended.bytes_read, ended.tar_bytes),
     );
-    Ok(StreamedReport {
+    Ok(StreamedExtraction::Extracted(Box::new(StreamedReport {
         snapshot_id,
         metadata_revision,
         report,
         bytes_read,
         tar_bytes,
-    })
+    })))
+}
+
+/// Remove what a pass that wrote no entry made: the folders it `created`,
+/// deepest first, and then the new folder, checked to be the one made. A
+/// folder that is not empty keeps it and the folders above it. `identity`
+/// holds the new folder open, which on Windows keeps it from being removed,
+/// so it is closed after the last check.
+fn remove_unwritten(root: &Root, identity: Option<same_file::Handle>, created: &[String]) -> bool {
+    let (Root::New(target), Some(identity)) = (root, identity) else {
+        return false;
+    };
+    let removed = (|| -> Result<(), ArchiveError> {
+        let root_dir = target.parent.open_dir_nofollow(&target.leaf)?;
+        if directory_identity(&root_dir)? != identity {
+            return Err(ArchiveError::DestinationChanged);
+        }
+        for path in created {
+            let (parent, name) = split_path(path);
+            open_path(&root_dir, parent)?.remove_dir(name)?;
+        }
+        drop(root_dir);
+        root.verify(Some(&identity))?;
+        drop(identity);
+        target.parent.remove_dir(&target.leaf)?;
+        Ok(())
+    })();
+    removed.is_ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    static VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `count` records or members that the report's bookkeeping visits
+/// on this thread, which a test bounds: replacing an entry must not cost a
+/// pass over what came before it.
+fn visited(count: usize) {
+    #[cfg(test)]
+    VISITS.with(|visits| visits.set(visits.get().saturating_add(count as u64)));
+    #[cfg(not(test))]
+    let _ = count;
+}
+
+/// The visits counted on this thread since the last call.
+#[cfg(test)]
+pub(in crate::archive) fn take_visits() -> u64 {
+    VISITS.with(|visits| visits.replace(0))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -356,9 +426,11 @@ enum Out {
     File {
         identity: Identity,
         /// The metadata restored on it, kept when macOS metadata is set
-        /// on it later.
+        /// on it later, and counted in the report.
         restored: Restored,
         hard_link: bool,
+        /// The bytes written for it, which the report counts.
+        bytes: u64,
     },
     /// A link created after the files.
     Deferred(EntryId),
@@ -440,6 +512,123 @@ struct Apple {
     trailing: Vec<(ArchiveEntry, String)>,
     /// Members Keep wrote as files: entry, path and the path described.
     kept: Vec<(EntryId, String, String)>,
+    /// The members counted in `describers`.
+    counted: Ids,
+}
+
+/// A set of entry IDs, which a pass numbers from 0: a bit each.
+#[derive(Default)]
+struct Ids(Vec<u64>);
+
+impl Ids {
+    fn place(id: EntryId) -> (usize, u64) {
+        ((id / 64) as usize, 1 << (id % 64))
+    }
+
+    /// Add `id`; whether it was not in the set.
+    fn insert(&mut self, id: EntryId) -> bool {
+        let (word, bit) = Self::place(id);
+        if word >= self.0.len() {
+            self.0.resize(word + 1, 0);
+        }
+        let new = self.0[word] & bit == 0;
+        self.0[word] |= bit;
+        new
+    }
+
+    /// Take `id` out; whether it was in the set.
+    fn remove(&mut self, id: EntryId) -> bool {
+        let (word, bit) = Self::place(id);
+        match self.0.get_mut(word) {
+            Some(bits) if *bits & bit != 0 => {
+                *bits &= !bit;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn contains(&self, id: EntryId) -> bool {
+        let (word, bit) = Self::place(id);
+        self.0.get(word).is_some_and(|bits| bits & bit != 0)
+    }
+}
+
+/// What the report lists, kept so that what a replaced entry left in it
+/// is taken back without a pass over the lists: an entry that is gone is
+/// marked, and the lists are settled once, when the pass ends.
+#[derive(Default)]
+struct Ledger {
+    /// The outputs, each with the entry that wrote it.
+    outputs: Vec<(EntryId, String)>,
+    /// The entries complete so far, and how many there are.
+    done: Ids,
+    done_count: u64,
+    /// The entries a later one replaced: of what they left in the report,
+    /// only their `superseded` skip stays.
+    gone: Ids,
+    /// The warnings about one entry, by their place in the report's.
+    warned: HashMap<EntryId, Vec<usize>>,
+}
+
+impl Ledger {
+    /// Put the lists in `report`, without what replaced entries left.
+    fn settle(self, report: &mut ExtractionReport) {
+        let Self {
+            outputs,
+            done,
+            gone,
+            ..
+        } = self;
+        visited(
+            report.completed_entries.len()
+                + outputs.len()
+                + report.skipped.len()
+                + report.warnings.len(),
+        );
+        report.completed_entries.retain(|&id| done.contains(id));
+        report.outputs = outputs
+            .into_iter()
+            .filter(|(id, _)| !gone.contains(*id))
+            .map(|(_, path)| path)
+            .collect();
+        report.skipped.retain(|skipped| {
+            skipped.reason == SkipReason::Superseded
+                || !skipped.entry_id.is_some_and(|id| gone.contains(id))
+        });
+        // A warning taken back was left empty.
+        report.warnings.retain(|warning| !warning.is_empty());
+    }
+}
+
+/// An entry that has no output path, such as a skipped one.
+struct Other {
+    id: EntryId,
+    /// Where its skip is in the report.
+    skip: Option<usize>,
+}
+
+/// What an entry replaces. It is taken out of what later checks see when
+/// the entry arrives, and removed from the disk and the report only once
+/// the entry passed them: a refused entry leaves it as it was.
+struct Replaced {
+    /// The entry that replaces it.
+    by: EntryId,
+    earlier: EntryId,
+    path: String,
+    was: Was,
+    /// What a member with macOS metadata described, when it counted.
+    describes: Option<String>,
+}
+
+enum Was {
+    /// A folder that holds outputs, or that a later folder entry keeps.
+    Folder,
+    /// An output path, taken out of the outputs.
+    Node(Node),
+    Other(Other),
+    /// A member with macOS metadata that waited for its item.
+    Waiting(Box<Waiting>),
 }
 
 struct Writer<'w, 'm> {
@@ -448,7 +637,7 @@ struct Writer<'w, 'm> {
     cancel: &'w CancellationToken,
     started: Instant,
     root: &'w Root,
-    identity: Option<same_file::Handle>,
+    identity: Option<&'w same_file::Handle>,
     root_dir: &'w Dir,
     display_root: &'w Path,
     volume: Volume,
@@ -457,6 +646,9 @@ struct Writer<'w, 'm> {
     report: &'w mut ExtractionReport,
     progress: &'w mut dyn FnMut(ExtractionProgress),
     outcomes: &'w mut BTreeMap<EntryId, AppleDoubleOutcome>,
+    ledger: &'w mut Ledger,
+    /// What the entry being taken replaces, until it is checked.
+    replaced: Option<Replaced>,
     nodes: BTreeMap<String, Node>,
     plan_bytes: usize,
     total_bytes: u64,
@@ -465,7 +657,7 @@ struct Writer<'w, 'm> {
     /// The folder the last file went into, known to exist.
     last_folder: Option<String>,
     /// Entries that have no output path, such as skipped ones, by path.
-    others: HashMap<String, EntryId>,
+    others: HashMap<String, Other>,
     deferred: BTreeMap<EntryId, Deferred>,
     folders: HashMap<String, FolderMetadata>,
     /// Folder entries under `__MACOSX`, made only for something written
@@ -492,6 +684,8 @@ enum Data<'d> {
 enum Copy {
     /// The archive is damaged in the entry's data.
     Damaged,
+    /// The archive is damaged in the data of its first member.
+    Early(ArchiveError),
     Failed(ArchiveError),
 }
 
@@ -539,7 +733,7 @@ impl Writer<'_, '_> {
     fn publish(&mut self, phase: ExtractionPhase, current: Option<EntryId>) {
         (self.progress)(ExtractionProgress {
             phase,
-            completed_entries: self.report.completed_entries.len() as u64,
+            completed_entries: self.ledger.done_count,
             total_entries: 0,
             bytes_written: self.report.bytes_written,
             total_bytes: 0,
@@ -578,9 +772,94 @@ impl Writer<'_, '_> {
     fn leave(&mut self, entry: &ArchiveEntry, reason: SkipReason) {
         self.others.insert(
             entry.name.display.trim_end_matches('/').to_owned(),
-            entry.id,
+            Other {
+                id: entry.id,
+                skip: Some(self.report.skipped.len()),
+            },
         );
         self.skip(entry.id, entry.name.display.clone(), reason);
+    }
+
+    /// Entry `id` is complete.
+    fn complete(&mut self, id: EntryId) {
+        self.report.completed_entries.push(id);
+        if self.ledger.done.insert(id) {
+            self.ledger.done_count += 1;
+        }
+    }
+
+    /// Entry `id` wrote the output `path`.
+    fn listed(&mut self, id: EntryId, path: &str) {
+        self.ledger.outputs.push((id, path.to_owned()));
+    }
+
+    /// A warning about entry `id`, taken back if a later entry replaces it.
+    fn warn(&mut self, id: EntryId, warning: String) {
+        let from = self.report.warnings.len();
+        self.report.warnings.push(warning);
+        self.noted(id, from);
+    }
+
+    /// The warnings added since there were `from` are about entry `id`.
+    fn noted(&mut self, id: EntryId, from: usize) {
+        let to = self.report.warnings.len();
+        if from < to {
+            self.ledger.warned.entry(id).or_default().extend(from..to);
+        }
+    }
+
+    /// Take back what the entry `earlier`, which a later one replaced, left
+    /// in the report: that it is complete, its output, its warnings and
+    /// what became of its macOS metadata.
+    fn gone(&mut self, earlier: EntryId) {
+        self.ledger.gone.insert(earlier);
+        if self.ledger.done.remove(earlier) {
+            self.ledger.done_count -= 1;
+        }
+        for at in self.ledger.warned.remove(&earlier).unwrap_or_default() {
+            if let Some(warning) = self.report.warnings.get_mut(at) {
+                warning.clear();
+            }
+        }
+        self.outcomes.remove(&earlier);
+    }
+
+    /// Take back the counts of what was restored on a file that is gone.
+    fn forget_restored(&mut self, restored: Restored) {
+        if let Some(counts) = &mut self.report.metadata {
+            counts.permissions_restored = counts
+                .permissions_restored
+                .saturating_sub(u64::from(restored.mode));
+            counts.modification_times_restored = counts
+                .modification_times_restored
+                .saturating_sub(u64::from(restored.time.is_some()));
+        }
+    }
+
+    /// Read and take the entries until the end of the archive, damage or
+    /// a refusal.
+    fn walk(&mut self, stream: &mut TarStream, first: Next) -> Result<(), ArchiveError> {
+        let mut next = first;
+        while let Next::Entry(member) = next {
+            self.check()?;
+            if self.entry(stream, *member)? == Flow::Stop {
+                break;
+            }
+            next = stream.next()?;
+        }
+        Ok(())
+    }
+
+    /// The folders this pass created, deepest first.
+    fn created_folders(&self) -> Vec<String> {
+        let mut created: Vec<String> = self
+            .nodes
+            .values()
+            .filter(|node| matches!(node.out, Out::Folder { created: true, .. }))
+            .map(|node| node.path.spelling.clone())
+            .collect();
+        created.sort_by_key(|path| std::cmp::Reverse(path.matches('/').count()));
+        created
     }
 
     /// Take one entry as it arrives.
@@ -601,7 +880,7 @@ impl Writer<'_, '_> {
             return Err(ArchiveError::LimitExceeded("selected entry count".into()));
         }
         self.publish(ExtractionPhase::Extracting, Some(id));
-        self.root.verify(self.identity.as_ref())?;
+        self.root.verify(self.identity)?;
         if entry.name.state != NameState::Resolved {
             return Err(ArchiveError::FilenameEncodingRequired(vec![id]));
         }
@@ -617,33 +896,51 @@ impl Writer<'_, '_> {
         {
             return self.keep_as_link(&entry, &path);
         }
-        self.supersede(&path, entry.kind == EntryKind::Directory)?;
-        if let Some(reason) = skip {
-            self.leave(&entry, reason);
-            return Ok(Flow::Continue);
+        // What the entry replaces is removed only once the entry passed
+        // its checks; a refused entry, or one the archive is damaged in
+        // before anything of it is written, leaves it.
+        self.replaced = self.detach(&path, entry.kind == EntryKind::Directory, id);
+        let flow = (|| -> Result<Flow, ArchiveError> {
+            if let Some(reason) = skip {
+                self.commit(id)?;
+                self.leave(&entry, reason);
+                return Ok(Flow::Continue);
+            }
+            if let Some((name, found)) = link {
+                entry.kind = EntryKind::File;
+                return self.hard_link(entry, name, found);
+            }
+            if entry.kind == EntryKind::File
+                && entry.link.is_none()
+                && apple_double_describes(&entry.name.display).is_some()
+            {
+                return self.apple_double(stream, entry, apple_double);
+            }
+            self.output(entry, Data::Stream(stream))
+        })();
+        match flow {
+            Ok(Flow::Continue) => self.commit(id)?,
+            Ok(Flow::Stop) => {
+                // The damaged member is no entry, as a listing leaves it out.
+                self.uncount(id, &path);
+                self.restore();
+            }
+            Err(_) => self.restore(),
         }
-        if let Some((name, found)) = link {
-            entry.kind = EntryKind::File;
-            return self.hard_link(entry, name, found);
-        }
-        if entry.kind == EntryKind::File
-            && entry.link.is_none()
-            && apple_double_describes(&entry.name.display).is_some()
-        {
-            return self.apple_double(stream, entry, apple_double);
-        }
-        self.output(entry, Data::Stream(stream))
+        flow
     }
 
     /// Check and write an entry as a planned one is.
     fn output(&mut self, entry: ArchiveEntry, data: Data<'_>) -> Result<Flow, ArchiveError> {
         if let Some(reason) = output_kind(&entry)? {
+            self.commit(entry.id)?;
             self.leave(&entry, reason);
             self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
             return Ok(Flow::Continue);
         }
         let path = output_path(&entry, self.limits)?;
         self.plan(&entry, &path)?;
+        self.commit(entry.id)?;
         match entry.kind {
             EntryKind::Directory => self.directory(entry, &path).map(|()| Flow::Continue),
             EntryKind::Symlink => self.symlink(entry, path).map(|()| Flow::Continue),
@@ -689,62 +986,178 @@ impl Writer<'_, '_> {
         self.report.entries_planned = self.report.entries_planned.saturating_sub(1);
     }
 
-    /// An entry with the path `path` arrived: what an earlier entry with
-    /// that path left is replaced by it. A folder that holds outputs stays
-    /// as their folder, and an entry other than a folder then collides with
-    /// it, as in a plan. A later folder keeps an earlier empty one.
-    fn supersede(&mut self, path: &str, folder: bool) -> Result<(), ArchiveError> {
+    /// An entry with the path `path` arrived: take what an earlier entry
+    /// with that path left out of what the checks of the later one see. A
+    /// folder that holds outputs stays as their folder, and an entry other
+    /// than a folder then collides with it, as in a plan. A later folder
+    /// keeps an earlier empty one. Nothing is removed until [`Self::commit`].
+    fn detach(&mut self, path: &str, folder: bool, by: EntryId) -> Option<Replaced> {
         let key = portable_collision_key(path);
         let found = self
             .nodes
             .get(&key)
             .filter(|node| node.path.explicit && node.path.spelling == path)
-            .map(|node| (node.path.owner, node.out.clone()));
-        let Some((earlier, out)) = found else {
-            if let Some(earlier) = self.others.remove(path) {
-                self.report
-                    .skipped
-                    .retain(|skipped| skipped.entry_id != Some(earlier));
-                self.skip(earlier, path.to_owned(), SkipReason::Superseded);
-            }
-            // A member that waits for its item is replaced too.
-            let waiting = self
-                .apple
-                .waiting
-                .iter()
-                .find(|(_, waiting)| waiting.entry.name.display == path)
-                .map(|(describes, _)| describes.clone());
-            if let Some(describes) = waiting
-                && let Some(waiting) = self.take_waiting(&describes)
-            {
-                if let Some(count) = self.apple.describers.get_mut(&describes) {
-                    *count = count.saturating_sub(1);
-                }
-                self.skip(waiting.entry.id, path.to_owned(), SkipReason::Superseded);
-            }
-            return Ok(());
-        };
-        // A later entry sets its own metadata.
-        #[cfg_attr(not(windows), allow(unused_variables))]
-        let held = self.folders.remove(path);
-        let prefix = format!("{key}/");
-        let holds = self
-            .nodes
-            .range(prefix.clone()..)
-            .next()
-            .is_some_and(|(child, _)| child.starts_with(&prefix));
-        match out {
-            Out::Folder { created, .. } if holds || (created && folder) => {
+            .map(|node| {
+                // Whether it is a folder, and one this pass created.
+                let made = match node.out {
+                    Out::Folder { created, .. } => Some(created),
+                    _ => None,
+                };
+                (node.path.owner, made)
+            });
+        if let Some((earlier, made)) = found {
+            let prefix = format!("{key}/");
+            let holds = self
+                .nodes
+                .range(prefix.clone()..)
+                .next()
+                .is_some_and(|(child, _)| child.starts_with(&prefix));
+            let was = if made.is_some_and(|created| holds || (created && folder)) {
                 // It stays as the folder of what is in it; a later folder
                 // entry sets its metadata through the same handle.
-                #[cfg(windows)]
-                if let Some(directory) = held.and_then(|folder| folder.directory) {
-                    self.pinned.insert(path.to_owned(), directory);
-                }
                 if let Some(node) = self.nodes.get_mut(&key) {
                     node.path.explicit = false;
                 }
+                Was::Folder
+            } else {
+                Was::Node(self.nodes.remove(&key)?)
+            };
+            return Some(self.replacing(by, earlier, path, was));
+        }
+        if let Some(other) = self.others.remove(path) {
+            return Some(self.replacing(by, other.id, path, Was::Other(other)));
+        }
+        // A member that waits for its item is replaced too.
+        let (_, describes) = apple_double_describes(path)?;
+        if self
+            .apple
+            .waiting
+            .get(&describes)
+            .is_none_or(|waiting| waiting.entry.name.display != path)
+        {
+            return None;
+        }
+        let waiting = self.take_waiting(&describes)?;
+        let earlier = waiting.entry.id;
+        Some(self.replacing(by, earlier, path, Was::Waiting(Box::new(waiting))))
+    }
+
+    fn replacing(&mut self, by: EntryId, earlier: EntryId, path: &str, was: Was) -> Replaced {
+        Replaced {
+            by,
+            earlier,
+            path: path.to_owned(),
+            was,
+            describes: self.uncount(earlier, path),
+        }
+    }
+
+    /// A member with macOS metadata at `path` that is no entry after all,
+    /// or that a later entry replaces, no longer counts for its item.
+    fn uncount(&mut self, id: EntryId, path: &str) -> Option<String> {
+        if !self.apple.counted.remove(id) {
+            return None;
+        }
+        let (_, describes) = apple_double_describes(path)?;
+        if let Some(count) = self.apple.describers.get_mut(&describes) {
+            *count = count.saturating_sub(1);
+        }
+        Some(describes)
+    }
+
+    /// Put back what [`Self::detach`] took for an entry that replaces
+    /// nothing after all.
+    fn restore(&mut self) {
+        let Some(Replaced {
+            earlier,
+            path,
+            was,
+            describes,
+            ..
+        }) = self.replaced.take()
+        else {
+            return;
+        };
+        if let Some(describes) = &describes {
+            self.apple.counted.insert(earlier);
+            *self.apple.describers.entry(describes.clone()).or_default() += 1;
+        }
+        let key = portable_collision_key(&path);
+        match was {
+            Was::Folder => {
+                if let Some(node) = self.nodes.get_mut(&key) {
+                    node.path.explicit = true;
+                    node.path.owner = earlier;
+                }
             }
+            Was::Node(node) => {
+                self.nodes.entry(key).or_insert(node);
+            }
+            Was::Other(other) => {
+                self.others.insert(path, other);
+            }
+            Was::Waiting(waiting) => {
+                if let Some(describes) = describes {
+                    self.apple.waiting_bytes += waiting.bytes.len() as u64;
+                    self.apple.waiting.insert(describes, *waiting);
+                }
+            }
+        }
+    }
+
+    /// Remove what the entry `by` replaces, now that it passed its checks:
+    /// from the disk, and from the report, where it is `superseded`.
+    fn commit(&mut self, by: EntryId) -> Result<(), ArchiveError> {
+        if self
+            .replaced
+            .as_ref()
+            .is_none_or(|replaced| replaced.by != by)
+        {
+            return Ok(());
+        }
+        let Some(Replaced {
+            earlier, path, was, ..
+        }) = self.replaced.take()
+        else {
+            return Ok(());
+        };
+        let mut skip = None;
+        match was {
+            Was::Other(other) => skip = other.skip,
+            Was::Waiting(_) => {}
+            Was::Folder => {
+                // A later entry sets its own metadata.
+                #[cfg_attr(not(windows), allow(unused_variables))]
+                let held = self.folders.remove(&path);
+                #[cfg(windows)]
+                if let Some(directory) = held.and_then(|folder| folder.directory) {
+                    self.pinned.insert(path.clone(), directory);
+                }
+                self.report.entries_planned = self.report.entries_planned.saturating_sub(1);
+            }
+            Was::Node(node) => {
+                self.remove_output(&path, node.out)?;
+                self.report.entries_planned = self.report.entries_planned.saturating_sub(1);
+            }
+        }
+        self.gone(earlier);
+        let record = SkippedOutput {
+            entry_id: Some(earlier),
+            path,
+            reason: SkipReason::Superseded,
+        };
+        match skip.and_then(|at| self.report.skipped.get_mut(at)) {
+            Some(skipped) => *skipped = record,
+            None => self.report.skipped.push(record),
+        }
+        Ok(())
+    }
+
+    /// Remove what an output that a later entry replaces holds on disk.
+    fn remove_output(&mut self, path: &str, out: Out) -> Result<(), ArchiveError> {
+        #[cfg_attr(not(windows), allow(unused_variables))]
+        let held = self.folders.remove(path);
+        match out {
             Out::Folder { created, .. } => {
                 // A handle held for it would keep it from being removed.
                 #[cfg(windows)]
@@ -761,13 +1174,13 @@ impl Writer<'_, '_> {
                         self.last_folder = None;
                     }
                 }
-                self.nodes.remove(&key);
                 self.held_folders.remove(path);
             }
             Out::File {
                 identity,
+                restored,
                 hard_link,
-                ..
+                bytes,
             } => {
                 let (parent, name) = split_path(path);
                 let directory = open_path(self.root_dir, parent)?;
@@ -775,30 +1188,20 @@ impl Writer<'_, '_> {
                     .check_named(&directory, name)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
                 directory.remove_file(name)?;
-                self.nodes.remove(&key);
                 if hard_link {
                     self.report.links_created = self.report.links_created.saturating_sub(1);
                 } else {
                     self.report.files_written = self.report.files_written.saturating_sub(1);
                 }
+                self.report.bytes_written = self.report.bytes_written.saturating_sub(bytes);
+                self.total_bytes = self.total_bytes.saturating_sub(bytes);
+                self.forget_restored(restored);
             }
             Out::Deferred(link) => {
                 self.deferred.remove(&link);
-                self.nodes.remove(&key);
             }
-            Out::Symbolic(_) | Out::Nothing => {
-                self.nodes.remove(&key);
-            }
+            Out::Symbolic(_) | Out::Nothing => {}
         }
-        self.report.entries_planned = self.report.entries_planned.saturating_sub(1);
-        self.report
-            .completed_entries
-            .retain(|&done| done != earlier);
-        self.report.outputs.retain(|output| output != path);
-        self.report
-            .skipped
-            .retain(|skipped| skipped.entry_id != Some(earlier));
-        self.skip(earlier, path.to_owned(), SkipReason::Superseded);
         Ok(())
     }
 
@@ -899,8 +1302,8 @@ impl Writer<'_, '_> {
                 },
             );
         }
-        self.report.outputs.push(path.to_owned());
-        self.report.completed_entries.push(entry.id);
+        self.listed(entry.id, path);
+        self.complete(entry.id);
         if self.apple.waiting.contains_key(path) {
             match open_path(self.root_dir, path) {
                 Ok(directory) => self.item_arrived(path, Item::Folder(&directory)),
@@ -958,13 +1361,11 @@ impl Writer<'_, '_> {
                 );
             }
             Err(refusal) => {
-                self.report
-                    .warnings
-                    .push(refusal.sentence(&path, Some(&text)));
+                self.warn(id, refusal.sentence(&path, Some(&text)));
                 self.set_out(&path, Out::Symbolic(text));
                 self.item_arrived(&path, Item::Link);
                 self.skip(id, path, refusal.skip_reason());
-                self.report.completed_entries.push(id);
+                self.complete(id);
             }
         }
         Ok(())
@@ -1011,6 +1412,7 @@ impl Writer<'_, '_> {
             Found::File => {
                 let path = output_path(&entry, self.limits)?;
                 self.plan(&entry, &path)?;
+                self.commit(entry.id)?;
                 self.link_now(&entry, &path, &name)?;
                 Ok(Flow::Continue)
             }
@@ -1023,6 +1425,7 @@ impl Writer<'_, '_> {
             Found::Later => {
                 let path = output_path(&entry, self.limits)?;
                 self.plan(&entry, &path)?;
+                self.commit(entry.id)?;
                 let (parent, _) = split_path(&path);
                 self.folder(parent)?;
                 self.set_out(&path, Out::Deferred(entry.id));
@@ -1038,6 +1441,7 @@ impl Writer<'_, '_> {
                 Ok(Flow::Continue)
             }
             Found::Unresolved => {
+                self.commit(entry.id)?;
                 self.leave(&entry, SkipReason::LinkUnresolved);
                 self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
                 Ok(Flow::Continue)
@@ -1057,22 +1461,29 @@ impl Writer<'_, '_> {
         let Out::File {
             identity,
             hard_link,
-            ..
+            bytes,
+            restored: earlier_restored,
         } = node.out
         else {
             return Err(ArchiveError::DestinationChanged);
         };
-        self.report
-            .completed_entries
-            .retain(|&done| done != earlier);
+        // The file is this entry's now: what the earlier one restored on
+        // it is set again from this one.
+        self.uncount(earlier, path);
+        self.gone(earlier);
+        self.forget_restored(earlier_restored);
         self.skip(earlier, path.to_owned(), SkipReason::Superseded);
-        self.report.warnings.push(format!(
-            "Wrote {path:?} as a copy of {path:?}, not as a hard link: this extraction did not write that file."
-        ));
+        self.warn(
+            id,
+            format!(
+                "Wrote {path:?} as a copy of {path:?}, not as a hard link: this extraction did not write that file."
+            ),
+        );
         if hard_link {
             self.report.links_created = self.report.links_created.saturating_sub(1);
             self.report.files_written += 1;
         }
+        let from = self.report.warnings.len();
         let mut restored = Restored::default();
         if let Some(metadata) = self
             .options
@@ -1089,15 +1500,18 @@ impl Writer<'_, '_> {
             restored = applied.restored();
             applied.report(self.report);
         }
+        self.noted(id, from);
         self.set_out(
             path,
             Out::File {
                 identity,
                 restored,
                 hard_link: false,
+                bytes,
             },
         );
-        self.report.completed_entries.push(id);
+        self.listed(id, path);
+        self.complete(id);
         Ok(Flow::Continue)
     }
 
@@ -1135,11 +1549,12 @@ impl Writer<'_, '_> {
                         identity,
                         restored: Restored::default(),
                         hard_link: true,
+                        bytes: 0,
                     },
                 );
-                self.report.outputs.push(path.to_owned());
+                self.listed(entry.id, path);
                 self.report.links_created += 1;
-                self.report.completed_entries.push(entry.id);
+                self.complete(entry.id);
                 self.item_arrived(path, Item::Link);
                 Ok(())
             }
@@ -1147,9 +1562,12 @@ impl Writer<'_, '_> {
                 Err(conflict_error(1, vec![path.to_owned()]))
             }
             Err(error) => {
-                self.report.warnings.push(format!(
-                    "Wrote {path:?} as a copy of {source:?}: the file system did not create a hard link ({error})."
-                ));
+                self.warn(
+                    entry.id,
+                    format!(
+                        "Wrote {path:?} as a copy of {source:?}: the file system did not create a hard link ({error})."
+                    ),
+                );
                 let file = identity
                     .open_named(&source_directory, source_name)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
@@ -1188,23 +1606,30 @@ impl Writer<'_, '_> {
         // Marked before any byte is written, as a file written from an
         // opened archive is.
         self.marker.file(&file, self.display_root, Some(path))?;
+        let before = self.report.bytes_written;
         match self.copy(&mut file, &directory, id, data) {
             Ok(()) => {}
-            Err(Copy::Damaged) => {
+            Err(copy @ (Copy::Damaged | Copy::Early(_))) => {
                 // The entry is not complete, so it is not an entry, as a
-                // listing leaves it out. Only the file just made is removed.
+                // listing leaves it out. Only the file just made is removed,
+                // and none of its bytes count.
                 let identity = Identity::of(&file).map_err(ArchiveError::from)?;
                 drop(file);
                 identity
                     .check_named(&directory, name)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
                 directory.remove_file(name)?;
+                self.report.bytes_written = before;
                 self.report.incomplete = None;
                 self.unplan(path, entry.size);
-                return Ok(Flow::Stop);
+                return match copy {
+                    Copy::Early(error) | Copy::Failed(error) => Err(error),
+                    Copy::Damaged => Ok(Flow::Stop),
+                };
             }
             Err(Copy::Failed(error)) => return Err(error),
         }
+        let bytes = self.report.bytes_written.saturating_sub(before);
         // As for a file written from an opened archive: on a network volume
         // the file is flushed before it counts and before its times are set.
         if self.volume == Volume::Network {
@@ -1214,6 +1639,7 @@ impl Writer<'_, '_> {
         if self.apple.waiting.contains_key(path) {
             self.item_arrived(path, Item::File(&file));
         }
+        let from = self.report.warnings.len();
         let mut restored = Restored::default();
         if let Some(metadata) = self
             .options
@@ -1230,6 +1656,7 @@ impl Writer<'_, '_> {
                 identity,
                 restored,
                 hard_link: false,
+                bytes,
             },
             Err(error) => {
                 self.report.warnings.push(format!(
@@ -1238,10 +1665,11 @@ impl Writer<'_, '_> {
                 Out::Nothing
             }
         };
+        self.noted(id, from);
         self.set_out(path, out);
         self.report.files_written += 1;
-        self.report.outputs.push(path.to_owned());
-        self.report.completed_entries.push(id);
+        self.listed(id, path);
+        self.complete(id);
         self.report.incomplete = None;
         Ok(Flow::Continue)
     }
@@ -1256,6 +1684,7 @@ impl Writer<'_, '_> {
         data: Data<'_>,
     ) -> Result<(), Copy> {
         let (started, limits, cancel) = (self.started, self.limits, self.cancel);
+        let done = self.ledger.done_count;
         let report = &mut *self.report;
         let progress = &mut *self.progress;
         let mut guard = SpaceGuard::new(file, directory);
@@ -1269,7 +1698,7 @@ impl Writer<'_, '_> {
             }
             progress(ExtractionProgress {
                 phase: ExtractionPhase::Extracting,
-                completed_entries: report.completed_entries.len() as u64,
+                completed_entries: done,
                 total_entries: 0,
                 bytes_written: report.bytes_written,
                 total_bytes: 0,
@@ -1281,6 +1710,7 @@ impl Writer<'_, '_> {
             Data::Stream(stream) => match stream.copy(&mut sink) {
                 Ok(_) => Ok(()),
                 Err(_) if stream.damage().is_some() => Err(Copy::Damaged),
+                Err(error) if stream.damaged_early() => Err(Copy::Early(error)),
                 Err(error) => Err(Copy::Failed(error)),
             },
             Data::Bytes(bytes) => sink(&bytes).map_err(Copy::Failed),
@@ -1321,7 +1751,7 @@ impl Writer<'_, '_> {
                                     .push(refusal.sentence(&path, Some(&text)));
                                 self.set_out(&path, Out::Symbolic(text));
                                 self.skip(entry.id, path, refusal.skip_reason());
-                                self.report.completed_entries.push(entry.id);
+                                self.complete(entry.id);
                             }
                         }
                     }
@@ -1389,9 +1819,9 @@ impl Writer<'_, '_> {
         match create_symlink(&directory, name, target, folder) {
             Ok(()) => {
                 self.set_out(path, Out::Symbolic(target.render('/')));
-                self.report.outputs.push(path.to_owned());
+                self.listed(entry.id, path);
                 self.report.links_created += 1;
-                self.report.completed_entries.push(entry.id);
+                self.complete(entry.id);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 return Err(conflict_error(1, vec![path.to_owned()]));
@@ -1404,7 +1834,7 @@ impl Writer<'_, '_> {
                 ));
                 self.set_out(path, Out::Nothing);
                 self.skip(entry.id, path.to_owned(), SkipReason::LinkNotCreated);
-                self.report.completed_entries.push(entry.id);
+                self.complete(entry.id);
             }
         }
         Ok(())
@@ -1479,15 +1909,11 @@ impl Writer<'_, '_> {
         let count = self.apple.describers.entry(describes.clone()).or_default();
         *count += 1;
         let ambiguous = *count > 1;
-        if ambiguous {
-            // A member waiting for the item is no longer paired with it.
-            if let Some(waiting) = self.take_waiting(&describes)
-                && self.output(waiting.entry, Data::Bytes(waiting.bytes))? == Flow::Stop
-            {
+        self.apple.counted.insert(entry.id);
+        if !plain || entry.size > format::MAX_BYTES {
+            if ambiguous && self.unpair(&describes)? == Flow::Stop {
                 return Ok(Flow::Stop);
             }
-        }
-        if !plain || entry.size > format::MAX_BYTES {
             return self.output(entry, Data::Stream(stream));
         }
         let keep = self.options.apple_double == AppleDoubleChoice::Keep;
@@ -1505,8 +1931,12 @@ impl Writer<'_, '_> {
         });
         match read {
             Ok(_) => {}
+            // A damaged member is no entry: one waiting for the item stays.
             Err(_) if stream.damage().is_some() => return Ok(Flow::Stop),
             Err(error) => return Err(error),
+        }
+        if ambiguous && self.unpair(&describes)? == Flow::Stop {
+            return Ok(Flow::Stop);
         }
         if !matches!(classify(&bytes), AppleDoubleContent::Metadata { .. }) {
             return self.output(entry, Data::Bytes(bytes));
@@ -1519,12 +1949,45 @@ impl Writer<'_, '_> {
             return self.output(entry, Data::Bytes(bytes));
         }
         validated_apple_double_path(&entry, self.limits)?;
+        self.commit(entry.id)?;
         if keep {
             // `._.` is never written: left out when it describes a folder
-            // of the archive, which is known at the end.
+            // of the archive, which is known at the end. A later member
+            // with its name replaces it.
+            self.others.insert(
+                entry.name.display.clone(),
+                Other {
+                    id: entry.id,
+                    skip: None,
+                },
+            );
             self.apple.trailing.push((entry, describes));
             return Ok(Flow::Continue);
         }
+        let (id, from) = (entry.id, self.report.warnings.len());
+        let flow = self.pair(entry, describes, bytes, ambiguous);
+        self.noted(id, from);
+        flow
+    }
+
+    /// A second member for the item `describes` arrived: the member
+    /// waiting for it is no longer paired with it, and is written as a file.
+    fn unpair(&mut self, describes: &str) -> Result<Flow, ArchiveError> {
+        match self.take_waiting(describes) {
+            Some(waiting) => self.output(waiting.entry, Data::Bytes(waiting.bytes)),
+            None => Ok(Flow::Continue),
+        }
+    }
+
+    /// Apply or leave out the metadata `bytes` of the member `entry` for
+    /// its item, or keep it until the item comes.
+    fn pair(
+        &mut self,
+        entry: ArchiveEntry,
+        describes: String,
+        bytes: Vec<u8>,
+        ambiguous: bool,
+    ) -> Result<Flow, ArchiveError> {
         if ambiguous {
             // More than one member describes the item: none is paired.
             return self.output(entry, Data::Bytes(bytes));
@@ -1549,6 +2012,7 @@ impl Writer<'_, '_> {
                 identity,
                 restored,
                 hard_link: false,
+                ..
             }) => {
                 let result = self.reopen_and_apply(&describes, identity, restored, &bytes);
                 self.consumed(&entry, &describes, result);
@@ -1587,10 +2051,13 @@ impl Writer<'_, '_> {
             Some(Out::Folder { created: false, .. }) | None => {
                 let size = bytes.len() as u64;
                 if self.apple.waiting_bytes.saturating_add(size) > MAX_WAITING_BYTES {
-                    self.report.warnings.push(format!(
-                        "Wrote {:?} as a file: more macOS metadata waited for its items than an extraction holds.",
-                        entry.name.display
-                    ));
+                    self.warn(
+                        entry.id,
+                        format!(
+                            "Wrote {:?} as a file: more macOS metadata waited for its items than an extraction holds.",
+                            entry.name.display
+                        ),
+                    );
                     return self.output(entry, Data::Bytes(bytes));
                 }
                 self.apple.waiting_bytes += size;
@@ -1632,7 +2099,13 @@ impl Writer<'_, '_> {
         if sequestered(&entry.name.display) {
             self.apple.held.insert(entry.name.display.clone());
         }
-        self.others.insert(entry.name.display.clone(), entry.id);
+        self.others.insert(
+            entry.name.display.clone(),
+            Other {
+                id: entry.id,
+                skip: None,
+            },
+        );
         self.outcomes.insert(
             entry.id,
             AppleDoubleOutcome {
@@ -1713,14 +2186,13 @@ impl Writer<'_, '_> {
             }
             kept.time = None;
         }
-        self.set_out(
-            path,
-            Out::File {
-                identity,
-                restored: kept,
-                hard_link: false,
-            },
-        );
+        if let Some(Node {
+            out: Out::File { restored, .. },
+            ..
+        }) = self.node_mut(path)
+        {
+            *restored = kept;
+        }
         result.ok_or(AppleDoubleSkip::Malformed)
     }
 
@@ -1748,6 +2220,9 @@ impl Writer<'_, '_> {
         }
         for (entry, describes) in std::mem::take(&mut self.apple.trailing) {
             self.check()?;
+            if self.ledger.gone.contains(entry.id) {
+                continue;
+            }
             let members = self.apple.describers.get(&describes).copied().unwrap_or(0);
             if self.pairs(&describes, members) {
                 self.outcomes.insert(
@@ -1771,10 +2246,10 @@ impl Writer<'_, '_> {
         let kept = std::mem::take(&mut self.apple.kept);
         for (id, path, describes) in kept {
             let members = self.apple.describers.get(&describes).copied().unwrap_or(0);
-            if !self.pairs(&describes, members) {
+            if self.ledger.gone.contains(id) || !self.pairs(&describes, members) {
                 continue;
             }
-            let written = self.report.completed_entries.contains(&id);
+            let written = self.ledger.done.contains(id);
             self.outcomes.insert(
                 id,
                 AppleDoubleOutcome {

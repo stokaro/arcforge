@@ -573,6 +573,13 @@ impl ArchiveSession for TarSession {
         })
     }
 
+    fn extraction_damage(&self) -> Option<String> {
+        self.listing
+            .damage
+            .as_ref()
+            .map(|damage| super::damage_warning(damage.offset, &damage.reason))
+    }
+
     fn unlisted_part(&self) -> Option<String> {
         self.damage()
             .or_else(|| {
