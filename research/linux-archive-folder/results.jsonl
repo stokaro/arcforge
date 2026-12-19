@@ -1,0 +1,209 @@
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.zip", "run": 0, "mount_ms": 1077, "root_ms": 30, "folder_ms": 8, "folder_again_ms": 5, "first_listing_ms": 1108, "entries": 100, "rss_mib": 164.0}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.zip", "run": 1, "mount_ms": 1091, "root_ms": 44, "folder_ms": 8, "folder_again_ms": 5, "first_listing_ms": 1135, "entries": 100, "rss_mib": 164.1}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.zip", "run": 2, "mount_ms": 1080, "root_ms": 41, "folder_ms": 7, "folder_again_ms": 5, "first_listing_ms": 1121, "entries": 100, "rss_mib": 163.5}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.tar", "run": 0, "mount_ms": 1170, "root_ms": 31, "folder_ms": 7, "folder_again_ms": 4, "first_listing_ms": 1201, "entries": 100, "rss_mib": 164.6}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.tar", "run": 1, "mount_ms": 1114, "root_ms": 40, "folder_ms": 13, "folder_again_ms": 6, "first_listing_ms": 1154, "entries": 100, "rss_mib": 164.6}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.tar", "run": 2, "mount_ms": 1351, "root_ms": 37, "folder_ms": 7, "folder_again_ms": 5, "first_listing_ms": 1388, "entries": 100, "rss_mib": 164.3}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.tar.gz", "run": 0, "mount_ms": 737, "root_ms": 40, "folder_ms": 11, "folder_again_ms": 4, "first_listing_ms": 777, "entries": 100, "rss_mib": 167.7}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.tar.gz", "run": 1, "mount_ms": 736, "root_ms": 34, "folder_ms": 7, "folder_again_ms": 4, "first_listing_ms": 770, "entries": 100, "rss_mib": 167.5}
+{"kind": "list", "tool": "arcforge-probe", "archive": "tree.tar.gz", "run": 2, "mount_ms": 674, "root_ms": 39, "folder_ms": 7, "folder_again_ms": 4, "first_listing_ms": 713, "entries": 100, "rss_mib": 167.8}
+{"kind": "list", "tool": "arcforge-probe", "archive": "flat.zip", "run": 0, "mount_ms": 1091, "root_ms": 4, "folder_ms": 3210, "folder_again_ms": 852, "first_listing_ms": 1096, "entries": 100000, "rss_mib": 164.3}
+{"kind": "list", "tool": "arcforge-probe", "archive": "flat.zip", "run": 1, "mount_ms": 1022, "root_ms": 7, "folder_ms": 3214, "folder_again_ms": 894, "first_listing_ms": 1029, "entries": 100000, "rss_mib": 164.3}
+{"kind": "list", "tool": "arcforge-probe", "archive": "flat.zip", "run": 2, "mount_ms": 1060, "root_ms": 4, "folder_ms": 3209, "folder_again_ms": 862, "first_listing_ms": 1064, "entries": 100000, "rss_mib": 164.1}
+{"kind": "list", "tool": "arcforge-probe", "archive": "flat.tar", "run": 0, "mount_ms": 1108, "root_ms": 7, "folder_ms": 3594, "folder_again_ms": 850, "first_listing_ms": 1115, "entries": 100000, "rss_mib": 163.5}
+{"kind": "list", "tool": "arcforge-probe", "archive": "flat.tar", "run": 1, "mount_ms": 1205, "root_ms": 5, "folder_ms": 3307, "folder_again_ms": 849, "first_listing_ms": 1210, "entries": 100000, "rss_mib": 164.0}
+{"kind": "list", "tool": "arcforge-probe", "archive": "flat.tar", "run": 2, "mount_ms": 1127, "root_ms": 7, "folder_ms": 3352, "folder_again_ms": 842, "first_listing_ms": 1134, "entries": 100000, "rss_mib": 163.5}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.tar.gz", "run": 0, "mount_ms": 395, "read_ms": 293, "first_byte_total_ms": 688, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 15.8}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.tar.gz", "run": 1, "mount_ms": 306, "read_ms": 291, "first_byte_total_ms": 597, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 15.9}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.tar.gz", "run": 2, "mount_ms": 299, "read_ms": 285, "first_byte_total_ms": 584, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 16.1}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.7z", "run": 0, "mount_ms": 5, "read_ms": 876, "first_byte_total_ms": 881, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 11.7}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.7z", "run": 1, "mount_ms": 7, "read_ms": 916, "first_byte_total_ms": 923, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 11.6}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.7z", "run": 2, "mount_ms": 5, "read_ms": 910, "first_byte_total_ms": 915, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 11.6}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.rar", "run": 0, "error": "[Errno 95] Operation not supported: 'MOUNT/zz/last.txt'"}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.rar", "run": 1, "error": "[Errno 95] Operation not supported: 'MOUNT/zz/last.txt'"}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.rar", "run": 2, "error": "[Errno 95] Operation not supported: 'MOUNT/zz/last.txt'"}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.zip", "run": 0, "mount_ms": 7, "read_ms": 4, "first_byte_total_ms": 10, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 10.7}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.zip", "run": 1, "mount_ms": 7, "read_ms": 4, "first_byte_total_ms": 10, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 10.6}
+{"kind": "read", "tool": "arcforge-probe", "archive": "payload.zip", "run": 2, "mount_ms": 7, "read_ms": 4, "first_byte_total_ms": 11, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 10.7}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.zip", "run": 0, "mount_ms": 1210, "root_ms": 101, "folder_ms": 12, "folder_again_ms": 9, "first_listing_ms": 1311, "entries": 100, "rss_mib": 60.1}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.zip", "run": 1, "mount_ms": 1266, "root_ms": 95, "folder_ms": 12, "folder_again_ms": 9, "first_listing_ms": 1362, "entries": 100, "rss_mib": 60.3}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.zip", "run": 2, "mount_ms": 1275, "root_ms": 94, "folder_ms": 14, "folder_again_ms": 10, "first_listing_ms": 1370, "entries": 100, "rss_mib": 60.1}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.tar", "run": 0, "mount_ms": 465, "root_ms": 101, "folder_ms": 14, "folder_again_ms": 10, "first_listing_ms": 565, "entries": 100, "rss_mib": 44.8}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.tar", "run": 1, "mount_ms": 426, "root_ms": 123, "folder_ms": 12, "folder_again_ms": 9, "first_listing_ms": 549, "entries": 100, "rss_mib": 45.0}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.tar", "run": 2, "mount_ms": 422, "root_ms": 88, "folder_ms": 11, "folder_again_ms": 9, "first_listing_ms": 510, "entries": 100, "rss_mib": 44.9}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.tar.gz", "run": 0, "mount_ms": 417, "root_ms": 89, "folder_ms": 12, "folder_again_ms": 9, "first_listing_ms": 506, "entries": 100, "rss_mib": 45.0}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.tar.gz", "run": 1, "mount_ms": 408, "root_ms": 91, "folder_ms": 12, "folder_again_ms": 9, "first_listing_ms": 499, "entries": 100, "rss_mib": 45.1}
+{"kind": "list", "tool": "fuse-archive", "archive": "tree.tar.gz", "run": 2, "mount_ms": 437, "root_ms": 94, "folder_ms": 12, "folder_again_ms": 13, "first_listing_ms": 531, "entries": 100, "rss_mib": 45.0}
+{"kind": "list", "tool": "fuse-archive", "archive": "flat.zip", "run": 0, "mount_ms": 1207, "root_ms": 4, "folder_ms": 14120, "folder_again_ms": 11965, "first_listing_ms": 1211, "entries": 100000, "rss_mib": 94.3}
+{"kind": "list", "tool": "fuse-archive", "archive": "flat.zip", "run": 1, "mount_ms": 1229, "root_ms": 5, "folder_ms": 14058, "folder_again_ms": 11394, "first_listing_ms": 1234, "entries": 100000, "rss_mib": 114.1}
+{"kind": "list", "tool": "fuse-archive", "archive": "flat.zip", "run": 2, "mount_ms": 1965, "root_ms": 7, "folder_ms": 16747, "folder_again_ms": 15233, "first_listing_ms": 1972, "entries": 100000, "rss_mib": 113.9}
+{"kind": "list", "tool": "fuse-archive", "archive": "flat.tar", "run": 0, "mount_ms": 479, "root_ms": 4, "folder_ms": 16213, "folder_again_ms": 12040, "first_listing_ms": 484, "entries": 100000, "rss_mib": 81.3}
+{"kind": "list", "tool": "fuse-archive", "archive": "flat.tar", "run": 1, "mount_ms": 450, "root_ms": 4, "folder_ms": 14060, "folder_again_ms": 11593, "first_listing_ms": 454, "entries": 100000, "rss_mib": 81.3}
+{"kind": "list", "tool": "fuse-archive", "archive": "flat.tar", "run": 2, "mount_ms": 495, "root_ms": 6, "folder_ms": 19587, "folder_again_ms": 12511, "first_listing_ms": 500, "entries": 100000, "rss_mib": 101.1}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.tar.gz", "run": 0, "mount_ms": 357, "read_ms": 0, "first_byte_total_ms": 358, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 6.8}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.tar.gz", "run": 1, "mount_ms": 348, "read_ms": 0, "first_byte_total_ms": 348, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 6.7}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.tar.gz", "run": 2, "mount_ms": 354, "read_ms": 0, "first_byte_total_ms": 354, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 6.7}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.7z", "run": 0, "mount_ms": 787, "read_ms": 0, "first_byte_total_ms": 787, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 7.7}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.7z", "run": 1, "mount_ms": 807, "read_ms": 0, "first_byte_total_ms": 808, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 7.8}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.7z", "run": 2, "mount_ms": 774, "read_ms": 0, "first_byte_total_ms": 774, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 7.7}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.rar", "run": 0, "mount_ms": 808, "read_ms": 0, "first_byte_total_ms": 808, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 10.2}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.rar", "run": 1, "mount_ms": 792, "read_ms": 0, "first_byte_total_ms": 792, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 10.2}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.rar", "run": 2, "mount_ms": 792, "read_ms": 0, "first_byte_total_ms": 792, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 10.3}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.zip", "run": 0, "mount_ms": 383, "read_ms": 0, "first_byte_total_ms": 383, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 6.6}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.zip", "run": 1, "mount_ms": 371, "read_ms": 0, "first_byte_total_ms": 371, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 6.5}
+{"kind": "read", "tool": "fuse-archive", "archive": "payload.zip", "run": 2, "mount_ms": 398, "read_ms": 1, "first_byte_total_ms": 399, "read_again_ms": 0, "held_mib": 200.1, "rss_mib": 6.5}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.zip", "run": 0, "mount_ms": 999, "root_ms": 92, "folder_ms": 11, "folder_again_ms": 9, "first_listing_ms": 1091, "entries": 100, "rss_mib": 59.8}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.zip", "run": 1, "mount_ms": 1005, "root_ms": 90, "folder_ms": 11, "folder_again_ms": 9, "first_listing_ms": 1095, "entries": 100, "rss_mib": 59.9}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.zip", "run": 2, "mount_ms": 995, "root_ms": 88, "folder_ms": 11, "folder_again_ms": 9, "first_listing_ms": 1083, "entries": 100, "rss_mib": 59.8}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.tar", "run": 0, "mount_ms": 249, "root_ms": 87, "folder_ms": 12, "folder_again_ms": 9, "first_listing_ms": 335, "entries": 100, "rss_mib": 44.8}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.tar", "run": 1, "mount_ms": 257, "root_ms": 88, "folder_ms": 13, "folder_again_ms": 9, "first_listing_ms": 345, "entries": 100, "rss_mib": 44.9}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.tar", "run": 2, "mount_ms": 244, "root_ms": 91, "folder_ms": 15, "folder_again_ms": 9, "first_listing_ms": 336, "entries": 100, "rss_mib": 44.8}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.tar.gz", "run": 0, "mount_ms": 269, "root_ms": 100, "folder_ms": 12, "folder_again_ms": 11, "first_listing_ms": 369, "entries": 100, "rss_mib": 44.8}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.tar.gz", "run": 1, "mount_ms": 269, "root_ms": 106, "folder_ms": 15, "folder_again_ms": 10, "first_listing_ms": 375, "entries": 100, "rss_mib": 44.9}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "tree.tar.gz", "run": 2, "mount_ms": 265, "root_ms": 103, "folder_ms": 9, "folder_again_ms": 12, "first_listing_ms": 367, "entries": 100, "rss_mib": 45.0}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "flat.zip", "run": 0, "mount_ms": 1035, "root_ms": 4, "folder_ms": 13891, "folder_again_ms": 11460, "first_listing_ms": 1040, "entries": 100000, "rss_mib": 82.2}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "flat.zip", "run": 1, "mount_ms": 1034, "root_ms": 6, "folder_ms": 13983, "folder_again_ms": 11533, "first_listing_ms": 1040, "entries": 100000, "rss_mib": 82.3}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "flat.zip", "run": 2, "mount_ms": 1133, "root_ms": 4, "folder_ms": 13657, "folder_again_ms": 11432, "first_listing_ms": 1137, "entries": 100000, "rss_mib": 82.4}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "flat.tar", "run": 0, "mount_ms": 262, "root_ms": 7, "folder_ms": 13727, "folder_again_ms": 11597, "first_listing_ms": 269, "entries": 100000, "rss_mib": 81.5}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "flat.tar", "run": 1, "mount_ms": 284, "root_ms": 5, "folder_ms": 13534, "folder_again_ms": 11477, "first_listing_ms": 289, "entries": 100000, "rss_mib": 81.4}
+{"kind": "list", "tool": "fuse-archive lazycache", "archive": "flat.tar", "run": 2, "mount_ms": 277, "root_ms": 5, "folder_ms": 14383, "folder_again_ms": 11553, "first_listing_ms": 282, "entries": 100000, "rss_mib": 81.6}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.tar.gz", "run": 0, "mount_ms": 299, "read_ms": 287, "first_byte_total_ms": 586, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 6.8}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.tar.gz", "run": 1, "mount_ms": 291, "read_ms": 285, "first_byte_total_ms": 575, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 6.9}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.tar.gz", "run": 2, "mount_ms": 293, "read_ms": 287, "first_byte_total_ms": 579, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 6.9}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.7z", "run": 0, "mount_ms": 5, "read_ms": 638, "first_byte_total_ms": 643, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 7.9}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.7z", "run": 1, "mount_ms": 5, "read_ms": 640, "first_byte_total_ms": 645, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 7.9}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.7z", "run": 2, "mount_ms": 5, "read_ms": 677, "first_byte_total_ms": 682, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 7.9}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.rar", "run": 0, "mount_ms": 738, "read_ms": 695, "first_byte_total_ms": 1433, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 11.2}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.rar", "run": 1, "mount_ms": 732, "read_ms": 708, "first_byte_total_ms": 1440, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 11.1}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.rar", "run": 2, "mount_ms": 714, "read_ms": 693, "first_byte_total_ms": 1407, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 11.1}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.zip", "run": 0, "mount_ms": 7, "read_ms": 2, "first_byte_total_ms": 9, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 6.8}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.zip", "run": 1, "mount_ms": 7, "read_ms": 2, "first_byte_total_ms": 8, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 6.8}
+{"kind": "read", "tool": "fuse-archive lazycache", "archive": "payload.zip", "run": 2, "mount_ms": 7, "read_ms": 2, "first_byte_total_ms": 9, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 6.7}
+{"kind": "list", "tool": "archivemount", "archive": "tree.zip", "run": 0, "mount_ms": 1048, "root_ms": 27, "folder_ms": 5, "folder_again_ms": 8, "first_listing_ms": 1075, "entries": 100, "rss_mib": 171.2}
+{"kind": "list", "tool": "archivemount", "archive": "tree.zip", "run": 1, "mount_ms": 1012, "root_ms": 30, "folder_ms": 5, "folder_again_ms": 5, "first_listing_ms": 1041, "entries": 100, "rss_mib": 171.3}
+{"kind": "list", "tool": "archivemount", "archive": "tree.zip", "run": 2, "mount_ms": 996, "root_ms": 27, "folder_ms": 5, "folder_again_ms": 5, "first_listing_ms": 1023, "entries": 100, "rss_mib": 171.4}
+{"kind": "list", "tool": "archivemount", "archive": "tree.tar", "run": 0, "mount_ms": 278, "root_ms": 27, "folder_ms": 5, "folder_again_ms": 5, "first_listing_ms": 306, "entries": 100, "rss_mib": 165.4}
+{"kind": "list", "tool": "archivemount", "archive": "tree.tar", "run": 1, "mount_ms": 276, "root_ms": 27, "folder_ms": 6, "folder_again_ms": 5, "first_listing_ms": 303, "entries": 100, "rss_mib": 165.4}
+{"kind": "list", "tool": "archivemount", "archive": "tree.tar", "run": 2, "mount_ms": 278, "root_ms": 30, "folder_ms": 5, "folder_again_ms": 5, "first_listing_ms": 308, "entries": 100, "rss_mib": 165.5}
+{"kind": "list", "tool": "archivemount", "archive": "tree.tar.gz", "run": 0, "mount_ms": 261, "root_ms": 36, "folder_ms": 5, "folder_again_ms": 5, "first_listing_ms": 297, "entries": 100, "rss_mib": 165.5}
+{"kind": "list", "tool": "archivemount", "archive": "tree.tar.gz", "run": 1, "mount_ms": 276, "root_ms": 35, "folder_ms": 5, "folder_again_ms": 5, "first_listing_ms": 312, "entries": 100, "rss_mib": 165.6}
+{"kind": "list", "tool": "archivemount", "archive": "tree.tar.gz", "run": 2, "mount_ms": 282, "root_ms": 31, "folder_ms": 9, "folder_again_ms": 5, "first_listing_ms": 313, "entries": 100, "rss_mib": 165.5}
+{"kind": "list", "tool": "archivemount", "archive": "flat.zip", "run": 0, "mount_ms": 1066, "root_ms": 4, "folder_ms": 8464, "folder_again_ms": 7900, "first_listing_ms": 1070, "entries": 100000, "rss_mib": 207.4}
+{"kind": "list", "tool": "archivemount", "archive": "flat.zip", "run": 1, "mount_ms": 1019, "root_ms": 7, "folder_ms": 8296, "folder_again_ms": 8087, "first_listing_ms": 1026, "entries": 100000, "rss_mib": 207.3}
+{"kind": "list", "tool": "archivemount", "archive": "flat.zip", "run": 2, "mount_ms": 1047, "root_ms": 7, "folder_ms": 8252, "folder_again_ms": 7831, "first_listing_ms": 1054, "entries": 100000, "rss_mib": 207.5}
+{"kind": "list", "tool": "archivemount", "archive": "flat.tar", "run": 0, "mount_ms": 289, "root_ms": 4, "folder_ms": 8165, "folder_again_ms": 7957, "first_listing_ms": 293, "entries": 100000, "rss_mib": 215.6}
+{"kind": "list", "tool": "archivemount", "archive": "flat.tar", "run": 1, "mount_ms": 318, "root_ms": 4, "folder_ms": 8678, "folder_again_ms": 7793, "first_listing_ms": 322, "entries": 100000, "rss_mib": 215.5}
+{"kind": "list", "tool": "archivemount", "archive": "flat.tar", "run": 2, "mount_ms": 329, "root_ms": 6, "folder_ms": 8172, "folder_again_ms": 7945, "first_listing_ms": 335, "entries": 100000, "rss_mib": 215.7}
+{"kind": "read", "tool": "archivemount", "archive": "payload.tar.gz", "run": 0, "mount_ms": 311, "read_ms": 316, "first_byte_total_ms": 627, "read_again_ms": 312, "held_mib": 0.0, "rss_mib": 6.7}
+{"kind": "read", "tool": "archivemount", "archive": "payload.tar.gz", "run": 1, "mount_ms": 319, "read_ms": 307, "first_byte_total_ms": 627, "read_again_ms": 291, "held_mib": 0.0, "rss_mib": 6.5}
+{"kind": "read", "tool": "archivemount", "archive": "payload.tar.gz", "run": 2, "mount_ms": 304, "read_ms": 291, "first_byte_total_ms": 595, "read_again_ms": 293, "held_mib": 0.0, "rss_mib": 6.5}
+{"kind": "read", "tool": "archivemount", "archive": "payload.7z", "run": 0, "error": "[Errno 13] Permission denied: 'MOUNT/zz/last.txt'"}
+{"kind": "read", "tool": "archivemount", "archive": "payload.7z", "run": 1, "error": "[Errno 13] Permission denied: 'MOUNT/zz/last.txt'"}
+{"kind": "read", "tool": "archivemount", "archive": "payload.7z", "run": 2, "error": "[Errno 13] Permission denied: 'MOUNT/zz/last.txt'"}
+{"kind": "read", "tool": "archivemount", "archive": "payload.rar", "run": 0, "mount_ms": 751, "read_ms": 691, "first_byte_total_ms": 1442, "read_again_ms": 750, "held_mib": 0.0, "rss_mib": 10.8}
+{"kind": "read", "tool": "archivemount", "archive": "payload.rar", "run": 1, "mount_ms": 715, "read_ms": 703, "first_byte_total_ms": 1418, "read_again_ms": 701, "held_mib": 0.0, "rss_mib": 10.6}
+{"kind": "read", "tool": "archivemount", "archive": "payload.rar", "run": 2, "mount_ms": 706, "read_ms": 702, "first_byte_total_ms": 1409, "read_again_ms": 723, "held_mib": 0.0, "rss_mib": 10.6}
+{"kind": "read", "tool": "archivemount", "archive": "payload.zip", "run": 0, "mount_ms": 7, "read_ms": 2, "first_byte_total_ms": 9, "read_again_ms": 1, "held_mib": 0.0, "rss_mib": 6.6}
+{"kind": "read", "tool": "archivemount", "archive": "payload.zip", "run": 1, "mount_ms": 7, "read_ms": 2, "first_byte_total_ms": 9, "read_again_ms": 1, "held_mib": 0.0, "rss_mib": 6.6}
+{"kind": "read", "tool": "archivemount", "archive": "payload.zip", "run": 2, "mount_ms": 7, "read_ms": 2, "first_byte_total_ms": 9, "read_again_ms": 1, "held_mib": 0.0, "rss_mib": 6.6}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.zip", "run": 0, "mount_ms": 1655, "root_ms": 207, "folder_ms": 26, "folder_again_ms": 20, "first_listing_ms": 1861, "entries": 100, "rss_mib": 232.8}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.zip", "run": 1, "mount_ms": 1056, "root_ms": 202, "folder_ms": 24, "folder_again_ms": 16, "first_listing_ms": 1258, "entries": 100, "rss_mib": 200.1}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.zip", "run": 2, "mount_ms": 1058, "root_ms": 229, "folder_ms": 28, "folder_again_ms": 23, "first_listing_ms": 1288, "entries": 100, "rss_mib": 200.2}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.tar", "run": 0, "mount_ms": 5297, "root_ms": 203, "folder_ms": 22, "folder_again_ms": 20, "first_listing_ms": 5500, "entries": 100, "rss_mib": 144.2}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.tar", "run": 1, "mount_ms": 675, "root_ms": 213, "folder_ms": 23, "folder_again_ms": 18, "first_listing_ms": 888, "entries": 100, "rss_mib": 133.8}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.tar", "run": 2, "mount_ms": 686, "root_ms": 220, "folder_ms": 25, "folder_again_ms": 17, "first_listing_ms": 905, "entries": 100, "rss_mib": 134.1}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.tar.gz", "run": 0, "mount_ms": 5767, "root_ms": 212, "folder_ms": 25, "folder_again_ms": 17, "first_listing_ms": 5979, "entries": 100, "rss_mib": 263.0}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.tar.gz", "run": 1, "mount_ms": 788, "root_ms": 201, "folder_ms": 21, "folder_again_ms": 16, "first_listing_ms": 990, "entries": 100, "rss_mib": 212.8}
+{"kind": "list", "tool": "ratarmount", "archive": "tree.tar.gz", "run": 2, "mount_ms": 787, "root_ms": 221, "folder_ms": 21, "folder_again_ms": 16, "first_listing_ms": 1007, "entries": 100, "rss_mib": 212.9}
+{"kind": "list", "tool": "ratarmount", "archive": "flat.zip", "run": 0, "mount_ms": 1476, "root_ms": 5, "folder_ms": 32889, "folder_again_ms": 31350, "first_listing_ms": 1481, "entries": 100000, "rss_mib": 242.8}
+{"kind": "list", "tool": "ratarmount", "archive": "flat.zip", "run": 1, "mount_ms": 1046, "root_ms": 5, "folder_ms": 32781, "folder_again_ms": 30646, "first_listing_ms": 1051, "entries": 100000, "rss_mib": 242.8}
+{"kind": "list", "tool": "ratarmount", "archive": "flat.zip", "run": 2, "mount_ms": 1122, "root_ms": 6, "folder_ms": 32429, "folder_again_ms": 31499, "first_listing_ms": 1128, "entries": 100000, "rss_mib": 242.9}
+{"kind": "list", "tool": "ratarmount", "archive": "flat.tar", "run": 0, "mount_ms": 5381, "root_ms": 6, "folder_ms": 33122, "folder_again_ms": 32382, "first_listing_ms": 5387, "entries": 100000, "rss_mib": 183.3}
+{"kind": "list", "tool": "ratarmount", "archive": "flat.tar", "run": 1, "mount_ms": 672, "root_ms": 5, "folder_ms": 33004, "folder_again_ms": 31329, "first_listing_ms": 678, "entries": 100000, "rss_mib": 182.5}
+{"kind": "list", "tool": "ratarmount", "archive": "flat.tar", "run": 2, "mount_ms": 706, "root_ms": 8, "folder_ms": 31352, "folder_again_ms": 31849, "first_listing_ms": 714, "entries": 100000, "rss_mib": 182.4}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.tar.gz", "run": 0, "mount_ms": 1520, "read_ms": 14, "first_byte_total_ms": 1534, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 257.3}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.tar.gz", "run": 1, "mount_ms": 794, "read_ms": 13, "first_byte_total_ms": 807, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 201.3}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.tar.gz", "run": 2, "mount_ms": 797, "read_ms": 13, "first_byte_total_ms": 810, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 202.1}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.7z", "run": 0, "mount_ms": 1384, "read_ms": 635, "first_byte_total_ms": 2020, "read_again_ms": 639, "held_mib": 0.1, "rss_mib": 133.7}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.7z", "run": 1, "mount_ms": 1369, "read_ms": 649, "first_byte_total_ms": 2019, "read_again_ms": 644, "held_mib": 0.1, "rss_mib": 134.0}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.7z", "run": 2, "mount_ms": 1336, "read_ms": 645, "first_byte_total_ms": 1981, "read_again_ms": 635, "held_mib": 0.1, "rss_mib": 134.0}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.rar", "run": 0, "error": "[Errno 5] Input/output error"}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.rar", "run": 1, "error": "[Errno 5] Input/output error"}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.rar", "run": 2, "error": "[Errno 5] Input/output error"}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.zip", "run": 0, "mount_ms": 731, "read_ms": 1, "first_byte_total_ms": 732, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 131.9}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.zip", "run": 1, "mount_ms": 733, "read_ms": 1, "first_byte_total_ms": 733, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 131.8}
+{"kind": "read", "tool": "ratarmount", "archive": "payload.zip", "run": 2, "mount_ms": 927, "read_ms": 1, "first_byte_total_ms": 928, "read_again_ms": 0, "held_mib": 0.1, "rss_mib": 132.1}
+{"kind": "index", "tool": "ratarmount", "sizes": {"tree.tar.index.sqlite": 9555968, "tree.zip.index.sqlite": 8036352, "payload.tar.gz.index.sqlite": 487424, "tree.tar.gz.index.sqlite": 9920512, "flat.tar.index.sqlite": 9531392, "flat.zip.index.sqlite": 7966720}}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "flat.zip", "run": 0, "mount_ms": 295685, "root_ms": 10, "folder_ms": 3553, "folder_again_ms": 3904, "first_listing_ms": 295694, "entries": 100000, "rss_mib": 221.2}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.zip", "run": 0, "mount_ms": 1641, "root_ms": 34, "folder_ms": 10, "folder_again_ms": 11, "first_listing_ms": 1674, "entries": 100, "rss_mib": 217.7}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.zip", "run": 1, "mount_ms": 1616, "root_ms": 28, "folder_ms": 16, "folder_again_ms": 12, "first_listing_ms": 1644, "entries": 100, "rss_mib": 217.4}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.zip", "run": 2, "mount_ms": 1663, "root_ms": 39, "folder_ms": 13, "folder_again_ms": 11, "first_listing_ms": 1702, "entries": 100, "rss_mib": 217.6}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.tar", "run": 0, "mount_ms": 1203, "root_ms": 30, "folder_ms": 12, "folder_again_ms": 11, "first_listing_ms": 1234, "entries": 100, "rss_mib": 217.4}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.tar", "run": 1, "mount_ms": 1289, "root_ms": 31, "folder_ms": 13, "folder_again_ms": 10, "first_listing_ms": 1319, "entries": 100, "rss_mib": 217.4}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.tar", "run": 2, "mount_ms": 1205, "root_ms": 23, "folder_ms": 10, "folder_again_ms": 12, "first_listing_ms": 1227, "entries": 100, "rss_mib": 217.3}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.tar.gz", "run": 0, "mount_ms": 1131, "root_ms": 32, "folder_ms": 14, "folder_again_ms": 9, "first_listing_ms": 1162, "entries": 100, "rss_mib": 217.4}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.tar.gz", "run": 1, "mount_ms": 1020, "root_ms": 27, "folder_ms": 12, "folder_again_ms": 10, "first_listing_ms": 1047, "entries": 100, "rss_mib": 217.2}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "tree.tar.gz", "run": 2, "mount_ms": 1053, "root_ms": 27, "folder_ms": 10, "folder_again_ms": 11, "first_listing_ms": 1081, "entries": 100, "rss_mib": 217.3}
+{"kind": "list", "tool": "gvfsd-archive", "archive": "flat.tar", "run": 0, "mount_ms": 285220, "root_ms": 8, "folder_ms": 3686, "folder_again_ms": 3489, "first_listing_ms": 285228, "entries": 100000, "rss_mib": 220.2}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.tar.gz", "run": 0, "mount_ms": 355, "read_ms": 328, "first_byte_total_ms": 683, "read_again_ms": 332, "rss_mib": 11.1}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.tar.gz", "run": 1, "mount_ms": 355, "read_ms": 322, "first_byte_total_ms": 677, "read_again_ms": 336, "rss_mib": 11.0}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.tar.gz", "run": 2, "mount_ms": 365, "read_ms": 334, "first_byte_total_ms": 699, "read_again_ms": 337, "rss_mib": 11.1}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.7z", "run": 0, "error": "gio exited 2: \ngio: archive://file%253A%252F%252F%252FFIXTURES%252Fpayload.7z/: Current client reader does not support seeking a dev"}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.7z", "run": 1, "error": "gio exited 2: \ngio: archive://file%253A%252F%252F%252FFIXTURES%252Fpayload.7z/: Current client reader does not support seeking a dev"}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.7z", "run": 2, "error": "gio exited 2: \ngio: archive://file%253A%252F%252F%252FFIXTURES%252Fpayload.7z/: Current client reader does not support seeking a dev"}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.rar", "run": 0, "mount_ms": 750, "read_ms": 708, "first_byte_total_ms": 1458, "read_again_ms": 725, "rss_mib": 19.0}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.rar", "run": 1, "mount_ms": 787, "read_ms": 728, "first_byte_total_ms": 1515, "read_again_ms": 726, "rss_mib": 18.9}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.rar", "run": 2, "mount_ms": 756, "read_ms": 726, "first_byte_total_ms": 1482, "read_again_ms": 700, "rss_mib": 18.9}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.zip", "run": 0, "mount_ms": 37, "read_ms": 10, "first_byte_total_ms": 47, "read_again_ms": 10, "rss_mib": 11.2}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.zip", "run": 1, "mount_ms": 39, "read_ms": 11, "first_byte_total_ms": 50, "read_again_ms": 12, "rss_mib": 11.1}
+{"kind": "read", "tool": "gvfsd-archive", "archive": "payload.zip", "run": 2, "mount_ms": 32, "read_ms": 11, "first_byte_total_ms": 43, "read_again_ms": 9, "rss_mib": 11.1}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.zip", "run": 0, "root_ms": 5750, "folder_ms": 6498, "first_listing_ms": 5750, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.zip", "run": 1, "root_ms": 5663, "folder_ms": 5803, "first_listing_ms": 5663, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.zip", "run": 2, "root_ms": 5631, "folder_ms": 6026, "first_listing_ms": 5631, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.tar", "run": 0, "root_ms": 750, "folder_ms": 758, "first_listing_ms": 750, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.tar", "run": 1, "root_ms": 730, "folder_ms": 734, "first_listing_ms": 730, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.tar", "run": 2, "root_ms": 782, "folder_ms": 734, "first_listing_ms": 782, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.tar.gz", "run": 0, "root_ms": 762, "folder_ms": 780, "first_listing_ms": 762, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.tar.gz", "run": 1, "root_ms": 809, "folder_ms": 771, "first_listing_ms": 809, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "tree.tar.gz", "run": 2, "root_ms": 813, "folder_ms": 813, "first_listing_ms": 813, "entries": 101}
+{"kind": "list", "tool": "kio archive worker", "archive": "flat.zip", "run": 0, "root_ms": 5537, "folder_ms": 6746, "first_listing_ms": 5537, "entries": 100498}
+{"kind": "list", "tool": "kio archive worker", "archive": "flat.tar", "run": 0, "root_ms": 788, "folder_ms": 1274, "first_listing_ms": 788, "entries": 100498}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.tar.gz", "run": 0, "read_ms": 506, "first_byte_total_ms": 506}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.tar.gz", "run": 1, "read_ms": 500, "first_byte_total_ms": 500}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.tar.gz", "run": 2, "read_ms": 519, "first_byte_total_ms": 519}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.7z", "run": 0, "error": "wrong bytes"}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.7z", "run": 1, "error": "wrong bytes"}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.7z", "run": 2, "error": "wrong bytes"}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.rar", "run": 0, "error": "no KIO archive worker reads this format"}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.rar", "run": 1, "error": "no KIO archive worker reads this format"}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.rar", "run": 2, "error": "no KIO archive worker reads this format"}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.zip", "run": 0, "read_ms": 61, "first_byte_total_ms": 61}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.zip", "run": 1, "read_ms": 72, "first_byte_total_ms": 72}
+{"kind": "read", "tool": "kio archive worker", "archive": "payload.zip", "run": 2, "read_ms": 76, "first_byte_total_ms": 76}
+{"kind": "list", "tool": "afc", "archive": "tree.zip", "run": 0, "first_listing_ms": 1076}
+{"kind": "list", "tool": "afc", "archive": "tree.zip", "run": 1, "first_listing_ms": 1045}
+{"kind": "list", "tool": "afc", "archive": "tree.zip", "run": 2, "first_listing_ms": 1066}
+{"kind": "list", "tool": "afc", "archive": "tree.tar", "run": 0, "first_listing_ms": 1175}
+{"kind": "list", "tool": "afc", "archive": "tree.tar", "run": 1, "first_listing_ms": 1170}
+{"kind": "list", "tool": "afc", "archive": "tree.tar", "run": 2, "first_listing_ms": 1170}
+{"kind": "list", "tool": "afc", "archive": "tree.tar.gz", "run": 0, "first_listing_ms": 792}
+{"kind": "list", "tool": "afc", "archive": "tree.tar.gz", "run": 1, "first_listing_ms": 749}
+{"kind": "list", "tool": "afc", "archive": "tree.tar.gz", "run": 2, "first_listing_ms": 655}
+{"kind": "list", "tool": "afc", "archive": "flat.zip", "run": 0, "first_listing_ms": 1047}
+{"kind": "list", "tool": "afc", "archive": "flat.zip", "run": 1, "first_listing_ms": 1102}
+{"kind": "list", "tool": "afc", "archive": "flat.zip", "run": 2, "first_listing_ms": 1037}
+{"kind": "list", "tool": "afc", "archive": "flat.tar", "run": 0, "first_listing_ms": 1165}
+{"kind": "list", "tool": "afc", "archive": "flat.tar", "run": 1, "first_listing_ms": 1236}
+{"kind": "list", "tool": "afc", "archive": "flat.tar", "run": 2, "first_listing_ms": 1348}
+{"kind": "read", "tool": "afc", "archive": "payload.tar.gz", "run": 0, "read_ms": 598, "first_byte_total_ms": 598}
+{"kind": "read", "tool": "afc", "archive": "payload.tar.gz", "run": 1, "read_ms": 621, "first_byte_total_ms": 621}
+{"kind": "read", "tool": "afc", "archive": "payload.tar.gz", "run": 2, "read_ms": 574, "first_byte_total_ms": 574}
+{"kind": "read", "tool": "afc", "archive": "payload.7z", "run": 0, "read_ms": 898, "first_byte_total_ms": 898}
+{"kind": "read", "tool": "afc", "archive": "payload.7z", "run": 1, "read_ms": 900, "first_byte_total_ms": 900}
+{"kind": "read", "tool": "afc", "archive": "payload.7z", "run": 2, "read_ms": 929, "first_byte_total_ms": 929}
+{"kind": "read", "tool": "afc", "archive": "payload.rar", "run": 0, "read_ms": 264, "first_byte_total_ms": 264}
+{"kind": "read", "tool": "afc", "archive": "payload.rar", "run": 1, "read_ms": 295, "first_byte_total_ms": 295}
+{"kind": "read", "tool": "afc", "archive": "payload.rar", "run": 2, "read_ms": 248, "first_byte_total_ms": 248}
+{"kind": "read", "tool": "afc", "archive": "payload.zip", "run": 0, "read_ms": 9, "first_byte_total_ms": 9}
+{"kind": "read", "tool": "afc", "archive": "payload.zip", "run": 1, "read_ms": 8, "first_byte_total_ms": 8}
+{"kind": "read", "tool": "afc", "archive": "payload.zip", "run": 2, "read_ms": 8, "first_byte_total_ms": 8}

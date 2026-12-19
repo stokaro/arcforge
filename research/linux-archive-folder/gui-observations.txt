@@ -1,0 +1,92 @@
+Output of gui.sh in the lab on 2026-12-19 (paths of the temporary homes shown as ~).
+
+## Packages
+baloo6	6.24.0-0ubuntu1
+dolphin	4:25.12.3-0ubuntu1
+fuse3	3.18.2-1
+libgtk-4-1:amd64	4.22.4+ds-0ubuntu0.2
+libkf6kiocore6:amd64	6.24.0-0ubuntu1
+localsearch	3.11.2-0ubuntu0.2
+nautilus	1:50.2.2-0ubuntu0.2
+openbox	3.6.1-12ubuntu3
+xvfb	2:21.1.22-1ubuntu1.3
+
+## Requests to the mounts, by scene, operation and calling thread
+== baloo-probe.log
+   1001  list (pooled)
+   1001  list baloo_file
+    297  open baloo_file_extr
+== dolphin-probe.log
+      1 05-dolphin-names list KIO::WorkerThre
+      1 06-dolphin-duplicates list KIO::WorkerThre
+      1 07-dolphin-pictures list KIO::WorkerThre
+== dolphin-tree-probe.log
+      1 08-dolphin-tree list KIO::WorkerThre
+== files-probe.log
+      5 01-files-names list pool-2
+      1 01-files-names list pool-6
+      1 02-files-duplicates list pool-2
+      1 02-files-duplicates list pool-4
+      2 03-files-pictures open pool-2
+      1 03-files-pictures list pool-2
+      1 03-files-pictures list pool-5
+      1 03-files-pictures open pool-3
+      1 03-files-pictures open pool-5
+== files-tree-probe.log
+    211 04-files-tree list pool-4
+    206 04-files-tree list pool-3
+    200 04-files-tree list pool-2
+    198 04-files-tree list pool-5
+    187 04-files-tree list pool-0
+== localsearch-probe.log
+
+## gio info of a mount (Files session)
+uri: file://~/Archives/names.zip
+local path: ~/Archives/names.zip
+unix mount: arcforge ~/Archives/names.zip fuse.arcforge ro,nosuid,nodev,noexec,noatime,user_id=1001,group_id=1001,default_permissions
+attributes:
+  unix::is-mountpoint: TRUE
+
+## gio mount -li (Files session)
+Mount(0): names.zip -> file://~/Archives/names.zip
+  Type: GUnixMount
+  default_location=file://~/Archives/names.zip
+  themed icons:  [drive-harddisk]
+  symbolic themed icons:  [drive-harddisk-symbolic]
+  can_unmount=1
+  can_eject=0
+  is_shadowed=0
+Mount(1): tree.zip -> file://~/Archives/tree.zip
+  Type: GUnixMount
+  default_location=file://~/Archives/tree.zip
+  themed icons:  [drive-harddisk]
+  symbolic themed icons:  [drive-harddisk-symbolic]
+  can_unmount=1
+  can_eject=0
+  is_shadowed=0
+
+## Probe summary for names.zip
+opened 14 entries in 1 ms, tree of 18 nodes in 1 ms; left out: 1 unsafe names, 0 special files, 3 links leaving the archive, 0 unreadable links; shown escaped: 1 names; renamed: 1 duplicates
+mounted at ~/Archives/names.zip after 8 ms
+unmounted
+
+## LocalSearch after 90 s, mount at ~/Documents/tree.zip
+Currently indexed: 3 files, 5 folders
+Remaining space on database partition: 1.0 GB (94.95%)
+Indexer is idle
+
+## Baloo after 120 s, mount at ~/Documents/tree.zip
+Baloo File Indexer is running
+Indexer state: Indexing file content
+Total files indexed: 101007
+Files waiting for content indexing: 99854
+Files failed to index: 0
+Current size of index is 48.89 MiB
+
+## Baloo: first and last decodes
+open entry 1: decoded, 28 bytes in 506 ms
+open entry 2: decoded, 28 bytes in 509 ms
+open entry 3: decoded, 28 bytes in 600 ms
+...
+open entry 149: decoded, 36 bytes in 499 ms
+open entry 150 failed: archive operation canceled
