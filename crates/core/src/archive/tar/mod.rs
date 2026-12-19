@@ -48,6 +48,7 @@ mod recompress;
 mod rewrite;
 mod session;
 mod sparse;
+pub(in crate::archive) mod streaming;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -221,6 +222,17 @@ pub(super) const TAR_EXTRACT_WITH_METADATA_POLICY: MetadataPolicy = MetadataPoli
     EXTRACT_WITH_METADATA_SUMMARY,
     &[EXTRACT_SELECTED, TAR_EXTRACT_SHARED],
 );
+
+/// The metadata policy of an extraction from a TAR, as an opened TAR's
+/// capabilities give it, `preserve` choosing the one that restores times
+/// and permissions.
+pub(in crate::archive) fn extraction_metadata_policy(preserve: bool) -> MetadataPolicy {
+    if preserve {
+        TAR_EXTRACT_WITH_METADATA_POLICY
+    } else {
+        TAR_EXTRACT_POLICY
+    }
+}
 
 fn variant(variant: TarVariant) -> FormatCapabilities {
     let codecs = read_codecs();

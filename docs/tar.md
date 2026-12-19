@@ -148,6 +148,75 @@ of its data, the digest is marked unconfirmed and the CLI lists it with a
 note. Filling the holes of a sparse member reports progress and stops when
 canceled.
 
+## Extract All into a new folder
+
+`afc extract ARCHIVE --output NEW` writes a whole TAR, raw or compressed
+with any compression ArcForge reads, as the stream is read, without opening
+the archive first (#871). A compressed TAR is then decoded once instead of
+twice, once to list and once to write. Memory grows with the table of
+output paths that the collision, replacement and link rules need, about
+350 bytes a path, instead of with the listing: on a Linux laptop a TAR of
+39,522 entries peaked at 31 MiB instead of 98 MiB, and a TAR.GZ of 2,487
+entries at 18 MiB, the process's own floor, instead of 23 MiB
+([measurements](verification/ouch-comparison.md#extract-all-as-the-archive-is-read)).
+`--verbose` notes that the archive was extracted as it was read.
+
+The CLI takes this path only when nothing needs the listing: no `--entry`,
+filter, `--inner`, `--dry-run`, `--scan-entries`, `--into`, `--flat`,
+`--skip-empty-folders`, `--choice`, `--metadata-revision`, filename choice
+or profile, password option, `--max-read-bytes`, `--time-limit-seconds` or
+action after the extraction; a preset that sets none of these is fine.
+Every other extraction opens the archive as before, and so does a file the
+streamed path does not take: a TAR after other bytes, a numbered part, or a
+file whose first header is damaged, so the open's own error or diagnosis is
+what the user sees. The desktop, the Midnight Commander helper, previews and
+the library keep the opened archive: the desktop already has the listing
+open when Extract All starts, and shows what it extracts.
+
+Each member goes through the rules of an extraction from the opened archive
+when it arrives: the path and filename policies, the depth and length
+limits, the names of ArcForge's stages, collisions inside the new folder
+(two spellings of one path, a path below a link or a file), the file kinds
+that are skipped, the download mark and `--preserve-metadata`, which sets
+each folder's time after its contents. A later member with the same path
+replaces the earlier one, as `tar` does: the earlier output is removed and
+reported `superseded`, as the opened archive reports the earlier copy. A
+hard link to a member already written is made at once; symbolic links, and
+hard links to a later member, are made after every other member with the
+same [link rules](#links-and-collisions). An AppleDouble member after its
+item is applied at once; one before its item waits, up to 64 MiB of them,
+and is applied when the item is written; one whose item never comes is
+written as a file at the end, as the opened archive writes it.
+
+Where the two extractions differ:
+
+- A refusal stops the extraction at the member it concerns, with the error
+  the opened archive gives before writing anything. The members before it
+  stay written, as after any failure on the way
+  ([outcomes](zip-browser.md#outcomes-and-cancellation)). For a name that
+  needs an encoding choice, the CLI opens the archive to name every such
+  entry and the metadata revision a choice needs, and reports the retained
+  output too.
+- Nothing estimates the space up front. The opened archive refuses before
+  writing when the recorded sizes would not leave the free-space reserve; a
+  streamed extraction learns each size when its member arrives, so only the
+  reserve check while writing stops it, with `insufficient_space` and no
+  needed size.
+- Damage after a complete member, such as a truncated download or a damaged
+  gzip trailer, ends the extraction as `completed` with the members before
+  it and a warning that names the place and the reason. The opened archive
+  writes the same members and reports the damage when it opens, not in the
+  extraction report. Damage in the first header leaves the file to the
+  open, which handles it as [a damaged archive](#damaged-archives).
+- Progress counts entries and bytes written with no total.
+- The report's metadata revision is the one an open of the same file gives
+  when the stream was read to its end, and empty after a stop.
+- Two cases of `._` members in an unusual order end differently: when a
+  second member for the same item arrives after the first was applied, the
+  first stays applied and the second is written as a file, where the opened
+  archive pairs neither; and metadata applied to an item that a later member
+  replaces goes with it.
+
 ## Damaged archives
 
 A TAR damaged after its first member, such as a truncated download, opens
