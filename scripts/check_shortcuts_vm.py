@@ -124,7 +124,8 @@ class Case:
     macOS words a result in more than one way. `unchanged` folders must
     hold the same paths afterwards. While the output contains one of
     `retry_on`, the shortcut runs again every 5 seconds for up to
-    `retry_seconds`.
+    `retry_seconds`, and with `open_app_if_stuck` once more as long after
+    opening ArcForge once.
     """
 
     name: str
@@ -145,6 +146,7 @@ class Case:
     setup: str | None = None
     retry_on: tuple = ()
     retry_seconds: float = 0
+    open_app_if_stuck: bool = False
     cleanup: tuple = ()
     timeout: float = 180
 
@@ -227,10 +229,12 @@ CASES = (
          cleanup=("out/big.tar.bz2",), timeout=1200),
     Case("af-test-removed", ROW_INSTALL, (test("out/Photos.zip"),), exit=1, any_message=NOT_INSTALLED,
          setup="remove-app"),
-    # Shortcuts can take some seconds after pluginkit to see the action again.
+    # Shortcuts can take some seconds after pluginkit to see the action
+    # again. On macOS 15 it at times does not until ArcForge is opened; the
+    # report's "opened_app" says when that was needed.
     Case("af-test-reinstalled", ROW_INSTALL, (test("out/Photos.zip"),),
          message="“Photos.zip” is intact: 6 entries checked.", setup="reinstall-app",
-         retry_on=NOT_INSTALLED, retry_seconds=60),
+         retry_on=NOT_INSTALLED, retry_seconds=30, open_app_if_stuck=True),
 )
 
 
@@ -477,7 +481,8 @@ def summarize(report: dict) -> list:
         if not detail:
             detail = case.get("output", "")[:80]
             if case.get("attempts", 1) > 1:
-                detail += f" (run {case['attempts']} times)"
+                detail += f" (run {case['attempts']} times"
+                detail += ", ArcForge opened once)" if case.get("opened_app") else ")"
         rows.append((case["name"], "pass" if not failed else "FAIL", str(case["exit"]),
                      f"{case['seconds']:.0f}", detail))
     if report.get("error"):
@@ -792,9 +797,14 @@ class Guest:
         time.sleep(5)
         line = registered()
         self.note("not registered before the first open", not line, line)
-        sh("open", "-g", INSTALLED)
+        self.open_and_quit()
         line = wait_for(registered, 60)
         self.note("registered after the first open", str(EXTENSION_PATH) in line, line)
+
+    def open_and_quit(self) -> None:
+        sh("open", "-g", INSTALLED)
+        wait_for(registered, 60)
+        time.sleep(3)
         osascript(f'tell application id "{APP_BUNDLE_ID}" to quit', check=False)
         if not wait_for(lambda: not running(self.executable), 30):
             sh("pkill", "-x", self.executable, check=False)
@@ -828,9 +838,14 @@ class Guest:
             stuck["windows"] = sh(self.helper, "prompts", check=False, timeout=30).stdout.splitlines()
 
         run = run_shortcut(case, self.documents, self.scratch, on_timeout)
-        attempts, first = 1, time.monotonic()
-        while (any(text in run.text for text in case.retry_on)
-               and time.monotonic() - first < case.retry_seconds):
+        attempts, first, opened = 1, time.monotonic(), False
+        while any(text in run.text for text in case.retry_on):
+            if time.monotonic() - first >= case.retry_seconds:
+                if not case.open_app_if_stuck or opened:
+                    break
+                # What a user does next: open ArcForge once, then try again.
+                self.open_and_quit()
+                first, opened = time.monotonic(), True
             time.sleep(5)
             run = run_shortcut(case, self.documents, self.scratch, on_timeout)
             attempts += 1
@@ -847,7 +862,7 @@ class Guest:
                 target.unlink()
         entry = {"name": case.name, "row": case.row, "exit": run.exit, "seconds": run.seconds,
                  "output_kind": run.kind, "output": run.text[:1000], "output_bytes": run.size,
-                 "interrupted": run.interrupted, "attempts": attempts, "checks": checks,
+                 "interrupted": run.interrupted, "attempts": attempts, "opened_app": opened, "checks": checks,
                  "ok": all(check["ok"] for check in checks)}
         if stuck:
             entry["timeout"] = stuck

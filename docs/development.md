@@ -493,8 +493,11 @@ the clone (`--keep` leaves it running). The guest part:
 7. removes the app, runs a shortcut that must fail because ArcForge is
    not installed, copies the app back and runs it again. Shortcuts can
    need some seconds more than `pluginkit` to see the action again, so
-   that run is repeated every 5 seconds for up to a minute while
-   Shortcuts reports it missing. Shortcuts words
+   that run is repeated every 5 seconds for up to 30 seconds while
+   Shortcuts reports it missing. On macOS 15 it at times still does after
+   that, until ArcForge is opened; the check then opens it once, as a
+   user would, tries for another 30 seconds and notes the opening in the
+   report and the table. Shortcuts words
    that failure itself, and not always the same way: "This action
    requires ArcForge to be installed.", on macOS 15 some seconds later
    "an action could not be found", and on both systems at times
