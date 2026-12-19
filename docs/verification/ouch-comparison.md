@@ -21,7 +21,8 @@ re-sorted and every step backward restarted the gzip decoder. d3d52d570
 fixes it in the pull request that adds this page; with that build the same extraction uses 0.20
 to 0.25 s of user time on both hosts. The tables keep the efa0c12f numbers;
 [after the speed work](#after-the-speed-work) has the extraction rows again
-after follow-up tasks 2 and 3.
+after follow-up tasks 2 and 3, and [after all the speed work](#after-all-the-speed-work)
+all six cases with follow-up tasks 1 to 8 done.
 
 zstd is not part of this comparison. ouch's results also list zstd cases;
 they are left out here.
@@ -1316,22 +1317,195 @@ symbolic links, modes and modification times (in whole seconds) as
 reads the same modes and times; bsdtar 3.5.3 on the Mac extracts the same
 contents.
 
+## After all the speed work
+
+The six cases ran again on the same two machines, with the same driver
+(SHA-256 `762762b3…a825`, unchanged), the same `rust` and `compiler` trees
+(the same inventory digests) and the same ouch 0.8.3, hyperfine 2.0.0,
+`tar`, `zip`, `unzip` and `gzip` binaries (the same SHA-256 as in #867).
+`afc` was built from 7fd301f10, the head of
+[#882](https://github.com/stokaro/arcforge/pull/882) with follow-up tasks
+1 to 8 done, as `cargo build --locked --release -p arcforge-cli` with Rust
+1.100.1 on each host, so the driver ran with `--cli`; the Mac rows of #867
+came from a package. The commits after it on the branch, up to 55a76c1ee,
+change only tests, package metadata and code these cases do not run.
+Every command of every case passed the round trip, `afc create output.tar
+rust` included.
+
+In the tables, "afc before" is the efa0c12f row of #867 above, and for the
+TAR create, which failed its round trip then, its separate timing. "ouch"
+and "System tool" are the fastest row of each from this run, with or
+without the list of names, as in the short tables above. Each extraction
+also has the `afc --preserve-metadata` row, which restores times and modes
+as the other tools do.
+
+### Linux x86_64, all cases
+
+The laptop, on 2026-12-19 from 14:47 to 14:56 local time. The driver waited
+once for a 1-minute load below 3 and found 1.3 to 3.3 before and after each
+case; no build ran, and a lock kept other measurements on the laptop out
+of the run
+([report](ouch-comparison/linux-x86_64/final/report.json)).
+
+| Case | afc before (efa0c12f) | afc now (7fd301f10) | ouch | System tool | afc/ouch now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TAR create | 2.079 s, failed round trip | 1.187 s | 787.3 ms | 417.2 ms | 1.51 |
+| TAR extract | 2.630 s | 1.665 s | 2.219 s | 979.0 ms | 0.75 |
+| TAR extract, with metadata | 3.604 s | 2.308 s | 2.219 s | 979.0 ms | 1.04 |
+| TAR.GZ create | 1.294 s | 392.2 ms | 158.6 ms | 825.1 ms | 2.47 |
+| TAR.GZ extract | 278.7 ms | 92.6 ms | 168.3 ms | 114.8 ms | 0.55 |
+| TAR.GZ extract, with metadata | 337.2 ms | 157.6 ms | 168.3 ms | 114.8 ms | 0.94 |
+| ZIP create | 1.080 s | 639.1 ms | 486.5 ms | 767.4 ms | 1.31 |
+| ZIP extract | 333.4 ms | 239.4 ms | 237.5 ms | 286.9 ms | 1.01 |
+| ZIP extract, with metadata | 426.2 ms | 306.8 ms | 237.5 ms | 286.9 ms | 1.29 |
+
+`afc` is now faster than ouch at extracting a TAR and a TAR.GZ, as fast at
+extracting a ZIP, and faster than GNU tar at TAR.GZ and Info-ZIP at ZIP
+create. It still takes longer than ouch to create each archive and to
+extract a TAR or a ZIP with metadata.
+
+### macOS arm64, all cases
+
+The Mac, on 2026-12-19 from 14:55 to 15:17 local time, shared with other
+sessions' builds: the 1-minute load, sampled each minute, was 14.9 to 113.5,
+and `cargo` or `rustc` of other sessions ran in 18 of the 22 samples
+([load](ouch-comparison/macos-arm64/final/load.json)). The load never fell
+near 3 that day, so the driver ran with `--max-load 0`. The wall times vary
+widely: the standard deviation is 23 percent of the mean in the median row
+and up to 118 percent, and the first five cases of #867 started at a load
+below 3. The second table gives user plus system time, which the load
+disturbs less
+([report](ouch-comparison/macos-arm64/final/report.json)).
+
+| Case | afc before (efa0c12f) | afc now (7fd301f10) | ouch | System tool | afc/ouch now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TAR create | 2.576 s, failed round trip | 3.707 s | 1.803 s | 3.999 s | 2.06 |
+| TAR extract | 6.446 s | 4.012 s | 5.006 s | 4.734 s | 0.80 |
+| TAR extract, with metadata | 9.366 s | 14.564 s | 5.006 s | 4.734 s | 2.91 |
+| TAR.GZ create | 621.2 ms | 205.0 ms | 117.2 ms | 972.0 ms | 1.75 |
+| TAR.GZ extract | 421.8 ms | 338.5 ms | 460.1 ms | 301.3 ms | 0.74 |
+| TAR.GZ extract, with metadata | 7.454 s (the bug fixed by d3d52d570) | 859.2 ms | 460.1 ms | 301.3 ms | 1.87 |
+| ZIP create | 630.3 ms | 445.4 ms | 307.1 ms | 523.6 ms | 1.45 |
+| ZIP extract | 1.063 s (under load) | 561.9 ms | 445.0 ms | 751.0 ms | 1.26 |
+| ZIP extract, with metadata | 1.220 s (under load) | 785.6 ms | 445.0 ms | 751.0 ms | 1.77 |
+
+User plus system time, the lowest mean of each tool:
+
+| Case | afc before (efa0c12f) | afc now (7fd301f10) | ouch | System tool | afc/ouch now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TAR create | 2.446 s, failed round trip | 1.793 s | 1.824 s | 3.370 s | 0.98 |
+| TAR extract | 6.296 s | 3.287 s | 4.890 s | 4.082 s | 0.67 |
+| TAR extract, with metadata | 9.159 s | 7.021 s | 4.890 s | 4.082 s | 1.44 |
+| TAR.GZ create | 614.6 ms | 442.1 ms | 469.1 ms | 722.7 ms | 0.94 |
+| TAR.GZ extract | 470.7 ms | 297.7 ms | 438.7 ms | 279.5 ms | 0.68 |
+| TAR.GZ extract, with metadata | 7.941 s | 542.9 ms | 438.7 ms | 279.5 ms | 1.24 |
+| ZIP create | 612.4 ms | 414.5 ms | 312.8 ms | 485.8 ms | 1.33 |
+| ZIP extract | 771.5 ms | 319.0 ms | 373.8 ms | 431.0 ms | 0.85 |
+| ZIP extract, with metadata | 941.0 ms | 558.7 ms | 373.8 ms | 431.0 ms | 1.49 |
+
+The medians of the noisiest rows: 2.546 s for the `afc` TAR create against
+1.775 s for ouch, and 10.795 s for the TAR extraction with metadata against
+5.103 s for ouch. By CPU time `afc` now uses no more than ouch to create a
+TAR or a TAR.GZ and less to extract without metadata; it uses more for the
+ZIP create and for every extraction with metadata.
+
+### Archive sizes
+
+| Archive | afc before | afc now | ouch | System tool |
+| --- | ---: | ---: | ---: | ---: |
+| TAR of `rust` | 160,706,560 | 120,248,320 | 120,519,168 | 120,524,800 (GNU tar), 160,708,096 (macOS `tar`) |
+| TAR.GZ of `compiler`, laptop | 5,358,952 | 5,267,139 | 5,451,788 | 5,282,214 |
+| TAR.GZ of `compiler`, Mac | 5,374,435 | 5,267,073 | 5,455,424 | 5,442,042 |
+| ZIP of `compiler` | 6,300,810 | 6,307,906 | 6,315,881 | 6,359,222 |
+
+`afc`'s TAR is now the smallest of the three, and its TAR.GZ is 3.4
+percent smaller than ouch's and 0.3 percent smaller than GNU tar's. Its ZIP
+grew by 0.11 percent with zlib-rs and is still the smallest. The extraction
+inputs are the system tool's archives of this run: 120,524,800, 5,282,214
+and 6,359,222 bytes on the laptop, 160,708,096, 5,442,042 and 6,359,222 on
+the Mac.
+
+### Where afc still loses
+
+Each create of `afc` writes under a temporary name, flushes the archive,
+reads it back, checks every entry and only then gives it its name; ouch,
+`tar` and `zip` do none of this ([fairness](#fairness)). To see what that
+costs, each create was timed beside `afc test` of the archive `afc` wrote,
+the same reading as the read-back, and the flushes were timed with `strace
+-w` on the laptop and with `fcntl(F_FULLFSYNC)` on a file of the same size
+on the Mac, where `afc` flushes that way
+([laptop](ouch-comparison/linux-x86_64/final/create-split.json),
+[Mac](ouch-comparison/macos-arm64/final/create-split.json)).
+
+| Create | Laptop: create | `afc test` | flushes | rest | Mac: create | `afc test` | rest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| TAR of `rust` | 1.138 s | 331.1 ms | 179 ms | 628 ms | 1.810 s | 136.3 ms | 1.673 s |
+| TAR.GZ of `compiler` | 375.5 ms | 106.0 ms | 74 ms | 195 ms | 176.0 ms | 60.6 ms | 115 ms |
+| ZIP of `compiler` | 664.9 ms | 108.0 ms | 76 ms | 481 ms | 375.2 ms | 68.3 ms | 307 ms |
+
+On the Mac the full flush of a file just written took 9 to 11 ms on
+average for the size of the TAR.GZ and the ZIP and 30 to 39 ms for the
+TAR, measured in the same session; the "rest" column there still includes
+it. The Mac split ran at a load of 47 to 93.
+
+- **TAR.GZ create, 2.47 times ouch on the laptop, 1.75 on the Mac.** The
+  read-back decodes the whole gzip stream on one thread (106 ms of user
+  time on the laptop), and the three flushes take 74 ms. Without them the
+  create would take about 195 ms on the laptop against ouch's 159 ms, and
+  115 ms on the Mac against 117 ms. The compression itself is level with
+  ouch: `afc` used 1.01 s of user time on the laptop, ouch 0.90 s, and the
+  read-back accounts for the difference.
+- **ZIP create, 1.31 and 1.45 times ouch.** Without the read-back (108 and
+  68 ms) and the flushes, 481 ms on the laptop against 487 ms for ouch and
+  307 ms on the Mac against 307 ms. Both compress one entry after another
+  on one thread.
+- **TAR create, 1.51 times ouch and 2.85 times GNU tar on the laptop.** The
+  read-back takes 331 ms and the flushes 179 ms; the 628 ms left is less
+  than ouch's 787 ms and more than GNU tar's 417 ms. The create makes 9.0
+  syscalls per entry, 4.1 of them `statx` (the planning walk, a look before
+  each file is opened, and a `stat` before and after it is read), and keeps
+  121 MiB at its peak against 3.4 MiB for GNU tar and 9 to 11 MiB for
+  ouch. On the Mac the create used 1.79 s of CPU time against ouch's 1.82
+  s; its wall time is the load's (CPU/wall 0.48), and its medians are 2.546
+  s against 1.775 s.
+- **TAR and ZIP extraction with metadata, 1.04 and 1.29 times ouch on the
+  laptop, and 1.24 to 1.49 times its CPU time on the Mac for all three
+  formats.** With `--preserve-metadata` the TAR extraction makes 817,145
+  syscalls on the laptop, 20.7 per entry, against 346,189 (8.8) without
+  it. Each folder is made in a hidden staging
+  folder with a lock file and renamed into place (two `mkdirat`, a
+  `renameat2` and three `unlinkat` per folder) instead of one `mkdirat`,
+  each time and mode is set through a duplicated handle (`F_DUPFD_CLOEXEC`),
+  and `statx` rises from 2.9 to 5.9 per entry. ouch makes 932,922 syscalls
+  for the same TAR, 607,504 of them failed `readlink` calls, and GNU tar
+  183,302. On the Mac these calls cost more: 6.53 s of system time with
+  metadata against 3.02 s without. The ZIP extraction makes 93,634 syscalls
+  with metadata and 46,207 without, against 56,449 for ouch.
+
 ### What is still open
 
+- Each create reads its archive back and flushes it before it gets its
+  name, as the contract says; ouch does neither. On the laptop that is
+  the whole gap of the ZIP create to ouch and 180 of the TAR.GZ create's
+  234 ms. The read-back of a TAR.GZ decodes on one thread, and the TAR
+  read-back of `rust` takes 331 ms.
+- `--preserve-metadata` creates each folder through a staging folder and
+  sets times and modes on duplicated handles: 20.7 syscalls per TAR entry
+  against 8.8 without it.
+- The TAR create keeps 121 to 132 MiB at its peak and makes 4.1 `statx`
+  per entry, and on the laptop takes 2.85 times GNU tar's time.
 - An extraction that the streamed path does not take still lists the
   archive first, so a TAR.GZ is decoded twice there: the desktop's Extract
   All and Extract Selected, `--entry`, filters, `--into`, `--flat`,
   `--dry-run`, Midnight Commander and the library.
 - The streamed extraction's memory grows with the number of output paths,
   about 390 bytes each.
-- TAR.GZ create takes 2.2 to 2.6 times ouch's time with gzip on several
-  threads; the remaining time is outside Deflate
-  ([both changes in `afc`](#both-changes-in-afc)).
 - The Deflate level table rests on two hosts and two inputs. ZIP levels 2
   and 3 were close calls on the Mac
   ([each level's encoder](#each-levels-encoder)).
 - ZIP create compresses one entry after another on one thread.
-- The create rows were not measured again on the Mac.
+- The Mac rows above ran at a load of 15 to 114; a quiet Mac would give
+  wall times to compare with #867's first five cases.
 
 ## Reproduce
 
@@ -1372,7 +1546,12 @@ hyperfine's JSON export of each case:
 `afc-tar-create.json` is the separate timing of the TAR create that failed
 the round trip, and `afc-read-steps.json` times `afc list` and `afc test`.
 `create-speed.json` holds the syscall counts and timings of [creating an
-archive](#creating-an-archive). `profile.json` holds the syscall counts, flush times and GNU time figures
+archive](#creating-an-archive). Each host's `final` folder holds the
+driver's report and hyperfine's exports of [after all the speed
+work](#after-all-the-speed-work), and `create-split.json` the timings of
+each create beside `afc test` with, on Linux, `strace` summaries of the
+creates and extractions and, on macOS, the full flush timings; `load.json`
+on macOS is the load sampled each minute during the run. `profile.json` holds the syscall counts, flush times and GNU time figures
 of the profile runs on Linux, and the BSD time figures and Time Profiler
 shares on macOS. `metadata-order.json` on Linux traces the metadata bug,
 and `metadata-fix.json` on each host holds the timings before and after
