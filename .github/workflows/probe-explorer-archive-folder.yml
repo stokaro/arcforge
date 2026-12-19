@@ -51,7 +51,7 @@ jobs:
           $results = Join-Path $env:RUNNER_TEMP 'explorer-archive-folder'
           git rev-parse HEAD | Set-Content (Join-Path $env:RUNNER_TEMP 'source.txt')
           powershell -NoProfile -ExecutionPolicy Bypass -File research/explorer-archive-folder/probe/run.ps1 `
-            -Probe "target/$env:TARGET/release/archive-folder-probe.exe" -Output $results 2>&1 |
+            -Probe "target/$env:TARGET/release/archive-folder-probe.exe" -Output $results -Scenarios standard 2>&1 |
             Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'run.log')
           Copy-Item (Join-Path $env:RUNNER_TEMP 'source.txt'), (Join-Path $env:RUNNER_TEMP 'run.log') $results -ErrorAction SilentlyContinue
           exit 0

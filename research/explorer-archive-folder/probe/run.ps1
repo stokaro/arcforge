@@ -10,7 +10,9 @@ param(
     [Parameter(Mandatory = $true)] [string]$Probe,
     [Parameter(Mandatory = $true)] [string]$Output,
     [string]$Work = (Join-Path $env:SystemDrive 'afp'),
-    [int]$ExplorerTimeout = 300
+    [int]$ExplorerTimeout = 300,
+    # 'all', or 'standard' for the standard-user scenario alone.
+    [string]$Scenarios = 'all'
 )
 # A failed step is recorded and the run goes on to the next scenario.
 $ErrorActionPreference = 'Continue'
@@ -323,6 +325,7 @@ Save 'decode' $decode
 $modes = @('cfapi-shell', 'projfs')
 if ($projfsFeature.Contains('error')) { $modes = @('cfapi-shell') }
 
+if ($Scenarios -eq 'all') {
 # ---------------------------------------------------------------- 100,000 files
 Step "100,000 files"
 $listing = [ordered]@{}
@@ -531,6 +534,8 @@ $explorer['builtin-zip-flat'] = Measure-Explorer "$zip\files" 'builtin-flat-100k
 $explorer['builtin-tar-flat'] = Measure-Explorer "$tar\files" 'builtin-flat-100k-tar.png' $flat
 Save 'explorer-flat' $explorer
 
+}
+
 # ---------------------------------------------------------------- a standard user
 Step "standard user"
 # The providers run as a new local account without administrator rights;
@@ -600,11 +605,27 @@ try {
 } catch { $standard.error = $_.Exception.Message }
 finally {
     $standard.sync_roots_after = Sync-Roots
+    Save 'standard-user' $standard
+    # The account's logs and outputs, then the account and its profile.
+    $copy = Join-Path $Output 'standard-user'
+    New-Item -ItemType Directory -Force -Path $copy | Out-Null
+    Get-ChildItem -LiteralPath $userWork -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in '.log', '.txt' } | Copy-Item -Destination $copy -ErrorAction SilentlyContinue
+    Step "  ending the user's processes"
+    Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\$userName" } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+    Step "  removing the user"
     Remove-LocalUser -Name $userName -ErrorAction SilentlyContinue
-    Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$userName" } | Remove-CimInstance -ErrorAction SilentlyContinue
+    $job = Start-Job -ArgumentList $userName {
+        param($Name)
+        Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$Name" } | Remove-CimInstance -ErrorAction SilentlyContinue
+    }
+    $profileRemoved = [bool](Wait-Job $job -Timeout 60)
+    Remove-Job $job -Force
+    Step "  profile removed: $profileRemoved"
     Remove-Item -LiteralPath $userWork -Recurse -Force -ErrorAction SilentlyContinue
+    Save 'standard-user-cleanup' ([ordered]@{ profile_removed = $profileRemoved; work_left = (Test-Path -LiteralPath $userWork) })
 }
-Save 'standard-user' $standard
 
 Save 'sync-roots-at-end' (Sync-Roots)
 Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
