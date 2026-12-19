@@ -165,18 +165,19 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch
         try { $status = Read-ItemCount $window } catch { $status = $null }
         if ($status) {
             $last = $status.text
-            if ($status.count -ge $Expected) { $count = $status.count; $countMs = $clock.ElapsedMilliseconds; break }
+            if ($status.count -ge $Expected) { $count = $status.count; $countMs = $clock.ElapsedMilliseconds; Step "  '$last' after $countMs ms"; break }
         }
         Start-Sleep -Milliseconds 200
     }
     $iconView = $null
     if ($Icons) { $iconView = Set-LargeIcons $window; Start-Sleep -Seconds 5 } else { Start-Sleep -Milliseconds 1500 }
-    if ($Shot) { Save-Window $window (Join-Path $Output $Shot) }
+    if ($Shot) { Save-Window $window (Join-Path $Output $Shot); Step "  captured $Shot" }
     $windowProcess = Process-Memory ([Desk]::Process($window))
     $after = Explorer-Memory
     $title = [Desk]::Title($window)
     [void][Desk]::SetWindowPos($window, [IntPtr](-2), 0, 0, 0, 0, 0x4003)
     Close-Explorers
+    Step "  closed"
     [ordered]@{
         path = $Path; title = $title; window_ms = $windowMs; count_ms = $countMs; count = $count
         last_status = $last; expected = $Expected; explorer_before = $before; explorer_after = $after
@@ -218,8 +219,16 @@ function Read-Log([string]$Log) {
 
 function Stop-Provider($Session) {
     $freeBeforeStop = Free-Bytes
+    Step "stopping $($Session.Name)"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     New-Item -ItemType File -Force -Path $Session.Stop | Out-Null
-    if (-not $Session.Process.WaitForExit(180000)) { $Session.Process.Kill() }
+    $killed = $false
+    if (-not $Session.Process.WaitForExit(180000)) {
+        $killed = $true
+        try { $Session.Process.Kill() } catch { }
+        [void]$Session.Process.WaitForExit(30000)
+    }
+    Step "  provider ended after $($clock.ElapsedMilliseconds) ms (killed: $killed)"
     Remove-Item -LiteralPath $Session.Stop -ErrorAction SilentlyContinue
     $events = Read-Log $Session.Log
     [ordered]@{
@@ -235,7 +244,8 @@ function Stop-Provider($Session) {
         free_used_while_mounted = $Session.FreeBefore - $freeBeforeStop
         free_after_stop_vs_start = $Session.FreeBefore - (Free-Bytes)
         root_left = (Test-Path -LiteralPath $Session.Root)
-        exit_code = $Session.Process.ExitCode
+        killed = $killed
+        exit_code = if ($Session.Process.HasExited) { $Session.Process.ExitCode } else { $null }
     }
 }
 
@@ -338,18 +348,6 @@ foreach ($mode in $modes + @('cfapi')) {
 }
 Save 'listing' $listing
 
-# Explorer itself, on a fresh mount each time.
-$explorer = [ordered]@{}
-foreach ($mode in $modes) {
-    $name = "$mode-explorer-flat"
-    $session = Start-Provider $mode $zip $name
-    if ($session.Error) { $explorer[$name] = [ordered]@{ error = $session.Error }; continue }
-    $measure = Measure-Explorer (Join-Path $session.Root 'files') "$mode-flat-100k.png" $flat
-    $explorer[$name] = [ordered]@{ explorer = $measure; provider = (Stop-Provider $session) }
-}
-$explorer['builtin-zip-flat'] = Measure-Explorer "$zip\files" 'builtin-flat-100k.png' $flat
-$explorer['builtin-tar-flat'] = Measure-Explorer "$tar\files" 'builtin-flat-100k-tar.png' $flat
-Save 'explorer-flat' $explorer
 
 # ---------------------------------------------------------------- big files
 Step "big files"
@@ -586,6 +584,21 @@ foreach ($archive in 'big.tar.gz', 'solid.7z', 'solid.rar') {
     $builtin["explorer-$archive"] = Measure-Explorer (Join-Path $fixtures $archive) "builtin-$archive.png" 1
 }
 Save 'builtin' $builtin
+
+# ---------------------------------------------------------------- Explorer on 100,000 files
+# Last, because two runs stopped making progress after this capture.
+Step "Explorer on 100,000 files"
+$explorer = [ordered]@{}
+foreach ($mode in $modes) {
+    $name = "$mode-explorer-flat"
+    $session = Start-Provider $mode $zip $name
+    if ($session.Error) { $explorer[$name] = [ordered]@{ error = $session.Error }; continue }
+    $measure = Measure-Explorer (Join-Path $session.Root 'files') "$mode-flat-100k.png" $flat
+    $explorer[$name] = [ordered]@{ explorer = $measure; provider = (Stop-Provider $session) }
+}
+$explorer['builtin-zip-flat'] = Measure-Explorer "$zip\files" 'builtin-flat-100k.png' $flat
+$explorer['builtin-tar-flat'] = Measure-Explorer "$tar\files" 'builtin-flat-100k-tar.png' $flat
+Save 'explorer-flat' $explorer
 
 Save 'sync-roots-at-end' (Sync-Roots)
 Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue

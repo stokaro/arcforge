@@ -134,10 +134,12 @@ pub fn serve(options: &Options, log: Log) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     }
 
+    state.log.event("stopping", json!({}));
     let started = Instant::now();
     // SAFETY: the key came from CfConnectSyncRoot above.
     let disconnected = unsafe { CfDisconnectSyncRoot(key) };
     let disconnect_ms = ms(started);
+    state.log.event("disconnected", json!({"ms": disconnect_ms}));
     let started = Instant::now();
     let unregistered = match &shell_id {
         Some(id) => StorageProviderSyncRootManager::Unregister(&HSTRING::from(id.as_str()))
@@ -147,6 +149,7 @@ pub fn serve(options: &Options, log: Log) -> Result<(), String> {
             .map_err(|error| error.to_string()),
     };
     let unregister_ms = ms(started);
+    state.log.event("unregistered", json!({"ms": unregister_ms}));
     let started = Instant::now();
     let removed = if options.keep {
         Ok(())

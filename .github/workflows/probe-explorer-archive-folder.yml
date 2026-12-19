@@ -41,7 +41,7 @@ jobs:
           cargo build --locked --release --target $env:TARGET -p explorer-archive-folder-probe
           exit $LASTEXITCODE
       - name: Run the probe
-        timeout-minutes: 90
+        timeout-minutes: 45
         shell: powershell
         run: |
           $results = Join-Path $env:RUNNER_TEMP 'explorer-archive-folder'
