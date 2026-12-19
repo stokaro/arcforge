@@ -1608,7 +1608,9 @@ fn streamed_extraction(options: &ArchiveOptions, cancel: &CancellationToken) -> 
 /// A streamed extraction stopped at a name whose encoding needs a choice.
 /// What it wrote stays, as after any refusal on the way. The refusal is the
 /// one an extraction from the opened archive gives before writing: every
-/// such entry, with the revision a choice binds to, from an open.
+/// such entry, with the revision a choice binds to, from an open. It names
+/// the folder that holds what was written: the command with a choice needs
+/// a new folder, so that one is removed or another `--output` chosen.
 fn streamed_names_required(
     options: &ArchiveOptions,
     cancel: &CancellationToken,
@@ -1645,6 +1647,10 @@ fn streamed_names_required(
             .get_mut("data")
             .and_then(serde_json::Value::as_object_mut)
         {
+            data.insert(
+                "retained_output".into(),
+                serde_json::json!(report.destination),
+            );
             data.insert("extraction".into(), serde_json::json!(report));
         }
         return Output {
@@ -1652,12 +1658,12 @@ fn streamed_names_required(
             text: format!("{document}\n"),
         };
     }
+    let destination = escape_display(&report.destination);
     Output {
         code: refusal.code,
         text: format!(
-            "{}Retained output: {}\nCompleted entries: {}\nFiles written: {}\n",
+            "{}The entries before that name were extracted into {destination}, which stays. Remove that folder or choose another --output, then run the command again with the choice.\nRetained output: {destination}\nCompleted entries: {}\nFiles written: {}\n",
             refusal.text,
-            escape_display(&report.destination),
             report.completed_entries.len(),
             report.files_written,
         ),
