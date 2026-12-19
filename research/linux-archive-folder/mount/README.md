@@ -1,7 +1,8 @@
 # Archive as a folder: FUSE probe (#881)
 
 A read-only FUSE file system over `arcforge-core`, written for the study in
-`research/linux-archive-folder/README.md` on the `p2/batch-5-linux` branch.
+`research/linux-archive-folder/README.md` on the `p2/batch-5-linux` branch,
+which also has the measurements and screenshots.
 It lives only on this probe branch. Nothing here is part of a release, and the
 workspace boundary checker does not know the crate.
 
@@ -43,7 +44,9 @@ linking libfuse.
 ## Limits
 
 RAR members are refused (`ENOTSUP`): the core's checked private copy does not
-take the RAR provider yet. There is no password prompt, no watch on the archive
+take the RAR provider yet. Each private copy starts a stream over the whole
+archive, so opening one member of a ZIP with 100,000 entries takes about
+0.5 s before any decoding. There is no password prompt, no watch on the archive
 file, no incremental decode (a program that reads 4 KiB of a large compressed
 member waits for all of it), no cache of a solid block, and the listing holds
 the whole core snapshot (about 164 MiB for 100,000 entries).
