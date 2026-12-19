@@ -456,7 +456,7 @@ SHA-256: `f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0`.
 
 [Full notice](#notice-f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0).
 
-## arcforge-cli@0.1.0-dev
+## arcforge-cli@0.1.0
 
 Declared license: `MIT`.
 
@@ -468,7 +468,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-core@0.1.0-dev
+## arcforge-core@0.1.0
 
 Declared license: `MIT`.
 
@@ -480,7 +480,19 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-platform-fs@0.1.0-dev
+## arcforge-lzma-rust2@0.26.0+arcforge
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/hasenbanck/lzma-rust2/>.
+
+### Packaged source: LICENSE
+
+SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
+
+[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
+
+## arcforge-platform-fs@0.1.0
 
 Declared license: `MIT`.
 
@@ -492,7 +504,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-quantum@0.1.0-dev
+## arcforge-quantum@0.1.0
 
 Declared license: `MIT`.
 
@@ -504,7 +516,37 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-sfx@0.1.0-dev
+## arcforge-rars@0.13.3+arcforge
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/stokaro/rars>.
+
+### Packaged source: COPYING
+
+SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
+
+[Full notice](#notice-cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30).
+
+### Packaged source: tests/fixtures/LICENSES.md
+
+SHA-256: `d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b`.
+
+[Full notice](#notice-d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b).
+
+## arcforge-sevenz-rust2@0.27.0+arcforge
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/hasenbanck/sevenz-rust>.
+
+### Packaged source: LICENSE
+
+SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
+
+[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
+
+## arcforge-sfx@0.1.0
 
 Declared license: `MIT`.
 
@@ -515,6 +557,20 @@ Upstream: <https://github.com/stokaro/arcforge>.
 SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
+
+## arcforge-zip@9.8.2+arcforge
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/zip-rs/zip2>.
+
+Manifest authors (not a substituted copyright notice): Mathijs van de Nes <git@mathijs.vd-nes.nl>; Marli Frost <marli@frost.red>; Ryan Levick <ryan.levick@gmail.com>; Chris Hennick <hennickc@amazon.com>.
+
+### Packaged source: LICENSE
+
+SHA-256: `58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79`.
+
+[Full notice](#notice-58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79).
 
 ## arrayref@0.3.9
 
@@ -5344,18 +5400,6 @@ SHA-256: `0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10`.
 
 [Full notice](#notice-0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10).
 
-## lzma-rust2@0.26.0
-
-Declared license: `Apache-2.0`.
-
-Upstream: <https://github.com/hasenbanck/lzma-rust2/>.
-
-### Packaged source: LICENSE
-
-SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
-
-[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
-
 ## lzxd@0.2.7
 
 Declared license: `MIT OR Apache-2.0`.
@@ -6958,24 +7002,6 @@ Upstream: <https://github.com/r-efi/r-efi>.
 
 Published manifest and pinned README offer MIT OR Apache-2.0 OR LGPL-2.1-or-later without separate license files. MIT is selected; standard terms and manifest authors are retained. Source: <https://github.com/r-efi/r-efi/blob/7e1b0322d31d625f81a5656096330934f9cd835d/README.md>. The full selected terms are in dependencies.md.
 
-## rars@0.13.3+arcforge
-
-Declared license: `Apache-2.0`.
-
-Upstream: <https://github.com/bitplane/rars>.
-
-### Packaged source: COPYING
-
-SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
-
-[Full notice](#notice-cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30).
-
-### Packaged source: tests/fixtures/LICENSES.md
-
-SHA-256: `d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b`.
-
-[Full notice](#notice-d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b).
-
 ## raw-window-handle@0.6.2
 
 Declared license: `MIT OR Apache-2.0 OR Zlib`.
@@ -7697,18 +7723,6 @@ SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
 SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
 
 [Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
-
-## sevenz-rust2@0.27.0
-
-Declared license: `Apache-2.0`.
-
-Upstream: <https://github.com/hasenbanck/sevenz-rust>.
-
-### Packaged source: LICENSE
-
-SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
-
-[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
 
 ## sha1@0.11.0
 
@@ -11105,20 +11119,6 @@ SHA-256: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
 SHA-256: `b8c6939380a400f53e11923d50fcc4dd2fa1ba8339fd9d04cda38a0251b6c9b0`.
 
 [Full notice](#notice-b8c6939380a400f53e11923d50fcc4dd2fa1ba8339fd9d04cda38a0251b6c9b0).
-
-## zip@9.8.2
-
-Declared license: `MIT`.
-
-Upstream: <https://github.com/zip-rs/zip2>.
-
-Manifest authors (not a substituted copyright notice): Mathijs van de Nes <git@mathijs.vd-nes.nl>; Marli Frost <marli@frost.red>; Ryan Levick <ryan.levick@gmail.com>; Chris Hennick <hennickc@amazon.com>.
-
-### Packaged source: LICENSE
-
-SHA-256: `58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79`.
-
-[Full notice](#notice-58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79).
 
 ## zlib-rs@0.6.9
 

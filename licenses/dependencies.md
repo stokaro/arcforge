@@ -21,7 +21,7 @@ Regeneration: [README.md](README.md). Snapshot: [dependencies.lock.json](depende
 
 ## 1. Apache License 2.0 (Apache-2.0)
 
-Applies to: `rars@0.13.3+arcforge`.
+Applies to: `arcforge-rars@0.13.3+arcforge`.
 
 ````text
 
@@ -665,7 +665,7 @@ Applies to: `moxcms@0.8.1`, `pic-scale@0.7.14`, `pxfm@0.1.30`.
 
 ## 4. Apache License 2.0 (Apache-2.0)
 
-Applies to: `lzma-rust2@0.26.0`, `sevenz-rust2@0.27.0`.
+Applies to: `arcforge-lzma-rust2@0.26.0+arcforge`, `arcforge-sevenz-rust2@0.27.0+arcforge`.
 
 ````text
                                  Apache License
@@ -6847,7 +6847,7 @@ SOFTWARE.
 
 ## 174. MIT License (MIT)
 
-Applies to: `arcforge-cli@0.1.0-dev`, `arcforge-core@0.1.0-dev`, `arcforge-platform-fs@0.1.0-dev`, `arcforge-quantum@0.1.0-dev`, `arcforge-sfx@0.1.0-dev`.
+Applies to: `arcforge-cli@0.1.0`, `arcforge-core@0.1.0`, `arcforge-platform-fs@0.1.0`, `arcforge-quantum@0.1.0`, `arcforge-sfx@0.1.0`.
 
 ````text
 MIT License
@@ -7483,7 +7483,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 197. MIT License (MIT)
 
-Applies to: `arcforge-core@0.1.0-dev`, `tracing-core@0.1.36`, `zip@9.8.2`.
+Applies to: `arcforge-core@0.1.0`, `arcforge-zip@9.8.2+arcforge`, `tracing-core@0.1.36`.
 
 ````text
 The MIT License (MIT)
@@ -8394,7 +8394,7 @@ THE SOFTWARE.
 
 ## 229. MIT License (MIT)
 
-Applies to: `arcforge-core@0.1.0-dev`.
+Applies to: `arcforge-core@0.1.0`.
 
 ````text
 burnout-wim 3.4.1

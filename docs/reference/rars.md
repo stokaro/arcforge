@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`3dc760ca6458f198935bede120f84d732c8ef214`](https://github.com/stokaro/rars/commit/3dc760ca6458f198935bede120f84d732c8ef214), the head of the fork branch `arcforge-levels-629-c`: the branch rebuilt on the same upstream base without ArcForge's level values (#629), to become the head of the `arcforge` branch; the crate builds as `0.13.3+arcforge` |
+| Pinned commit | [`62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2`](https://github.com/stokaro/rars/commit/62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2), the head of the fork branch `arcforge-rars-publish`: [Publishing as arcforge-rars](#publishing-as-arcforge-rars) on top of `3dc760ca6458f198935bede120f84d732c8ef214` (the branch rebuilt on the same upstream base without ArcForge's level values, #629), to become the head of the `arcforge` branch; the package is `arcforge-rars` `0.13.3+arcforge` and the library keeps the name `rars` |
 | Upstream base | [`3cbd367c340ccf3d2c50602e6b473e1b2af48e51`](https://github.com/bitplane/rars/commit/3cbd367c340ccf3d2c50602e6b473e1b2af48e51), 7 December 2026 (the merge of bitplane/rars#1121, after release 0.13.3), upstream `master` |
-| Before | `a595a5b0ed8609ba83f961fc88cd62ff482e8a41` on the same base (7 December 2026), `86affa07` with the settings API and ArcForge's level values, kept reachable by the fork's tag `arcforge-a595a5b0`; before that `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `3dc760ca6458f198935bede120f84d732c8ef214`, the same source as the package `rars`; before that `a595a5b0ed8609ba83f961fc88cd62ff482e8a41` on the same base (7 December 2026), `86affa07` with the settings API and ArcForge's level values, kept reachable by the fork's tag `arcforge-a595a5b0`; before that `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -271,8 +271,9 @@ license and upstream's credits kept; the code of ArcForge and of the fork
 keeps the crate name `rars`. The order and the commands for ArcForge's own
 crates are in [development](../development.md#publishing-on-cratesio).
 
-The rename is one commit on the `arcforge` branch, pushed by the owner. In
-a clone of the fork, on the commit ArcForge pins:
+The rename is one commit, `62dd0719`, on top of `3dc760ca`; the
+`arcforge` branch moves to it. It was made this way, in a clone of the
+fork on the commit ArcForge pinned:
 
 1. In `crates/rars/Cargo.toml`, set `name = "arcforge-rars"`, a
    description that names upstream (`"ArcForge's build of rars
@@ -295,16 +296,9 @@ a clone of the fork, on the commit ArcForge pins:
    false }`; in `crates/rars-python/Cargo.toml` and
    `crates/rars-wasm/Cargo.toml`, `package = "arcforge-rars"` in the
    `rars_rs` dependency.
-3. Check and push:
-
-   ```sh
-   cargo test -p arcforge-rars
-   cargo package -p arcforge-rars
-   git commit -am "Publish the library as arcforge-rars"
-   git push origin arcforge
-   cargo publish --dry-run -p arcforge-rars
-   cargo publish -p arcforge-rars
-   ```
+3. Check: `cargo test -p arcforge-rars` (2472 library tests passed on
+   2026-12-19) and `cargo package -p arcforge-rars`; then publish with
+   `cargo publish -p arcforge-rars` from that commit.
 
 At `3dc760ca` the package held 644 files, 13.3 MiB (5.2 MiB compressed),
 and verified. The producer record ArcForge writes into each archive is
@@ -320,15 +314,14 @@ root `Cargo.toml` and in `research/rars-eval/Cargo.toml`:
 rars = { package = "arcforge-rars", git = "https://github.com/stokaro/rars", rev = "<rename commit>" }
 ```
 
-`cargo fetch` and `cargo update -p arcforge-rars` in `research/rars-eval`
+`cargo fetch` and `cargo update -p rars` in `research/rars-eval`
 record it, and `cargo xtask rars-pin` accepts the lockfile entry under
 either name. The RAR provider's record in
 `crates/core/src/archive/support/records.rs` names its crate as
 `Cargo.lock` does, `arcforge-rars`, or `verify-release` reports a version
-drift. Once the version is on crates.io, the root line also gets
-`version = "=0.13.3"`: the workspace still builds the pinned commit, and a
-package of `arcforge-core` names the published crate, which must hold the
-same source. A new pin that changes the library needs a new release of
+drift. The root line also has `version = "=0.13.3"`: the workspace
+builds the pinned commit, and a package of `arcforge-core` names the
+published crate, which must hold the same source. A new pin that changes the library needs a new release of
 `arcforge-rars` before ArcForge publishes again.
 
 ## Modifications

@@ -170,69 +170,60 @@ research crates and the fuzz target are tools. `cargo xtask crates-io`
 refuses a new workspace crate that is neither in its list nor
 `publish = false`.
 
-### What the crates wait for
+### ArcForge's builds of other crates
 
 crates.io takes only dependencies it has. When a crate is packaged, Cargo
 drops a Git source, a vendored path and a `[patch.crates-io]` entry, and
 the package names the registry's crate of the same name, without
-ArcForge's changes. Four dependencies of the published crates are such
-builds; the desktop-only patches (winit, eframe, egui-wgpu, accesskit_macos,
-smithay-clipboard, the PDF renderer) are not reached.
+ArcForge's changes. Four dependencies of the published crates carry such
+changes, so the owner decided on 2026-12-18 and 2026-12-19 to publish
+them under ArcForge's prefix, with their license, authors and upstream
+links kept. The desktop-only patches (winit, eframe, egui-wgpu,
+accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 
-| Dependency | ArcForge's build | License | What the registry's crate lacks | Needed by |
-| --- | --- | --- | --- | --- |
-| rars 0.13.3 | Git, `arcforge` branch of stokaro/rars | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
-| zip 9.8.2 | `vendor/zip`, patched | MIT | `deflate-miniz-oxide` and `write::miniz_oxide_level` ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
-| sevenz-rust2 0.27.0 | `vendor/sevenz-rust2`, by path | Apache-2.0 | Decoder memory bounds, the AES decoder, coder input counts, unread properties ([notices](../THIRD_PARTY_NOTICES.md#7z-parser-source)) | sfx, core, CLI |
-| lzma-rust2 0.26.0 | `vendor/lzma-rust2`, patched | Apache-2.0 | `XzStream::set_dictionary_limit` ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | sfx (through sevenz-rust2), core, CLI |
+| Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
+| --- | --- | --- | --- | --- | --- |
+| `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
+| `arcforge-zip` 9.8.2+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide` and `write::miniz_oxide_level` ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
+| `arcforge-sevenz-rust2` 0.27.0+arcforge | `vendor/sevenz-rust2` | sevenz-rust2 0.27.0 | Apache-2.0 | Decoder memory bounds, the AES decoder, coder input counts, unread properties ([notices](../THIRD_PARTY_NOTICES.md#7z-parser-source)) | sfx, core, CLI |
+| `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit` ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | sfx (through sevenz-rust2), core, CLI |
 
-Against the registry's crates `arcforge-core` does not resolve (zip has no
-`deflate-miniz-oxide`) or build (four missing items), and `arcforge-sfx`
-builds but loses the 7z decoder's memory bounds, so neither may go out
-before these are settled. The owner decided on 2026-12-18 to publish
-rars as `arcforge-rars`; [Publishing as arcforge-rars](reference/rars.md#publishing-as-arcforge-rars)
-gives the commands. Each of the other three can go the same way, as
-`arcforge-zip`, `arcforge-sevenz-rust2` and `arcforge-lzma-rust2` with
-their license, authors and upstream links kept, or the change can be
-merged upstream and the workspace can take the upstream release.
-`cargo xtask crates-io`, which CI runs on Linux, packages and verifies the
-crates that wait for nothing and prints what each other crate still waits
-for.
-
-To take a published fork, the workspace dependency keeps its key and names
-the package, so the code still says `rars`, `zip`, `sevenz_rust2` and
-`lzma_rust2`:
+The workspace dependency keeps its key and names the package, so the code
+still says `rars`, `zip`, `sevenz_rust2` and `lzma_rust2`:
 
 ```toml
-rars = { package = "arcforge-rars", version = "=0.13.3", git = "https://github.com/stokaro/rars", rev = "<pinned commit>" }
+rars = { package = "arcforge-rars", git = "https://github.com/stokaro/rars", rev = "<pinned commit>" }
 zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.2", default-features = false }
-sevenz-rust2 = { package = "arcforge-sevenz-rust2", path = "vendor/sevenz-rust2", version = "=0.27.0", default-features = false }
-lzma-rust2 = { package = "arcforge-lzma-rust2", path = "vendor/lzma-rust2", version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
 ```
 
 The workspace builds from the Git commit or the vendored copy; a package
-names the crates.io version, which must hold the same source. For a
-vendored crate, its own manifest gets `name = "arcforge-<name>"`, a
-version with `+arcforge` (`9.8.2+arcforge`), `"/Cargo.toml.orig"` in
-`exclude` (Cargo refuses that file name in a package) and keeps its
-`[lib] name`; `vendor/sevenz-rust2` names `arcforge-lzma-rust2` the same
-way; the `[patch.crates-io]` entry goes; `vendor/zip` joins the workspace
-`exclude` list, as the other two are, so it can be packaged from there;
-and `research/documents-debug-media`, which takes `vendor/lzma-rust2` by
-path, names the package too. `Cargo.lock` then lists the new names, so the
-places that look a crate up there by name follow: the provider records in
+names the crates.io version, which must hold the same source. Each
+vendored manifest names the package `arcforge-<name>`, a version with
+`+arcforge`, `docs.rs/arcforge-<name>` as its documentation and
+`/Cargo.toml.orig` among the excluded files (Cargo refuses that file name
+in a package), and keeps its `[lib] name`; `vendor/sevenz-rust2` takes
+`arcforge-lzma-rust2` the same way. The three are outside the workspace
+(its `exclude` list), so each is packaged from its own folder.
+
+`Cargo.lock` lists the new names, so the places that look a crate up there
+by name use them: the provider records in
 `crates/core/src/archive/support/records.rs`, which `verify-release`
 compares with `Cargo.lock`, the license test and `LICENSES.txt` of
-`arcforge-sfx`, `xtask/src/release/exclusions.rs`, and the
-dependency notices (`scripts/update_dependency_licenses.py`). A local run
-with all four forks renamed this way packaged and verified every crate of
-the chain in one `cargo publish --dry-run` on 2026-12-19.
+`arcforge-sfx`, `xtask/src/release/exclusions.rs` (which maps each
+package to the library name its symbols carry), and the dependency
+notices, where `scripts/update_dependency_licenses.py` keeps each fork's
+own license instead of ArcForge's.
+
+A fork change made after a version is published needs a new version
+number: crates.io treats two versions that differ only after `+` as one.
+The fork then takes the next patch version with `+arcforge`, and the
+records and `RARS_VERSION` in `crates/core/src/archive/rar/mod.rs` follow.
 
 ### Order, versions and commands
 
 All crates ArcForge publishes carry the workspace version, `0.x` until 1.0.
 The workspace dependencies on them name it exactly (`version =
-"=0.1.0-dev"`), so they are released together, and Cargo refuses a build
+"=0.1.0"`), so they are released together, and Cargo refuses a build
 in which one of those versions differs from the crate's own: a release
 commit changes `[workspace.package] version` and the `version` of the
 four `arcforge-*` dependencies in the root `Cargo.toml` together. A
@@ -241,7 +232,7 @@ version on crates.io is permanent; a fix is a new version.
 Publish in this order, each after the crates it needs:
 
 1. The forks: `arcforge-rars` from stokaro/rars, then `arcforge-lzma-rust2`,
-   `arcforge-sevenz-rust2` and `arcforge-zip` if they go that way.
+   `arcforge-sevenz-rust2` and `arcforge-zip`.
 2. `arcforge-platform-fs` and `arcforge-quantum`, which need nothing of
    ArcForge's.
 3. `arcforge-sfx`.

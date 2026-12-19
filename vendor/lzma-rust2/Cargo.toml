@@ -12,16 +12,17 @@
 [package]
 edition = "2024"
 rust-version = "1.85"
-name = "lzma-rust2"
-version = "0.26.0"
+name = "arcforge-lzma-rust2"
+version = "0.26.0+arcforge"
 build = false
-exclude = ["/tests/data"]
+exclude = ["/tests/data", "/Cargo.toml.orig"]
 autolib = false
 autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "LZMA / LZMA2 / LZIP / XZ compression ported from 'tukaani xz for java'"
+description = "ArcForge's build of lzma-rust2: LZMA, LZMA2, LZIP and XZ compression ported from XZ for Java"
+documentation = "https://docs.rs/arcforge-lzma-rust2"
 homepage = "https://github.com/hasenbanck/lzma-rust2/"
 readme = "README.md"
 keywords = [

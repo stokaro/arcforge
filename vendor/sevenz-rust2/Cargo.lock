@@ -35,6 +35,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-lzma-rust2"
+version = "0.26.0+arcforge"
+
+[[package]]
+name = "arcforge-sevenz-rust2"
+version = "0.27.0+arcforge"
+dependencies = [
+ "aes",
+ "arcforge-lzma-rust2",
+ "brotli",
+ "bzip2",
+ "cbc",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.3",
+ "js-sys",
+ "lz4_flex",
+ "nt-time",
+ "ppmd-rust",
+ "rand",
+ "sha2",
+ "tempfile",
+ "wasm-bindgen",
+ "zstd",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -393,12 +420,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lzma-rust2"
-version = "0.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5"
-
-[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -558,29 +579,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
-]
-
-[[package]]
-name = "sevenz-rust2"
-version = "0.27.0"
-dependencies = [
- "aes",
- "brotli",
- "bzip2",
- "cbc",
- "crc32fast",
- "flate2",
- "getrandom 0.4.3",
- "js-sys",
- "lz4_flex",
- "lzma-rust2",
- "nt-time",
- "ppmd-rust",
- "rand",
- "sha2",
- "tempfile",
- "wasm-bindgen",
- "zstd",
 ]
 
 [[package]]

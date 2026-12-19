@@ -12,8 +12,8 @@
 [package]
 edition = "2024"
 rust-version = "1.93"
-name = "sevenz-rust2"
-version = "0.27.0"
+name = "arcforge-sevenz-rust2"
+version = "0.27.0+arcforge"
 build = false
 include = [
     "Cargo.lock",
@@ -28,7 +28,8 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "A 7z decompressor/compressor written in pure Rust"
+description = "ArcForge's build of sevenz-rust2: a 7z decompressor and compressor in pure Rust"
+documentation = "https://docs.rs/arcforge-sevenz-rust2"
 homepage = "https://github.com/hasenbanck/sevenz-rust2"
 readme = "README.md"
 keywords = [
@@ -121,7 +122,9 @@ version = "0.14"
 optional = true
 
 [dependencies.lzma-rust2]
-version = "0.26"
+package = "arcforge-lzma-rust2"
+version = "=0.26.0"
+path = "../lzma-rust2"
 features = [
     "std",
     "optimization",

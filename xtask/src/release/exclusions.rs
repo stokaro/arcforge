@@ -18,11 +18,11 @@ use crate::variant::Variant;
 /// codecs, the ciphers and key derivation of encrypted archives, and the
 /// SHA-3 backend used only by RPM.
 pub(crate) const EXCLUDED: [&str; 22] = [
-    "rars",
-    "sevenz-rust2",
+    "arcforge-rars",
+    "arcforge-sevenz-rust2",
     "ferrosys-lzfse",
     "lz4_flex",
-    "lzma-rust2",
+    "arcforge-lzma-rust2",
     "bzip2",
     "libbz2-rs-sys",
     "ruzstd",
@@ -175,6 +175,20 @@ fn excluded_code(executable: &[u8]) -> Vec<String> {
     code_of(executable, &EXCLUDED, &EXCLUDED_MODULES)
 }
 
+/// The library name a package's symbols carry: ArcForge's builds of
+/// upstream crates are published as `arcforge-<name>` and keep upstream's
+/// library name.
+fn library(package: &str) -> &str {
+    match package {
+        "md-5" => "md5",
+        "arcforge-rars" => "rars",
+        "arcforge-sevenz-rust2" => "sevenz-rust2",
+        "arcforge-lzma-rust2" => "lzma-rust2",
+        "arcforge-zip" => "zip",
+        other => other,
+    }
+}
+
 /// Which of the crates `names` and the modules `modules` have code in
 /// `executable`, as [`excluded_code`] finds it.
 fn code_of(executable: &[u8], names: &[&str], modules: &[(&str, &str)]) -> Vec<String> {
@@ -185,7 +199,7 @@ fn code_of(executable: &[u8], names: &[&str], modules: &[(&str, &str)]) -> Vec<S
     };
     let mut found = Vec::new();
     for &name in names {
-        let mangled = identifier(if name == "md-5" { "md5" } else { name });
+        let mangled = identifier(library(name));
         let needles = [
             format!("_{mangled}"),
             format!("ZN{mangled}"),
@@ -218,12 +232,16 @@ mod tests {
                 .contains(&"ruzstd".to_owned())
         );
         for (bytes, expected) in [
-            (&b"__ZN4rars7archive4open17h0123456789abcdefE"[..], "rars"),
-            (b"__RINvCsjo7G0sMO1QK_4rars22read_archive_signature", "rars"),
+            (&b"__ZN4rars7archive4open17h0123456789abcdefE"[..], "arcforge-rars"),
+            (b"__RINvCsjo7G0sMO1QK_4rars22read_archive_signature", "arcforge-rars"),
             (b"_RNvCs76bv6NuG1Gz_3aes5soft", "aes"),
             (
-                b"/index.crates.io-1949cf8c6b5b557f/sevenz-rust2-0.27.0/src/lib.rs",
-                "sevenz-rust2",
+                b"/index.crates.io-1949cf8c6b5b557f/arcforge-sevenz-rust2-0.27.0+arcforge/src/lib.rs",
+                "arcforge-sevenz-rust2",
+            ),
+            (
+                b"_RNvNtCsA_12sevenz_rust25block6decode",
+                "arcforge-sevenz-rust2",
             ),
             (
                 b"_RNvMNtCsA_3zip5writeINtB2_9ZipWriterpE6finish",
@@ -330,7 +348,12 @@ mod tests {
             assert!(full.contains(name), "{name} in the full application");
             assert!(!unpacker.contains(name), "{name} in ArcForge Unpacker Free");
         }
-        for name in ["zip", "flate2", "arcforge-core", "arcforge-ui-egui"] {
+        for name in [
+            "arcforge-zip",
+            "flate2",
+            "arcforge-core",
+            "arcforge-ui-egui",
+        ] {
             assert!(unpacker.contains(name), "{name}");
         }
         Ok(())

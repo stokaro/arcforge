@@ -12,8 +12,8 @@
 [package]
 edition = "2024"
 rust-version = "1.89"
-name = "zip"
-version = "9.8.2"
+name = "arcforge-zip"
+version = "9.8.2+arcforge"
 authors = [
     "Mathijs van de Nes <git@mathijs.vd-nes.nl>",
     "Marli Frost <marli@frost.red>",
@@ -29,13 +29,15 @@ exclude = [
     ".amazonq/**",
     "benches/**",
     ".typos.toml",
+    "/Cargo.toml.orig",
 ]
 autolib = false
 autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Library to support the reading and writing of zip files."
+description = "ArcForge's build of zip (zip-rs/zip2): read and write ZIP files"
+documentation = "https://docs.rs/arcforge-zip"
 readme = "README.md"
 keywords = [
     "zip",

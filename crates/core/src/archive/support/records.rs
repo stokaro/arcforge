@@ -88,8 +88,8 @@ pub const MATRIX_ROWS: &[&str] = &[
 
 const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
-        name: "zip",
-        version: "9.8.2",
+        name: "arcforge-zip",
+        version: "9.8.2+arcforge",
         features: &[
             "aes-crypto",
             "deflate-flate2-zlib-rs",
@@ -132,8 +132,8 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
         features: &[],
     },
     Dependency {
-        name: "lzma-rust2",
-        version: "0.26.0",
+        name: "arcforge-lzma-rust2",
+        version: "0.26.0+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -278,8 +278,8 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
         dependencies: &[Dependency {
-            name: "lzma-rust2",
-            version: "0.26.0",
+            name: "arcforge-lzma-rust2",
+            version: "0.26.0+arcforge",
             features: &["std", "xz"],
         }],
         targets: SIX_TARGETS,
@@ -330,13 +330,13 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: &[
             Dependency {
-                name: SEVENZ_PROVIDER,
-                version: SEVENZ_VERSION,
+                name: "arcforge-sevenz-rust2",
+                version: "0.27.0+arcforge",
                 features: &["compress"],
             },
             Dependency {
-                name: "lzma-rust2",
-                version: "0.26.0",
+                name: "arcforge-lzma-rust2",
+                version: "0.26.0+arcforge",
                 features: &["std", "optimization"],
             },
             Dependency {
@@ -411,7 +411,7 @@ const PACKAGE_DEPENDENCIES: &[Dependency] = &[
 /// No C library is linked.
 const RAR_DEPENDENCIES: &[Dependency] = &[
     Dependency {
-        name: "rars",
+        name: "arcforge-rars",
         version: RARS_VERSION,
         features: &["default"],
     },
@@ -531,8 +531,8 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         features: &[],
     },
     Dependency {
-        name: "lzma-rust2",
-        version: "0.26.0",
+        name: "arcforge-lzma-rust2",
+        version: "0.26.0+arcforge",
         features: &["std", "encoder", "lzip", "xz"],
     },
     Dependency {

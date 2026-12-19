@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/zip"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
-version = "0.1.0-dev"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
@@ -15,16 +15,16 @@ repository = "https://github.com/stokaro/arcforge"
 # The crates published on crates.io name the exact workspace version of each
 # other, so they are released together (docs/development.md#publishing-on-cratesio).
 # Cargo refuses a build where a version here differs from the crate's own.
-arcforge-core = { path = "crates/core", version = "=0.1.0-dev" }
+arcforge-core = { path = "crates/core", version = "=0.1.0" }
 arcforge-sdk = { path = "crates/sdk" }
 arcforge-ui-egui = { path = "crates/ui-egui" }
 arcforge-platform-macos = { path = "crates/platform-macos" }
 arcforge-platform-windows = { path = "crates/platform-windows" }
-arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.1.0-dev" }
+arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.1.0" }
 arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
-arcforge-quantum = { path = "crates/quantum", version = "=0.1.0-dev" }
-arcforge-sfx = { path = "crates/sfx-windows", version = "=0.1.0-dev" }
+arcforge-quantum = { path = "crates/quantum", version = "=0.1.0" }
+arcforge-sfx = { path = "crates/sfx-windows", version = "=0.1.0" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 html5gum = { version = "=0.9.2", default-features = false }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
@@ -52,8 +52,9 @@ ashpd = { version = "=0.13.13", default-features = false, features = ["async-io"
 futures-lite = "=2.6.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-zip = { version = "=9.8.2", default-features = false }
-sevenz-rust2 = { path = "vendor/sevenz-rust2", version = "=0.27.0", default-features = false }
+# Deflate entries at levels 1 and 2 written by miniz_oxide called directly (#875).
+zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.2", default-features = false }
+sevenz-rust2 = { package = "arcforge-sevenz-rust2", path = "vendor/sevenz-rust2", version = "=0.27.0", default-features = false }
 # Deflate for ZIP, gzip and zlib on zlib-rs, which compresses and decompresses
 # faster than miniz_oxide (#875), choosing AVX2, PCLMULQDQ or the Arm CRC
 # instructions when the processor has them.
@@ -71,7 +72,8 @@ bzip2 = "=0.6.1"
 ferrosys-lzfse = "=0.9.0"
 lz4_flex = { version = "=0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 # Without "optimization", lzma-rust2 forbids unsafe code.
-lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
+# Bound XZ dictionaries by the largest block window the indexes and headers describe.
+lzma-rust2 = { package = "arcforge-lzma-rust2", path = "vendor/lzma-rust2", version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
 # The Zstandard encoder (#380): pure Rust, no unsafe code and no dependencies,
 # with frames that depend only on the input, the level and the settings.
@@ -106,7 +108,7 @@ jiff = { version = "=1.0.3", default-features = false, features = ["std", "tz-sy
 # RAR 1.3 to 7 (#5, #83): the arcforge branch of ArcForge's fork of rars. See
 # docs/reference/rars.md before changing the commit; `cargo xtask rars-pin`
 # checks it against the branch.
-rars = { git = "https://github.com/stokaro/rars", rev = "3dc760ca6458f198935bede120f84d732c8ef214" }
+rars = { package = "arcforge-rars", version = "=0.13.3", git = "https://github.com/stokaro/rars", rev = "62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2" }
 # Overwrites archive passwords with zeros when they are dropped (#49). Already
 # in the graph through rars, which uses it for its own keys.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
@@ -130,10 +132,6 @@ lto = "thin"
 codegen-units = 1
 
 [patch.crates-io]
-# Bound XZ dictionaries by the largest block window the indexes and headers describe.
-lzma-rust2 = { path = "vendor/lzma-rust2" }
-# Deflate entries at levels 1 and 2 written by miniz_oxide called directly (#875).
-zip = { path = "vendor/zip" }
 # Report the disclosure state, level and index of outline rows (#715).
 accesskit_macos = { path = "vendor/accesskit_macos" }
 # Install an AccessKit adapter for each native Glow viewport.

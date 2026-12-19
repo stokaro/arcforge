@@ -33,11 +33,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-rars"
+version = "0.13.3+arcforge"
+source = "git+https://github.com/stokaro/rars?rev=62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2#62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2"
+dependencies = [
+ "aes",
+ "aho-corasick",
+ "blake2s_simd",
+ "chardetng",
+ "chrono",
+ "crc32fast",
+ "encoding_rs",
+ "getrandom",
+ "hmac",
+ "libc",
+ "memchr",
+ "memmap2",
+ "rayon",
+ "rustix",
+ "sha1",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
 name = "arcforge-rars-eval"
 version = "0.0.0"
 dependencies = [
+ "arcforge-rars",
  "nix",
- "rars",
  "serde",
  "serde_json",
  "sha2",
@@ -479,30 +503,6 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
-
-[[package]]
-name = "rars"
-version = "0.13.3+arcforge"
-source = "git+https://github.com/stokaro/rars?rev=3dc760ca6458f198935bede120f84d732c8ef214#3dc760ca6458f198935bede120f84d732c8ef214"
-dependencies = [
- "aes",
- "aho-corasick",
- "blake2s_simd",
- "chardetng",
- "chrono",
- "crc32fast",
- "encoding_rs",
- "getrandom",
- "hmac",
- "libc",
- "memchr",
- "memmap2",
- "rayon",
- "rustix",
- "sha1",
- "sha2",
- "zeroize",
-]
 
 [[package]]
 name = "rayon"
