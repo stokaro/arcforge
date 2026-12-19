@@ -51,7 +51,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zip = { version = "=9.8.2", default-features = false }
 sevenz-rust2 = { path = "vendor/sevenz-rust2", version = "=0.27.0", default-features = false }
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# Deflate for ZIP, gzip and zlib on zlib-rs, which compresses and decompresses
+# faster than miniz_oxide (#875), choosing AVX2, PCLMULQDQ or the Arm CRC
+# instructions when the processor has them.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runtime_detection"] }
 crc32fast = "1"
 # Standalone compressed streams (#80): pure-Rust codecs only.
 # bzip2 defaults to libbz2-rs-sys, the Rust port of libbzip2; no C library.
