@@ -125,7 +125,7 @@ mod system_trash;
 #[path = "windows/recycle_bin.rs"]
 mod system_trash;
 #[cfg(target_os = "linux")]
-#[path = "../../platform-linux/src/trash.rs"]
+#[path = "linux/trash.rs"]
 mod system_trash;
 
 /// Why [`move_to_trash`] cannot work on this system, or `None` when it can be
