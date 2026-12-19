@@ -123,6 +123,7 @@ pub(in crate::archive) fn create_guarded(
         writer
     };
     let mut checksums = Vec::with_capacity(entries.len());
+    let mut folders = added::InputFolders::default();
     for &(name, input) in &entries {
         cancel.check()?;
         remaining_time(started, limits)?;
@@ -132,7 +133,7 @@ pub(in crate::archive) fn create_guarded(
             .map(|encryption| &encryption.password);
         let file_options = entry_options(input, options, password, time)?;
         let crc32 = if input.directory {
-            added::verify_directory(input)?;
+            folders.enter_directory(input)?;
             writer
                 .add_directory(name, file_options)
                 .map_err(zip_error)?;
@@ -140,13 +141,13 @@ pub(in crate::archive) fn create_guarded(
         } else if input.link.is_some() {
             // A link made on Unix stores its target as its data, as
             // Info-ZIP writes it. It is read again, not followed.
-            let target = added::verify_link(input)?;
+            let target = folders.verify_link(input)?;
             writer.start_file(name, file_options).map_err(zip_error)?;
             writer.write_all(target.as_bytes())?;
             crc32fast::hash(target.as_bytes())
         } else {
             writer.start_file(name, file_options).map_err(zip_error)?;
-            added::copy_verified(input, cancel, |chunk| {
+            folders.copy_verified(input, cancel, |chunk| {
                 remaining_time(started, limits).map_err(io::Error::other)?;
                 writer.write_all(chunk)?;
                 progress_sample.bytes_done += chunk.len() as u64;
@@ -171,6 +172,7 @@ pub(in crate::archive) fn create_guarded(
         progress_sample.entries_done += 1;
         progress(progress_sample);
     }
+    folders.finish()?;
     cancel.check()?;
     remaining_time(started, limits)?;
     let mut file = writer
