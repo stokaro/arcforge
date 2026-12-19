@@ -1201,20 +1201,21 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
         (0, true)
     );
     assert_eq!(tar_entry.entry_codec.as_deref(), Some("deflate"));
-    // The file's TAR rows; its exact time is the file's own.
+    // The file's TAR rows. ArcForge gives a member after the first an
+    // extended header only for what USTAR cannot hold, so this test's TAR
+    // has no exact time for the file; the harness writes one itself.
     assert_eq!(
-        tar_entry.entry_details[..6],
+        tar_entry.entry_details,
         [
             "Member type: File",
             "Header: USTAR",
             "Name stored in: Header",
             "Mode: 0644",
             "Owner: 0",
-            "Group: 0"
+            "Group: 0",
+            "Header offset: 3072"
         ]
     );
-    assert!(tar_entry.entry_details[6].starts_with("Modified (exact): "));
-    assert_eq!(tar_entry.entry_details[7], "Header offset: 5120");
     assert!(!tar_entry.dirty && tar_entry.error.is_none());
 
     let ReadyScene::Tar(tar_info) = ready(&mut workspace, Scene::TarInfo) else {
