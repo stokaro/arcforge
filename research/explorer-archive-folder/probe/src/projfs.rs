@@ -182,7 +182,11 @@ pub fn serve(options: &Options, log: Log) -> Result<(), String> {
     let removed = if options.keep {
         Ok(())
     } else {
-        emptied.and_then(|()| std::fs::remove_dir(&options.root).map_err(|error| error.to_string()))
+        // Deleting a projected item leaves a tombstone in the folder, so the
+        // emptied folder still holds entries once virtualizing stops.
+        emptied.and_then(|()| {
+            std::fs::remove_dir_all(&options.root).map_err(|error| error.to_string())
+        })
     };
     let (peak, private) = memory();
     state.log.event(

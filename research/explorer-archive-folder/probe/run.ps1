@@ -144,7 +144,7 @@ function Read-ItemCount([IntPtr]$Window) {
 
 # Open a folder in a new Explorer window, wait for its window and for the
 # status bar to count at least $Expected items, and capture the window.
-function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch]$Icons) {
+function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch]$Icons, [int]$Timeout = $ExplorerTimeout) {
     Close-Explorers
     Step "Explorer: $Path"
     $before = Explorer-Memory
@@ -160,7 +160,7 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch
     [void][Desk]::SetWindowPos($window, [IntPtr](-1), 0, 0, 1000, 720, 0x4040)
     [void][Desk]::SetForegroundWindow($window)
     $count = $null; $countMs = $null; $last = $null
-    while ($clock.Elapsed.TotalSeconds -lt $ExplorerTimeout) {
+    while ($clock.Elapsed.TotalSeconds -lt $Timeout) {
         if ([Desk]::IsHungAppWindow($window)) { Start-Sleep -Milliseconds 200; continue }
         try { $status = Read-ItemCount $window } catch { $status = $null }
         if ($status) {
@@ -430,7 +430,8 @@ foreach ($mode in $modes) {
         $names[$name] = $entry
     }
 }
-$names['builtin-names.zip'] = Measure-Explorer (Join-Path $fixtures 'names.zip') 'builtin-names-root.png' 1
+# Windows refuses this archive and shows a message instead of a count.
+$names['builtin-names.zip'] = Measure-Explorer (Join-Path $fixtures 'names.zip') 'builtin-names-root.png' 1 -Timeout 20
 $names['builtin-names.tar'] = Measure-Explorer (Join-Path $fixtures 'names.tar') 'builtin-names-tar-root.png' 1
 $names['builtin-names.tar-photos'] = Measure-Explorer ((Join-Path $fixtures 'names.tar') + '\Photos') 'builtin-names-tar-photos.png' 1 -Icons
 Save 'names' $names
@@ -469,76 +470,6 @@ foreach ($mode in $modes) {
 }
 Save 'killed' $crash
 
-# ---------------------------------------------------------------- a standard user
-Step "standard user"
-# The providers run as a new local account without administrator rights;
-# the listing and reads run as that account too.
-$standard = [ordered]@{}
-$userName = 'afpstandard'
-$userWork = Join-Path $env:SystemDrive 'afpstandard'
-$secret = 'Afp-' + [Guid]::NewGuid().ToString('N') + '-1a'
-$secure = ConvertTo-SecureString $secret -AsPlainText -Force
-try {
-    New-LocalUser -Name $userName -Password $secure -AccountNeverExpires -PasswordNeverExpires -ErrorAction Stop | Out-Null
-    Add-LocalGroupMember -Group (Get-LocalGroup -SID 'S-1-5-32-545') -Member $userName -ErrorAction SilentlyContinue
-    $credential = New-Object Management.Automation.PSCredential ".\$userName", $secure
-    New-Item -ItemType Directory -Force -Path $userWork | Out-Null
-    icacls $userWork /grant "${userName}:(OI)(CI)F" | Out-Null
-    Copy-Item -LiteralPath $Probe -Destination (Join-Path $userWork 'probe.exe')
-    Copy-Item -LiteralPath (Join-Path $fixtures 'names.zip') -Destination $userWork
-    $userProbe = Join-Path $userWork 'probe.exe'
-    function Invoke-AsUser([string]$Name, [string[]]$Arguments) {
-        $out = Join-Path $userWork "$Name.out.txt"
-        $process = Start-Process -FilePath $userProbe -ArgumentList $Arguments -Credential $credential -LoadUserProfile `
-            -WorkingDirectory $userWork -RedirectStandardOutput $out -RedirectStandardError (Join-Path $userWork "$Name.err.txt") -PassThru -Wait
-        $text = if (Test-Path -LiteralPath $out) { (Get-Content -LiteralPath $out -Raw) } else { '' }
-        try { $text | ConvertFrom-Json } catch { [pscustomobject]@{ raw = $text; exit_code = $process.ExitCode } }
-    }
-    $standard.index_as_user = (Invoke-AsUser 'whoami' @('index', (Join-Path $userWork 'names.zip'))).entries
-    foreach ($mode in 'cfapi-shell', 'cfapi', 'projfs') {
-        $root = Join-Path $userWork "root-$mode"
-        $stop = "$root.stop"
-        $log = Join-Path $userWork "$mode.log"
-        $arguments = switch ($mode) {
-            'cfapi-shell' { @('cfapi', (Join-Path $userWork 'names.zip'), $root, '--shell') }
-            'cfapi' { @('cfapi', (Join-Path $userWork 'names.zip'), $root) }
-            'projfs' { @('projfs', (Join-Path $userWork 'names.zip'), $root) }
-        }
-        $arguments += @('--stop-file', $stop, '--log', $log)
-        $entry = [ordered]@{}
-        $process = Start-Process -FilePath $userProbe -ArgumentList $arguments -Credential $credential -LoadUserProfile `
-            -WorkingDirectory $userWork -RedirectStandardOutput (Join-Path $userWork "$mode.stdout.txt") `
-            -RedirectStandardError (Join-Path $userWork "$mode.stderr.txt") -PassThru
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        $ready = $false
-        while (-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) {
-            if ((Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -SimpleMatch '"event":"ready"' -Quiet)) { $ready = $true; break }
-            Start-Sleep -Milliseconds 50
-        }
-        $entry.ready = $ready
-        if ($ready) {
-            $entry.sync_roots = Sync-Roots
-            $entry.list = Invoke-AsUser "$mode-list" @('list', $root)
-            $entry.read = Invoke-AsUser "$mode-read" @('read', (Join-Path $root 'Read me.txt'))
-            $entry.read_by_admin = Invoke-Probe read (Join-Path $root 'Photos\red.bmp')
-            New-Item -ItemType File -Force -Path $stop | Out-Null
-            [void]$process.WaitForExit(60000)
-        } elseif (-not $process.HasExited) { $process.Kill() }
-        $entry.exit_code = $(if ($process.HasExited) { $process.ExitCode } else { $null })
-        $entry.log = @(Read-Log $log | Where-Object { $_.event -in 'registered', 'ready', 'stopped' })
-        $entry.stderr = (Get-Content -LiteralPath (Join-Path $userWork "$mode.stderr.txt") -Raw -ErrorAction SilentlyContinue)
-        $entry.stdout_tail = @(Get-Content -LiteralPath (Join-Path $userWork "$mode.stdout.txt") -Tail 3 -ErrorAction SilentlyContinue)
-        $entry.root_left = (Test-Path -LiteralPath $root)
-        $standard[$mode] = $entry
-    }
-} catch { $standard.error = $_.Exception.Message }
-finally {
-    $standard.sync_roots_after = Sync-Roots
-    Remove-LocalUser -Name $userName -ErrorAction SilentlyContinue
-    Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$userName" } | Remove-CimInstance -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $userWork -Recurse -Force -ErrorAction SilentlyContinue
-}
-Save 'standard-user' $standard
 
 # ---------------------------------------------------------------- what Windows does itself
 Step "built-in folders"
@@ -599,6 +530,81 @@ foreach ($mode in $modes) {
 $explorer['builtin-zip-flat'] = Measure-Explorer "$zip\files" 'builtin-flat-100k.png' $flat
 $explorer['builtin-tar-flat'] = Measure-Explorer "$tar\files" 'builtin-flat-100k-tar.png' $flat
 Save 'explorer-flat' $explorer
+
+# ---------------------------------------------------------------- a standard user
+Step "standard user"
+# The providers run as a new local account without administrator rights;
+# the listing and reads run as that account too.
+$standard = [ordered]@{}
+$userName = 'afpstandard'
+$userWork = Join-Path $env:SystemDrive 'afpstandard'
+$secret = 'Afp-' + [Guid]::NewGuid().ToString('N') + '-1a'
+$secure = ConvertTo-SecureString $secret -AsPlainText -Force
+try {
+    Step "  creating the user"
+    New-LocalUser -Name $userName -Password $secure -AccountNeverExpires -PasswordNeverExpires -ErrorAction Stop | Out-Null
+    Add-LocalGroupMember -Group (Get-LocalGroup -SID 'S-1-5-32-545') -Member $userName -ErrorAction SilentlyContinue
+    $credential = New-Object Management.Automation.PSCredential ".\$userName", $secure
+    New-Item -ItemType Directory -Force -Path $userWork | Out-Null
+    icacls $userWork /grant "${userName}:(OI)(CI)F" | Out-Null
+    Copy-Item -LiteralPath $Probe -Destination (Join-Path $userWork 'probe.exe')
+    Copy-Item -LiteralPath (Join-Path $fixtures 'names.zip') -Destination $userWork
+    $userProbe = Join-Path $userWork 'probe.exe'
+    function Invoke-AsUser([string]$Name, [string[]]$Arguments) {
+        $out = Join-Path $userWork "$Name.out.txt"
+        Step "  as the user: $Name"
+        $process = Start-Process -FilePath $userProbe -ArgumentList $Arguments -Credential $credential -LoadUserProfile `
+            -WorkingDirectory $userWork -RedirectStandardOutput $out -RedirectStandardError (Join-Path $userWork "$Name.err.txt") -PassThru
+        if (-not $process.WaitForExit(60000)) { try { $process.Kill() } catch { }; Step "  $Name did not end in 60 s" }
+        $text = if (Test-Path -LiteralPath $out) { (Get-Content -LiteralPath $out -Raw) } else { '' }
+        try { $text | ConvertFrom-Json } catch { [pscustomobject]@{ raw = $text; exit_code = $process.ExitCode } }
+    }
+    $standard.index_as_user = (Invoke-AsUser 'whoami' @('index', (Join-Path $userWork 'names.zip'))).entries
+    foreach ($mode in 'cfapi-shell', 'cfapi', 'projfs') {
+        $root = Join-Path $userWork "root-$mode"
+        $stop = "$root.stop"
+        $log = Join-Path $userWork "$mode.log"
+        $arguments = switch ($mode) {
+            'cfapi-shell' { @('cfapi', (Join-Path $userWork 'names.zip'), $root, '--shell') }
+            'cfapi' { @('cfapi', (Join-Path $userWork 'names.zip'), $root) }
+            'projfs' { @('projfs', (Join-Path $userWork 'names.zip'), $root) }
+        }
+        $arguments += @('--stop-file', $stop, '--log', $log)
+        $entry = [ordered]@{}
+        Step "  provider as the user: $mode"
+        $process = Start-Process -FilePath $userProbe -ArgumentList $arguments -Credential $credential -LoadUserProfile `
+            -WorkingDirectory $userWork -RedirectStandardOutput (Join-Path $userWork "$mode.stdout.txt") `
+            -RedirectStandardError (Join-Path $userWork "$mode.stderr.txt") -PassThru
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $ready = $false
+        while (-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) {
+            if ((Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -SimpleMatch '"event":"ready"' -Quiet)) { $ready = $true; break }
+            Start-Sleep -Milliseconds 50
+        }
+        $entry.ready = $ready
+        if ($ready) {
+            $entry.sync_roots = Sync-Roots
+            $entry.list = Invoke-AsUser "$mode-list" @('list', $root)
+            $entry.read = Invoke-AsUser "$mode-read" @('read', (Join-Path $root 'Read me.txt'))
+            $entry.read_by_admin = Invoke-Probe read (Join-Path $root 'Photos\red.bmp')
+            New-Item -ItemType File -Force -Path $stop | Out-Null
+            if (-not $process.WaitForExit(60000)) { try { $process.Kill() } catch { } }
+        } elseif (-not $process.HasExited) { $process.Kill() }
+        $entry.exit_code = $(if ($process.HasExited) { $process.ExitCode } else { $null })
+        $entry.log = @(Read-Log $log | Where-Object { $_.event -in 'registered', 'ready', 'stopped' })
+        $entry.stderr = (Get-Content -LiteralPath (Join-Path $userWork "$mode.stderr.txt") -Raw -ErrorAction SilentlyContinue)
+        $entry.stdout_tail = @(Get-Content -LiteralPath (Join-Path $userWork "$mode.stdout.txt") -Tail 3 -ErrorAction SilentlyContinue)
+        $entry.root_left = (Test-Path -LiteralPath $root)
+        $standard[$mode] = $entry
+    }
+} catch { $standard.error = $_.Exception.Message }
+finally {
+    $standard.sync_roots_after = Sync-Roots
+    Remove-LocalUser -Name $userName -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$userName" } | Remove-CimInstance -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $userWork -Recurse -Force -ErrorAction SilentlyContinue
+}
+Save 'standard-user' $standard
 
 Save 'sync-roots-at-end' (Sync-Roots)
 Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
