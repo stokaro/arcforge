@@ -42,7 +42,7 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
-    public static uint Process(IntPtr window) { uint id; GetWindowThreadProcessId(window, out id); return id; }
+    public static int OwnerId(IntPtr window) { uint id; GetWindowThreadProcessId(window, out id); return (int)id; }
     public static IntPtr[] Find(string kind) {
         var found = new List<IntPtr>();
         EnumWindows((window, data) => {
@@ -93,7 +93,7 @@ function Close-Explorers {
     Start-Sleep -Milliseconds 700
 }
 
-function Process-Memory([uint32]$Id) {
+function Process-Memory([int]$Id) {
     $process = Get-Process -Id $Id -ErrorAction SilentlyContinue
     if (-not $process) { return $null }
     [ordered]@{ id = $Id; working_set = $process.WorkingSet64; private_bytes = $process.PrivateMemorySize64; peak_working_set = $process.PeakWorkingSet64 }
@@ -172,7 +172,7 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch
     $iconView = $null
     if ($Icons) { $iconView = Set-LargeIcons $window; Start-Sleep -Seconds 5 } else { Start-Sleep -Milliseconds 1500 }
     if ($Shot) { Save-Window $window (Join-Path $Output $Shot); Step "  captured $Shot" }
-    $windowProcess = Process-Memory ([Desk]::Process($window))
+    $windowProcess = Process-Memory ([Desk]::OwnerId($window))
     $after = Explorer-Memory
     $title = [Desk]::Title($window)
     [void][Desk]::SetWindowPos($window, [IntPtr](-2), 0, 0, 0, 0, 0x4003)

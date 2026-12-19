@@ -44,6 +44,10 @@ jobs:
         timeout-minutes: 45
         shell: powershell
         run: |
+          # The runner sets 'Stop', which ends this script at the first line
+          # the probe writes to standard error, while the probe still waits
+          # to write the rest.
+          $ErrorActionPreference = 'Continue'
           $results = Join-Path $env:RUNNER_TEMP 'explorer-archive-folder'
           git rev-parse HEAD | Set-Content (Join-Path $env:RUNNER_TEMP 'source.txt')
           powershell -NoProfile -ExecutionPolicy Bypass -File research/explorer-archive-folder/probe/run.ps1 `
