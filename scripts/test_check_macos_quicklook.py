@@ -531,5 +531,24 @@ class OpenInArcForgeTests(unittest.TestCase):
         self.assertEqual(len(check.open_problems(stuck, "com.stokaro.arcforge")), 2)
 
 
+class QuickSelectionTests(unittest.TestCase):
+    FILES = ["Trip Photos.zip", "Links and Hidden.tar", "Compressed.tar.gz", "Stream.txt.gz"]
+
+    def title(self, *texts, status="observed"):
+        return {"status": status, "texts": list(texts)}
+
+    def test_a_panel_one_file_short_lost_one_press(self):
+        title = self.title("8 < > [DEBUG] Compressed.tar.gz", "Name", "7 items, 24 bytes, 1 hidden")
+        self.assertEqual(check.presses_short(title, self.FILES), 1)
+
+    def test_the_count_is_the_distance_to_the_last_file(self):
+        self.assertEqual(check.presses_short(self.title("TripPhotos.zip"), self.FILES), 3)
+
+    def test_the_last_file_an_unknown_title_or_no_reading_is_not_short(self):
+        self.assertIsNone(check.presses_short(self.title("Stream.txt.gz"), self.FILES))
+        self.assertIsNone(check.presses_short(self.title("Untitled"), self.FILES))
+        self.assertIsNone(check.presses_short(self.title(status="unavailable"), self.FILES))
+
+
 if __name__ == "__main__":
     unittest.main()
