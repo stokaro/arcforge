@@ -9,11 +9,11 @@ host as an SSH jump host. A golden image accepts the SSH keys of the Mac
 that built it (`ssh-add -L` and ssh's default identities) and those given
 with --authorized-keys.
 
-    golden 15|26   build the golden image arcforge-macos15-golden or
-                   arcforge-macos26-golden from the Cirrus Labs base image
-                   (macOS 15 Sequoia, macOS 26 Tahoe): SSH keys, privacy
-                   grants, no screen lock, then shut down and kept
-    run 15|26      clone the golden image, start it headless with a virtual
+    golden VERSION build the golden image arcforge-macosVERSION-golden from
+                   the Cirrus Labs base image (macOS 12 Monterey, 13
+                   Ventura, 14 Sonoma, 15 Sequoia or 26 Tahoe): SSH keys,
+                   privacy grants, no screen lock, then shut down and kept
+    run VERSION    clone the golden image, start it headless with a virtual
                    display, wait for SSH and the logged-in desktop, copy
                    files in, run a command, copy results out, delete the clone
     ssh NAME       open a shell (or run a command) in a VM kept with --keep
@@ -65,9 +65,22 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGES = {
+    "12": "ghcr.io/cirruslabs/macos-monterey-base:latest",
+    "13": "ghcr.io/cirruslabs/macos-ventura-base:latest",
+    "14": "ghcr.io/cirruslabs/macos-sonoma-base:latest",
     "15": "ghcr.io/cirruslabs/macos-sequoia-base:latest",
     "26": "ghcr.io/cirruslabs/macos-tahoe-base:latest",
 }
+# The macOS 12 base image is stored in Tart's first disk layout (disk.v1
+# layers), which Tart 2.32 and later no longer pull (openai/tart#1204).
+# Tart 2.31.0, the last release that reads it, pulls and clones it in a
+# Tart home of its own on the host; the VM folder then moves into the
+# host's Tart home, where the current Tart runs it. The digest is that of
+# the release's tart.tar.gz in its tart_2.31.0_checksums.txt.
+LEGACY_TART = {
+    "12": ("2.31.0", "28d9ef50a2f007d5b22ee70891f3578ec6f290593ea113373e31400a933efe30"),
+}
+LEGACY_TART_URL = "https://github.com/openai/tart/releases/download/{release}/tart.tar.gz"
 PREFIX = "arcforge-macos"
 GUEST_USER = "admin"
 # The Cirrus Labs images ship with this account; the guests are reachable
@@ -112,6 +125,37 @@ APPLE_EVENT_TARGETS = ["com.apple.finder", "com.apple.systemevents", "com.stokar
 
 class Failure(Exception):
     pass
+
+
+def postpones_capture_alert(version: str) -> bool:
+    """Whether the golden build moves the date of the screen capture alert
+    of macOS 15 and later; replayd of macOS 14 and earlier keeps no
+    ScreenCaptureApprovals.plist and shows no such alert."""
+    return int(version) >= 15
+
+
+def legacy_clone_script(image: str, name: str, release: str, digest: str) -> str:
+    """Host shell script: pull `image` with Tart `release` into a Tart home
+    of its own, clone it into the VM `name` there, move that VM into the
+    host's Tart home, and delete the old Tart and its image cache. The
+    work folder sits beside the VMs, so the move is a rename."""
+    work = '"$HOME/.tart/legacy-pull"'
+    url = LEGACY_TART_URL.format(release=release)
+    return f"""set -eu
+work={work}
+rm -rf "$work"
+mkdir -p "$work/home" "$HOME/.tart/vms"
+trap 'rm -rf "$work"' EXIT
+curl -fsSL -o "$work/tart.tar.gz" {shlex.quote(url)}
+echo {shlex.quote(digest + "  " + "tart.tar.gz")} > "$work/tart.sha256"
+(cd "$work" && shasum -a 256 -c tart.sha256)
+tar -xzf "$work/tart.tar.gz" -C "$work"
+legacy="$work/tart.app/Contents/MacOS/tart"
+"$legacy" --version
+TART_HOME="$work/home" "$legacy" clone {shlex.quote(image)} {shlex.quote(name)}
+test ! -e "$HOME/.tart/vms/"{shlex.quote(name)}
+mv "$work/home/vms/"{shlex.quote(name)} "$HOME/.tart/vms/"{shlex.quote(name)}
+"""
 
 
 def log(message: str) -> None:
@@ -189,6 +233,25 @@ class Host:
             tail = self.sh(f"tail -n 20 \"$HOME/.tart/logs/{name}.log\"", check=False).stdout
             raise Failure(f"{name} got no IP address within {timeout} s; tart run said:\n{tail}")
         return result.stdout.strip()
+
+    def guest_password_sh(self, ip: str, command: str, check: bool = True, **options):
+        """Run `command` in the guest over SSH from the host, signed in with
+        the base image's password. The macOS 12 base image has no Tart guest
+        agent, so the golden build reaches it this way until the guest
+        accepts the keys."""
+        askpass = f"#!/bin/sh\necho {GUEST_PASSWORD}\n"
+        # ssh keeps the first value of an option, so these come first.
+        ssh = quote([
+            "ssh", "-o", "BatchMode=no", "-o", "PubkeyAuthentication=no",
+            "-o", "PreferredAuthentications=password,keyboard-interactive",
+            "-o", "NumberOfPasswordPrompts=1", *GUEST_SSH_OPTIONS, f"{GUEST_USER}@{ip}", command,
+        ])
+        return self.sh(
+            'askpass="$(mktemp)"; trap \'rm -f "$askpass"\' EXIT; '
+            f'printf {shlex.quote(askpass)} > "$askpass"; chmod 700 "$askpass"; '
+            f'SSH_ASKPASS="$askpass" SSH_ASKPASS_REQUIRE=force DISPLAY=:0 {ssh}',
+            check=check, **options,
+        )
 
     def stop_and_delete(self, name: str) -> None:
         if name in self.running():
@@ -438,8 +501,13 @@ def golden(host: Host, options) -> int:
     host.ensure_capacity()
     keys = public_keys(options.authorized_keys)
     started = time.monotonic()
-    log(f"cloning {image} into {name} (pulls the image first if needed)")
-    host.tart("clone", image, name, capture=False)
+    if options.version in LEGACY_TART:
+        release, digest = LEGACY_TART[options.version]
+        log(f"cloning {image} into {name} with Tart {release}, which reads its disk layout")
+        host.sh(legacy_clone_script(image, name, release, digest), capture=False)
+    else:
+        log(f"cloning {image} into {name} (pulls the image first if needed)")
+        host.tart("clone", image, name, capture=False)
     host.tart(
         "set", name, "--cpu", str(options.cpus), "--memory", str(options.memory * 1024), "--display", DISPLAY,
     )
@@ -447,20 +515,33 @@ def golden(host: Host, options) -> int:
         host.start(name)
         ip = host.ip(name, 300)
         log(f"{name} is at {ip}; waiting for the guest agent")
-        deadline = time.monotonic() + 300
+        started_waiting = time.monotonic()
+        deadline = started_waiting + 300
+        agent = True
         while host.tart("exec", name, "true", check=False).returncode != 0:
+            # An image without the agent (macOS 12) is reached with its
+            # password once SSH has answered for a minute without the agent.
+            if (time.monotonic() - started_waiting > 60
+                    and host.guest_password_sh(ip, "true", check=False).returncode == 0):
+                agent = False
+                log("the guest has no Tart guest agent; setting it up over SSH with its password")
+                break
             if time.monotonic() > deadline:
                 raise Failure("the Tart guest agent did not answer within 300 s")
             time.sleep(3)
-        setup = host.sh(
-            "tart exec -i " + shlex.quote(name) + " /bin/bash -s", input=golden_setup_script(keys),
-        )
+        if agent:
+            setup = host.sh(
+                "tart exec -i " + shlex.quote(name) + " /bin/bash -s", input=golden_setup_script(keys),
+            )
+        else:
+            setup = host.guest_password_sh(ip, "/bin/bash -s", input=golden_setup_script(keys))
         log("guest setup:\n" + setup.stdout.strip())
         guest = Guest(host, ip)
         guest.wait_for_ssh(120)
         guest.wait_for_desktop(300)
-        # Over SSH, so that the alert names the SSH session.
-        log(guest.sh("/bin/bash -s", input=APPROVAL_SCRIPT).stdout.strip())
+        if postpones_capture_alert(options.version):
+            # Over SSH, so that the alert names the SSH session.
+            log(guest.sh("/bin/bash -s", input=APPROVAL_SCRIPT).stdout.strip())
         log("SSH with the key works; shutting the guest down")
         guest.sh("sudo shutdown -h now", check=False)
         deadline = time.monotonic() + 180

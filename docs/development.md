@@ -478,14 +478,36 @@ The VMs run with [Tart](https://github.com/cirruslabs/tart) 2.42.0, licensed
 under FSL-1.1-ALv2, which permits internal use with no limit on hosts or
 cores. Tart is unpacked from its signed release into `~/.tart/app` on the
 host, because Homebrew refuses to install while the host's Command Line
-Tools are older than its macOS; its VMs live in `~/.tart/vms`. Two golden
+Tools are older than its macOS; its VMs live in `~/.tart/vms`. The golden
 images stay on the host, built from the Cirrus Labs base images:
-`arcforge-macos15-golden` from `ghcr.io/cirruslabs/macos-sequoia-base`
-(macOS 15.7.7, 24G720 when built) and `arcforge-macos26-golden` from
-`ghcr.io/cirruslabs/macos-tahoe-base` (macOS 26.6.2, 25G83). Each has 4
-CPUs, 8 GB of memory, a 1920×1080 display and about 30 GB of disk; the user
-`admin` (password `admin`) logs in automatically, the screen never locks
-or sleeps, and System Integrity Protection is off.
+
+| Golden image | Base image | macOS when built | Disk in use |
+| --- | --- | --- | --- |
+| `arcforge-macos12-golden` | `ghcr.io/cirruslabs/macos-monterey-base` | 12.5.1 (21G83) | 22 GB |
+| `arcforge-macos13-golden` | `ghcr.io/cirruslabs/macos-ventura-base` | 13.7.4 (22H420) | 31 GB |
+| `arcforge-macos14-golden` | `ghcr.io/cirruslabs/macos-sonoma-base` | 14.8.7 (23J520) | 28 GB |
+| `arcforge-macos15-golden` | `ghcr.io/cirruslabs/macos-sequoia-base` | 15.7.7 (24G720) | 31 GB |
+| `arcforge-macos26-golden` | `ghcr.io/cirruslabs/macos-tahoe-base` | 26.6.2 (25G83) | 32 GB |
+
+Each has 4 CPUs, 8 GB of memory and a 1920×1080 display; the user `admin`
+(password `admin`) logs in automatically, the screen never locks or
+sleeps, and System Integrity Protection is off. The macOS 12 image has
+only Apple's Python 3.8.9 and Swift 5.6, so a script meant to run there
+must not need anything newer.
+
+There is no macOS 11 image: Apple's Virtualization framework runs macOS
+guests on Apple silicon from macOS 12 on
+([Eclectic Light](https://eclecticlight.co/2026/04/29/virtualisation-on-apple-silicon-macs-is-different/)),
+and Cirrus Labs publish no Big Sur base image. Testing on 11 needs a Mac
+that boots it.
+
+The Monterey base image still uses Tart's first disk layout, which Tart
+2.32 and later no longer read. For that image the script downloads the
+Tart 2.31.0 release into a temporary folder on the host, checks its
+SHA-256, clones the image with it into a separate Tart home, moves the VM
+into `~/.tart/vms` and deletes the folder; Tart 2.42.0 runs the VM. The
+Monterey image also has no Tart guest agent, so the golden build sets it
+up over SSH with the password, from the developer Mac.
 
 The privacy grants are written into the system and user TCC databases of
 the golden image, which SIP being off allows: Accessibility, Screen
@@ -497,8 +519,9 @@ every process an SSH session starts, such as `python3`, `osascript`,
 the Tart guest agent. macOS 15 and later also ask every 30 days whether a
 process may bypass the private window picker. The golden build takes one
 capture over SSH, dismisses that alert and moves the date in replayd's
-`ScreenCaptureApprovals.plist` to 2100. Clones start with every grant in
-place and show no prompt.
+`ScreenCaptureApprovals.plist` to 2100; macOS 12 to 14 do not ask, and
+their golden build skips that step. Clones start with every grant in place
+and show no prompt.
 
 `scripts/macos_test_vm.py` runs on a developer Mac and reaches the host
 and the guests over SSH, with the host as the jump host. `run` clones a
@@ -531,8 +554,8 @@ about 6.5 minutes from clone to delete, 5.5 of them in the check.
 
 `--keep` leaves the clone running for `python3 scripts/macos_test_vm.py
 ssh CLONE`, `status` lists the VMs and their disk use, and `clean` deletes
-every clone. To reset a golden image, rebuild it; the base image (25 to
-27 GB) is downloaded again and deleted afterwards:
+every clone. To reset a golden image, rebuild it; the base image (18 to
+27 GB compressed) is downloaded again and deleted afterwards:
 
 ```sh
 python3 scripts/macos_test_vm.py golden 15 --rebuild
