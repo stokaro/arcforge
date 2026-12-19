@@ -75,6 +75,15 @@ function Invoke-Probe {
     try { return ($text | ConvertFrom-Json) } catch { return [pscustomobject]@{ raw = $text } }
 }
 
+# File text as a plain string. Get-Content attaches its provider and drive
+# to each string, and ConvertTo-Json then walks those without end.
+function Read-Text([string]$Path) {
+    try {
+        $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
+        try { (New-Object IO.StreamReader $stream).ReadToEnd() } finally { $stream.Dispose() }
+    } catch { '' }
+}
+
 function Free-Bytes { (New-Object IO.DriveInfo ($Work.Substring(0, 1))).AvailableFreeSpace }
 
 function Explorer-Memory {
@@ -561,7 +570,7 @@ try {
         $process = Start-Process -FilePath $userProbe -ArgumentList $Arguments -Credential $credential -LoadUserProfile `
             -WorkingDirectory $userWork -RedirectStandardOutput $out -RedirectStandardError (Join-Path $userWork "$Name.err.txt") -PassThru
         if (-not $process.WaitForExit(60000)) { try { $process.Kill() } catch { }; Step "  $Name did not end in 60 s" }
-        $text = if (Test-Path -LiteralPath $out) { (Get-Content -LiteralPath $out -Raw) } else { '' }
+        $text = Read-Text $out
         try { $text | ConvertFrom-Json } catch { [pscustomobject]@{ raw = $text; exit_code = $process.ExitCode } }
     }
     $standard.index_as_user = (Invoke-AsUser 'whoami' @('index', (Join-Path $userWork 'names.zip'))).entries
@@ -596,7 +605,8 @@ try {
             $reader = Start-Process -FilePath $Probe -ArgumentList @('read', (Join-Path $root 'Photos\red.bmp')) -PassThru `
                 -RedirectStandardOutput $out -RedirectStandardError "$out.err" -NoNewWindow
             if ($reader.WaitForExit(60000)) {
-                $entry.read_by_admin = try { Get-Content -LiteralPath $out -Raw | ConvertFrom-Json } catch { (Get-Content -LiteralPath $out -Raw) }
+                $text = Read-Text $out
+                $entry.read_by_admin = try { $text | ConvertFrom-Json } catch { $text }
             } else {
                 try { $reader.Kill() } catch { }
                 $entry.read_by_admin = 'no answer in 60 s'
@@ -607,8 +617,8 @@ try {
         } elseif (-not $process.HasExited) { $process.Kill() }
         $entry.exit_code = $(if ($process.HasExited) { $process.ExitCode } else { $null })
         $entry.log = @(Read-Log $log | Where-Object { $_.event -in 'registered', 'ready', 'stopped' })
-        $entry.stderr = (Get-Content -LiteralPath (Join-Path $userWork "$mode.stderr.txt") -Raw -ErrorAction SilentlyContinue)
-        $entry.stdout_tail = @(Get-Content -LiteralPath (Join-Path $userWork "$mode.stdout.txt") -Tail 3 -ErrorAction SilentlyContinue)
+        $entry.stderr = Read-Text (Join-Path $userWork "$mode.stderr.txt")
+        $entry.stdout_tail = @((Read-Text (Join-Path $userWork "$mode.stdout.txt")) -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 3)
         $entry.root_left = (Test-Path -LiteralPath $root)
         $standard[$mode] = $entry
         Save 'standard-user' $standard
