@@ -18,6 +18,19 @@
 //   verify-password USER
 //                       check $ARCFORGE_PROMPT_PASSWORD for the local USER
 //                       through Open Directory
+//   act PID ACTION ROLE TEXT
+//                       the first Accessibility element of PID's windows
+//                       with that role whose title, description, value or
+//                       identifier is TEXT, or starts with TEXT before a
+//                       final `*`: perform ACTION on it, such as AXPress or
+//                       AXShowMenu, after scrolling it into view unless it
+//                       is a menu item; with ACTION `read`, only describe
+//                       it, a check box's value included. A check box
+//                       without a title of its own, as in a table of
+//                       System Preferences, is found by the text beside it
+//                       in its cell or row. AXShowMenu waits
+//                       while the menu is open, so it reports error -25204
+//                       (cannot complete) once the messaging timeout passes
 //   drag PID TITLE X1 Y1 X2 Y2
 //                       drag with the mouse from one screen point to another
 //                       inside PID's window TITLE, as a user drags an icon;
@@ -199,7 +212,7 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 // at all, so one slow app cannot stall a whole tree walk.
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 2.0)
 guard let command = arguments.first else {
-    fail("expected handlers, files, window, windows, trash, ui, show, press, credentials, verify-password or drag")
+    fail("expected handlers, files, window, windows, trash, ui, show, press, act, credentials, verify-password or drag")
 }
 let workspace = NSWorkspace.shared
 
@@ -316,6 +329,61 @@ case "show", "press":
         let pressed = AXUIElementPerformAction(button, kAXPressAction as CFString)
         emit(["status": pressed == .success ? "pressed" : "refused", "error": pressed.rawValue])
     }
+case "act":
+    guard arguments.count == 5, let pid = Int32(arguments[1]) else {
+        fail("act takes a process ID, an action, a role and a text")
+    }
+    let (action, role, wanted) = (arguments[2], arguments[3], arguments[4])
+    let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXIdentifierAttribute]
+    func matches(_ value: String?) -> Bool {
+        guard let value = value else { return false }
+        return wanted.hasSuffix("*") ? value.hasPrefix(String(wanted.dropLast())) : value == wanted
+    }
+    /// The static texts in the cell or row of an untitled check box.
+    func label(_ element: AXUIElement) -> [String] {
+        guard text(element, kAXRoleAttribute) == "AXCheckBox",
+              text(element, kAXTitleAttribute) == nil, text(element, kAXDescriptionAttribute) == nil
+        else { return [] }
+        var parent = attribute(element, kAXParentAttribute)
+        for _ in 0..<2 {
+            guard let current = parent, CFGetTypeID(current) == AXUIElementGetTypeID() else { break }
+            let node = current as! AXUIElement
+            let texts = elements(under: [node], limit: 40).map(\.0)
+                .filter { text($0, kAXRoleAttribute) == "AXStaticText" }
+                .compactMap { text($0, kAXValueAttribute) }
+            if !texts.isEmpty {
+                return texts
+            }
+            parent = attribute(node, kAXParentAttribute)
+        }
+        return []
+    }
+    let matching = elements(of: pid).map(\.0).filter { element in
+        text(element, kAXRoleAttribute) == role
+            && (names.contains { matches(text(element, $0)) } || label(element).contains(where: matches))
+    }
+    guard let element = matching.first else {
+        emit(["status": "absent", "trusted": AXIsProcessTrusted()])
+        exit(1)
+    }
+    var result: [String: Any] = [
+        "matching": matching.count, "element": describe(element, 0) ?? [:], "label": label(element),
+    ]
+    // A check box's value is a number, which `describe` leaves out.
+    if let number = attribute(element, kAXValueAttribute) as? NSNumber {
+        result["number"] = number.intValue
+    }
+    if action == "read" {
+        result["status"] = "observed"
+    } else {
+        if role != "AXMenuItem" {
+            _ = scrollIntoView(element)
+        }
+        let performed = AXUIElementPerformAction(element, action as CFString)
+        result["status"] = performed == .success ? "performed" : "refused"
+        result["error"] = performed.rawValue
+    }
+    emit(result)
 case "credentials":
     guard arguments.count == 2, let pid = Int32(arguments[1]) else {
         fail("credentials takes a process ID")

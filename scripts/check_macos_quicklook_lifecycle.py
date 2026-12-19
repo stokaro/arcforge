@@ -128,10 +128,50 @@ COMPETITOR_PROCESS = "competitor-preview"
 COMPETITOR_PREFIX = "ArcForge lifecycle competitor:"
 COMPETITOR_TYPES = ["public.zip-archive", "org.7-zip.7-zip-archive"]
 SETTINGS_PANE = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+EXTENSIONS_PANE_12 = "/System/Library/PreferencePanes/Extensions.prefPane"
 # The file each scene previews, and which extensions declare its type.
 FIXTURES = {"tar": "Lifecycle.tar", "zip": "Lifecycle.zip", "7z": "Lifecycle.7z"}
 EXTENSION_LAUNCH = re.compile(r"xpcservice<([A-Za-z0-9._-]+)\(")
 ELECTION_MARKS = "+-=!?"
+
+
+def legacy_settings_route(major: int) -> str:
+    """Where macOS 14 and earlier list the Quick Look extensions."""
+    if major <= 12:
+        return "System Preferences > Extensions > Quick Look"
+    return "System Settings > Privacy & Security > Extensions > Quick Look"
+
+
+def select_list_row(process: str, title: str) -> str:
+    """Select the row of a list in `process` that shows `title`, as a click
+    does: the categories of System Preferences' Extensions pane."""
+    return osascript(f'''
+on findRow(parentElement, depth)
+    tell application "System Events"
+        repeat with child in (UI elements of parentElement)
+            try
+                if role of child is "AXRow" then
+                    repeat with cell in (UI elements of child)
+                        repeat with item_ in ((UI elements of cell) & {{cell}})
+                            if (value of item_ as text) is "{title}" or (name of item_ as text) is "{title}" then
+                                set selected of child to true
+                                return "selected"
+                            end if
+                        end repeat
+                    end repeat
+                end if
+            end try
+            if depth < 8 then
+                set found to my findRow(child, depth + 1)
+                if found is "selected" then return found
+            end if
+        end repeat
+    end tell
+    return "absent"
+end findRow
+tell application "System Events" to tell process "{process}"
+    return my findRow(window 1, 0)
+end tell''', timeout=120).stdout.strip()
 
 
 def parse_pluginkit(text: str) -> list:
@@ -287,6 +327,7 @@ class Lifecycle:
         self.competitor = None
         self.created_user_applications = False
         self.enabled_gatekeeper = False
+        self.major = int(platform.mac_ver()[0].split(".")[0])
 
     # Helpers.
 
@@ -520,7 +561,8 @@ tell application "System Events" to key code 49'''
     def gatekeeper_alert(self) -> dict | None:
         """Gatekeeper's alert, if one is up: its text, then Done, which
         leaves the app where it is (never Return: the default button is Move
-        to Trash)."""
+        to Trash). macOS 14 and earlier show OK instead, which also leaves
+        the app in place."""
         if not self.pids("CoreServicesUIAgent"):
             return None
         texts = osascript('''
@@ -529,7 +571,7 @@ tell application "System Events" to tell process "CoreServicesUIAgent"
     set found to {}
     repeat with candidate in windows
         -- Not the "Verifying" progress window that comes first on Intel.
-        if (exists button "Done" of candidate) or (exists button "Cancel" of candidate) then
+        if (exists button "Done" of candidate) or (exists button "Cancel" of candidate) or (exists button "OK" of candidate) then
             repeat with item_ in (static texts of candidate)
                 set end of found to (value of item_ as text)
             end repeat
@@ -542,10 +584,11 @@ end tell''', timeout=30).stdout.strip()
             return None
         self.screen(f"gatekeeper-alert-{int(time.time())}")
         # Done in Gatekeeper's alert; Cancel in the prompt macOS shows for
-        # a downloaded app when Gatekeeper does not assess apps.
+        # a downloaded app when Gatekeeper does not assess apps; OK in the
+        # alert of macOS 14 and earlier.
         clicked = osascript('''
 tell application "System Events" to tell process "CoreServicesUIAgent"
-    repeat with label in {"Done", "Cancel"}
+    repeat with label in {"Done", "Cancel", "OK"}
         repeat with candidate in windows
             if exists button (label as text) of candidate then
                 click button (label as text) of candidate
@@ -554,7 +597,7 @@ tell application "System Events" to tell process "CoreServicesUIAgent"
         end repeat
     end repeat
 end tell
-return "no Done or Cancel button"''', timeout=30).stdout.strip()
+return "no Done, Cancel or OK button"''', timeout=30).stdout.strip()
         return {"text": texts.splitlines(), "dismissed": clicked}
 
     # Installing and removing.
@@ -870,6 +913,8 @@ return "no Done or Cancel button"''', timeout=30).stdout.strip()
         user turned it on (pluginkit's election `+`), also when Quick Look
         uses the extension by default, so turning it off from the default
         takes two presses there: on, then off."""
+        if self.major < 15:
+            return self.extensions_list(enable, name)
         result = {"route": "System Settings", "target": "on" if enable else "off"}
         run("open", SETTINGS_PANE, check=False)
         shown = self.wait(lambda: osascript(
@@ -966,6 +1011,70 @@ end tell'''
         result["election_after"] = self.election()
         result["status"] = "changed"
         return result
+
+    def extensions_list(self, enable: bool, name: str) -> dict:
+        """macOS 14 and earlier: ArcForge's check box in the Quick Look
+        list of Extensions, under System Settings > Privacy & Security
+        (Extensions is at the bottom) on macOS 13 and 14, and in System
+        Preferences on macOS 12. The check box is named after the
+        extension, ArcForge Quick Look. At the default election it is on
+        on macOS 12 and 14 but off on macOS 13, as the switch of macOS 15
+        is, so there turning it off takes on, then off."""
+        owner = "System Preferences" if self.major <= 12 else "System Settings"
+        result = {"route": legacy_settings_route(self.major), "target": "on" if enable else "off"}
+        if self.major <= 12:
+            run("open", "-b", "com.apple.systempreferences", EXTENSIONS_PANE_12, check=False)
+        else:
+            run("open", install.SECURITY_PANE, check=False)
+        pid = self.wait(lambda: self.pids(owner), 20)
+        if not pid:
+            return {**result, "status": "unavailable", "reason": f"{owner} did not start"}
+        pid = pid[0]
+        time.sleep(3)
+        if self.major <= 12:
+            result["quick_look"] = select_list_row(owner, "Quick Look")
+        else:
+            result["extensions"] = self.wait(lambda: self.query("act", pid, "AXPress", "AXButton", "Extensions")
+                                             .get("status") == "performed", 20, 2)
+            time.sleep(3)
+            result["quick_look"] = self.query("act", pid, "AXPress", "AXButton", "Quick Look*").get("status")
+        time.sleep(3)
+        box = self.wait(lambda: (lambda found: found if found.get("status") == "observed" else None)(
+            self.query("act", pid, "read", "AXCheckBox", "ArcForge*")), 20, 2) or {}
+        result["switch_before"] = box.get("number")
+        result["capture_before"] = self.window_capture(owner, f"{name}-before")
+        if box.get("number") not in (0, 1):
+            result["screen"] = self.screen(f"{name}-unavailable")
+            self.close_extensions_list(owner, pid)
+            return {**result, "status": "unavailable", "reason": f"no ArcForge check box: {box}"}
+        election = self.election()
+        wanted = 1 if enable else 0
+        clicks = 0
+        current = box["number"]
+        if not enable and current == 0 and election != "-":
+            self.query("act", pid, "AXPress", "AXCheckBox", "ArcForge*")
+            clicks += 1
+            time.sleep(2)
+            current = self.query("act", pid, "read", "AXCheckBox", "ArcForge*").get("number")
+        if current != wanted:
+            self.query("act", pid, "AXPress", "AXCheckBox", "ArcForge*")
+            clicks += 1
+            time.sleep(2)
+        result["clicks"] = clicks
+        result["election_before"] = election
+        result["switch_after"] = self.query("act", pid, "read", "AXCheckBox", "ArcForge*").get("number")
+        result["capture_after"] = self.window_capture(owner, f"{name}-after")
+        self.close_extensions_list(owner, pid)
+        time.sleep(2)
+        result["election_after"] = self.election()
+        result["status"] = "changed"
+        return result
+
+    def close_extensions_list(self, owner: str, pid: int) -> None:
+        self.query("press", pid, "Done")
+        time.sleep(1)
+        osascript(f'tell application "{owner}" to quit', timeout=30)
+        self.wait(lambda: not self.pids(owner), 10)
 
     def close_settings(self) -> None:
         osascript('''
