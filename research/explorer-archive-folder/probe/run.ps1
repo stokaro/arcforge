@@ -39,6 +39,7 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr context, uint flags);
+    [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     public static uint Process(IntPtr window) { uint id; GetWindowThreadProcessId(window, out id); return id; }
@@ -83,13 +84,18 @@ function Explorer-Memory {
     }
 }
 
-function Step([string]$Text) { Write-Output ("{0:HH:mm:ss} {1}" -f (Get-Date), $Text) }
+# Progress goes straight to standard output, never into a function's result.
+function Step([string]$Text) { [Console]::Out.WriteLine(("{0:HH:mm:ss} {1}" -f (Get-Date), $Text)) }
 
 # Close Explorer windows, and message boxes that Explorer left open.
 function Close-Explorers {
     $shells = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
     foreach ($window in [Desk]::Find('#32770')) {
-        if ($shells -contains [Desk]::Process($window)) { [void][Desk]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+        $title = [Desk]::Title($window)
+        if (($shells -contains [Desk]::Process($window)) -and $title -match 'zipped|Error') {
+            Step "closing the message box '$title'"
+            [void][Desk]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        }
     }
     foreach ($window in [Desk]::Find('CabinetWClass')) { [void][Desk]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
     Start-Sleep -Milliseconds 700
@@ -123,9 +129,12 @@ function Save-Window([IntPtr]$Window, [string]$Path) {
     try {
         # The window's own rendering, so nothing that covers it is captured;
         # the screen only if the window cannot render itself.
-        $context = $drawing.GetHdc()
-        $printed = [Desk]::PrintWindow($Window, $context, 2)
-        $drawing.ReleaseHdc($context)
+        $printed = $false
+        if (-not [Desk]::IsHungAppWindow($Window)) {
+            $context = $drawing.GetHdc()
+            $printed = [Desk]::PrintWindow($Window, $context, 2)
+            $drawing.ReleaseHdc($context)
+        }
         if (-not $printed) { $drawing.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object Drawing.Size $width, $height)) }
         $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
     } finally { $drawing.Dispose(); $bitmap.Dispose() }
@@ -168,6 +177,7 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch
     [void][Desk]::SetForegroundWindow($window)
     $count = $null; $countMs = $null; $last = $null
     while ($clock.Elapsed.TotalSeconds -lt $ExplorerTimeout) {
+        if ([Desk]::IsHungAppWindow($window)) { Start-Sleep -Milliseconds 200; continue }
         try { $status = Read-ItemCount $window } catch { $status = $null }
         if ($status) {
             $last = $status.text
@@ -251,10 +261,10 @@ function Sync-Roots {
 }
 
 # ---------------------------------------------------------------- system
-# Hosted Windows 11 images can show the first-run privacy screen over the
-# desktop. It belongs to the runner's setup, so it is closed.
-Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
-    ForEach-Object { Step "closing the first-run screen ($($_.ProcessName))"; Stop-Process -Id $_.Id -Force }
+# The hosted Windows 11 image shows its first-run privacy screen over the
+# desktop. Ending its processes left Explorer unable to open a folder, so
+# it stays, and windows are captured with PrintWindow, which draws the
+# window itself and not what covers it.
 $os = Get-CimInstance Win32_OperatingSystem
 $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
