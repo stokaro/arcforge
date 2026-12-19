@@ -7,19 +7,23 @@
 //! stamp must stay the same while the file is read whenever it is available.
 //! Windows denies competing write handles during the stream.
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::fs::{Metadata, OpenOptions};
+use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::ambient_authority;
+use cap_std::fs::{Dir, Metadata, OpenOptions};
 use crc32fast::Hasher;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 use sha2::{Digest, Sha256};
 
 use super::super::folder;
-use super::super::inputs::{DiskLink, InputStamp, link_parent, link_text, read_disk_link};
+use super::super::inputs::{
+    DiskLink, InputStamp, directory_stamp, folder_stamp_in, link_text, read_disk_link,
+};
 use super::super::zip_metadata::EntryTime;
 use super::super::{
     ArchiveEntry, ArchiveError, ArchivePassword, CancellationToken, EntryKind, StagedInput,
@@ -332,21 +336,40 @@ impl<W: Write> Write for Sealed<'_, W> {
 
 /// Open a staged file by its path without following a link, and check that
 /// it is still the staged version. Returns the file and its change time.
-fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), ArchiveError> {
-    let path = &input.source;
-    let (Some(parent), Some(leaf)) = (path.parent(), path.file_name()) else {
-        return Err(unavailable(input, "is not a path to a file".into()));
-    };
+/// The folder that holds `path`, `.` for a bare name, and the name in it.
+fn parent_and_name(path: &Path) -> Option<(&Path, &OsStr)> {
+    let (parent, name) = (path.parent()?, path.file_name()?);
     let parent = if parent.as_os_str().is_empty() {
         Path::new(".")
     } else {
         parent
     };
-    let open_error = |error: io::Error| match error.kind() {
+    Some((parent, name))
+}
+
+fn open_error(input: &StagedInput, error: &io::Error) -> ArchiveError {
+    match error.kind() {
         io::ErrorKind::NotFound => unavailable(input, "no longer exists".into()),
-        _ => unreadable(input, &error),
+        _ => unreadable(input, error),
+    }
+}
+
+fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), ArchiveError> {
+    let Some((parent, leaf)) = parent_and_name(&input.source) else {
+        return Err(unavailable(input, "is not a path to a file".into()));
     };
-    let directory = folder::open(parent).map_err(open_error)?;
+    let directory = folder::open(parent).map_err(|error| open_error(input, &error))?;
+    open_input_in(&directory, leaf, input)
+}
+
+/// Open `input`, the file `leaf` in `directory`, without following a link,
+/// and check that it is the file staged.
+fn open_input_in(
+    directory: &Dir,
+    leaf: &OsStr,
+    input: &StagedInput,
+) -> Result<(File, Option<(i64, i64)>), ArchiveError> {
+    let open_error = |error: io::Error| open_error(input, &error);
     // Opening a device or a pipe can block or have effects of its own, so
     // look before opening.
     if !directory
@@ -383,12 +406,194 @@ pub(in crate::archive) fn copy_verified(
     cancel: &CancellationToken,
     sink: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<u32, ArchiveError> {
-    let (mut file, opened) = open_input(input)?;
+    let opened = open_input(input)?;
+    copy_opened(opened, input, cancel, sink)
+}
+
+fn copy_opened(
+    (mut file, opened): (File, Option<(i64, i64)>),
+    input: &StagedInput,
+    cancel: &CancellationToken,
+    sink: impl FnMut(&[u8]) -> io::Result<()>,
+) -> Result<u32, ArchiveError> {
     let crc32 = read_all(&mut file, input, &|| cancel.check(), sink)?;
     if check_unchanged(&file, input)?.change_time != opened {
         return Err(changed(input));
     }
     Ok(crc32)
+}
+
+/// The folders a writer reads a plan's inputs through, each opened once
+/// (#876).
+///
+/// A plan lists a folder before what it holds. The writer enters a planned
+/// folder ([`Self::enter_directory`]) through the folder that holds it,
+/// without following a link, and requires the folder that was planned: the
+/// same identity and permissions. The files, links and folders in it are
+/// then opened through its handle, so a folder put in a planned one's place
+/// after planning is never read, and a path is not looked up again for each
+/// input. When the writer leaves a planned folder, the folder that holds it
+/// must still hold it under its name: one moved or replaced while it was
+/// read stops the write, whatever its files are. The folder of an input the
+/// user named, and of any input not read in the plan's order, is opened by
+/// its path, as the plan opened it. On Windows the opens through a folder
+/// are relative to its handle as well (`NtCreateFile` with a root
+/// directory), and a folder open there cannot be renamed or deleted.
+#[derive(Default)]
+pub(in crate::archive) struct InputFolders {
+    /// The folders open, each but the first in the one before it, unless
+    /// it was opened by its path.
+    open: Vec<OpenFolder>,
+}
+
+struct OpenFolder {
+    path: PathBuf,
+    directory: Dir,
+    /// The stamp of the planned folder this is, which is checked again
+    /// when the writer leaves it. `None` for a folder opened by its path.
+    planned: Option<InputStamp>,
+}
+
+impl InputFolders {
+    /// Check that `input`, a planned folder, is still the folder that was
+    /// planned, and open it for the inputs in it.
+    pub(in crate::archive) fn enter_directory(
+        &mut self,
+        input: &StagedInput,
+    ) -> Result<(), ArchiveError> {
+        let replaced = || {
+            unavailable(
+                input,
+                "is no longer the directory selected for review".into(),
+            )
+        };
+        let directory = if parent_and_name(&input.source).is_some() {
+            let (parent, name) = self.folder_of(input)?;
+            parent.open_dir_nofollow(name).map_err(|error| {
+                if error.kind() != io::ErrorKind::NotFound
+                    && parent
+                        .symlink_metadata(name)
+                        .is_ok_and(|metadata| !metadata.is_dir())
+                {
+                    replaced()
+                } else {
+                    open_error(input, &error)
+                }
+            })?
+        } else {
+            // A folder named without a last name, such as `.` or `/`, is
+            // opened by its path, as the plan opened it.
+            self.leave_outside(&input.source)?;
+            Dir::open_ambient_dir(&input.source, ambient_authority())
+                .map_err(|error| open_error(input, &error))?
+        };
+        let (metadata, stamp) =
+            directory_stamp(&directory).map_err(|error| unreadable(input, &error))?;
+        if !metadata.is_dir() || !input.stamp.same_file(stamp) {
+            return Err(replaced());
+        }
+        input.verify_permissions(&metadata)?;
+        self.open.push(OpenFolder {
+            path: input.source.clone(),
+            directory,
+            planned: Some(input.stamp),
+        });
+        Ok(())
+    }
+
+    /// Stream `input`, a planned file, as [`copy_verified`] does, opened
+    /// through its folder.
+    pub(in crate::archive) fn copy_verified(
+        &mut self,
+        input: &StagedInput,
+        cancel: &CancellationToken,
+        sink: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<u32, ArchiveError> {
+        let (directory, name) = self.folder_of(input)?;
+        let opened = open_input_in(directory, name, input)?;
+        copy_opened(opened, input, cancel, sink)
+    }
+
+    /// Read `input`, a planned link, again as [`verify_link_in`] does,
+    /// through its folder.
+    pub(in crate::archive) fn verify_link<'a>(
+        &mut self,
+        input: &'a StagedInput,
+    ) -> Result<&'a str, ArchiveError> {
+        let (directory, name) = self.folder_of(input)?;
+        verify_link_in(directory, name, input)
+    }
+
+    /// Leave every folder, checking each planned one. The writer calls this
+    /// after its last input, before it reads its archive back.
+    pub(in crate::archive) fn finish(&mut self) -> Result<(), ArchiveError> {
+        while !self.open.is_empty() {
+            self.leave()?;
+        }
+        Ok(())
+    }
+
+    /// The open folder that holds `input`, and the name of `input` in it.
+    /// The folders that do not hold it are left first.
+    fn folder_of<'a>(&mut self, input: &'a StagedInput) -> Result<(&Dir, &'a OsStr), ArchiveError> {
+        let Some((parent, name)) = parent_and_name(&input.source) else {
+            return Err(unavailable(input, "is not a path to a file".into()));
+        };
+        self.leave_outside(parent)?;
+        if self.open.last().is_none_or(|folder| folder.path != parent) {
+            let directory = folder::open(parent).map_err(|error| open_error(input, &error))?;
+            self.open.push(OpenFolder {
+                path: parent.to_path_buf(),
+                directory,
+                planned: None,
+            });
+        }
+        match self.open.last() {
+            Some(folder) => Ok((&folder.directory, name)),
+            None => Err(unavailable(input, "has no folder to be read from".into())),
+        }
+    }
+
+    /// Leave the folders that do not hold `path`.
+    fn leave_outside(&mut self, path: &Path) -> Result<(), ArchiveError> {
+        while self
+            .open
+            .last()
+            .is_some_and(|folder| !path.starts_with(&folder.path))
+        {
+            self.leave()?;
+        }
+        Ok(())
+    }
+
+    /// Close the innermost folder. A planned one must still be the folder
+    /// of its name in the folder that holds it.
+    fn leave(&mut self) -> Result<(), ArchiveError> {
+        let Some(folder) = self.open.pop() else {
+            return Ok(());
+        };
+        let Some(planned) = folder.planned else {
+            return Ok(());
+        };
+        drop(folder.directory);
+        let moved = || ArchiveError::InputUnavailable {
+            path: folder.path.to_string_lossy().into_owned(),
+            reason: "was moved or replaced while its contents were read".into(),
+        };
+        // A planned folder is opened in the folder below it, unless it was
+        // opened by its path.
+        let parent = self.open.last().filter(|parent| {
+            parent_and_name(&folder.path).is_some_and(|(path, _)| path == parent.path)
+        });
+        let current = match (parent, folder.path.file_name()) {
+            (Some(parent), Some(name)) => folder_stamp_in(&parent.directory, name, &folder.path),
+            _ => InputStamp::read_path(&folder.path),
+        };
+        match current {
+            Ok((metadata, stamp)) if metadata.is_dir() && planned.same_file(stamp) => Ok(()),
+            _ => Err(moved()),
+        }
+    }
 }
 
 /// A planned disk file read in chunks with the checks of [`copy_verified`],
@@ -519,21 +724,21 @@ pub(in crate::archive) fn verify_directory(input: &StagedInput) -> Result<(), Ar
 /// folder, and check that it is still the link that was staged: the same
 /// link with the same time, and the same target. Returns the target, which
 /// is all a writer stores of a link.
-pub(in crate::archive) fn verify_link(input: &StagedInput) -> Result<&str, ArchiveError> {
+fn verify_link_in<'a>(
+    parent: &Dir,
+    leaf: &OsStr,
+    input: &'a StagedInput,
+) -> Result<&'a str, ArchiveError> {
     let Some(target) = input.link.as_deref() else {
         return Err(unavailable(input, "is not a link".into()));
     };
-    let open_error = |error: io::Error| match error.kind() {
-        io::ErrorKind::NotFound => unavailable(input, "no longer exists".into()),
-        _ => unreadable(input, &error),
-    };
-    let (parent, leaf) = link_parent(&input.source).map_err(open_error)?;
+    let open_error = |error: io::Error| open_error(input, &error);
     let metadata = parent.symlink_metadata(leaf).map_err(open_error)?;
     if !metadata.file_type().is_symlink() {
         return Err(unavailable(input, "is no longer a link".into()));
     }
     let DiskLink::Symbolic(found, stamp) =
-        read_disk_link(&parent, leaf, &metadata).map_err(open_error)?
+        read_disk_link(parent, leaf, &metadata).map_err(open_error)?
     else {
         return Err(unavailable(input, "is no longer a symbolic link".into()));
     };

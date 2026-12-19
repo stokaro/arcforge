@@ -1,3 +1,4 @@
+use super::super::tar::{TarVariant, TarWriteOptions};
 use super::add_files::write_file;
 use super::*;
 
@@ -397,6 +398,99 @@ fn changed_input_and_cancellation_leave_the_destination_absent() {
             .to_string_lossy()
             .starts_with(".arcforge-save-")
     }));
+}
+
+/// A tree with the folder `a`, holding two files, and a file after it.
+fn folder_tree(root: &Path) {
+    fs::create_dir_all(root.join("a")).unwrap();
+    fs::write(root.join("a/x.txt"), b"first").unwrap();
+    fs::write(root.join("a/y.txt"), b"second").unwrap();
+    fs::write(root.join("b.txt"), b"third").unwrap();
+}
+
+/// Move the folder `a` away and put another in its place that holds the
+/// same files, linked: every file is still the one planned.
+fn replace_folder_with_links(root: &Path) -> std::io::Result<()> {
+    fs::rename(root.join("a"), root.join("moved"))?;
+    fs::create_dir(root.join("a"))?;
+    for name in ["x.txt", "y.txt"] {
+        fs::hard_link(root.join("moved").join(name), root.join("a").join(name))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_folder_replaced_after_planning_stops_the_creation() {
+    let tar = CreateFormat::Tar(TarWriteOptions {
+        variant: TarVariant::Pax,
+        compression: None,
+    });
+    for (name, format) in [("new.zip", CreateFormat::Zip), ("new.tar", tar)] {
+        // Replaced before the writer comes to it, and while the writer
+        // reads the files in it: after the folder's own entry.
+        for replaced_after in [0, 2] {
+            let scratch = scratch();
+            let root = scratch.directory.join("root");
+            folder_tree(&root);
+            let cancel = CancellationToken::new();
+            let plan = plan_new_archive_inputs(
+                std::slice::from_ref(&root),
+                &InputLimits::default(),
+                &cancel,
+            )
+            .unwrap();
+            let names: Vec<_> = plan.staged().map(|(name, _)| name.to_owned()).collect();
+            assert_eq!(
+                names,
+                [
+                    "root/",
+                    "root/a/",
+                    "root/a/x.txt",
+                    "root/a/y.txt",
+                    "root/b.txt"
+                ],
+                "the plan lists a folder before what it holds"
+            );
+            let output = scratch.directory.join(name);
+            let options = CreateOptions {
+                format,
+                ..CreateOptions::default()
+            };
+            let mut replaced = None;
+            let result = create_archive(
+                &plan,
+                &output,
+                &options,
+                &StreamLimits::default(),
+                &cancel,
+                &mut |sample| {
+                    if replaced.is_none()
+                        && sample.phase == CreatePhase::Writing
+                        && sample.entries_done == replaced_after
+                    {
+                        replaced = Some(replace_folder_with_links(&root));
+                    }
+                },
+            );
+            let replaced = replaced.expect("the writer reported its progress");
+            // On Windows a folder the writer is reading cannot be moved,
+            // and the archive holds the planned files.
+            if cfg!(windows) && replaced_after > 0 {
+                assert!(replaced.is_err(), "{name}: {replaced:?}");
+                assert_eq!(result.unwrap().report.files, 3, "{name}");
+                continue;
+            }
+            replaced.unwrap();
+            assert!(
+                matches!(
+                    &result,
+                    Err(ArchiveError::InputUnavailable { path, .. }) if path.ends_with("a")
+                ),
+                "{name} after {replaced_after}: {result:?}"
+            );
+            assert!(!output.exists());
+        }
+    }
 }
 
 #[test]

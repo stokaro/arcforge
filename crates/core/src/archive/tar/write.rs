@@ -3,7 +3,7 @@
 //!
 //! A new archive goes into the same private stage beside the destination as
 //! a new ZIP, stream or RAR. Each file is read once through the ZIP writer's
-//! [`copy_verified`], so a file that changes while it is read is refused.
+//! [`InputFolders`], so a file that changes while it is read is refused.
 //! The stage is then read back with ArcForge's own reader, through the
 //! stream decoder when it is compressed: every member must have the planned
 //! name, kind and size, and every file the CRC-32 of the bytes read from
@@ -35,9 +35,7 @@ use super::super::metadata_policy::{
     MetadataAction, MetadataField, MetadataOperation, MetadataPolicy, MetadataRule,
     MetadataRuleGroup, MetadataScope,
 };
-use super::super::provider::{
-    SourceStamp, StagingZip, check_zip_destination, copy_verified, verify_directory, verify_link,
-};
+use super::super::provider::{InputFolders, SourceStamp, StagingZip, check_zip_destination};
 use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::source::ReadMeter;
 use super::super::stream::{
@@ -771,6 +769,7 @@ fn write_tar(
         None,
     )?;
     let mut expected = Vec::with_capacity(planned.len());
+    let mut input_folders = InputFolders::default();
     for (index, entry) in planned.iter().enumerate() {
         cancel.check()?;
         let spec = MemberSpec {
@@ -779,7 +778,7 @@ fn write_tar(
         };
         let headers = member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)?;
         if entry.input.directory {
-            verify_directory(entry.input)?;
+            input_folders.enter_directory(entry.input)?;
             output.writer().write_all(&headers)?;
             expected.push(Expected {
                 name: entry.name.as_bytes().to_vec(),
@@ -790,7 +789,7 @@ fn write_tar(
             });
         } else if entry.input.link.is_some() {
             // The headers hold the planned target; the link must still have it.
-            let target = verify_link(entry.input)?;
+            let target = input_folders.verify_link(entry.input)?;
             output.writer().write_all(&headers)?;
             expected.push(Expected {
                 name: entry.name.as_bytes().to_vec(),
@@ -803,7 +802,7 @@ fn write_tar(
             output.writer().write_all(&headers)?;
             let mut copied = 0_u64;
             let writer = output.writer();
-            let crc32 = copy_verified(entry.input, cancel, |chunk| {
+            let crc32 = input_folders.copy_verified(entry.input, cancel, |chunk| {
                 copied += chunk.len() as u64;
                 if copied > entry.input.size {
                     return Err(io::Error::other("the file grew while it was read"));
@@ -832,6 +831,7 @@ fn write_tar(
         sample.entries_done = index as u64 + 1;
         progress(sample);
     }
+    input_folders.finish()?;
     let writer = output.finish()?;
     let file = writer
         .into_inner()

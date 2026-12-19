@@ -4,7 +4,7 @@
 //! `entry_data` decodes the Stored and Deflate data of an entry.
 
 mod added;
-pub(in crate::archive) use added::{VerifiedFile, copy_verified, verify_directory, verify_link};
+pub(in crate::archive) use added::{InputFolders, VerifiedFile, copy_verified, verify_directory};
 mod create;
 mod crypt;
 #[cfg(arcforge_variant = "unpacker-free")]
