@@ -308,7 +308,8 @@ fn capture_checked(
     let turn_on_direct_mode = scene == super::workflows::DIRECT_ALERT_SCENE;
     // Scene 56's save panel is captured and canceled; the review it returns
     // to opens Options…, Compression… in the application before scene 57.
-    // Scenes 73 and 93 are canceled, so nothing is written.
+    // Scenes 73, 93, 94 and 155 have no action here: the observer cancels
+    // them, so nothing is written.
     let creation_action = match scene {
         "55-new-archive-review" | "58-new-archive-destination" | "59-new-archive-error" => {
             Some(("ChooseDestination", "Choose Destination…"))
@@ -521,6 +522,11 @@ fn capture_checked(
             );
         }
     }
+    // Scene 155's review is canceled: its Cancel button on Windows, the
+    // window's close request on Linux, never one of its actions.
+    if scene == "155-created-links-review" && !canceled_without_action(&report) {
+        return Err("the observer did not cancel the native review of the links".into());
+    }
     if let Some((_, label)) = &memory_action {
         let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
         if report["cancellation"]["method"] != format!("{platform} {label}") {
@@ -550,6 +556,21 @@ fn capture_checked(
     report["helper"] = json!(helper);
     report["helper_sha256"] = json!(file_sha256(&root.join(helper))?);
     Ok(report)
+}
+
+/// Whether the observer closed the alert with Cancel rather than an
+/// action: the TaskDialog's Cancel button on Windows, `WM_DELETE_WINDOW`
+/// on Linux.
+fn canceled_without_action(report: &Value) -> bool {
+    let method = report["cancellation"]["method"]
+        .as_str()
+        .unwrap_or_default();
+    if cfg!(windows) {
+        method.starts_with("TDM_CLICK_BUTTON (verified Cancel ")
+            || method == "WM_COMMAND/IDCANCEL (verified native Cancel button)"
+    } else {
+        method == "WM_DELETE_WINDOW"
+    }
 }
 
 fn windows_expiry_owner_ready(report: &Value) -> bool {
@@ -908,6 +929,27 @@ fn validate_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Scene 155's review is closed with Cancel, never with one of its
+    /// actions, so nothing is written.
+    #[test]
+    fn the_links_review_counts_as_canceled_only_through_cancel() {
+        let closed =
+            |method: &str| json!({"cancellation": {"method": method, "window_closed": true}});
+        let cancel = if cfg!(windows) {
+            "TDM_CLICK_BUTTON (verified Cancel button 2)"
+        } else {
+            "WM_DELETE_WINDOW"
+        };
+        assert!(canceled_without_action(&closed(cancel)));
+        let action = if cfg!(windows) {
+            "TaskDialog Choose destination…"
+        } else {
+            "GTK Choose Destination…"
+        };
+        assert!(!canceled_without_action(&closed(action)));
+        assert!(!canceled_without_action(&json!({})));
+    }
 
     #[test]
     fn windows_extraction_form_requires_verified_native_draft_edits() {

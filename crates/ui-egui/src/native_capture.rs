@@ -204,6 +204,11 @@ pub enum Scene {
     /// names Agenda.txt.gz, lists the folder as skipped and says why. The
     /// observer cancels it, so nothing is written.
     SeparateStreamsReview,
+    /// New Archive's ZIP review of a folder that holds two symbolic links:
+    /// one to a file beside it and one to an absolute path (#867). The rows
+    /// name each link's target, and the review warns about the absolute
+    /// one. The observer cancels it, so nothing is written.
+    CreatedLinksReview,
     /// An archive the official RAR made, with one file selected and its
     /// RAR facts and CRC-checked preview in the inspector's File tab.
     RarEntry,
@@ -464,6 +469,7 @@ impl Scene {
         Self::NewStreamReview,
         Self::NewStreamCreated,
         Self::SeparateStreamsReview,
+        Self::CreatedLinksReview,
         Self::RarEntry,
         Self::RarInfo,
         Self::NewRarSolid,
@@ -661,6 +667,7 @@ impl Scene {
             Self::NewStreamReview => "68-new-stream-review",
             Self::NewStreamCreated => "69-new-stream-created",
             Self::SeparateStreamsReview => "94-separate-streams-review",
+            Self::CreatedLinksReview => "155-created-links-review",
             Self::RarEntry => "70-rar-entry-details",
             Self::RarInfo => "71-rar-archive-info",
             Self::NewRarSolid => "72-new-rar-solid",
@@ -774,6 +781,7 @@ impl Scene {
                 | Self::NewStreamLevel
                 | Self::NewStreamReview
                 | Self::SeparateStreamsReview
+                | Self::CreatedLinksReview
                 | Self::NewRarSolid
                 | Self::NewRarOptions
                 | Self::NewRarReview
@@ -2320,6 +2328,9 @@ impl ArchiveWorkspace {
             }
             Scene::SeparateStreamsReview => {
                 return self.prepare_separate_streams_capture(context, saved_copy);
+            }
+            Scene::CreatedLinksReview => {
+                return self.prepare_created_links_capture(context, saved_copy);
             }
             Scene::RarEntry
             | Scene::RarInfo
