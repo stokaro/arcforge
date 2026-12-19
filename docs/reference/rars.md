@@ -10,7 +10,7 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2`](https://github.com/stokaro/rars/commit/62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2), the head of the fork branch `arcforge-rars-publish`: [Publishing as arcforge-rars](#publishing-as-arcforge-rars) on top of `3dc760ca6458f198935bede120f84d732c8ef214` (the branch rebuilt on the same upstream base without ArcForge's level values, #629), to become the head of the `arcforge` branch; the package is `arcforge-rars` `0.13.3+arcforge` and the library keeps the name `rars` |
+| Pinned commit | [`62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2`](https://github.com/stokaro/rars/commit/62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2), the head of the fork branch `arcforge`: [Publishing as arcforge-rars](#publishing-as-arcforge-rars) on top of `3dc760ca6458f198935bede120f84d732c8ef214` (the branch rebuilt on the same upstream base without ArcForge's level values, #629); the package is `arcforge-rars` `0.13.3+arcforge` on crates.io and the library keeps the name `rars` |
 | Upstream base | [`3cbd367c340ccf3d2c50602e6b473e1b2af48e51`](https://github.com/bitplane/rars/commit/3cbd367c340ccf3d2c50602e6b473e1b2af48e51), 7 December 2026 (the merge of bitplane/rars#1121, after release 0.13.3), upstream `master` |
 | Before | `3dc760ca6458f198935bede120f84d732c8ef214`, the same source as the package `rars`; before that `a595a5b0ed8609ba83f961fc88cd62ff482e8a41` on the same base (7 December 2026), `86affa07` with the settings API and ArcForge's level values, kept reachable by the fork's tag `arcforge-a595a5b0`; before that `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
@@ -271,9 +271,10 @@ license and upstream's credits kept; the code of ArcForge and of the fork
 keeps the crate name `rars`. The order and the commands for ArcForge's own
 crates are in [development](../development.md#publishing-on-cratesio).
 
-The rename is one commit, `62dd0719`, on top of `3dc760ca`; the
-`arcforge` branch moves to it. It was made this way, in a clone of the
-fork on the commit ArcForge pinned:
+The rename is one commit, `62dd0719`, on top of `3dc760ca`, and the head
+of the `arcforge` branch since 2026-12-19; the earlier head, `a6dc30a8`,
+stays reachable through the branch `arcforge-a7e26414-b`. It was made this
+way, in a clone of the fork on the commit ArcForge pinned:
 
 1. In `crates/rars/Cargo.toml`, set `name = "arcforge-rars"`, a
    description that names upstream (`"ArcForge's build of rars
@@ -298,8 +299,9 @@ fork on the commit ArcForge pinned:
    `rars_rs` dependency.
 3. Check: on 2026-12-19 `cargo test -p arcforge-rars` passed 3627 tests
    and `cargo package -p arcforge-rars` packaged and verified 645 files,
-   13.3 MiB (5.2 MiB compressed); then publish with
-   `cargo publish -p arcforge-rars` from that commit.
+   13.3 MiB (5.2 MiB compressed). `cargo publish --locked -p
+   arcforge-rars` from that commit published `0.13.3+arcforge` on
+   2026-12-19.
 
 The producer record ArcForge writes into each archive is
 `rars/` and the crate version, so the rename does not change it. A later
