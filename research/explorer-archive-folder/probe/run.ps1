@@ -377,6 +377,44 @@ foreach ($mode in $modes) {
 }
 Save 'big-files' $big
 
+# ---------------------------------------------------------------- the archive changes
+# The archive is renamed, put back, changed and deleted while its folder is
+# open; each step reads a file that was not read before.
+Step "archive changes"
+$changes = [ordered]@{}
+foreach ($mode in $modes) {
+    foreach ($archive in 'big.zip', 'solid.7z') {
+        $name = "$mode-changes-$archive"
+        $moving = Join-Path $Work "moving-$archive"
+        Copy-Item -LiteralPath (Join-Path $fixtures $archive) -Destination $moving -Force
+        $session = Start-Provider $mode $moving $name
+        $entry = [ordered]@{}
+        if ($session.Error) { $entry.error = $session.Error; $changes[$name] = $entry; continue }
+        $folder = Join-Path $session.Root 'big'
+        $entry.read_before = Invoke-Probe read (Join-Path $folder 'part00.txt')
+        $moved = Join-Path $Work "moved-$archive"
+        try { Move-Item -LiteralPath $moving -Destination $moved -ErrorAction Stop; $entry.rename = 'allowed' } catch { $entry.rename = $_.Exception.Message }
+        $entry.read_after_rename = Invoke-Probe read (Join-Path $folder 'part01.txt')
+        if (Test-Path -LiteralPath $moved) { Move-Item -LiteralPath $moved -Destination $moving }
+        $entry.read_after_rename_back = Invoke-Probe read (Join-Path $folder 'part02.txt')
+        try {
+            $stream = [IO.File]::Open($moving, 'Open', 'ReadWrite', 'ReadWrite')
+            $stream.Seek(-100, 'End') | Out-Null
+            $stream.WriteByte(0x55)
+            $stream.Dispose()
+            $entry.change = 'allowed'
+        } catch { $entry.change = $_.Exception.Message }
+        $entry.read_after_change = Invoke-Probe read (Join-Path $folder 'part03.txt')
+        try { Remove-Item -LiteralPath $moving -Force -ErrorAction Stop; $entry.delete = 'allowed' } catch { $entry.delete = $_.Exception.Message }
+        $entry.read_after_delete = Invoke-Probe read (Join-Path $folder 'part04.txt')
+        $entry.read_hydrated_after_delete = Invoke-Probe read (Join-Path $folder 'part00.txt')
+        $entry.provider = Stop-Provider $session
+        Remove-Item -LiteralPath $moving, $moved -Force -ErrorAction SilentlyContinue
+        $changes[$name] = $entry
+    }
+}
+Save 'changes' $changes
+
 # ---------------------------------------------------------------- names
 Step "names"
 $names = [ordered]@{}
