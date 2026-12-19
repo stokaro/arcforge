@@ -1506,6 +1506,32 @@ jobs:
             exit 0
           fi
           exit "$status"
+  # The crates published on crates.io (#878, docs/development.md). The
+  # command packages and verifies each crate whose dependencies are all on
+  # crates.io, and lists what the others wait for. Packaging replaces a Git
+  # dependency, a vendored crate and a [patch.crates-io] entry with the
+  # registry's crate of that name, which lacks ArcForge's changes, so
+  # arcforge-sfx waits for ArcForge's sevenz-rust2 and lzma-rust2, and
+  # arcforge-core and arcforge-cli also for its rars and zip, each published
+  # under an arcforge- name or merged upstream first. A crate starts to be
+  # packaged here as soon as its last such dependency is gone.
+  crates-io:
+    if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
+    name: crates.io packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: crates-io
+      - name: Package the crates that can be published, list what the others wait for
+        run: cargo xtask crates-io
   stream-interop:
     if: ${{ !inputs.macos_signing_smoke && (github.event.action != 'labeled' || github.event.label.name == 'ci-screenshots') }}
     name: Stream interoperability
