@@ -156,8 +156,8 @@ the archive first (#871). A compressed TAR is then decoded once instead of
 twice, once to list and once to write. Memory grows with the table of
 output paths that the collision, replacement and link rules need, about
 350 bytes a path, instead of with the listing: on a Linux laptop a TAR of
-39,522 entries peaked at 31 MiB instead of 98 MiB, and a TAR.GZ of 2,487
-entries at 18 MiB, the process's own floor, instead of 23 MiB
+39,522 entries peaked at 30 MiB instead of 96 MiB, and a TAR.GZ of 2,487
+entries at 18 MiB, the process's own floor, instead of 21 MiB
 ([measurements](verification/ouch-comparison.md#extract-all-as-the-archive-is-read)).
 `--verbose` notes that the archive was extracted as it was read.
 
