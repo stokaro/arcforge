@@ -767,6 +767,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// Whether a save renames and copies a symbolic link entry, keeping its
+    /// target as it is. Renaming and copying refuse links otherwise.
+    fn edits_links(&self) -> bool {
+        false
+    }
+
     /// Check that new files and folders may go into `folder`, a path without
     /// its last slash, or the top of the archive when it is empty.
     fn check_new_entries(&self, _folder: &str) -> Result<(), ArchiveError> {

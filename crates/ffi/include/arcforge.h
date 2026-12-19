@@ -193,8 +193,8 @@ typedef uint32_t arcforge_format;
 // An opened archive and the C copies of its entries' paths.
 typedef struct arcforge_archive arcforge_archive;
 
-// A job: limits, a progress callback, a cancellation flag and the
-// message of its last failed call.
+// A job: limits, a progress callback, a cancellation flag, the message
+// of its last failed call and the warnings of its last call.
 typedef struct arcforge_job arcforge_job;
 
 // Text the library returns, such as the capability report: UTF-8 with a
@@ -296,6 +296,7 @@ typedef struct {
 } arcforge_create_options;
 
 typedef struct {
+  // Files, symbolic links stored as links included.
   uint64_t files;
   uint64_t folders;
   uint64_t bytes_written;
@@ -360,6 +361,24 @@ arcforge_status arcforge_job_set_progress(arcforge_job *job,
 //
 // `job` is NULL or a live job.
 const char *arcforge_job_message(const arcforge_job *job);
+
+// How many warnings the job's last call gave: what a successful call did
+// that the caller should know, such as a symbolic link stored with a
+// target that is absolute or leads out of the archive. 0 for a NULL job.
+//
+// # Safety
+//
+// `job` is NULL or a live job.
+size_t arcforge_job_warning_count(const arcforge_job *job);
+
+// Warning `index` of the job's last call, a sentence. It stays valid until
+// the next call with the job or `arcforge_job_free`. NULL for a NULL job
+// or an index from `arcforge_job_warning_count` on.
+//
+// # Safety
+//
+// `job` is NULL or a live job.
+const char *arcforge_job_warning(const arcforge_job *job, size_t index);
 
 // Open the archive at `path` (UTF-8) and read its list of entries.
 // `password` is NULL or the UTF-8 password of an encrypted archive. On

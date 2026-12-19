@@ -21,10 +21,10 @@ use arcforge_core::archive::tar::{TarVariant, TarWriteOptions};
 use arcforge_core::archive::wim::{WIM_CREATE_POLICY, WimWriteOptions};
 use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
-    CreatePhase, CreateProgress, InputFilter, InputLimits, InputPlan, NewArchiveEncryption,
-    StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode, check_create_batch,
-    check_creation, create_archive_batch_encrypted, create_archive_encrypted, escape_display,
-    plan_create_batch, plan_filtered_archive_inputs,
+    CreatePhase, CreateProgress, CreateReport, InputFilter, InputLimits, InputPlan,
+    NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode,
+    check_create_batch, check_creation, create_archive_batch_encrypted, create_archive_encrypted,
+    escape_display, plan_create_batch, plan_filtered_archive_inputs,
 };
 
 use super::cli::args::Compression;
@@ -290,7 +290,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 let _ = writeln!(text, "{encryption}");
             }
             for warning in warnings(&request.options, plan) {
-                let _ = writeln!(text, "Warning: {}", escape_display(&warning));
+                let _ = writeln!(text, "Warning: {warning}");
             }
             write_metadata_policy(&mut text, policy);
             if let Some(error) = blocked {
@@ -353,18 +353,16 @@ fn combined(request: &Request, output: &Path) -> Output {
                     report.bytes_written,
                 ),
                 CreateFormat::Wim(wim) => format!(
-                    "Created {} with {} files and {} folders (WIM, compression: {}, {} bytes).\n",
+                    "Created {} with {} (WIM, compression: {}, {} bytes).\n",
                     escape_display(&report.destination),
-                    report.files,
-                    report.folders,
+                    contents(&report),
                     wim.compression.label(),
                     report.bytes_written,
                 ),
                 CreateFormat::Zip => format!(
-                    "Created {} with {} files and {} folders ({} bytes).\n",
+                    "Created {} with {} ({} bytes).\n",
                     escape_display(&report.destination),
-                    report.files,
-                    report.folders,
+                    contents(&report),
                     report.bytes_written
                 ),
                 CreateFormat::Stream(stream) => format!(
@@ -375,26 +373,23 @@ fn combined(request: &Request, output: &Path) -> Output {
                     report.bytes_written
                 ),
                 CreateFormat::SevenZip(sevenz) => format!(
-                    "Created {} with {} files and {} folders (7z, {}, {} bytes).\n",
+                    "Created {} with {} (7z, {}, {} bytes).\n",
                     escape_display(&report.destination),
-                    report.files,
-                    report.folders,
+                    contents(&report),
                     sevenz.summary(),
                     report.bytes_written
                 ),
                 CreateFormat::Rar(rar) => format!(
-                    "Created {} with {} files and {} folders: {}, {} bytes.\n",
+                    "Created {} with {}: {}, {} bytes.\n",
                     escape_display(&report.destination),
-                    report.files,
-                    report.folders,
+                    contents(&report),
                     rar.summary(),
                     report.bytes_written
                 ),
                 CreateFormat::Tar(tar) => format!(
-                    "Created {} with {} files and {} folders: TAR {}, {} bytes.\n",
+                    "Created {} with {}: TAR {}, {} bytes.\n",
                     escape_display(&report.destination),
-                    report.files,
-                    report.folders,
+                    contents(&report),
                     tar.summary(),
                     report.bytes_written
                 ),
@@ -429,7 +424,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 let _ = writeln!(text, "{encryption}");
             }
             for warning in warnings(&request.options, plan) {
-                let _ = writeln!(text, "Warning: {}", escape_display(&warning));
+                let _ = writeln!(text, "Warning: {warning}");
             }
             if report.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
@@ -443,6 +438,19 @@ fn combined(request: &Request, output: &Path) -> Output {
 }
 
 /// The warnings about the links each output of Separate Outputs stores.
+/// "3 files and 2 folders", with the links apart when the archive stores
+/// any.
+fn contents(report: &CreateReport) -> String {
+    if report.links == 0 {
+        format!("{} files and {} folders", report.files, report.folders)
+    } else {
+        format!(
+            "{} files, {} links and {} folders",
+            report.files, report.links, report.folders
+        )
+    }
+}
+
 fn batch_warnings(plan: &CreateBatchPlan) -> Vec<String> {
     plan.archives()
         .iter()
@@ -451,7 +459,9 @@ fn batch_warnings(plan: &CreateBatchPlan) -> Vec<String> {
 }
 
 /// Warnings about the chosen format, and about the links the archive
-/// stores, that do not stop the creation.
+/// stores, that do not stop the creation. A link warning quotes its path
+/// and target with their special characters escaped already, so the text
+/// prints it as it is.
 fn warnings(options: &CreateOptions, plan: &InputPlan) -> Vec<String> {
     let mut warnings: Vec<String> = match options.format {
         CreateFormat::Rar(rar) => rar.warning().map(str::to_owned).into_iter().collect(),
@@ -563,7 +573,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
             let _ = writeln!(text, "{encryption}");
         }
         for warning in batch_warnings(&plan) {
-            let _ = writeln!(text, "Warning: {}", escape_display(&warning));
+            let _ = writeln!(text, "Warning: {warning}");
         }
         write_metadata_policy(&mut text, Some(plan.metadata_policy));
         if let Some(error) = blocked {
@@ -622,7 +632,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 let _ = writeln!(text, "{encryption}");
             }
             for warning in batch_warnings(&plan) {
-                let _ = writeln!(text, "Warning: {}", escape_display(&warning));
+                let _ = writeln!(text, "Warning: {warning}");
             }
             if batch.skipped != 0 {
                 let _ = writeln!(text, "Skipped {} inputs.", batch.skipped);

@@ -525,6 +525,7 @@ pub(in crate::archive) fn create_guarded(
             destination: target.path.to_string_lossy().into_owned(),
             format: "7z".into(),
             files: summary.added - folders,
+            links: 0,
             folders,
             skipped: summary.skipped,
             bytes_written,

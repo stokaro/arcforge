@@ -72,6 +72,8 @@ pub(super) mod user_started;
 mod user_started_work;
 #[cfg(windows)]
 mod windows_inputs;
+#[cfg(unix)]
+mod zip_link_edits;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 

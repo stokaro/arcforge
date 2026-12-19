@@ -46,7 +46,7 @@ fn link_formats() -> Vec<(&'static str, CreateOptions)> {
 
 /// `root/data/file.txt`, `root/data/sub/inner.txt`, and in `root/links` a
 /// link to the file and one to the folder, both relative and inside.
-fn linked_tree(directory: &Path) -> PathBuf {
+pub(super) fn linked_tree(directory: &Path) -> PathBuf {
     let root = directory.join("root");
     fs::create_dir_all(root.join("data/sub")).unwrap();
     fs::create_dir(root.join("links")).unwrap();
@@ -57,11 +57,11 @@ fn linked_tree(directory: &Path) -> PathBuf {
     root
 }
 
-fn plan_of(sources: &[PathBuf]) -> NewArchiveInputs {
+pub(super) fn plan_of(sources: &[PathBuf]) -> NewArchiveInputs {
     plan_new_archive_inputs(sources, &InputLimits::default(), &CancellationToken::new()).unwrap()
 }
 
-fn create(
+pub(super) fn create(
     plan: &NewArchiveInputs,
     output: &Path,
     options: &CreateOptions,
@@ -85,7 +85,7 @@ fn created(
 }
 
 /// The target of the link entry `name`, as the archive stores it.
-fn link_target(snapshot: &ArchiveSnapshot, name: &str) -> Option<String> {
+pub(super) fn link_target(snapshot: &ArchiveSnapshot, name: &str) -> Option<String> {
     let entry = snapshot
         .entries
         .iter()
@@ -157,6 +157,13 @@ fn zip_and_tar_store_links_inside_the_archive_as_links() {
         let output = archive.directory.join(name);
         let created =
             create(&plan, &output, &options).unwrap_or_else(|error| panic!("{name}: {error}"));
+        // The report counts links apart from files.
+        let report = &created.report;
+        assert_eq!(
+            (report.files, report.links, report.folders),
+            (2, 2, 4),
+            "{name}"
+        );
         let snapshot = &created.snapshot;
         assert_eq!(
             link_target(snapshot, "root/links/file").as_deref(),
@@ -267,6 +274,9 @@ fn links_out_of_the_archive_are_stored_as_they_are_with_a_warning() {
     // Two levels up is the top of the archive; three leave it.
     symlink("../../../outside.txt", root.join("data/escaping")).unwrap();
     symlink("data/../data/file.txt", root.join("after-name")).unwrap();
+    // A target that leads out is judged by that alone, as an absolute one
+    // is: its names need not be portable.
+    symlink("../../../What?.txt", root.join("data/question")).unwrap();
     let plan = plan_of(std::slice::from_ref(&root));
     let preview = plan.preview();
     for (path, target, warning) in [
@@ -280,6 +290,11 @@ fn links_out_of_the_archive_are_stored_as_they_are_with_a_warning() {
             "root/after-name",
             "data/../data/file.txt",
             LinkWarning::AfterName,
+        ),
+        (
+            "root/data/question",
+            "../../../What?.txt",
+            LinkWarning::Outside,
         ),
     ] {
         let planned = item(preview, path);
@@ -295,7 +310,7 @@ fn links_out_of_the_archive_are_stored_as_they_are_with_a_warning() {
     // They are not problems: the save needs no --skip-problems.
     assert_eq!(preview.summary().problems, 0);
     let warnings = preview.warnings();
-    assert_eq!(warnings.len(), 3, "{warnings:#?}");
+    assert_eq!(warnings.len(), 4, "{warnings:#?}");
     assert_eq!(
         warnings[0],
         "\"root/absolute\" is a link to the absolute path \"/etc/hosts\". It is stored as it \
@@ -317,6 +332,14 @@ fn links_out_of_the_archive_are_stored_as_they_are_with_a_warning() {
          create it as a link; other tools may, and it then points outside the folder they \
          extract into."
     );
+    assert!(
+        warnings[3].starts_with(
+            "\"root/data/question\" is a link to \"../../../What?.txt\", which leads out of \
+             the archive."
+        ),
+        "{}",
+        warnings[3]
+    );
     for (name, options) in link_formats() {
         let output = archive.directory.join(name);
         let created =
@@ -325,6 +348,7 @@ fn links_out_of_the_archive_are_stored_as_they_are_with_a_warning() {
             ("root/absolute", "/etc/hosts"),
             ("root/data/escaping", "../../../outside.txt"),
             ("root/after-name", "data/../data/file.txt"),
+            ("root/data/question", "../../../What?.txt"),
         ] {
             assert_eq!(
                 link_target(&created.snapshot, path).as_deref(),
@@ -346,6 +370,7 @@ fn links_out_of_the_archive_are_stored_as_they_are_with_a_warning() {
                 ("root/absolute", SkipReason::LinkTargetOutside),
                 ("root/after-name", SkipReason::LinkTargetUnsupported),
                 ("root/data/escaping", SkipReason::LinkTargetOutside),
+                ("root/data/question", SkipReason::LinkTargetOutside),
             ],
             "{name}"
         );
@@ -536,9 +561,15 @@ fn formats_that_do_not_store_links_leave_them_out_and_say_so() {
     ] {
         assert!(!format.stores_links());
         let adapted = plan.for_format(&format);
+        assert!(matches!(adapted, std::borrow::Cow::Owned(_)), "{name}");
         assert_eq!(
             left_out(adapted.preview()),
             ["root/links/file", "root/links/folder", "root/odd"],
+            "{name}"
+        );
+        // A plan whose links are already left out is not copied again.
+        assert!(
+            matches!(adapted.for_format(&format), std::borrow::Cow::Borrowed(_)),
             "{name}"
         );
         assert_eq!(adapted.preview().summary().problems, 0, "{name}");
@@ -554,6 +585,7 @@ fn formats_that_do_not_store_links_leave_them_out_and_say_so() {
         let created = create(&plan, &archive.directory.join(name), &options)
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(created.report.skipped, 3, "{name}");
+        assert_eq!((created.report.files, created.report.links), (2, 0));
         let mut names: Vec<_> = created
             .snapshot
             .entries
@@ -735,7 +767,9 @@ fn separate_outputs_store_links_in_zips_and_leave_them_out_of_streams() {
     );
 }
 
-/// system's tar and Info-ZIP's unzip make them again, where installed.
+/// Other readers find the links of a new archive: Python's tarfile and
+/// zipfile read each target, and the system's tar and Info-ZIP's unzip make
+/// them again, where installed.
 /// macOS's unzip refuses to make a link to an absolute path, so its ZIP has
 /// only the links inside the archive.
 #[test]

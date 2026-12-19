@@ -293,10 +293,15 @@ pub(in crate::archive) fn create_guarded(
     staging.publish(&identity)?;
     let post_commit_warnings = staging.finish_publication(&mut opened.source, identity);
     let folders = entries.iter().filter(|(_, entry)| entry.directory).count();
+    let links = entries
+        .iter()
+        .filter(|(_, entry)| entry.link.is_some())
+        .count();
     let report = CreateReport {
         destination: target.path.to_string_lossy().into_owned(),
         format: format.into(),
-        files: entries.len() - folders,
+        files: entries.len() - folders - links,
+        links,
         folders,
         skipped: inputs.preview().summary().skipped,
         bytes_written,

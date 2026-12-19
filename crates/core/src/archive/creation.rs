@@ -264,7 +264,10 @@ pub struct CreateReport {
     /// Display path only. The returned snapshot has the native path.
     pub destination: String,
     pub format: String,
+    /// Regular files; symbolic links are counted in `links`.
     pub files: usize,
+    /// Symbolic links stored as links, which only ZIP and TAR store.
+    pub links: usize,
     pub folders: usize,
     pub skipped: usize,
     pub bytes_written: u64,

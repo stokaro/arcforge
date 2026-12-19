@@ -114,9 +114,8 @@ impl Target {
         if text.is_empty() {
             return Err(Refusal::Unsupported("the target is empty"));
         }
-        if text.len() > max_bytes {
-            return Err(Refusal::Unsupported(TOO_LONG));
-        }
+        // Where the target leads comes first, so that a target out of the
+        // destination is refused as that, whatever its names are.
         if text.starts_with('/') {
             return Err(Refusal::Outside);
         }
@@ -124,6 +123,17 @@ impl Target {
         let first = text.split('/').next().unwrap_or_default();
         if first.len() == 2 && first.ends_with(':') && first.as_bytes()[0].is_ascii_alphabetic() {
             return Err(Refusal::Outside);
+        }
+        let up = text
+            .split('/')
+            .filter(|component| !matches!(*component, "" | "."))
+            .take_while(|component| *component == "..")
+            .count();
+        if up > depth {
+            return Err(Refusal::Outside);
+        }
+        if text.len() > max_bytes {
+            return Err(Refusal::Unsupported(TOO_LONG));
         }
         if text
             .chars()
@@ -153,9 +163,7 @@ impl Target {
                 }
             }
         }
-        if target.up > depth {
-            return Err(Refusal::Outside);
-        }
+        debug_assert!(target.up <= depth);
         Ok(target)
     }
 
@@ -1340,9 +1348,22 @@ mod tests {
             ("C:/Windows", 2),
             ("c:", 2),
             ("/??/C:/target", 2),
+            // Where a target leads is decided before its names are judged,
+            // as for an absolute target.
+            ("../../What?.txt", 1),
+            ("./../x\\y", 0),
+            ("../name.", 0),
+            ("../con", 0),
+            ("/What?.txt", 0),
         ] {
             assert!(outside(text, depth), "{text} at depth {depth}");
         }
+        let long = format!("../{}", "a".repeat(20));
+        assert_eq!(Target::check(&long, 0, 16), Err(Refusal::Outside));
+        assert_eq!(
+            Target::check(&format!("/{}", "a".repeat(20)), 0, 16),
+            Err(Refusal::Outside)
+        );
     }
 
     #[test]

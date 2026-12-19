@@ -844,6 +844,24 @@ impl PlannedInput {
         })
     }
 
+    /// Whether a format that does not store links leaves this link out
+    /// with `InputSkip::Link`: a link it would add, or one it would refuse
+    /// for its target or its name. A link already left out stays as it is.
+    fn left_out_without_links(&self) -> bool {
+        self.is_link
+            && match &self.action {
+                InputAction::Add => true,
+                InputAction::Skip { reason } => matches!(
+                    reason,
+                    InputSkip::LinkTarget { .. }
+                        | InputSkip::NotPortable { .. }
+                        | InputSkip::Unreadable { .. }
+                        | InputSkip::Missing
+                ),
+                _ => false,
+            }
+    }
+
     /// Do `action` instead, which adds or replaces nothing.
     pub(super) fn leave_out(&mut self, action: InputAction) {
         self.action = action;
@@ -1021,27 +1039,18 @@ impl InputPlan {
     fn without_links(&self) -> Self {
         let mut plan = self.clone();
         for item in &mut plan.items {
-            let as_link = match &item.action {
-                InputAction::Add => item.is_link,
-                InputAction::Skip { reason } => {
-                    item.is_link
-                        && matches!(
-                            reason,
-                            InputSkip::LinkTarget { .. }
-                                | InputSkip::NotPortable { .. }
-                                | InputSkip::Unreadable { .. }
-                                | InputSkip::Missing
-                        )
-                }
-                _ => false,
-            };
-            if as_link {
+            if item.left_out_without_links() {
                 item.leave_out(InputAction::Skip {
                     reason: InputSkip::Link,
                 });
             }
         }
         plan
+    }
+
+    /// Whether a format that does not store links changes the plan.
+    fn has_links_to_leave_out(&self) -> bool {
+        self.items.iter().any(PlannedInput::left_out_without_links)
     }
 
     /// Items that exist but cannot be added as asked.
@@ -1150,7 +1159,7 @@ impl NewArchiveInputs {
     /// The plan as `format` writes it. ZIP and TAR store symbolic links as
     /// links; the other formats leave them out, and the plan says why.
     pub fn for_format(&self, format: &super::CreateFormat) -> std::borrow::Cow<'_, Self> {
-        if format.stores_links() || !self.0.items.iter().any(|item| item.is_link) {
+        if format.stores_links() || !self.0.has_links_to_leave_out() {
             std::borrow::Cow::Borrowed(self)
         } else {
             std::borrow::Cow::Owned(Self(self.0.without_links()))
@@ -1161,7 +1170,7 @@ impl NewArchiveInputs {
     /// out, and the plan says why.
     #[must_use]
     pub fn without_links(self) -> Self {
-        if self.0.items.iter().any(|item| item.is_link) {
+        if self.0.has_links_to_leave_out() {
             Self(self.0.without_links())
         } else {
             self
@@ -1505,11 +1514,19 @@ impl<'a> DiskLocation<'a> {
     }
 }
 
+/// A symbolic link's target as the system stores it.
+pub(super) struct DiskTarget {
+    pub(super) name: PathBuf,
+    /// Whether Windows reads the target from the link's folder, as its
+    /// reparse data records; `None` elsewhere, where a target is read as
+    /// written.
+    pub(super) relative: Option<bool>,
+}
+
 /// What a link on disk holds, read without following it.
 pub(super) enum DiskLink {
-    /// A symbolic link: its target as the system stores it, and a stamp of
-    /// the link itself.
-    Symbolic(PathBuf, InputStamp),
+    /// A symbolic link: its target, and a stamp of the link itself.
+    Symbolic(DiskTarget, InputStamp),
     /// A Windows junction, mount point or another reparse point that is not
     /// a symbolic link.
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -1535,8 +1552,8 @@ pub(super) fn link_parent(source: &Path) -> io::Result<(Dir, &OsStr)> {
 /// Read the link `name` in `parent`, whose `metadata` was read without
 /// following it, as `readlinkat` does: relative to the open folder, never
 /// following the link and never resolving its target. On Windows the
-/// reparse point is opened itself first, to tell a symbolic link from a
-/// junction.
+/// reparse point is opened itself, and its type, identity and target are
+/// all read from that one handle.
 pub(super) fn read_disk_link(
     parent: &Dir,
     name: &OsStr,
@@ -1554,8 +1571,8 @@ pub(super) fn read_disk_link(
             .custom_flags(OPEN_LINK_ITSELF)
             .follow(FollowSymlinks::No);
         let link = parent.open_with(name, &options)?.into_std();
-        let identity = match arcforge_platform_fs::opened_link(&link)? {
-            arcforge_platform_fs::OpenedLink::Symbolic(identity) => identity,
+        let (identity, target) = match arcforge_platform_fs::opened_link(&link)? {
+            arcforge_platform_fs::OpenedLink::Symbolic(identity, target) => (identity, target),
             arcforge_platform_fs::OpenedLink::OtherReparsePoint => {
                 return Ok(DiskLink::OtherReparsePoint);
             }
@@ -1563,7 +1580,10 @@ pub(super) fn read_disk_link(
                 return Err(io::Error::other("is no longer a link"));
             }
         };
-        let target = parent.read_link_contents(name)?;
+        let target = DiskTarget {
+            name: PathBuf::from(target.name),
+            relative: Some(target.relative),
+        };
         Ok(DiskLink::Symbolic(
             target,
             InputStamp::new(metadata, identity, None),
@@ -1571,28 +1591,64 @@ pub(super) fn read_disk_link(
     }
     #[cfg(not(windows))]
     {
-        let target = parent.read_link_contents(name)?;
+        let target = DiskTarget {
+            name: parent.read_link_contents(name)?,
+            relative: None,
+        };
         Ok(DiskLink::Symbolic(target, InputStamp::from_stat(metadata)))
     }
 }
 
 /// A link's target as an archive stores it: Unicode in NFC, as names are,
-/// with `/` between its components. Windows writes `\`; an absolute target
-/// on a network share reads as `UNC\server\share`.
-pub(super) fn link_text(target: &Path) -> Result<String, String> {
+/// with `/` between its components.
+pub(super) fn link_text(target: &DiskTarget) -> Result<String, String> {
     let text = target
+        .name
         .to_str()
         .ok_or_else(|| "its target is not valid Unicode".to_owned())?;
-    #[cfg(windows)]
-    let text = match text.strip_prefix("UNC\\") {
-        Some(share) => format!("//{share}").replace('\\', "/"),
-        None => text.replace('\\', "/"),
+    let text = match target.relative {
+        Some(relative) => windows_link_text(text, relative),
+        None => text.to_owned(),
     };
     let text: String = text.nfc().collect();
     if text.contains('\0') {
         return Err("its target has a NUL character".into());
     }
     Ok(text)
+}
+
+/// A Windows target with `/` between its components. A relative target
+/// keeps its text, whatever it looks like. An absolute one is written so
+/// that it reads as absolute: a drive path as `C:/...`, a share as
+/// `//server/share/...`, and a device or volume path as `//?/...`, so an
+/// archive never holds an absolute target that reads as a relative one.
+fn windows_link_text(text: &str, relative: bool) -> String {
+    let drive = |path: &str| {
+        let first = path.split(['\\', '/']).next().unwrap_or_default();
+        first.len() == 2 && first.ends_with(':') && first.as_bytes()[0].is_ascii_alphabetic()
+    };
+    if relative {
+        return text.replace('\\', "/");
+    }
+    // `\??\` starts an NT path, as a substitute name has it; `\\?\` the
+    // same path in Win32 form.
+    let absolute = match text
+        .strip_prefix(r"\??\")
+        .or_else(|| text.strip_prefix(r"\\?\"))
+    {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None if drive(rest) => rest.to_owned(),
+            None => format!(r"\\?\{rest}"),
+        },
+        None => text.to_owned(),
+    }
+    .replace('\\', "/");
+    if absolute.starts_with('/') || drive(&absolute) {
+        absolute
+    } else {
+        format!("//?/{absolute}")
+    }
 }
 
 /// Check a link target as ArcForge's extraction checks it, for a link
@@ -1604,9 +1660,10 @@ pub(super) fn link_warning(
     depth: usize,
     max_bytes: usize,
 ) -> Result<Option<LinkWarning>, String> {
-    // An absolute target skips the checks of where it leads, but not this
-    // one: another program may print the target, and a control character
-    // in it would reach the terminal.
+    // A target that is absolute or leads out of the archive skips the
+    // checks of its names and length, but not this one: another program
+    // may print the target, and a control character in it would reach the
+    // terminal.
     if text.chars().any(char::is_control) {
         return Err("the target has a control character".into());
     }
@@ -2789,5 +2846,64 @@ mod child_scan_tests {
             }));
         let result = collect_children(Path::new("."), entries, 1, &cancel);
         assert_eq!(result, Err(ArchiveError::Cancelled));
+    }
+}
+
+#[cfg(test)]
+mod link_text_tests {
+    use super::*;
+
+    fn windows(name: &str, relative: bool) -> Result<String, String> {
+        link_text(&DiskTarget {
+            name: PathBuf::from(name),
+            relative: Some(relative),
+        })
+    }
+
+    /// Windows records whether a link is relative. A relative target keeps
+    /// its text whatever it looks like; an absolute one is written so that
+    /// it reads as absolute, and ArcForge warns about it.
+    #[test]
+    fn a_windows_target_is_relative_or_absolute_as_the_link_records() {
+        for (name, relative, text) in [
+            (r"UNC\notes.txt", true, "UNC/notes.txt"),
+            (r"..\data\file.txt", true, "../data/file.txt"),
+            (r"\Windows\win.ini", true, "/Windows/win.ini"),
+            (r"\??\C:\Windows\win.ini", false, "C:/Windows/win.ini"),
+            (r"C:\Windows\win.ini", false, "C:/Windows/win.ini"),
+            (r"\??\UNC\server\share\x", false, "//server/share/x"),
+            (r"\\server\share\x", false, "//server/share/x"),
+            (r"\\?\UNC\server\share\x", false, "//server/share/x"),
+            (r"\\?\C:\x", false, "C:/x"),
+            (
+                r"\??\Volume{G}\Windows\win.ini",
+                false,
+                "//?/Volume{G}/Windows/win.ini",
+            ),
+            (
+                r"\\?\Volume{G}\Windows\win.ini",
+                false,
+                "//?/Volume{G}/Windows/win.ini",
+            ),
+            (r"\\.\pipe\name", false, "//./pipe/name"),
+            (r"\Windows\win.ini", false, "/Windows/win.ini"),
+            // An absolute link never reads as a relative one.
+            (r"odd\name", false, "//?/odd/name"),
+        ] {
+            assert_eq!(windows(name, relative).as_deref(), Ok(text), "{name}");
+            let depth = 1;
+            let warning = link_warning(text, depth, 4096).unwrap();
+            if relative && !text.starts_with('/') {
+                assert_eq!(warning, None, "{name}");
+            } else {
+                assert_eq!(warning, Some(LinkWarning::Absolute), "{name}");
+            }
+        }
+        // Elsewhere the target is taken as written.
+        let unix = DiskTarget {
+            name: PathBuf::from(r"UNC\notes.txt"),
+            relative: None,
+        };
+        assert_eq!(link_text(&unix).as_deref(), Ok(r"UNC\notes.txt"));
     }
 }

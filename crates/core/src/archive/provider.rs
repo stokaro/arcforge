@@ -616,8 +616,9 @@ impl ProviderRecord {
     }
 
     fn check_rewrite_payload(&self, id: EntryId, replacing: bool) -> Result<(), ArchiveError> {
+        // A link is carried over as it is; its target is its data.
         if !replacing {
-            return stream::check_streamable(self, false)
+            return stream::check_streamable(self, true)
                 .map_err(|error| entry_edit_error(id, error));
         }
         if entry_kind(self) != EntryKind::File
@@ -1581,6 +1582,12 @@ impl ArchiveSession for SourceState {
         Ok(Box::new(stream::begin_zip_stream(
             self, policy, limits, cancel,
         )?))
+    }
+
+    /// A ZIP link stores its target as its data, which a save copies
+    /// unchanged under the new name.
+    fn edits_links(&self) -> bool {
+        true
     }
 
     fn check_rename(&self, id: EntryId, name: &str) -> Result<(), ArchiveError> {

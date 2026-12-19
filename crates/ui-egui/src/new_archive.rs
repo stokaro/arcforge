@@ -3406,9 +3406,17 @@ impl ArchiveWorkspace {
         } else {
             super::archive_label(path)
         };
+        let entries = (report.files + report.links + report.folders) as u64;
+        let mut contents = super::counted(entries, "entry", "entries");
+        if report.links != 0 {
+            let _ = write!(
+                contents,
+                " · {}",
+                super::counted(report.links as u64, "link", "links")
+            );
+        }
         self.status = format!(
-            "Created {created} · {} · {}",
-            super::counted((report.files + report.folders) as u64, "entry", "entries"),
+            "Created {created} · {contents} · {}",
             super::format_bytes(report.bytes_written)
         );
         if !report.recovery_volumes.is_empty() {
@@ -4566,6 +4574,12 @@ mod tests {
         finish_job(&mut workspace);
         let error = workspace.error.clone().unwrap_or_default();
         assert!(error.contains(warning), "{error}");
+        // The folder, the file and the two links, which are counted apart.
+        assert!(
+            workspace.status.contains(" · 4 entries · 2 links · "),
+            "{}",
+            workspace.status
+        );
         let snapshot = &workspace.document.as_ref().unwrap().snapshot;
         assert_eq!(snapshot.path(), destination);
         let hosts = snapshot
@@ -4574,6 +4588,9 @@ mod tests {
             .find(|entry| entry.name.display == "Field Notes/hosts")
             .unwrap();
         assert_eq!(hosts.kind, arcforge_core::archive::EntryKind::Symlink);
+        // A ZIP keeps a renamed link's target, so a link can be renamed.
+        workspace.selected_entries = std::collections::BTreeSet::from([hosts.id]);
+        assert!(workspace.rename_selection_available());
 
         plan(&mut workspace, &context, vec![source]);
         choose_destination(&mut workspace, &context);

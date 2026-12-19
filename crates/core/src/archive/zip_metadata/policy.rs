@@ -167,8 +167,13 @@ const RETAINED: MetadataRuleGroup = MetadataRuleGroup {
         UNVERIFIED_EXTRA,
         MetadataRule {
             field: LinksAndSpecialFiles,
+            action: Preserve,
+            description: "Keep a symbolic link's record and stored target as they are, also when it is renamed, moved or copied.",
+        },
+        MetadataRule {
+            field: LinksAndSpecialFiles,
             action: Unsupported,
-            description: "Rewriting records for links and special files is unsupported.",
+            description: "Rewriting records for special files is unsupported.",
         },
     ],
 };

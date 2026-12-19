@@ -139,6 +139,7 @@ unsafe fn run(
     let Some(job) = (unsafe { reference(job) }) else {
         return ArcforgeStatus::InvalidArgument;
     };
+    job.set_warnings(&[]);
     match catch_unwind(AssertUnwindSafe(|| body(job))) {
         Ok(Ok(())) => {
             job.set_message("");
@@ -269,6 +270,35 @@ pub unsafe extern "C" fn arcforge_job_set_progress(
 pub unsafe extern "C" fn arcforge_job_message(job: *const ArcforgeJob) -> *const c_char {
     // SAFETY: as the caller guarantees.
     unsafe { reference(job) }.map_or(std::ptr::null(), ArcforgeJob::message)
+}
+
+/// How many warnings the job's last call gave: what a successful call did
+/// that the caller should know, such as a symbolic link stored with a
+/// target that is absolute or leads out of the archive. 0 for a NULL job.
+///
+/// # Safety
+///
+/// `job` is NULL or a live job.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_job_warning_count(job: *const ArcforgeJob) -> usize {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(job) }.map_or(0, ArcforgeJob::warning_count)
+}
+
+/// Warning `index` of the job's last call, a sentence. It stays valid until
+/// the next call with the job or `arcforge_job_free`. NULL for a NULL job
+/// or an index from `arcforge_job_warning_count` on.
+///
+/// # Safety
+///
+/// `job` is NULL or a live job.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_job_warning(
+    job: *const ArcforgeJob,
+    index: usize,
+) -> *const c_char {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(job) }.map_or(std::ptr::null(), |job| job.warning(index))
 }
 
 /// Open the archive at `path` (UTF-8) and read its list of entries.
@@ -546,7 +576,7 @@ pub unsafe extern "C" fn arcforge_create(
                     text(options.password, "password")?,
                 ),
             };
-            let result = types::create(&job.job(), &paths, destination, format, level, password)?;
+            let result = types::create(job, &paths, destination, format, level, password)?;
             store(out, result);
             Ok(())
         })

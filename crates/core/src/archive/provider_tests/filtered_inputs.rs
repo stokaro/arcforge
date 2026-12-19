@@ -643,6 +643,46 @@ fn a_gitignore_file_that_cannot_be_used_stops_the_plan() {
     assert!(error.contains("larger than 1024 KiB"), "{error}");
 }
 
+/// A `.gitignore` that is a link is not followed, as Git does not follow
+/// it, and one that is a FIFO is neither waited on nor read: the file is
+/// opened itself, and what was opened is checked.
+#[test]
+fn a_gitignore_link_or_fifo_is_not_read() {
+    let files = TempFiles::new();
+    let elsewhere = files.path("elsewhere");
+    write_file(&elsewhere.join("rules"), b"*.txt\n", None);
+    let linked = files.path("linked");
+    write_file(&linked.join("a.txt"), b"data", None);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.join("rules"), linked.join(".gitignore")).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(elsewhere.join("rules"), linked.join(".gitignore")).unwrap();
+    let mut roots = vec![linked];
+    #[cfg(unix)]
+    {
+        let piped = files.path("piped");
+        write_file(&piped.join("a.txt"), b"data", None);
+        let made = std::process::Command::new("mkfifo")
+            .arg(piped.join(".gitignore"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        roots.push(piped);
+    }
+    for root in roots {
+        let plan = new_archive(std::slice::from_ref(&root), &gitignore());
+        let name = root.file_name().unwrap().to_string_lossy().into_owned();
+        let kept = format!("{name}/a.txt");
+        assert!(
+            plan.items
+                .iter()
+                .any(|item| item.path == kept && item.action == InputAction::Add),
+            "{:#?}",
+            plan.items
+        );
+    }
+}
+
 #[test]
 fn a_long_gitignore_file_is_read_in_parts() {
     let files = TempFiles::new();

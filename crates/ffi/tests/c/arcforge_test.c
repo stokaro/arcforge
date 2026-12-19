@@ -267,6 +267,9 @@ static void check_create(arcforge_job *job) {
   CHECK(created.files == 2, "the ZIP holds %llu files",
         (unsigned long long)created.files);
   CHECK(created.bytes_written > 0, "the ZIP is empty");
+  CHECK(arcforge_job_warning_count(job) == 0 &&
+            arcforge_job_warning(job, 0) == NULL,
+        "a ZIP of plain files gave a warning");
   expect(job, arcforge_create(job, inputs, 1, at("sample.zip"), NULL, NULL),
          ARCFORGE_STATUS_DESTINATION_EXISTS, "create over an existing file");
 

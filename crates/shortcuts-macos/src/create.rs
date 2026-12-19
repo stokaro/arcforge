@@ -165,6 +165,11 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         &InputLimits::from(&limits),
         job.token(),
     )?;
+    // Links a ZIP or TAR stores with a target out of the archive.
+    let link_warnings = plan
+        .for_format(&resolved.options.format)
+        .preview()
+        .warnings();
     let created = create_archive_encrypted(
         &plan,
         &destination,
@@ -192,8 +197,22 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
         vec![created.snapshot.path().to_owned()]
     };
     outputs.extend(report.recovery_volumes.iter().cloned());
+    let contents = if report.links == 0 {
+        format!(
+            "{} and {}",
+            count(report.files, "file", "files"),
+            count(report.folders, "folder", "folders"),
+        )
+    } else {
+        format!(
+            "{}, {} and {}",
+            count(report.files, "file", "files"),
+            count(report.links, "link", "links"),
+            count(report.folders, "folder", "folders"),
+        )
+    };
     let mut message = format!(
-        "Created “{}” with {} and {} ({} bytes).",
+        "Created “{}” with {contents} ({} bytes).",
         escape_display(
             &created
                 .snapshot
@@ -202,8 +221,6 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
                 .unwrap_or_default()
                 .to_string_lossy()
         ),
-        count(report.files, "file", "files"),
-        count(report.folders, "folder", "folders"),
         report.bytes_written,
     );
     if report.skipped != 0 {
@@ -212,7 +229,7 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
             count(report.skipped, "item", "items")
         ));
     }
-    for warning in &report.post_commit_warnings {
+    for warning in link_warnings.iter().chain(&report.post_commit_warnings) {
         message.push(' ');
         message.push_str(&crate::sentence(warning));
     }

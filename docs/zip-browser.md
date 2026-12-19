@@ -1231,7 +1231,7 @@ report the values and fields the operation actually observed.
 | Operation | Metadata policy |
 | --- | --- |
 | Create | Store eligible modification times and map disk permissions to ZIP attributes. Ownership, ACLs, extended attributes, resource forks, and other timestamps stay on disk. Batch creation reports these rules once for the group. |
-| Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
+| Update and Save | Keep supported fields and raw comment bytes for retained records except where an edit changes them. A symbolic link's record and stored target are kept, also when it is renamed, moved or copied. Disk replacements use the reviewed time and permission mapping. Each replacement row names the old extra fields it removes. Unknown retained extra fields block the rewrite. |
 | Convert filenames | Rewrite selected name and comment representations and list their superseded Unicode fields. Keep other supported ZIP fields and unselected raw records. The preview checks the proposed output before staging. |
 | Extract | Use filesystem times and default output permissions or explicitly restore supported UTC timestamps and safe POSIX modes. On Windows the destination supplies permissions. Comments and extended archive metadata stay in the archive. Symbolic links and hard links are created under the [link rules](#links); special files are not. |
 | Portable cleanup | The cleanup preview lists verified Finder or AppleDouble artifacts and the metadata each removal would discard. The subsequent Save uses the ordinary rewrite policy. |
@@ -1766,16 +1766,26 @@ its external attributes and the target as its stored data, as Info-ZIP's
 out, and so does adding files to an existing archive: the review lists each
 one with "is a link; ArcForge stores links only when it creates a ZIP or TAR
 archive". A file with several hard links is stored under each name as an
-ordinary file. A new ZIP that holds links opens, tests and extracts, but
-ZIP Save does not write link entries yet, so editing it is refused; a TAR
-with links can be edited.
+ordinary file. The creation report counts links apart from files:
+`report.links` in `--json`, "3 files, 2 links and 1 folders" in the text,
+and "· 2 links" in the status of New Archive.
+
+A ZIP or TAR that holds links can be edited. A ZIP Save, whether it renames,
+deletes, adds, copies or changes the password, carries each link entry over
+as it is: its record and its stored target are copied, or encrypted again
+for a new password, and the read-back checks that the entry is still a link
+and that its target matches the source's checksum. A ZIP link can be renamed,
+moved and copied; it keeps its target text as it is, so a relative target of
+a link moved to another folder may lead elsewhere or out of the archive, and
+the link is not changed to follow. A file cannot replace a link entry.
 
 ArcForge never follows a link while it creates an archive:
 
 - The planner finds the link while it reads the folder without following
   links, and reads the link's text relative to that open folder
   (`readlinkat`; on Windows the reparse point is opened itself, without
-  following it). It opens nothing the link points to, so a link to a folder
+  following it, and its type, file ID and target all come from that one
+  handle). It opens nothing the link points to, so a link to a folder
   is not entered, a loop cannot form and nothing outside the selection is
   read. A selected item that is a link is stored as that link.
 - Only the text of the target is stored. Right before the writer stores it,
@@ -1792,12 +1802,21 @@ ArcForge never follows a link while it creates an archive:
   space, a reserved device name, or one longer than the path limits, is a
   problem, as an unreadable file is: the creation stops unless
   `--skip-problems`, or Create with Eligible Items in New Archive, leaves it
-  out. An absolute target is not checked for where it leads, but a control
-  character is refused there too, since other programs print targets as
-  they are.
+  out. Where a target leads is decided first: an absolute target, or one
+  whose leading `..` leave the archive, skips the checks of its names and
+  length and is stored with a warning (below), but a control character is
+  refused there too, since other programs print targets as they are.
 - On Windows, junctions, mount points and other reparse points that are not
   symbolic links are left out with "is a junction or another reparse point,
-  not a symbolic link, and is not added".
+  not a symbolic link, and is not added". A symbolic link's target is the
+  substitute name of its reparse data, the path the system follows (the
+  print name, which is only shown and may differ, is used only when the
+  substitute name is empty), and the link's relative flag says how to read
+  it. A relative target keeps its text, so a link to `UNC\notes.txt` stays
+  `UNC/notes.txt`. An absolute one is written so that it reads as absolute
+  and gets the warning: `C:/...` for a drive path, `//server/share/...` for
+  a share, and `//?/...` for a device or volume path such as
+  `\\?\Volume{...}\...`.
 
 The archive path of a link decides where its target leads: the target is
 read from the folder that holds the link in the archive, as extraction reads
@@ -1826,7 +1845,10 @@ for each in `--dry-run` and after the save, and `--json` lists them in
 has the skip kind `link`, a junction `reparse_point`, and a target that
 cannot be stored `link_target` with its reason. The review of New
 Archive shows each link's target and warning in its row and the first three
-warnings in full, and the window says them again after the save.
+warnings in full, and the window says them again after the save. The Rust
+library gives them in `CreateSummary::warnings`, the C library through
+`arcforge_job_warning_count` and `arcforge_job_warning` after
+`arcforge_create`, and the Shortcuts action in its result message.
 
 ArcForge follows tar here because the links belong to what the user chose to
 archive: a project, a build output or a system folder often has links that
@@ -2278,7 +2300,7 @@ UTF-8 it retains the original ZIP creator. For a retained legacy creator
 that does not use Unix modes, only the read-only attribute follows the disk
 file. The active [ZIP write limits](#zip-write-limits) apply. Files planned for adding follow a move or rename of their folder, and one can itself be moved or renamed before the save, under the same name rules. The JSON report adds `files_added`, `files_replaced` and `folders_added`.
 
-**Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Cut and Copy put the archive paths on the system clipboard as text. Archive Paste stages edits only while the clipboard matches the paths ArcForge put there for the current archive. As long as that text remains on the clipboard, each Paste after Copy can make another copy. On Windows only one process at a time can have the clipboard open, and security tools and the clipboard history open it after every copy, so there Copy, Cut and Paste, in text fields too, wait up to half a second for it. If the clipboard is still busy, the status line says that the Copy, Cut or Paste did nothing and why. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. Copy and Paste between windows and other apps are described [below](#between-archive-windows-and-other-apps). A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries, links and entries whose name needs a reading decision are refused before anything is staged. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
+**Copying inside the archive**: in the desktop, choose **Copy** (Command-C on macOS, Ctrl+C on Windows and Linux) outside a text field, select the destination folder and choose **Paste**; with no folder selected, or with the copied folder itself selected, Paste copies into the open folder. Cut and Copy put the archive paths on the system clipboard as text. Archive Paste stages edits only while the clipboard matches the paths ArcForge put there for the current archive. As long as that text remains on the clipboard, each Paste after Copy can make another copy. On Windows only one process at a time can have the clipboard open, and security tools and the clipboard history open it after every copy, so there Copy, Cut and Paste, in text fields too, wait up to half a second for it. If the clipboard is still busy, the status line says that the Copy, Cut or Paste did nothing and why. While the copies of the last Paste are still the selection, the next Paste goes to the same folder, as in Finder, so pasting a folder twice makes two copies side by side rather than one inside the other. Copy with label text selected, such as part of a preview or an inspector value, copies that text. Dragging with the copy modifier held (Option on macOS, Ctrl on Windows and Linux, as in Finder, Explorer and GNOME Files) copies instead of moving, and the badge next to the pointer says Copy; a copy may be dropped into the folder that holds the items. Each Paste or drop is one Undo/Redo step. The copies become the selection, their destination folder opens, and each copy and new folder carries a green plus at its icon until the save; its tooltip and accessibility text say which item it copies. A staged copy can be renamed (Return, or Rename in its menu), moved, deleted and copied again like any other item. Until the save it has no data of its own: a double-click selects it without opening it, and Extract Selected and Export Listing leave it out and count only the selected items that are in the archive; the extraction sheet says so when copies are selected. The CLI `copy` command takes `--entry ID` and `--folder PATH` (each may be repeated), `--to FOLDER` (`/` is the root) and `--output ZIP` or `--in-place`. Copy and Paste between windows and other apps are described [below](#between-archive-windows-and-other-apps). A folder is copied with its record, its children, staged new folders and staged added files. A copy keeps its name when the destination has no item with it in any case or Unicode form; otherwise, as when copying into the folder that holds the item, it gets the platform file manager's copy name: "report copy.txt", then "report copy 2.txt" on macOS, "report - Copy.txt" and "report - Copy (2).txt" on Windows, "report (copy).txt" and "report (copy 2).txt" on Linux. A folder cannot be copied into itself. Encrypted entries and entries whose name needs a reading decision are refused before anything is staged; a symbolic link is copied as a link with its target text as it is. The save writes each copy after the added files with the entry's compressed data, data descriptor, times, attributes and extra fields unchanged, under a UTF-8 name as a rename writes it, and reads it back to compare its sizes, method and CRC with the original and to verify its data. A copy of an entry that the same save deletes is still written. The JSON report adds `entries_copied` and lists the new paths under `copies`.
 
 ### Direct Mode
 

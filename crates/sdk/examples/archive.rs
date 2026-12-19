@@ -75,9 +75,12 @@ fn run(arguments: &[String]) -> Result<(), Error> {
             )?;
             eprintln!();
             println!(
-                "{}: {} files, {} folders",
-                summary.destination, summary.files, summary.folders
+                "{}: {} files, {} links, {} folders",
+                summary.destination, summary.files, summary.links, summary.folders
             );
+            for warning in &summary.warnings {
+                eprintln!("warning: {warning}");
+            }
         }
         _ => {
             return Err(Error::new(

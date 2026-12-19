@@ -451,6 +451,7 @@ fn write_image(
             destination: target.path.to_string_lossy().into_owned(),
             format: "wim".into(),
             files: files.len(),
+            links: 0,
             folders: folders.len(),
             skipped: inputs.preview().summary().skipped,
             bytes_written: length,

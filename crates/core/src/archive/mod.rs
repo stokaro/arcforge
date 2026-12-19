@@ -553,6 +553,14 @@ impl ArchiveSnapshot {
         }
     }
 
+    /// Whether a rename or a copy of an entry of `kind` can be staged:
+    /// regular files and folders in every format that renames, and
+    /// symbolic links where the save keeps their target as it is (ZIP).
+    pub fn renames_kind(&self, kind: EntryKind) -> bool {
+        matches!(kind, EntryKind::File | EntryKind::Directory)
+            || (kind == EntryKind::Symlink && self.session.edits_links())
+    }
+
     pub fn capabilities(&self) -> &ArchiveCapabilities {
         &self.capabilities
     }
