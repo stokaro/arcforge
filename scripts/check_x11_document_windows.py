@@ -8,6 +8,7 @@ import platform
 import shlex
 import subprocess
 import sys
+import time
 import zipfile
 
 import pyatspi
@@ -167,6 +168,9 @@ def run(application, output, source):
             passed()
 
             step("Stage a rename in the first window without changing the second")
+            # The first window's last click was on this row; a click within
+            # egui's double-click delay (0.3 s) would open the entry instead.
+            time.sleep(1)
             assert click_row(NORTH) == first
             keys("68")  # The X11 keycode for F2, independent of the XKB layout.
             wait("the first document's rename field", lambda: NORTH in editor())
