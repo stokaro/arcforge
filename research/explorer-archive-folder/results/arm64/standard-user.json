@@ -1,0 +1,186 @@
+{
+ "index_as_user": 24,
+ "cfapi-shell": {
+  "ready": true,
+  "sync_roots": "ArcForgeProbe!S-1-5-21-…-1001!names.zip",
+  "list": {
+   "count": 19,
+   "dir": "C:\\standard\\root-cfapi-shell",
+   "first_ms": 6.7,
+   "folders": 4,
+   "total_ms": 6.8
+  },
+  "read": {
+   "bytes": 12,
+   "file": "C:\\standard\\root-cfapi-shell\\Read me.txt",
+   "first_byte_ms": 5.1,
+   "open_ms": 0.3,
+   "sha256": "47e5da0d3c51114228108c3a746ae02492706c548ed4536f3330238b9108a45f",
+   "total_ms": 5.1
+  },
+  "read_by_admin": {
+   "bytes": 12342,
+   "file": "C:\\standard\\root-cfapi-shell\\Photos\\red.bmp",
+   "first_byte_ms": 13.7,
+   "open_ms": 4.9,
+   "sha256": "7a1d3e894db20b5f31a509295305a449f267526d89a463a3a2c62fd0663feb7f",
+   "total_ms": 13.8
+  },
+  "exit_code": null,
+  "log": [
+   {
+    "event": "registered",
+    "id": "ArcForgeProbe!S-1-5-21-…-1001!names.zip",
+    "ms": 194.8,
+    "root": "C:\\standard\\root-cfapi-shell",
+    "shell": true,
+    "t_ms": 207.9
+   },
+   {
+    "connect_ms": 1.2,
+    "event": "ready",
+    "t_ms": 215.0
+   },
+   {
+    "disconnect": null,
+    "disconnect_ms": 0.2,
+    "event": "stopped",
+    "peak_working_set": 31092736,
+    "placeholders": 23,
+    "private_bytes": 4493312,
+    "remove": null,
+    "remove_ms": 0.8,
+    "t_ms": 659.2,
+    "unregister": null,
+    "unregister_ms": 19.5
+   }
+  ],
+  "stderr": "",
+  "stdout_tail": [
+   "{\"event\":\"disconnected\",\"ms\":0.2,\"t_ms\":627.8}",
+   "{\"event\":\"unregistered\",\"ms\":19.5,\"t_ms\":653.0}",
+   "{\"disconnect\":null,\"disconnect_ms\":0.2,\"event\":\"stopped\",\"peak_working_set\":31092736,\"placeholders\":23,\"private_bytes\":4493312,\"remove\":null,\"remove_ms\":0.8,\"t_ms\":659.2,\"unregister\":null,\"unregister_ms\":19.5}"
+  ],
+  "root_left": false
+ },
+ "cfapi": {
+  "ready": true,
+  "sync_roots": null,
+  "list": {
+   "count": 19,
+   "dir": "C:\\standard\\root-cfapi",
+   "first_ms": 8.0,
+   "folders": 4,
+   "total_ms": 8.1
+  },
+  "read": {
+   "bytes": 12,
+   "file": "C:\\standard\\root-cfapi\\Read me.txt",
+   "first_byte_ms": 4.8,
+   "open_ms": 0.2,
+   "sha256": "47e5da0d3c51114228108c3a746ae02492706c548ed4536f3330238b9108a45f",
+   "total_ms": 4.9
+  },
+  "read_by_admin": {
+   "bytes": 12342,
+   "file": "C:\\standard\\root-cfapi\\Photos\\red.bmp",
+   "first_byte_ms": 12.3,
+   "open_ms": 1.2,
+   "sha256": "7a1d3e894db20b5f31a509295305a449f267526d89a463a3a2c62fd0663feb7f",
+   "total_ms": 12.4
+  },
+  "exit_code": null,
+  "log": [
+   {
+    "event": "registered",
+    "id": null,
+    "ms": 3.2,
+    "root": "C:\\standard\\root-cfapi",
+    "shell": false,
+    "t_ms": 17.1
+   },
+   {
+    "connect_ms": 1.2,
+    "event": "ready",
+    "t_ms": 27.4
+   },
+   {
+    "disconnect": null,
+    "disconnect_ms": 0.2,
+    "event": "stopped",
+    "peak_working_set": 11386880,
+    "placeholders": 23,
+    "private_bytes": 2240512,
+    "remove": null,
+    "remove_ms": 0.8,
+    "t_ms": 470.4,
+    "unregister": null,
+    "unregister_ms": 18.1
+   }
+  ],
+  "stderr": "",
+  "stdout_tail": [
+   "{\"event\":\"disconnected\",\"ms\":0.2,\"t_ms\":440.9}",
+   "{\"event\":\"unregistered\",\"ms\":18.1,\"t_ms\":464.2}",
+   "{\"disconnect\":null,\"disconnect_ms\":0.2,\"event\":\"stopped\",\"peak_working_set\":11386880,\"placeholders\":23,\"private_bytes\":2240512,\"remove\":null,\"remove_ms\":0.8,\"t_ms\":470.4,\"unregister\":null,\"unregister_ms\":18.1}"
+  ],
+  "root_left": false
+ },
+ "projfs": {
+  "ready": true,
+  "sync_roots": null,
+  "list": {
+   "count": 19,
+   "dir": "C:\\standard\\root-projfs",
+   "first_ms": 6.2,
+   "folders": 4,
+   "total_ms": 6.5
+  },
+  "read": {
+   "bytes": 12,
+   "file": "C:\\standard\\root-projfs\\Read me.txt",
+   "first_byte_ms": 12.4,
+   "open_ms": 5.9,
+   "sha256": "47e5da0d3c51114228108c3a746ae02492706c548ed4536f3330238b9108a45f",
+   "total_ms": 15.2
+  },
+  "read_by_admin": {
+   "bytes": 12342,
+   "file": "C:\\standard\\root-projfs\\Photos\\red.bmp",
+   "first_byte_ms": 23.8,
+   "open_ms": 17.6,
+   "sha256": "7a1d3e894db20b5f31a509295305a449f267526d89a463a3a2c62fd0663feb7f",
+   "total_ms": 26.6
+  },
+  "exit_code": null,
+  "log": [
+   {
+    "event": "ready",
+    "mark_ms": 0.3,
+    "start_ms": 7.9,
+    "t_ms": 107.4,
+    "write_alignment": 512
+   },
+   {
+    "empty_ms": 23.0,
+    "event": "stopped",
+    "listed": 19,
+    "peak_working_set": 11288576,
+    "placeholders": 3,
+    "private_bytes": 2670592,
+    "remove": "The provider that supports file system virtualization is temporarily unavailable. (os error 369)",
+    "remove_ms": 1.0,
+    "stop_ms": 0.3,
+    "t_ms": 538.7
+   }
+  ],
+  "stderr": "",
+  "stdout_tail": [
+   "{\"event\":\"start_enumeration\",\"path\":\"Photos\",\"process\":\"\\\\Device\\\\HarddiskVolume…\\\\standard\\\\probe.exe\",\"t_ms\":520.9}",
+   "{\"event\":\"start_enumeration\",\"path\":\"Photos\",\"process\":\"\\\\Device\\\\HarddiskVolume…\\\\standard\\\\probe.exe\",\"t_ms\":527.4}",
+   "{\"empty_ms\":23.0,\"event\":\"stopped\",\"listed\":19,\"peak_working_set\":11288576,\"placeholders\":3,\"private_bytes\":2670592,\"remove\":\"The provider that supports file system virtualization is temporarily unavailable. (os error 369)\",\"remove_ms\":1.0,\"stop_ms\":0.3,\"t_ms\":538.7}"
+  ],
+  "root_left": true
+ },
+ "sync_roots_after": null
+}

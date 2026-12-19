@@ -1,0 +1,100 @@
+{
+ "big.tar.gz": {
+  "first": {
+   "archive": "C:\\afp\\fixtures\\big.tar.gz",
+   "bytes": 4194304,
+   "decode_ms": 9.3,
+   "discarded": 3072,
+   "first_byte_ms": 0.6,
+   "open_ms": 167.9,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "tree_ms": 0.0
+  },
+  "last": {
+   "archive": "C:\\afp\\fixtures\\big.tar.gz",
+   "bytes": 4194304,
+   "decode_ms": 131.4,
+   "discarded": 62940672,
+   "first_byte_ms": 121.6,
+   "open_ms": 151.9,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "tree_ms": 0.0
+  }
+ },
+ "solid.7z": {
+  "first": {
+   "archive": "C:\\afp\\fixtures\\solid.7z",
+   "bytes": 4194304,
+   "decode_ms": 30.1,
+   "discarded": 0,
+   "first_byte_ms": 0.8,
+   "open_ms": 0.9,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "tree_ms": 0.0
+  },
+  "last": {
+   "archive": "C:\\afp\\fixtures\\solid.7z",
+   "bytes": 4194304,
+   "decode_ms": 404.0,
+   "discarded": 62914560,
+   "first_byte_ms": 376.9,
+   "open_ms": 0.9,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "tree_ms": 0.0
+  }
+ },
+ "solid.rar": {
+  "first": {
+   "archive": "C:\\afp\\fixtures\\solid.rar",
+   "bytes": 4194304,
+   "decode_ms": 12.5,
+   "discarded": 0,
+   "first_byte_ms": 9.8,
+   "open_ms": 1.2,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "tree_ms": 0.0
+  },
+  "last": {
+   "archive": "C:\\afp\\fixtures\\solid.rar",
+   "bytes": 4194304,
+   "decode_ms": 108.4,
+   "discarded": 62914560,
+   "first_byte_ms": 105.6,
+   "open_ms": 1.4,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "tree_ms": 0.0
+  }
+ },
+ "big.zip": {
+  "first": {
+   "archive": "C:\\afp\\fixtures\\big.zip",
+   "bytes": 4194304,
+   "decode_ms": 9.8,
+   "discarded": 0,
+   "first_byte_ms": 0.4,
+   "open_ms": 1.3,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "tree_ms": 0.0
+  },
+  "last": {
+   "archive": "C:\\afp\\fixtures\\big.zip",
+   "bytes": 4194304,
+   "decode_ms": 9.9,
+   "discarded": 0,
+   "first_byte_ms": 0.4,
+   "open_ms": 1.3,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "tree_ms": 0.0
+  }
+ },
+ "flat-100k.zip": {
+  "entries": 100002,
+  "open_ms": 770.0,
+  "tree_ms": 121.5
+ },
+ "flat-100k.tar": {
+  "entries": 100002,
+  "open_ms": 705.4,
+  "tree_ms": 134.4
+ }
+}

@@ -1,0 +1,142 @@
+{
+ "flat-100k.zip": {
+  "folder": true,
+  "root_count": 2,
+  "root_ms": 4736,
+  "folder_count": 100000,
+  "folder_ms": 55
+ },
+ "flat-100k.tar": {
+  "folder": true,
+  "root_count": 2,
+  "root_ms": 233,
+  "folder_count": 100000,
+  "folder_ms": 34
+ },
+ "names.zip": {
+  "folder": true,
+  "root_count": 0,
+  "root_ms": 2
+ },
+ "names.tar": {
+  "folder": true,
+  "root_count": 21,
+  "root_ms": 1,
+  "folder_count": 4,
+  "folder_ms": 1
+ },
+ "big.tar.gz": {
+  "folder": true,
+  "root_count": 1,
+  "root_ms": 70,
+  "folder_count": 16,
+  "folder_ms": 1,
+  "copy_last_ms": 120,
+  "copy_last_sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295"
+ },
+ "solid.7z": {
+  "folder": true,
+  "root_count": 1,
+  "root_ms": 17,
+  "folder_count": 16,
+  "folder_ms": 1,
+  "copy_last_ms": 405,
+  "copy_last_sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295"
+ },
+ "solid.rar": {
+  "folder": true,
+  "root_count": 1,
+  "root_ms": 248,
+  "folder_count": 16,
+  "folder_ms": 1,
+  "copy_last_ms": 259,
+  "copy_last_sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295"
+ },
+ "big.zip": {
+  "folder": true,
+  "root_count": 1,
+  "root_ms": 2,
+  "folder_count": 16,
+  "folder_ms": 1,
+  "copy_last_ms": 40,
+  "copy_last_sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295"
+ },
+ "explorer-big.tar.gz": {
+  "path": "C:\\afp\\fixtures\\big.tar.gz",
+  "title": "big.tar - File Explorer",
+  "window_ms": 273,
+  "count_ms": 813,
+  "count": 1,
+  "last_status": "1 item",
+  "expected": 1,
+  "explorer_before": {
+   "processes": 10,
+   "working_set": 1369600000,
+   "private_bytes": 428834816
+  },
+  "explorer_after": {
+   "processes": 11,
+   "working_set": 1521709056,
+   "private_bytes": 485322752
+  },
+  "window_process": {
+   "id": 2124,
+   "working_set": 152084480,
+   "private_bytes": 56475648,
+   "peak_working_set": 152109056
+  },
+  "large_icons": null
+ },
+ "explorer-solid.7z": {
+  "path": "C:\\afp\\fixtures\\solid.7z",
+  "title": "solid - File Explorer",
+  "window_ms": 462,
+  "count_ms": 766,
+  "count": 1,
+  "last_status": "1 item",
+  "expected": 1,
+  "explorer_before": {
+   "processes": 11,
+   "working_set": 1509011456,
+   "private_bytes": 472887296
+  },
+  "explorer_after": {
+   "processes": 12,
+   "working_set": 1657004032,
+   "private_bytes": 525455360
+  },
+  "window_process": {
+   "id": 7776,
+   "working_set": 151257088,
+   "private_bytes": 56283136,
+   "peak_working_set": 151339008
+  },
+  "large_icons": null
+ },
+ "explorer-solid.rar": {
+  "path": "C:\\afp\\fixtures\\solid.rar",
+  "title": "solid - File Explorer",
+  "window_ms": 282,
+  "count_ms": 1054,
+  "count": 1,
+  "last_status": "1 item",
+  "expected": 1,
+  "explorer_before": {
+   "processes": 12,
+   "working_set": 1645039616,
+   "private_bytes": 514826240
+  },
+  "explorer_after": {
+   "processes": 13,
+   "working_set": 1796730880,
+   "private_bytes": 571473920
+  },
+  "window_process": {
+   "id": 7388,
+   "working_set": 151859200,
+   "private_bytes": 57282560,
+   "peak_working_set": 151912448
+  },
+  "large_icons": null
+ }
+}

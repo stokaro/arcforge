@@ -1,0 +1,15 @@
+{
+ "caption": "Microsoft Windows Server 2025 Datacenter",
+ "build": "26100",
+ "ubr": 34034,
+ "display_version": "24H2",
+ "architecture": "64-bit",
+ "edition": "ServerDatacenter",
+ "installation": "Server",
+ "elevated": true,
+ "screen": "1024x768",
+ "cldflt": "SERVICE_NAME: cldflt \r\n        TYPE               : 2  FILE_SYSTEM_DRIVER  \r\n        STATE              : 4  RUNNING \r\n                                (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)\r\n        WIN32_EXIT_CODE    : 0  (0x0)\r\n        SERVICE_EXIT_CODE  : 0  (0x0)\r\n        CHECKPOINT         : 0x0\r\n        WAIT_HINT          : 0x0",
+ "search_service": "Status StartType\r\n ------ ---------\r\nStopped  Disabled",
+ "defender": "RealTimeProtectionEnabled AMProductVersion\r\n------------------------- ----------------\r\n                    False 4.18.26100.4",
+ "probe_sha256": "D0B10CBEADF74B2822587ABB64F9BC55A80035E3BA88E208FE22EE43327A5DD9"
+}

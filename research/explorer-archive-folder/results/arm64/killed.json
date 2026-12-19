@@ -1,0 +1,157 @@
+{
+ "cfapi-shell-killed": {
+  "list_before": {
+   "count": 19,
+   "dir": "C:\\afp\\roots\\cfapi-shell-killed",
+   "first_ms": 5.4,
+   "folders": 4,
+   "total_ms": 5.5
+  },
+  "read_before": {
+   "bytes": 12,
+   "file": "C:\\afp\\roots\\cfapi-shell-killed\\Read me.txt",
+   "first_byte_ms": 6.3,
+   "open_ms": 0.3,
+   "sha256": "47e5da0d3c51114228108c3a746ae02492706c548ed4536f3330238b9108a45f",
+   "total_ms": 6.3
+  },
+  "list_after": {
+   "count": 19,
+   "dir": "C:\\afp\\roots\\cfapi-shell-killed",
+   "first_ms": 0.2,
+   "folders": 4,
+   "total_ms": 0.2
+  },
+  "read_hydrated_after": {
+   "bytes": 12,
+   "file": "C:\\afp\\roots\\cfapi-shell-killed\\Read me.txt",
+   "first_byte_ms": 0.2,
+   "open_ms": 0.1,
+   "sha256": "47e5da0d3c51114228108c3a746ae02492706c548ed4536f3330238b9108a45f",
+   "total_ms": 0.3
+  },
+  "read_other_after": {
+   "error": "An invalid name request was made. The name requested cannot be retrieved at this time. (os error -2145452027)"
+  },
+  "explorer_after": {
+   "path": "C:\\afp\\roots\\cfapi-shell-killed",
+   "title": "cfapi-shell-killed - File Explorer",
+   "window_ms": 427,
+   "count_ms": 1597,
+   "count": 19,
+   "last_status": "19 items",
+   "expected": 1,
+   "explorer_before": {
+    "processes": 7,
+    "working_set": 1119064064,
+    "private_bytes": 285601792
+   },
+   "explorer_after": {
+    "processes": 7,
+    "working_set": 1138221056,
+    "private_bytes": 303239168
+   },
+   "window_process": {
+    "id": 10296,
+    "working_set": 176242688,
+    "private_bytes": 63963136,
+    "peak_working_set": 178720768
+   },
+   "large_icons": null
+  },
+  "sync_roots_after_kill": "ArcForgeProbe!S-1-5-21-…-500!names.zip",
+  "cleanup": {
+   "remove": null,
+   "remove_ms": 0.7,
+   "root_left": false,
+   "unregister": null,
+   "unregister_ms": 30.1
+  },
+  "root_left": false,
+  "sync_roots_after_cleanup": null
+ },
+ "projfs-killed": {
+  "list_before": {
+   "count": 19,
+   "dir": "C:\\afp\\roots\\projfs-killed",
+   "first_ms": 0.7,
+   "folders": 4,
+   "total_ms": 1.0
+  },
+  "read_before": {
+   "bytes": 12,
+   "file": "C:\\afp\\roots\\projfs-killed\\Read me.txt",
+   "first_byte_ms": 2.3,
+   "open_ms": 0.9,
+   "sha256": "47e5da0d3c51114228108c3a746ae02492706c548ed4536f3330238b9108a45f",
+   "total_ms": 8.0
+  },
+  "list_after": {
+   "count": 1,
+   "dir": "C:\\afp\\roots\\projfs-killed",
+   "first_ms": 0.2,
+   "folders": 0,
+   "total_ms": 0.2
+  },
+  "read_hydrated_after": {
+   "bytes": 12,
+   "file": "C:\\afp\\roots\\projfs-killed\\Read me.txt",
+   "first_byte_ms": 0.2,
+   "open_ms": 0.1,
+   "sha256": "47e5da0d3c51114228108c3a746ae02492706c548ed4536f3330238b9108a45f",
+   "total_ms": 0.2
+  },
+  "read_other_after": {
+   "error": "The provider that supports file system virtualization is temporarily unavailable. (os error 369)"
+  },
+  "explorer_after": {
+   "path": "C:\\afp\\roots\\projfs-killed",
+   "title": "projfs-killed - File Explorer",
+   "window_ms": 396,
+   "count_ms": 1444,
+   "count": 1,
+   "last_status": "1 item",
+   "expected": 1,
+   "explorer_before": {
+    "processes": 7,
+    "working_set": 1118629888,
+    "private_bytes": 284286976
+   },
+   "explorer_after": {
+    "processes": 8,
+    "working_set": 1291104256,
+    "private_bytes": 345321472
+   },
+   "window_process": {
+    "id": 10180,
+    "working_set": 172748800,
+    "private_bytes": 61665280,
+    "peak_working_set": 176259072
+   },
+   "large_icons": null
+  },
+  "sync_roots_after_kill": null,
+  "cleanup": {
+   "ms": 70,
+   "stopped": [
+    {
+     "empty_ms": 1.3,
+     "event": "stopped",
+     "listed": 0,
+     "peak_working_set": 10940416,
+     "placeholders": 0,
+     "private_bytes": 2560000,
+     "remove": "The provider that supports file system virtualization is temporarily unavailable. (os error 369)",
+     "remove_ms": 0.6,
+     "stop_ms": 0.3,
+     "t_ms": 12.7
+    }
+   ],
+   "output": {
+    "raw": "{\"entries\":24,\"event\":\"opened\",\"open_ms\":1.5,\"t_ms\":1.9,\"tree\":{\"files\":23,\"folders\":4,\"left_out\":[{\"archive\":\"link-to-readme\",\"reason\":\"symbolic link\"}],\"nodes\":27,\"renamed\":[{\"archive\":\"Report: Q1?.txt\",\"reason\":\"character Windows refuses in a name\",\"shown\":\"Report： Q1？.txt\"},{\"archive\":\"pipe|star*.txt\",\"reason\":\"character Windows refuses in a name\",\"shown\":\"pipe｜star＊.txt\"},{\"archive\":\"CON.txt\",\"reason\":\"reserved device name\",\"shown\":\"CON_.txt\"},{\"archive\":\"aux\",\"reason\":\"reserved device name\",\"shown\":\"aux_\"},{\"archive\":\"trailing dot.\",\"reason\":\"trailing dot or space\",\"shown\":\"trailing dot．\"},{\"archive\":\"trailing space \",\"reason\":\"trailing dot or space\",\"shown\":\"trailing space␠\"},{\"archive\":\"case.txt\",\"reason\":\"same name as an earlier entry, ignoring case\",\"shown\":\"case (2).txt\"},{\"archive\":\"folder/other.txt\",\"reason\":\"folder names that differ only in case are merged\",\"shown\":\"Folder/other.txt\"},{\"archive\":\"back\\\\slash.txt\",\"reason\":\"character Windows refuses in a name\",\"shown\":\"back＼slash.txt\"},{\"archive\":\"../escape.txt\",\"reason\":\"parent folder name\",\"shown\":\"．．/escape.txt\"},{\"archive\":\"absolute.txt\",\"reason\":\"absolute path, shown under the root\",\"shown\":\"absolute.txt\"},{\"archive\":\"longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong.txt\",\"reason\":\"longer than 255 UTF-16 units\",\"shown\":\"longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1\"}]},\"tree_ms\":0.1}\r\n{\"event\":\"sorted\",\"ms\":1.1,\"t_ms\":3.2}\r\n{\"event\":\"ready\",\"mark_ms\":0.0,\"start_ms\":6.8,\"t_ms\":10.4,\"write_alignment\":512}\r\n{\"event\":\"start_enumeration\",\"path\":\"\",\"process\":\"\\\\Device\\\\HarddiskVolume…\\\\…\\\\target\\\\aarch64-pc-windows-msvc\\\\release\\\\archive-folder-probe.exe\",\"t_ms\":10.6}\r\n{\"empty_ms\":1.3,\"event\":\"stopped\",\"listed\":0,\"peak_working_set\":10940416,\"placeholders\":0,\"private_bytes\":2560000,\"remove\":\"The provider that supports file system virtualization is temporarily unavailable. (os error 369)\",\"remove_ms\":0.6,\"stop_ms\":0.3,\"t_ms\":12.7}"
+   }
+  },
+  "root_left": true,
+  "sync_roots_after_cleanup": null
+ }
+}

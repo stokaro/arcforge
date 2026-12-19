@@ -1,0 +1,1506 @@
+{
+ "cfapi-shell-names.zip": {
+  "tree": [
+   {
+    "path": "Folder",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "nested",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "Photos",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "．．",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "absolute.txt",
+    "length": 15,
+    "attributes": "4199969"
+   },
+   {
+    "path": "aux_",
+    "length": 31,
+    "attributes": "4199969"
+   },
+   {
+    "path": "back＼slash.txt",
+    "length": 27,
+    "attributes": "4199969"
+   },
+   {
+    "path": "case (2).txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Case.txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "CON_.txt",
+    "length": 13,
+    "attributes": "4199969"
+   },
+   {
+    "path": "école.txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1",
+    "length": 26,
+    "attributes": "4199969"
+   },
+   {
+    "path": "pipe｜star＊.txt",
+    "length": 15,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Read me.txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Report： Q1？.txt",
+    "length": 25,
+    "attributes": "4199969"
+   },
+   {
+    "path": "secret.txt",
+    "length": 24,
+    "attributes": "4199969"
+   },
+   {
+    "path": "trailing dot．",
+    "length": 14,
+    "attributes": "4199969"
+   },
+   {
+    "path": "trailing space␠",
+    "length": 16,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Ünïcödé ✓.txt",
+    "length": 10,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Folder\\inside.txt",
+    "length": 11,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Folder\\other.txt",
+    "length": 11,
+    "attributes": "4199969"
+   },
+   {
+    "path": "nested\\inner.zip",
+    "length": 145,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\blue.bmp",
+    "length": 12342,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\green.bmp",
+    "length": 12342,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\pixel.ppm",
+    "length": 19,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\red.bmp",
+    "length": 12342,
+    "attributes": "4199969"
+   },
+   {
+    "path": "．．\\escape.txt",
+    "length": 15,
+    "attributes": "4199969"
+   }
+  ],
+  "read_secret": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "read_nested": {
+   "bytes": 145,
+   "file": "C:\\afp\\roots\\cfapi-shell-names.zip\\nested\\inner.zip",
+   "first_byte_ms": 3.2,
+   "open_ms": 0.1,
+   "sha256": "9f5c90f0020b1c7bac835db1791ef118904d1129c42ffe2d4077873f289e061f",
+   "total_ms": 3.2
+  },
+  "read_renamed": {
+   "bytes": 25,
+   "file": "C:\\afp\\roots\\cfapi-shell-names.zip\\Report： Q1？.txt",
+   "first_byte_ms": 2.8,
+   "open_ms": 0.1,
+   "sha256": "67771c1df90427324c9c8cb4a2b79355fdad09c20c53b29d1f1dda30f9d37d22",
+   "total_ms": 2.8
+  },
+  "explorer_root": {
+   "path": "C:\\afp\\roots\\cfapi-shell-names.zip",
+   "title": "cfapi-shell-names.zip - File Explorer",
+   "window_ms": 696,
+   "count_ms": 4891,
+   "count": 19,
+   "last_status": "19 items",
+   "expected": 1,
+   "explorer_before": {
+    "processes": 1,
+    "working_set": 166006784,
+    "private_bytes": 40738816
+   },
+   "explorer_after": {
+    "processes": 2,
+    "working_set": 320651264,
+    "private_bytes": 99266560
+   },
+   "window_process": {
+    "id": 1272,
+    "working_set": 153714688,
+    "private_bytes": 57528320,
+    "peak_working_set": 153726976
+   },
+   "large_icons": null
+  },
+  "explorer_photos": {
+   "path": "C:\\afp\\roots\\cfapi-shell-names.zip\\Photos",
+   "title": "Photos - File Explorer",
+   "window_ms": 452,
+   "count_ms": 863,
+   "count": 4,
+   "last_status": "4 items",
+   "expected": 1,
+   "explorer_before": {
+    "processes": 2,
+    "working_set": 307634176,
+    "private_bytes": 87687168
+   },
+   "explorer_after": {
+    "processes": 3,
+    "working_set": 462962688,
+    "private_bytes": 169324544
+   },
+   "window_process": {
+    "id": 8164,
+    "working_set": 155283456,
+    "private_bytes": 82051072,
+    "peak_working_set": 155291648
+   },
+   "large_icons": true
+  },
+  "provider": {
+   "ready_ms": 66,
+   "opened": [
+    {
+     "entries": 24,
+     "event": "opened",
+     "open_ms": 1.2,
+     "t_ms": 1.5,
+     "tree": {
+      "files": 23,
+      "folders": 4,
+      "left_out": [
+       {
+        "archive": "link-to-readme",
+        "reason": "symbolic link"
+       }
+      ],
+      "nodes": 27,
+      "renamed": [
+       {
+        "archive": "Report: Q1?.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "Reportï¼š Q1ï¼Ÿ.txt"
+       },
+       {
+        "archive": "pipe|star*.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "pipeï½œstarï¼Š.txt"
+       },
+       {
+        "archive": "CON.txt",
+        "reason": "reserved device name",
+        "shown": "CON_.txt"
+       },
+       {
+        "archive": "aux",
+        "reason": "reserved device name",
+        "shown": "aux_"
+       },
+       {
+        "archive": "trailing dot.",
+        "reason": "trailing dot or space",
+        "shown": "trailing dotï¼Ž"
+       },
+       {
+        "archive": "trailing space ",
+        "reason": "trailing dot or space",
+        "shown": "trailing spaceâ "
+       },
+       {
+        "archive": "case.txt",
+        "reason": "same name as an earlier entry, ignoring case",
+        "shown": "case (2).txt"
+       },
+       {
+        "archive": "folder/other.txt",
+        "reason": "folder names that differ only in case are merged",
+        "shown": "Folder/other.txt"
+       },
+       {
+        "archive": "back\\slash.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "backï¼¼slash.txt"
+       },
+       {
+        "archive": "../escape.txt",
+        "reason": "parent folder name",
+        "shown": "ï¼Žï¼Ž/escape.txt"
+       },
+       {
+        "archive": "absolute.txt",
+        "reason": "absolute path, shown under the root",
+        "shown": "absolute.txt"
+       },
+       {
+        "archive": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong.txt",
+        "reason": "longer than 255 UTF-16 units",
+        "shown": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1"
+       }
+      ]
+     },
+     "tree_ms": 0.1
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 50.8
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.2,
+     "event": "stopped",
+     "peak_working_set": 24924160,
+     "placeholders": 27,
+     "private_bytes": 3817472,
+     "remove": null,
+     "remove_ms": 1.3,
+     "t_ms": 15934.8,
+     "unregister": null,
+     "unregister_ms": 14.3
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip\\secret.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "entry 21 is encrypted and needs a password",
+     "ms": 0.5,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip\\nested\\inner.zip",
+     "process": "archive-folder-probe.exe",
+     "bytes": 145,
+     "error": null,
+     "ms": 2.8,
+     "discarded": 0,
+     "first_transfer_ms": 2.5,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip\\Reportï¼š Q1ï¼Ÿ.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 25,
+     "error": null,
+     "ms": 2.4,
+     "discarded": 0,
+     "first_transfer_ms": 2.1,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip",
+     "count": 19,
+     "failed": 0,
+     "error": null,
+     "ms": 3.8,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip\\Folder",
+     "count": 2,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip\\nested",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.3,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip\\Photos",
+     "count": 4,
+     "failed": 0,
+     "error": null,
+     "ms": 0.7,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.zip\\ï¼Žï¼Ž",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.3,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 2121728,
+   "free_after_stop_vs_start": 2097152,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "cfapi-shell-names.tar": {
+  "tree": [
+   {
+    "path": "Folder",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "nested",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "Photos",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "．．",
+    "length": null,
+    "attributes": "4199440"
+   },
+   {
+    "path": "absolute.txt",
+    "length": 15,
+    "attributes": "4199969"
+   },
+   {
+    "path": "aux_",
+    "length": 31,
+    "attributes": "4199969"
+   },
+   {
+    "path": "back＼slash.txt",
+    "length": 27,
+    "attributes": "4199969"
+   },
+   {
+    "path": "case (2).txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Case.txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "CON_.txt",
+    "length": 13,
+    "attributes": "4199969"
+   },
+   {
+    "path": "école.txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "hard-link.txt",
+    "length": 0,
+    "attributes": "4199457"
+   },
+   {
+    "path": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1",
+    "length": 26,
+    "attributes": "4199969"
+   },
+   {
+    "path": "pipe｜star＊.txt",
+    "length": 15,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Read me.txt",
+    "length": 12,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Report： Q1？.txt",
+    "length": 25,
+    "attributes": "4199969"
+   },
+   {
+    "path": "trailing dot．",
+    "length": 14,
+    "attributes": "4199969"
+   },
+   {
+    "path": "trailing space␠",
+    "length": 16,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Ünïcödé ✓.txt",
+    "length": 10,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Folder\\inside.txt",
+    "length": 11,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Folder\\other.txt",
+    "length": 11,
+    "attributes": "4199969"
+   },
+   {
+    "path": "nested\\inner.zip",
+    "length": 145,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\blue.bmp",
+    "length": 12342,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\green.bmp",
+    "length": 12342,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\pixel.ppm",
+    "length": 19,
+    "attributes": "4199969"
+   },
+   {
+    "path": "Photos\\red.bmp",
+    "length": 12342,
+    "attributes": "4199969"
+   },
+   {
+    "path": "．．\\escape.txt",
+    "length": 15,
+    "attributes": "4199969"
+   }
+  ],
+  "read_secret": {
+   "error": "The system cannot find the file specified. (os error 2)"
+  },
+  "read_nested": {
+   "bytes": 145,
+   "file": "C:\\afp\\roots\\cfapi-shell-names.tar\\nested\\inner.zip",
+   "first_byte_ms": 2.4,
+   "open_ms": 0.2,
+   "sha256": "9f5c90f0020b1c7bac835db1791ef118904d1129c42ffe2d4077873f289e061f",
+   "total_ms": 2.4
+  },
+  "read_renamed": {
+   "bytes": 25,
+   "file": "C:\\afp\\roots\\cfapi-shell-names.tar\\Report： Q1？.txt",
+   "first_byte_ms": 2.3,
+   "open_ms": 0.1,
+   "sha256": "67771c1df90427324c9c8cb4a2b79355fdad09c20c53b29d1f1dda30f9d37d22",
+   "total_ms": 2.3
+  },
+  "provider": {
+   "ready_ms": 61,
+   "opened": [
+    {
+     "entries": 26,
+     "event": "opened",
+     "open_ms": 1.1,
+     "t_ms": 1.4,
+     "tree": {
+      "files": 23,
+      "folders": 4,
+      "left_out": [
+       {
+        "archive": "link-to-readme",
+        "reason": "symbolic link"
+       },
+       {
+        "archive": "escape-link",
+        "reason": "symbolic link"
+       },
+       {
+        "archive": "fifo",
+        "reason": "device, FIFO or socket"
+       }
+      ],
+      "nodes": 27,
+      "renamed": [
+       {
+        "archive": "Report: Q1?.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "Reportï¼š Q1ï¼Ÿ.txt"
+       },
+       {
+        "archive": "pipe|star*.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "pipeï½œstarï¼Š.txt"
+       },
+       {
+        "archive": "CON.txt",
+        "reason": "reserved device name",
+        "shown": "CON_.txt"
+       },
+       {
+        "archive": "aux",
+        "reason": "reserved device name",
+        "shown": "aux_"
+       },
+       {
+        "archive": "trailing dot.",
+        "reason": "trailing dot or space",
+        "shown": "trailing dotï¼Ž"
+       },
+       {
+        "archive": "trailing space ",
+        "reason": "trailing dot or space",
+        "shown": "trailing spaceâ "
+       },
+       {
+        "archive": "case.txt",
+        "reason": "same name as an earlier entry, ignoring case",
+        "shown": "case (2).txt"
+       },
+       {
+        "archive": "folder/other.txt",
+        "reason": "folder names that differ only in case are merged",
+        "shown": "Folder/other.txt"
+       },
+       {
+        "archive": "back\\slash.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "backï¼¼slash.txt"
+       },
+       {
+        "archive": "../escape.txt",
+        "reason": "parent folder name",
+        "shown": "ï¼Žï¼Ž/escape.txt"
+       },
+       {
+        "archive": "absolute.txt",
+        "reason": "absolute path, shown under the root",
+        "shown": "absolute.txt"
+       },
+       {
+        "archive": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong.txt",
+        "reason": "longer than 255 UTF-16 units",
+        "shown": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1"
+       }
+      ]
+     },
+     "tree_ms": 0.1
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 50.5
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.1,
+     "event": "stopped",
+     "peak_working_set": 24952832,
+     "placeholders": 27,
+     "private_bytes": 3751936,
+     "remove": null,
+     "remove_ms": 1.3,
+     "t_ms": 167.5,
+     "unregister": null,
+     "unregister_ms": 14.6
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.tar\\nested\\inner.zip",
+     "process": "archive-folder-probe.exe",
+     "bytes": 145,
+     "error": null,
+     "ms": 2.0,
+     "discarded": 0,
+     "first_transfer_ms": 1.8,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.tar\\Reportï¼š Q1ï¼Ÿ.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 25,
+     "error": null,
+     "ms": 1.9,
+     "discarded": 0,
+     "first_transfer_ms": 1.8,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.tar",
+     "count": 19,
+     "failed": 0,
+     "error": null,
+     "ms": 3.9,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.tar\\Folder",
+     "count": 2,
+     "failed": 0,
+     "error": null,
+     "ms": 0.7,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.tar\\nested",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.5,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.tar\\Photos",
+     "count": 4,
+     "failed": 0,
+     "error": null,
+     "ms": 0.8,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-names.tar\\ï¼Žï¼Ž",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 24576,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-names.zip": {
+  "tree": [
+   {
+    "path": "Folder",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "nested",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "Photos",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "．．",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "absolute.txt",
+    "length": 15,
+    "attributes": "4456449"
+   },
+   {
+    "path": "aux_",
+    "length": 31,
+    "attributes": "4456449"
+   },
+   {
+    "path": "back＼slash.txt",
+    "length": 27,
+    "attributes": "4456449"
+   },
+   {
+    "path": "case (2).txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Case.txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "CON_.txt",
+    "length": 13,
+    "attributes": "4456449"
+   },
+   {
+    "path": "école.txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1",
+    "length": 26,
+    "attributes": "4456449"
+   },
+   {
+    "path": "pipe｜star＊.txt",
+    "length": 15,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Read me.txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Report： Q1？.txt",
+    "length": 25,
+    "attributes": "4456449"
+   },
+   {
+    "path": "secret.txt",
+    "length": 24,
+    "attributes": "4456449"
+   },
+   {
+    "path": "trailing dot．",
+    "length": 14,
+    "attributes": "4456449"
+   },
+   {
+    "path": "trailing space␠",
+    "length": 16,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Ünïcödé ✓.txt",
+    "length": 10,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Folder\\inside.txt",
+    "length": 11,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Folder\\other.txt",
+    "length": 11,
+    "attributes": "4456449"
+   },
+   {
+    "path": "nested\\inner.zip",
+    "length": 145,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\blue.bmp",
+    "length": 12342,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\green.bmp",
+    "length": 12342,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\pixel.ppm",
+    "length": 19,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\red.bmp",
+    "length": 12342,
+    "attributes": "4456449"
+   },
+   {
+    "path": "．．\\escape.txt",
+    "length": 15,
+    "attributes": "4456449"
+   }
+  ],
+  "read_secret": {
+   "error": "Access is denied. (os error 5)"
+  },
+  "read_nested": {
+   "bytes": 145,
+   "file": "C:\\afp\\roots\\projfs-names.zip\\nested\\inner.zip",
+   "first_byte_ms": 1.5,
+   "open_ms": 0.6,
+   "sha256": "9f5c90f0020b1c7bac835db1791ef118904d1129c42ffe2d4077873f289e061f",
+   "total_ms": 5.3
+  },
+  "read_renamed": {
+   "bytes": 25,
+   "file": "C:\\afp\\roots\\projfs-names.zip\\Report： Q1？.txt",
+   "first_byte_ms": 1.4,
+   "open_ms": 0.5,
+   "sha256": "67771c1df90427324c9c8cb4a2b79355fdad09c20c53b29d1f1dda30f9d37d22",
+   "total_ms": 4.2
+  },
+  "explorer_root": {
+   "path": "C:\\afp\\roots\\projfs-names.zip",
+   "title": "projfs-names.zip - File Explorer",
+   "window_ms": 580,
+   "count_ms": 862,
+   "count": 19,
+   "last_status": "19 items",
+   "expected": 1,
+   "explorer_before": {
+    "processes": 3,
+    "working_set": 452182016,
+    "private_bytes": 137748480
+   },
+   "explorer_after": {
+    "processes": 4,
+    "working_set": 606056448,
+    "private_bytes": 196104192
+   },
+   "window_process": {
+    "id": 1520,
+    "working_set": 153911296,
+    "private_bytes": 58773504,
+    "peak_working_set": 153976832
+   },
+   "large_icons": null
+  },
+  "explorer_photos": {
+   "path": "C:\\afp\\roots\\projfs-names.zip\\Photos",
+   "title": "Photos - File Explorer",
+   "window_ms": 571,
+   "count_ms": 863,
+   "count": 4,
+   "last_status": "4 items",
+   "expected": 1,
+   "explorer_before": {
+    "processes": 4,
+    "working_set": 592457728,
+    "private_bytes": 184078336
+   },
+   "explorer_after": {
+    "processes": 5,
+    "working_set": 744759296,
+    "private_bytes": 264396800
+   },
+   "window_process": {
+    "id": 5268,
+    "working_set": 155508736,
+    "private_bytes": 83894272,
+    "peak_working_set": 155516928
+   },
+   "large_icons": true
+  },
+  "provider": {
+   "ready_ms": 26,
+   "opened": [
+    {
+     "entries": 24,
+     "event": "opened",
+     "open_ms": 1.1,
+     "t_ms": 1.4,
+     "tree": {
+      "files": 23,
+      "folders": 4,
+      "left_out": [
+       {
+        "archive": "link-to-readme",
+        "reason": "symbolic link"
+       }
+      ],
+      "nodes": 27,
+      "renamed": [
+       {
+        "archive": "Report: Q1?.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "Reportï¼š Q1ï¼Ÿ.txt"
+       },
+       {
+        "archive": "pipe|star*.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "pipeï½œstarï¼Š.txt"
+       },
+       {
+        "archive": "CON.txt",
+        "reason": "reserved device name",
+        "shown": "CON_.txt"
+       },
+       {
+        "archive": "aux",
+        "reason": "reserved device name",
+        "shown": "aux_"
+       },
+       {
+        "archive": "trailing dot.",
+        "reason": "trailing dot or space",
+        "shown": "trailing dotï¼Ž"
+       },
+       {
+        "archive": "trailing space ",
+        "reason": "trailing dot or space",
+        "shown": "trailing spaceâ "
+       },
+       {
+        "archive": "case.txt",
+        "reason": "same name as an earlier entry, ignoring case",
+        "shown": "case (2).txt"
+       },
+       {
+        "archive": "folder/other.txt",
+        "reason": "folder names that differ only in case are merged",
+        "shown": "Folder/other.txt"
+       },
+       {
+        "archive": "back\\slash.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "backï¼¼slash.txt"
+       },
+       {
+        "archive": "../escape.txt",
+        "reason": "parent folder name",
+        "shown": "ï¼Žï¼Ž/escape.txt"
+       },
+       {
+        "archive": "absolute.txt",
+        "reason": "absolute path, shown under the root",
+        "shown": "absolute.txt"
+       },
+       {
+        "archive": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong.txt",
+        "reason": "longer than 255 UTF-16 units",
+        "shown": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1"
+       }
+      ]
+     },
+     "tree_ms": 0.1
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 5.3,
+     "t_ms": 8.3,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 7.1,
+     "event": "stopped",
+     "listed": 135,
+     "peak_working_set": 9428992,
+     "placeholders": 7,
+     "private_bytes": 2310144,
+     "remove": null,
+     "remove_ms": 1.9,
+     "stop_ms": 0.4,
+     "t_ms": 11365.0
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "secret.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "entry 21 is encrypted and needs a password",
+     "ms": 0.3,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "nested\\inner.zip",
+     "process": "archive-folder-probe.exe",
+     "bytes": 145,
+     "error": null,
+     "ms": 0.5,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 0.5
+    },
+    {
+     "path": "Reportï¼š Q1ï¼Ÿ.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 25,
+     "error": null,
+     "ms": 0.5,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 0.5
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 7,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+     "Count": 4
+    },
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 3
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 1183744,
+   "free_after_stop_vs_start": 1048576,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-names.tar": {
+  "tree": [
+   {
+    "path": "Folder",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "nested",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "Photos",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "．．",
+    "length": null,
+    "attributes": "4456464"
+   },
+   {
+    "path": "absolute.txt",
+    "length": 15,
+    "attributes": "4456449"
+   },
+   {
+    "path": "aux_",
+    "length": 31,
+    "attributes": "4456449"
+   },
+   {
+    "path": "back＼slash.txt",
+    "length": 27,
+    "attributes": "4456449"
+   },
+   {
+    "path": "case (2).txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Case.txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "CON_.txt",
+    "length": 13,
+    "attributes": "4456449"
+   },
+   {
+    "path": "école.txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "hard-link.txt",
+    "length": 0,
+    "attributes": "4456449"
+   },
+   {
+    "path": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1",
+    "length": 26,
+    "attributes": "4456449"
+   },
+   {
+    "path": "pipe｜star＊.txt",
+    "length": 15,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Read me.txt",
+    "length": 12,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Report： Q1？.txt",
+    "length": 25,
+    "attributes": "4456449"
+   },
+   {
+    "path": "trailing dot．",
+    "length": 14,
+    "attributes": "4456449"
+   },
+   {
+    "path": "trailing space␠",
+    "length": 16,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Ünïcödé ✓.txt",
+    "length": 10,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Folder\\inside.txt",
+    "length": 11,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Folder\\other.txt",
+    "length": 11,
+    "attributes": "4456449"
+   },
+   {
+    "path": "nested\\inner.zip",
+    "length": 145,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\blue.bmp",
+    "length": 12342,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\green.bmp",
+    "length": 12342,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\pixel.ppm",
+    "length": 19,
+    "attributes": "4456449"
+   },
+   {
+    "path": "Photos\\red.bmp",
+    "length": 12342,
+    "attributes": "4456449"
+   },
+   {
+    "path": "．．\\escape.txt",
+    "length": 15,
+    "attributes": "4456449"
+   }
+  ],
+  "read_secret": {
+   "error": "The system cannot find the file specified. (os error 2)"
+  },
+  "read_nested": {
+   "bytes": 145,
+   "file": "C:\\afp\\roots\\projfs-names.tar\\nested\\inner.zip",
+   "first_byte_ms": 1.4,
+   "open_ms": 0.6,
+   "sha256": "9f5c90f0020b1c7bac835db1791ef118904d1129c42ffe2d4077873f289e061f",
+   "total_ms": 5.5
+  },
+  "read_renamed": {
+   "bytes": 25,
+   "file": "C:\\afp\\roots\\projfs-names.tar\\Report： Q1？.txt",
+   "first_byte_ms": 1.2,
+   "open_ms": 0.6,
+   "sha256": "67771c1df90427324c9c8cb4a2b79355fdad09c20c53b29d1f1dda30f9d37d22",
+   "total_ms": 3.8
+  },
+  "provider": {
+   "ready_ms": 48,
+   "opened": [
+    {
+     "entries": 26,
+     "event": "opened",
+     "open_ms": 1.2,
+     "t_ms": 1.5,
+     "tree": {
+      "files": 23,
+      "folders": 4,
+      "left_out": [
+       {
+        "archive": "link-to-readme",
+        "reason": "symbolic link"
+       },
+       {
+        "archive": "escape-link",
+        "reason": "symbolic link"
+       },
+       {
+        "archive": "fifo",
+        "reason": "device, FIFO or socket"
+       }
+      ],
+      "nodes": 27,
+      "renamed": [
+       {
+        "archive": "Report: Q1?.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "Reportï¼š Q1ï¼Ÿ.txt"
+       },
+       {
+        "archive": "pipe|star*.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "pipeï½œstarï¼Š.txt"
+       },
+       {
+        "archive": "CON.txt",
+        "reason": "reserved device name",
+        "shown": "CON_.txt"
+       },
+       {
+        "archive": "aux",
+        "reason": "reserved device name",
+        "shown": "aux_"
+       },
+       {
+        "archive": "trailing dot.",
+        "reason": "trailing dot or space",
+        "shown": "trailing dotï¼Ž"
+       },
+       {
+        "archive": "trailing space ",
+        "reason": "trailing dot or space",
+        "shown": "trailing spaceâ "
+       },
+       {
+        "archive": "case.txt",
+        "reason": "same name as an earlier entry, ignoring case",
+        "shown": "case (2).txt"
+       },
+       {
+        "archive": "folder/other.txt",
+        "reason": "folder names that differ only in case are merged",
+        "shown": "Folder/other.txt"
+       },
+       {
+        "archive": "back\\slash.txt",
+        "reason": "character Windows refuses in a name",
+        "shown": "backï¼¼slash.txt"
+       },
+       {
+        "archive": "../escape.txt",
+        "reason": "parent folder name",
+        "shown": "ï¼Žï¼Ž/escape.txt"
+       },
+       {
+        "archive": "absolute.txt",
+        "reason": "absolute path, shown under the root",
+        "shown": "absolute.txt"
+       },
+       {
+        "archive": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglong.txt",
+        "reason": "longer than 255 UTF-16 units",
+        "shown": "longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo~1"
+       }
+      ]
+     },
+     "tree_ms": 0.1
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 5.4,
+     "t_ms": 8.9,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 6.4,
+     "event": "stopped",
+     "listed": 85,
+     "peak_working_set": 9363456,
+     "placeholders": 6,
+     "private_bytes": 2363392,
+     "remove": null,
+     "remove_ms": 1.6,
+     "stop_ms": 0.4,
+     "t_ms": 118.4
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "nested\\inner.zip",
+     "process": "archive-folder-probe.exe",
+     "bytes": 145,
+     "error": null,
+     "ms": 0.3,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 0.2
+    },
+    {
+     "path": "Reportï¼š Q1ï¼Ÿ.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 25,
+     "error": null,
+     "ms": 0.2,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 0.2
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 6,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "\\Device\\…\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+     "Count": 4
+    },
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 2
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 135168,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "builtin-names.zip": {
+  "path": "C:\\afp\\fixtures\\names.zip",
+  "title": "File Explorer",
+  "window_ms": 348,
+  "count_ms": null,
+  "count": null,
+  "last_status": null,
+  "expected": 1,
+  "explorer_before": {
+   "processes": 5,
+   "working_set": 730083328,
+   "private_bytes": 229343232
+  },
+  "explorer_after": {
+   "processes": 6,
+   "working_set": 807120896,
+   "private_bytes": 241188864
+  },
+  "window_process": {
+   "id": 1196,
+   "working_set": 75366400,
+   "private_bytes": 12722176,
+   "peak_working_set": 75370496
+  },
+  "large_icons": null
+ },
+ "builtin-names.tar": {
+  "path": "C:\\afp\\fixtures\\names.tar",
+  "title": "names - File Explorer",
+  "window_ms": 547,
+  "count_ms": 832,
+  "count": 21,
+  "last_status": "21 items",
+  "expected": 1,
+  "explorer_before": {
+   "processes": 6,
+   "working_set": 807235584,
+   "private_bytes": 241225728
+  },
+  "explorer_after": {
+   "processes": 7,
+   "working_set": 960634880,
+   "private_bytes": 299700224
+  },
+  "window_process": {
+   "id": 2756,
+   "working_set": 153104384,
+   "private_bytes": 58355712,
+   "peak_working_set": 153174016
+  },
+  "large_icons": null
+ },
+ "builtin-names.tar-photos": {
+  "path": "C:\\afp\\fixtures\\names.tar\\Photos",
+  "title": "Photos - File Explorer",
+  "window_ms": 526,
+  "count_ms": 814,
+  "count": 4,
+  "last_status": "4 items",
+  "expected": 1,
+  "explorer_before": {
+   "processes": 7,
+   "working_set": 946122752,
+   "private_bytes": 285433856
+  },
+  "explorer_after": {
+   "processes": 8,
+   "working_set": 1100705792,
+   "private_bytes": 367108096
+  },
+  "window_process": {
+   "id": 6856,
+   "working_set": 154341376,
+   "private_bytes": 82419712,
+   "peak_working_set": 154554368
+  },
+  "large_icons": true
+ }
+}
