@@ -28,10 +28,19 @@ that the folder still holds its file and links, and then removes the
 folder, so that no link stays in the capture folder and Files in scene 79
 lists that folder as before.
 
-Not captured yet: the scene was added without access to a desktop session
-that allows screen recording, so its macOS, Windows and Linux images need
-the next CI capture run with the `ci-screenshots` label. A unit test
-(`created_links_scene_reviews_both_links_and_warns_about_the_absolute_one`)
-checks the scene's readiness record on macOS and Linux, and the driver's
-validator is tested with records for each platform. Neither proves the
-pixels.
+These are unmodified native window captures from commit
+`5652b0a083c5a5ddad6a5a0263eb3d96cbaee3db`, run
+[50432811720](https://github.com/stokaro/arcforge/actions/runs/50432811720).
+The [provenance](capture-provenance.json) records the source scene, frame
+hashes and scale. All captures use light appearance at 1×.
+
+| Platform | Native window | Capture |
+| --- | --- | --- |
+| macOS 15.8.3 ARM64 | [NSAlert with its scrolling list of entries](aarch64-apple-darwin/01-links-review.png) | [Scene 155](https://github.com/stokaro/arcforge/actions/runs/50432811720/artifacts/17289562029) |
+| Windows Server 2025 x64 (10.0.26100) | [Task dialog](x86_64-pc-windows-msvc/01-links-review.png) | [Scene 155](https://github.com/stokaro/arcforge/actions/runs/50432811720/artifacts/17290160704) |
+| Ubuntu 24.04.5 x64 (Openbox/Xvfb) | [GTK alert](x86_64-unknown-linux-gnu/01-links-review.png) | [Scene 155](https://github.com/stokaro/arcforge/actions/runs/50432811720/artifacts/17288659801) |
+
+Each image shows `latest` with its target and no warning, `hosts` with its
+absolute target marked, and the full warning text above the list. The GTK
+alert is the same narrow, tall layout as the other New Archive reviews on
+Linux.
