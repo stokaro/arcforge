@@ -80,6 +80,8 @@ pub(in crate::archive) struct TarStream {
     any_pax: bool,
     /// Where the archive is damaged, and why, after complete members.
     damage: Option<(u64, String)>,
+    /// The archive is damaged in the data of its first member.
+    early: bool,
     ended: bool,
     /// Bytes reading the compressed stream's facts took.
     facts_read: u64,
@@ -251,6 +253,7 @@ impl TarStream {
             any_gnu: false,
             any_pax: false,
             damage: None,
+            early: false,
             ended: false,
             facts_read,
         })
@@ -266,6 +269,12 @@ impl TarStream {
     /// read or a copy found the damage.
     pub(in crate::archive) fn damage(&self) -> Option<&(u64, String)> {
         self.damage.as_ref()
+    }
+
+    /// Whether a copy found the archive damaged before any member was
+    /// complete: an open fails on it, or reads the file another way.
+    pub(in crate::archive) fn damaged_early(&self) -> bool {
+        self.early
     }
 
     /// The next entry. What is left of the entry before is passed first;
@@ -335,7 +344,8 @@ impl TarStream {
 
     /// Copy the content of the file entry [`Self::next`] returned into
     /// `sink`, chunk by chunk. Damage found here is recorded, as
-    /// [`Self::damage`] says, and returned as the error.
+    /// [`Self::damage`] and [`Self::damaged_early`] say, and returned as
+    /// the error.
     pub(in crate::archive) fn copy(
         &mut self,
         sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
@@ -350,8 +360,12 @@ impl TarStream {
                 self.completed(&member);
                 Ok(written)
             }
-            Err(ArchiveError::InvalidArchive(reason)) if !self.complete.is_empty() => {
-                self.damage = Some((member.header_offset, reason.clone()));
+            Err(ArchiveError::InvalidArchive(reason)) => {
+                if self.complete.is_empty() {
+                    self.early = true;
+                } else {
+                    self.damage = Some((member.header_offset, reason.clone()));
+                }
                 Err(ArchiveError::InvalidArchive(reason))
             }
             Err(error) => Err(error),

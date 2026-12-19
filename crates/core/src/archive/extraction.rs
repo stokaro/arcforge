@@ -64,6 +64,8 @@ mod spool;
 mod stage;
 #[path = "extraction_stream.rs"]
 mod streaming;
+#[cfg(test)]
+pub(in crate::archive) use streaming::take_visits;
 pub use streaming::{StreamedExtraction, StreamedReport, extract_archive_streaming};
 
 #[cfg(target_os = "macos")]
@@ -3524,6 +3526,14 @@ fn extract_selected<'s>(
         } else {
             DownloadMarkOutcome::Kept
         };
+    }
+    // Every listed entry was extracted, and the archive is damaged after
+    // them: a TAR extracted as it is read says the same.
+    if operation.is_ok()
+        && *selection == ExtractionSelection::All
+        && let Some(warning) = snapshot.session.extraction_damage()
+    {
+        report.warnings.push(warning);
     }
     if let Err(error) = operation {
         report.status = if error == ArchiveError::Cancelled {

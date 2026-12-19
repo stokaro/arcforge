@@ -802,6 +802,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The warning of an extraction of every listed entry when the listing
+    /// ended at damage after them: where the archive is damaged and why.
+    fn extraction_damage(&self) -> Option<String> {
+        None
+    }
+
     /// What the file holds, or held, that the listing does not have, as a
     /// clause: entries past damage or a cut, or data that is no part of the
     /// archive. An extraction of every listed entry is then not all of it.

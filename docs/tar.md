@@ -192,22 +192,30 @@ Where the two extractions differ:
 
 - A refusal stops the extraction at the member it concerns, with the error
   the opened archive gives before writing anything. The members before it
-  stay written, as after any failure on the way
-  ([outcomes](zip-browser.md#outcomes-and-cancellation)). For a name that
-  needs an encoding choice, the CLI opens the archive to name every such
-  entry and the metadata revision a choice needs, and reports the retained
-  output too.
+  stay written and are reported, as after any failure on the way
+  ([outcomes](zip-browser.md#outcomes-and-cancellation)); an earlier member
+  that the refused one would replace stays as it was. A refusal before
+  anything was written leaves no folder: the archive is then opened and
+  refused as usual. For a name that needs an encoding choice, the CLI opens
+  the archive to name every such entry and the metadata revision a choice
+  needs, and names the folder that holds what was written
+  (`retained_output` in JSON). The command with the choice creates a new
+  folder, so remove that one or choose another `--output` first.
 - Nothing estimates the space up front. The opened archive refuses before
   writing when the recorded sizes would not leave the free-space reserve; a
   streamed extraction learns each size when its member arrives, so only the
   reserve check while writing stops it, with `insufficient_space` and no
   needed size.
-- Damage after a complete member, such as a truncated download or a damaged
-  gzip trailer, ends the extraction as `completed` with the members before
-  it and a warning that names the place and the reason. The opened archive
-  writes the same members and reports the damage when it opens, not in the
-  extraction report. Damage in the first header leaves the file to the
-  open, which handles it as [a damaged archive](#damaged-archives).
+- Damage before the first member is complete, in its header or in its
+  data, leaves the file to the open, with nothing written: it handles it
+  as [a damaged archive](#damaged-archives). Damage after a complete
+  member, such as a truncated download or a damaged gzip trailer, ends
+  both extractions as `completed` with the members before it, and both
+  reports carry the same warning, which names the place and the reason.
+  The opened archive warns this way when it extracts every entry.
+- A later member with the same path as an earlier one replaces it when it
+  starts. When the archive is damaged inside the later member's data,
+  neither is left, where the opened archive writes the earlier one.
 - Progress counts entries and bytes written with no total.
 - The report's metadata revision is the one an open of the same file gives
   when the stream was read to its end, and empty after a stop.
@@ -217,6 +225,12 @@ Where the two extractions differ:
   archive pairs neither; and metadata applied to an item that a later member
   replaces goes with it.
 
+Three of these are the owner's defaults of 2026-12-19, which can change:
+after a refusal the members written before it stay and are reported, as
+`tar` leaves them; the damage warning is in the report of both
+extractions; and the peak of 30 MiB for the TAR of 39,522 entries is
+accepted, so the table of output paths is not made smaller.
+
 ## Damaged archives
 
 A TAR damaged after its first member, such as a truncated download, opens
@@ -224,7 +238,8 @@ with the members before the damage, as GNU tar and bsdtar list them, and a
 warning that names the place and the reason. Editing is turned off, because
 a save would lose what follows. Test reports the damage for the whole
 archive and fails it; the members before the damage are tested as usual,
-and extraction writes them. Damage in the first header leaves nothing that
+and extraction writes them, with a warning about the damage when it
+extracts every entry. Damage in the first header leaves nothing that
 says the file is a TAR: a raw file does not open, and a compressed stream
 opens as one compressed file, with a warning.
 
