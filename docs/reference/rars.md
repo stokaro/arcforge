@@ -296,12 +296,12 @@ fork on the commit ArcForge pinned:
    false }`; in `crates/rars-python/Cargo.toml` and
    `crates/rars-wasm/Cargo.toml`, `package = "arcforge-rars"` in the
    `rars_rs` dependency.
-3. Check: `cargo test -p arcforge-rars` (2472 library tests passed on
-   2026-12-19) and `cargo package -p arcforge-rars`; then publish with
+3. Check: on 2026-12-19 `cargo test -p arcforge-rars` passed 3627 tests
+   and `cargo package -p arcforge-rars` packaged and verified 645 files,
+   13.3 MiB (5.2 MiB compressed); then publish with
    `cargo publish -p arcforge-rars` from that commit.
 
-At `3dc760ca` the package held 644 files, 13.3 MiB (5.2 MiB compressed),
-and verified. The producer record ArcForge writes into each archive is
+The producer record ArcForge writes into each archive is
 `rars/` and the crate version, so the rename does not change it. A later
 fork change published before upstream's next release needs a new version
 number (crates.io treats two versions that differ only after `+` as one),
