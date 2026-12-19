@@ -1122,10 +1122,13 @@ impl Session {
                     // No Recovery Record, Cancel, 3%…; No Recovery Volumes,
                     // Cancel…; Compression…, Cancel, Password…, More
                     // Options…; Rebuild, Cancel, Rebuild into Folder…; Use
-                    // Eligible Items…, Cancel, Add More Inputs…, Options…:
-                    // Cancel goes back to the review or writes nothing.
+                    // Eligible Items…, Cancel, Add More Inputs…, Options…;
+                    // Choose Destination…, Cancel, Add More Inputs…,
+                    // Options… of scene 155's ZIP review: Cancel goes back
+                    // to the review or writes nothing.
                     Scene::NewRarOptions
                     | Scene::SeparateStreamsReview
+                    | Scene::CreatedLinksReview
                     | Scene::NewRarRecoveryRecord
                     | Scene::NewRarRecoveryVolumes
                     | Scene::RebuildVolumesCheck => AlertAnswer::Button(1),
