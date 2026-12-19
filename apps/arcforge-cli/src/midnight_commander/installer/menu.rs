@@ -7,7 +7,7 @@ use super::ownership::{Edit, Tag, hash};
 
 const TEMPLATE: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../integrations/midnight-commander/extract.menu"
+    "/midnight-commander/extract.menu"
 ));
 const TITLE: &[u8] = b"Extract with ArcForge";
 const TAG: Tag = Tag {
