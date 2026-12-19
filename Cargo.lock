@@ -1878,6 +1878,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "explorer-archive-folder-probe"
+version = "0.0.0"
+dependencies = [
+ "arcforge-core",
+ "flate2",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows",
+ "windows-core",
+ "zip",
+]
+
+[[package]]
 name = "exr"
 version = "1.74.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

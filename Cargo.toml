@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*", "xtask"]
+members = ["crates/*", "apps/*", "xtask", "research/explorer-archive-folder/probe"]
 exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 

@@ -1,0 +1,61 @@
+name: Explorer archive folder probe
+
+# Research for #880. Runs only on the probe branch; the branch is not merged.
+on:
+  push:
+    branches: [probe/explorer-archive-folder]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Archive as a folder (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: explorer-archive-folder-${{ matrix.target }}
+      - name: Build the probe
+        run: |
+          rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
+          cargo build --locked --release --target $env:TARGET -p explorer-archive-folder-probe
+          exit $LASTEXITCODE
+      - name: Run the probe
+        timeout-minutes: 90
+        shell: powershell
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'explorer-archive-folder'
+          git rev-parse HEAD | Set-Content (Join-Path $env:RUNNER_TEMP 'source.txt')
+          powershell -NoProfile -ExecutionPolicy Bypass -File research/explorer-archive-folder/probe/run.ps1 `
+            -Probe "target/$env:TARGET/release/archive-folder-probe.exe" -Output $results 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'run.log')
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'source.txt'), (Join-Path $env:RUNNER_TEMP 'run.log') $results
+          exit $LASTEXITCODE
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: explorer-archive-folder-${{ matrix.target }}
+          path: ${{ runner.temp }}/explorer-archive-folder
+          if-no-files-found: warn
+          retention-days: 14

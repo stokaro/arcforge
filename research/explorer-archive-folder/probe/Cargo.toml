@@ -1,0 +1,49 @@
+[package]
+name = "explorer-archive-folder-probe"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "Research prototype: an archive shown as a folder in Windows Explorer (#880)"
+
+# A member of the workspace on the probe branch only, so that it builds with
+# the product's archive readers and the locked dependencies. Nothing here
+# ships, and the branch is not merged.
+
+[[bin]]
+name = "archive-folder-probe"
+path = "src/main.rs"
+
+[dependencies]
+arcforge-core.workspace = true
+flate2.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip = { workspace = true, features = ["deflate-flate2", "aes-crypto"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = [
+    "Foundation",
+    "Security_Cryptography",
+    "Storage",
+    "Storage_Provider",
+    "Storage_Search",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_CloudFilters",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_ProjectedFileSystem",
+    "Win32_System_Com",
+    "Win32_System_CorrelationVector",
+    "Win32_System_IO",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
+windows-core = "=0.62.2"
+
+# The Windows modules call Win32 directly; the portable ones do not.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
