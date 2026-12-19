@@ -21,6 +21,8 @@ use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf};
 
+use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _};
+use cap_std::fs::OpenOptions;
 use unicode_normalization::UnicodeNormalization as _;
 
 use super::super::inputs::{InputAction, PlannedInput};
@@ -220,22 +222,45 @@ fn read(folder: &Path, prefix: usize) -> Result<Option<IgnoreFile>, ArchiveError
         path: path.to_string_lossy().into_owned(),
         reason: error.to_string(),
     };
-    match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.is_file() => {}
-        Ok(_) => return Ok(None),
-        Err(error)
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
+    let absent = |error: &io::Error| {
+        matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        )
+    };
+    let parent = match super::super::folder::open(folder) {
+        Ok(parent) => parent,
+        Err(error) if absent(&error) => return Ok(None),
+        Err(error) => return Err(unavailable(error)),
+    };
+    // The file is opened itself through its folder, without following a
+    // link or waiting on a FIFO, and what was opened is checked: nothing
+    // put at the name after a check can be read in its place.
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    cap_std::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        rustix::fs::OFlags::NONBLOCK.bits() as i32,
+    );
+    let file = match parent.open_with(FILE_NAME, &options) {
+        Ok(file) => file,
+        Err(error) if absent(&error) => return Ok(None),
+        Err(_)
+            if parent
+                .symlink_metadata(FILE_NAME)
+                .is_ok_and(|metadata| metadata.file_type().is_symlink()) =>
         {
             return Ok(None);
         }
         Err(error) => return Err(unavailable(error)),
+    };
+    if !file.metadata().map_err(unavailable)?.is_file() {
+        return Ok(None);
     }
     let mut bytes = Vec::new();
-    fs::File::open(&path)
-        .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(unavailable)?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(ArchiveError::LimitExceeded(format!(
