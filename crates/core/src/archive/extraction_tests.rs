@@ -1069,8 +1069,14 @@ fn an_entry_folder_opens_beneath_the_destination_without_links() {
             open_search_directory(&parent, name).unwrap()
         });
     assert!(same_directory(&opened, &walked).unwrap());
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    assert!(open_beneath(&root, "a/b/c").is_some());
+    // The single call is not always there: Linux before 5.6 and some
+    // sandboxes refuse `openat2`, and the walk opens the folder. macOS 11
+    // and later always has it.
+    #[cfg(target_os = "macos")]
+    assert_eq!(open_beneath(&root, "a/b/c").is_some(), nofollow_any());
+    if let Some(fast) = open_beneath(&root, "a/b/c") {
+        assert!(same_directory(&fast, &walked).unwrap());
+    }
     // The handle creates files where the path says.
     drop(create_file_with_read(&opened, "file", false).unwrap());
     assert!(root_path.join("a/b/c/file").is_file());
@@ -1089,6 +1095,15 @@ fn an_entry_folder_opens_beneath_the_destination_without_links() {
         assert!(open_path(&root, refused).is_err(), "{refused}");
     }
     assert!(!outside.join("c/file").exists());
+}
+
+#[test]
+fn darwin_releases_name_their_major_version() {
+    assert_eq!(darwin_major(c"20.6.0"), Some(20));
+    assert_eq!(darwin_major(c"19.6.0"), Some(19));
+    assert_eq!(darwin_major(c"27"), Some(27));
+    assert_eq!(darwin_major(c""), None);
+    assert_eq!(darwin_major(c"x.1"), None);
 }
 
 /// Before each entry the new destination must still be the folder this
