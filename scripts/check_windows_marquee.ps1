@@ -528,7 +528,10 @@ public sealed class ArcForgeMarquee
             var widths = PaneWidths(strip, graphics);
             var pixels = StripPixels(strip);
             int now = (int)clock.ElapsedMilliseconds;
-            maxGap = Math.Max(maxGap, now - previousTime);
+            // Only a gap before the endpoint can hide a step of the animation;
+            // a slow read after it cannot.
+            if (endpoint < 0)
+                maxGap = Math.Max(maxGap, now - previousTime);
             previousTime = now;
             if (widths[pane] != previous || widths[1 - pane] != other)
             {
