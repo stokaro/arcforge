@@ -19,7 +19,9 @@ The [TAR.GZ extraction with `--preserve-metadata`](#metadata-out-of-archive-orde
 took 7.45 s on the Mac instead of 0.42 s, because of a bug: the entries were
 re-sorted and every step backward restarted the gzip decoder. d3d52d570
 fixes it in the pull request that adds this page; with that build the same extraction uses 0.20
-to 0.25 s of user time on both hosts. The tables keep the efa0c12f numbers.
+to 0.25 s of user time on both hosts. The tables keep the efa0c12f numbers;
+[after the speed work](#after-the-speed-work) has the extraction rows again
+after follow-up tasks 2 and 3.
 
 zstd is not part of this comparison. ouch's results also list zstd cases;
 they are left out here.
@@ -615,6 +617,112 @@ what ArcForge checks; they change how often it checks the same thing.
    write, flush and read back. Write the extended header only for what the
    ustar header cannot hold, and decide whether sub-second times are worth
    a third more size by default.
+
+## After the speed work
+
+Three changes on the `perf/extraction` branch take up follow-up tasks 2 and
+3 for TAR:
+
+- [#872](https://github.com/stokaro/arcforge/issues/872), 1f62a60e2:
+  the TAR index encodes each raw name as hexadecimal once, with a lookup
+  table, instead of twice with one `format!` call per byte.
+- [#871](https://github.com/stokaro/arcforge/issues/871), 80080e0f8: an
+  extraction reads a raw TAR forward, in positional reads of up to 256 KiB
+  over each run of requested members stored one after another, instead of
+  a seek and two reads per member. Every header is still checked against
+  the index.
+- [#870](https://github.com/stokaro/arcforge/issues/870), cda60d366: the
+  folder of each entry opens with one `openat2` (`RESOLVE_BENEATH`,
+  `RESOLVE_NO_SYMLINKS`) on Linux or `openat` with `O_NOFOLLOW_ANY` on
+  macOS, still from the destination's handle for every entry; the
+  destination check before each entry is one or two `stat` calls; a new
+  file is created before its name is looked up; and free space is asked of
+  the folder's handle instead of a duplicate of the file's. Other systems,
+  and any path the single call refuses, take the component walk as before.
+
+The inputs are made the same way as above from the same `rust` and
+`compiler` trees: the TAR of `rust` (39,522 entries) and the TAR.GZ of
+`compiler` (2,487 entries), written by GNU tar on Linux and by macOS `tar`
+with `COPYFILE_DISABLE=1` on the Mac. `afc` is a development build of each
+commit, `cargo build --locked --release -p arcforge-cli` with Rust 1.100.1,
+not a package. Each row ran under hyperfine 2.0.0 with `-N --warmup 4` (at
+least 10 runs) and `--prepare 'rm -rf output'`, in two rounds, with the
+builds interleaved in each round; a cell gives both rounds' means.
+Syscalls are from `strace -c -f` of one more run. ouch was not run again.
+
+### Linux x86_64
+
+The same laptop as above, on 2026-12-19 between 00:46 and 00:59 local
+time, at a 1-minute load of 1.4 to 2.4 (k3s and other services; no build
+ran). c458ac5c1 is the branch point, before the three changes.
+
+| Command | c458ac5c1 | 80080e0f8 (#872, #871) | cda60d366 (#870) |
+| --- | ---: | ---: | ---: |
+| `afc extract input.tar -o output` | 2.655 / 2.786 s | 2.423 / 2.435 s | 1.810 / 1.898 s |
+| user / system time | 1.02 / 1.63 s, 0.99 / 1.79 s | 0.77 / 1.65 s, 0.76 / 1.67 s | 0.64 / 1.17 s, 0.67 / 1.22 s |
+| `afc extract input.tar -o output --preserve-metadata` | 3.621 / 3.774 s | 3.418 / 3.490 s | 2.725 / 2.717 s |
+| `afc extract input.tar.gz -o output` | 289.8 / 249.1 ms | 243.5 / 243.7 ms | 216.1 / 216.0 ms |
+| `afc extract input.tar.gz -o output --preserve-metadata` | 353.1 / 348.4 ms | 351.6 / 308.2 ms | 314.0 / 293.7 ms |
+
+| Extraction | Syscalls per entry before | After |
+| --- | ---: | ---: |
+| TAR | 35.4 (1,400,558) | 9.1 (357,695) |
+| TAR, `--preserve-metadata` | 56.7 (2,241,556) | 24.7 (975,895) |
+| TAR.GZ | 26.7 (66,333) | 8.9 (22,122) |
+| TAR.GZ, `--preserve-metadata` | 52.2 (129,873) | 28.0 (69,635) |
+
+For the TAR, #871 alone replaced 116,648 `read` and 115,814 `lseek` calls
+with 40,548 `pread64` and 3 `lseek` (1,208,911 syscalls in all); about
+39,500 of those reads are the open's, one per header. The extraction now
+reads 141,043,394 bytes of the 120,524,800-byte archive instead of
+131,158,497: it reads whole runs, padding included, and the open reads the
+headers. On its own it did not change the wall time beyond the noise
+(2.39 and 2.54 s before, 2.41 and 2.46 s after, in a separate session at a
+load of 2.4 to 2.8). After #870 the TAR extraction makes 2 `openat2`, 2
+`statx`, 2 `close`, about 1 `write`, 1 `pread64` and 1 `fstatfs` per entry.
+
+`afc list input.tar` alone, before and after #872 in a session of its own
+at a load of 2.3 to 2.6 with 20 runs: 482.7 and 490.1 ms before, 280.9
+and 267.4 ms after; user time 398.7 and 404.0 ms before, 191.9 and 187.2
+ms after; 3.20 G instructions before, 1.08 G after.
+
+GNU tar, timed right after the rows above with `--prepare 'rm -rf output;
+mkdir output'`: `tar -x -C output -f input.tar` 824.1 and 873.5 ms, `tar
+-xz -C output -f input.tar.gz` 110.9 and 148.2 ms.
+
+### macOS arm64
+
+The same Mac as above, on 2026-12-19 between 00:59 and 01:10 local time, at
+a 1-minute load of 12 to 33 from other sessions' builds. At that load the
+wall times vary too much to compare (the standard deviation was up to half
+the mean), so the table gives user plus system time. The TAR
+rows ran with `--warmup 1 --runs 6`, the TAR.GZ rows with `--warmup 3
+--runs 15`.
+
+| Command | c458ac5c1 | 1f62a60e2 (#872) | cda60d366 (#870, with #871) |
+| --- | ---: | ---: | ---: |
+| `afc extract input.tar -o output` | 8.69 / 8.14 s | 7.17 / 6.62 s | 4.02 / 3.65 s |
+| `afc extract input.tar.gz -o output` | 627 / 503 ms | 548 / 494 ms | 451 / 353 ms |
+
+`afc list input.tar` before and after #872, at a load of 18 to 21 with 20
+runs: user time 265.9 and 304.3 ms before, 107.3 and 142.2 ms after; 5.07
+G instructions before, 2.48 G after. In the Time Profiler the name
+formatting took 25 percent of the samples before and is no longer among the
+top frames; reading the 39,522 headers, one 512-byte `read` each, is now
+half of them.
+
+### What is still open
+
+- A TAR.GZ is still decoded twice: once to build the index when it is
+  opened, and once to extract. `afc list input.tar.gz` alone takes 70 to 80
+  ms of the 216 ms on the laptop.
+- The extraction's peak RSS is still that of the index: 99 MiB for the TAR
+  on the laptop, of which `afc list input.tar` takes 86 MiB and `afc list`
+  of a one-file TAR 17 MiB. Below 20 MiB an extraction would have to write
+  entries as it reads them, without the index of the whole archive first.
+
+Both are part of #871 and need a decision on how an extraction opens the
+archive.
 
 ## Reproduce
 
