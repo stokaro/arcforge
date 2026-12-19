@@ -144,12 +144,12 @@ const fn preset_dictionary(level: u32) -> u32 {
     }
 }
 
-/// The zlib FLEVEL miniz_oxide writes for `level`.
+/// The zlib FLEVEL zlib-rs writes for `level`, as zlib does.
 const fn zlib_flevel(level: u32) -> u8 {
     match level {
         0 | 1 => 0,
-        2 | 3 => 1,
-        4..=8 => 2,
+        2..=5 => 1,
+        6 => 2,
         _ => 3,
     }
 }

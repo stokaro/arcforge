@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 589 packages in the active
+Generated with **cargo-about 0.9.3** for 590 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -9496,6 +9496,32 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 ## 236. zlib License (Zlib)
 
+Applies to: `zlib-rs@0.6.9`.
+
+````text
+(C) 2024 Trifecta Tech Foundation 
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+````
+
+## 237. zlib License (Zlib)
+
 Applies to: `slotmap@1.1.1`.
 
 ````text
@@ -9520,7 +9546,7 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 237. zlib License (Zlib)
+## 238. zlib License (Zlib)
 
 Applies to: `foldhash@0.1.5`, `foldhash@0.2.0`.
 
@@ -9546,7 +9572,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 238. bzip2 and libbzip2 License v1.0.6 (bzip2-1.0.6)
+## 239. bzip2 and libbzip2 License v1.0.6 (bzip2-1.0.6)
 
 Applies to: `libbz2-rs-sys@0.2.7`.
 

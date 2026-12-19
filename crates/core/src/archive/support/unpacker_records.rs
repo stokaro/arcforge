@@ -20,11 +20,11 @@ const DEFLATE: &[Dependency] = &[
     Dependency {
         name: "flate2",
         version: "1.1.11",
-        features: &["rust_backend"],
+        features: &["zlib-rs", "runtime_detection"],
     },
     Dependency {
-        name: "miniz_oxide",
-        version: "0.9.1",
+        name: "zlib-rs",
+        version: "0.6.9",
         features: &[],
     },
     Dependency {
