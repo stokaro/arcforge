@@ -692,10 +692,11 @@ def make_blank_shortcuts(count: int, helper: Path) -> None:
         osascript('tell application "Shortcuts" to activate',
                   'tell application "System Events" to tell process "Shortcuts" to '
                   'click menu item "New Shortcut" of menu "File" of menu bar 1')
-        time.sleep(2)
-        sh(helper, "focus-search")
-        osascript('tell application "System Events"', 'keystroke "Comment"', "delay 1.5", "key code 36",
-                  "delay 1", 'keystroke "w" using command down', "end tell")
+        # The editor window can take a moment to come to the front.
+        if wait_for(lambda: sh(helper, "focus-search", check=False).returncode == 0, 10):
+            osascript('tell application "System Events"', 'keystroke "Comment"', "delay 1.5", "key code 36",
+                      "delay 1", "end tell")
+        osascript('tell application "System Events" to keystroke "w" using command down')
         time.sleep(1.5)
     quit_shortcuts()
 
