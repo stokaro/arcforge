@@ -2314,6 +2314,7 @@ fn check_session_source(
     reader: &mut BudgetReader,
     source: &SourceState,
 ) -> Result<(), ArchiveError> {
+    reader.forget_prefetched();
     let kept = source.stamp.get();
     let checked = check_source_identity(reader, &source.path, source.identity.as_ref(), &kept);
     if checked != Err(ArchiveError::SourceChanged) {
@@ -2353,6 +2354,7 @@ fn check_session_handle(
     reader: &mut BudgetReader,
     source: &SourceState,
 ) -> Result<(), ArchiveError> {
+    reader.forget_prefetched();
     reader.check()?;
     match reader.file() {
         Some(file) if SourceStamp::of(file)? == source.stamp.get() => reader.check(),
