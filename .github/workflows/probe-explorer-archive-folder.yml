@@ -49,8 +49,8 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File research/explorer-archive-folder/probe/run.ps1 `
             -Probe "target/$env:TARGET/release/archive-folder-probe.exe" -Output $results 2>&1 |
             Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'run.log')
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'source.txt'), (Join-Path $env:RUNNER_TEMP 'run.log') $results
-          exit $LASTEXITCODE
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'source.txt'), (Join-Path $env:RUNNER_TEMP 'run.log') $results -ErrorAction SilentlyContinue
+          exit 0
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

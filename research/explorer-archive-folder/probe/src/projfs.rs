@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,9 @@ pub struct Options {
     pub stop_file: PathBuf,
     pub keep: bool,
     pub deny_new: bool,
+    /// Start on a root that a killed provider left, project nothing, empty
+    /// it and remove it.
+    pub clean: bool,
 }
 
 struct Enumeration {
@@ -49,6 +52,9 @@ struct State {
     commands: Mutex<HashMap<i32, CancellationToken>>,
     listed: AtomicU64,
     placeholders: AtomicU64,
+    /// Set when the folder is being emptied: nothing is projected any more
+    /// and deletes are allowed.
+    closing: AtomicBool,
 }
 
 fn not_found() -> HRESULT {
@@ -77,15 +83,18 @@ pub fn serve(options: &Options, log: Log) -> Result<(), String> {
     }
     log.event("sorted", json!({"ms": ms(started)}));
 
+    let reuse = options.clean && options.root.exists();
     std::fs::create_dir_all(&options.root).map_err(|error| error.to_string())?;
     let root = wide_path(&options.root);
-    let instance = GUID::new().map_err(|error| error.to_string())?;
     let started = Instant::now();
-    // SAFETY: a NUL-terminated path and a valid GUID.
-    unsafe {
-        PrjMarkDirectoryAsPlaceholder(PCWSTR(root.as_ptr()), PCWSTR::null(), None, &instance)
+    if !reuse {
+        let instance = GUID::new().map_err(|error| error.to_string())?;
+        // SAFETY: a NUL-terminated path and a valid GUID.
+        unsafe {
+            PrjMarkDirectoryAsPlaceholder(PCWSTR(root.as_ptr()), PCWSTR::null(), None, &instance)
+        }
+        .map_err(|error| format!("PrjMarkDirectoryAsPlaceholder: {error}"))?;
     }
-    .map_err(|error| format!("PrjMarkDirectoryAsPlaceholder: {error}"))?;
     let mark_ms = ms(started);
 
     let state = Arc::new(State {
@@ -98,6 +107,7 @@ pub fn serve(options: &Options, log: Log) -> Result<(), String> {
         commands: Mutex::new(HashMap::new()),
         listed: AtomicU64::new(0),
         placeholders: AtomicU64::new(0),
+        closing: AtomicBool::new(options.clean),
     });
     let callbacks = PRJ_CALLBACKS {
         StartDirectoryEnumerationCallback: Some(start_enumeration),
@@ -150,9 +160,20 @@ pub fn serve(options: &Options, log: Log) -> Result<(), String> {
         json!({"mark_ms": mark_ms, "start_ms": ms(started), "write_alignment": instance_info.WriteAlignment}),
     );
 
-    while !options.stop_file.exists() {
+    while !options.clean && !options.stop_file.exists() {
         std::thread::sleep(Duration::from_millis(100));
     }
+    // A placeholder folder cannot be listed once the instance has stopped
+    // (ERROR_FILE_SYSTEM_VIRTUALIZATION_UNAVAILABLE), so the folder is
+    // emptied first, with nothing projected and deletes allowed.
+    let started = Instant::now();
+    let emptied = if options.keep {
+        Ok(())
+    } else {
+        state.closing.store(true, Ordering::Relaxed);
+        empty_folder(&options.root)
+    };
+    let empty_ms = ms(started);
     let started = Instant::now();
     // SAFETY: the context came from PrjStartVirtualizing.
     unsafe { PrjStopVirtualizing(context) };
@@ -161,13 +182,14 @@ pub fn serve(options: &Options, log: Log) -> Result<(), String> {
     let removed = if options.keep {
         Ok(())
     } else {
-        std::fs::remove_dir_all(&options.root).map_err(|error| error.to_string())
+        emptied.and_then(|()| std::fs::remove_dir(&options.root).map_err(|error| error.to_string()))
     };
     let (peak, private) = memory();
     state.log.event(
         "stopped",
         json!({
             "stop_ms": stop_ms,
+            "empty_ms": empty_ms,
             "remove": removed.err(),
             "remove_ms": ms(started),
             "listed": state.listed.load(Ordering::Relaxed),
@@ -271,7 +293,11 @@ unsafe extern "system" fn get_enumeration(
     let single = data.Flags.0 & PRJ_CB_DATA_FLAG_ENUM_RETURN_SINGLE_ENTRY.0 != 0;
     let pattern = session.pattern.clone().unwrap_or_default();
     let match_all = pattern.len() <= 1 || pattern == wide("*");
-    let children = &state.source.tree.nodes[session.node].children;
+    let children: &[usize] = if state.closing.load(Ordering::Relaxed) {
+        &[]
+    } else {
+        &state.source.tree.nodes[session.node].children
+    };
     let mut added = 0u64;
     while let Some(&child) = children.get(session.next) {
         let name = PCWSTR(state.names[child].as_ptr());
@@ -308,6 +334,9 @@ unsafe extern "system" fn get_placeholder_info(data: *const PRJ_CALLBACK_DATA) -
     // SAFETY: called by ProjFS for this instance.
     let (data, state) = unsafe { context(data) };
     let path = unsafe { string(data.FilePathName) };
+    if state.closing.load(Ordering::Relaxed) {
+        return not_found();
+    }
     let Some(node) = state.source.tree.lookup(&path) else {
         return not_found();
     };
@@ -521,6 +550,9 @@ unsafe extern "system" fn notification(
 ) -> HRESULT {
     // SAFETY: called by ProjFS for this instance.
     let (data, state) = unsafe { context(data) };
+    if state.closing.load(Ordering::Relaxed) {
+        return S_OK;
+    }
     let (name, deny) = match kind {
         PRJ_NOTIFICATION_PRE_DELETE => ("pre_delete", true),
         PRJ_NOTIFICATION_PRE_RENAME => ("pre_rename", true),
@@ -543,4 +575,27 @@ unsafe extern "system" fn notification(
         }),
     );
     if deny { E_ACCESSDENIED } else { S_OK }
+}
+
+/// Delete everything inside the virtualization root, but not the root.
+fn empty_folder(root: &Path) -> Result<(), String> {
+    for entry in std::fs::read_dir(root).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        let kind = entry.file_type().map_err(|error| error.to_string())?;
+        if kind.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            let mut permissions = entry
+                .metadata()
+                .map_err(|error| error.to_string())?
+                .permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            let _ = std::fs::set_permissions(&path, permissions);
+            std::fs::remove_file(&path)
+        }
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
 }

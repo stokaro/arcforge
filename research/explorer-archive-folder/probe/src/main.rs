@@ -124,6 +124,7 @@ fn run(args: &[String]) -> Result<Value, String> {
                 stop_file: option(args, "--stop-file").ok_or("--stop-file is required")?,
                 keep: flag(args, "--keep"),
                 deny_new: flag(args, "--deny-new"),
+                clean: flag(args, "--clean"),
             };
             let log = log::Log::new(option(args, "--log").as_deref()).map_err(|e| e.to_string())?;
             projfs::serve(&options, log)?;

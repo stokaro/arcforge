@@ -39,6 +39,8 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    public static uint Process(IntPtr window) { uint id; GetWindowThreadProcessId(window, out id); return id; }
     public static IntPtr[] Find(string kind) {
         var found = new List<IntPtr>();
         EnumWindows((window, data) => {
@@ -80,9 +82,33 @@ function Explorer-Memory {
     }
 }
 
+function Step([string]$Text) { Write-Output ("{0:HH:mm:ss} {1}" -f (Get-Date), $Text) }
+
+# Close Explorer windows, and message boxes that Explorer left open.
 function Close-Explorers {
+    $shells = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
+    foreach ($window in [Desk]::Find('#32770')) {
+        if ($shells -contains [Desk]::Process($window)) { [void][Desk]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+    }
     foreach ($window in [Desk]::Find('CabinetWClass')) { [void][Desk]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
     Start-Sleep -Milliseconds 700
+}
+
+function Process-Memory([uint32]$Id) {
+    $process = Get-Process -Id $Id -ErrorAction SilentlyContinue
+    if (-not $process) { return $null }
+    [ordered]@{ id = $Id; working_set = $process.WorkingSet64; private_bytes = $process.PrivateMemorySize64; peak_working_set = $process.PeakWorkingSet64 }
+}
+
+# Switch an Explorer window to large icons, so thumbnails are requested.
+function Set-LargeIcons([IntPtr]$Window) {
+    try {
+        $shellApp = New-Object -ComObject Shell.Application
+        foreach ($view in @($shellApp.Windows())) {
+            if ([int64]$view.HWND -eq $Window.ToInt64()) { $view.Document.CurrentViewMode = 1; $view.Document.IconSize = 96; return $true }
+        }
+    } catch { return $_.Exception.Message }
+    return $false
 }
 
 function Save-Window([IntPtr]$Window, [string]$Path) {
@@ -119,8 +145,9 @@ function Read-ItemCount([IntPtr]$Window) {
 
 # Open a folder in a new Explorer window, wait for its window and for the
 # status bar to count at least $Expected items, and capture the window.
-function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected) {
+function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected, [switch]$Icons) {
     Close-Explorers
+    Step "Explorer: $Path"
     $before = Explorer-Memory
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Start-Process explorer.exe -ArgumentList ('"' + $Path + '"')
@@ -131,7 +158,7 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected) {
     }
     $windowMs = $clock.ElapsedMilliseconds
     if ($window -eq [IntPtr]::Zero) { return [ordered]@{ path = $Path; error = 'no Explorer window' } }
-    [void][Desk]::SetWindowPos($window, [IntPtr](-1), 10, 10, 1180, 740, 0x40)
+    [void][Desk]::SetWindowPos($window, [IntPtr](-1), 0, 0, 1000, 720, 0x40)
     [void][Desk]::SetForegroundWindow($window)
     $count = $null; $countMs = $null; $last = $null
     while ($clock.Elapsed.TotalSeconds -lt $ExplorerTimeout) {
@@ -142,8 +169,10 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected) {
         }
         Start-Sleep -Milliseconds 200
     }
-    Start-Sleep -Milliseconds 1500
+    $iconView = $null
+    if ($Icons) { $iconView = Set-LargeIcons $window; Start-Sleep -Seconds 5 } else { Start-Sleep -Milliseconds 1500 }
     if ($Shot) { Save-Window $window (Join-Path $Output $Shot) }
+    $windowProcess = Process-Memory ([Desk]::Process($window))
     $after = Explorer-Memory
     $title = [Desk]::Title($window)
     [void][Desk]::SetWindowPos($window, [IntPtr](-2), 0, 0, 0, 0, 0x3)
@@ -151,10 +180,12 @@ function Measure-Explorer([string]$Path, [string]$Shot, [long]$Expected) {
     [ordered]@{
         path = $Path; title = $title; window_ms = $windowMs; count_ms = $countMs; count = $count
         last_status = $last; expected = $Expected; explorer_before = $before; explorer_after = $after
+        window_process = $windowProcess; large_icons = $iconView
     }
 }
 
 function Start-Provider([string]$Mode, [string]$Archive, [string]$Name) {
+    Step "provider $Name"
     $root = Join-Path $roots $Name
     $stop = "$root.stop"
     Remove-Item -LiteralPath $stop -ErrorAction SilentlyContinue
@@ -254,6 +285,7 @@ try {
 Save 'projfs-feature' $projfsFeature
 
 # ---------------------------------------------------------------- fixtures
+Step "fixtures"
 Save 'fixtures' (Invoke-Probe fixtures $fixtures)
 $flat = 100000
 $zip = Join-Path $fixtures 'flat-100k.zip'
@@ -277,6 +309,7 @@ $modes = @('cfapi-shell', 'projfs')
 if ($projfsFeature.Contains('error')) { $modes = @('cfapi-shell') }
 
 # ---------------------------------------------------------------- 100,000 files
+Step "100,000 files"
 $listing = [ordered]@{}
 foreach ($mode in $modes + @('cfapi')) {
     foreach ($archive in $zip, $tar) {
@@ -310,9 +343,11 @@ foreach ($mode in $modes) {
     $explorer[$name] = [ordered]@{ explorer = $measure; provider = (Stop-Provider $session) }
 }
 $explorer['builtin-zip-flat'] = Measure-Explorer "$zip\files" 'builtin-flat-100k.png' $flat
+$explorer['builtin-tar-flat'] = Measure-Explorer "$tar\files" 'builtin-flat-100k-tar.png' $flat
 Save 'explorer-flat' $explorer
 
 # ---------------------------------------------------------------- big files
+Step "big files"
 $big = [ordered]@{}
 foreach ($mode in $modes) {
     foreach ($archive in 'big.tar.gz', 'solid.7z', 'solid.rar', 'big.zip') {
@@ -333,6 +368,7 @@ foreach ($mode in $modes) {
 Save 'big-files' $big
 
 # ---------------------------------------------------------------- names
+Step "names"
 $names = [ordered]@{}
 foreach ($mode in $modes) {
     foreach ($archive in 'names.zip', 'names.tar') {
@@ -347,16 +383,19 @@ foreach ($mode in $modes) {
         $entry.read_renamed = Invoke-Probe read (Join-Path $session.Root ('Report' + [char]0xFF1A + ' Q1' + [char]0xFF1F + '.txt'))
         if ($archive -eq 'names.zip') {
             $entry.explorer_root = Measure-Explorer $session.Root "$mode-names-root.png" 1
-            $entry.explorer_photos = Measure-Explorer (Join-Path $session.Root 'Photos') "$mode-names-photos.png" 1
+            $entry.explorer_photos = Measure-Explorer (Join-Path $session.Root 'Photos') "$mode-names-photos.png" 1 -Icons
         }
         $entry.provider = Stop-Provider $session
         $names[$name] = $entry
     }
 }
 $names['builtin-names.zip'] = Measure-Explorer (Join-Path $fixtures 'names.zip') 'builtin-names-root.png' 1
+$names['builtin-names.tar'] = Measure-Explorer (Join-Path $fixtures 'names.tar') 'builtin-names-tar-root.png' 1
+$names['builtin-names.tar-photos'] = Measure-Explorer ((Join-Path $fixtures 'names.tar') + '\Photos') 'builtin-names-tar-photos.png' 1 -Icons
 Save 'names' $names
 
 # ---------------------------------------------------------------- the provider dies
+Step "killed providers"
 $crash = [ordered]@{}
 foreach ($mode in $modes) {
     $name = "$mode-killed"
@@ -377,9 +416,11 @@ foreach ($mode in $modes) {
         $id = if ($registered.Count -gt 0) { $registered[0].id } else { $null }
         $entry.cleanup = if ($id) { Invoke-Probe unregister $session.Root '--id' $id } else { Invoke-Probe unregister $session.Root }
     } else {
+        # A new instance on the same root, projecting nothing, empties it.
+        $cleanLog = Join-Path $Output "$name-clean.log"
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        try { Remove-Item -LiteralPath $session.Root -Recurse -Force; $entry.cleanup = [ordered]@{ ms = $clock.ElapsedMilliseconds } }
-        catch { $entry.cleanup = [ordered]@{ error = $_.Exception.Message } }
+        $clean = Invoke-Probe projfs (Join-Path $fixtures 'names.zip') $session.Root '--clean' '--stop-file' $session.Stop '--log' $cleanLog
+        $entry.cleanup = [ordered]@{ ms = $clock.ElapsedMilliseconds; stopped = @(Read-Log $cleanLog | Where-Object { $_.event -eq 'stopped' }); output = $clean }
     }
     $entry.root_left = (Test-Path -LiteralPath $session.Root)
     $entry.sync_roots_after_cleanup = Sync-Roots
@@ -387,7 +428,79 @@ foreach ($mode in $modes) {
 }
 Save 'killed' $crash
 
+# ---------------------------------------------------------------- a standard user
+Step "standard user"
+# The providers run as a new local account without administrator rights;
+# the listing and reads run as that account too.
+$standard = [ordered]@{}
+$userName = 'afpstandard'
+$userWork = Join-Path $env:SystemDrive 'afpstandard'
+$secret = 'Afp-' + [Guid]::NewGuid().ToString('N') + '-1a'
+$secure = ConvertTo-SecureString $secret -AsPlainText -Force
+try {
+    New-LocalUser -Name $userName -Password $secure -AccountNeverExpires -PasswordNeverExpires -ErrorAction Stop | Out-Null
+    Add-LocalGroupMember -Group (Get-LocalGroup -SID 'S-1-5-32-545') -Member $userName -ErrorAction SilentlyContinue
+    $credential = New-Object Management.Automation.PSCredential ".\$userName", $secure
+    New-Item -ItemType Directory -Force -Path $userWork | Out-Null
+    icacls $userWork /grant "${userName}:(OI)(CI)F" | Out-Null
+    Copy-Item -LiteralPath $Probe -Destination (Join-Path $userWork 'probe.exe')
+    Copy-Item -LiteralPath (Join-Path $fixtures 'names.zip') -Destination $userWork
+    $userProbe = Join-Path $userWork 'probe.exe'
+    function Invoke-AsUser([string]$Name, [string[]]$Arguments) {
+        $out = Join-Path $userWork "$Name.out.txt"
+        $process = Start-Process -FilePath $userProbe -ArgumentList $Arguments -Credential $credential -LoadUserProfile `
+            -WorkingDirectory $userWork -RedirectStandardOutput $out -RedirectStandardError (Join-Path $userWork "$Name.err.txt") -PassThru -Wait
+        $text = if (Test-Path -LiteralPath $out) { (Get-Content -LiteralPath $out -Raw) } else { '' }
+        try { $text | ConvertFrom-Json } catch { [pscustomobject]@{ raw = $text; exit_code = $process.ExitCode } }
+    }
+    $standard.index_as_user = (Invoke-AsUser 'whoami' @('index', (Join-Path $userWork 'names.zip'))).entries
+    foreach ($mode in 'cfapi-shell', 'cfapi', 'projfs') {
+        $root = Join-Path $userWork "root-$mode"
+        $stop = "$root.stop"
+        $log = Join-Path $userWork "$mode.log"
+        $arguments = switch ($mode) {
+            'cfapi-shell' { @('cfapi', (Join-Path $userWork 'names.zip'), $root, '--shell') }
+            'cfapi' { @('cfapi', (Join-Path $userWork 'names.zip'), $root) }
+            'projfs' { @('projfs', (Join-Path $userWork 'names.zip'), $root) }
+        }
+        $arguments += @('--stop-file', $stop, '--log', $log)
+        $entry = [ordered]@{}
+        $process = Start-Process -FilePath $userProbe -ArgumentList $arguments -Credential $credential -LoadUserProfile `
+            -WorkingDirectory $userWork -RedirectStandardOutput (Join-Path $userWork "$mode.stdout.txt") `
+            -RedirectStandardError (Join-Path $userWork "$mode.stderr.txt") -PassThru
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $ready = $false
+        while (-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 120) {
+            if ((Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -SimpleMatch '"event":"ready"' -Quiet)) { $ready = $true; break }
+            Start-Sleep -Milliseconds 50
+        }
+        $entry.ready = $ready
+        if ($ready) {
+            $entry.sync_roots = Sync-Roots
+            $entry.list = Invoke-AsUser "$mode-list" @('list', $root)
+            $entry.read = Invoke-AsUser "$mode-read" @('read', (Join-Path $root 'Read me.txt'))
+            $entry.read_by_admin = Invoke-Probe read (Join-Path $root 'Photos\red.bmp')
+            New-Item -ItemType File -Force -Path $stop | Out-Null
+            [void]$process.WaitForExit(60000)
+        } elseif (-not $process.HasExited) { $process.Kill() }
+        $entry.exit_code = $(if ($process.HasExited) { $process.ExitCode } else { $null })
+        $entry.log = @(Read-Log $log | Where-Object { $_.event -in 'registered', 'ready', 'stopped' })
+        $entry.stderr = (Get-Content -LiteralPath (Join-Path $userWork "$mode.stderr.txt") -Raw -ErrorAction SilentlyContinue)
+        $entry.stdout_tail = @(Get-Content -LiteralPath (Join-Path $userWork "$mode.stdout.txt") -Tail 3 -ErrorAction SilentlyContinue)
+        $entry.root_left = (Test-Path -LiteralPath $root)
+        $standard[$mode] = $entry
+    }
+} catch { $standard.error = $_.Exception.Message }
+finally {
+    $standard.sync_roots_after = Sync-Roots
+    Remove-LocalUser -Name $userName -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "*\$userName" } | Remove-CimInstance -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $userWork -Recurse -Force -ErrorAction SilentlyContinue
+}
+Save 'standard-user' $standard
+
 # ---------------------------------------------------------------- what Windows does itself
+Step "built-in folders"
 $builtin = [ordered]@{}
 $shell = New-Object -ComObject Shell.Application
 foreach ($archive in 'flat-100k.zip', 'flat-100k.tar', 'names.zip', 'names.tar', 'big.tar.gz', 'solid.7z', 'solid.rar', 'big.zip') {
