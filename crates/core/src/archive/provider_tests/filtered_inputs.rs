@@ -657,6 +657,7 @@ fn a_gitignore_link_or_fifo_is_not_read() {
     std::os::unix::fs::symlink(elsewhere.join("rules"), linked.join(".gitignore")).unwrap();
     #[cfg(windows)]
     std::os::windows::fs::symlink_file(elsewhere.join("rules"), linked.join(".gitignore")).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut roots = vec![linked];
     #[cfg(unix)]
     {
