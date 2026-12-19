@@ -620,7 +620,7 @@ what ArcForge checks; they change how often it checks the same thing.
 
 ## After the speed work
 
-Three changes on the `perf/extraction` branch take up follow-up tasks 2 and
+Four changes on the `perf/extraction` branch take up follow-up tasks 2 and
 3 for TAR:
 
 - [#872](https://github.com/stokaro/arcforge/issues/872), 1f62a60e2:
@@ -630,7 +630,10 @@ Three changes on the `perf/extraction` branch take up follow-up tasks 2 and
   extraction reads a raw TAR forward, in positional reads of up to 256 KiB
   over each run of requested members stored one after another, instead of
   a seek and two reads per member. Every header is still checked against
-  the index.
+  the index. A review found that a header was then checked from bytes read
+  up to 256 KiB earlier, so a header changed in the file after that read
+  went unseen; since f1f22486c each member's header and data are read in
+  one positional read at the member's start.
 - [#870](https://github.com/stokaro/arcforge/issues/870), cda60d366: the
   folder of each entry opens with one `openat2` (`RESOLVE_BENEATH`,
   `RESOLVE_NO_SYMLINKS`) on Linux or `openat` with `O_NOFOLLOW_ANY` on
@@ -639,6 +642,10 @@ Three changes on the `perf/extraction` branch take up follow-up tasks 2 and
   file is created before its name is looked up; and free space is asked of
   the folder's handle instead of a duplicate of the file's. Other systems,
   and any path the single call refuses, take the component walk as before.
+- [#871](https://github.com/stokaro/arcforge/issues/871), 236aa7e97:
+  `afc extract ARCHIVE -o NEW` of a whole TAR, raw or compressed, reads the
+  archive once and writes each entry as it arrives, without the listing
+  first ([TAR](../tar.md#extract-all-into-a-new-folder)).
 
 The inputs are made the same way as above from the same `rust` and
 `compiler` trees: the TAR of `rust` (39,522 entries) and the TAR.GZ of
@@ -680,6 +687,11 @@ headers. On its own it did not change the wall time beyond the noise
 (2.39 and 2.54 s before, 2.41 and 2.46 s after, in a separate session at a
 load of 2.4 to 2.8). After #870 the TAR extraction makes 2 `openat2`, 2
 `statx`, 2 `close`, about 1 `write`, 1 `pread64` and 1 `fstatfs` per entry.
+Reading each member at its start (f1f22486c) takes one `pread64` per member
+again: e2abfc0fb makes 396,505 syscalls for the TAR (10.0 per entry), with
+79,623 `pread64` and the same 141,042,370 bytes read, and took 1.792 and
+1.926 s in the session below, within the noise of the 1.810 and 1.898 s
+above.
 
 `afc list input.tar` alone, before and after #872 in a session of its own
 at a load of 2.3 to 2.6 with 20 runs: 482.7 and 490.1 ms before, 280.9
@@ -711,18 +723,67 @@ formatting took 25 percent of the samples before and is no longer among the
 top frames; reading the 39,522 headers, one 512-byte `read` each, is now
 half of them.
 
+### Extract All as the archive is read
+
+The owner chose to write a whole TAR into a new folder as it is read
+(#871). The same laptop, on 2026-12-19 between 04:22 and 04:30 local time,
+at a 1-minute load of 1.5 to 2.9 with no build running. e2abfc0fb is the
+branch with the review's fixes, which lists the archive and then extracts;
+236aa7e97 streams. The inputs were made again from the same trees:
+`input.tar` of 120,524,800 bytes and `input.tar.gz` of 5,282,164 bytes.
+hyperfine as above, two rounds with both builds in each; a cell gives both
+rounds' means. Peak memory is hyperfine's mean peak resident set; single
+runs under `/usr/bin/time -v` gave 98,416 and 98,392 KiB before and 31,092
+and 31,052 KiB after for the TAR, and 21,776 and 21,812 KiB before and
+18,104 and 18,032 KiB after for the TAR.GZ. Bytes read are what `read` and
+`pread64` returned on the archive's descriptor under `strace -f -y`.
+
+| Command | e2abfc0fb | 236aa7e97 |
+| --- | ---: | ---: |
+| `afc extract input.tar -o output` | 1.792 / 1.926 s | 1.617 / 1.629 s |
+| user / system time | 0.62 / 1.17 s, 0.69 / 1.24 s | 0.46 / 1.15 s, 0.46 / 1.16 s |
+| peak memory | 95.7 / 96.1 MiB | 30.3 / 30.2 MiB |
+| `afc extract input.tar -o output --preserve-metadata` | 2.758 / 2.695 s | 2.385 / 2.374 s |
+| `afc extract input.tar.gz -o output` | 216.3 / 269.2 ms | 156.4 / 125.1 ms |
+| user / system time | 202 / 89 ms, 253 / 111 ms | 133 / 104 ms, 111 / 89 ms |
+| peak memory | 21.3 / 21.3 MiB | 17.6 / 17.6 MiB |
+| `afc extract input.tar.gz -o output --preserve-metadata` | 281.2 / 279.7 ms | 181.0 / 220.6 ms |
+
+Two TAR.GZ rounds of 236aa7e97 had outliers, with standard deviations of
+87 and 68 ms; their medians are 131.4 and 200.6 ms. An earlier session of
+the same code, before a change that only Windows compiles, gave 235.8 and
+228.9 ms before and 129.0 and 126.9 ms after for the TAR.GZ, and 1.864 and
+1.872 s before and 1.628 and 1.659 s after for the TAR.
+
+| Extraction | Read from the archive before | After |
+| --- | ---: | ---: |
+| TAR | 141,042,370 bytes in 79,626 reads | 120,526,530 bytes in 476 reads |
+| TAR.GZ | 10,697,148 bytes in 181 reads | 5,414,984 bytes in 100 reads |
+
+The extraction from the opened TAR.GZ reads the file twice, once to list
+and once to write; the streamed one reads it once, and the 132,820 bytes
+past the file's length are the format detection's own reads of its start
+and end. So the TAR inside is decoded once; a unit test checks that the
+decoded bytes equal the TAR's length. Instructions went from 2.51 G to
+1.53 G for the TAR and from 0.85 G to 0.43 G for the TAR.GZ.
+
+Extracting a one-file TAR peaks at 16 to 17 MiB, the process's own floor.
+The TAR.GZ now stays at that floor. The TAR's 14 MiB above it is the table
+of output paths, about 350 bytes for each of 39,522, which the collision,
+replacement and link rules need until the last entry. The TAR extraction
+makes 346,362 syscalls instead of 396,505 (8.8 per entry instead of 10.0),
+with one `statx` more per entry for the identity of each file written,
+which a later entry of the same name or a hard link checks; the TAR.GZ
+makes about 22,410 instead of 22,120.
+
 ### What is still open
 
-- A TAR.GZ is still decoded twice: once to build the index when it is
-  opened, and once to extract. `afc list input.tar.gz` alone takes 70 to 80
-  ms of the 216 ms on the laptop.
-- The extraction's peak RSS is still that of the index: 99 MiB for the TAR
-  on the laptop, of which `afc list input.tar` takes 86 MiB and `afc list`
-  of a one-file TAR 17 MiB. Below 20 MiB an extraction would have to write
-  entries as it reads them, without the index of the whole archive first.
-
-Both are part of #871 and need a decision on how an extraction opens the
-archive.
+- An extraction that the streamed path does not take still lists the
+  archive first, so a TAR.GZ is decoded twice there: the desktop's Extract
+  All and Extract Selected, `--entry`, filters, `--into`, `--flat`,
+  `--dry-run`, Midnight Commander and the library.
+- The streamed extraction's memory grows with the number of output paths,
+  about 350 bytes each.
 
 ## Reproduce
 
