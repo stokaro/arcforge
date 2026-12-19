@@ -4,7 +4,11 @@
 //! `entry_data` decodes the Stored and Deflate data of an entry.
 
 mod added;
-pub(in crate::archive) use added::{InputFolders, VerifiedFile, copy_verified, verify_directory};
+pub(in crate::archive) use added::{InputFolders, VerifiedFile, copy_verified};
+// Only the CAB, RAR, 7z and WIM writers, which Unpacker Free leaves out, check
+// a folder input this way; ZIP and TAR keep it open through `InputFolders`.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(in crate::archive) use added::verify_directory;
 mod create;
 mod crypt;
 #[cfg(arcforge_variant = "unpacker-free")]
