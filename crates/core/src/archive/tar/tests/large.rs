@@ -492,11 +492,12 @@ fn a_test_of_many_hard_links_to_one_large_file_has_no_read_limit() {
     );
 }
 
-/// A raw TAR read through a run of members takes more than each read asks
-/// for, but gives the same bytes, never reads past the run or the read
-/// budget, and still sees a file cut short.
+/// A raw TAR read through to an offset takes more than each read asks
+/// for, but gives the same bytes, never reads past that offset or the read
+/// budget, reads the file again after a seek, and still sees a file cut
+/// short.
 #[test]
-fn reading_through_a_run_gives_the_same_bytes_within_the_budget() {
+fn reading_through_gives_the_same_bytes_within_the_budget() {
     use super::super::input::{FileInput, ReadBudget, TarInput};
     use super::read::noise;
 
@@ -541,9 +542,14 @@ fn reading_through_a_run_gives_the_same_bytes_within_the_budget() {
     assert_eq!(got, bytes[start..end]);
     // Nothing after the run was read ahead.
     assert!(reader.bytes_read() <= (end - start) as u64);
-    // Back into what was read, and on past the run, the bytes still match.
+    // Back into what was read, and on past the end, the bytes still match.
     reader.seek_to(start as u64 + 10).unwrap();
     assert_eq!(read(&mut reader, 20), bytes[start + 10..start + 30]);
+    // A seek drops what was read ahead: the file is read again.
+    let before = reader.bytes_read();
+    reader.seek_to(start as u64 + 40).unwrap();
+    assert_eq!(read(&mut reader, 20), bytes[start + 40..start + 60]);
+    assert_eq!(reader.bytes_read(), before + 20);
     reader.seek_to(650 * 1024).unwrap();
     assert_eq!(
         read(&mut reader, 1000),

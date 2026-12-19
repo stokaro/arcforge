@@ -108,7 +108,9 @@ pub(in crate::archive) struct FileInput {
     /// Where an open adds each read as it is made, so a failed open is
     /// charged what it read.
     meter: Option<ReadMeter>,
-    /// Bytes read ahead of the position, from `ahead_at` on.
+    /// Bytes read ahead of the position, from `ahead_at` on. A seek drops
+    /// them, so what a member's reads take comes from the file when the
+    /// member comes up.
     ahead: Vec<u8>,
     ahead_at: u64,
     /// The caller reads every byte before this offset, in order, from the
@@ -141,9 +143,8 @@ impl FileInput {
     }
 
     /// Say that the caller reads every byte from the position up to `end`
-    /// in order next, so that the headers and data of members stored one
-    /// after another come in a few large reads instead of one or two each.
-    /// A seek elsewhere ends it.
+    /// in order next, so that a member's header and data come in one read
+    /// instead of a read each. The next seek ends it.
     pub(in crate::archive) fn read_through(&mut self, end: u64) {
         self.reading_to = end.min(self.length);
     }
@@ -203,9 +204,10 @@ impl FileInput {
                 "the TAR file ends before an entry it lists".into(),
             ));
         }
-        if offset < self.position || offset > self.reading_to {
-            self.reading_to = 0;
-        }
+        // What was read ahead is not used after a seek: a header checked
+        // there is read from the file again.
+        self.ahead.clear();
+        self.reading_to = 0;
         self.position = offset;
         Ok(())
     }
@@ -240,7 +242,8 @@ impl TarInput for FileInput {
         }
         // What an earlier read took ahead.
         if let Some(offset) = self.position.checked_sub(self.ahead_at)
-            && let Some(held) = self.ahead.get(offset as usize..)
+            && let Ok(offset) = usize::try_from(offset)
+            && let Some(held) = self.ahead.get(offset..)
             && !held.is_empty()
         {
             let count = wanted.min(held.len());
