@@ -223,11 +223,22 @@ records and `RARS_VERSION` in `crates/core/src/archive/rar/mod.rs` follow.
 
 All crates ArcForge publishes carry the workspace version, `0.x` until 1.0.
 The workspace dependencies on them name it exactly (`version =
-"=0.1.0"`), so they are released together, and Cargo refuses a build
-in which one of those versions differs from the crate's own: a release
-commit changes `[workspace.package] version` and the `version` of the
-four `arcforge-*` dependencies in the root `Cargo.toml` together. A
-version on crates.io is permanent; a fix is a new version.
+"=0.1.0-dev"`), so they are released together, and Cargo refuses a build
+in which one of those versions differs from the crate's own. A version on
+crates.io is permanent; a fix is a new version.
+
+The application, its installers and `afc` take the same version, so `main`
+keeps a `-dev` version and never names one that crates.io or a package
+manager could take for a release. A release is one commit that only drops
+`-dev` (for example `0.1.0`): it changes `[workspace.package] version` and
+the `version` of the four `arcforge-*` dependencies in the root
+`Cargo.toml` together, and `Cargo.lock`, the dependency notices and
+`docs/formats.md` with them (`python3 scripts/update_dependency_licenses.py`
+and `ARCFORGE_UPDATE_FORMAT_DOCS=1 cargo test -p arcforge-core --lib
+format_support_page`). The crates are published from that commit, which
+gets a tag (`crates-v0.1.0`); the next commit on `main` names the next
+version with `-dev` (`0.2.0-dev`), so every later build sorts after the
+release.
 
 Publish in this order, each after the crates it needs:
 

@@ -6847,7 +6847,7 @@ SOFTWARE.
 
 ## 174. MIT License (MIT)
 
-Applies to: `arcforge-cli@0.1.0`, `arcforge-core@0.1.0`, `arcforge-platform-fs@0.1.0`, `arcforge-quantum@0.1.0`, `arcforge-sfx@0.1.0`.
+Applies to: `arcforge-cli@0.1.0-dev`, `arcforge-core@0.1.0-dev`, `arcforge-platform-fs@0.1.0-dev`, `arcforge-quantum@0.1.0-dev`, `arcforge-sfx@0.1.0-dev`.
 
 ````text
 MIT License
@@ -7483,7 +7483,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 197. MIT License (MIT)
 
-Applies to: `arcforge-core@0.1.0`, `arcforge-zip@9.8.2+arcforge`, `tracing-core@0.1.36`.
+Applies to: `arcforge-core@0.1.0-dev`, `arcforge-zip@9.8.2+arcforge`, `tracing-core@0.1.36`.
 
 ````text
 The MIT License (MIT)
@@ -8394,7 +8394,7 @@ THE SOFTWARE.
 
 ## 229. MIT License (MIT)
 
-Applies to: `arcforge-core@0.1.0`.
+Applies to: `arcforge-core@0.1.0-dev`.
 
 ````text
 burnout-wim 3.4.1
