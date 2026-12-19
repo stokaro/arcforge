@@ -1,0 +1,376 @@
+{
+  "cancellation": {
+    "deadline_ms": 1000.0,
+    "elapsed_ms": 1020.3,
+    "latency_ms": 20.3,
+    "outcome": "stopped",
+    "stopped": "extraction time"
+  },
+  "ceiling_seconds": 120,
+  "corpus": {
+    "bytes": 14992218,
+    "files": 1002,
+    "folders": 23,
+    "sha256": "d1d855d9b4de1f87edba408d3fa16bac77b0c35644c460e1561fd176ad34395a"
+  },
+  "gate": "report only; a command over the ceiling fails",
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "kernel": "27.2.0",
+    "logical_cpus": 18,
+    "memory_bytes": 51539607552,
+    "os": "macOS 27.2.1 (26B131)",
+    "runner": {
+      "arch": null,
+      "environment": null,
+      "image_os": null,
+      "image_version": null,
+      "os": null
+    }
+  },
+  "not_measured": [
+    "temporary disk use"
+  ],
+  "package": {
+    "archive": "arcforge-0.1.0-dev-aarch64-apple-darwin-free.zip",
+    "archive_sha256": "a65afe95bd68aba2467c7eca1c6b88b0d1f87c8fe9fa6841773779b73efe9954",
+    "build": {
+      "channel": "github-release",
+      "product": "ArcForge",
+      "schema_version": 1,
+      "source_commit": "d887841284db108a3f158ac7e784a79252083ef2",
+      "source_dirty": false,
+      "target": "aarch64-apple-darwin",
+      "target_manifest_sha256": "1287c59bfba07d32411c0909b5f536ee780a404b8d9a70f324794a617fcdecb3",
+      "variant": "free",
+      "version": "0.1.0-dev"
+    }
+  },
+  "results": [
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 814.0,
+      "min_ms": 814.0,
+      "operation": "create",
+      "samples_ms": [
+        814.0
+      ],
+      "throughput_mib_s": 17.6
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 19.3,
+      "min_ms": 18.2,
+      "operation": "list",
+      "samples_ms": [
+        19.4,
+        19.3,
+        18.2
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 20.5,
+      "min_ms": 17.8,
+      "operation": "preview",
+      "samples_ms": [
+        17.8,
+        20.9,
+        20.5
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 36.9,
+      "min_ms": 33.8,
+      "operation": "test",
+      "samples_ms": [
+        37.3,
+        36.9,
+        33.8
+      ],
+      "throughput_mib_s": 387.5
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 407.0,
+      "min_ms": 383.5,
+      "operation": "extract",
+      "peak_memory_bytes": 17514496,
+      "samples_ms": [
+        445.1,
+        407.0,
+        383.5
+      ],
+      "throughput_mib_s": 35.1
+    },
+    {
+      "archive_bytes": 7163253,
+      "format": "7z",
+      "median_ms": 3317.8,
+      "min_ms": 3317.8,
+      "operation": "create",
+      "samples_ms": [
+        3317.8
+      ],
+      "throughput_mib_s": 4.3
+    },
+    {
+      "archive_bytes": 7163253,
+      "format": "7z",
+      "median_ms": 15.6,
+      "min_ms": 15.0,
+      "operation": "list",
+      "samples_ms": [
+        17.6,
+        15.6,
+        15.0
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7163253,
+      "format": "7z",
+      "median_ms": 16.4,
+      "min_ms": 15.6,
+      "operation": "preview",
+      "samples_ms": [
+        18.5,
+        16.4,
+        15.6
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7163253,
+      "format": "7z",
+      "median_ms": 116.7,
+      "min_ms": 115.5,
+      "operation": "test",
+      "samples_ms": [
+        116.7,
+        118.2,
+        115.5
+      ],
+      "throughput_mib_s": 122.6
+    },
+    {
+      "archive_bytes": 7163253,
+      "format": "7z",
+      "median_ms": 410.8,
+      "min_ms": 351.2,
+      "operation": "extract",
+      "peak_memory_bytes": 18661376,
+      "samples_ms": [
+        410.8,
+        477.6,
+        351.2
+      ],
+      "throughput_mib_s": 34.8
+    },
+    {
+      "archive_bytes": 7149258,
+      "format": "tar.gz",
+      "median_ms": 591.7,
+      "min_ms": 591.7,
+      "operation": "create",
+      "samples_ms": [
+        591.7
+      ],
+      "throughput_mib_s": 24.2
+    },
+    {
+      "archive_bytes": 7149258,
+      "format": "tar.gz",
+      "median_ms": 23.1,
+      "min_ms": 22.2,
+      "operation": "list",
+      "samples_ms": [
+        24.3,
+        23.1,
+        22.2
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7149258,
+      "format": "tar.gz",
+      "median_ms": 28.7,
+      "min_ms": 27.8,
+      "operation": "preview",
+      "samples_ms": [
+        30.1,
+        28.7,
+        27.8
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7149258,
+      "format": "tar.gz",
+      "median_ms": 36.7,
+      "min_ms": 36.5,
+      "operation": "test",
+      "samples_ms": [
+        36.5,
+        36.7,
+        39.8
+      ],
+      "throughput_mib_s": 389.2
+    },
+    {
+      "archive_bytes": 7149258,
+      "format": "tar.gz",
+      "median_ms": 631.3,
+      "min_ms": 363.7,
+      "operation": "extract",
+      "peak_memory_bytes": 16711680,
+      "samples_ms": [
+        631.3,
+        728.8,
+        363.7
+      ],
+      "throughput_mib_s": 22.6
+    },
+    {
+      "archive_bytes": 8979054,
+      "format": "tar.zst",
+      "median_ms": 401.0,
+      "min_ms": 401.0,
+      "operation": "create",
+      "samples_ms": [
+        401.0
+      ],
+      "throughput_mib_s": 35.7
+    },
+    {
+      "archive_bytes": 8979054,
+      "format": "tar.zst",
+      "median_ms": 40.8,
+      "min_ms": 40.7,
+      "operation": "list",
+      "samples_ms": [
+        42.2,
+        40.7,
+        40.8
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 8979054,
+      "format": "tar.zst",
+      "median_ms": 59.8,
+      "min_ms": 59.5,
+      "operation": "preview",
+      "samples_ms": [
+        64.9,
+        59.5,
+        59.8
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 8979054,
+      "format": "tar.zst",
+      "median_ms": 80.3,
+      "min_ms": 69.5,
+      "operation": "test",
+      "samples_ms": [
+        69.5,
+        80.3,
+        94.2
+      ],
+      "throughput_mib_s": 178.1
+    },
+    {
+      "archive_bytes": 8979054,
+      "format": "tar.zst",
+      "median_ms": 324.1,
+      "min_ms": 178.9,
+      "operation": "extract",
+      "peak_memory_bytes": 17727488,
+      "samples_ms": [
+        324.1,
+        683.0,
+        178.9
+      ],
+      "throughput_mib_s": 44.1
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 1120.5,
+      "min_ms": 1120.5,
+      "operation": "create",
+      "samples_ms": [
+        1120.5
+      ],
+      "throughput_mib_s": 12.8
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 17.7,
+      "min_ms": 16.6,
+      "operation": "list",
+      "samples_ms": [
+        18.9,
+        17.7,
+        16.6
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 16.7,
+      "min_ms": 12.4,
+      "operation": "preview",
+      "samples_ms": [
+        16.7,
+        12.4,
+        26.4
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 36.6,
+      "min_ms": 35.0,
+      "operation": "test",
+      "samples_ms": [
+        38.1,
+        35.0,
+        36.6
+      ],
+      "throughput_mib_s": 390.6
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 429.6,
+      "min_ms": 246.0,
+      "operation": "extract",
+      "peak_memory_bytes": 34766848,
+      "samples_ms": [
+        532.6,
+        246.0,
+        429.6
+      ],
+      "throughput_mib_s": 33.3
+    }
+  ],
+  "runs": 3,
+  "schema": "arcforge.package-performance",
+  "target": "aarch64-apple-darwin",
+  "translation": null,
+  "version": 1
+}
