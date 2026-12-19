@@ -1,0 +1,6 @@
+$ xattr -p com.apple.quarantine ~/Downloads/arcforge-0.1.0-dev-aarch64-apple-darwin-free-unsigned.dmg
+0083;6b26bf0b;Safari;284AA4FF-064B-4380-9C32-71FE19EFDEB5
+
+$ sqlite3 -header ~/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2 "SELECT ... WHERE LSQuarantineEventIdentifier = '284AA4FF-064B-4380-9C32-71FE19EFDEB5'"
+LSQuarantineEventIdentifier|LSQuarantineAgentBundleIdentifier|LSQuarantineAgentName|LSQuarantineTypeNumber
+284AA4FF-064B-4380-9C32-71FE19EFDEB5|com.apple.Safari|Safari|0

@@ -45,7 +45,9 @@ Scenes, in order:
    TAR preview runs the new copy's executable;
 5. disable: System Settings' Quick Look switch for ArcForge (General >
    Login Items & Extensions > Extensions, By Category on macOS 26, the
-   Quick Look info button) is turned off, where the check finds it, and
+   Quick Look info button; on macOS 12 to 14 the ArcForge check box under
+   Extensions > Quick Look, in System Settings > Privacy & Security or in
+   System Preferences on 12) is turned off, where the check finds it, and
    then `pluginkit -e ignore`
    repeats it. Required: the election is `-` after both, ArcForge serves
    nothing, the competitor serves ZIP and 7z. Recorded: whether the
@@ -78,7 +80,7 @@ report.json and the PNG captures are written to --output. A capture macOS
 refuses is recorded as unavailable with the reason. The exit status is
 nonzero when a requirement fails; the report names each.
 
-Python 3.9 or later; no third-party modules.
+Python 3.8 or later (macOS 12 has 3.8.9); no third-party modules.
 """
 
 from __future__ import annotations

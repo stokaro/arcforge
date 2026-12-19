@@ -1,0 +1,2 @@
+$ pluginkit -m -A -D -v -i com.stokaro.arcforge.quicklook
+  (no matches)

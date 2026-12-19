@@ -1,0 +1,19 @@
+$ /usr/bin/log show --last 2m --style compact --predicate 'eventMessage CONTAINS "ArcForge Quick Look:"'
+Timestamp               Ty Process[PID:TID]
+2026-12-19 17:20:32.982 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: building the view
+2026-12-19 17:20:33.013 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)
+2026-12-19 17:20:33.024 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 10 ms, focus outline
+2026-12-19 17:20:38.819 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: preview closed
+2026-12-19 17:20:39.198 Df log[853:1a77] [com.apple.log:] log run noninteractively, parent: 543 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'
+2026-12-19 17:21:08.497 Df log[899:1d5f] [com.apple.log:] log run noninteractively, parent: 543 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'
+2026-12-19 17:21:30.362 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: building the view
+2026-12-19 17:21:30.372 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)
+2026-12-19 17:21:30.373 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 0 ms, focus outline
+2026-12-19 17:21:36.283 Df arcforge-quicklook[841:19d5] ArcForge Quick Look: preview closed
+2026-12-19 17:21:36.689 Df log[958:207a] [com.apple.log:] log run noninteractively, parent: 543 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'
+2026-12-19 17:22:03.793 Df arcforge-quicklook[1041:2472] ArcForge Quick Look: building the view
+2026-12-19 17:22:03.818 Df arcforge-quicklook[1041:2472] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)
+2026-12-19 17:22:03.823 Df arcforge-quicklook[1041:2472] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 3 ms, focus outline
+2026-12-19 17:22:09.669 Df arcforge-quicklook[1041:2472] ArcForge Quick Look: preview closed
+2026-12-19 17:22:10.071 Df log[1052:24f0] [com.apple.log:] log run noninteractively, parent: 543 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'
+2026-12-19 17:22:27.131 Df log[1079:2697] [com.apple.log:] log run noninteractively, parent: 543 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'

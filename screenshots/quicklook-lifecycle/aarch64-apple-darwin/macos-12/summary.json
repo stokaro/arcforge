@@ -1,0 +1,379 @@
+{
+  "environment": {
+    "build_version": "21G83",
+    "gatekeeper": "assessments enabled",
+    "image": "arcforge-0.1.0-dev-aarch64-apple-darwin-free-unsigned.dmg",
+    "image_sha256": "f8946219dfc537d4d1ee8e9e959da6f9dada2ec0ede71299cbf1fe0d1a3d804f",
+    "machine": "arm64",
+    "product_version": "12.5.1",
+    "settings_route": "System Preferences > Extensions > Quick Look",
+    "sip": "System Integrity Protection status: disabled."
+  },
+  "failures": [],
+  "steps": {
+    "step-01": {
+      "gatekeeper": "assessments enabled",
+      "machine": "arm64",
+      "registered": []
+    },
+    "step-02": {
+      "download": {
+        "allow_downloads_prompt": true,
+        "image_in_downloads": true,
+        "quarantine": "0083;6b26bf0b;Safari;284AA4FF-064B-4380-9C32-71FE19EFDEB5",
+        "seconds_until_image": 4
+      },
+      "install": {
+        "drag": "dragged",
+        "ejected": true,
+        "icons": {
+          "Applications": [
+            670,
+            593
+          ],
+          "ArcForge": [
+            370,
+            593
+          ]
+        },
+        "installed_quarantine": "0183;6b26bf0b;Safari;284AA4FF-064B-4380-9C32-71FE19EFDEB5",
+        "replacing": false
+      }
+    },
+    "step-03": {
+      "registered": [],
+      "space": {
+        "new_showing": 0,
+        "panel": {
+          "file": "step-03-preview.png",
+          "status": "captured"
+        },
+        "space": 0
+      }
+    },
+    "step-04": {
+      "alert": {
+        "buttons": [
+          "Help",
+          "Open",
+          "Cancel"
+        ],
+        "texts": [
+          "alert",
+          "caution alert",
+          "macOS cannot verify the developer of \u201cArcForge\u201d. Are you sure you want to open it?",
+          "By opening this app, you will be overriding system security which can expose your computer and personal information to malware that may harm your Mac or compromise your privacy.\n\nSafari downloaded this file today at 9:29 AM.",
+          "Help",
+          "Open",
+          "Cancel"
+        ]
+      },
+      "alert_capture": {
+        "file": "step-04-alert.png",
+        "status": "captured"
+      },
+      "alert_choice": "Open",
+      "alert_press": "pressed",
+      "app_processes": [
+        "668 /Applications/ArcForge.app/Contents/MacOS/arcforge"
+      ],
+      "context_menu": true,
+      "menu_open": "performed",
+      "notification": {
+        "capture": {
+          "file": "step-04-notification.png",
+          "status": "captured"
+        },
+        "windows": []
+      },
+      "quit": true,
+      "running_before_alert": [
+        "668 /Applications/ArcForge.app/Contents/MacOS/arcforge"
+      ],
+      "show_menu": -25204
+    },
+    "step-05": {
+      "registered": [
+        {
+          "id": "com.stokaro.arcforge.quicklook",
+          "mark": "",
+          "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+          "version": "0.1.0"
+        }
+      ],
+      "seal_valid": true,
+      "space": {
+        "new_showing": 1,
+        "panel": {
+          "file": "step-05-preview.png",
+          "status": "captured"
+        },
+        "space": 0
+      }
+    },
+    "step-06": {
+      "capture_after": {
+        "file": "step-06-settings-after.png",
+        "status": "captured"
+      },
+      "capture_before": {
+        "file": "step-06-settings-before.png",
+        "status": "captured"
+      },
+      "capture_extensions": {
+        "file": "step-06-extensions.png",
+        "status": "captured"
+      },
+      "check_box": {},
+      "extensions": "performed",
+      "mark_before": [
+        ""
+      ],
+      "presses": [
+        "performed"
+      ],
+      "quick_look": "selected",
+      "registered": [
+        {
+          "id": "com.stokaro.arcforge.quicklook",
+          "mark": "-",
+          "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+          "version": "0.1.0"
+        }
+      ],
+      "route": "System Preferences > Extensions > Quick Look",
+      "space": {
+        "new_showing": 0,
+        "panel": {
+          "file": "step-06-preview.png",
+          "status": "captured"
+        },
+        "space": 0
+      },
+      "value_after": 0,
+      "value_before": 1
+    },
+    "step-07": {
+      "capture_after": {
+        "file": "step-07-settings-after.png",
+        "status": "captured"
+      },
+      "capture_before": {
+        "file": "step-07-settings-before.png",
+        "status": "captured"
+      },
+      "capture_extensions": {
+        "file": "step-07-extensions.png",
+        "status": "captured"
+      },
+      "check_box": {},
+      "extensions": "performed",
+      "mark_before": [
+        "-"
+      ],
+      "presses": [
+        "performed"
+      ],
+      "quick_look": "selected",
+      "registered": [
+        {
+          "id": "com.stokaro.arcforge.quicklook",
+          "mark": "+",
+          "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+          "version": "0.1.0"
+        }
+      ],
+      "route": "System Preferences > Extensions > Quick Look",
+      "space": {
+        "new_showing": 1,
+        "panel": {
+          "file": "step-07-preview.png",
+          "status": "captured"
+        },
+        "space": 0
+      },
+      "value_after": 1,
+      "value_before": 0
+    },
+    "step-08": {
+      "install": {
+        "drag": "dragged",
+        "ejected": true,
+        "icons": {
+          "Applications": [
+            670,
+            593
+          ],
+          "ArcForge": [
+            370,
+            593
+          ]
+        },
+        "installed_quarantine": "0183;6b26bf0b;Safari;284AA4FF-064B-4380-9C32-71FE19EFDEB5",
+        "replace": "pressed",
+        "replace_asked": true,
+        "replace_capture": {
+          "file": "step-08-replace.png",
+          "status": "captured"
+        },
+        "replace_text": [
+          "An item named \u201cArcForge\u201d already exists in this location. Do you want to replace it with the one you\u2019re moving?",
+          "Replace"
+        ],
+        "replacing": true
+      },
+      "open": {
+        "alert": {
+          "buttons": [
+            "Help",
+            "Cancel",
+            "Open"
+          ],
+          "texts": [
+            "alert",
+            "\u201cArcForge\u201d is an app downloaded from the Internet. Are you sure you want to open it?",
+            "Safari downloaded this file today at 9:29 AM.",
+            "Help",
+            "Cancel",
+            "Open"
+          ]
+        },
+        "alert_capture": {
+          "file": "step-08-alert.png",
+          "status": "captured"
+        },
+        "alert_choice": "Open",
+        "alert_press": "pressed",
+        "app_processes": [
+          "845 /Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "context_menu": true,
+        "menu_open": "performed",
+        "notification": {
+          "capture": {
+            "file": "step-08-notification.png",
+            "status": "captured"
+          },
+          "windows": []
+        },
+        "quit": true,
+        "running_before_alert": [
+          "845 /Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "show_menu": -25204
+      },
+      "registered": [
+        {
+          "id": "com.stokaro.arcforge.quicklook",
+          "mark": "+",
+          "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+          "version": "0.1.0"
+        }
+      ],
+      "registered_before_open": [],
+      "space": {
+        "new_showing": 1,
+        "panel": {
+          "file": "step-08-preview.png",
+          "status": "captured"
+        },
+        "space": 0
+      }
+    },
+    "step-09": {
+      "diff_status": 0,
+      "registered": [],
+      "space": {
+        "new_showing": 0,
+        "panel": {
+          "file": "step-09-preview.png",
+          "status": "captured"
+        },
+        "space": 0
+      },
+      "uninstall": {
+        "emptied": 0,
+        "moved": 0,
+        "trash": []
+      }
+    },
+    "step-10": {
+      "install": {
+        "drag": "dragged",
+        "ejected": true,
+        "icons": {
+          "Applications": [
+            670,
+            593
+          ],
+          "ArcForge": [
+            370,
+            593
+          ]
+        },
+        "installed_quarantine": "0183;6b26bf0b;Safari;284AA4FF-064B-4380-9C32-71FE19EFDEB5",
+        "replacing": false
+      },
+      "mark_after_reinstall": [
+        "+"
+      ],
+      "open": {
+        "alert": {
+          "buttons": [
+            "Help",
+            "Cancel",
+            "Open"
+          ],
+          "texts": [
+            "alert",
+            "\u201cArcForge\u201d is an app downloaded from the Internet. Are you sure you want to open it?",
+            "Safari downloaded this file today at 9:29 AM.",
+            "Help",
+            "Cancel",
+            "Open"
+          ]
+        },
+        "alert_capture": {
+          "file": "step-10-alert.png",
+          "status": "captured"
+        },
+        "alert_choice": "Open",
+        "alert_press": "pressed",
+        "app_processes": [
+          "938 /Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "context_menu": true,
+        "menu_open": "performed",
+        "notification": {
+          "capture": {
+            "file": "step-10-notification.png",
+            "status": "captured"
+          },
+          "windows": []
+        },
+        "quit": true,
+        "running_before_alert": [
+          "938 /Applications/ArcForge.app/Contents/MacOS/arcforge"
+        ],
+        "show_menu": -25204
+      },
+      "registered": [
+        {
+          "id": "com.stokaro.arcforge.quicklook",
+          "mark": "+",
+          "path": "/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex",
+          "version": "0.1.0"
+        }
+      ],
+      "uninstall": {
+        "diff_status": 0,
+        "registered": [],
+        "uninstall": {
+          "emptied": 0,
+          "moved": 0,
+          "trash": []
+        }
+      }
+    }
+  }
+}

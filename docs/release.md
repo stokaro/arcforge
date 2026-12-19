@@ -1233,8 +1233,10 @@ and uploads `report.json` and the captures as
 `quicklook-lifecycle-evidence-aarch64-apple-darwin`. Before a release, a
 probe workflow runs it on both images, on Apple silicon macOS 15 and 26 and
 on Intel macOS 15; [its evidence](../screenshots/quicklook-lifecycle/README.md)
-records such a run and what macOS did. What no runner or test VM can
-show has a manual test: macOS 11 to 14 (#666) and another archive app's
+records such a run and what macOS did. The user's route of the manual
+test #666 ran in test VMs on Apple silicon macOS 12, 13 and 14, recorded in
+the same evidence. What no runner or test VM can show stays a manual test:
+macOS 11 and Intel Macs before macOS 15 (#666), and another archive app's
 extension beside ArcForge's (#669).
 
 ## Universal macOS bundle

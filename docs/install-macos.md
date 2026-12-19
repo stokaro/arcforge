@@ -76,9 +76,16 @@ Then:
    compromise your privacy. Enter an administrator’s username and password
    to allow this." Enter them and choose OK.
 
-ArcForge opens, and opens normally from then on. On macOS 14 and earlier,
-Control-click ArcForge in Applications, choose Open, then Open in the
-alert.
+ArcForge opens, and opens normally from then on.
+
+On macOS 12 to 14 the route is shorter. A double-click shows "“ArcForge”
+cannot be opened because it is from an unidentified developer." with only
+OK. Instead, Control-click ArcForge in Applications and choose Open. macOS
+asks "macOS cannot verify the developer of “ArcForge”. Are you sure you
+want to open it?"; choose Open, not Cancel, which is the default button.
+A new copy of the same version, such as one installed again, then asks
+only "“ArcForge” is an app downloaded from the Internet. Are you sure you
+want to open it?"; choose Open.
 
 ### Open With
 
@@ -94,22 +101,34 @@ on a new Mac, opens in ArcForge on double-click.
 The Quick Look extension comes with the app: select an archive in Finder
 and press Space. macOS registers the extension when you open ArcForge for
 the first time, not when you copy it to Applications; macOS 15 and 26 may
-then show the notification "Quick Look Previewer Extension Added". Until
-then, Space shows only the system's generic preview.
+then show the notification "Quick Look Previewer Extension Added", while
+macOS 12 to 14 showed none in the tests. Until then, Space shows only the
+system's generic preview.
 
-To turn it off or on, open System Settings → General → Login Items &
-Extensions and scroll to Extensions:
+To turn it off or on:
 
-- On macOS 26, click ⓘ next to ArcForge and use the Quick Look switch, or
-  choose By Category, click ⓘ next to Quick Look and use the ArcForge
-  switch. Choose Done.
-- On macOS 15, click ⓘ next to Quick Look and use the ArcForge switch, then
-  choose Done. There the switch shows off until you turn it on yourself,
-  even while Quick Look already uses ArcForge's extension, so to turn
-  ArcForge off for the first time, switch it on and then off.
-- On macOS 14 and earlier, the same list is under Extensions (System
-  Settings → Privacy & Security → Extensions on macOS 13 and 14, System
-  Preferences → Extensions on macOS 11 and 12).
+- On macOS 26, open System Settings → General → Login Items & Extensions
+  and scroll to Extensions. Click ⓘ next to ArcForge and use the Quick Look
+  switch, or choose By Category, click ⓘ next to Quick Look and use the
+  ArcForge switch. Choose Done.
+- On macOS 15, in the same place, click ⓘ next to Quick Look and use the
+  ArcForge switch, then choose Done. There the switch shows off until you
+  turn it on yourself, even while Quick Look already uses ArcForge's
+  extension, so to turn ArcForge off for the first time, switch it on and
+  then off.
+- On macOS 13 and 14, open System Settings → Privacy & Security, click
+  Extensions at the bottom of the page, then Quick Look, and use the check
+  box next to ArcForge Quick Look; choose Done. Quick Look is listed only
+  once an app with a Quick Look extension, such as ArcForge, has been
+  opened. On macOS 14 the check box shows whether ArcForge is on. On
+  macOS 13 it is clear, and the row says "Not Enabled", until you turn
+  ArcForge on yourself, even while Quick Look already uses its extension;
+  to turn ArcForge off for the first time, select the check box and then
+  clear it.
+- On macOS 12, open System Preferences → Extensions, select Quick Look in
+  the list on the left and use the check box next to ArcForge Quick Look.
+  It shows whether ArcForge is on. Apple documents the same place for
+  macOS 11, which was not tested.
 
 Your choice stays with the extension's identifier: it outlasts an upgrade,
 and also moving ArcForge to the Trash and installing it again.

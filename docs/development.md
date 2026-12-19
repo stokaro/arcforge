@@ -544,6 +544,11 @@ The click helper posts mouse events only where those two variables say
 it runs on a disposable hosted desktop, as on a GitHub runner; without
 them the Open in ArcForge step reports the click as blocked.
 
+On the macOS 12 to 14 images, `scripts/check_macos_quicklook_user_route.py`
+follows the manual Quick Look test #666 from a Safari download to the
+uninstall; [its evidence](../screenshots/quicklook-lifecycle/README.md#macos-12-to-14-666)
+gives the command.
+
 The command runs as `admin` in a login zsh in the home folder, where
 `--put SRC[:DIR]` copies its files. Results land in
 `target/macos-test-vm/CLONE` (or `--results`), with `vm.json` recording the
