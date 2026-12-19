@@ -2627,17 +2627,33 @@ fn open_beneath(root: &Dir, path: &str) -> Option<Dir> {
     }
     #[cfg(target_os = "linux")]
     {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
         use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
+        // A kernel before 5.6 has no `openat2`: ask once.
+        static MISSING: AtomicBool = AtomicBool::new(false);
+        if MISSING.load(Ordering::Relaxed) {
+            return None;
+        }
         // The flags cap-std opens each component with, for the whole path.
         let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let resolve =
             ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
-        let fd = openat2(root, path, flags, Mode::empty(), resolve).ok()?;
-        Some(Dir::from_std_file(fd.into()))
+        match openat2(root, path, flags, Mode::empty(), resolve) {
+            Ok(fd) => Some(Dir::from_std_file(fd.into())),
+            Err(rustix::io::Errno::NOSYS) => {
+                MISSING.store(true, Ordering::Relaxed);
+                None
+            }
+            Err(_) => None,
+        }
     }
     #[cfg(target_os = "macos")]
     {
         use rustix::fs::{Mode, OFlags, openat};
+        if !nofollow_any() {
+            return None;
+        }
         // `O_NOFOLLOW_ANY` refuses a link at the last component too; with
         // `O_NOFOLLOW` beside it the call fails with `EINVAL`. It allows
         // `..`, which the check above leaves out.
@@ -2650,6 +2666,22 @@ fn open_beneath(root: &Dir, path: &str) -> Option<Dir> {
         let _ = root;
         None
     }
+}
+
+/// Whether this macOS honors `O_NOFOLLOW_ANY`: macOS 11, Darwin 20, and
+/// later. An older kernel may ignore the flag and follow links, so a build
+/// of the library for an older system takes the walk there.
+#[cfg(target_os = "macos")]
+fn nofollow_any() -> bool {
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTED.get_or_init(|| darwin_major(rustix::system::uname().release()) >= Some(20))
+}
+
+/// The major version of a Darwin release such as `20.6.0`.
+#[cfg(any(target_os = "macos", test))]
+fn darwin_major(release: &std::ffi::CStr) -> Option<u32> {
+    let release = release.to_str().ok()?;
+    release.split('.').next()?.parse().ok()
 }
 
 fn conflict_error(count: u64, paths: Vec<String>) -> ArchiveError {
