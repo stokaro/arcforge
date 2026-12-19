@@ -216,15 +216,22 @@ mod tests {
         let folder =
             std::env::temp_dir().join(format!("arcforge-icon-{}-{nonce}", std::process::id()));
         fs::create_dir(&folder).expect("create isolated icon fixture");
-        let applied = autoreleasepool(|_| {
-            // Use an AppKit image with visibly different artwork from a folder.
-            let image = NSImage::imageNamed(&NSString::from_str("NSComputer"));
-            image.is_some_and(|image| {
-                NSWorkspace::sharedWorkspace().setIcon_forFile_options(
-                    Some(&image),
-                    &NSString::from_str(folder.to_str().unwrap()),
-                    NSWorkspaceIconCreationOptions::empty(),
-                )
+        // On a busy CI runner NSWorkspace sometimes declines to set the icon
+        // once and sets it on the next try; the test is about reading it.
+        let applied = (0..3).any(|attempt| {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            autoreleasepool(|_| {
+                // Use an AppKit image with visibly different artwork from a folder.
+                let image = NSImage::imageNamed(&NSString::from_str("NSComputer"));
+                image.is_some_and(|image| {
+                    NSWorkspace::sharedWorkspace().setIcon_forFile_options(
+                        Some(&image),
+                        &NSString::from_str(folder.to_str().unwrap()),
+                        NSWorkspaceIconCreationOptions::empty(),
+                    )
+                })
             })
         });
         let disk = super::file_path_icon(&folder, 32);
