@@ -19,10 +19,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetMenu, GetWindowLongW, GetWindowPlacement,
     GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS,
     SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_DPICHANGED,
-    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
-    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE,
-    WM_THEMECHANGED, WS_MAXIMIZE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERSIZEMOVE,
+    WM_EXITSIZEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -40,8 +40,6 @@ struct State {
     buttons: Cell<i32>,
     /// Inside the system's move or size loop on the frame.
     moving: Cell<bool>,
-    /// The DPI the window had before the last scale change.
-    dpi: Cell<u32>,
     repaint: Box<dyn Fn()>,
 }
 
@@ -78,8 +76,6 @@ impl TitleBar {
             menu_right: Cell::new(i32::MAX),
             buttons: Cell::new(size.caption_buttons_px),
             moving: Cell::new(false),
-            // SAFETY: The supplied owner HWND is live on this thread.
-            dpi: Cell::new(unsafe { GetDpiForWindow(window) }),
             repaint: Box::new(repaint),
         });
         // SAFETY: Registration is on the owner thread. The boxed state has
@@ -277,58 +273,6 @@ fn metrics(window: HWND) -> TitleBarMetrics {
     }
 }
 
-/// The client size that keeps the window's size in points at a new DPI.
-pub(crate) fn scaled_client(client: [i32; 2], old_dpi: u32, new_dpi: u32) -> [i32; 2] {
-    if old_dpi == 0 || new_dpi == 0 {
-        return client;
-    }
-    let ratio = f64::from(new_dpi) / f64::from(old_dpi);
-    client.map(|side| (f64::from(side) * ratio).round() as i32)
-}
-
-/// Give the window this client size at the place Windows suggested for the
-/// new scale.
-///
-/// The standard frame that winit adds after a scale change includes a
-/// caption, which the extended client already contains; left alone, every
-/// change of scale would make the window taller by one caption. Winit also
-/// keeps the window on the monitor it was on when the message arrived. During
-/// a drag that is the monitor the window is leaving, so most of the window
-/// could land back there and the scale would change back. Windows' suggested
-/// corner is on the new monitor.
-fn place_after_scale_change(window: HWND, [width, height]: [i32; 2], suggested: RECT) {
-    let mut frame = RECT::default();
-    let mut client = RECT::default();
-    // SAFETY: The owner thread retains the window and both output rectangles.
-    unsafe {
-        if width <= 0
-            || height <= 0
-            || GetWindowRect(window, &raw mut frame) == 0
-            || GetClientRect(window, &raw mut client) == 0
-        {
-            return;
-        }
-        let outer = [
-            width.saturating_add((frame.right - frame.left - client.right).max(0)),
-            height.saturating_add((frame.bottom - frame.top - client.bottom).max(0)),
-        ];
-        if [frame.left, frame.top] == [suggested.left, suggested.top]
-            && [frame.right - frame.left, frame.bottom - frame.top] == outer
-        {
-            return;
-        }
-        SetWindowPos(
-            window,
-            null_mut(),
-            suggested.left,
-            suggested.top,
-            outer[0],
-            outer[1],
-            SWP_NOACTIVATE | SWP_NOZORDER,
-        );
-    }
-}
-
 fn resize_frame_height(window: HWND) -> i32 {
     // SAFETY: Read the frame metrics for the live window's current DPI.
     unsafe {
@@ -362,58 +306,14 @@ unsafe extern "system" fn window_message(
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
         WM_ENTERSIZEMOVE => {
-            dpi_trace(format_args!("main enter size move {}", rect_text(window)));
+            super::scale_placement::trace_line("enter size move");
             state.moving.set(true)
         }
         WM_EXITSIZEMOVE => {
-            dpi_trace(format_args!("main exit size move {}", rect_text(window)));
+            super::scale_placement::trace_line("exit size move");
             state.moving.set(false);
             // A size that waited for the end of the move is checked now.
             (state.repaint)();
-        }
-        WM_DPICHANGED if lparam != 0 => {
-            let mut before = RECT::default();
-            // SAFETY: The client of the live window is read before the
-            // default handling applies the new scale.
-            let measured = unsafe { IsZoomed(window) } == 0
-                && unsafe { GetClientRect(window, &raw mut before) } != 0;
-            // SAFETY: lParam points to the suggested RECT until the message returns.
-            let suggested = unsafe { *(lparam as *const RECT) };
-            let new_dpi = u32::from(wparam as u16);
-            let old_dpi = state.dpi.replace(new_dpi);
-            dpi_trace(format_args!(
-                "main enter {old_dpi}->{new_dpi} suggested {},{} {}x{} {} moving {}",
-                suggested.left,
-                suggested.top,
-                suggested.right - suggested.left,
-                suggested.bottom - suggested.top,
-                rect_text(window),
-                state.moving.get()
-            ));
-            // SAFETY: Forward the original arguments. Winit resizes the window here.
-            let result = unsafe { DefSubclassProc(window, message, wparam, lparam) };
-            dpi_trace(format_args!(
-                "main after winit {old_dpi}->{new_dpi} {}",
-                rect_text(window)
-            ));
-            // Winit's resize can move most of the window back to the other
-            // monitor, and the next change of scale is then handled inside
-            // this one. Only the latest change places the window.
-            // SAFETY: The window is live on this thread.
-            if measured && unsafe { GetDpiForWindow(window) } == new_dpi {
-                let size = scaled_client([before.right, before.bottom], old_dpi, new_dpi);
-                place_after_scale_change(window, size, suggested);
-                dpi_trace(format_args!(
-                    "main placed {old_dpi}->{new_dpi} {}",
-                    rect_text(window)
-                ));
-            } else {
-                dpi_trace(format_args!(
-                    "main skipped {old_dpi}->{new_dpi} measured {measured} {}",
-                    rect_text(window)
-                ));
-            }
-            return result;
         }
         WM_NCCALCSIZE if wparam != 0 && lparam != 0 => {
             let params = lparam as *mut NCCALCSIZE_PARAMS;
@@ -477,55 +377,4 @@ unsafe extern "system" fn window_message(
     }
     // SAFETY: Forward unhandled messages using their original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scaled_client;
-
-    #[test]
-    fn a_scale_change_keeps_the_client_size_in_points() {
-        // 1280 x 800 points, from 100% to 150% and back.
-        assert_eq!(scaled_client([1280, 800], 96, 144), [1920, 1200]);
-        assert_eq!(scaled_client([1920, 1200], 144, 96), [1280, 800]);
-        assert_eq!(scaled_client([1153, 711], 96, 120), [1441, 889]);
-        // No DPI known: leave the size alone.
-        assert_eq!(scaled_client([1280, 800], 0, 144), [1280, 800]);
-    }
-}
-
-/// Probe-only trace of scale changes.
-pub(crate) fn dpi_trace(line: std::fmt::Arguments<'_>) {
-    use std::io::Write;
-    if let Some(path) = std::env::var_os("ARCFORGE_DPI_TRACE")
-        && let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-    {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or_default();
-        let _ = writeln!(file, "{now} {line}");
-    }
-}
-
-fn rect_text(window: HWND) -> String {
-    let mut frame = RECT::default();
-    let mut client = RECT::default();
-    unsafe {
-        GetWindowRect(window, &raw mut frame);
-        GetClientRect(window, &raw mut client);
-    }
-    format!(
-        "window {},{} {}x{} client {}x{} dpi {}",
-        frame.left,
-        frame.top,
-        frame.right - frame.left,
-        frame.bottom - frame.top,
-        client.right,
-        client.bottom,
-        unsafe { GetDpiForWindow(window) }
-    )
 }

@@ -3,8 +3,9 @@
 //! menu, the thread timer that closes it, the uxtheme calls that choose the
 //! menus' appearance, the shell's association handlers for Open with, the
 //! common item Save dialog with its type list, the form windows with their
-//! system controls, and the window station and processor queries of the
-//! startup failure report.
+//! system controls, the window station and processor queries of the
+//! startup failure report, and the subclass and thread hook that place
+//! windows where Windows suggests after a change of scale.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.

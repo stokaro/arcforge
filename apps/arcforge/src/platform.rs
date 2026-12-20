@@ -1315,8 +1315,9 @@ impl NativeShell {
             workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
             let repaint = context.clone();
             self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
-            // The Preview and other winit windows share this thread.
-            arcforge_platform_windows::keep_windows_on_their_new_monitor();
+            // Windows dragged to a monitor with another scale stay on it,
+            // including the Preview and other windows made later.
+            arcforge_platform_windows::keep_windows_on_their_new_monitor(owner);
             attach_standard_menu = self.title_bar.is_none();
         }
         // A logoff waits for the user while closing would ask about changes.
