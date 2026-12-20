@@ -22,7 +22,7 @@ The same script and package (`dacdaee7d`) in a disposable Tart VM with macOS 15.
 | Markdown | [01-markdown-rendered.png](macos-15-arm64/01-markdown-rendered.png) |
 | HTML | [02-html-rendered.png](macos-15-arm64/02-html-rendered.png) |
 
-## Windows and Linux
+## Markdown on Windows and Linux
 
 The scenes come from the labeled CI run [50180609073](https://github.com/stokaro/arcforge/actions/runs/50180609073) on `c088df0f2`: Windows Server 2025 x64 (image `windows-2025-vs2026` 20261207.648, Mesa llvmpipe OpenGL) and Ubuntu 24.04.5 x64 (image `ubuntu-24.04` 20261129.29.1, Xvfb with openbox), 100% scale, light theme, the capture fixture `workspace-demo.zip`. The frames are client-area PNGs (Windows 960 × 640, Linux 1280 × 800); the window's title bar is not part of them. The source after it changes only how the winit copy reads a drag position on Windows, which no scene here uses.
 
@@ -30,4 +30,19 @@ The scenes come from the labeled CI run [50180609073](https://github.com/stokaro
 | --- | --- | --- |
 | Markdown | [150-rendered-markdown.png](x86_64-pc-windows-msvc/150-rendered-markdown.png) | [150-rendered-markdown.png](x86_64-unknown-linux-gnu/150-rendered-markdown.png) |
 
-`Documents/Release-notes.md` selected: Rendered comes first, beside Text (UTF-8), with the heading and the bulleted list drawn from the verified preview bytes. HTML is not captured on these systems.
+`Documents/Release-notes.md` selected: Rendered comes first, beside Text (UTF-8), with the heading and the bulleted list drawn from the verified preview bytes.
+
+## HTML on Linux
+
+The December 20 follow-up uses the same survey schedule as the Mac examples. The [fixture script](field.py) rebuilds the visible content in a new 580-byte UTF-8 page. The image is a local reference with no image file in the ZIP. The Mac fixture above also tested active elements.
+
+| Desktop | First selection | Source | After returning to Rendered and scrolling |
+| --- | --- | --- | --- |
+| GNOME | [Rendered](linux-gnome/01-html-rendered.png) | [Text](linux-gnome/02-html-text.png) | [Table](linux-gnome/03-html-table.png) |
+| Plasma | [Rendered](linux-kde/01-html-rendered.png) | [Text](linux-kde/02-html-text.png) | [Table](linux-kde/03-html-table.png) |
+
+Run `python3 screenshots/formatted-preview/field.py Survey.zip` from the repository root. The script refuses to overwrite an existing ZIP. Open it and select `Schedule.html` in the File tab. The heading, bold time, link and three list items appear above an image description. Select Text (UTF-8) to see the markup, including the style rule. Return to Rendered and scroll inside the preview to see the Mon/A and Wed/B rows. The metadata stays outside that scroll area.
+
+The Linux captures show the entire guest desktop, including the native window frame. Both Ubuntu 26.10 ARM64 sessions used nested Wayland at 1× in the light appearance. GNOME Shell 51 used 1500 × 900 pixels and Plasma with KWin 6.7.5 used 1600 × 1000 pixels. The window was 1280 × 755 with a 345-point Inspector. The build was `cargo build --locked -p arcforge -p arcforge-cli` at `457f8d1e9`.
+
+On both Linux desktops, the same 315 × 240 pixels of preview content matched before switching to Text and after returning to Rendered. The comparison starts at (1057, 321) on GNOME and (1107, 328) on Plasma. The source view differed in both cases. Both archive copies matched the input after the check.
