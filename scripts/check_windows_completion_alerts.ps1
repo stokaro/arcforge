@@ -818,7 +818,20 @@ function Start-Creation($App, [string]$Folder) {
         $dialog = [ArcForgeDesktop]::Find($id, 'Choose Folders for New Archive', $true)
         $dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog
     } 20
-    $null = Enter-DialogPath $id $Folder
+    # Explorer's autocomplete can take input halfway through a typed path.
+    # Paste it in one action on this disposable desktop, and verify both
+    # the foreground and the complete value before accepting the folder.
+    $null = Wait-For 'the focused Folder box' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog -and (Get-FileNameBox)
+    }
+    Set-Clipboard -Value $Folder
+    Send-Chord $id 'Ctrl+A'
+    Send-Chord $id 'Ctrl+V'
+    $null = Wait-For 'the complete folder path' {
+        $box = Get-FileNameBox
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog -and
+            $box -and $box.Contains('value') -and $box.value -ceq $Folder
+    }
     Press $id 'Enter'
     Start-Sleep -Seconds 2
     # Enter in the Folder box can open the folder instead of choosing it.
@@ -1188,7 +1201,7 @@ function Test-Packages {
     } finally {
         Get-Process arcforge -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
         $remove = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/x `"$($msi.FullName)`" /qn" -Wait -PassThru
-        if ($report.msi) { $report.msi.uninstall_exit_code = $remove.ExitCode }
+        if ($report.Contains('msi')) { $report.msi.uninstall_exit_code = $remove.ExitCode }
     }
     if ($remove.ExitCode -ne 0) { throw "Removing ArcForge failed with exit code $($remove.ExitCode)." }
 }
@@ -1210,15 +1223,19 @@ try {
     Get-Process arcforge -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
     Save-Report
 }
-$failed = @($report.packages | ForEach-Object { $_.steps } | Where-Object { $_.result -ne 'passed' })
-Write-Host "$($failed.Count) steps did not pass."
-if ($report.error) { throw $report.error }
-if ($report.notifications.error) { throw $report.notifications.error }
-$expected = if ($Program) { 'build' } else { 'portable,msi' }
-if (($report.packages.package -join ',') -ne $expected) {
-    throw "Incomplete notification check. Expected $expected."
+function Assert-CompletionReport($Report, [switch]$FromBuild) {
+    $failed = @($Report.packages | ForEach-Object { $_.steps } | Where-Object { $_.result -ne 'passed' })
+    Write-Host "$($failed.Count) steps did not pass."
+    if ($Report['error']) { throw $Report['error'] }
+    if ($Report.notifications['error']) { throw $Report.notifications['error'] }
+    $expected = if ($FromBuild) { 'build' } else { 'portable,msi' }
+    if (($Report.packages.package -join ',') -ne $expected) {
+        throw "Incomplete notification check. Expected $expected."
+    }
+    foreach ($run in $Report.packages) {
+        if (($run.steps.step -join ',') -ne '2,3,4,5,6') { throw "Incomplete steps for $($run.package)." }
+    }
+    if ($failed.Count) { throw 'Some notification checks failed or were blocked. See report.json.' }
 }
-foreach ($run in $report.packages) {
-    if (($run.steps.step -join ',') -ne '2,3,4,5,6') { throw "Incomplete steps for $($run.package)." }
-}
-if ($failed.Count) { throw 'Some notification checks failed or were blocked. See report.json.' }
+
+Assert-CompletionReport $report -FromBuild:([bool]$Program)
