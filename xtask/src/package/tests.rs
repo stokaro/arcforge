@@ -688,3 +688,122 @@ fn document_icons_follow_the_linux_launcher_and_include_fixed_sizes() {
         );
     }
 }
+
+fn icon_fixture(platform: &str) -> TestDirectory {
+    let dir = TestDirectory::new();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = application_icon_files(platform, Variant::Full);
+    if platform == "windows" {
+        files.push(("assets/brand/arcforge.res".into(), String::new()));
+    }
+    for (name, _) in files {
+        let path = dir.0.join(&name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::copy(repo.join(name), path).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn document_icons_packaged_artwork_covers_all_platforms() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    for target in ["apple", "linux", "windows"] {
+        icons::verify_inputs(root, target, Variant::Full).unwrap();
+    }
+    icons::verify_inputs(root, "apple", Variant::UnpackerFree).unwrap();
+}
+
+#[test]
+fn document_icons_need_the_retina_representation_even_with_the_same_pixel_count() {
+    let dir = icon_fixture("apple");
+    let file = dir.0.join("assets/brand/documents/ArcForge-ZIP.icns");
+    let mut data = fs::read(&file).unwrap();
+    // ic08 and ic13 both measure 256 px. Only ic13 serves 128 pt at 2x.
+    let slot = data.windows(4).position(|s| s == b"ic13").unwrap();
+    data[slot..slot + 4].copy_from_slice(b"free");
+    fs::write(file, data).unwrap();
+    let reason = icons::verify_inputs(&dir.0, "apple", Variant::Full)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        reason.contains("ArcForge-ZIP.icns") && reason.contains("ic13"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn document_icons_reject_substituting_a_smaller_linux_png() {
+    let dir = icon_fixture("linux");
+    let folder = dir.0.join("assets/brand/hicolor");
+    fs::copy(folder.join("zip-16.png"), folder.join("zip-48.png")).unwrap();
+    let reason = icons::verify_inputs(&dir.0, "linux", Variant::Full)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        reason.contains("zip-48.png") && reason.contains("48"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn document_icons_reject_a_missing_windows_format_even_if_the_app_icon_is_intact() {
+    let dir = icon_fixture("windows");
+    let file = dir.0.join("assets/brand/arcforge.res");
+    let mut bytes = fs::read(&file).unwrap();
+    // RT_GROUP_ICON, integer identifier 101. The other resources stay intact.
+    let at = bytes
+        .windows(8)
+        .position(|w| w == [255, 255, 14, 0, 255, 255, 101, 0])
+        .unwrap();
+    bytes[at + 6] = 100;
+    fs::write(file, bytes).unwrap();
+    let reason = icons::verify_inputs(&dir.0, "windows", Variant::Full)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        reason.contains("arcforge.res") && reason.contains("101"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn document_icons_reject_an_incomplete_windows_app_directory() {
+    let dir = icon_fixture("windows");
+    let file = dir.0.join("assets/brand/ArcForge.ico");
+    let mut data = fs::read(&file).unwrap();
+    data[4] -= 1;
+    fs::write(file, data).unwrap();
+    let reason = icons::verify_inputs(&dir.0, "windows", Variant::Full)
+        .unwrap_err()
+        .to_string();
+    assert!(reason.contains("ArcForge.ico"), "{reason}");
+}
+
+#[test]
+fn document_icons_check_the_image_beyond_the_directory_and_png_header() {
+    let dir = icon_fixture("linux");
+    let file = dir.0.join("assets/brand/hicolor/zip-48.png");
+    let data = fs::read(&file).unwrap();
+    fs::write(file, &data[..data.len() / 2]).unwrap();
+    let reason = icons::verify_inputs(&dir.0, "linux", Variant::Full)
+        .unwrap_err()
+        .to_string();
+    assert!(reason.contains("zip-48.png"), "{reason}");
+}
+
+#[test]
+fn document_icons_include_both_bzip_tar_mime_names() {
+    let files = application_icon_files("linux", Variant::Full);
+    for name in [
+        "application-x-bzip2-compressed-tar",
+        "application-x-bzip-compressed-tar",
+    ] {
+        let path = format!("share/icons/hicolor/scalable/mimetypes/{name}.svg");
+        assert!(
+            files
+                .iter()
+                .any(|(source, dest)| source.ends_with("/tbz2.svg") && *dest == path),
+            "{path}"
+        );
+    }
+}

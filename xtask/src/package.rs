@@ -58,6 +58,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     for name in delivery.library_asset_names() {
         crate::release::remove_if_present(&dist.join(name))?;
     }
+    icons::verify_inputs(root, &target, delivery.variant)?;
     let application = delivery.variant.application();
     let mut build = crate::cargo(root);
     build.args(["build", "--locked", "--release", "--target", &target]);

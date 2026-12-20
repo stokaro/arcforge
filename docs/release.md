@@ -504,7 +504,7 @@ that has one ([decision](decisions/shortcuts.md)).
 
 The macOS bundle declares the `ArcForge` catalog icon and its
 multi-resolution ICNS fallback in its Info.plist. The Windows
-executable embeds the same nine sizes as the bundled `ArcForge.ico` for
+executable embeds the same 17 sizes as the bundled `ArcForge.ico` for
 Explorer and shortcuts. Linux bundles include the desktop entry and scalable
 color icon in `share/`, plus a symbolic icon for themes such as GNOME High
 Contrast. Desktop integration uses the existing `org.stokaro.arcforge` app ID.
@@ -551,7 +551,16 @@ On Windows the MSI uses stable icon group identifiers in the executable
 for file associations. The main executable retains the first icon group.
 The Linux package installs MIME artwork with the application icons in
 `hicolor`. Active desktop themes take precedence. These assets do not
-override the user's application choices.
+override the user's application choices. TAR.BZ2 uses the same artwork for
+the current MIME name `application/x-bzip2-compressed-tar` and the alias
+`application/x-bzip-compressed-tar`.
+
+Before compiling, `cargo xtask package` checks the icon files for its target.
+It checks all ten macOS representations by slot, decodes the Linux PNGs at
+the dimensions in their installation paths and checks the 17 Windows
+sizes from 16 to 256 px in each registered group. Group 1 must match
+`ArcForge.ico`. The [document manifest](../assets/brand/documents.txt)
+assigns the other resource IDs.
 
 To regenerate checked-in assets, run `node scripts/generate_app_icons.mjs`
 with Node 24, `rsvg-convert`, `iconutil`, Xcode 27.2's `actool`, and `llvm-rc`.

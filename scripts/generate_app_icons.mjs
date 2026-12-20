@@ -145,8 +145,8 @@ function linux() {
     for (const size of linuxSizes) {
         save(join(dir, size + '.png'), app(size));
     }
-    for (const row of text('linux-document-types.txt').trim().split(/\r?\n/)) {
-        const [ext] = row.split(' ');
+    const aliases = text('linux-document-types.txt').trim().split(/\r?\n/);
+    for (const ext of new Set(aliases.map(row => row.split(' ')[0]))) {
         save(join(dir, ext + '.svg'), vector(ext, 128));
         for (const size of [16, 22, 24, 32, 48, 64]) {
             save(join(dir, `${ext}-${size}.png`), fileIcon(ext, size));

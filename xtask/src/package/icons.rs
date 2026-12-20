@@ -5,6 +5,9 @@ use super::quicklook::{CONTENT_TYPES, UNPACKER_CONTENT_TYPES};
 use super::{DOLPHIN_ARCHIVE_MENU, DOLPHIN_SERVICE_MENU};
 use crate::variant::Variant;
 
+mod verify;
+pub(super) use verify::verify_inputs;
+
 const MAC: &str = include_str!("../../../assets/brand/mac-document-types.txt");
 const LINUX: &str = include_str!("../../../assets/brand/linux-document-types.txt");
 const GROUPS: &str = include_str!("../../../assets/brand/documents.txt");
