@@ -1,0 +1,3 @@
+$ /usr/bin/log show --last 2m --style compact --predicate 'eventMessage CONTAINS "ArcForge Quick Look:"'
+Timestamp               Ty Process[PID:TID]
+2026-12-19 17:20:14.615 Df log[790:1732] [com.apple.log:] log run noninteractively, parent: 543 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'

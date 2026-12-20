@@ -1,0 +1,874 @@
+{
+ "cfapi-shell-flat-100k.zip": {
+  "mode": "cfapi-shell",
+  "archive": "flat-100k.zip",
+  "sync_roots_while_mounted": "ArcForgeProbe!S-1-5-21-…-500!flat-100k.zip",
+  "root_cold": {
+   "count": 2,
+   "dir": "C:\\afp\\roots\\cfapi-shell-flat-100k.zip",
+   "first_ms": 0.9,
+   "folders": 0,
+   "total_ms": 0.9
+  },
+  "files_cold": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\cfapi-shell-flat-100k.zip\\files",
+   "first_ms": 22479.2,
+   "folders": 0,
+   "total_ms": 22517.3
+  },
+  "files_warm": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\cfapi-shell-flat-100k.zip\\files",
+   "first_ms": 0.1,
+   "folders": 0,
+   "total_ms": 36.2
+  },
+  "free_used_after_listing": 828272640,
+  "read_small_cold": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\f099999.txt",
+   "first_byte_ms": 195.2,
+   "open_ms": 0.2,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 195.2
+  },
+  "read_small_warm": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\f099999.txt",
+   "first_byte_ms": 0.2,
+   "open_ms": 0.1,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 0.3
+  },
+  "try_write": {
+   "create_file": "allowed",
+   "create_folder": "allowed",
+   "delete": {
+    "os_error": 389,
+    "refused": "The cloud operation was unsuccessful. (os error 389)"
+   },
+   "existing_still_there": true,
+   "left_behind": [
+    "C:\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\probe-new-file.txt",
+    "C:\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\probe-new-folder"
+   ],
+   "overwrite": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   },
+   "rename": {
+    "os_error": 389,
+    "refused": "The cloud operation was unsuccessful. (os error 389)"
+   }
+  },
+  "provider": {
+   "ready_ms": 1187,
+   "opened": [
+    {
+     "entries": 100002,
+     "event": "opened",
+     "open_ms": 807.6,
+     "t_ms": 928.1,
+     "tree": {
+      "files": 100001,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 100002,
+      "renamed": []
+     },
+     "tree_ms": 119.8
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.0,
+     "event": "ready",
+     "t_ms": 988.8
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.2,
+     "event": "stopped",
+     "peak_working_set": 189788160,
+     "placeholders": 100002,
+     "private_bytes": 161112064,
+     "remove": null,
+     "remove_ms": 147.3,
+     "t_ms": 68890.1,
+     "unregister": null,
+     "unregister_ms": 44859.8
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\f099999.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 11,
+     "error": null,
+     "ms": 194.6,
+     "discarded": 0,
+     "first_transfer_ms": 194.2,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.zip",
+     "count": 2,
+     "failed": 0,
+     "error": null,
+     "ms": 0.7,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.zip\\files",
+     "count": 100000,
+     "failed": 0,
+     "error": null,
+     "ms": 22478.9,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [
+    {
+     "event": "deny_rename",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "deny_delete",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "deny_delete",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.zip\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "free_used_while_mounted": 828276736,
+   "free_after_stop_vs_start": 362639360,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  },
+  "sync_roots_after": null
+ },
+ "cfapi-shell-flat-100k.tar": {
+  "mode": "cfapi-shell",
+  "archive": "flat-100k.tar",
+  "sync_roots_while_mounted": "ArcForgeProbe!S-1-5-21-…-500!flat-100k.tar",
+  "root_cold": {
+   "count": 2,
+   "dir": "C:\\afp\\roots\\cfapi-shell-flat-100k.tar",
+   "first_ms": 1.0,
+   "folders": 0,
+   "total_ms": 1.0
+  },
+  "files_cold": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\cfapi-shell-flat-100k.tar\\files",
+   "first_ms": 17637.1,
+   "folders": 0,
+   "total_ms": 17675.7
+  },
+  "files_warm": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\cfapi-shell-flat-100k.tar\\files",
+   "first_ms": 0.1,
+   "folders": 0,
+   "total_ms": 37.6
+  },
+  "free_used_after_listing": -33820672,
+  "read_small_cold": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\f099999.txt",
+   "first_byte_ms": 3.2,
+   "open_ms": 0.2,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 3.2
+  },
+  "read_small_warm": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\f099999.txt",
+   "first_byte_ms": 0.2,
+   "open_ms": 0.1,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 0.2
+  },
+  "try_write": {
+   "create_file": "allowed",
+   "create_folder": "allowed",
+   "delete": {
+    "os_error": 389,
+    "refused": "The cloud operation was unsuccessful. (os error 389)"
+   },
+   "existing_still_there": true,
+   "left_behind": [
+    "C:\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\probe-new-file.txt",
+    "C:\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\probe-new-folder"
+   ],
+   "overwrite": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   },
+   "rename": {
+    "os_error": 389,
+    "refused": "The cloud operation was unsuccessful. (os error 389)"
+   }
+  },
+  "provider": {
+   "ready_ms": 1283,
+   "opened": [
+    {
+     "entries": 100002,
+     "event": "opened",
+     "open_ms": 745.6,
+     "t_ms": 892.9,
+     "tree": {
+      "files": 100001,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 100002,
+      "renamed": []
+     },
+     "tree_ms": 146.6
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 1266.7
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.2,
+     "event": "stopped",
+     "peak_working_set": 192475136,
+     "placeholders": 100002,
+     "private_bytes": 197423104,
+     "remove": null,
+     "remove_ms": 5.8,
+     "t_ms": 57571.5,
+     "unregister": null,
+     "unregister_ms": 38427.8
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\f099999.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 11,
+     "error": null,
+     "ms": 2.6,
+     "discarded": 0,
+     "first_transfer_ms": 2.4,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.tar",
+     "count": 2,
+     "failed": 0,
+     "error": null,
+     "ms": 0.8,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.tar\\files",
+     "count": 100000,
+     "failed": 0,
+     "error": null,
+     "ms": 17636.9,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [
+    {
+     "event": "deny_rename",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "deny_delete",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "deny_delete",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-shell-flat-100k.tar\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "free_used_while_mounted": -33816576,
+   "free_after_stop_vs_start": -56115200,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  },
+  "sync_roots_after": null
+ },
+ "projfs-flat-100k.zip": {
+  "mode": "projfs",
+  "archive": "flat-100k.zip",
+  "sync_roots_while_mounted": null,
+  "root_cold": {
+   "count": 2,
+   "dir": "C:\\afp\\roots\\projfs-flat-100k.zip",
+   "first_ms": 0.5,
+   "folders": 0,
+   "total_ms": 0.7
+  },
+  "files_cold": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\projfs-flat-100k.zip\\files",
+   "first_ms": 1.1,
+   "folders": 0,
+   "total_ms": 104.8
+  },
+  "files_warm": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\projfs-flat-100k.zip\\files",
+   "first_ms": 0.4,
+   "folders": 0,
+   "total_ms": 104.5
+  },
+  "free_used_after_listing": 4096,
+  "read_small_cold": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\projfs-flat-100k.zip\\files\\f099999.txt",
+   "first_byte_ms": 191.2,
+   "open_ms": 0.8,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 194.8
+  },
+  "read_small_warm": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\projfs-flat-100k.zip\\files\\f099999.txt",
+   "first_byte_ms": 0.2,
+   "open_ms": 0.1,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 0.2
+  },
+  "try_write": {
+   "create_file": "allowed",
+   "create_folder": "allowed",
+   "delete": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   },
+   "existing_still_there": true,
+   "left_behind": [
+    "C:\\afp\\roots\\projfs-flat-100k.zip\\files\\probe-new-file.txt",
+    "C:\\afp\\roots\\projfs-flat-100k.zip\\files\\probe-new-folder"
+   ],
+   "overwrite": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   },
+   "rename": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   }
+  },
+  "provider": {
+   "ready_ms": 951,
+   "opened": [
+    {
+     "entries": 100002,
+     "event": "opened",
+     "open_ms": 786.1,
+     "t_ms": 902.4,
+     "tree": {
+      "files": 100001,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 100002,
+      "renamed": []
+     },
+     "tree_ms": 115.4
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 6.0,
+     "t_ms": 935.2,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 3.7,
+     "event": "stopped",
+     "listed": 200002,
+     "peak_working_set": 164122624,
+     "placeholders": 5,
+     "private_bytes": 163672064,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.4,
+     "t_ms": 1542.6
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "files\\f099999.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 11,
+     "error": null,
+     "ms": 189.9,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 189.9
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 5,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 3
+    },
+    {
+     "Name": "",
+     "Count": 2
+    }
+   ],
+   "denied": [
+    {
+     "event": "notification",
+     "kind": "new_file_created",
+     "path": "files\\probe-new-file.txt",
+     "denied": false,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "new_file_created",
+     "path": "files\\probe-new-folder",
+     "denied": false,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_rename",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_rename",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_delete",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_delete",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_delete",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "free_used_while_mounted": 73728,
+   "free_after_stop_vs_start": 4096,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  },
+  "sync_roots_after": null
+ },
+ "projfs-flat-100k.tar": {
+  "mode": "projfs",
+  "archive": "flat-100k.tar",
+  "sync_roots_while_mounted": null,
+  "root_cold": {
+   "count": 2,
+   "dir": "C:\\afp\\roots\\projfs-flat-100k.tar",
+   "first_ms": 0.4,
+   "folders": 0,
+   "total_ms": 0.6
+  },
+  "files_cold": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\projfs-flat-100k.tar\\files",
+   "first_ms": 1.1,
+   "folders": 0,
+   "total_ms": 113.2
+  },
+  "files_warm": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\projfs-flat-100k.tar\\files",
+   "first_ms": 0.5,
+   "folders": 0,
+   "total_ms": 104.1
+  },
+  "free_used_after_listing": 0,
+  "read_small_cold": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\projfs-flat-100k.tar\\files\\f099999.txt",
+   "first_byte_ms": 1.6,
+   "open_ms": 0.8,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 4.7
+  },
+  "read_small_warm": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\projfs-flat-100k.tar\\files\\f099999.txt",
+   "first_byte_ms": 0.2,
+   "open_ms": 0.1,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 0.2
+  },
+  "try_write": {
+   "create_file": "allowed",
+   "create_folder": "allowed",
+   "delete": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   },
+   "existing_still_there": true,
+   "left_behind": [
+    "C:\\afp\\roots\\projfs-flat-100k.tar\\files\\probe-new-file.txt",
+    "C:\\afp\\roots\\projfs-flat-100k.tar\\files\\probe-new-folder"
+   ],
+   "overwrite": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   },
+   "rename": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   }
+  },
+  "provider": {
+   "ready_ms": 868,
+   "opened": [
+    {
+     "entries": 100002,
+     "event": "opened",
+     "open_ms": 687.5,
+     "t_ms": 820.5,
+     "tree": {
+      "files": 100001,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 100002,
+      "renamed": []
+     },
+     "tree_ms": 132.2
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 3.3,
+     "t_ms": 845.1,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 3.7,
+     "event": "stopped",
+     "listed": 200002,
+     "peak_working_set": 167632896,
+     "placeholders": 5,
+     "private_bytes": 197615616,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.5,
+     "t_ms": 1251.6
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "files\\f099999.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 11,
+     "error": null,
+     "ms": 0.3,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 0.3
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 5,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 3
+    },
+    {
+     "Name": "",
+     "Count": 2
+    }
+   ],
+   "denied": [
+    {
+     "event": "notification",
+     "kind": "new_file_created",
+     "path": "files\\probe-new-file.txt",
+     "denied": false,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "new_file_created",
+     "path": "files\\probe-new-folder",
+     "denied": false,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_rename",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_rename",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_delete",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_delete",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "notification",
+     "kind": "pre_delete",
+     "path": "files\\f000001.txt",
+     "denied": true,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "free_used_while_mounted": 69632,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  },
+  "sync_roots_after": null
+ },
+ "cfapi-flat-100k.zip": {
+  "mode": "cfapi",
+  "archive": "flat-100k.zip",
+  "sync_roots_while_mounted": null,
+  "root_cold": {
+   "count": 2,
+   "dir": "C:\\afp\\roots\\cfapi-flat-100k.zip",
+   "first_ms": 2.4,
+   "folders": 0,
+   "total_ms": 2.4
+  },
+  "files_cold": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\cfapi-flat-100k.zip\\files",
+   "first_ms": 14457.9,
+   "folders": 0,
+   "total_ms": 14493.6
+  },
+  "files_warm": {
+   "count": 100000,
+   "dir": "C:\\afp\\roots\\cfapi-flat-100k.zip\\files",
+   "first_ms": 0.1,
+   "folders": 0,
+   "total_ms": 37.5
+  },
+  "free_used_after_listing": 30822400,
+  "read_small_cold": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\cfapi-flat-100k.zip\\files\\f099999.txt",
+   "first_byte_ms": 196.4,
+   "open_ms": 0.2,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 196.5
+  },
+  "read_small_warm": {
+   "bytes": 11,
+   "file": "C:\\afp\\roots\\cfapi-flat-100k.zip\\files\\f099999.txt",
+   "first_byte_ms": 0.2,
+   "open_ms": 0.1,
+   "sha256": "98a68943e4ffd5e1505aab1a225dc20565755ec66e155271b3af9c82d9e0632f",
+   "total_ms": 0.2
+  },
+  "try_write": {
+   "create_file": "allowed",
+   "create_folder": "allowed",
+   "delete": {
+    "os_error": 389,
+    "refused": "The cloud operation was unsuccessful. (os error 389)"
+   },
+   "existing_still_there": true,
+   "left_behind": [
+    "C:\\afp\\roots\\cfapi-flat-100k.zip\\files\\probe-new-file.txt",
+    "C:\\afp\\roots\\cfapi-flat-100k.zip\\files\\probe-new-folder"
+   ],
+   "overwrite": {
+    "os_error": 5,
+    "refused": "Access is denied. (os error 5)"
+   },
+   "rename": {
+    "os_error": 389,
+    "refused": "The cloud operation was unsuccessful. (os error 389)"
+   }
+  },
+  "provider": {
+   "ready_ms": 984,
+   "opened": [
+    {
+     "entries": 100002,
+     "event": "opened",
+     "open_ms": 814.9,
+     "t_ms": 932.2,
+     "tree": {
+      "files": 100001,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 100002,
+      "renamed": []
+     },
+     "tree_ms": 116.5
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 936.9
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.1,
+     "event": "stopped",
+     "peak_working_set": 174403584,
+     "placeholders": 100002,
+     "private_bytes": 158937088,
+     "remove": null,
+     "remove_ms": 5.7,
+     "t_ms": 54451.1,
+     "unregister": null,
+     "unregister_ms": 38647.9
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-flat-100k.zip\\files\\f099999.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 11,
+     "error": null,
+     "ms": 195.9,
+     "discarded": 0,
+     "first_transfer_ms": 195.6,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-flat-100k.zip",
+     "count": 2,
+     "failed": 0,
+     "error": null,
+     "ms": 2.0,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-flat-100k.zip\\files",
+     "count": 100000,
+     "failed": 0,
+     "error": null,
+     "ms": 14457.7,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [
+    {
+     "event": "deny_rename",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-flat-100k.zip\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "deny_delete",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-flat-100k.zip\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "event": "deny_delete",
+     "kind": null,
+     "path": "\\afp\\roots\\cfapi-flat-100k.zip\\files\\f000001.txt",
+     "denied": null,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "free_used_while_mounted": 19804160,
+   "free_after_stop_vs_start": 3100672,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  },
+  "sync_roots_after": null
+ }
+}

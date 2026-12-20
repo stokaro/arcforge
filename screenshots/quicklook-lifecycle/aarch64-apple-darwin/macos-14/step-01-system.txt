@@ -1,0 +1,6 @@
+$ sw_vers
+ProductName:		macOS
+ProductVersion:		14.8.7
+BuildVersion:		23J520
+$ uname -m
+arm64

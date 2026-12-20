@@ -1,0 +1,11 @@
+$ codesign --verify --deep --strict --verbose=2 /Applications/ArcForge.app
+--prepared:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeShare.appex
+--validated:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeShare.appex
+--prepared:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter
+--validated:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeSpotlight.mdimporter
+--prepared:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex
+--validated:/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex
+--prepared:/Applications/ArcForge.app/Contents/MacOS/afc
+--validated:/Applications/ArcForge.app/Contents/MacOS/afc
+/Applications/ArcForge.app: valid on disk
+/Applications/ArcForge.app: satisfies its Designated Requirement

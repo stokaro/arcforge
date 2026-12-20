@@ -138,9 +138,14 @@ Apple silicon. It is not a guess:
   UniformTypeIdentifiers (macOS 11) and QuickLookThumbnailing (10.15),
   per the load commands recorded in probe run 48429564807.
 
-Not tested on macOS 11 to 14: GitHub offers macOS 15 and 26 runners. The
-install check ran on macOS 15.8 and 26.7 on Apple silicon and on macOS 15.7
-Intel; see [the evidence](../../screenshots/macos-dmg/README.md). BetterZip
+GitHub offers macOS 15 and 26 runners. The install check ran on macOS 15.8
+and 26.7 on Apple silicon and on macOS 15.7 Intel; see
+[the evidence](../../screenshots/macos-dmg/README.md). On Apple silicon
+macOS 12.5.1, 13.7.4 and 14.8.7, test VMs downloaded the image with
+Safari, dragged ArcForge to Applications, opened it with Control-click →
+Open and used its Quick Look extension
+([#666 evidence](../../screenshots/quicklook-lifecycle/README.md#macos-12-to-14-666)).
+Not tested: macOS 11, and Intel before macOS 15. BetterZip
 6 requires macOS 13.5 ([macitbetter.com](https://macitbetter.com/)).
 
 ## Where the install is checked

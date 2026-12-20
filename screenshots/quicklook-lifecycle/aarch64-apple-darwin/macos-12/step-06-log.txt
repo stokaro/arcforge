@@ -1,0 +1,9 @@
+$ /usr/bin/log show --last 2m --style compact --predicate 'eventMessage CONTAINS "ArcForge Quick Look:"'
+Timestamp               Ty Process[PID:TID]
+2026-12-19 09:30:09.195 Df log[657:12d2] [com.apple.log:] log run noninteractively, parent: 472 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'
+2026-12-19 09:30:27.522 Df arcforge-quicklook[700:14c0] ArcForge Quick Look: building the view
+2026-12-19 09:30:27.554 Df arcforge-quicklook[700:14c0] ArcForge Quick Look: preparing request 1, version 0.1.0 (0.1.0)
+2026-12-19 09:30:27.568 Df arcforge-quicklook[700:14c0] ArcForge Quick Look: showing request 1: state Complete, 1 rows, 12 ms, focus outline
+2026-12-19 09:30:33.007 Df arcforge-quicklook[700:14c0] ArcForge Quick Look: preview closed
+2026-12-19 09:30:33.395 Df log[709:1524] [com.apple.log:] log run noninteractively, parent: 472 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'
+2026-12-19 09:30:52.602 Df log[758:1725] [com.apple.log:] log run noninteractively, parent: 472 (Python), args: '/usr/bin/log' 'show' '--last' '2m' '--style' 'compact' '--predicate' 'eventMessage CONTAINS "ArcForge Quick Look:"'

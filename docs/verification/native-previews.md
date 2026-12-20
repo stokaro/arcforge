@@ -12,11 +12,13 @@ describes the design, the
 | --- | --- | --- | --- |
 | Quick Look in Finder | Apple silicon | macOS 15.8 and 26.7 (hosted runners); 15.7 and 26.6 with System Integrity Protection on (virtual machines) | [macOS captures](../../screenshots/native-archive-preview/macos/README.md) |
 | Quick Look in Finder | Intel | macOS 15.7 (hosted Intel runner) | [macOS captures](../../screenshots/native-archive-preview/macos/README.md) |
+| Quick Look in Finder | Apple silicon | macOS 12.5.1, 13.7.4 and 14.8.7 (virtual machines, System Integrity Protection off); a TAR only | [Lifecycle on macOS 12 to 14](../../screenshots/quicklook-lifecycle/README.md#macos-12-to-14-666) |
 | Preview pane in File Explorer | x64 | Windows Server 2025 24H2 | [Windows captures](../../screenshots/native-archive-preview/windows/README.md) |
 | Preview pane in File Explorer | ARM64 | Windows 11 Enterprise 25H2, a native ARM64 `prevhost.exe` | [Windows captures](../../screenshots/native-archive-preview/windows/README.md) |
 
-Not run: Windows 11 x64 as sold to consumers, Windows 10, macOS 11 to 14,
-and a notarized package. Linux has no preview host of this kind.
+Not run: Windows 11 x64 as sold to consumers, Windows 10, macOS 11, Intel
+Macs before macOS 15, the other formats on macOS 12 to 14, and a notarized
+package. Linux has no preview host of this kind.
 
 ## Formats
 

@@ -1,0 +1,376 @@
+{
+  "cancellation": {
+    "deadline_ms": 1000.0,
+    "elapsed_ms": 1006.9,
+    "latency_ms": 6.9,
+    "outcome": "stopped",
+    "stopped": "extraction time"
+  },
+  "ceiling_seconds": 120,
+  "corpus": {
+    "bytes": 14992218,
+    "files": 1002,
+    "folders": 23,
+    "sha256": "d1d855d9b4de1f87edba408d3fa16bac77b0c35644c460e1561fd176ad34395a"
+  },
+  "gate": "report only; a command over the ceiling fails",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i7-1060NG7 CPU @ 1.20GHz",
+    "kernel": "7.3.8-1-t2-resolute",
+    "logical_cpus": 8,
+    "memory_bytes": 16021651456,
+    "os": "Ubuntu 26.04.1 LTS",
+    "runner": {
+      "arch": null,
+      "environment": null,
+      "image_os": null,
+      "image_version": null,
+      "os": null
+    }
+  },
+  "not_measured": [
+    "temporary disk use"
+  ],
+  "package": {
+    "archive": "arcforge-0.1.0-dev-x86_64-unknown-linux-gnu.tar.gz",
+    "archive_sha256": "7877373e5947802ebb4b40aced2cb2317a2ac239d66c0186e7cb21cdbddfde88",
+    "build": {
+      "channel": "github-release",
+      "product": "ArcForge",
+      "schema_version": 1,
+      "source_commit": "d887841284db108a3f158ac7e784a79252083ef2",
+      "source_dirty": false,
+      "target": "x86_64-unknown-linux-gnu",
+      "target_manifest_sha256": "1287c59bfba07d32411c0909b5f536ee780a404b8d9a70f324794a617fcdecb3",
+      "variant": "full",
+      "version": "0.1.0-dev"
+    }
+  },
+  "results": [
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 508.2,
+      "min_ms": 508.2,
+      "operation": "create",
+      "samples_ms": [
+        508.2
+      ],
+      "throughput_mib_s": 28.1
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 15.8,
+      "min_ms": 15.4,
+      "operation": "list",
+      "samples_ms": [
+        19.7,
+        15.4,
+        15.8
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 14.3,
+      "min_ms": 14.2,
+      "operation": "preview",
+      "samples_ms": [
+        14.4,
+        14.2,
+        14.3
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 50.7,
+      "min_ms": 48.3,
+      "operation": "test",
+      "samples_ms": [
+        48.3,
+        50.7,
+        60.9
+      ],
+      "throughput_mib_s": 281.8
+    },
+    {
+      "archive_bytes": 7715901,
+      "format": "zip",
+      "median_ms": 92.3,
+      "min_ms": 87.1,
+      "operation": "extract",
+      "peak_memory_bytes": 17498112,
+      "samples_ms": [
+        93.4,
+        92.3,
+        87.1
+      ],
+      "throughput_mib_s": 154.8
+    },
+    {
+      "archive_bytes": 7160275,
+      "format": "7z",
+      "median_ms": 6143.4,
+      "min_ms": 6143.4,
+      "operation": "create",
+      "samples_ms": [
+        6143.4
+      ],
+      "throughput_mib_s": 2.3
+    },
+    {
+      "archive_bytes": 7160275,
+      "format": "7z",
+      "median_ms": 13.3,
+      "min_ms": 12.2,
+      "operation": "list",
+      "samples_ms": [
+        15.5,
+        13.3,
+        12.2
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7160275,
+      "format": "7z",
+      "median_ms": 12.3,
+      "min_ms": 12.0,
+      "operation": "preview",
+      "samples_ms": [
+        12.3,
+        12.0,
+        13.2
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7160275,
+      "format": "7z",
+      "median_ms": 206.6,
+      "min_ms": 205.8,
+      "operation": "test",
+      "samples_ms": [
+        205.8,
+        211.3,
+        206.6
+      ],
+      "throughput_mib_s": 69.2
+    },
+    {
+      "archive_bytes": 7160275,
+      "format": "7z",
+      "median_ms": 241.0,
+      "min_ms": 240.1,
+      "operation": "extract",
+      "peak_memory_bytes": 18456576,
+      "samples_ms": [
+        241.0,
+        240.1,
+        244.4
+      ],
+      "throughput_mib_s": 59.3
+    },
+    {
+      "archive_bytes": 7149290,
+      "format": "tar.gz",
+      "median_ms": 260.8,
+      "min_ms": 260.8,
+      "operation": "create",
+      "samples_ms": [
+        260.8
+      ],
+      "throughput_mib_s": 54.8
+    },
+    {
+      "archive_bytes": 7149290,
+      "format": "tar.gz",
+      "median_ms": 34.6,
+      "min_ms": 33.9,
+      "operation": "list",
+      "samples_ms": [
+        38.9,
+        34.6,
+        33.9
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7149290,
+      "format": "tar.gz",
+      "median_ms": 46.1,
+      "min_ms": 44.1,
+      "operation": "preview",
+      "samples_ms": [
+        48.9,
+        44.1,
+        46.1
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7149290,
+      "format": "tar.gz",
+      "median_ms": 54.1,
+      "min_ms": 51.6,
+      "operation": "test",
+      "samples_ms": [
+        51.6,
+        54.1,
+        56.8
+      ],
+      "throughput_mib_s": 264.1
+    },
+    {
+      "archive_bytes": 7149290,
+      "format": "tar.gz",
+      "median_ms": 48.6,
+      "min_ms": 45.6,
+      "operation": "extract",
+      "peak_memory_bytes": 18010112,
+      "samples_ms": [
+        48.6,
+        52.0,
+        45.6
+      ],
+      "throughput_mib_s": 294.4
+    },
+    {
+      "archive_bytes": 8979113,
+      "format": "tar.zst",
+      "median_ms": 536.6,
+      "min_ms": 536.6,
+      "operation": "create",
+      "samples_ms": [
+        536.6
+      ],
+      "throughput_mib_s": 26.6
+    },
+    {
+      "archive_bytes": 8979113,
+      "format": "tar.zst",
+      "median_ms": 85.8,
+      "min_ms": 85.6,
+      "operation": "list",
+      "samples_ms": [
+        93.5,
+        85.6,
+        85.8
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 8979113,
+      "format": "tar.zst",
+      "median_ms": 134.7,
+      "min_ms": 131.5,
+      "operation": "preview",
+      "samples_ms": [
+        136.5,
+        131.5,
+        134.7
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 8979113,
+      "format": "tar.zst",
+      "median_ms": 145.6,
+      "min_ms": 141.5,
+      "operation": "test",
+      "samples_ms": [
+        141.5,
+        145.6,
+        158.8
+      ],
+      "throughput_mib_s": 98.2
+    },
+    {
+      "archive_bytes": 8979113,
+      "format": "tar.zst",
+      "median_ms": 78.4,
+      "min_ms": 75.2,
+      "operation": "extract",
+      "peak_memory_bytes": 18137088,
+      "samples_ms": [
+        89.9,
+        75.2,
+        78.4
+      ],
+      "throughput_mib_s": 182.3
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 2391.8,
+      "min_ms": 2391.8,
+      "operation": "create",
+      "samples_ms": [
+        2391.8
+      ],
+      "throughput_mib_s": 6.0
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 14.6,
+      "min_ms": 12.2,
+      "operation": "list",
+      "samples_ms": [
+        17.8,
+        14.6,
+        12.2
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 10.0,
+      "min_ms": 10.0,
+      "operation": "preview",
+      "samples_ms": [
+        10.5,
+        10.0,
+        10.0
+      ],
+      "throughput_mib_s": null
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 64.3,
+      "min_ms": 64.3,
+      "operation": "test",
+      "samples_ms": [
+        64.3,
+        64.3,
+        73.0
+      ],
+      "throughput_mib_s": 222.2
+    },
+    {
+      "archive_bytes": 7441780,
+      "format": "rar",
+      "median_ms": 65.8,
+      "min_ms": 65.6,
+      "operation": "extract",
+      "peak_memory_bytes": 32243712,
+      "samples_ms": [
+        67.8,
+        65.6,
+        65.8
+      ],
+      "throughput_mib_s": 217.3
+    }
+  ],
+  "runs": 3,
+  "schema": "arcforge.package-performance",
+  "target": "x86_64-unknown-linux-gnu",
+  "translation": null,
+  "version": 1
+}

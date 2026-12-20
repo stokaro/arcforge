@@ -9,12 +9,16 @@
 //! crate of the same name, so ArcForge's changes to that dependency would be
 //! lost or the crate would not build. This command lists such dependencies for
 //! each published crate, packages and verifies the crates that have none, and
-//! lists the files of the others. Packaging reads the crates.io index, so the
-//! command needs network access and is not part of `cargo xtask check`.
+//! lists the files of the others. ArcForge's builds of other projects' crates
+//! ([`FORKS`]) are published under ArcForge's prefix; a crate that needs one
+//! waits only until crates.io has its version. Packaging and that check read
+//! the crates.io index, so the command needs network access and is not part
+//! of `cargo xtask check`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use serde_json::Value;
 
@@ -28,6 +32,15 @@ pub const PUBLISHED: [&str; 5] = [
     "arcforge-sfx",
     "arcforge-core",
     "arcforge-cli",
+];
+/// ArcForge's builds of other projects' crates. The workspace builds them
+/// from a Git commit (`arcforge-rars`) or from `vendor/`; a package that
+/// needs one names its crates.io version, published before it.
+const FORKS: [&str; 4] = [
+    "arcforge-rars",
+    "arcforge-lzma-rust2",
+    "arcforge-sevenz-rust2",
+    "arcforge-zip",
 ];
 /// Files every published crate carries.
 const REQUIRED_FILES: [&str; 3] = ["Cargo.toml", "LICENSE", "README.md"];
@@ -52,7 +65,7 @@ impl Waits {
 
 pub fn run(root: &Path) -> Result<()> {
     let metadata = crate::metadata(root, true)?;
-    let waits = waits(&metadata, root)?;
+    let waits = waits(&metadata, root, &mut on_crates_io)?;
     let ready: Vec<&str> = PUBLISHED
         .into_iter()
         .filter(|name| waits[*name].is_empty())
@@ -142,6 +155,49 @@ fn package_named<'a>(metadata: &'a Value, name: &str) -> Result<&'a Value> {
         .ok_or_else(|| format!("no package {name}").into())
 }
 
+/// Whether crates.io has `version` of `name`, from its sparse index. Two
+/// versions that differ only after `+` are one version there.
+fn on_crates_io(name: &str, version: &str) -> Result<bool> {
+    let url = format!("https://index.crates.io/{}", index_path(name));
+    let output = Command::new("curl")
+        .args(["--silent", "--show-error", "--location"])
+        .args(["--write-out", "\n%{http_code}", &url])
+        .output()
+        .map_err(|error| format!("curl {url}: {error}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (body, status) = text.rsplit_once('\n').unwrap_or(("", &text));
+    match (output.status.success(), status.trim()) {
+        (true, "404") => Ok(false),
+        (true, "200") => {
+            let wanted = version.split('+').next().unwrap_or(version);
+            Ok(body.lines().filter(|line| !line.is_empty()).any(|line| {
+                serde_json::from_str::<Value>(line).is_ok_and(|entry| {
+                    entry["vers"]
+                        .as_str()
+                        .is_some_and(|vers| vers.split('+').next() == Some(wanted))
+                })
+            }))
+        }
+        _ => Err(format!(
+            "reading {url} failed: HTTP {}, {}",
+            status.trim(),
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        )
+        .into()),
+    }
+}
+
+/// A crate's file in the crates.io index, by the index's layout.
+fn index_path(name: &str) -> String {
+    let name = name.to_ascii_lowercase();
+    match name.len() {
+        1 => format!("1/{name}"),
+        2 => format!("2/{name}"),
+        3 => format!("3/{}/{name}", &name[..1]),
+        _ => format!("{}/{}/{name}", &name[..2], &name[2..4]),
+    }
+}
+
 /// `publish = false` is an empty list of registries.
 fn publishable(package: &Value) -> bool {
     package["publish"]
@@ -150,8 +206,13 @@ fn publishable(package: &Value) -> bool {
 }
 
 /// For each crate of [`PUBLISHED`], what it waits for, after checking that
-/// exactly those workspace crates can be published.
-fn waits(metadata: &Value, root: &Path) -> Result<BTreeMap<String, Waits>> {
+/// exactly those workspace crates can be published. `on_crates_io` says
+/// whether crates.io has a version of one of the [`FORKS`].
+fn waits(
+    metadata: &Value,
+    root: &Path,
+    on_crates_io: &mut dyn FnMut(&str, &str) -> Result<bool>,
+) -> Result<BTreeMap<String, Waits>> {
     let packages: BTreeMap<&str, &Value> = metadata["packages"]
         .as_array()
         .ok_or("metadata has no packages")?
@@ -251,7 +312,12 @@ fn waits(metadata: &Value, root: &Path) -> Result<BTreeMap<String, Waits>> {
                             .insert(format!("{dependency}, which has publish = false"));
                     }
                 } else if package["source"].as_str() != Some(CRATES_IO) {
-                    wait.dependencies.insert(describe(package));
+                    let version = package["version"].as_str().unwrap_or_default();
+                    let published =
+                        FORKS.contains(&dependency) && on_crates_io(dependency, version)?;
+                    if !published {
+                        wait.dependencies.insert(describe(package));
+                    }
                 }
                 queue.push_back(next);
             }
@@ -313,6 +379,11 @@ mod tests {
         })
     }
 
+    /// crates.io has none of the forks.
+    fn absent(_: &str, _: &str) -> Result<bool> {
+        Ok(false)
+    }
+
     fn node(id: &str, deps: &[(&str, Option<&str>)]) -> Value {
         json!({
             "id": id,
@@ -359,7 +430,7 @@ mod tests {
 
     #[test]
     fn crates_with_only_registry_dependencies_are_ready() {
-        let waits = waits(&workspace(Vec::new(), &[]), Path::new("/w")).unwrap();
+        let waits = waits(&workspace(Vec::new(), &[]), Path::new("/w"), &mut absent).unwrap();
         assert!(waits.values().all(Waits::is_empty), "{waits:?}");
     }
 
@@ -380,7 +451,7 @@ mod tests {
                 ("serde", Some("dev")),
             ],
         );
-        let waits = waits(&metadata, Path::new("/w")).unwrap();
+        let waits = waits(&metadata, Path::new("/w"), &mut absent).unwrap();
         assert!(waits["arcforge-platform-fs"].is_empty());
         assert_eq!(
             waits["arcforge-core"].dependencies,
@@ -398,9 +469,61 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_holds_back_its_crates_only_until_crates_io_has_its_version() {
+        let metadata = workspace(
+            vec![
+                package(
+                    "arcforge-rars",
+                    Some("git+https://github.com/stokaro/rars?rev=abc#abc"),
+                    None,
+                ),
+                package("zip", None, None),
+            ],
+            &[("arcforge-rars", None), ("zip", None)],
+        );
+        let mut asked = Vec::new();
+        let mut published = |name: &str, version: &str| {
+            asked.push(format!("{name} {version}"));
+            Ok(true)
+        };
+        let found = waits(&metadata, Path::new("/w"), &mut published).unwrap();
+        // A vendored crate that is not one of ArcForge's published builds
+        // still holds its crate back.
+        assert_eq!(
+            found["arcforge-core"].dependencies,
+            BTreeSet::from(["zip 1.0.0 (vendor/zip)".to_owned()])
+        );
+        assert!(
+            asked.contains(&"arcforge-rars 1.0.0".to_owned()),
+            "{asked:?}"
+        );
+        assert!(
+            !asked.iter().any(|name| name.starts_with("zip")),
+            "{asked:?}"
+        );
+
+        let found = waits(&metadata, Path::new("/w"), &mut absent).unwrap();
+        assert!(
+            found["arcforge-core"]
+                .dependencies
+                .contains("arcforge-rars 1.0.0 (https://github.com/stokaro/rars?rev=abc)"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn index_paths_follow_the_crates_io_layout() {
+        assert_eq!(index_path("arcforge-zip"), "ar/cf/arcforge-zip");
+        assert_eq!(index_path("Serde"), "se/rd/serde");
+        assert_eq!(index_path("syn"), "3/s/syn");
+        assert_eq!(index_path("cc"), "2/cc");
+        assert_eq!(index_path("a"), "1/a");
+    }
+
+    #[test]
     fn a_development_dependency_holds_back_nothing() {
         let metadata = workspace(vec![package("zip", None, None)], &[("zip", Some("dev"))]);
-        let waits = waits(&metadata, Path::new("/w")).unwrap();
+        let waits = waits(&metadata, Path::new("/w"), &mut absent).unwrap();
         assert!(waits["arcforge-core"].is_empty(), "{waits:?}");
     }
 
@@ -408,10 +531,12 @@ mod tests {
     fn every_other_workspace_crate_has_publish_false() {
         let mut metadata = workspace(Vec::new(), &[]);
         metadata["packages"][PUBLISHED.len()]["publish"] = Value::Null;
-        let error = waits(&metadata, Path::new("/w")).unwrap_err().to_string();
+        let error = waits(&metadata, Path::new("/w"), &mut absent)
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("set publish = false"), "{error}");
 
         let root = crate::workspace_root().unwrap();
-        waits(&crate::metadata(&root, true).unwrap(), &root).unwrap();
+        waits(&crate::metadata(&root, true).unwrap(), &root, &mut absent).unwrap();
     }
 }

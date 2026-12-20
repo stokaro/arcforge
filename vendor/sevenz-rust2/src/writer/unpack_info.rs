@@ -64,6 +64,33 @@ impl UnpackInfo {
     }
 
     pub(crate) fn write_to<H: Write>(&mut self, header: &mut H) -> std::io::Result<()> {
+        self.write_blocks(header)?;
+        // For the archive's own blocks, 7zip doesn't write CRC values in the folder section of
+        // the unpack info. Instead, it writes it only in the substreams info (even for non-solid
+        // archives).
+        header.write_u8(K_END)?;
+        Ok(())
+    }
+
+    /// ArcForge: the unpack info of an encoded header as 7-Zip writes it: each block's CRC in the
+    /// folder section, and no substreams info after it. This crate's reader checks a decoded
+    /// header only against a CRC there. KArchive 6 (KDE's K7Zip) keeps the size of an encoded
+    /// header's substream in the list it later takes the files' sizes from, so a substreams info
+    /// here gives the first file with data the header's size and each other one the size of the
+    /// file before it.
+    pub(crate) fn write_with_block_crcs<H: Write>(&self, header: &mut H) -> std::io::Result<()> {
+        self.write_blocks(header)?;
+        header.write_u8(K_CRC)?;
+        header.write_u8(1)?; // all CRCs defined.
+        for block in &self.blocks {
+            header.write_u32(block.crc)?;
+        }
+        header.write_u8(K_END)?;
+        Ok(())
+    }
+
+    /// The unpack info up to its CRCs: the blocks' coders and their output sizes.
+    fn write_blocks<H: Write>(&self, header: &mut H) -> std::io::Result<()> {
         header.write_u8(K_UNPACK_INFO)?;
         header.write_u8(K_FOLDER)?;
         write_u64(header, self.blocks.len() as u64)?;
@@ -78,9 +105,6 @@ impl UnpackInfo {
                 write_u64(header, size)?;
             }
         }
-        // 7zip doesn't write CRC values in the folder section of the unpack info. Instead,
-        // it writes it only in the substreams info (even for non-solid archives).
-        header.write_u8(K_END)?;
         Ok(())
     }
 

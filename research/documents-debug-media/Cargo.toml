@@ -16,7 +16,7 @@ description = "Extraction prototypes for PDF, PDB/MSF, SWF and FLV (#111)"
 hayro-syntax = { path = "../../vendor/pdfcraft-renderer/hayro-syntax", default-features = false, features = ["std"] }
 # Decoders the archive core already uses.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-lzma-rust2 = { path = "../../vendor/lzma-rust2", default-features = false, features = ["std"] }
+lzma-rust2 = { package = "arcforge-lzma-rust2", path = "../../vendor/lzma-rust2", default-features = false, features = ["std"] }
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
 # Candidates, run beside the native readers and compared with them.
 lopdf = { version = "=0.48.0", default-features = false }

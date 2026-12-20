@@ -1,0 +1,6 @@
+$ sw_vers
+ProductName:	macOS
+ProductVersion:	12.5.1
+BuildVersion:	21G83
+$ uname -m
+arm64

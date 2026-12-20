@@ -6,13 +6,15 @@ start of a self-extracting 7z archive that ArcForge creates for Windows. It
 is distributed under the MIT license below. It includes the code of the
 following components, each under its own license:
 
-- sevenz-rust2 0.27.0, Apache-2.0, https://github.com/hasenbanck/sevenz-rust2
+- arcforge-sevenz-rust2 0.27.0+arcforge, Apache-2.0, ArcForge's build of
+  sevenz-rust2 0.27.0, https://github.com/hasenbanck/sevenz-rust2
   (source as published at commit f4f532cc68d720235f2399a70af17e6ff704a682,
   with the changes ArcForge records in THIRD_PARTY_NOTICES.md: a coder's
   input stream count, decoder dictionaries no larger than their output, a
   memory check of encoded headers, and the record of archive and file
   properties the reader does not interpret)
-- lzma-rust2 0.26.0, Apache-2.0, https://github.com/hasenbanck/lzma-rust2
+- arcforge-lzma-rust2 0.26.0+arcforge, Apache-2.0, ArcForge's build of
+  lzma-rust2 0.26.0, https://github.com/hasenbanck/lzma-rust2
   (source as published at commit 3913b2421ca9f933eb7550ee802375e55dbd05ff,
   with XzStream::set_dictionary_limit added; this program does not use XZ)
 - crc32fast 1.5.6, MIT OR Apache-2.0, used under MIT

@@ -718,7 +718,9 @@ fn header_uint(input: &[u8]) -> Option<(u64, &[u8])> {
 }
 
 /// [`header_error`], with the parser's refusal of a header or header
-/// dictionary larger than its allowance named as the memory it needs.
+/// dictionary larger than its allowance named as the memory it needs, and
+/// a packed header that does not match its CRC-32 named as damage, not as
+/// a failed read.
 fn header_memory_error(error: sevenz_rust2::Error, memory: DecoderMemory) -> ArchiveError {
     match error {
         sevenz_rust2::Error::MaxMemLimited { actaul_kb, .. } => {
@@ -727,6 +729,16 @@ fn header_memory_error(error: sevenz_rust2::Error, memory: DecoderMemory) -> Arc
                 needed,
                 limit: memory.refusal(needed),
             }
+        }
+        sevenz_rust2::Error::Io(error, _)
+            if error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<sevenz_rust2::Error>())
+                .is_some_and(|inner| {
+                    matches!(inner, sevenz_rust2::Error::ChecksumVerificationFailed)
+                }) =>
+        {
+            invalid("header checksum mismatch")
         }
         error => header_error(error),
     }

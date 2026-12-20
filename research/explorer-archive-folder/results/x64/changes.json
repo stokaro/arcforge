@@ -1,0 +1,598 @@
+{
+ "cfapi-shell-changes-big.zip": {
+  "read_before": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-changes-big.zip\\big\\part00.txt",
+   "first_byte_ms": 67.9,
+   "open_ms": 4.3,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 80.3
+  },
+  "rename": "allowed",
+  "read_after_rename": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "read_after_rename_back": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "change": "allowed",
+  "read_after_change": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "delete": "allowed",
+  "read_after_delete": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "read_hydrated_after_delete": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-changes-big.zip\\big\\part00.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 2.9
+  },
+  "provider": {
+   "ready_ms": 63,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 1.2,
+     "t_ms": 1.5,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 50.1
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.1,
+     "event": "stopped",
+     "peak_working_set": 25853952,
+     "placeholders": 17,
+     "private_bytes": 3739648,
+     "remove": null,
+     "remove_ms": 0.7,
+     "t_ms": 267.5,
+     "unregister": null,
+     "unregister_ms": 14.7
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-big.zip\\big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 63.5,
+     "discarded": 0,
+     "first_transfer_ms": 6.3,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-big.zip\\big\\part01.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-big.zip\\big\\part02.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.3,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-big.zip\\big\\part03.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.2,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-big.zip\\big\\part04.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-big.zip",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-big.zip\\big",
+     "count": 16,
+     "failed": 0,
+     "error": null,
+     "ms": 3.4,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 4206592,
+   "free_after_stop_vs_start": -12292096,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "cfapi-shell-changes-solid.7z": {
+  "read_before": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part00.txt",
+   "first_byte_ms": 60.6,
+   "open_ms": 4.1,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 78.7
+  },
+  "rename": "allowed",
+  "read_after_rename": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "read_after_rename_back": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part02.txt",
+   "first_byte_ms": 96.0,
+   "open_ms": 0.1,
+   "sha256": "6e5759d1d1f13c9bf51e7d09cfe9b27ad9d22a7859cddd9227b90e5b36f115b8",
+   "total_ms": 106.1
+  },
+  "change": "allowed",
+  "read_after_change": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "delete": "allowed",
+  "read_after_delete": {
+   "error": "The cloud operation was unsuccessful. (os error 389)"
+  },
+  "read_hydrated_after_delete": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part00.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 2.9
+  },
+  "provider": {
+   "ready_ms": 95,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 23.6,
+     "t_ms": 23.9,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 72.0
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.1,
+     "event": "stopped",
+     "peak_working_set": 28147712,
+     "placeholders": 17,
+     "private_bytes": 3874816,
+     "remove": null,
+     "remove_ms": 1.0,
+     "t_ms": 391.1,
+     "unregister": null,
+     "unregister_ms": 15.9
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 56.4,
+     "discarded": 0,
+     "first_transfer_ms": 11.6,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part01.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part02.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 95.9,
+     "discarded": 8388608,
+     "first_transfer_ms": 61.3,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part03.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-solid.7z\\big\\part04.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-solid.7z",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-changes-solid.7z\\big",
+     "count": 16,
+     "failed": 0,
+     "error": null,
+     "ms": 3.4,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 8400896,
+   "free_after_stop_vs_start": -10452992,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-changes-big.zip": {
+  "read_before": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-changes-big.zip\\big\\part00.txt",
+   "first_byte_ms": 11.3,
+   "open_ms": 1.0,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 14.0
+  },
+  "rename": "allowed",
+  "read_after_rename": {
+   "error": "An internal error occurred. (os error 1359)"
+  },
+  "read_after_rename_back": {
+   "error": "An internal error occurred. (os error 1359)"
+  },
+  "change": "allowed",
+  "read_after_change": {
+   "error": "An internal error occurred. (os error 1359)"
+  },
+  "delete": "allowed",
+  "read_after_delete": {
+   "error": "An internal error occurred. (os error 1359)"
+  },
+  "read_hydrated_after_delete": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-changes-big.zip\\big\\part00.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 3.1
+  },
+  "provider": {
+   "ready_ms": 42,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 1.3,
+     "t_ms": 1.6,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 6.1,
+     "t_ms": 9.2,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 4.5,
+     "event": "stopped",
+     "listed": 0,
+     "peak_working_set": 10350592,
+     "placeholders": 6,
+     "private_bytes": 2424832,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.3,
+     "t_ms": 215.4
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 9.5,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 2.9
+    },
+    {
+     "path": "big\\part01.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "big\\part02.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.2,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "big\\part03.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "big\\part04.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.0,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 6,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 6
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 4210688,
+   "free_after_stop_vs_start": -12279808,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-changes-solid.7z": {
+  "read_before": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-changes-solid.7z\\big\\part00.txt",
+   "first_byte_ms": 30.3,
+   "open_ms": 1.0,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 32.9
+  },
+  "rename": "allowed",
+  "read_after_rename": {
+   "error": "An internal error occurred. (os error 1359)"
+  },
+  "read_after_rename_back": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-changes-solid.7z\\big\\part02.txt",
+   "first_byte_ms": 78.9,
+   "open_ms": 0.5,
+   "sha256": "6e5759d1d1f13c9bf51e7d09cfe9b27ad9d22a7859cddd9227b90e5b36f115b8",
+   "total_ms": 81.5
+  },
+  "change": "allowed",
+  "read_after_change": {
+   "error": "An internal error occurred. (os error 1359)"
+  },
+  "delete": "allowed",
+  "read_after_delete": {
+   "error": "An internal error occurred. (os error 1359)"
+  },
+  "read_hydrated_after_delete": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-changes-solid.7z\\big\\part00.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 3.1
+  },
+  "provider": {
+   "ready_ms": 39,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 0.9,
+     "t_ms": 1.1,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 5.3,
+     "t_ms": 8.0,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 5.0,
+     "event": "stopped",
+     "listed": 0,
+     "peak_working_set": 12361728,
+     "placeholders": 6,
+     "private_bytes": 2256896,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.4,
+     "t_ms": 315.2
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 28.6,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 8.3
+    },
+    {
+     "path": "big\\part01.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "big\\part02.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 77.8,
+     "discarded": 8388608,
+     "first_transfer_ms": null,
+     "first_write_ms": 58.1
+    },
+    {
+     "path": "big\\part03.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    },
+    {
+     "path": "big\\part04.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": null,
+     "error": "archive source changed; reopen it before continuing",
+     "ms": 0.0,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 6,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 6
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 8392704,
+   "free_after_stop_vs_start": -10452992,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ }
+}

@@ -1,0 +1,63 @@
+{
+  "data": {
+    "encrypted": false,
+    "metadata_policy": {
+      "groups": [
+        {
+          "rules": [
+            {
+              "action": "preserve",
+              "description": "RAR 5 stores it to the nanosecond. RAR 4 stores local time in 2-second steps, from 1980 to 2107; a time outside that range is left out.",
+              "field": "modification_time"
+            },
+            {
+              "action": "preserve",
+              "description": "Unix permission bits; the archive records Unix as the system that made it.",
+              "field": "permissions"
+            },
+            {
+              "action": "drop",
+              "description": "Creation and access times are not stored.",
+              "field": "other_times"
+            },
+            {
+              "action": "drop",
+              "description": "Not stored.",
+              "field": "ownership_and_acls"
+            },
+            {
+              "action": "drop",
+              "description": "Not stored.",
+              "field": "extended_attributes_and_resource_forks"
+            },
+            {
+              "action": "unsupported",
+              "description": "Links and special files are skipped in the review.",
+              "field": "links_and_special_files"
+            }
+          ],
+          "scope": "disk_inputs"
+        }
+      ],
+      "operation": "create",
+      "platform": "macos",
+      "summary": "Each entry keeps its modification time and Unix permissions. Ownership, other times and extended attributes are not stored."
+    },
+    "metadata_revision": "c36ce09a2f6dee167f05c2317f020f2685fb5b0040eb831832cb63f87fb20a1a",
+    "names_encrypted": false,
+    "report": {
+      "bytes_written": 1024735063,
+      "destination": "big.rar",
+      "files": 631,
+      "folders": 10,
+      "format": "rar5",
+      "links": 0,
+      "post_commit_warnings": [],
+      "skipped": 0
+    },
+    "snapshot_id": "12866-18f2bcb48dd3a838-0",
+    "warnings": []
+  },
+  "kind": "create",
+  "schema_version": 2
+}

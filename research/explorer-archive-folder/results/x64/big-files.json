@@ -1,0 +1,942 @@
+{
+ "cfapi-shell-big.tar.gz": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\cfapi-shell-big.tar.gz\\big",
+   "first_ms": 4.0,
+   "folders": 0,
+   "total_ms": 4.0
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-big.tar.gz\\big\\part15.txt",
+   "first_byte_ms": 221.0,
+   "open_ms": 0.2,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 269.9
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-big.tar.gz\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 3.0
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-big.tar.gz\\big\\part00.txt",
+   "first_byte_ms": 34.8,
+   "open_ms": 0.2,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 47.3
+  },
+  "free_used_after_reads": 8400896,
+  "provider": {
+   "ready_ms": 215,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 137.0,
+     "t_ms": 137.3,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 187.5
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 2.2,
+     "event": "stopped",
+     "peak_working_set": 28200960,
+     "placeholders": 17,
+     "private_bytes": 4153344,
+     "remove": null,
+     "remove_ms": 1.0,
+     "t_ms": 603.7,
+     "unregister": null,
+     "unregister_ms": 10.5
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.tar.gz\\big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 220.3,
+     "discarded": 62940672,
+     "first_transfer_ms": 141.1,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.tar.gz\\big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 34.6,
+     "discarded": 3072,
+     "first_transfer_ms": 8.6,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.tar.gz",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.tar.gz\\big",
+     "count": 16,
+     "failed": 0,
+     "error": null,
+     "ms": 3.3,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 8400896,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "cfapi-shell-solid.7z": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\cfapi-shell-solid.7z\\big",
+   "first_ms": 3.9,
+   "folders": 0,
+   "total_ms": 3.9
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-solid.7z\\big\\part15.txt",
+   "first_byte_ms": 425.7,
+   "open_ms": 0.2,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 442.4
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-solid.7z\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 2.9
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-solid.7z\\big\\part00.txt",
+   "first_byte_ms": 49.7,
+   "open_ms": 0.2,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 65.5
+  },
+  "free_used_after_reads": 8400896,
+  "provider": {
+   "ready_ms": 67,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 1.0,
+     "t_ms": 1.2,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.2,
+     "event": "ready",
+     "t_ms": 49.8
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.1,
+     "event": "stopped",
+     "peak_working_set": 27975680,
+     "placeholders": 17,
+     "private_bytes": 3874816,
+     "remove": null,
+     "remove_ms": 1.0,
+     "t_ms": 666.4,
+     "unregister": null,
+     "unregister_ms": 12.5
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.7z\\big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 425.5,
+     "discarded": 62914560,
+     "first_transfer_ms": 387.4,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.7z\\big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 49.6,
+     "discarded": 0,
+     "first_transfer_ms": 12.9,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.7z",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.7z\\big",
+     "count": 16,
+     "failed": 0,
+     "error": null,
+     "ms": 3.2,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 8400896,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "cfapi-shell-solid.rar": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\cfapi-shell-solid.rar\\big",
+   "first_ms": 3.6,
+   "folders": 0,
+   "total_ms": 3.6
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-solid.rar\\big\\part15.txt",
+   "first_byte_ms": 131.2,
+   "open_ms": 0.2,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 158.9
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-solid.rar\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 3.0
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-solid.rar\\big\\part00.txt",
+   "first_byte_ms": 34.6,
+   "open_ms": 0.2,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 51.2
+  },
+  "free_used_after_reads": 8400896,
+  "provider": {
+   "ready_ms": 60,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 1.3,
+     "t_ms": 1.6,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.0,
+     "event": "ready",
+     "t_ms": 49.2
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.2,
+     "event": "stopped",
+     "peak_working_set": 47915008,
+     "placeholders": 17,
+     "private_bytes": 7643136,
+     "remove": null,
+     "remove_ms": 1.0,
+     "t_ms": 365.9,
+     "unregister": null,
+     "unregister_ms": 12.4
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.rar\\big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 130.8,
+     "discarded": 62914560,
+     "first_transfer_ms": 101.4,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.rar\\big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 34.5,
+     "discarded": 0,
+     "first_transfer_ms": 16.0,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.rar",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-solid.rar\\big",
+     "count": 16,
+     "failed": 0,
+     "error": null,
+     "ms": 2.9,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 8400896,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "cfapi-shell-big.zip": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\cfapi-shell-big.zip\\big",
+   "first_ms": 3.9,
+   "folders": 0,
+   "total_ms": 3.9
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-big.zip\\big\\part15.txt",
+   "first_byte_ms": 33.8,
+   "open_ms": 0.2,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 54.7
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-big.zip\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 2.9
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\cfapi-shell-big.zip\\big\\part00.txt",
+   "first_byte_ms": 36.1,
+   "open_ms": 0.2,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 56.5
+  },
+  "free_used_after_reads": 8400896,
+  "provider": {
+   "ready_ms": 69,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 1.4,
+     "t_ms": 1.6,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.1,
+     "event": "ready",
+     "t_ms": 49.1
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.1,
+     "event": "stopped",
+     "peak_working_set": 25976832,
+     "placeholders": 17,
+     "private_bytes": 3973120,
+     "remove": null,
+     "remove_ms": 1.0,
+     "t_ms": 262.8,
+     "unregister": null,
+     "unregister_ms": 11.4
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.zip\\big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 33.6,
+     "discarded": 0,
+     "first_transfer_ms": 6.7,
+     "first_write_ms": null
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.zip\\big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 35.9,
+     "discarded": 0,
+     "first_transfer_ms": 8.4,
+     "first_write_ms": null
+    }
+   ],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.zip",
+     "count": 1,
+     "failed": 0,
+     "error": null,
+     "ms": 0.4,
+     "process": "archive-folder-probe.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-big.zip\\big",
+     "count": 16,
+     "failed": 0,
+     "error": null,
+     "ms": 3.2,
+     "process": "archive-folder-probe.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 8400896,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-big.tar.gz": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\projfs-big.tar.gz\\big",
+   "first_ms": 1.0,
+   "folders": 0,
+   "total_ms": 1.1
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-big.tar.gz\\big\\part15.txt",
+   "first_byte_ms": 121.9,
+   "open_ms": 0.8,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 124.5
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-big.tar.gz\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 2.9
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-big.tar.gz\\big\\part00.txt",
+   "first_byte_ms": 9.8,
+   "open_ms": 0.6,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 12.4
+  },
+  "free_used_after_reads": 8388608,
+  "provider": {
+   "ready_ms": 166,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 134.0,
+     "t_ms": 134.3,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 15.3,
+     "t_ms": 151.6,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 3.9,
+     "event": "stopped",
+     "listed": 16,
+     "peak_working_set": 12156928,
+     "placeholders": 3,
+     "private_bytes": 2633728,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.3,
+     "t_ms": 457.7
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 120.4,
+     "discarded": 62940672,
+     "first_transfer_ms": null,
+     "first_write_ms": 114.8
+    },
+    {
+     "path": "big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 8.6,
+     "discarded": 3072,
+     "first_transfer_ms": null,
+     "first_write_ms": 2.8
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 3,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 3
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 8388608,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-solid.7z": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\projfs-solid.7z\\big",
+   "first_ms": 1.8,
+   "folders": 0,
+   "total_ms": 2.1
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-solid.7z\\big\\part15.txt",
+   "first_byte_ms": 410.2,
+   "open_ms": 1.3,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 412.8
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-solid.7z\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 2.9
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-solid.7z\\big\\part00.txt",
+   "first_byte_ms": 29.1,
+   "open_ms": 0.6,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 31.7
+  },
+  "free_used_after_reads": 8388608,
+  "provider": {
+   "ready_ms": 24,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 0.9,
+     "t_ms": 1.2,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 6.2,
+     "t_ms": 8.8,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 3.5,
+     "event": "stopped",
+     "listed": 16,
+     "peak_working_set": 12361728,
+     "placeholders": 3,
+     "private_bytes": 2240512,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.4,
+     "t_ms": 615.3
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 408.0,
+     "discarded": 62914560,
+     "first_transfer_ms": null,
+     "first_write_ms": 388.4
+    },
+    {
+     "path": "big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 28.0,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 8.2
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 3,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 3
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 8388608,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-solid.rar": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\projfs-solid.rar\\big",
+   "first_ms": 0.8,
+   "folders": 0,
+   "total_ms": 0.9
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-solid.rar\\big\\part15.txt",
+   "first_byte_ms": 109.1,
+   "open_ms": 0.8,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 111.6
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-solid.rar\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 2.9
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-solid.rar\\big\\part00.txt",
+   "first_byte_ms": 12.4,
+   "open_ms": 0.6,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 15.0
+  },
+  "free_used_after_reads": 8388608,
+  "provider": {
+   "ready_ms": 38,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 1.2,
+     "t_ms": 1.4,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 26.2,
+     "t_ms": 29.1,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 3.4,
+     "event": "stopped",
+     "listed": 16,
+     "peak_working_set": 31764480,
+     "placeholders": 3,
+     "private_bytes": 4579328,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.3,
+     "t_ms": 336.1
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 107.6,
+     "discarded": 62914560,
+     "first_transfer_ms": null,
+     "first_write_ms": 106.5
+    },
+    {
+     "path": "big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 11.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 10.2
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 3,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 3
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 8388608,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-big.zip": {
+  "list": {
+   "count": 16,
+   "dir": "C:\\afp\\roots\\projfs-big.zip\\big",
+   "first_ms": 0.9,
+   "folders": 0,
+   "total_ms": 1.0
+  },
+  "last_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-big.zip\\big\\part15.txt",
+   "first_byte_ms": 10.3,
+   "open_ms": 0.7,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 12.9
+  },
+  "last_warm": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-big.zip\\big\\part15.txt",
+   "first_byte_ms": 0.3,
+   "open_ms": 0.1,
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295",
+   "total_ms": 2.9
+  },
+  "first_cold": {
+   "bytes": 4194304,
+   "file": "C:\\afp\\roots\\projfs-big.zip\\big\\part00.txt",
+   "first_byte_ms": 10.1,
+   "open_ms": 0.6,
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506",
+   "total_ms": 12.7
+  },
+  "free_used_after_reads": 8388608,
+  "provider": {
+   "ready_ms": 47,
+   "opened": [
+    {
+     "entries": 17,
+     "event": "opened",
+     "open_ms": 1.3,
+     "t_ms": 1.6,
+     "tree": {
+      "files": 16,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 17,
+      "renamed": []
+     },
+     "tree_ms": 0.0
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 20.6,
+     "t_ms": 23.7,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 3.5,
+     "event": "stopped",
+     "listed": 16,
+     "peak_working_set": 10366976,
+     "placeholders": 3,
+     "private_bytes": 2265088,
+     "remove": null,
+     "remove_ms": 0.5,
+     "stop_ms": 0.3,
+     "t_ms": 229.3
+    }
+   ],
+   "data_requests": [
+    {
+     "path": "big\\part15.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 9.1,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 2.8
+    },
+    {
+     "path": "big\\part00.txt",
+     "process": "archive-folder-probe.exe",
+     "bytes": 4194304,
+     "error": null,
+     "ms": 8.9,
+     "discarded": 0,
+     "first_transfer_ms": null,
+     "first_write_ms": 2.7
+    }
+   ],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 3,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "archive-folder-probe.exe",
+     "Count": 3
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 8388608,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ }
+}

@@ -21,6 +21,13 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 LICENSES = ROOT / "licenses"
 VERSION = "cargo-about 0.9.3"
+# ArcForge's builds of other projects' crates, published under ArcForge's
+# prefix; their notices are their own, not ArcForge's LICENSE.
+FORKS = ("arcforge-rars@", "arcforge-zip@", "arcforge-sevenz-rust2@", "arcforge-lzma-rust2@")
+
+
+def own(name: str) -> bool:
+    return name.startswith("arcforge") and not name.startswith(FORKS)
 
 
 def digest(path: Path) -> str:
@@ -119,7 +126,7 @@ def main() -> None:
                 package = packages[name]
                 directory = Path(package["manifest_path"]).parent
                 notices = [p for p in directory.iterdir() if p.is_file() and re.search(r"licen[sc]e|copying|notice|copyright", p.name, re.I)]
-                if not notices and name not in upstream and name not in metadata_only and not name.startswith("arcforge"):
+                if not notices and name not in upstream and name not in metadata_only and not own(name):
                     missing.append(name)
     if missing:
         raise SystemExit("Review missing upstream notices before regenerating: " + ", ".join(sorted(set(missing))))
@@ -141,7 +148,7 @@ def main() -> None:
         if package.get("authors"):
             notices.append("Manifest authors (not a substituted copyright notice): " + "; ".join(package["authors"]) + ".\n\n")
         candidates = sorted(p for p in directory.rglob("*") if p.is_file() and re.search(r"licen[sc]e|copying|notice|copyright", p.relative_to(directory).as_posix(), re.I) and p.stat().st_size < 1_000_000)
-        if name.startswith("arcforge"):
+        if own(name):
             candidates = [ROOT / "LICENSE"]
         for candidate in candidates:
             raw = candidate.read_bytes()
@@ -237,6 +244,8 @@ def main() -> None:
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
     files += [ROOT / "vendor/egui-wgpu/Cargo.toml", ROOT / "vendor/egui-wgpu/LICENSE-MIT"]
     files += [ROOT / "vendor/sevenz-rust2/Cargo.toml", ROOT / "vendor/sevenz-rust2/LICENSE"]
+    files += [ROOT / "vendor/lzma-rust2/Cargo.toml", ROOT / "vendor/lzma-rust2/LICENSE"]
+    files += [ROOT / "vendor/zip/Cargo.toml", ROOT / "vendor/zip/LICENSE"]
     files += [ROOT / "vendor/smithay-clipboard/Cargo.toml", ROOT / "vendor/smithay-clipboard/LICENSE"]
     files += [p for p in LICENSES.rglob("*") if p.is_file() and p.name != "dependencies.lock.json"]
     for optional in [ROOT / ".gitattributes", ROOT / "rust-toolchain.toml"]:

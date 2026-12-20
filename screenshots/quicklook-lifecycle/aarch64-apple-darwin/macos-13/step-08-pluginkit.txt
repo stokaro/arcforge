@@ -1,0 +1,3 @@
+$ pluginkit -m -A -D -v -i com.stokaro.arcforge.quicklook
++    com.stokaro.arcforge.quicklook(0.1.0)	30D29351-9807-4C9C-870D-0F90DCCE6572	2026-12-19 17:21:55 +0000	/Applications/ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex
+ (1 plug-in)

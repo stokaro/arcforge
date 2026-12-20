@@ -233,5 +233,15 @@ class SafetyTests(unittest.TestCase):
             self.assertFalse((Path(directory) / "report").exists())
 
 
+class LegacyRouteTests(unittest.TestCase):
+    def test_system_preferences_through_macos_12(self):
+        self.assertEqual(check.legacy_settings_route(12), "System Preferences > Extensions > Quick Look")
+
+    def test_system_settings_on_macos_13_and_14(self):
+        for major in (13, 14):
+            self.assertEqual(check.legacy_settings_route(major),
+                             "System Settings > Privacy & Security > Extensions > Quick Look")
+
+
 if __name__ == "__main__":
     unittest.main()

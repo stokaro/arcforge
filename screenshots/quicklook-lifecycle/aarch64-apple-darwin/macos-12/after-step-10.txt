@@ -1,0 +1,15 @@
+$ pluginkit -m -A -D -v -p com.apple.quicklook.preview
+     com.apple.reminders.quicklookextension(7.0)	E6CEA876-51B4-4AE0-BB88-519B2284AFE7	2022-09-07 19:45:46 +0000	/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex
+     com.apple.OFDPreview(1.1)	AD834F44-5233-49E1-9049-A1B1B3C08F1B	2022-09-07 19:45:33 +0000	/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex
+     com.apple.osanalytics.IPSExtension(1.0)	23390DB5-D030-4FE1-96A9-A5CDD7D55472	2022-09-07 19:45:33 +0000	/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex
+     com.apple.Notes.QuickLookExtension(4.9)	7AEB9405-63B2-4C3C-B6B3-F9CC962AAAA3	2022-09-07 19:45:45 +0000	/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex
+     com.apple.mail.MailQuickLookExtension(1.0)	5EB1DC85-F2C5-407B-BBC0-4BF218A01698	2022-09-07 19:45:45 +0000	/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex
+     com.apple.HydraQLPreviewExtension(1.0)	8815F9AA-A77B-49C6-A881-9AD5179A1BE4	2022-09-07 19:45:33 +0000	/System/Library/PrivateFrameworks/Hydra.framework/PlugIns/HydraQLPreviewExtension.appex
+     com.apple.QuickLookUIFramework.QLPreviewGenerationExtension(1.0)	07B3A1E0-4FBE-4734-ACAB-EE3658C2B54A	2022-09-07 19:45:33 +0000	/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex
+     com.apple.RAQLPreviewExtension(1.0)	B7660288-ECAC-43FE-9A64-5D5E77C0D01A	2022-09-07 19:45:33 +0000	/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex
+     com.apple.podcasts.MacQuicklookExtension(1.1.0)	75D9FEEA-4EC9-4A74-B053-86E8D597D0CE	2022-09-07 19:45:45 +0000	/System/Applications/Podcasts.app/Contents/PlugIns/MacQuicklookExtension.appex
+     com.apple.Safari.SafariQuickLookPreview(15.6.1)	8CA55153-F566-4AE4-86C9-B5CE26C7BF6C	2022-09-07 19:45:46 +0000	/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex
+     com.apple.SceneKitQLPreviewExtension(1.0)	22C90870-FF23-4458-A190-C3C1A26962FF	2022-09-07 19:45:33 +0000	/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex
+     com.apple.CoreHapticsTools.QLPreviewExtension(0)	57691E7E-AA96-48EB-B542-B3A44FE649B7	2022-09-07 19:45:33 +0000	/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex
+     com.apple.shortcuts.QuickLookExtension(1.0)	3CAFBEAC-9E02-44FC-BFA4-8F63DE513F36	2022-09-07 19:45:45 +0000	/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex
+ (13 plug-ins)

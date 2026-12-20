@@ -1,0 +1,15 @@
+{
+ "caption": "Microsoft Windows 11 Enterprise",
+ "build": "26200",
+ "ubr": 10251,
+ "display_version": "25H2",
+ "architecture": "ARM 64-bit Processor",
+ "edition": "Enterprise",
+ "installation": "Client",
+ "elevated": true,
+ "screen": "1024x768",
+ "cldflt": "SERVICE_NAME: cldflt \r\n        TYPE               : 2  FILE_SYSTEM_DRIVER  \r\n        STATE              : 4  RUNNING \r\n                                (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)\r\n        WIN32_EXIT_CODE    : 0  (0x0)\r\n        SERVICE_EXIT_CODE  : 0  (0x0)\r\n        CHECKPOINT         : 0x0\r\n        WAIT_HINT          : 0x0",
+ "search_service": "Status StartType\r\n ------ ---------\r\nRunning Automatic",
+ "defender": "RealTimeProtectionEnabled AMProductVersion\r\n------------------------- ----------------\r\n                     True 4.18.26110.10",
+ "probe_sha256": "AD710D604752994561FA258D2A2139CD75FE4212B35D71F85D5A5F9111563B57"
+}

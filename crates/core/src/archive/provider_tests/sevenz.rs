@@ -662,7 +662,7 @@ fn a_fifo_put_at_the_archive_path_is_never_waited_on() {
 
 /// `bytes` with the start header's CRC-32s written again after a change to
 /// the next header.
-fn with_start_header_crcs(mut bytes: Vec<u8>) -> Vec<u8> {
+pub(super) fn with_start_header_crcs(mut bytes: Vec<u8>) -> Vec<u8> {
     let offset =
         32 + usize::try_from(u64::from_le_bytes(bytes[12..20].try_into().unwrap())).unwrap();
     let size = usize::try_from(u64::from_le_bytes(bytes[20..28].try_into().unwrap())).unwrap();
@@ -673,7 +673,7 @@ fn with_start_header_crcs(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-fn next_header(bytes: &[u8]) -> usize {
+pub(super) fn next_header(bytes: &[u8]) -> usize {
     32 + usize::try_from(u64::from_le_bytes(bytes[12..20].try_into().unwrap())).unwrap()
 }
 

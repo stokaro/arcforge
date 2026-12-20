@@ -1,0 +1,235 @@
+{
+ "cfapi-shell-explorer-flat": {
+  "explorer": {
+   "path": "C:\\afp\\roots\\cfapi-shell-explorer-flat\\files",
+   "title": "files - File Explorer",
+   "window_ms": 314,
+   "count_ms": 23157,
+   "count": 100000,
+   "last_status": "100,000 items",
+   "expected": 100000,
+   "explorer_before": {
+    "processes": 13,
+    "working_set": 1784848384,
+    "private_bytes": 559452160
+   },
+   "explorer_after": {
+    "processes": 14,
+    "working_set": 1963311104,
+    "private_bytes": 643850240
+   },
+   "window_process": {
+    "id": 2076,
+    "working_set": 181792768,
+    "private_bytes": 87502848,
+    "peak_working_set": 198017024
+   },
+   "large_icons": null
+  },
+  "provider": {
+   "ready_ms": 1043,
+   "opened": [
+    {
+     "entries": 100002,
+     "event": "opened",
+     "open_ms": 818.1,
+     "t_ms": 936.0,
+     "tree": {
+      "files": 100001,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 100002,
+      "renamed": []
+     },
+     "tree_ms": 117.1
+    }
+   ],
+   "ready": [
+    {
+     "connect_ms": 1.3,
+     "event": "ready",
+     "t_ms": 1023.7
+    }
+   ],
+   "stopped": [
+    {
+     "disconnect": null,
+     "disconnect_ms": 0.2,
+     "event": "stopped",
+     "peak_working_set": 189718528,
+     "placeholders": 100002,
+     "private_bytes": 160931840,
+     "remove": null,
+     "remove_ms": 2.2,
+     "t_ms": 69558.6,
+     "unregister": null,
+     "unregister_ms": 42375.5
+    }
+   ],
+   "data_requests": [],
+   "placeholder_fetches": [
+    {
+     "path": "\\afp\\roots\\cfapi-shell-explorer-flat",
+     "count": 2,
+     "failed": 0,
+     "error": null,
+     "ms": 0.6,
+     "process": "\\Device\\…\\Windows\\explorer.exe"
+    },
+    {
+     "path": "\\afp\\roots\\cfapi-shell-explorer-flat\\files",
+     "count": 100000,
+     "failed": 0,
+     "error": null,
+     "ms": 21948.7,
+     "process": "\\Device\\…\\Windows\\explorer.exe"
+    }
+   ],
+   "projfs_placeholders": 0,
+   "projfs_placeholder_processes": [],
+   "denied": [],
+   "free_used_while_mounted": 23343104,
+   "free_after_stop_vs_start": 3936256,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "projfs-explorer-flat": {
+  "explorer": {
+   "path": "C:\\afp\\roots\\projfs-explorer-flat\\files",
+   "title": "files - File Explorer",
+   "window_ms": 943,
+   "count_ms": 1305,
+   "count": 100000,
+   "last_status": "100,000 items",
+   "expected": 100000,
+   "explorer_before": {
+    "processes": 14,
+    "working_set": 1918689280,
+    "private_bytes": 589762560
+   },
+   "explorer_after": {
+    "processes": 15,
+    "working_set": 2098581504,
+    "private_bytes": 674705408
+   },
+   "window_process": {
+    "id": 7840,
+    "working_set": 179789824,
+    "private_bytes": 84803584,
+    "peak_working_set": 179826688
+   },
+   "large_icons": null
+  },
+  "provider": {
+   "ready_ms": 998,
+   "opened": [
+    {
+     "entries": 100002,
+     "event": "opened",
+     "open_ms": 808.6,
+     "t_ms": 914.8,
+     "tree": {
+      "files": 100001,
+      "folders": 1,
+      "left_out": [],
+      "nodes": 100002,
+      "renamed": []
+     },
+     "tree_ms": 105.5
+    }
+   ],
+   "ready": [
+    {
+     "event": "ready",
+     "mark_ms": 0.2,
+     "start_ms": 28.1,
+     "t_ms": 959.2,
+     "write_alignment": 512
+    }
+   ],
+   "stopped": [
+    {
+     "empty_ms": 1.9,
+     "event": "stopped",
+     "listed": 300002,
+     "peak_working_set": 164225024,
+     "placeholders": 1,
+     "private_bytes": 163680256,
+     "remove": null,
+     "remove_ms": 0.6,
+     "stop_ms": 0.4,
+     "t_ms": 5282.3
+    }
+   ],
+   "data_requests": [],
+   "placeholder_fetches": [],
+   "projfs_placeholders": 1,
+   "projfs_placeholder_processes": [
+    {
+     "Name": "\\Device\\…\\Windows\\explorer.exe",
+     "Count": 1
+    }
+   ],
+   "denied": [],
+   "free_used_while_mounted": 0,
+   "free_after_stop_vs_start": 0,
+   "root_left": false,
+   "killed": false,
+   "exit_code": null
+  }
+ },
+ "builtin-zip-flat": {
+  "path": "C:\\afp\\fixtures\\flat-100k.zip\\files",
+  "title": "files - File Explorer",
+  "window_ms": 14549,
+  "count_ms": 16502,
+  "count": 100000,
+  "last_status": "100,000 items",
+  "expected": 100000,
+  "explorer_before": {
+   "processes": 15,
+   "working_set": 2055798784,
+   "private_bytes": 631730176
+  },
+  "explorer_after": {
+   "processes": 16,
+   "working_set": 2278952960,
+   "private_bytes": 858071040
+  },
+  "window_process": {
+   "id": 6220,
+   "working_set": 205500416,
+   "private_bytes": 159260672,
+   "peak_working_set": 205500416
+  },
+  "large_icons": null
+ },
+ "builtin-tar-flat": {
+  "path": "C:\\afp\\fixtures\\flat-100k.tar\\files",
+  "title": "files - File Explorer",
+  "window_ms": 978,
+  "count_ms": 1786,
+  "count": 100000,
+  "last_status": "100,000 items",
+  "expected": 100000,
+  "explorer_before": {
+   "processes": 16,
+   "working_set": 2248413184,
+   "private_bytes": 832069632
+  },
+  "explorer_after": {
+   "processes": 17,
+   "working_set": 2437910528,
+   "private_bytes": 878727168
+  },
+  "window_process": {
+   "id": 8956,
+   "working_set": 186544128,
+   "private_bytes": 93487104,
+   "peak_working_set": 186691584
+  },
+  "large_icons": null
+ }
+}

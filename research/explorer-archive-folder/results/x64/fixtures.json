@@ -1,0 +1,37 @@
+{
+ "big": {
+  "archives": [
+   {
+    "archive": "big.tar.gz",
+    "bytes": 12286541,
+    "create_ms": 4033
+   },
+   {
+    "archive": "solid.7z",
+    "bytes": 10449672,
+    "create_ms": 27131
+   },
+   {
+    "archive": "solid.rar",
+    "bytes": 12138153,
+    "create_ms": 3526
+   },
+   {
+    "archive": "big.zip",
+    "bytes": 12291666,
+    "create_ms": 3825
+   }
+  ],
+  "file_bytes": 4194304,
+  "files": 16,
+  "first": {
+   "path": "big/part00.txt",
+   "sha256": "ee35c7b59879c4cb0fccefed14626ff1cc67e209b4a77a58032e08bb6d698506"
+  },
+  "last": {
+   "path": "big/part15.txt",
+   "sha256": "60a887aaa6272170115d5dd4b43a2d0cdefdc0bbe5bed376a34c31b250cf5295"
+  }
+ },
+ "flat_files": 100000
+}

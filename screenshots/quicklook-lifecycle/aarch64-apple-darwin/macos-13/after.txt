@@ -1,0 +1,17 @@
+$ pluginkit -m -A -D -v -p com.apple.quicklook.preview
+     com.apple.RAQLPreviewExtension(1.0)	04CC6CAD-73AB-43BC-BFC6-E95A52CCA888	2025-02-15 21:57:53 +0000	/System/Library/PrivateFrameworks/AssetViewer.framework/PlugIns/RAQLPreviewExtension.appex
+     com.apple.SceneKitQLPreviewExtension(1.0)	DB5A9681-16A0-45CE-8BEB-1EB9A66130F1	2025-02-15 21:57:53 +0000	/System/Library/Frameworks/SceneKit.framework/PlugIns/SceneKitQLPreviewExtension.appex
+     com.apple.HydraQLPreviewExtension(1.0)	68A848EB-1088-4720-B482-CF7B03FE5017	2025-02-15 21:57:53 +0000	/System/Library/PrivateFrameworks/Hydra.framework/PlugIns/HydraQLPreviewExtension.appex
+     com.apple.QuickLookUIFramework.QLPreviewGenerationExtension(1.0)	1C5838B9-D604-4A4E-A09C-0443E0DB4CC9	2025-02-15 21:57:54 +0000	/System/Library/Frameworks/QuickLookUI.framework/Versions/A/PlugIns/QLPreviewGenerationExtension.appex
+     com.apple.CoreHapticsTools.QLPreviewExtension(0)	9F7559F4-2F46-4282-ADFD-7073D92744D7	2025-02-15 21:57:53 +0000	/System/Library/PrivateFrameworks/CoreHapticsTools.framework/PlugIns/HapticsQLPreviewExtension.appex
+     com.apple.mail.MailQuickLookExtension(1.0)	E205FBF1-D9E5-4A93-88F1-72BBAB86FAAE	2025-02-15 21:57:56 +0000	/System/Applications/Mail.app/Contents/PlugIns/MailQuickLookExtension.appex
+     com.apple.Notes.QuickLookExtension(4.10)	EB694215-DA0E-4721-AF7F-84DF819CD9A5	2025-02-15 21:57:56 +0000	/System/Applications/Notes.app/Contents/PlugIns/com.apple.Notes.QuickLookExtension.appex
+     com.apple.shortcuts.QuickLookExtension(6.0)	768901D3-4CA8-4910-A21D-B5520EC468D2	2025-02-15 21:57:56 +0000	/System/Applications/Shortcuts.app/Contents/PlugIns/QuickLookExtension.appex
+     com.apple.podcasts.MacQuicklookExtension(1.1.0)	65E5294E-E27C-4654-A307-AF781309156B	2025-02-15 21:57:56 +0000	/System/Applications/Podcasts.app/Contents/PlugIns/MacQuicklookExtension.appex
+     com.apple.CalendarUI.SpotlightEventPreview(1)	52AD2D8C-203E-4F9F-B7E0-39B671A8F5F9	2025-02-15 21:57:53 +0000	/System/Library/PrivateFrameworks/CalendarUI.framework/Versions/A/PlugIns/SpotlightEventPreview.appex
+     com.apple.OFDPreview(1.0)	74929B81-BCE3-4234-A78C-E99DFEB65D36	2025-02-15 21:57:54 +0000	/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/PlugIns/OFD_Preview.appex
+     com.apple.tips.TipsAppQuicklook-macOS(9.0)	529C6ED8-1D04-462B-9CBD-97584F0DCF7E	2025-02-15 21:57:56 +0000	/System/Library/CoreServices/Tips.app/Contents/PlugIns/TipsAppQuicklook-macOS.appex
+     com.apple.osanalytics.IPSExtension(1.0)	DA647B4B-669C-4300-93AF-91C0B0159682	2025-02-15 21:57:53 +0000	/System/Library/PrivateFrameworks/OSAnalytics.framework/PlugIns/IPSExtension.appex
+     com.apple.reminders.quicklookextension(7.0)	0BEFA2B6-B5F6-4158-A9A9-1F1044069C0C	2025-02-15 21:57:57 +0000	/System/Applications/Reminders.app/Contents/PlugIns/RemindersQuickLookExtension.appex
+     com.apple.Safari.SafariQuickLookPreview(16.6)	CAC25369-9902-413C-88E6-CA73699E8FD5	2025-02-15 21:57:57 +0000	/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/PlugIns/SafariQuickLookPreview.appex
+ (15 plug-ins)

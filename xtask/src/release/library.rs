@@ -557,7 +557,7 @@ mod tests {
         let manifest = rust_manifest(&root)?;
         assert!(manifest.contains("[patch.crates-io]"), "{manifest}");
         assert!(!manifest.contains("path = \"vendor/"), "{manifest}");
-        assert!(manifest.contains("/vendor/lzma-rust2\""), "{manifest}");
+        assert!(manifest.contains("/vendor/eframe\""), "{manifest}");
         assert!(manifest.trim_end().ends_with("[workspace]"), "{manifest}");
         Ok(())
     }
