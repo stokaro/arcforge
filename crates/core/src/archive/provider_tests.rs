@@ -34,6 +34,7 @@ mod conversion;
 mod copies;
 mod created_links;
 mod creation;
+mod decoded_cache;
 mod direct_mode;
 mod editions;
 mod encrypted_creation;
@@ -42,6 +43,7 @@ mod explicit_write_limits;
 mod filtered_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod firmware;
+mod folder_index;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod inno;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -59,6 +61,7 @@ mod nsis;
 mod object_views;
 mod open_stages;
 mod portable_cleanup;
+mod positioned;
 mod recovery;
 mod replacement;
 mod rewrite_metadata;

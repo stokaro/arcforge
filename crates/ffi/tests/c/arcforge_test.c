@@ -296,6 +296,115 @@ static void check_create(arcforge_job *job) {
   CHECK(!exists(at("bad.zip")), "a refused create left bad.zip");
 }
 
+static void check_folder(arcforge_job *job, const arcforge_archive *archive) {
+  arcforge_folder *tree = NULL;
+  expect(job, arcforge_archive_folder(job, archive, 99, &tree),
+         ARCFORGE_STATUS_INVALID_ARGUMENT, "reject an unknown folder profile");
+  CHECK(tree == NULL, "a failed folder build published a handle");
+  expect(job, arcforge_archive_folder(job, archive,
+                                     ARCFORGE_FOLDER_PLATFORM_WINDOWS, &tree),
+         ARCFORGE_STATUS_OK, "build a read-only archive folder");
+  if (tree == NULL) {
+    return;
+  }
+  arcforge_folder_item item;
+  const uint64_t root = ARCFORGE_FOLDER_ROOT;
+  const uint64_t input = arcforge_folder_lookup(tree, root, "INPUT");
+  const uint64_t doc = arcforge_folder_lookup(tree, input, "README.TXT");
+  CHECK(input && doc && arcforge_folder_child(tree, root, 0) == input,
+        "resolve implicit or explicit parent");
+  CHECK(arcforge_folder_get(tree, doc, &item) == ARCFORGE_STATUS_OK &&
+            item.parent == input && item.id == doc &&
+            item.kind == ARCFORGE_ENTRY_KIND_FILE &&
+            item.name_length == 10 && memcmp(item.name, "readme.txt", 10) == 0 &&
+            (item.flags & ARCFORGE_FOLDER_HAS_SIZE) && item.size == 20 &&
+            (item.flags & ARCFORGE_FOLDER_HAS_ENTRY) &&
+            arcforge_folder_for_entry(tree, item.entry_id) == doc,
+        "ordinary file, metadata and original entry");
+  CHECK(arcforge_folder_get(tree, root, &item) == ARCFORGE_STATUS_OK &&
+            !item.parent && item.child_count == 1 &&
+            !(item.flags & ARCFORGE_FOLDER_HAS_ENTRY),
+        "root with one child");
+  CHECK(arcforge_folder_get(tree, root, NULL) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_folder_get(tree, 0, &item) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_folder_get(NULL, root, &item) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT,
+        "refuse an invalid result or unknown handle");
+  CHECK(!arcforge_folder_for_entry(tree, UINT64_MAX) &&
+            !arcforge_folder_lookup(tree, root, "input/readme.txt") &&
+            !arcforge_folder_lookup(tree, root, NULL) &&
+            !arcforge_folder_child(tree, root, SIZE_MAX) &&
+            !arcforge_folder_child(tree, doc, 0),
+        "missing items and invalid indices have no ID");
+  CHECK(!arcforge_folder_omission_count(tree), "unexpected omission");
+  arcforge_folder_free(tree);
+  arcforge_folder_free(NULL);
+}
+
+static void check_cache(arcforge_job *job, arcforge_cache *cache,
+                        uint64_t readme, uint64_t large) {
+  unsigned char buffer[12];
+  memset(buffer, 0xcc, sizeof buffer);
+  bool hit = true;
+  size_t count = 99;
+  uint64_t decoded = 99;
+  CHECK(arcforge_cache_read_at(job, cache, readme, 0, buffer, sizeof buffer,
+                              &count, &hit) == ARCFORGE_STATUS_OK &&
+            !hit && !count && buffer[0] == 0xcc,
+        "an unprepared cache does not decode on a miss");
+  CHECK(arcforge_cache_prepare(job, cache, NULL, 1, &decoded) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT && !decoded &&
+            arcforge_cache_prepare(job, cache, &readme, 1, NULL) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_cache_prepare(job, NULL, &readme, 1, &decoded) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT,
+        "invalid cache arguments");
+  CHECK(arcforge_cache_read_at(job, cache, UINT64_MAX, 0, buffer, 1, &count,
+                              &hit) == ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            !hit && !count,
+        "an unknown entry is an error, not a miss");
+  expect(job, arcforge_cache_prepare(job, cache, &readme, 1, &decoded),
+         ARCFORGE_STATUS_OK, "decode after closing the archive");
+  CHECK(decoded == 1 && arcforge_cache_files(cache) == 1 &&
+            arcforge_cache_bytes(cache) == 20,
+        "one complete copy");
+  CHECK(arcforge_cache_prepare(job, cache, &readme, 1, &decoded) ==
+            ARCFORGE_STATUS_OK && decoded == 0,
+        "the same entry does not decode twice");
+  CHECK(arcforge_cache_prepare(job, cache, &large, 1, &decoded) ==
+            ARCFORGE_STATUS_LIMIT_EXCEEDED &&
+            !decoded && arcforge_cache_bytes(cache) == 20,
+        "an oversize request does not evict the earlier entry");
+  CHECK(arcforge_cache_read_at(job, cache, readme, 11, buffer, sizeof buffer,
+                              &count, &hit) == ARCFORGE_STATUS_OK &&
+            hit && count == 9 && memcmp(buffer, "arcforge\n", 9) == 0 &&
+            buffer[9] == 0xcc,
+        "a short read of the prepared bytes");
+  CHECK(arcforge_cache_read_at(job, cache, readme, 20, buffer, sizeof buffer,
+                              &count, &hit) == ARCFORGE_STATUS_OK &&
+            hit && count == 0 &&
+            arcforge_cache_read_at(job, cache, readme, 0, NULL, 0, &count,
+                                   &hit) == ARCFORGE_STATUS_OK && hit && !count,
+        "EOF and empty requests are hits");
+  CHECK(arcforge_cache_read_at(job, cache, readme, 0, NULL, 1, &count, &hit) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT && !hit && !count &&
+            arcforge_cache_read_at(job, cache, readme, 0, buffer, 1, NULL,
+                                   &hit) == ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_cache_read_at(job, cache, readme, 0, buffer, 1, &count,
+                                   NULL) == ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            buffer[0] == 'a',
+        "invalid read arguments preserve the buffer");
+  arcforge_cache_clear(cache);
+  CHECK(!arcforge_cache_files(cache) && !arcforge_cache_bytes(cache) &&
+            arcforge_cache_read_at(job, cache, readme, 0, buffer, 1, &count,
+                                   &hit) == ARCFORGE_STATUS_OK && !hit && !count,
+        "clear releases the copy");
+  arcforge_cache_free(cache);
+  arcforge_cache_free(NULL);
+}
+
 static void check_listing(arcforge_job *job, const char *name,
                           const char *format) {
   arcforge_archive *archive = NULL;
@@ -304,6 +413,7 @@ static void check_listing(arcforge_job *job, const char *name,
   if (archive == NULL) {
     return;
   }
+  check_folder(job, archive);
   CHECK(strcmp(arcforge_archive_format(archive), format) == 0,
         "%s has format %s", name, arcforge_archive_format(archive));
   arcforge_entry entry;
@@ -315,9 +425,11 @@ static void check_listing(arcforge_job *job, const char *name,
         "readme.txt size %llu", (unsigned long long)entry.size);
   CHECK(entry.path_length == strlen("input/readme.txt"), "path length %zu",
         entry.path_length);
+  const uint64_t readme = entry.id;
   CHECK(find_entry(archive, "input/docs/data.bin", &entry) &&
             entry.size == (4u << 20),
         "%s lists no 4 MiB data.bin", name);
+  const uint64_t large = entry.id;
   CHECK(arcforge_archive_entry(archive, arcforge_archive_entry_count(archive),
                                &entry) == ARCFORGE_STATUS_INVALID_ARGUMENT,
         "an entry past the end");
@@ -332,7 +444,12 @@ static void check_listing(arcforge_job *job, const char *name,
          "test the archive");
   CHECK(tested.outcome == ARCFORGE_TEST_OUTCOME_VERIFIED,
         "%s test outcome %u", name, (unsigned)tested.outcome);
+  arcforge_cache *cache = NULL;
+  expect(job, arcforge_archive_cache(job, archive, 1, 20, &cache),
+         ARCFORGE_STATUS_OK, "create a private cache");
   arcforge_archive_free(archive);
+  if (cache)
+    check_cache(job, cache, readme, large);
 }
 
 static void check_extraction(arcforge_job *job, arcforge_archive *archive) {
@@ -438,6 +555,56 @@ static void check_cancellation(arcforge_archive *archive) {
   arcforge_job_free(state.job);
 }
 
+static void check_reads(arcforge_job *job, arcforge_reads *reads) {
+  arcforge_member *member = NULL;
+  CHECK(arcforge_reads_open(job, reads, 0, NULL) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_reads_open(job, NULL, 0, &member) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT && !member,
+        "an invalid open has no member");
+  expect(job, arcforge_reads_open(job, reads, 0, &member), ARCFORGE_STATUS_OK,
+         "open a stored member after closing the archive");
+  arcforge_reads_free(reads);
+  if (!member)
+    return;
+  unsigned char buffer[8];
+  size_t count = 99;
+  memset(buffer, 0xee, sizeof buffer);
+  CHECK(arcforge_member_size(member) == 4 &&
+            arcforge_member_read_at(job, member, 1, buffer, sizeof buffer,
+                                    &count) == ARCFORGE_STATUS_OK &&
+            count == 3 && memcmp(buffer, "ine", 3) == 0 && buffer[3] == 0xee,
+        "a short read stops at the end of the entry");
+  CHECK(arcforge_member_read_at(job, member, UINT64_MAX, buffer, sizeof buffer,
+                                &count) == ARCFORGE_STATUS_OK && !count &&
+            arcforge_member_read_at(job, member, 0, NULL, 0, &count) ==
+                ARCFORGE_STATUS_OK && !count,
+        "EOF and empty requests");
+  CHECK(arcforge_member_read_at(job, member, 0, NULL, 1, &count) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_member_read_at(job, member, 0, buffer, 1, NULL) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_member_read_at(job, NULL, 0, buffer, 1, &count) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT,
+        "invalid read arguments");
+  arcforge_limits limits;
+  memset(&limits, 0, sizeof limits);
+  limits.max_read_bytes = 1;
+  count = 99;
+  CHECK(arcforge_job_set_limits(job, &limits) == ARCFORGE_STATUS_OK &&
+            arcforge_member_read_at(job, member, 0, buffer, 4, &count) ==
+                ARCFORGE_STATUS_LIMIT_EXCEEDED &&
+            !count && memcmp(buffer, "ine", 3) == 0 && buffer[3] == 0xee,
+        "a failed read leaves the output untouched");
+  CHECK(arcforge_member_read_at(job, member, 0, buffer, 1, &count) ==
+            ARCFORGE_STATUS_OK && count == 1 && buffer[0] == 'f' &&
+            arcforge_job_set_limits(job, NULL) == ARCFORGE_STATUS_OK,
+        "an independent next read succeeds");
+  arcforge_member_free(member);
+  arcforge_member_free(NULL);
+  arcforge_reads_free(NULL);
+}
+
 static void check_escape(arcforge_job *job) {
   CHECK(write_escape_zip(at("escape.zip")), "cannot write escape.zip");
   arcforge_archive *archive = NULL;
@@ -453,7 +620,36 @@ static void check_escape(arcforge_job *job) {
          ARCFORGE_STATUS_UNSAFE_PATH, "refuse an entry that leaves the folder");
   CHECK(!exists(at("escape.txt")), "escape.txt was written outside");
   CHECK(!exists(at("escape-out/ok.txt")), "a refused extraction wrote ok.txt");
+  arcforge_folder *tree = NULL;
+  expect(job, arcforge_archive_folder(job, archive,
+                                     ARCFORGE_FOLDER_PLATFORM_LINUX, &tree),
+         ARCFORGE_STATUS_OK, "index only visible members");
+  arcforge_reads *reads = NULL;
+  expect(job, arcforge_archive_reads(job, archive, &reads), ARCFORGE_STATUS_OK,
+         "check metadata once for direct reads");
   arcforge_archive_free(archive);
+  if (reads)
+    check_reads(job, reads);
+  if (tree != NULL) {
+    arcforge_folder_omission reason;
+    CHECK(arcforge_folder_omission_count(tree) == 1 &&
+              arcforge_folder_omission_at(tree, 0, &reason) ==
+                  ARCFORGE_STATUS_OK &&
+              reason.entry_id == 1 &&
+              reason.reason == ARCFORGE_OMISSION_UNSAFE_PATH,
+          "exact reason for the omitted path");
+    CHECK(arcforge_folder_omission_at(tree, 1, &reason) ==
+              ARCFORGE_STATUS_INVALID_ARGUMENT &&
+              !arcforge_folder_for_entry(tree, 1) &&
+              !arcforge_folder_lookup(tree, ARCFORGE_FOLDER_ROOT, "OK.TXT"),
+          "invalid index and case-sensitive lookup");
+    arcforge_folder_item item;
+    CHECK(arcforge_folder_get(tree, arcforge_folder_for_entry(tree, 0), &item) ==
+              ARCFORGE_STATUS_OK &&
+              item.name_length == 6 && memcmp(item.name, "ok.txt", 6) == 0,
+          "the folder owns its names after freeing the archive");
+    arcforge_folder_free(tree);
+  }
 }
 
 static void check_edits(arcforge_job *job) {

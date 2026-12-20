@@ -579,3 +579,173 @@ fn reading_through_gives_the_same_bytes_within_the_budget() {
     let error = reader.read(&mut more).unwrap_err();
     assert_eq!(error, ArchiveError::SourceChanged);
 }
+
+#[test]
+fn positioned_reads_charge_only_the_selected_header_and_bytes_of_raw_tar() {
+    let folder = Folder::new();
+    let raw = many_files(200);
+    let path = folder.write("plain.tar", &raw);
+    let cancel = CancellationToken::new();
+    let normal = ArchiveLimits::default();
+    let snapshot = open(&path).unwrap();
+    let session = snapshot.positioned_reads(&normal, &cancel).unwrap();
+    let small = ArchiveLimits {
+        max_read_bytes: 512,
+        ..normal.clone()
+    };
+    assert!(session.open(0, &small, &cancel).unwrap().is_none());
+    let reader = session.open(200, &small, &cancel).unwrap().unwrap();
+    drop(session);
+    drop(snapshot);
+    let tiny = ArchiveLimits {
+        max_read_bytes: 4,
+        ..normal.clone()
+    };
+    assert_eq!(reader.read_at(16, 8, &tiny, &cancel).unwrap(), b"199\n");
+    assert_eq!(reader.read_at(1, 4, &tiny, &cancel).unwrap(), b"onte");
+    assert!(matches!(
+        reader.read_at(0, 5, &tiny, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    std::fs::rename(&path, folder.path("previous.tar")).unwrap();
+    std::fs::write(&path, &raw).unwrap();
+    assert_eq!(
+        reader.read_at(1, 4, &tiny, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+    assert_eq!(
+        reader.read_at(u64::MAX, 1, &tiny, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+    let compressed = open(&folder.write("archive.tar.gz", &gzip(&raw))).unwrap();
+    assert!(
+        compressed
+            .positioned_reads(&normal, &cancel)
+            .unwrap()
+            .open(200, &normal, &cancel)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn positioned_reads_seek_past_four_gibibytes_in_a_raw_tar_without_decoding_a_prefix() {
+    const LENGTH: u64 = (1 << 32) + 512;
+    let folder = Folder::new();
+    let path = folder.path("long.tar");
+    {
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(&Header::new(Magic::Ustar, b"large.bin", b'0', LENGTH).block)
+            .unwrap();
+        file.seek(SeekFrom::Start(512 + LENGTH - 4)).unwrap();
+        file.write_all(b"tail").unwrap();
+        let mut raw = Raw::default();
+        raw.link(b'1', "link", "large.bin");
+        raw.file(Magic::Ustar, "after", b"data");
+        file.write_all(&raw.end()).unwrap();
+    }
+    let snapshot = open(&path).unwrap();
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits {
+        max_read_bytes: 4096,
+        ..ArchiveLimits::default()
+    };
+    let session = snapshot.positioned_reads(&limits, &cancel).unwrap();
+    for entry in [0, 1] {
+        let reader = session.open(entry, &limits, &cancel).unwrap().unwrap();
+        assert_eq!(reader.entry_id(), entry);
+        assert_eq!(reader.size(), LENGTH);
+        assert_eq!(
+            reader.read_at(LENGTH - 4, 9, &limits, &cancel).unwrap(),
+            b"tail"
+        );
+    }
+    let after = session.open(2, &limits, &cancel).unwrap().unwrap();
+    assert_eq!(after.read_at(0, 4, &limits, &cancel).unwrap(), b"data");
+}
+
+#[test]
+fn positioned_reads_reject_a_rewritten_tar_even_with_its_modification_time_restored() {
+    let folder = Folder::new();
+    let mut raw = many_files(1);
+    let path = folder.write("plain.tar", &raw);
+    let original = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let snapshot = open(&path).unwrap();
+    let reads = snapshot.positioned_reads(&limits, &cancel).unwrap();
+    let reader = reads.open(1, &limits, &cancel).unwrap().unwrap();
+    assert_eq!(reader.read_at(0, 7, &limits, &cancel).unwrap(), b"content");
+    // Directory and member header occupy one 512-byte block each.
+    raw[1024..1031].copy_from_slice(b"changed");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&path, raw).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(original))
+        .unwrap();
+    assert_eq!(
+        reader.read_at(0, 7, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+    assert_eq!(
+        reads.open(0, &limits, &cancel).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    assert_eq!(
+        snapshot.positioned_reads(&limits, &cancel).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+#[test]
+fn decoded_cache_reuses_compressed_tar_members_without_claiming_a_payload_crc() {
+    use crate::archive::{CacheLimits, DecodedCache, PreviewRangeIntegrity, StreamTotals};
+    let folder = Folder::new();
+    let path = folder.write("group.tar.gz", &gzip(&many_files(10)));
+    let cancel = CancellationToken::new();
+    let normal = ArchiveLimits::default();
+    let snapshot = std::sync::Arc::new(open(&path).unwrap());
+    let mut cache = DecodedCache::new(
+        snapshot,
+        CacheLimits {
+            max_files: 2,
+            max_bytes: 48,
+        },
+        &normal,
+        &cancel,
+    )
+    .unwrap();
+    let limits = crate::archive::StreamLimits::default();
+    assert_eq!(
+        cache
+            .prepare(&[10, 9], &limits, &cancel, &mut |_| {})
+            .unwrap()
+            .entries,
+        2
+    );
+    let no_read = crate::archive::StreamLimits {
+        max_read_bytes: 0,
+        ..limits
+    };
+    assert_eq!(
+        cache
+            .prepare(&[9, 10], &no_read, &cancel, &mut |_| panic!(
+                "unexpected decode"
+            ))
+            .unwrap(),
+        StreamTotals::default()
+    );
+    let reader = cache.member(10, &cancel).unwrap().unwrap();
+    assert_eq!(
+        reader.integrity(),
+        PreviewRangeIntegrity::CompleteUnverified
+    );
+    assert_eq!(
+        reader.read_at(0, 128, &normal, &cancel).unwrap(),
+        b"content of file 9\n"
+    );
+}

@@ -72,7 +72,7 @@ impl Session {
             limits,
             cancel,
         );
-        self.verify(&mut reader, binding)?;
+        self.verify(&mut reader, binding, limits)?;
         Ok(reader)
     }
 
@@ -101,6 +101,7 @@ impl Session {
                     cancel,
                 )?)),
                 remaining: Rc::new(Cell::new(packed_limit)),
+                header_limits: Rc::new(read_limits.clone()),
             },
             cursor: None,
             limits: limits.clone(),
@@ -547,6 +548,14 @@ impl ArchiveSession for Session {
         Ok(bytes)
     }
 
+    fn start_positioned(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        self.verify_metadata(limits, cancel)
+    }
+
     fn begin_stream<'a>(
         &'a self,
         _policy: &'a FilenamePolicy,
@@ -559,6 +568,9 @@ impl ArchiveSession for Session {
 
 #[derive(Clone)]
 pub(super) struct SharedInput {
+    // Rechecking the same header at the end must honor this operation's
+    // memory allowance even if the original open had a larger budget.
+    header_limits: Rc<ArchiveLimits>,
     reader: Rc<RefCell<BudgetReader>>,
     remaining: Rc<Cell<u64>>,
 }
@@ -578,6 +590,7 @@ impl SharedInput {
                 session.open_reader(binding, limits, meter, cancel)?,
             )),
             remaining: Rc::new(Cell::new(u64::MAX)),
+            header_limits: Rc::new(limits.clone()),
         })
     }
 
@@ -598,7 +611,7 @@ impl SharedInput {
     ) -> Result<(), ArchiveError> {
         let mut reader = self.reader.borrow_mut();
         reader.check()?;
-        session.verify(&mut reader, binding)
+        session.verify(&mut reader, binding, &self.header_limits)
     }
 }
 
@@ -1401,8 +1414,7 @@ impl EntryStream for Entries<'_> {
     fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;
         self.cursor = None;
-        self.session
-            .verify(&mut self.input.reader.borrow_mut(), self.binding)?;
+        self.input.finish(self.session, self.binding)?;
         Ok(self.totals())
     }
 }

@@ -10,7 +10,7 @@ pub const PREVIEW_WINDOW_BYTES: usize = 4096;
 
 // A renderer supplies its own buffer. Check and read at most one block
 // at a time even when it asks for more.
-const RENDERER_READ_BYTES: usize = 128 * 1024;
+pub(super) const RANGE_READ_BYTES: usize = 128 * 1024;
 
 /// A UTF-8 code point uses at most four bytes. A code point that starts
 /// on another page can overlap this page by at most three bytes.
@@ -63,7 +63,6 @@ pub(super) trait RangeReader: fmt::Debug + Send + Sync {
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError>;
 
-    #[cfg(target_os = "macos")]
     fn prepared_spool(&self) -> Option<&std::sync::Arc<super::source::Spool>> {
         None
     }
@@ -142,7 +141,7 @@ impl EntryPreviewRange {
             .min(PREVIEW_WINDOW_BYTES as u64) as usize
     }
 
-    fn read_bytes(
+    pub(super) fn read_bytes(
         &self,
         offset: u64,
         size: usize,
@@ -180,7 +179,15 @@ impl EntryPreviewRange {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    pub(super) fn check_private_copy(&self) -> Result<(), ArchiveError> {
+        use super::source::ReadSource as _;
+        self.reader
+            .prepared_spool()
+            .ok_or(ArchiveError::SourceChanged)?
+            .check_private_copy()
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
     pub(super) fn verified_spool(&self) -> Option<&std::sync::Arc<super::source::Spool>> {
         if self.integrity == PreviewRangeIntegrity::Verified {
             self.reader.prepared_spool()
@@ -231,7 +238,7 @@ impl Read for EntryPreviewReader<'_> {
             .source
             .size()
             .saturating_sub(self.offset)
-            .min(buffer.len().min(RENDERER_READ_BYTES) as u64) as usize;
+            .min(buffer.len().min(RANGE_READ_BYTES) as u64) as usize;
         if let Err(error) = self.source.read_into(
             self.offset,
             &mut buffer[..length],

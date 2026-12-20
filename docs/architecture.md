@@ -597,6 +597,79 @@ A [preset](presets.md#passwords) can name a password that belongs to no archive.
 
 The account of an archive does not show where it is: a store's own window, and other programs that may list its items, see only the digest. The digest has no secret salt, so a program that can list the items and guesses a path can confirm it; the store's own access control, not the digest, keeps the passwords. A moved or renamed archive is not found under its new path, and Forget All Remembered Passwords removes every item of the service, whatever its account. A secret that is not valid UTF-8 or is empty reads as no item. A later schema adds a new account prefix (`v2:`) and reads `v1:` items while it writes the new form; the service name stays, so Forget All keeps reaching old items. Removing a schema needs a release that deletes its items first.
 
+## Archive folder indexes
+
+The [read-only index](library.md#read-only-folder-index) projects one open
+listing for Mac, Windows or Linux naming rules. It carries the snapshot ID
+and metadata revision. Item IDs, aliases and directory positions only make
+sense in that index. Rebuild on a different revision. Never pass an item
+number or a displayed alias to an entry reader. Resolve the original source
+or data entry first and still apply that reader's checks.
+
+The builder validates complete names before inserting parent components.
+A temporary ordered map groups children by parent and lookup key. The final
+tree stores a flat array of child IDs and one range per directory. Pages use
+direct indexing and lookup uses binary search. The key is kept only when
+different from the displayed component. Each directory is identified by its
+original name under its original parent. Distinct directories that collide on
+the target keep separate children. This differs from the Windows prototype,
+which merged them.
+
+The builder visits ordinary entries before symbolic links. It can therefore
+check a forward reference without following any link on the host. A link
+cannot pick a generated alias, an ambiguous entry or another symbolic link.
+Before resolving targets, the builder checks link names and their implied
+parents for collisions with ordinary entries. A target must exist in the
+tree of ordinary entries, regardless of link order. A trailing slash or
+`/.` requires a directory. Rejected links create no directories.
+A hard link or copy retains the earlier data entry's size and encryption
+state. No metadata in this projection authorizes a file read.
+
+### Positioned member reads
+
+A worker creates a `PositionedReads` session from a live snapshot. It keeps
+the provider, naming policy and source checks, without copying the list
+of entries. Creating it for ZIP verifies all retained metadata. Each stored
+member then checks its own header and optional descriptor. The ordinary
+preview, test and extraction paths retain their existing checks. A raw TAR
+seeks to the member's header and verifies its recorded extent. Compressed
+TAR and sparse members have no direct representation.
+
+Each read has its own offset, deadline, cancellation token and input budget.
+The member uses a checked window on the source, without a shared cursor.
+Keep the full source stamp for local files during the session, even when
+an individual provider checks only the file identity, length and modification
+time. For a newly published file, match its retained identity before taking
+the stamp. Check the source for an empty read and before returning a request
+for decoding to the caller. Prepare the bytes privately
+until all checks succeed, then return them. These bytes have partial
+integrity, even if a caller assembles the entire file across several
+requests. The source must stay available under its original name. No
+filesystem module, OS registration or mount command is part of this API.
+
+### Private copies of compressed members
+
+A `DecodedCache` holds one shared snapshot and a checked read session.
+The worker supplies both a live file count and a live payload byte limit.
+Use it only for requested payload IDs. A read reports a miss without
+starting a decoder. Preparation checks the whole group, including hits,
+then preflights new entries in source order. The ZIP provider reuses the
+session's checked directory, still checking each local record. For a solid
+archive, one stream can serve several requested entries. The provider
+owns any work needed to pass over unrequested data.
+
+Before writing, evict unrequested files in least recently used order
+until both limits can accommodate the entire batch. Each missing file
+gets a private spool subject to the temporary storage reserve. Check
+entry identity, byte count, provider completion, the source stamp and
+cancellation before publishing the group. Recheck each private file at
+publication, including hits. A rejected read leaves the eviction order
+unchanged. Failure drops every new spool
+and leaves earlier evictions in effect. Touch successful entries in
+request order. Borrow a range only while the cache owns its slot, and
+return copied bytes across the SDK and C boundaries. No caller receives
+a temporary path. Clear or drop the cache when leaving the archive.
+
 ## Large files and checked offsets
 
 The following boundaries apply to the current ZIP reader and future providers:
