@@ -1246,6 +1246,24 @@ fn the_unpacker_package_is_its_application_alone() -> Result<()> {
 }
 
 #[test]
+fn command_discovery_requires_mount_only_on_linux() -> Result<()> {
+    let mut rows: Vec<_> = smoke_implemented_commands()
+        .into_iter()
+        .filter(|path| *path != "mount")
+        .map(|path| json!({"path": path}))
+        .collect();
+    let check = |commands: &[Value]| -> Result<()> {
+        let response = json!({"schema_version": 2, "kind": "commands",
+            "data": {"program": "afc", "commands": commands}});
+        validate_smoke_output(1, &serde_json::to_vec(&response)?)
+    };
+    assert_eq!(check(&rows).is_ok(), !cfg!(target_os = "linux"));
+    rows.push(json!({"path": "mount"}));
+    assert_eq!(check(&rows).is_ok(), cfg!(target_os = "linux"));
+    Ok(())
+}
+
+#[test]
 fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     let manifest = Manifest::load(&crate::workspace_root()?)?;
     let target = &manifest.targets[0];
