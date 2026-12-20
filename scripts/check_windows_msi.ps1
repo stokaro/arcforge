@@ -1232,10 +1232,15 @@ function Select-OpenWithHosts($Processes, [int]$LauncherId, [int]$SessionId, [da
     }
 }
 
+function Test-OpenWithApp($Labels) {
+    # The English chooser may announce the additional ", new" state.
+    ($Labels -ccontains 'ArcForge') -or ($Labels -ccontains 'ArcForge, new')
+}
+
 function Test-OpenWithList($Previous, $Sample) {
     $Sample -and $Previous -and $Sample[1] -eq $Previous[1] -and
         $Sample[0] -eq $Previous[0] -and ($Sample[5..8] -join ',') -eq ($Previous[5..8] -join ',') -and
-        ($Sample[9] -join ' ') -match 'ArcForge'
+        (Test-OpenWithApp $Previous[9]) -and (Test-OpenWithApp $Sample[9])
 }
 
 # Only for a read inside Wait-Window. Discard a stale UI Automation
@@ -1752,7 +1757,7 @@ Invoke-Check 'open-with-dialog' {
         $Report.screenshots.Add([ordered]@{ file = '06-open-with-dialog.png'; size = $size; method = "screen copy of the dialog's frame, found by $($found[4])"; description = 'How do you want to open this file, from OpenAs_RunDLL, after installation' })
         # The list lives in a XAML island child window (InputSiteWindowClass
         # on Windows 11), which UI Automation reads through that window.
-        Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | '); child windows: $($children -join ', ')"
+        Assert (Test-OpenWithApp $texts) "The Open with dialog does not offer ArcForge: $($texts -join ' | '); child windows: $($children -join ', ')"
     } finally {
         Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.StartTime -ge $since } | Stop-Process
         if (-not $dialog.HasExited) { $dialog.Kill() }

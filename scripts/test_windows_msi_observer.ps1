@@ -29,9 +29,9 @@ $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]
 if ($errors.Count) { throw $errors[0] }
 $functions = $ast.FindAll({param($item)
     $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-    $item.Name -in @('Get-WindowTextSample', 'Wait-Window', 'Select-OpenWithHosts', 'Test-OpenWithList')
+    $item.Name -in @('Get-WindowTextSample', 'Wait-Window', 'Select-OpenWithHosts', 'Test-OpenWithApp', 'Test-OpenWithList')
 }, $true)
-if ($functions.Count -ne 4) { throw 'Expected four production functions' }
+if ($functions.Count -ne 5) { throw 'Expected five production functions' }
 foreach ($f in $functions) { . ([scriptblock]::Create($f.Extent.Text)) }
 # A terminal can appear on the hosted desktop while the list loads.
 # Its process, other sessions and earlier choosers must
@@ -56,6 +56,21 @@ foreach ($owner in @($launcher, $chooser)) {
     if ($hosts.Count -ne 1 -or $hosts[0].Id -ne $owner.Id) { throw 'Lost the real Open with host.' }
 }
 $ready = @(15, 36, 'Open With', '', 'FindWindowEx', 2, 4, 480, 650, @('Select an app', 'ArcForge'))
+# The previous sample must already have the app. A label for the competing
+# association or a ZIP name containing ArcForge is not the application row.
+$loading = $ready.Clone()
+$loading[9] = @('Select an app')
+if (Test-OpenWithList $loading $ready) { throw 'Accepted a list on its first populated sample.' }
+foreach ($label in @('ArcForgeProbe.Competitor', 'ArcForge.zip', 'Uninstall ArcForge')) {
+    $foreign = $ready.Clone()
+    $foreign[9] = @('Select an app', $label)
+    if ((Test-OpenWithList $foreign $ready) -or (Test-OpenWithList $ready $foreign)) {
+        throw "An unrelated label counted as the ArcForge row: $label"
+    }
+}
+$newApp = $ready.Clone()
+$newApp[9] = @('Select an app', 'ArcForge, new')
+if (!(Test-OpenWithList $newApp $ready)) { throw 'Lost the new-app annotation.' }
 foreach ($index in @(0, 1, 5, 6, 7, 8, 9)) {
     $changed = $ready.Clone()
     $changed[$index] = 77
