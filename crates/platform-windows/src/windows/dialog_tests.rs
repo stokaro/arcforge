@@ -2,7 +2,8 @@
 //! messages their controls receive from the keyboard.
 
 use std::ptr::{null, null_mut};
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::rc::Rc;
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -40,9 +41,27 @@ use crate::{
 
 const LIMIT: Duration = Duration::from_secs(10);
 
-/// Held while a test shows its dialog. A desktop has one active window, and a
-/// dialog that another test's dialog deactivates loses the keyboard focus.
-pub(super) static DESKTOP: Mutex<()> = Mutex::new(());
+/// Tests share both keyboard focus and the process-wide form appearance.
+/// Keep the same guard across windows when testing a change in appearance.
+pub(super) struct Desktop {
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl Desktop {
+    pub(super) fn acquire() -> Rc<Self> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        Rc::new(Self {
+            _guard: LOCK.lock().unwrap_or_else(PoisonError::into_inner),
+        })
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        // Reset before unlocking, including when a check panics.
+        dark::set(false);
+    }
+}
 
 fn owner() -> HWND {
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
@@ -149,7 +168,7 @@ fn with_dialog(show: impl FnOnce(OwnerWindow), drive: impl FnOnce(HWND) + Send) 
             send(self.0 as HWND, WM_CLOSE, 0);
         }
     }
-    let _desktop = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
+    let _desktop = Desktop::acquire();
     let owner = owner() as OwnerWindow;
     std::thread::scope(|scope| {
         let driver = scope.spawn(move || {
@@ -544,7 +563,6 @@ fn each_dialog(look: bool, drive: impl Fn(&str, HWND) + Sync) {
             |owner| {
                 dark::set(look);
                 show(owner);
-                dark::set(false);
             },
             move |dialog| {
                 let _open = open;
