@@ -561,6 +561,30 @@ pub(crate) fn listed_associations(cli: &Path) -> Result<Vec<Association>> {
     associations(&serde_json::from_slice(&output.stdout)?)
 }
 
+// ICE validates the database for Windows Installer. Also open it with the
+// reader about to ship. A raw compound listing would hide a broken installer.
+fn check_installer_listing(record: &Value, app: u64, cli: u64) -> Result<()> {
+    let data = &record["data"];
+    if record["kind"] != "list" || data["capabilities"]["id"] != "msi" {
+        return Err("the packaged CLI did not recognize its Windows installer".into());
+    }
+    let entries = data["entries"]
+        .as_array()
+        .ok_or("missing installer entries")?;
+    for (name, size) in [("arcforge.exe", app), ("afc.exe", cli)] {
+        let path = format!("Files/PFiles64/ArcForge/{name}");
+        let mut files = entries.iter().filter(|e| e["name"]["display"] == path);
+        if !files
+            .next()
+            .is_some_and(|e| e["kind"] == "file" && e["size"] == size)
+            || files.next().is_some()
+        {
+            return Err(format!("expected one {path} of {size} bytes in the installer").into());
+        }
+    }
+    Ok(())
+}
+
 /// Build and validate one MSI from the bundle files in `payload`.
 pub(crate) fn build(
     root: &Path,
@@ -637,6 +661,23 @@ pub(crate) fn build(
             .arg(work.join("validate"))
             .arg(&partial),
     )?;
+    let listing = Command::new(cli)
+        .arg("list")
+        .arg(&partial)
+        .arg("--json")
+        .output()?;
+    if !listing.status.success() {
+        return Err(format!(
+            "the packaged CLI could not list its own MSI: {}",
+            String::from_utf8_lossy(&listing.stderr)
+        )
+        .into());
+    }
+    check_installer_listing(
+        &serde_json::from_slice(&listing.stdout)?,
+        fs::metadata(&application)?.len(),
+        fs::metadata(cli)?.len(),
+    )?;
     crate::release::remove_if_present(output)?;
     fs::rename(&partial, output)?;
     fs::remove_dir_all(&work)?;
@@ -666,6 +707,31 @@ mod tests {
 
     /// A format an optional helper program reads opens with ArcForge and is
     /// left out of the preview pane, which runs no other program (#76).
+    #[test]
+    fn package_requires_the_installers_logical_executables() {
+        let listing = json!({
+            "kind": "list",
+            "data": {
+                "capabilities": {"id": "msi"},
+                "entries": [
+                    {"kind": "file", "name": {"display": "Files/PFiles64/ArcForge/arcforge.exe"}, "size": 20},
+                    {"kind": "file", "name": {"display": "Files/PFiles64/ArcForge/afc.exe"}, "size": 10}
+                ]
+            }
+        });
+        assert!(check_installer_listing(&listing, 20, 10).is_ok());
+        assert!(check_installer_listing(&listing, 21, 10).is_err());
+        let mut raw = listing.clone();
+        raw["data"]["entries"][0]["name"]["display"] = json!("Raw storage/arcforge.exe");
+        assert!(check_installer_listing(&raw, 20, 10).is_err());
+        let mut missing = listing.clone();
+        missing["data"]["entries"][1]["kind"] = json!("directory");
+        assert!(check_installer_listing(&missing, 20, 10).is_err());
+        let mut wrong = listing;
+        wrong["data"]["capabilities"]["id"] = json!("ole-cfb");
+        assert!(check_installer_listing(&wrong, 20, 10).is_err());
+    }
+
     #[test]
     fn a_format_read_through_a_helper_is_not_previewed() -> Result<()> {
         let mut zip = format("zip", "ZIP", &["zip"], "verified");
@@ -1049,6 +1115,12 @@ mod tests {
             )
         );
         assert!(template.contains("MSIINSTALLPERUSER=&quot;&quot;"));
+    }
+
+    #[test]
+    fn same_version_updates_include_running_versioned_programs() {
+        let source = include_str!("../../../release/windows/ArcForge.wxs");
+        assert!(source.contains(r#"<Property Id="REINSTALLMODE" Value="emus" />"#));
     }
 
     #[test]

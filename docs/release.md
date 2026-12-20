@@ -856,8 +856,13 @@ file. The [installer decision](decisions/windows-installer.md) records the
 choices and the rejected alternatives. Packaging needs the .NET 8 SDK or
 later; `dotnet tool restore` installs WiX 5.0.2 from
 [`.config/dotnet-tools.json`](../.config/dotnet-tools.json), and the packager
-checks the NuGet package's SHA-256 and runs WiX's ICE validation. The MSI
-installs the bundle's files except `DEVELOPMENT-BUNDLE.txt`, so
+checks the NuGet package's SHA-256 and runs WiX's ICE validation. Before
+publishing the installer, the packaged CLI must recognize it as MSI and
+list one copy each of `arcforge.exe` and `afc.exe` under Files at the staged
+sizes. This also covers packages with an unpadded final data sector.
+Equal numeric file versions participate in replacement so Restart Manager
+can close a running development build before the upgrade removes it.
+The MSI installs the bundle's files except `DEVELOPMENT-BUNDLE.txt`, so
 `arcforge-sfx.exe` lands beside `arcforge.exe` and `afc.exe`, where
 both look for it; the MSI check compares the installed files with the
 bundle's and checks that program's machine and console subsystem.
