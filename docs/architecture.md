@@ -618,6 +618,10 @@ which merged them.
 The builder visits ordinary entries before symbolic links. It can therefore
 check a forward reference without following any link on the host. A link
 cannot pick a generated alias, an ambiguous entry or another symbolic link.
+Before resolving targets, the builder checks link names and their implied
+parents for collisions with ordinary entries. A target must exist in the
+tree of ordinary entries, regardless of link order. A trailing slash or
+`/.` requires a directory. Rejected links create no directories.
 A hard link or copy retains the earlier data entry's size and encryption
 state. No metadata in this projection authorizes a file read.
 

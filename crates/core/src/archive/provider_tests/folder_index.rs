@@ -381,3 +381,77 @@ fn the_folder_index_time_budget_includes_the_initial_listing_pass() {
         Err(ArchiveError::LimitExceeded(_))
     ));
 }
+
+#[test]
+fn a_link_never_borrows_a_sibling_from_a_different_normalized_parent() {
+    let (_file, mut snapshot) = listing(&["Café/a", "Cafe\u{301}/link"]);
+    symbolic(&mut snapshot.entries[1], "a");
+    let tree = index(&snapshot, FolderPlatform::MacOs);
+    assert_eq!(tree.for_entry(1), None);
+    assert_eq!(tree.omissions(), &[(1, Omission::UnsupportedLink)]);
+    assert_eq!(tree.children(ROOT).unwrap().len(), 1);
+    assert_eq!(tree.lookup(ROOT, "Café (2)"), None);
+}
+
+#[test]
+fn all_link_names_contribute_to_ambiguity_before_resolving_any_target() {
+    for reversed in [false, true] {
+        let (first, second) = if reversed {
+            ("f", "shortcut")
+        } else {
+            ("shortcut", "f")
+        };
+        let (_file, mut snapshot) = listing(&["f", "g", first, second]);
+        let shortcut = if reversed { 3 } else { 2 };
+        symbolic(&mut snapshot.entries[shortcut], "f");
+        symbolic(&mut snapshot.entries[5 - shortcut], "g");
+        for platform in [FolderPlatform::MacOs, FolderPlatform::Linux] {
+            let tree = index(&snapshot, platform);
+            assert_eq!(tree.for_entry(shortcut as u64), None);
+            assert_eq!(tree.lookup(ROOT, "shortcut"), None);
+            assert_eq!(
+                tree.lookup(ROOT, "f (2)"),
+                tree.for_entry((5 - shortcut) as u64)
+            );
+            assert_eq!(tree.children(ROOT).unwrap().len(), 3);
+        }
+    }
+}
+
+#[test]
+fn a_target_with_a_directory_suffix_requires_an_actual_directory() {
+    let (_file, mut snapshot) = listing(&["f", "dir/", "s1", "s2", "s3", "s4"]);
+    for (n, target) in ["f/", "f/.", "dir/", "dir/."].into_iter().enumerate() {
+        symbolic(&mut snapshot.entries[2 + n], target);
+    }
+    for platform in [FolderPlatform::MacOs, FolderPlatform::Linux] {
+        let tree = index(&snapshot, platform);
+        assert_eq!(
+            tree.omissions(),
+            &[
+                (2, Omission::UnsupportedLink),
+                (3, Omission::UnsupportedLink)
+            ]
+        );
+        assert!(tree.for_entry(4).is_some());
+        assert!(tree.for_entry(5).is_some());
+    }
+}
+
+#[test]
+fn a_symbolic_target_cannot_depend_on_a_parent_created_only_by_another_link() {
+    for reversed in [false, true] {
+        let (first, second) = if reversed {
+            ("shortcut", "links/l")
+        } else {
+            ("links/l", "shortcut")
+        };
+        let (_file, mut snapshot) = listing(&["f", first, second]);
+        let shortcut = if reversed { 1 } else { 2 };
+        symbolic(&mut snapshot.entries[shortcut], "links");
+        symbolic(&mut snapshot.entries[3 - shortcut], "../f");
+        let tree = index(&snapshot, FolderPlatform::Linux);
+        assert_eq!(tree.lookup(ROOT, "shortcut"), None);
+        assert!(tree.for_entry((3 - shortcut) as u64).is_some());
+    }
+}

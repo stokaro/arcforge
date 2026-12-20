@@ -54,6 +54,7 @@ pub(super) fn build(
         name_budget: limits.max_plan_bytes,
         ordered: BTreeMap::new(),
         ambiguous: HashSet::new(),
+        ordinary_items: 0,
         directories: HashMap::new(),
         counters: HashMap::new(),
         limits,
@@ -76,6 +77,15 @@ pub(super) fn build(
         }
     }
     if has_links {
+        // A later link or one of its implied parents can collide with an
+        // ordinary item. Find those collisions before accepting any link.
+        builder.ordinary_items = builder.tree.items.len();
+        for entry in &snapshot.entries {
+            work.check()?;
+            if entry.kind == EntryKind::Symlink && platform != FolderPlatform::Windows {
+                builder.mark_link_conflict(entry)?;
+            }
+        }
         for entry in &snapshot.entries {
             work.check()?;
             if entry.kind == EntryKind::Symlink {
@@ -98,7 +108,8 @@ struct Builder<'a> {
     directories: HashMap<(ItemId, &'a str), ItemId>,
     ordered: BTreeMap<(ItemId, Box<str>), ItemId>,
     ambiguous: HashSet<ItemId>,
-    counters: HashMap<(ItemId, String), usize>,
+    ordinary_items: usize,
+    counters: HashMap<ItemId, usize>,
     limits: &'a ExtractionLimits,
     work: Work<'a>,
 }
@@ -232,6 +243,33 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    // Follow exact source directories just as add() will. If the first
+    // missing component has an existing display key, the two names will
+    // occupy different slots. Neither can be a reliable link target.
+    fn mark_link_conflict(&mut self, entry: &ArchiveEntry) -> Result<(), ArchiveError> {
+        let platform = self.tree.platform;
+        let Ok((path, _)) = platform.path(entry, self.limits) else {
+            return Ok(());
+        };
+        let mut parent = ItemId::ROOT;
+        let mut parts = path.split('/').peekable();
+        while let Some(name) = parts.next() {
+            self.work.check()?;
+            if parts.peek().is_some()
+                && let Some(&known) = self.directories.get(&(parent, name))
+            {
+                parent = known;
+                continue;
+            }
+            let key = platform.key(name).into_owned().into_boxed_str();
+            if let Some(&taken) = self.ordered.get(&(parent, key)) {
+                self.ambiguous.insert(taken);
+            }
+            break;
+        }
+        Ok(())
+    }
+
     /// A target is a path in the archive. A collision suffix must never
     /// turn an absent or ambiguous name into a reference to another file.
     /// Do not traverse a symbolic link, even when it points inside the tree.
@@ -251,9 +289,16 @@ impl<'a> Builder<'a> {
                 .get(&(id, key))
                 .ok_or(Omission::UnsupportedLink)?;
             let item = &self.tree.items[id.index()];
-            if item.renamed || item.kind == EntryKind::Symlink || self.ambiguous.contains(&id) {
+            if id.get() > self.ordinary_items || item.renamed || self.ambiguous.contains(&id) {
                 return Err(Omission::UnsupportedLink);
             }
+        }
+        // Keep the original text. A trailing slash or dot requires a
+        // directory even though resolve() omits those components.
+        if (text.ends_with('/') || text.ends_with("/."))
+            && self.tree.items[id.index()].kind != EntryKind::Directory
+        {
+            return Err(Omission::UnsupportedLink);
         }
         Ok(())
     }
@@ -279,16 +324,12 @@ impl<'a> Builder<'a> {
         }
         let platform = self.tree.platform;
         let mut visible = name.to_owned();
-        let base = platform.key(name);
-        let mut key = (parent, base.clone().into_owned().into_boxed_str());
+        let mut key = (parent, platform.key(name).into_owned().into_boxed_str());
         if let Some(&taken) = self.ordered.get(&key) {
             self.ambiguous.insert(taken);
             // Remember the next candidate so 100,000 identical filenames
             // take 100,000 increments, not a fresh scan for each item.
-            let counter = self
-                .counters
-                .entry((parent, base.into_owned()))
-                .or_insert(1);
+            let counter = self.counters.entry(taken).or_insert(1);
             while self.ordered.contains_key(&key) {
                 self.work.check()?;
                 *counter = counter
