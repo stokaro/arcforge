@@ -7579,12 +7579,14 @@ fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
 
 #[test]
 fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
+    assert!(assert_volume_card_fits(180.0));
     for width in [245.0, 256.0, 264.0, 270.0, 296.0] {
         assert_volume_card_fits(width);
     }
+    assert!(!assert_volume_card_fits(360.0));
 }
 
-fn assert_volume_card_fits(width: f32) {
+fn assert_volume_card_fits(width: f32) -> bool {
     use arcforge_core::archive::FormatDetail;
 
     let details = [
@@ -7626,41 +7628,57 @@ fn assert_volume_card_fits(width: f32) {
             _ => None,
         })
     };
-    for detail in [&details[1], &details[0]] {
+    // The font determines when a compact card stacks. A stacked list is one
+    // multiline label. In two columns, each item has its own right-aligned label.
+    let stacked = painted(&detail_display(&details[0])).is_some();
+    let mut previous_bottom = f32::NEG_INFINITY;
+    for detail in &details[..2] {
         let name = detail.label;
         let value = detail_display(detail);
-        let (heading, _) = painted(name).unwrap();
-        let mut previous_bottom = f32::NEG_INFINITY;
-        for (index, item) in value.split('\n').enumerate() {
-            let (text, clip) = painted(item).expect("each listed value has its own label");
+        let (heading, clip) = painted(name).unwrap();
+        let label = heading.galley.rect.translate(heading.pos.to_vec2());
+        assert!(!heading.galley.elided && clip.expand(1.0).contains_rect(label));
+        assert!(label.top() >= previous_bottom - 1.0);
+        let items: Vec<_> = if stacked {
+            vec![value.as_str()]
+        } else {
+            value.lines().collect()
+        };
+        for (index, item) in items.into_iter().enumerate() {
+            let (text, clip) = painted(item).expect("all listed values must be present");
             let rect = text.galley.rect.translate(text.pos.to_vec2());
-            assert!(
-                !text.galley.elided,
-                "{name} lost part of {}",
-                text.galley.job.text
-            );
-            let (_, count) = item.rsplit_once(" (").unwrap();
-            let parenthetical = format!("({count}");
-            assert!(
-                text.galley
-                    .rows
-                    .iter()
-                    .any(|row| row.text().replace('\u{a0}', " ").contains(&parenthetical)),
-                "at {width} points, keep {parenthetical} on one line: {:?}",
-                text.galley
-                    .rows
-                    .iter()
-                    .map(|row| row.text())
-                    .collect::<Vec<_>>()
-            );
+            assert!(!text.galley.elided, "{name} lost part of {item}");
+            let lines: Vec<_> = text
+                .galley
+                .rows
+                .iter()
+                .map(|row| row.text().replace('\u{a0}', " "))
+                .collect();
+            for entry in item.lines() {
+                let (_, count) = entry.rsplit_once(" (").unwrap();
+                let parenthetical = format!("({count}");
+                assert!(
+                    lines.iter().any(|line| line.contains(&parenthetical)),
+                    "at {width} points, keep {parenthetical} on one line: {lines:?}"
+                );
+            }
             if index == 0 {
-                assert!(rect.left() > heading.pos.x + heading.galley.size().x);
+                let separated = if stacked {
+                    rect.top() > label.bottom()
+                } else {
+                    rect.left() > label.right()
+                };
+                assert!(
+                    separated,
+                    "at {width} points, {name} occupied {label:?} and {item} occupied {rect:?}"
+                );
             }
             assert!(rect.top() >= previous_bottom - 1.0);
             previous_bottom = rect.bottom();
             assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
         }
     }
+    stacked
 }
 
 #[test]
