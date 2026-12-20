@@ -261,9 +261,10 @@ instead. In step 9 Windows chooses where the window opens and ArcForge
 restores only its size, so it opens on the primary monitor. The archive is
 not reopened, as ArcForge does not reopen archives at launch.
 
-Windows 10 has no title band in ArcForge, so the size keeper cannot tell
-that the user is still dragging; it waits only for the 300 ms of a steady
-monitor there. That path was not replayed.
+On Windows 10 and other configurations with a standard frame, ArcForge
+checks the GUI thread's move or resize state for the specific window before
+starting the 300 ms wait. The replays above use the integrated title band.
+The standard frame path still needs a desktop replay.
 
 To repeat the check, copy [the template](windows-workflow.yml) into
 `.github/workflows` on a probe branch and match its `push` trigger to

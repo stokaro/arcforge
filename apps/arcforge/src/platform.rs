@@ -897,10 +897,17 @@ impl NativeShell {
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn window_moving(&self) -> bool {
         #[cfg(windows)]
-        if let Some(band) = &self.title_bar {
-            return band.moving();
+        {
+            if let Some(band) = &self.title_bar {
+                return band.moving();
+            }
+            self.archive_owner
+                .is_some_and(arcforge_platform_windows::system_frame_moving)
         }
-        false
+        #[cfg(not(windows))]
+        {
+            false
+        }
     }
 
     #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
