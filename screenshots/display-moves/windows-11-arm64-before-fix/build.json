@@ -1,0 +1,10 @@
+{
+  "build": "package",
+  "ci_run": "50488198367",
+  "ci_commit": "6f9b7e79428c75e25935ce598db228c7d5858489",
+  "ci_branch": "main",
+  "ci_conclusion": "success",
+  "package": "arcforge-0.1.0-dev-aarch64-pc-windows-msvc.zip",
+  "package_sha256": "c9476bdbbaa1ef792e72b42bdbdd6d3f6aecacf6ce787ac952068765f9f59b78",
+  "application_sha256": "482b17629a67171377317226ba8e877f0711d2151bbe6160ec0a80bb45aa4d8d"
+}

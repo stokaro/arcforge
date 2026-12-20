@@ -1,0 +1,82 @@
+{
+  "status": "second-monitor",
+  "driver": {
+    "project": "https://github.com/VirtualDrivers/Virtual-Display-Driver",
+    "license": "MIT",
+    "release": "26.12.3",
+    "asset": "VirtualDisplayDriver-ARM64.Driver.Only.zip",
+    "sha256": "7cab01391c58219fd37d04d01114a1f9b55241c321b3b0b074ffbaa3868c2274",
+    "hardware_id": "Root\\MttVDD"
+  },
+  "monitors_before": 1,
+  "devices_before": [
+    {
+      "name": "Microsoft Hyper-V Video",
+      "class": "Display",
+      "status": "OK",
+      "device": "VMBUS\\{DA0A7802-E377-4AAC-8E77-0558EB1073F8}\\{5620E0C7-8062-4DCE-AEB7-520C7EF76171}"
+    },
+    {
+      "name": "Generic Monitor (HyperVMonitor)",
+      "class": "Monitor",
+      "status": "OK",
+      "device": "DISPLAY\\MSH062E\\5&1A097CD8&0&UID5527112"
+    }
+  ],
+  "signatures": [
+    {
+      "file": "MttVDD.cat",
+      "status": "Valid",
+      "signer": "CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US",
+      "issuer": "CN=GlobalSign GCC R45 CodeSigning CA 2020, O=GlobalSign nv-sa, C=BE",
+      "thumbprint": "3CF8CF26D8BA266C3A483AB7D26D4A818E317D76"
+    },
+    {
+      "file": "MttVDD.dll",
+      "status": "Valid",
+      "signer": "CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US",
+      "issuer": "CN=GlobalSign GCC R45 CodeSigning CA 2020, O=GlobalSign nv-sa, C=BE",
+      "thumbprint": "3CF8CF26D8BA266C3A483AB7D26D4A818E317D76"
+    }
+  ],
+  "trusted_publisher": "CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US",
+  "add_driver": {
+    "exit_code": 0,
+    "stdout": "Microsoft PnP Utility\r\n\r\nAdding driver package:  MttVDD.inf\r\nDriver package added successfully.\r\nPublished Name:         oem7.inf\r\n\r\nTotal driver packages:  1\r\nAdded driver packages:  1",
+    "stderr": ""
+  },
+  "restart_requested": false,
+  "seconds_to_monitor": 0.7,
+  "monitors_after": 2,
+  "devices_after": [
+    {
+      "name": "Virtual Display Driver",
+      "class": "Display",
+      "status": "OK",
+      "device": "ROOT\\DISPLAY\\0000"
+    },
+    {
+      "name": "Microsoft Hyper-V Video",
+      "class": "Display",
+      "status": "OK",
+      "device": "VMBUS\\{DA0A7802-E377-4AAC-8E77-0558EB1073F8}\\{5620E0C7-8062-4DCE-AEB7-520C7EF76171}"
+    },
+    {
+      "name": "Generic Monitor (VDD by MTT)",
+      "class": "Monitor",
+      "status": "OK",
+      "device": "DISPLAY\\MTT1337\\1&28A6823A&0&UID256"
+    },
+    {
+      "name": "Generic Monitor (HyperVMonitor)",
+      "class": "Monitor",
+      "status": "OK",
+      "device": "DISPLAY\\MSH062E\\5&1A097CD8&0&UID5527112"
+    }
+  ],
+  "device": {
+    "exit_code": 0,
+    "stdout": "Microsoft PnP Utility\r\n\r\nInstance ID:                ROOT\\DISPLAY\\0000\r\nDevice Description:         Virtual Display Driver\r\nClass Name:                 Display\r\nClass GUID:                 {4d36e968-e325-11ce-bfc1-08002be10318}\r\nManufacturer Name:          MikeTheTech\r\nStatus:                     Started\r\nDriver Name:                oem7.inf\r\nMatching Drivers:\r\n    Driver Name:            oem7.inf\r\n    Original Name:          mttvdd.inf\r\n    Provider Name:          MikeTheTech\r\n    Class Name:             Display\r\n    Class GUID:             {4d36e968-e325-11ce-bfc1-08002be10318}\r\n    Driver Version:         12/03/2026 26.12.3.105\r\n    Signer Name:            SignPath Foundation\r\n    Matching Device ID:     Root\\MttVDD\r\n    Driver Rank:            00FF0000\r\n    Driver Status:          Best Ranked / Installed\r\n\r\nInstance ID:                VMBUS\\{da0a7802-e377-4aac-8e77-0558eb1073f8}\\{5620e0c7-8062-4dce-aeb7-520c7ef76171}\r\nDevice Description:         Microsoft Hyper-V Video\r\nClass Name:                 Display\r\nClass GUID:                 {4d36e968-e325-11ce-bfc1-08002be10318}\r\nManufacturer Name:          Microsoft\r\nStatus:                     Started\r\nDriver Name:                wvmbusvideo.inf\r\nMatching Drivers:\r\n    Driver Name:            wvmbusvideo.inf\r\n    Provider Name:          Microsoft\r\n    Class Name:             Display\r\n    Class GUID:             {4d36e968-e325-11ce-bfc1-08002be10318}\r\n    Driver Version:         06/21/2006 10.0.26100.1150\r\n    Signer Name:            Microsoft Windows\r\n    Matching Device ID:     VMBUS\\{da0a7802-e377-4aac-8e77-0558eb1073f8}\r\n    Driver Rank:            00DD0000\r\n    Driver Status:          Best Ranked / Installed\r\n                            \r\n    Driver Name:            wvmbusvideo.inf\r\n    Provider Name:          Microsoft\r\n    Class Name:             Display\r\n    Class GUID:             {4d36e968-e325-11ce-bfc1-08002be10318}\r\n    Driver Version:         06/21/2006 10.0.26100.1150\r\n    Signer Name:            Microsoft Windows\r\n    Matching Device ID:     VMBUS\\{da0a7802-e377-4aac-8e77-0558eb1073f8}\r\n    Driver Rank:            00DD2000\r\n    Driver Status:          Outranked",
+    "stderr": ""
+  }
+}
