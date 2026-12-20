@@ -731,6 +731,55 @@ fn document_icons_need_the_retina_representation_even_with_the_same_pixel_count(
     );
 }
 
+/// Replace an entire ICNS record, preserving the outer sizes so that the
+/// check has to inspect the pixels in the replacement.
+fn replace_icns_slot(data: &mut Vec<u8>, tag: &[u8; 4], bytes: &[u8]) -> Vec<u8> {
+    let mut at = 8;
+    loop {
+        let len = u32::from_be_bytes(data[at + 4..at + 8].try_into().unwrap()) as usize;
+        if &data[at..at + 4] == tag {
+            let removed = data
+                .splice(at + 8..at + len, bytes.iter().copied())
+                .collect();
+            data[at + 4..at + 8]
+                .copy_from_slice(&u32::try_from(8 + bytes.len()).unwrap().to_be_bytes());
+            let total = u32::try_from(data.len()).unwrap();
+            data[4..8].copy_from_slice(&total.to_be_bytes());
+            return removed;
+        }
+        at += len;
+    }
+}
+
+#[test]
+fn document_icons_check_the_compact_argb_slot_dimensions_and_payload() {
+    let dir = icon_fixture("apple");
+    let file = dir.0.join("assets/brand/documents/ArcForge-ZIP.icns");
+    let original = fs::read(&file).unwrap();
+    let mut swapped = original.clone();
+    let small = replace_icns_slot(&mut swapped, b"ic04", b"");
+    let large = replace_icns_slot(&mut swapped, b"ic05", &small);
+    replace_icns_slot(&mut swapped, b"ic04", &large);
+    let reject = |bytes| {
+        fs::write(&file, bytes).unwrap();
+        let reason = icons::verify_inputs(&dir.0, "apple", Variant::Full)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            reason.contains("ArcForge-ZIP.icns") && reason.contains("ic04"),
+            "{reason}"
+        );
+    };
+    reject(swapped);
+    let mut extra = small.clone();
+    extra.push(0);
+    for invalid in [&small[..5], &small[..small.len() - 1], &extra] {
+        let mut data = original.clone();
+        replace_icns_slot(&mut data, b"ic04", invalid);
+        reject(data);
+    }
+}
+
 #[test]
 fn document_icons_reject_substituting_a_smaller_linux_png() {
     let dir = icon_fixture("linux");

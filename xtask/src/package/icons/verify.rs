@@ -68,6 +68,30 @@ fn field<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N]> {
         .ok_or_else(|| "incomplete icon data".into())
 }
 
+// iconutil encodes the four planes independently. Count each plane without
+// allocating an image. A packet cannot span two planes or leave bytes unused.
+fn compact_argb(mut packets: &[u8], side: u32) -> Result<()> {
+    for _ in 0..4 {
+        let mut remaining = side * side;
+        while remaining != 0 {
+            let (&control, data) = packets.split_first().ok_or("short ARGB plane")?;
+            let (pixels, bytes) = if control < 128 {
+                (u32::from(control) + 1, usize::from(control) + 1)
+            } else {
+                (u32::from(control - 128) + 3, 1)
+            };
+            remaining = remaining
+                .checked_sub(pixels)
+                .ok_or("oversized ARGB plane")?;
+            packets = data.get(bytes..).ok_or("incomplete ARGB packet")?;
+        }
+    }
+    if !packets.is_empty() {
+        return Err("unused ARGB data".into());
+    }
+    Ok(())
+}
+
 fn mac_slots(bytes: &[u8]) -> Result<()> {
     if !bytes.starts_with(b"icns") || u32::from_be_bytes(field(bytes, 4)?) as usize != bytes.len() {
         return Err("invalid ICNS header".into());
@@ -101,10 +125,11 @@ fn mac_slots(bytes: &[u8]) -> Result<()> {
         let data = slots
             .get(name)
             .ok_or_else(|| format!("missing {name} ({px} px)"))?;
-        if matches!(name, "ic04" | "ic05") && data.starts_with(b"ARGB") && data.len() > 4 {
-            continue;
-        }
-        png(data, px).map_err(|e| format!("{name}: {e}"))?;
+        let result = match (name, data.strip_prefix(b"ARGB")) {
+            ("ic04" | "ic05", Some(packets)) => compact_argb(packets, px),
+            _ => png(data, px),
+        };
+        result.map_err(|e| format!("{name}: {e}"))?;
     }
     Ok(())
 }
