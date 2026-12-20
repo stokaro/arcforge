@@ -221,7 +221,7 @@ try {
             Save-View "13-settings-$tag" 2700
             $pref=[ArcForgeDesktop]::GetForegroundWindow()
             View-Controls $pref "13-settings-$tag"
-            [ArcForgeDesktop]::ClickAt($pref,192,185,$true)
+            [ArcForgeDesktop]::ClickAt($pref,192,205,$true)
             Start-Sleep -Milliseconds 440
             View-Controls $pref "14-toolbar-$tag"
             Save-View "14-toolbar-$tag"
@@ -279,12 +279,22 @@ function Set-ArchiveOpener([IntPtr]$h,[string]$ext) {
     }
     $candidate = Find-Showing $dialog '^ArcForge($|,)' 'ListItem|RadioButton|DataItem'
     if (!$candidate) { $candidate=Find-Showing $dialog '^ArcForge$' 'Text' }
-    if (!$candidate -or $candidate.Current.BoundingRectangle.Top -lt 132) { throw "No ArcForge choice for .$ext" }
-    Choose-Here $dialog $candidate
+    if ($candidate) {
+        Choose-Here $dialog $candidate
+    } elseif ([ArcForgeDesktop]::ClassOf($dialog) -eq 'Open With') {
+        # The Open With host on 25H2 exposes no descendants to this session.
+        # On this fixed size desktop the suggested app follows the current app.
+        Save-View "17-empty-tree-$ext" 300
+        [ArcForgeDesktop]::ClickAt($dialog,415,302,$true)
+    } else { throw "No ArcForge choice for .$ext" }
     Start-Sleep -Milliseconds 420
     $button=Find-Showing $dialog '^(Set default|Always)$' 'Button'
-    if (!$button) { throw "The setting for .$ext cannot be confirmed." }
-    Choose-Here $dialog $button
+    if ($button) {
+        Choose-Here $dialog $button
+    } elseif ([ArcForgeDesktop]::ClassOf($dialog) -eq 'Open With') {
+        Save-View "17-selection-$ext" 360
+        [ArcForgeDesktop]::ClickAt($dialog,640,663,$true)
+    } else { throw "The setting for .$ext cannot be confirmed." }
     Start-Sleep -Milliseconds 1030
     $after=Find-Showing $h ('^\.'+$ext+',') 'Button'
     if (!$after -or $after.Current.Name -notmatch 'ArcForge') { throw "The setting for .$ext did not change." }
@@ -294,7 +304,12 @@ Inspect Set-Default-App {
     $properties=[ArcForgeDesktop]::GetForegroundWindow()
     if ([ArcForgeDesktop]::Title($properties) -ne 'Settings') {throw 'Expected application settings'}
     foreach ($ext in @('7z','bz2','cab','gz','tar','xz','zip')) {
-        Set-ArchiveOpener $properties $ext
+        try { Set-ArchiveOpener $properties $ext } catch {
+            $obs.errors += "Open .$ext in ArcForge - $($_.Exception.Message)"
+            Save-View "17-error-$ext" 220
+            if ([ArcForgeDesktop]::ClassOf([ArcForgeDesktop]::GetForegroundWindow()) -eq 'Open With') { Send-Chord 0 'Escape'; Start-Sleep -Milliseconds 400 }
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $properties) {throw}
+        }
         Save-View "18-$ext" 300
     }
 }
