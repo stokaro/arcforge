@@ -272,10 +272,11 @@ fn read_prefix(archive: &Archive, data: EntryId, job: &Job) -> Result<Option<Vec
 Reuse `reads` across files. The ZIP reader checks the directory and all
 local metadata once per session. Each file open checks that member's own
 local header and data descriptor. Raw TAR checks the selected header
-records without reading earlier members. Compressed or sparse members
-need a different read path. Opening them returns `Ok(None)` in a supported
-Rust session or `ARCFORGE_STATUS_UNSUPPORTED` in C. Other providers may
-decline the session itself. Password and source errors remain errors.
+records without reading earlier members. Directories and readable members
+that need decoding (including sparse files) return `Ok(None)` in Rust or
+`ARCFORGE_STATUS_UNSUPPORTED` in C. An unsupported compression method, a
+missing password or a changed source returns an error. A provider can
+also decline the session itself.
 
 | Operation | Rust | C |
 | --- | --- | --- |

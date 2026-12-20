@@ -664,3 +664,39 @@ fn positioned_reads_seek_past_four_gibibytes_in_a_raw_tar_without_decoding_a_pre
     let after = session.open(2, &limits, &cancel).unwrap().unwrap();
     assert_eq!(after.read_at(0, 4, &limits, &cancel).unwrap(), b"data");
 }
+
+#[test]
+fn positioned_reads_reject_a_rewritten_tar_even_with_its_modification_time_restored() {
+    let folder = Folder::new();
+    let mut raw = many_files(1);
+    let path = folder.write("plain.tar", &raw);
+    let original = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let snapshot = open(&path).unwrap();
+    let reads = snapshot.positioned_reads(&limits, &cancel).unwrap();
+    let reader = reads.open(1, &limits, &cancel).unwrap().unwrap();
+    assert_eq!(reader.read_at(0, 7, &limits, &cancel).unwrap(), b"content");
+    // Directory and member header occupy one 512-byte block each.
+    raw[1024..1031].copy_from_slice(b"changed");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&path, raw).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(original))
+        .unwrap();
+    assert_eq!(
+        reader.read_at(0, 7, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+    assert_eq!(
+        reads.open(0, &limits, &cancel).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+    assert_eq!(
+        snapshot.positioned_reads(&limits, &cancel).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}

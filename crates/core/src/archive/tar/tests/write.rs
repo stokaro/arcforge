@@ -1129,3 +1129,39 @@ fn compressed_tar_preflight_charges_only_fresh_reads_to_the_decode_budget() {
         assert!(payload.is_empty(), "{name}");
     }
 }
+
+#[test]
+fn positioned_reads_hold_the_published_file_after_creation() {
+    let folder = Folder::new();
+    let source = folder.write("notes.txt", b"first");
+    let created = create(
+        &folder,
+        &source,
+        "notes.tar",
+        &tar_options(TarVariant::Ustar, None),
+    )
+    .unwrap();
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    let snapshot = created.snapshot;
+    let reads = snapshot.positioned_reads(&limits, &cancel).unwrap();
+    let reader = reads.open(0, &limits, &cancel).unwrap().unwrap();
+    assert_eq!(reader.read_at(0, 5, &limits, &cancel).unwrap(), b"first");
+    let path = folder.path("notes.tar");
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    let start = bytes.windows(5).position(|part| part == b"first").unwrap();
+    bytes[start..start + 5].copy_from_slice(b"later");
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(&path, bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(modified))
+        .unwrap();
+    assert_eq!(
+        reader.read_at(0, 5, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+}

@@ -637,7 +637,11 @@ TAR and sparse members have no direct representation.
 
 Each read has its own offset, deadline, cancellation token and input budget.
 The member uses a checked window on the source, without a shared cursor.
-Recheck the source even for an empty read. Prepare the bytes privately
+Keep the full source stamp for local files during the session, even when
+an individual provider checks only the file identity, length and modification
+time. For a newly published file, match its retained identity before taking
+the stamp. Check the source for an empty read and before returning a request
+for decoding to the caller. Prepare the bytes privately
 until all checks succeed, then return them. These bytes have partial
 integrity, even if a caller assembles the entire file across several
 requests. The source must stay available under its original name. No

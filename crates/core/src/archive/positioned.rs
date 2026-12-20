@@ -7,7 +7,7 @@ use std::time::Instant;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSession, ArchiveSnapshot,
     CancellationToken, EntryAccess, EntryId, EntryPreviewRange, FilenamePolicy, Origin,
-    PreviewRangeIntegrity, check_origin,
+    PreviewRangeIntegrity,
 };
 
 /// An opened source with its provider's metadata checked once. Handles
@@ -17,7 +17,7 @@ use super::{
 pub struct PositionedReads {
     session: Arc<dyn ArchiveSession>,
     policy: FilenamePolicy,
-    origin: Option<Origin>,
+    origin: Origin,
     entry_count: u64,
 }
 
@@ -56,13 +56,38 @@ impl ArchiveSnapshot {
                 "positioned read entry count".into(),
             ));
         }
-        self.check_backing()?;
+        // Whole local files normally leave source checks to the provider.
+        // Keep the full source stamp for this longer-lived group of reads,
+        // including a request that ends without a direct representation.
+        let mut origin = self.origin.clone();
+        if let Some(origin) = &mut origin {
+            origin.checked = true;
+            origin.source.check_unchanged()?;
+        }
         self.session.start_positioned(limits, cancel)?;
-        self.check_backing()?;
+        let origin = match origin {
+            Some(origin) => origin,
+            // A just-published file has no input origin. Only accept the
+            // file whose identity the provider kept through publication.
+            None => {
+                let file = self
+                    .published_host_file(self.path())
+                    .ok_or(ArchiveError::SourceChanged)?;
+                Origin {
+                    source: Arc::new(file),
+                    checked: true,
+                    nested_copy_capabilities: None,
+                    _held: None,
+                    opened_read: None,
+                    uncharged_read: 0,
+                }
+            }
+        };
+        origin.source.check_unchanged()?;
         let reads = PositionedReads {
             session: Arc::clone(&self.session),
             policy: self.policy.clone(),
-            origin: self.origin.clone(),
+            origin,
             entry_count,
         };
         check(cancel, deadline)?;
@@ -71,8 +96,9 @@ impl ArchiveSnapshot {
 }
 
 impl PositionedReads {
-    /// Open a file by its source entry ordinal. A directory or a member
-    /// without a direct representation returns `None`. No decode starts.
+    /// Open a file by its source entry ordinal. A directory or a readable
+    /// member requiring decoding returns `None`. Unsupported methods,
+    /// unavailable passwords and changes to the source remain errors.
     pub fn open(
         &self,
         entry: EntryId,
@@ -89,13 +115,13 @@ impl PositionedReads {
         if entry >= self.entry_count {
             return Err(ArchiveError::EntryNotFound(entry));
         }
-        check_origin(self.origin.as_ref())?;
+        self.origin.source.check_unchanged()?;
         self.session.check_entry(EntryAccess::Extract, entry)?;
         let range =
             Arc::clone(&self.session).open_positioned(entry, &self.policy, limits, cancel)?;
-        check_origin(self.origin.as_ref())?;
+        self.origin.source.check_unchanged()?;
         check(cancel, deadline)?;
-        Ok(range.map(|r| PositionedMember(r.with_origin(self.origin.clone()))))
+        Ok(range.map(|r| PositionedMember(r.with_origin(Some(self.origin.clone())))))
     }
 }
 

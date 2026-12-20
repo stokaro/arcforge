@@ -15,8 +15,9 @@ pub struct PositionedReads(pub(crate) core::PositionedReads);
 pub struct PositionedMember(core::PositionedMember);
 
 impl PositionedReads {
-    /// Open an entry by original ordinal. Pass the data entry of a
-    /// directory item. Returns None if decoding or another path is needed.
+    /// Pass the original data entry ordinal. A directory or a readable
+    /// member that needs decoding returns `None`. An unsupported method,
+    /// unavailable password or change to the source returns an error.
     pub fn open(&self, entry: EntryId, job: &Job) -> Result<Option<PositionedMember>> {
         Ok(self
             .0

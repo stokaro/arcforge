@@ -180,3 +180,36 @@ fn the_listing_and_one_member_have_separate_entry_budgets() {
     ));
     assert_eq!(reader.read_at(1, 1, &one, &cancel).unwrap(), b"a");
 }
+
+#[test]
+fn a_replaced_zip_does_not_report_even_a_deflated_file_as_available_for_fallback() {
+    let fixture = zip_fixture(
+        &[EntryFixture::deflated(b"file", b"compressed content")],
+        b"",
+    );
+    let file = TempArchive::new(&fixture.bytes);
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let reads = file.open().positioned_reads(&limits, &cancel).unwrap();
+    assert!(reads.open(0, &limits, &cancel).unwrap().is_none());
+    fs::rename(&file.path, file.directory.join("previous.zip")).unwrap();
+    fs::write(&file.path, &fixture.bytes).unwrap();
+    assert_eq!(
+        reads.open(0, &limits, &cancel).unwrap_err(),
+        ArchiveError::SourceChanged
+    );
+}
+
+#[test]
+fn an_unreadable_zip_member_is_an_error_not_an_offer_to_decode_it() {
+    let mut entry = EntryFixture::stored(b"picture", b"unknown method");
+    entry.method = 96;
+    let file = TempArchive::new(&zip_fixture(&[entry], b"").bytes);
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let reads = file.open().positioned_reads(&limits, &cancel).unwrap();
+    assert!(matches!(
+        reads.open(0, &limits, &cancel),
+        Err(ArchiveError::Unsupported(_))
+    ));
+}
