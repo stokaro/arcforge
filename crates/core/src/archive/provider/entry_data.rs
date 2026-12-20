@@ -1,12 +1,9 @@
-//! The decoded data of a ZIP entry.
+//! Unencrypted Stored and Deflate data in both editions.
 //!
-//! ArcForge reads only Stored and Deflate entries without encryption
-//! (`check_streamable` and `check_previewable`), so it decodes them here and
-//! not with the zip crate's reader, which links the ZipCrypto cipher even
-//! when no password is given. ArcForge Unpacker Free has no cipher code
-//! (#643). The checks are those of the zip crate, with its messages: the
-//! data may not grow past the declared size, and its CRC-32 must match at
-//! the end.
+//! The central-directory iterator has already agreed with the raw record's
+//! sizes and CRC-32. Read from the checked local offset, bound the output
+//! and verify its checksum at EOF. Drop stops reading immediately. This
+//! reader also keeps Unpacker Free independent of cipher code (#643).
 
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Take};
 
@@ -30,15 +27,10 @@ pub(super) struct EntryData<'a, R> {
 }
 
 impl<'a, R: Read + Seek> EntryData<'a, R> {
-    /// The data of `record`, which starts at `data_start`, after the local
-    /// header that the caller has checked.
-    pub(super) fn open(
-        record: &ProviderRecord,
-        reader: &'a mut R,
-        data_start: u64,
-    ) -> Result<Self, ArchiveError> {
-        let metadata = &record.metadata;
-        let compressed = metadata.compressed_size();
+    /// The caller has checked the original local header and its extent.
+    pub(super) fn open(record: &ProviderRecord, reader: &'a mut R) -> Result<Self, ArchiveError> {
+        let data_start = record.local.data_start;
+        let compressed = record.raw.compressed_size;
         if data_start.checked_add(compressed).is_none() {
             return Err(
                 ZipError::InvalidArchive("File data end offset overflows u64".into()).into(),
@@ -58,8 +50,8 @@ impl<'a, R: Read + Seek> EntryData<'a, R> {
         Ok(Self {
             decoder,
             hasher: Hasher::new(),
-            crc32: metadata.crc32(),
-            size: metadata.size(),
+            crc32: record.raw.crc32(),
+            size: record.raw.size,
             read: 0,
         })
     }

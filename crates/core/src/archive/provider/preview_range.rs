@@ -7,7 +7,7 @@ use super::super::preview_range::RangeReader;
 use super::super::source::SourceWindow;
 use super::{
     ArchiveError, ArchiveLimits, CancellationToken, EntryId, EntryKind, FilenamePolicy,
-    SourceState, check_session_source, encrypted, entry_kind, open_source_reader, pin_data_start,
+    SourceState, check_session_source, encrypted, entry_kind, open_source_reader,
     representation::UTF8_FLAG, validate_descriptor, validate_local, verify_source,
 };
 
@@ -93,7 +93,6 @@ impl StoredZipRange {
                 source.footer.directory_offset,
             )?;
         }
-        pin_data_start(record, local.data_start)?;
         check_session_source(&mut reader, &source)?;
         Ok(Some((Self { source, payload }, reader.bytes_read())))
     }

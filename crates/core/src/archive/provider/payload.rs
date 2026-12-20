@@ -12,9 +12,6 @@
 
 use std::io::{self, BufReader, Read, Seek as _, SeekFrom, Write};
 
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-use zip::ZipReadOptions;
-
 use super::super::stream::{DecodeBudget, StreamFailure, StreamFormat, decode};
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 use super::super::stream::{lzma_lc_lp, lzma_memory};
@@ -126,7 +123,7 @@ struct Sink<'a> {
     take: &'a mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
     size: u64,
     declared: u64,
-    /// `None` while the zip crate compares the CRC-32 itself.
+    /// `None` when EntryData checks the CRC-32 itself.
     crc32: Option<crc32fast::Hasher>,
     failure: Option<Stop>,
 }
@@ -210,28 +207,18 @@ impl Access<'_> {
         take: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
     ) -> Result<Plain, ArchiveError> {
         let record = self.record;
-        let by_crate =
+        let plain_zip =
             record.encryption == Encryption::None && matches!(record.raw.method(), 0 | 8);
         let mut sink = Sink {
             take,
             size: 0,
             declared: record.raw.size,
-            crc32: (!by_crate).then(crc32fast::Hasher::new),
+            crc32: (!plain_zip).then(crc32fast::Hasher::new),
             failure: None,
         };
         let mut crc32 = record.raw.crc32();
-        if by_crate {
-            #[cfg(arcforge_variant = "unpacker-free")]
-            let mut file =
-                super::entry_data::EntryData::open(record, reader, record.local.data_start)?;
-            #[cfg(not(arcforge_variant = "unpacker-free"))]
-            // The crate decodes these and compares the CRC-32. Borrowed
-            // metadata keeps it from reading a failed or canceled entry's
-            // remaining data when the reader is dropped.
-            let mut file = record
-                .metadata
-                .as_ref()
-                .with_reader(reader, ZipReadOptions::new())?;
+        if plain_zip {
+            let mut file = super::entry_data::EntryData::open(record, reader)?;
             sink.fill(&mut file, true).map_err(|error| match error {
                 DecodeError::Stop(Stop::Typed(error)) => error,
                 DecodeError::Stop(Stop::Data(reason)) => self.damaged(&reason),

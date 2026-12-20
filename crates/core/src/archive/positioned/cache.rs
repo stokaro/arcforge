@@ -1,5 +1,8 @@
 //! Private, checked copies of explicitly requested files in one archive.
 
+mod listing;
+
+use self::listing::{Listing, Member};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -29,7 +32,8 @@ struct Slot {
 /// decoder pass over a solid source. Only copied bytes leave the cache.
 /// Clear or drop the cache at unmount.
 pub struct DecodedCache {
-    snapshot: Arc<ArchiveSnapshot>,
+    listing: Listing,
+    permits_spooling: bool,
     reads: PositionedReads,
     limits: CacheLimits,
     slots: BTreeMap<EntryId, Slot>,
@@ -57,19 +61,53 @@ impl DecodedCache {
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         let reads = snapshot.positioned_reads(checks, cancel)?;
+        let permits_spooling = snapshot.permits_spooling();
+        Ok(Self::empty(
+            Listing::Shared(snapshot),
+            permits_spooling,
+            reads,
+            limits,
+        ))
+    }
+
+    /// Take ownership of a listing after building the folder index. Keep a
+    /// compact copy of the metadata needed to prepare members, releasing
+    /// per-entry edit and display state before the mount becomes ready.
+    pub fn for_folder(
+        snapshot: ArchiveSnapshot,
+        limits: CacheLimits,
+        checks: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
+        let deadline = checks.deadline(Instant::now());
+        let reads = snapshot.positioned_reads(checks, cancel)?;
+        let permits_spooling = snapshot.permits_spooling();
+        let listing = Listing::compact(snapshot, cancel, deadline)?;
+        reads.check_source()?;
+        check(cancel, deadline)?;
+        Ok(Self::empty(listing, permits_spooling, reads, limits))
+    }
+
+    fn empty(
+        listing: Listing,
+        permits_spooling: bool,
+        reads: PositionedReads,
+        limits: CacheLimits,
+    ) -> Self {
         let limits = CacheLimits {
-            max_files: limits.max_files.min(snapshot.entries.len()),
+            max_files: limits.max_files.min(reads.entry_count as usize),
             ..limits
         };
-        Ok(Self {
-            snapshot,
+        Self {
+            listing,
+            permits_spooling,
             reads,
             limits,
             slots: BTreeMap::new(),
             order: BTreeSet::new(),
             clock: 0,
             bytes: 0,
-        })
+        }
     }
 
     /// Clone this reader to serve directly addressable files independently
@@ -127,9 +165,7 @@ impl DecodedCache {
         cancel.check()?;
         self.reads.origin.source.check_unchanged()?;
         cancel.check()?;
-        if self.snapshot.entry(entry).is_none() {
-            return Err(ArchiveError::EntryNotFound(entry));
-        }
+        self.listing.member(entry)?;
         Ok(self.slots.get(&entry).map(|slot| &slot.member))
     }
 
@@ -253,7 +289,7 @@ impl DecodedCache {
             let copied = stream.copy_entry(id, &mut writer, progress)?;
             let backing = Arc::clone(&self.reads.origin.source);
             let (spool, integrity) =
-                preview_spool::finish_copy(&self.snapshot, id, backing, writer, copied)?;
+                preview_spool::finish_copy(self.listing.origin(id)?, backing, writer, copied)?;
             let range = preview_spool::spool_range(id, spool, integrity);
             ready.push((id, PositionedMember(range)));
         }
@@ -287,24 +323,34 @@ impl DecodedCache {
     }
 
     fn member_size(&self, id: EntryId) -> Result<u64, ArchiveError> {
-        let member = self
-            .snapshot
-            .entry(id)
-            .ok_or(ArchiveError::EntryNotFound(id))?;
-        if member.link.is_some() {
+        let kind = self.listing.member(id)?;
+        if matches!(kind, Member::Link) {
             return Err(ArchiveError::Unsupported(
                 "use the data entry of a file instead of its link".into(),
             ));
         }
-        self.snapshot.check_entry(EntryAccess::Extract, id)?;
-        if !self.snapshot.supports_spooled_preview(id) {
+        // positioned_reads checked the archive's Extract capability. Ask
+        // the live session about each request, including hits, so a change
+        // in provider access still takes effect.
+        self.reads.session.check_entry(EntryAccess::Extract, id)?;
+        if !self.permits_spooling
+            || matches!(kind, Member::Unavailable)
+            || self
+                .reads
+                .session
+                .check_entry(EntryAccess::Preview, id)
+                .is_err()
+        {
             return Err(ArchiveError::Unsupported(
                 "this entry cannot be cached".into(),
             ));
         }
-        member
-            .recorded_size()
-            .ok_or_else(|| ArchiveError::Unsupported("a cache entry needs a recorded size".into()))
+        match kind {
+            Member::File(size) => Ok(size),
+            _ => Err(ArchiveError::Unsupported(
+                "a cache entry needs a recorded size".into(),
+            )),
+        }
     }
 
     fn victims(

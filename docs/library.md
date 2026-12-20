@@ -308,6 +308,11 @@ from the listing. For example, when a file manager asks for two small
 files from a solid archive, preparing both at once lets the provider
 decode them in one pass. The API never chooses neighbors on its own.
 
+The SDK and C API share the archive listing with the caller. A separate
+[core constructor](architecture.md#private-copies-of-compressed-members)
+lets the Linux folder command release that listing after building its
+index. This does not change how SDK or C handles own their data.
+
 ```rust
 use arcforge_sdk::{Archive, EntryId, Job, Result};
 

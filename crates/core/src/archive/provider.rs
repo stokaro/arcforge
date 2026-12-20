@@ -1,7 +1,7 @@
 //! A bounded adapter around the pinned zip crate's duplicate-preserving
 //! iterator. The small header reads retain original evidence and validate the
-//! allocation/range boundaries; the dependency owns ZIP metadata, and
-//! `entry_data` decodes the Stored and Deflate data of an entry.
+//! allocation and range boundaries. The iterator checks our header fields
+//! once. Plain Stored and Deflate reads use that same checked record.
 
 mod added;
 pub(in crate::archive) use added::{InputFolders, VerifiedFile, copy_verified};
@@ -11,7 +11,6 @@ pub(in crate::archive) use added::{InputFolders, VerifiedFile, copy_verified};
 pub(in crate::archive) use added::verify_directory;
 mod create;
 mod crypt;
-#[cfg(arcforge_variant = "unpacker-free")]
 mod entry_data;
 
 pub(super) use create::{
@@ -67,8 +66,7 @@ use same_file::Handle;
 pub use file_metadata::DownloadMark;
 pub(super) use file_metadata::EXTRACTED_MARK_NOT_KEPT;
 use sha2::{Digest, Sha256};
-use zip::HasZipMetadata as _;
-use zip::read::{ArchiveOffset, Config, OwnedZipFileEntry};
+use zip::read::{ArchiveOffset, Config};
 use zip::unstable::read::ZipIterable;
 
 use super::source::{ReadMeter, ReadSource};
@@ -599,7 +597,7 @@ impl SourceState {
 struct ProviderRecord {
     raw: CentralRecord,
     local: LocalRecord,
-    metadata: OwnedZipFileEntry,
+    last_modified: Option<zip::DateTime>,
     encryption: Encryption,
 }
 
@@ -1216,10 +1214,9 @@ fn read_zip_from(
                 .map(|(at, _, _)| extra + at as u64)
                 .collect(),
         );
-        let metadata: OwnedZipFileEntry = files
-            .next()
-            .ok_or_else(|| ArchiveError::InvalidArchive("central directory ended early".into()))??
-            .into();
+        let metadata = files.next().ok_or_else(|| {
+            ArchiveError::InvalidArchive("central directory ended early".into())
+        })??;
         if metadata.central_header_start() != next_offset
             || metadata.header_start() != raw.local_offset
             || metadata.size() != raw.size
@@ -1241,7 +1238,10 @@ fn read_zip_from(
             "entry extent",
         )?;
         next_offset = raw.next_offset;
-        central_records.push((raw, metadata));
+        // The sizes, CRC and offsets agree. Only the decoded date is
+        // missing from the original record. Release the iterator's copy
+        // of the name, extra fields and comment before the next entry.
+        central_records.push((raw, metadata.last_modified()));
     }
     if next_offset != directory_end || files.next().is_some() {
         return invalid("central-directory count and byte extent disagree");
@@ -1250,7 +1250,7 @@ fn read_zip_from(
     let starts = local_header_starts(&central_records)?;
     let mut records = Vec::with_capacity(count);
     let mut metadata_bytes = footer.directory_size + footer.comment.len() as u64;
-    for (index, (raw, metadata)) in central_records.into_iter().enumerate() {
+    for (index, (raw, last_modified)) in central_records.into_iter().enumerate() {
         files.reader_mut().check()?;
         progress.report(OpenProgress::entries(
             OpenPhase::Checking,
@@ -1269,7 +1269,7 @@ fn read_zip_from(
             encryption: Encryption::of(&raw),
             raw,
             local,
-            metadata,
+            last_modified,
         });
     }
     // The directory is hashed again from the file, so Verifying starts with
@@ -1334,7 +1334,7 @@ fn read_zip_from(
 /// header's name and extra field, so a small file could make an open hold
 /// far more than its own size.
 fn local_header_starts(
-    records: &[(CentralRecord, OwnedZipFileEntry)],
+    records: &[(CentralRecord, Option<zip::DateTime>)],
 ) -> Result<Vec<u64>, ArchiveError> {
     let mut starts = Vec::new();
     starts.try_reserve_exact(records.len()).map_err(|_| {
@@ -1877,9 +1877,6 @@ fn preview_zip_entry(
         source.footer.directory_offset,
         Some(choice),
     )?;
-    // The library caches this offset. Publish only our checked value, so shared
-    // previews cannot initialize its cache from different racing local headers.
-    pin_data_start(record, local.data_start)?;
     let mut bytes = Vec::new();
     let capacity = usize::try_from(raw.size).map_err(|_| {
         ArchiveError::LimitExceeded("preview size does not fit this platform".into())
@@ -1991,8 +1988,7 @@ fn build_entries(
         }
         let modified_time = modified_time(record);
         let modified = record
-            .metadata
-            .last_modified()
+            .last_modified
             .map(|date| date.to_string())
             .or_else(|| {
                 let timestamp = jiff::Timestamp::from_second(modified_time.utc_seconds?).ok()?;
@@ -2066,7 +2062,7 @@ fn build_entries(
 }
 
 fn modified_time(record: &ProviderRecord) -> ModifiedTime {
-    let dos_seconds = record.metadata.last_modified().and_then(|date| {
+    let dos_seconds = record.last_modified.and_then(|date| {
         civil_seconds(
             date.year(),
             date.month(),
@@ -2301,14 +2297,6 @@ fn open_source_reader(
         limits,
         cancel,
     ))
-}
-
-fn pin_data_start(record: &ProviderRecord, data_start: u64) -> Result<(), ArchiveError> {
-    let cached_start = &record.metadata.get_metadata().data_start;
-    if cached_start.set(data_start).is_err() && cached_start.get() != Some(&data_start) {
-        return Err(ArchiveError::SourceChanged);
-    }
-    Ok(())
 }
 
 fn check_source_identity(

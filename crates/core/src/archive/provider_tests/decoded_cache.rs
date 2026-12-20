@@ -400,3 +400,122 @@ fn direct_reads_from_a_cache_outlive_the_decoded_copies() {
     let plain = reads.open(1, &limits, &cancel).unwrap().unwrap();
     assert_eq!(plain.read_at(1, 4, &limits, &cancel).unwrap(), b"econ");
 }
+
+#[test]
+fn a_folder_releases_the_listing_without_losing_member_and_source_checks() {
+    let mut locked = EntryFixture::stored(b"a/locked", b"unavailable");
+    locked.flags = 1;
+    let input = TempArchive::new(
+        &zip_fixture(
+            &[
+                EntryFixture::stored(b"a/", b""),
+                locked,
+                EntryFixture::deflated(b"a/name", b"first"),
+                EntryFixture::deflated(b"a/name", b"other"),
+                EntryFixture::stored(b"plain", b"01234"),
+                EntryFixture::deflated(b"empty", b""),
+            ],
+            b"",
+        )
+        .bytes,
+    );
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let stream = StreamLimits::default();
+    let mut folder = DecodedCache::for_folder(
+        input.open(),
+        CacheLimits {
+            max_files: 2,
+            max_bytes: 10,
+        },
+        &limits,
+        &cancel,
+    )
+    .unwrap();
+    let mut shared = cache(&input, 2, 10);
+    for id in [0, 1, 6, u64::MAX] {
+        let refuse = |cache: &mut DecodedCache| {
+            cache
+                .prepare(&[id], &stream, &cancel, &mut |_| {
+                    panic!("unexpected decode")
+                })
+                .unwrap_err()
+        };
+        assert_eq!(refuse(&mut folder), refuse(&mut shared));
+    }
+    folder
+        .prepare(&[2, 3], &stream, &cancel, &mut |_| {})
+        .unwrap();
+    for (id, want) in [(2, b"first"), (3, b"other")] {
+        assert_eq!(
+            folder.read_at(id, 0, 8, &limits, &cancel).unwrap().unwrap(),
+            want
+        );
+    }
+    folder.prepare(&[5], &stream, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(folder.read_at(2, 0, 1, &limits, &cancel), Ok(None));
+    assert_eq!(folder.read_at(5, 0, 1, &limits, &cancel), Ok(Some(vec![])));
+    let direct = folder
+        .direct_reads()
+        .open(4, &limits, &cancel)
+        .unwrap()
+        .unwrap();
+    assert_eq!(direct.read_at(2, 2, &limits, &cancel).unwrap(), b"23");
+    let previous = input.directory.join("old.zip");
+    fs::rename(&input.path, &previous).unwrap();
+    fs::copy(previous, &input.path).unwrap();
+    assert_eq!(
+        folder.read_at(3, 0, 4, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+    assert_eq!(
+        direct.read_at(0, 1, &limits, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+}
+
+#[test]
+fn a_folder_reopens_stored_and_deflated_entries_at_their_checked_local_offsets() {
+    // Repeated names with different local extra fields and both forms of
+    // data descriptor must keep their own offsets after the list is gone.
+    let first = b"first".repeat(40_000);
+    let second = b"second".repeat(35_000);
+    let mut stored = EntryFixture::stored(b"same", &first);
+    stored.local_extra = Some(vec![0xca, 0xfe, 2, 0, 7, 9]);
+    stored.descriptor = Some(false);
+    let mut deflated = EntryFixture::deflated(b"same", &second);
+    deflated.local_extra = Some(vec![0xca, 0xfe, 1, 0, 42]);
+    deflated.comment = b"second member".to_vec();
+    deflated.descriptor = Some(true);
+    let mut bad = EntryFixture::deflated(b"same", &second);
+    bad.data[200_000] ^= 0x20; // ZIP records a different checksum for the same length.
+    let file = TempArchive::new(&zip_fixture(&[stored, deflated, bad], b"").bytes);
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let mut cache = DecodedCache::for_folder(
+        file.open(),
+        CacheLimits {
+            max_files: 1,
+            max_bytes: second.len() as u64,
+        },
+        &limits,
+        &cancel,
+    )
+    .unwrap();
+    let stream = StreamLimits::default();
+    for (id, want) in [(1, &second), (0, &first), (1, &second)] {
+        cache.prepare(&[id], &stream, &cancel, &mut |_| {}).unwrap();
+        assert_eq!(
+            cache
+                .read_at(id, 199_993, 12, &limits, &cancel)
+                .unwrap()
+                .unwrap(),
+            &want[199_993..want.len().min(200_005)]
+        );
+    }
+    assert!(matches!(
+        cache.prepare(&[2], &stream, &cancel, &mut |_| {}),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    assert!(cache.member(2, &cancel).unwrap().is_none());
+}
