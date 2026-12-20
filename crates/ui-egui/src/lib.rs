@@ -12094,7 +12094,7 @@ impl ArchiveWorkspace {
                                             || bounded_display(&detail.value),
                                             str::to_owned,
                                         ),
-                                    _ => detail_display(detail),
+                                    _ => info_card_value(detail),
                                 };
                                 (detail.label, value)
                             }));
@@ -16425,6 +16425,24 @@ fn location_rows(
         }
     }
     rows
+}
+
+/// Keep the exact size together when the Inspector wraps a volume row.
+/// Only the final count in each escaped line is a size. An earlier count
+/// can be part of a filename. Leave the provider and capture text alone.
+fn info_card_value(detail: &arcforge_core::archive::FormatDetail) -> String {
+    let value = detail_display(detail);
+    if !matches!(detail.label, "Volume files" | "Size of all volumes") {
+        return value;
+    }
+    value
+        .split('\n')
+        .map(|line| match line.strip_suffix(" bytes)") {
+            Some(prefix) if prefix.contains('(') => format!("{prefix}\u{a0}bytes)"),
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A format detail as the Info card shows it: a list one item to a line,

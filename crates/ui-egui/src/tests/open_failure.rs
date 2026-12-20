@@ -1619,7 +1619,7 @@ fn split_zip_info_lists_each_file_on_its_own_line_and_the_reason_once() {
     for item in &files.items {
         let (_, elided, rect) = painted
             .iter()
-            .find(|(text, _, _)| text == item)
+            .find(|(text, _, _)| text.replace('\u{a0}', " ") == *item)
             .unwrap_or_else(|| panic!("{item} is a line of its own"));
         assert!(!elided, "{item} is cut short");
         assert!(rect.top() >= above, "{item} is under the file before");

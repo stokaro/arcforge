@@ -7579,26 +7579,36 @@ fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
 
 #[test]
 fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
-    let rows = [
-        (
+    for width in [245.0, 256.0, 264.0, 270.0, 296.0] {
+        assert_volume_card_fits(width);
+    }
+}
+
+fn assert_volume_card_fits(width: f32) {
+    use arcforge_core::archive::FormatDetail;
+
+    let details = [
+        FormatDetail::list(
             "Volume files",
-            [
+            vec![
                 format!("1. Field.z01, {}", detailed_size(65_536)),
                 format!("2. Field.z02, {}", detailed_size(65_512)),
                 format!("3. Field.zip, {}", detailed_size(1_046)),
-            ]
-            .join("\n"),
+            ],
         ),
-        ("Size of all volumes", detailed_size(132_094)),
-        ("Opened from", "volume 1 (Field.z01)".into()),
+        FormatDetail::new("Size of all volumes", detailed_size(132_094)),
+        FormatDetail::new("Opened from", "volume 1 (Field.z01)".into()),
     ];
+    let rows = details
+        .each_ref()
+        .map(|detail| (detail.label, info_card_value(detail)));
     let context = egui::Context::default();
     configure_style(&context);
     let mut output = context.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(270.0, 420.0),
+                egui::vec2(width, 420.0),
             )),
             ..Default::default()
         },
@@ -7610,13 +7620,15 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
 
     let painted = |expected: &str| {
         output.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.job.text == expected => {
+            egui::Shape::Text(text) if text.galley.job.text.replace('\u{a0}', " ") == expected => {
                 Some((text, shape.clip_rect))
             }
             _ => None,
         })
     };
-    for (name, value) in [&rows[1], &rows[0]] {
+    for detail in [&details[1], &details[0]] {
+        let name = detail.label;
+        let value = detail_display(detail);
         let (heading, _) = painted(name).unwrap();
         let mut previous_bottom = f32::NEG_INFINITY;
         for (index, item) in value.split('\n').enumerate() {
@@ -7627,6 +7639,20 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
                 "{name} lost part of {}",
                 text.galley.job.text
             );
+            let (_, count) = item.rsplit_once(" (").unwrap();
+            let parenthetical = format!("({count}");
+            assert!(
+                text.galley
+                    .rows
+                    .iter()
+                    .any(|row| row.text().replace('\u{a0}', " ").contains(&parenthetical)),
+                "at {width} points, keep {parenthetical} on one line: {:?}",
+                text.galley
+                    .rows
+                    .iter()
+                    .map(|row| row.text())
+                    .collect::<Vec<_>>()
+            );
             if index == 0 {
                 assert!(rect.left() > heading.pos.x + heading.galley.size().x);
             }
@@ -7635,6 +7661,19 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
             assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
         }
     }
+}
+
+#[test]
+fn the_volume_card_only_groups_the_trailing_size() {
+    let line = "1. Notes (123 bytes).z01, 64 KiB (65,536 bytes)";
+    let files = arcforge_core::archive::FormatDetail::list("Volume files", vec![line.into()]);
+    assert_eq!(
+        info_card_value(&files),
+        "1. Notes (123 bytes).z01, 64 KiB (65,536\u{a0}bytes)"
+    );
+    assert_eq!(detail_display(&files), line);
+    let name = arcforge_core::archive::FormatDetail::new("Stored name", "Notes (123 bytes)".into());
+    assert_eq!(info_card_value(&name), name.value);
 }
 
 #[test]
