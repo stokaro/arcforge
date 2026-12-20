@@ -194,6 +194,38 @@ fn combined(request: &Request, output: &Path) -> Output {
     }
     let input_limits = InputLimits::from(&request.limits);
     let cancel = super::interrupt::cancellation();
+    // The ordinary text command never consumes the new document. Plans
+    // exposed to the user or used for follow-up actions still need it.
+    if let CreateFormat::Tar(options) = &request.options.format
+        && !request.dry_run
+        && !request.json
+        && request.filter.is_none()
+        && request.after.is_none()
+        && request.preset.is_none()
+        && request.password == PasswordSource::None
+        && !request.encrypt_names
+    {
+        let progress = super::work_progress::WorkLine::new("Creating the archive");
+        let result = arcforge_core::archive::tar::create_tar_report(
+            &request.sources,
+            output,
+            options,
+            request.options.skip_problems,
+            &request.limits,
+            &cancel,
+            &mut |sample| report_creation(progress.sink(), sample),
+        );
+        drop(progress);
+        return match result {
+            Ok((report, notes)) => show_created(
+                request,
+                &report,
+                options.variant.create_policy().summary,
+                notes,
+            ),
+            Err(error) => archive_error(error, false),
+        };
+    }
     let planned = match plan_filtered_archive_inputs(
         &request.sources,
         request.filter.as_ref(),
@@ -343,101 +375,111 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "warnings": warnings(&request.options, plan),
             },
         })),
-        Ok(created) => {
-            let report = created.report;
-            let mut text = match request.options.format {
-                CreateFormat::Cab => format!(
-                    "Created {} with {} stored files ({} bytes).\n",
-                    escape_display(&report.destination),
-                    report.files,
-                    report.bytes_written,
-                ),
-                CreateFormat::Wim(wim) => format!(
-                    "Created {} with {} (WIM, compression: {}, {} bytes).\n",
-                    escape_display(&report.destination),
-                    contents(&report),
-                    wim.compression.label(),
-                    report.bytes_written,
-                ),
-                CreateFormat::Zip => format!(
-                    "Created {} with {} ({} bytes).\n",
-                    escape_display(&report.destination),
-                    contents(&report),
-                    report.bytes_written
-                ),
-                CreateFormat::Stream(stream) => format!(
-                    "Created {} from one file: {} level {}, {} bytes.\n",
-                    escape_display(&report.destination),
-                    stream.format.name(),
-                    stream.level,
-                    report.bytes_written
-                ),
-                CreateFormat::SevenZip(sevenz) => format!(
-                    "Created {} with {} (7z, {}, {} bytes).\n",
-                    escape_display(&report.destination),
-                    contents(&report),
-                    sevenz.summary(),
-                    report.bytes_written
-                ),
-                CreateFormat::Rar(rar) => format!(
-                    "Created {} with {}: {}, {} bytes.\n",
-                    escape_display(&report.destination),
-                    contents(&report),
-                    rar.summary(),
-                    report.bytes_written
-                ),
-                CreateFormat::Tar(tar) => format!(
-                    "Created {} with {}: TAR {}, {} bytes.\n",
-                    escape_display(&report.destination),
-                    contents(&report),
-                    tar.summary(),
-                    report.bytes_written
-                ),
-            };
-            if let Some(program) = &report.self_extracting {
-                let _ = writeln!(
-                    text,
-                    "It starts with {} for {} Windows ({} bytes, SHA-256 {}); the 7z archive starts at byte {}. Run it to extract into a new folder beside it.",
-                    program.program,
-                    match program.architecture.as_str() {
-                        "aarch64" => "Arm64",
-                        _ => "x64",
-                    },
-                    program.program_bytes,
-                    program.program_sha256,
-                    program.archive_offset
-                );
-            }
-            if report.volumes.len() > 1 {
-                let _ = writeln!(text, "Volumes:");
-                for volume in &report.volumes {
-                    let _ = writeln!(text, "  {}", escape_display(&volume.to_string_lossy()));
-                }
-            }
-            if !report.recovery_volumes.is_empty() {
-                let _ = writeln!(text, "Recovery volumes:");
-                for volume in &report.recovery_volumes {
-                    let _ = writeln!(text, "  {}", escape_display(&volume.to_string_lossy()));
-                }
-            }
-            if let Some(encryption) = request.encryption_text() {
-                let _ = writeln!(text, "{encryption}");
-            }
-            for warning in warnings(&request.options, plan) {
-                let _ = writeln!(text, "Warning: {warning}");
-            }
-            if report.skipped != 0 {
-                let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
-            }
-            let _ = writeln!(text, "{}", created.metadata_policy.summary);
-            text.push_str(&warning_lines(&report.post_commit_warnings));
-            Output { code: 0, text }
-        }
+        Ok(created) => show_created(
+            request,
+            &created.report,
+            created.metadata_policy.summary,
+            warnings(&request.options, plan),
+        ),
         Err(error) => archive_error(error, request.json),
     }
 }
 
-/// The warnings about the links each output of Separate Outputs stores.
+fn show_created(
+    request: &Request,
+    report: &CreateReport,
+    policy: &str,
+    warnings: Vec<String>,
+) -> Output {
+    let mut text = match request.options.format {
+        CreateFormat::Cab => format!(
+            "Created {} with {} stored files ({} bytes).\n",
+            escape_display(&report.destination),
+            report.files,
+            report.bytes_written,
+        ),
+        CreateFormat::Wim(wim) => format!(
+            "Created {} with {} (WIM, compression: {}, {} bytes).\n",
+            escape_display(&report.destination),
+            contents(report),
+            wim.compression.label(),
+            report.bytes_written,
+        ),
+        CreateFormat::Zip => format!(
+            "Created {} with {} ({} bytes).\n",
+            escape_display(&report.destination),
+            contents(report),
+            report.bytes_written
+        ),
+        CreateFormat::Stream(stream) => format!(
+            "Created {} from one file: {} level {}, {} bytes.\n",
+            escape_display(&report.destination),
+            stream.format.name(),
+            stream.level,
+            report.bytes_written
+        ),
+        CreateFormat::SevenZip(sevenz) => format!(
+            "Created {} with {} (7z, {}, {} bytes).\n",
+            escape_display(&report.destination),
+            contents(report),
+            sevenz.summary(),
+            report.bytes_written
+        ),
+        CreateFormat::Rar(rar) => format!(
+            "Created {} with {}: {}, {} bytes.\n",
+            escape_display(&report.destination),
+            contents(report),
+            rar.summary(),
+            report.bytes_written
+        ),
+        CreateFormat::Tar(tar) => format!(
+            "Created {} with {}: TAR {}, {} bytes.\n",
+            escape_display(&report.destination),
+            contents(report),
+            tar.summary(),
+            report.bytes_written
+        ),
+    };
+    if let Some(program) = &report.self_extracting {
+        let _ = writeln!(
+            text,
+            "It starts with {} for {} Windows ({} bytes, SHA-256 {}); the 7z archive starts at byte {}. Run it to extract into a new folder beside it.",
+            program.program,
+            match program.architecture.as_str() {
+                "aarch64" => "Arm64",
+                _ => "x64",
+            },
+            program.program_bytes,
+            program.program_sha256,
+            program.archive_offset
+        );
+    }
+    if report.volumes.len() > 1 {
+        let _ = writeln!(text, "Volumes:");
+        for volume in &report.volumes {
+            let _ = writeln!(text, "  {}", escape_display(&volume.to_string_lossy()));
+        }
+    }
+    if !report.recovery_volumes.is_empty() {
+        let _ = writeln!(text, "Recovery volumes:");
+        for volume in &report.recovery_volumes {
+            let _ = writeln!(text, "  {}", escape_display(&volume.to_string_lossy()));
+        }
+    }
+    if let Some(encryption) = request.encryption_text() {
+        let _ = writeln!(text, "{encryption}");
+    }
+    for warning in warnings {
+        let _ = writeln!(text, "Warning: {warning}");
+    }
+    if report.skipped != 0 {
+        let _ = writeln!(text, "Skipped {} inputs.", report.skipped);
+    }
+    let _ = writeln!(text, "{}", policy);
+    text.push_str(&warning_lines(&report.post_commit_warnings));
+    Output { code: 0, text }
+}
+
 /// "3 files and 2 folders", with the links apart when the archive stores
 /// any.
 fn contents(report: &CreateReport) -> String {
@@ -451,6 +493,7 @@ fn contents(report: &CreateReport) -> String {
     }
 }
 
+/// The warnings about the links each output of Separate Outputs stores.
 fn batch_warnings(plan: &CreateBatchPlan) -> Vec<String> {
     plan.archives()
         .iter()
