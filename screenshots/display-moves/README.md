@@ -177,24 +177,26 @@ After every move it lists every change of DPI and frame, sampled during
 the drag and for 1.5 seconds after the release. As the standard to match,
 it opens a plain per-monitor-aware Win32 window on the same monitor and
 compares its caption buttons with ArcForge's. On the ARM64 image the
-workflow denies execution of `wsl.exe`, because the image opens a WSL
-installer console some minutes after sign-in that takes the foreground.
+original probe blocked the WSL setup console, which can take the
+foreground during the drag. The [replay template](windows-workflow.yml)
+leaves permissions on system executables unchanged.
 
 The window images are screen captures of the window's visible frame,
 including the title bar, the caption buttons and any open menu, without
 the shadow, at the monitor's own scale. The `*-desktop-*.jpg` images are
-captures of both monitors (5760 × 2160 pixels) reduced to 1440 pixels wide
-and re-encoded as JPEG at quality 60; they show where the window is and
+captures of both monitors reduced to 1440 pixels wide
+and re-encoded as JPEG at quality 60. They show where the window is and
 leave the runner's console unreadable. The window PNGs are unaltered.
 
-The workflow that ran the replays is on branch `probe/two-monitors`, run
-[50571260251](https://github.com/stokaro/arcforge/actions/runs/50571260251);
-[`windows-workflow.yml`](windows-workflow.yml) is a copy of it.
-Its `package` jobs test the packages of CI run 50488198367; its `source`
-jobs build the branch's commit `6a07aa59b073b47dcd4035458925628327b3fc19`
-with Rust 1.100.1 as a debug build, after running the placement and window
-size tests on Windows. That commit's `apps`, `crates`, `vendor` and
-`Cargo.lock` are identical to the fix in this change.
+The [baseline run](https://github.com/stokaro/arcforge/actions/runs/50571260251)
+tested the Windows packages from CI run 50488198367. The
+[comparison run](https://github.com/stokaro/arcforge/actions/runs/50574700204)
+tested the same gestures on a debug build of
+[`ca206c7e2`](https://github.com/stokaro/arcforge/commit/ca206c7e21f51138a9f6349b981d190bcbd4f22b)
+and a control build of `603e1ca2d` with only the winit fix. Both used Rust
+1.100.1. The source of the app, its crates, vendored code and lockfile
+matched the display changes when the captures were recorded. Compare
+the reports below with the captures from the packaged build.
 
 ### Results of the packaged build
 
@@ -221,15 +223,17 @@ which ArcForge's title band already draws in the client area, so the window
 grew at every change. ArcForge's size keeper then shrank the window for the
 monitor it was only crossing.
 
-The fix, in `crates/platform-windows/src/windows/scale_placement.rs`,
-subclasses each winit window. While Windows reports a change of scale, the
-subclass replaces the position and size of winit's `SetWindowPos` with the
-rectangle Windows suggested. That rectangle keeps the pointer on the same
-point of the title bar and scales the window by the ratio of the two
-scales, so a move back restores the exact size. A thread hook attaches the
-subclass to winit windows made later, such as the Preview. The size keeper
-in `apps/arcforge/src/window_size.rs` now waits until the move ends and the
-new monitor holds for 300 ms before it shrinks a window that does not fit.
+The [pinned winit patch](../../docs/reference/winit.md) uses the rectangle
+Windows supplies on `WM_DPICHANGED` and measures the window's real frame.
+It applies to the workspace, Settings and Preview. ArcForge defers fitting
+an oversized window until the move ends and the monitor and scale have
+stayed the same for 300 ms.
+
+The 1080p control run shows why both changes matter. With only the winit
+patch, the DPI switched three times during one drag. With the delay it
+switched once, from 96 to 144. The earlier script recorded the problem
+in `replay.json` and returned success. The current script preserves the
+report and fails if any problem is recorded or any step is missing.
 
 ### Results of the fixed build
 
@@ -261,10 +265,11 @@ Windows 10 has no title band in ArcForge, so the size keeper cannot tell
 that the user is still dragging; it waits only for the 300 ms of a steady
 monitor there. That path was not replayed.
 
-To run the replays again, put the workflow under `.github/workflows` on a
-branch and change the branch name in its `push` trigger; it also runs on
-`workflow_dispatch` with the run id of a CI run of `main`. It uses the three
-scripts above and
+To repeat the check, copy [the template](windows-workflow.yml) into
+`.github/workflows` on a probe branch and match its `push` trigger to
+that branch. A push builds from source. When installed on the default
+branch, the optional `ci_run` input selects a CI package instead. It uses
+the three scripts above and
 [`prepare_windows_capture_driver.ps1`](../../scripts/prepare_windows_capture_driver.ps1).
 
 ## What stays unverified

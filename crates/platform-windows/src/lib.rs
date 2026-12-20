@@ -24,9 +24,8 @@ pub use windows::{
     ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit, ExtractionPolicyControl,
     ExtractionProgressEvent, ExtractionProgressForm, FormWindow, PreparedDrop, SessionEnd,
     TitleBar, TitleBarMetrics, VirtualContent, VirtualFile, attach_command_line_console,
-    file_type_icon, keep_windows_on_their_new_monitor, open_path, reduce_motion,
-    show_extraction_conflicts, show_extraction_form, show_extraction_progress,
-    system_contrast_colors,
+    file_type_icon, open_path, reduce_motion, show_extraction_conflicts, show_extraction_form,
+    show_extraction_progress, system_contrast_colors,
 };
 
 /// Text in the path entry when the native dialog closes.

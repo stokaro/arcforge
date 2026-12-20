@@ -46,7 +46,7 @@
     "stderr": ""
   },
   "restart_requested": false,
-  "seconds_to_monitor": 0.7,
+  "seconds_to_monitor": 0.0,
   "monitors_after": 2,
   "devices_after": [
     {

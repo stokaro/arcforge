@@ -3,9 +3,8 @@
 //! menu, the thread timer that closes it, the uxtheme calls that choose the
 //! menus' appearance, the shell's association handlers for Open with, the
 //! common item Save dialog with its type list, the form windows with their
-//! system controls, the window station and processor queries of the
-//! startup failure report, and the subclass and thread hook that place
-//! windows where Windows suggests after a change of scale.
+//! system controls, and the window station and processor queries of the
+//! startup failure report.
 //!
 //! Every pointer in the configuration refers to a UTF-16 buffer or button
 //! array owned by this function's stack frame, which outlives the call.
@@ -29,7 +28,6 @@ mod open_path;
 mod password;
 mod process;
 mod save_dialog;
-mod scale_placement;
 mod session_end;
 mod title_bar;
 
@@ -52,7 +50,6 @@ pub use open_path::open_path;
 pub(crate) use password::ask_password;
 pub(crate) use process::{runs_on_arm, window_station_is_visible};
 pub(crate) use save_dialog::save_file;
-pub use scale_placement::keep_windows_on_their_new_monitor;
 pub use session_end::SessionEnd;
 pub use title_bar::{TitleBar, TitleBarMetrics};
 

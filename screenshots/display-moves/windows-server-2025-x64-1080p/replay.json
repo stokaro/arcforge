@@ -4,9 +4,9 @@
   "problems": [],
   "input": "SendInput pointer drags on the title bar and the frame edge, SendInput keys; UI Automation and Win32 queries observe",
   "product": {
-    "application_sha256": "c4d73d83730946ee73f218ed60ca5b864ac66d148276dc142733aa0a345f216f",
-    "driver_commit": "6a07aa59b073b47dcd4035458925628327b3fc19",
-    "product_commit": "6a07aa59b073b47dcd4035458925628327b3fc19"
+    "application_sha256": "8f953012a27f773194aff541902fbeaa58b7ecf8e82f7130b68e412e9aef4bba",
+    "driver_commit": "ca206c7e21f51138a9f6349b981d190bcbd4f22b",
+    "product_commit": "ca206c7e21f51138a9f6349b981d190bcbd4f22b"
   },
   "desktop": {
     "product": "Windows Server 2025 Datacenter",
@@ -224,7 +224,7 @@
               "after_release": true
             },
             {
-              "ms": 329,
+              "ms": 331,
               "dpi": 144,
               "frame": [
                 1979,
@@ -670,8 +670,8 @@
               ],
               "dpi": 144,
               "frame": [
-                1475,
-                35,
+                1420,
+                34,
                 1926,
                 1203
               ],
@@ -698,8 +698,8 @@
               ],
               "dpi": 144,
               "frame": [
-                1531,
-                35,
+                1587,
+                36,
                 1926,
                 1203
               ],
@@ -754,8 +754,8 @@
               ],
               "dpi": 144,
               "frame": [
-                1755,
-                37,
+                1811,
+                38,
                 1926,
                 1203
               ],
@@ -1018,7 +1018,8 @@
         "rows_after_scroll": {
           "selected": [],
           "named_outside_list": [
-            "Report number 2 with a long name.txt"
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
           ],
           "first_visible": "Report number 5 with a long name.txt",
           "visible_rows": 19,
@@ -1027,7 +1028,8 @@
         "rows_after_resize": {
           "selected": [],
           "named_outside_list": [
-            "Report number 2 with a long name.txt"
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
           ],
           "first_visible": "Report number 5 with a long name.txt",
           "visible_rows": 19,
@@ -1036,7 +1038,8 @@
         "rows_after_menu": {
           "selected": [],
           "named_outside_list": [
-            "Report number 2 with a long name.txt"
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
           ],
           "first_visible": "Report number 5 with a long name.txt",
           "visible_rows": 19,
@@ -1148,7 +1151,8 @@
         "rows": {
           "selected": [],
           "named_outside_list": [
-            "Report number 2 with a long name.txt"
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
           ],
           "first_visible": "Report number 5 with a long name.txt",
           "visible_rows": 19,
@@ -1963,6 +1967,7 @@
             ],
             "frame_sizes_during_drag": [
               "755x538",
+              "1083x893",
               "1079x891"
             ],
             "changes_after_release": [
@@ -1996,7 +2001,7 @@
               {
                 "pointer": "766 144",
                 "dpi": 96,
-                "frame": "379 130 755 538",
+                "frame": "426 129 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2008,7 +2013,7 @@
               {
                 "pointer": "860 140",
                 "dpi": 96,
-                "frame": "520 125 755 538",
+                "frame": "473 127 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2020,7 +2025,7 @@
               {
                 "pointer": "954 137",
                 "dpi": 96,
-                "frame": "614 122 755 538",
+                "frame": "567 124 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2032,7 +2037,7 @@
               {
                 "pointer": "1049 134",
                 "dpi": 96,
-                "frame": "709 119 755 538",
+                "frame": "662 120 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2044,19 +2049,19 @@
               {
                 "pointer": "1143 131",
                 "dpi": 96,
-                "frame": "803 116 755 538",
+                "frame": "756 117 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
                 "pointer": "1190 129",
                 "dpi": 96,
-                "frame": "803 116 755 538",
+                "frame": "850 114 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
                 "pointer": "1237 127",
                 "dpi": 96,
-                "frame": "897 112 755 538",
+                "frame": "850 114 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2068,7 +2073,7 @@
               {
                 "pointer": "1331 124",
                 "dpi": 96,
-                "frame": "991 109 755 538",
+                "frame": "944 111 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2128,7 +2133,7 @@
               {
                 "pointer": "1803 108",
                 "dpi": 96,
-                "frame": "1463 93 755 538",
+                "frame": "1416 94 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2152,14 +2157,14 @@
               {
                 "pointer": "1991 101",
                 "dpi": 144,
-                "frame": "1510 91 755 538",
-                "monitor": "\\\\.\\DISPLAY1"
+                "frame": "1456 78 1083 893",
+                "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2038 100",
                 "dpi": 144,
-                "frame": "1510 91 755 538",
-                "monitor": "\\\\.\\DISPLAY1"
+                "frame": "1458 78 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2085 98",
@@ -2176,25 +2181,25 @@
               {
                 "pointer": "2180 95",
                 "dpi": 144,
-                "frame": "1458 78 1079 891",
+                "frame": "1694 70 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2227 93",
                 "dpi": 144,
-                "frame": "1458 78 1079 891",
+                "frame": "1741 68 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2274 92",
                 "dpi": 144,
-                "frame": "1458 78 1079 891",
+                "frame": "1788 67 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2321 90",
                 "dpi": 144,
-                "frame": "1458 78 1079 891",
+                "frame": "1788 67 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2551,13 +2556,13 @@
               {
                 "pointer": "1960 93",
                 "dpi": 144,
-                "frame": "1378 71 1176 860",
+                "frame": "1430 70 1176 860",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2011 92",
                 "dpi": 144,
-                "frame": "1430 70 1176 860",
+                "frame": "1481 69 1176 860",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2575,7 +2580,7 @@
               {
                 "pointer": "2166 90",
                 "dpi": 144,
-                "frame": "1585 68 1176 860",
+                "frame": "1636 67 1176 860",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2617,7 +2622,7 @@
               {
                 "pointer": "2528 83",
                 "dpi": 144,
-                "frame": "1946 61 1176 860",
+                "frame": "1998 60 1176 860",
                 "monitor": "\\\\.\\DISPLAY2"
               }
             ]
@@ -2711,20 +2716,20 @@
   "desktop_before": "00-desktop.jpg",
   "privacy_experience": {
     "foreground_before": {
-      "title": "(runner console)",
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
       "class": "CASCADIA_HOSTING_WINDOW_CLASS",
       "process": "WindowsTerminal"
     },
     "closed": [
       {
         "process": "UserOOBEBroker",
-        "id": 8564,
+        "id": 8452,
         "title": ""
       }
     ],
     "escapes": 0,
     "foreground_after": {
-      "title": "(runner console)",
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
       "class": "CASCADIA_HOSTING_WINDOW_CLASS"
     }
   },
@@ -2734,7 +2739,7 @@
   "fixture": {
     "name": "Monitor test archive with a long name.zip",
     "entries": 39,
-    "sha256": "c3d55f9a47499562338b610961e7e5880588b19b8d92b3eb71372076eaf2df95"
+    "sha256": "ae2534e258f3bcf91667389d366072cd430df2aa6b82d572976624a9fa35c841"
   },
   "reopened_archive_at_start": false
 }

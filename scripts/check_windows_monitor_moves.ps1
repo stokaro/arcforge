@@ -889,3 +889,9 @@ try {
     if ($app -and -not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
     $report | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
 }
+
+# Save the full report even when an observation failed. A completed
+# gesture alone cannot establish that the window followed the pointer.
+if ($report.status -ne 'passed' -or $report.steps.Count -ne 10) {
+    throw "Monitor replay failed. See replay.json. $($report.problems -join ' ')"
+}

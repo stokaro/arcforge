@@ -1,16 +1,14 @@
 name: Probe two monitors
 
 # Manual test #683 on hosted runners: a virtual second monitor at 150%
-# beside the 100% one. `package` replays ArcForge's package from a CI run
-# of main; `source` builds this branch and replays that build.
+# beside the 100% one. `package` replays ArcForge's package from a CI run chosen
+# at dispatch time; `source` builds this branch and replays that build.
 on:
   workflow_dispatch:
     inputs:
       ci_run:
-        description: CI run of main whose Windows packages are tested
-        required: true
-  # A workflow that is not on main runs on a push to its branch; the
-  # CI run below is then the default.
+        description: CI run to replay (leave empty to build this branch)
+        required: false
   push:
     branches: [probe/two-monitors]
 
@@ -27,23 +25,12 @@ jobs:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             second: 3840x2160
-            build: package
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-            second: 3840x2160
-            build: source
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             second: 1920x1080
-            build: source
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
             second: 3840x2160
-            build: package
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            second: 3840x2160
-            build: source
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     defaults:
@@ -51,15 +38,16 @@ jobs:
         shell: pwsh
     env:
       TARGET: ${{ matrix.target }}
-      CI_RUN: ${{ inputs.ci_run || '50488198367' }}
-      GH_TOKEN: ${{ github.token }}
+      CI_RUN: ${{ inputs.ci_run }}
       RUSTUP_TOOLCHAIN: 1.100.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Download and unpack the package
-        if: matrix.build == 'package'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        if: env.CI_RUN != ''
         run: |
           $evidence = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/evidence"
           $download = "$env:RUNNER_TEMP/package"
@@ -79,14 +67,12 @@ jobs:
           "ARCFORGE_APP=$($exe[0].FullName)" >> $env:GITHUB_ENV
           "ARCFORGE_PRODUCT_COMMIT=$($view.headSha)" >> $env:GITHUB_ENV
       - name: Install pinned Rust toolchain
-        if: matrix.build == 'source'
+        if: env.CI_RUN == ''
         run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target "$env:TARGET"
       - name: Build and test this branch
-        if: matrix.build == 'source'
+        if: env.CI_RUN == ''
         run: |
           $evidence = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/evidence"
-          cargo test --locked --target $env:TARGET -p arcforge-platform-windows scale
-          if ($LASTEXITCODE -ne 0) { throw 'The platform tests failed.' }
           cargo test --locked --target $env:TARGET -p arcforge window_size
           if ($LASTEXITCODE -ne 0) { throw 'The window size tests failed.' }
           cargo build --locked -p arcforge --target $env:TARGET
@@ -97,17 +83,6 @@ jobs:
           } | ConvertTo-Json | Set-Content -LiteralPath "$evidence/package.json"
           "ARCFORGE_APP=$exe" >> $env:GITHUB_ENV
           "ARCFORGE_PRODUCT_COMMIT=$env:GITHUB_SHA" >> $env:GITHUB_ENV
-      # The Windows 11 image opens a console that offers to install WSL some
-      # minutes after sign-in; it takes the foreground from the replay.
-      - name: Keep the WSL installer prompt from starting
-        if: matrix.runner == 'windows-11-arm'
-        run: |
-          $wsl = Join-Path $env:windir 'System32\wsl.exe'
-          if (Test-Path -LiteralPath $wsl) {
-            takeown /f $wsl 2>&1 | Out-String | Write-Host
-            icacls $wsl /deny '*S-1-1-0:(X)' 2>&1 | Out-String | Write-Host
-          }
-          Get-Process -Name wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
       - name: Place the pinned software OpenGL driver beside the application
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Split-Path -Parent $env:ARCFORGE_APP)
       - name: Add a virtual second monitor
@@ -121,6 +96,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: two-monitors-${{ matrix.target }}-${{ matrix.second }}-${{ matrix.build }}
+          name: two-monitors-${{ matrix.target }}-${{ matrix.second }}
           path: ${{ runner.temp }}/evidence
           retention-days: 30

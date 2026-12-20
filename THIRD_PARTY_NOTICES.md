@@ -153,11 +153,12 @@ it was. The [upstream MIT license](vendor/zip/LICENSE) is unchanged.
 ## winit source
 
 ArcForge builds `winit` 0.30.13 from a pinned commit of the
-[`arcforge/wayland-drag-origin` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/wayland-drag-origin),
+[`arcforge/dpi-suggested-rect` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/dpi-suggested-rect),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit)
 that fixes X11 input method preedits after a commit, control characters
-committed during a composition, Escape during a composition, and Windows
-mouse presses that arrive before the move to their position. It exposes the
+committed during a composition, Escape during a composition, Windows
+mouse presses that arrive before the move to their position, and the place
+of a Windows window after a change of DPI. It exposes the
 active Wayland pointer press for native drag sources. The
 [winit inventory](docs/reference/winit.md) names the commit, its upstream
 base and the modifications. The crate stays under the **Apache-2.0**

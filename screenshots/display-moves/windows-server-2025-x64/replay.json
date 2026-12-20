@@ -4,9 +4,9 @@
   "problems": [],
   "input": "SendInput pointer drags on the title bar and the frame edge, SendInput keys; UI Automation and Win32 queries observe",
   "product": {
-    "application_sha256": "734f1847c945f3341e06a0589ad939d717aa8e449a0846bc608a1a21bc61baa6",
-    "driver_commit": "6a07aa59b073b47dcd4035458925628327b3fc19",
-    "product_commit": "6a07aa59b073b47dcd4035458925628327b3fc19"
+    "application_sha256": "45b3a1e99f3180f8a767438233693d5d349bc67631e3d5e7445db95c48f501f1",
+    "driver_commit": "ca206c7e21f51138a9f6349b981d190bcbd4f22b",
+    "product_commit": "ca206c7e21f51138a9f6349b981d190bcbd4f22b"
   },
   "desktop": {
     "product": "Windows Server 2025 Datacenter",
@@ -212,7 +212,7 @@
           ],
           "changes_after_release": [
             {
-              "ms": 2,
+              "ms": 1,
               "dpi": 144,
               "frame": [
                 1979,
@@ -616,8 +616,8 @@
               ],
               "dpi": 144,
               "frame": [
-                1028,
-                30,
+                1308,
+                33,
                 1926,
                 1203
               ],
@@ -630,8 +630,8 @@
               ],
               "dpi": 144,
               "frame": [
-                1028,
-                30,
+                1364,
+                33,
                 1926,
                 1203
               ],
@@ -700,7 +700,7 @@
               ],
               "dpi": 144,
               "frame": [
-                1587,
+                1643,
                 36,
                 1926,
                 1203
@@ -1010,7 +1010,7 @@
           ],
           "first_visible": "Report number 5 with a long name.txt",
           "visible_rows": 25,
-          "row_height_pixels": 35.0
+          "row_height_pixels": 36.0
         },
         "rows_after_resize": {
           "selected": [],
@@ -1019,7 +1019,7 @@
           ],
           "first_visible": "Report number 5 with a long name.txt",
           "visible_rows": 25,
-          "row_height_pixels": 35.0
+          "row_height_pixels": 36.0
         },
         "rows_after_menu": {
           "selected": [],
@@ -1028,7 +1028,7 @@
           ],
           "first_visible": "Report number 5 with a long name.txt",
           "visible_rows": 25,
-          "row_height_pixels": 35.0
+          "row_height_pixels": 36.0
         },
         "file_menu": {
           "caption": [
@@ -1695,8 +1695,8 @@
               ],
               "dpi": 144,
               "frame": [
-                1030,
-                162,
+                1110,
+                171,
                 1926,
                 1203
               ],
@@ -1709,8 +1709,8 @@
               ],
               "dpi": 144,
               "frame": [
-                1030,
-                162,
+                1151,
+                176,
                 1926,
                 1203
               ],
@@ -1972,13 +1972,13 @@
               {
                 "pointer": "734 222",
                 "dpi": 96,
-                "frame": "349 210 755 538",
+                "frame": "394 207 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
                 "pointer": "780 218",
                 "dpi": 96,
-                "frame": "349 210 755 538",
+                "frame": "440 203 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -1990,7 +1990,7 @@
               {
                 "pointer": "871 211",
                 "dpi": 96,
-                "frame": "485 200 755 538",
+                "frame": "531 196 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2002,7 +2002,7 @@
               {
                 "pointer": "962 204",
                 "dpi": 96,
-                "frame": "576 193 755 538",
+                "frame": "622 189 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2110,7 +2110,7 @@
               {
                 "pointer": "1781 140",
                 "dpi": 96,
-                "frame": "1396 129 755 538",
+                "frame": "1441 125 755 538",
                 "monitor": "\\\\.\\DISPLAY1"
               },
               {
@@ -2127,50 +2127,50 @@
               },
               {
                 "pointer": "1918 130",
-                "dpi": 96,
-                "frame": "1532 118 755 538",
-                "monitor": "\\\\.\\DISPLAY1"
+                "dpi": 144,
+                "frame": "1432 105 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "1963 126",
                 "dpi": 144,
-                "frame": "1532 118 755 538",
-                "monitor": "\\\\.\\DISPLAY1"
+                "frame": "1477 101 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2009 123",
                 "dpi": 144,
-                "frame": "1532 118 755 538",
-                "monitor": "\\\\.\\DISPLAY1"
+                "frame": "1523 98 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2054 119",
                 "dpi": 144,
-                "frame": "1477 101 1079 891",
+                "frame": "1568 94 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2100 115",
                 "dpi": 144,
-                "frame": "1477 101 1079 891",
+                "frame": "1614 90 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2145 112",
                 "dpi": 144,
-                "frame": "1477 101 1079 891",
+                "frame": "1659 87 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2191 108",
                 "dpi": 144,
-                "frame": "1477 101 1079 891",
+                "frame": "1705 83 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
                 "pointer": "2236 105",
                 "dpi": 144,
-                "frame": "1477 101 1079 891",
+                "frame": "1750 80 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2188,7 +2188,7 @@
               {
                 "pointer": "2373 94",
                 "dpi": 144,
-                "frame": "1887 69 1079 891",
+                "frame": "1841 73 1079 891",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2539,7 +2539,7 @@
               {
                 "pointer": "1960 93",
                 "dpi": 144,
-                "frame": "1378 71 1176 860",
+                "frame": "1430 70 1176 860",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2557,7 +2557,7 @@
               {
                 "pointer": "2115 91",
                 "dpi": 144,
-                "frame": "1533 69 1176 860",
+                "frame": "1585 68 1176 860",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2575,7 +2575,7 @@
               {
                 "pointer": "2269 88",
                 "dpi": 144,
-                "frame": "1688 66 1176 860",
+                "frame": "1739 65 1176 860",
                 "monitor": "\\\\.\\DISPLAY2"
               },
               {
@@ -2699,20 +2699,20 @@
   "desktop_before": "00-desktop.jpg",
   "privacy_experience": {
     "foreground_before": {
-      "title": "(runner console)",
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
       "class": "CASCADIA_HOSTING_WINDOW_CLASS",
       "process": "WindowsTerminal"
     },
     "closed": [
       {
         "process": "UserOOBEBroker",
-        "id": 8580,
+        "id": 8432,
         "title": ""
       }
     ],
     "escapes": 0,
     "foreground_after": {
-      "title": "(runner console)",
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
       "class": "CASCADIA_HOSTING_WINDOW_CLASS"
     }
   },
@@ -2722,7 +2722,7 @@
   "fixture": {
     "name": "Monitor test archive with a long name.zip",
     "entries": 39,
-    "sha256": "ed7d3e5dbd3c3d9871b4a7464f4602d56e50c7a278dbc008208c700a3f8e58c4"
+    "sha256": "9c98def3f6971f21d95b31509fb513c526452a3f9c5c81410798c41967c783a6"
   },
   "reopened_archive_at_start": false
 }
