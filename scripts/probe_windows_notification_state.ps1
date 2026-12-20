@@ -98,6 +98,46 @@ public static class NotificationProbe
 
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    [StructLayout(LayoutKind.Sequential)] public struct Pt { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pt point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    static string Line(IntPtr hwnd)
+    {
+        var title = new StringBuilder(512);
+        var name = new StringBuilder(256);
+        GetWindowText(hwnd, title, title.Capacity);
+        GetClassName(hwnd, name, name.Capacity);
+        uint pid;
+        GetWindowThreadProcessId(hwnd, out pid);
+        string process = "";
+        try { process = Process.GetProcessById((int)pid).ProcessName; } catch (Exception) { }
+        Rect rect;
+        GetWindowRect(hwnd, out rect);
+        int cloaked;
+        DwmGetWindowAttribute(hwnd, 14, out cloaked, 4);
+        return String.Format("{0}|{1}|{2}|{3}|{4},{5},{6},{7}|visible={8}|cloaked={9}", hwnd.ToInt64(), name, title, process,
+            rect.Left, rect.Top, rect.Right, rect.Bottom, IsWindowVisible(hwnd), cloaked);
+    }
+    public static string At(int x, int y)
+    {
+        IntPtr hwnd = WindowFromPoint(new Pt { X = x, Y = y });
+        if (hwnd == IntPtr.Zero) return "none";
+        return Line(hwnd) + " root " + Line(GetAncestor(hwnd, 2));
+    }
+    // Every top-level window of the shell hosts, visible or not.
+    public static List<string> ShellWindows()
+    {
+        var found = new List<string>();
+        EnumWindows((hwnd, state) => {
+            string line = Line(hwnd);
+            if (line.Contains("ShellExperienceHost") || line.Contains("CoreWindow") || line.Contains("Xaml") || line.Contains("Toast") || line.Contains("otification"))
+                found.Add(line);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     public static void Click(int x, int y, bool right)
     {
         SetCursorPos(x, y);
@@ -246,6 +286,9 @@ function Show-Balloon([string]$Name) {
     $icon.ShowBalloonTip(10000, "Probe title $Name", "Probe body $Name", [System.Windows.Forms.ToolTipIcon]::Info)
     $rootBefore = @{}
     foreach ($line in Get-RootWindows) { $rootBefore[$line] = $true }
+    Set-Content -LiteralPath (Join-Path $Output "shell-windows-$Name-before.txt") -Value ([NotificationProbe]::ShellWindows()) -Encoding utf8
+    $shellSeen = @{}
+    $pointSeen = @{}
     $clickedAt = $null
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $shot = 0
@@ -264,6 +307,33 @@ function Show-Balloon([string]$Name) {
                 $rootBefore[$line] = $true
                 Note ("new UIA root child after {0:n1} s: {1}" -f $clock.Elapsed.TotalSeconds, $line)
             }
+        }
+        foreach ($line in [NotificationProbe]::ShellWindows()) {
+            if (-not $shellSeen.ContainsKey($line)) { $shellSeen[$line] = $true; Note ("shell window after {0:n1} s: {1}" -f $clock.Elapsed.TotalSeconds, $line) }
+        }
+        foreach ($point in @(@(834, 650), @(700, 600), @(980, 700))) {
+            $at = [NotificationProbe]::At($point[0], $point[1])
+            $key = "$($point -join ',') $at"
+            if (-not $pointSeen.ContainsKey($key)) {
+                $pointSeen[$key] = $true
+                Note ("window at {0} after {1:n1} s: {2}" -f ($point -join ','), $clock.Elapsed.TotalSeconds, $at)
+                try {
+                    $element = [System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($point[0], $point[1]))
+                    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+                    $chain = @()
+                    for ($depth = 0; $element -and $depth -lt 8; $depth++) {
+                        $chain += "$($element.Current.ControlType.ProgrammaticName) '$($element.Current.Name)' class '$($element.Current.ClassName)' id '$($element.Current.AutomationId)' pid $($element.Current.ProcessId)"
+                        $element = $walker.GetParent($element)
+                    }
+                    Note ("  UIA at point: " + ($chain -join ' < '))
+                } catch { Note "  UIA at point failed: $($_.Exception.Message)" }
+            }
+        }
+        if (-not $clickedAt -and $Name -eq 'after' -and $clock.Elapsed.TotalSeconds -gt 2.5) {
+            # The body of the notification, where the screenshots show it.
+            [NotificationProbe]::Click(834, 655, $false)
+            $clickedAt = $clock.Elapsed.TotalSeconds
+            Note 'clicked at 834,655'
         }
         if (-not $clickedAt) {
             $root = [System.Windows.Automation.AutomationElement]::RootElement
