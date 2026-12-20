@@ -11,6 +11,8 @@ hand-written ABI and versioning. MIT, like the rest of ArcForge's shared code.
 - `src/types.rs`: the C types (`#[repr(C)]` structs, `#[repr(i32/u32)]`
   enums, opaque handles) and the work behind each function, on references.
   Safe Rust.
+- `src/folder.rs` owns the directory index and exposes its immutable metadata
+  and UTF-8 slices without copying every name into a second C string table.
 - `src/abi.rs`: the exported `extern "C"` functions. The only unsafe code.
 - `include/arcforge.h`: written by `cargo xtask library-header` with cbindgen
   from `cbindgen.toml`; `cargo xtask check` fails when it is out of date.
@@ -33,13 +35,17 @@ crate. What the module does with unsafe code:
   returned and has not freed; a string is NULL or NUL-terminated; an array is
   readable for the count passed with it. The functions check for NULL, then make
   a reference or slice that lives only for the call. A string that is not UTF-8
-  is refused with `ARCFORGE_STATUS_INVALID_ARGUMENT` before any work starts.
+  is refused with `ARCFORGE_STATUS_INVALID_ARGUMENT` on calls returning a
+  status. A folder lookup returns the missing ID, zero.
 - **Out pointers.** Results are written with `ptr::write` into a pointer that is
   NULL (then skipped) or writable; the types written are plain data.
 - **Ownership.** Handles are `Box::into_raw` on creation and `Box::from_raw` in
   their one free function, which accepts NULL. Strings handed out point into
   `CString`s that the handle owns, so they live until the handle is freed or, for
-  the job's message, until the job's next call.
+  the job's message, until the job's next call. The folder's byte slices are
+  borrowed from the immutable index, with explicit lengths and no terminal
+  NUL. A zero length has a NULL pointer. The caller must finish all reads
+  before freeing the folder, even if it already freed the archive.
 - **Callback.** The progress callback and its `user_data` are wrapped in a type
   marked `Send` and `Sync`, because the header requires them to be usable from
   any thread. The facade's reporter calls them under a lock, one call at a time,
@@ -47,6 +53,6 @@ crate. What the module does with unsafe code:
 - **Unwinding.** Every function that runs work catches a panic with
   `catch_unwind` and returns `ARCFORGE_STATUS_INTERNAL`; nothing unwinds into C.
 
-The input enums (`on_conflict`, `format`, `operation`) cross the boundary as
+The input enums (`on_conflict`, `format`, `operation`, `folder platform`) cross the boundary as
 `uint32_t` and are converted with a checked match, so an out-of-range value from
 C is an error, never an invalid Rust enum.

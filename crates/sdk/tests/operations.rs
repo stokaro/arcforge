@@ -386,3 +386,87 @@ fn errors_name_missing_files_and_unknown_entries() {
         "{error:?}"
     );
 }
+
+#[test]
+fn folder_index_is_a_frozen_directory_tree_with_bidirectional_entry_ids() {
+    use arcforge_sdk::{FolderId, FolderOmission, FolderPlatform};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("files.zip");
+    fs::write(
+        &path,
+        stored_zip(&[
+            ("docs/Notes.txt", b"1234"),
+            ("docs/NOTES.txt", b"abcd"),
+            ("../outside", b"lost"),
+        ]),
+    )
+    .unwrap();
+    let archive = Archive::open(&path, &OpenOptions::default(), &Job::new()).unwrap();
+    // Listing needs no payload or source file. The immutable tree lives
+    // independently of the archive and its job.
+    let tree = archive
+        .folder_index(FolderPlatform::Windows, &Job::new())
+        .unwrap();
+    drop(archive);
+    fs::remove_file(&path).unwrap();
+    let root = FolderId::ROOT;
+    assert_eq!(tree.child_count(root), Some(1));
+    let docs = tree.lookup(root, "DOCS").unwrap();
+    assert_eq!(tree.child(root, 0), Some(docs));
+    assert_eq!(tree.child(root, 1), None);
+    assert_eq!(tree.child_count(docs), Some(2));
+    let dir = tree.item(docs).unwrap();
+    assert!(dir.source.is_none());
+    assert_eq!(dir.parent, Some(root));
+    assert_eq!(dir.name, "docs");
+    let file = tree.lookup(docs, "notes (2).txt").unwrap();
+    let row = tree.item(file).unwrap();
+    assert!(row.renamed);
+    assert_eq!(row.kind, EntryKind::File);
+    assert_eq!(row.size, Some(4));
+    assert_eq!(row.data_entry, row.source);
+    assert_eq!(tree.for_entry(row.source.unwrap()), Some(file));
+    assert_eq!(row.source.unwrap().get(), 1);
+    assert_eq!(tree.child_count(file), None);
+    assert_eq!(tree.lookup(docs, "missing"), None);
+    assert_eq!(
+        tree.omissions().collect::<Vec<_>>(),
+        vec![(arcforge_sdk::EntryId::new(2), FolderOmission::UnsafePath)]
+    );
+    assert!(FolderId::new(0).is_none());
+    assert_eq!(FolderId::new(root.get()), Some(root));
+    assert!(tree.item(FolderId::new(usize::MAX).unwrap()).is_none());
+}
+
+#[test]
+fn folder_index_honors_cancel_deadline_and_the_limit_on_implied_items() {
+    use arcforge_sdk::FolderPlatform;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tree.zip");
+    fs::write(&path, stored_zip(&[("a/b/c", b"value")])).unwrap();
+    let archive = Archive::open(path, &OpenOptions::default(), &Job::new()).unwrap();
+    let build = |job: &Job| archive.folder_index(FolderPlatform::Linux, job);
+    let cancel = Job::new();
+    cancel.cancel();
+    assert_eq!(build(&cancel).unwrap_err().code(), ErrorCode::Canceled);
+    for limits in [
+        Limits::default().with_timeout(std::time::Duration::ZERO),
+        Limits::default().with_max_entries(2),
+    ] {
+        assert_eq!(
+            build(&Job::new().with_limits(limits)).unwrap_err().code(),
+            ErrorCode::LimitExceeded
+        );
+    }
+    let finished = Arc::new(AtomicBool::new(false));
+    let observed = finished.clone();
+    let job = Job::new()
+        .with_limits(Limits::default().with_max_entries(3))
+        .with_progress(move |value| {
+            if value.entries_total == 1 && value.entries_done == 1 {
+                observed.store(true, Ordering::Relaxed);
+            }
+        });
+    build(&job).unwrap();
+    assert!(finished.load(Ordering::Relaxed));
+}

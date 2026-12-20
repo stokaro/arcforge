@@ -597,6 +597,30 @@ A [preset](presets.md#passwords) can name a password that belongs to no archive.
 
 The account of an archive does not show where it is: a store's own window, and other programs that may list its items, see only the digest. The digest has no secret salt, so a program that can list the items and guesses a path can confirm it; the store's own access control, not the digest, keeps the passwords. A moved or renamed archive is not found under its new path, and Forget All Remembered Passwords removes every item of the service, whatever its account. A secret that is not valid UTF-8 or is empty reads as no item. A later schema adds a new account prefix (`v2:`) and reads `v1:` items while it writes the new form; the service name stays, so Forget All keeps reaching old items. Removing a schema needs a release that deletes its items first.
 
+## Archive folder indexes
+
+The [read-only index](library.md#read-only-folder-index) projects one open
+listing for Mac, Windows or Linux naming rules. It carries the snapshot ID
+and metadata revision. Item IDs, aliases and directory positions only make
+sense in that index. Rebuild on a different revision. Never pass an item
+number or a displayed alias to an entry reader. Resolve the original source
+or data entry first and still apply that reader's checks.
+
+The builder validates complete names before inserting parent components.
+A temporary ordered map groups children by parent and lookup key. The final
+tree stores a flat array of child IDs and one range per directory. Pages use
+direct indexing and lookup uses binary search. The key is kept only when
+different from the displayed component. Each directory is identified by its
+original name under its original parent. Distinct directories that collide on
+the target keep separate children. This differs from the Windows prototype,
+which merged them.
+
+The builder visits ordinary entries before symbolic links. It can therefore
+check a forward reference without following any link on the host. A link
+cannot pick a generated alias, an ambiguous entry or another symbolic link.
+A hard link or copy retains the earlier data entry's size and encryption
+state. No metadata in this projection authorizes a file read.
+
 ## Large files and checked offsets
 
 The following boundaries apply to the current ZIP reader and future providers:

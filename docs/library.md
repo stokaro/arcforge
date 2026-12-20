@@ -18,6 +18,7 @@ new one by mistake.
 | Operation | Rust | C |
 | --- | --- | --- |
 | Open and list | `Archive::open`, `Archive::entries` | `arcforge_archive_open`, `arcforge_archive_entry` |
+| Browse a folder index | `Archive::folder_index` | `arcforge_archive_folder` |
 | Test checksums | `Archive::test` | `arcforge_archive_test` |
 | Extract all or some entries | `Archive::extract` | `arcforge_archive_extract` |
 | Delete entries into a copy | `Archive::delete` | `arcforge_archive_delete` |
@@ -149,7 +150,10 @@ numbers.
 
 - A function that returns a new object returns it through an out pointer, and the
   object has its own free function: `arcforge_job_free`, `arcforge_archive_free`,
-  `arcforge_string_free`. Each accepts NULL.
+  `arcforge_folder_free`, `arcforge_string_free`. Each accepts NULL.
+- An item's name and link target are read-only UTF-8 byte slices borrowed from
+  the folder handle, valid until that handle is freed. Use the byte lengths.
+  The slices have no trailing NUL. Empty slices use NULL.
 - An entry's `path` and the archive's `arcforge_archive_format` belong to the
   archive handle and stay valid until it is freed.
 - `arcforge_job_message` and `arcforge_job_warning` belong to the job and stay
@@ -188,6 +192,60 @@ as in the app hold through both interfaces:
 - Delete, rename and create write a new file, verify it, and only then put it in
   place. A failed or canceled call leaves the source archive and the destination
   as they were.
+
+## Read-only folder index
+
+An archive can list `photos/2026/map.png` without listing either directory.
+Build a folder index to enumerate `photos`, then `2026`, then `map.png`.
+The index owns its names. It can outlive the archive. Building the index
+reads the open listing, with no reads of member data and no output files.
+This API alone does not mount a volume or grant access to encrypted data.
+
+```rust
+use arcforge_sdk::{Archive, FolderId, FolderPlatform, Job, OpenOptions};
+
+let job = Job::new();
+let archive = Archive::open("photos.zip", &OpenOptions::default(), &job)?;
+let tree = archive.folder_index(FolderPlatform::MacOs, &job)?;
+for n in 0..tree.child_count(FolderId::ROOT).unwrap() {
+    let id = tree.child(FolderId::ROOT, n).unwrap();
+    let item = tree.item(id).unwrap();
+    println!("{} {:?}", item.name, item.source);
+}
+# Ok::<(), arcforge_sdk::Error>(())
+```
+
+In C, call `arcforge_archive_folder` with a job, the archive, a platform
+and a pointer to an `arcforge_folder *`. After a successful call, start
+with `ARCFORGE_FOLDER_ROOT`. Read `child_count` with `arcforge_folder_get`
+and obtain each child ID with `arcforge_folder_child`, starting at zero.
+Call `arcforge_folder_lookup` with **one** visible component, in UTF-8
+with a trailing NUL. These two ID lookups return zero for a missing item
+or invalid input. A folder ID belongs to one index. It is never zero.
+An archive **entry** ID can be zero. Check the flags before using it.
+
+- An implied folder has no source entry. An explicit directory fills it in
+  without losing its children. The root has neither a parent nor a source.
+  Use `for_entry` or `arcforge_folder_for_entry` to map a source back to
+  the item. Hard links and copies can share a payload entry.
+- macOS compares canonical Unicode equivalents and preserves case.
+  Windows folds case, maps reserved characters to visible alternatives and
+  gives device names a suffix, as in `CON_.txt`. Linux compares the original
+  spelling. All three profiles can run on any host.
+- A collision adds a number before the extension. Folders colliding after
+  normalization keep separate children. A second explicit record of the
+  same directory is reported as a duplicate. The original archive is unchanged.
+- See `omissions()` or `arcforge_folder_omission_count` and
+  `arcforge_folder_omission_at` for unresolved names, unsafe paths,
+  unsupported links, special files and duplicate directory records.
+  Nonportable components are subject to the extraction name rules.
+  Windows can remap a component but cannot turn an absolute or parent
+  path into a relative one. A symbolic link requires an unambiguous
+  in-tree target in the metadata. Windows omits symbolic links.
+- A job's entry limit applies separately to the source count and to visible
+  items, including implied folders and excluding the root. Cancellation,
+  a timeout or exceeding the item budget discards the whole index.
+  The original archive handle remains usable.
 
 ## Capability report
 

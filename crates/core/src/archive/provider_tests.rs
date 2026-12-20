@@ -40,6 +40,7 @@ mod encrypted_creation;
 mod encrypted_edits;
 mod explicit_write_limits;
 mod filtered_inputs;
+mod folder_index;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod firmware;
 #[cfg(not(arcforge_variant = "unpacker-free"))]

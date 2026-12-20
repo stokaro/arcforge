@@ -35,8 +35,9 @@ but it calls back into foreign code through generated scaffolding with unsafe
 code, and its C-level interface is an implementation detail of those bindings,
 not one a C program is meant to use. The issue asks for a C library that C, C++
 and any language with a C FFI can use, with a header and a stable ABI. A
-hand-written ABI is small here (26 functions), keeps the unsafe code to one
-audited module, and stays readable in the header. Language bindings are out of
+hand-written ABI keeps the original 26 functions and adds eight directory
+functions. It confines unsafe code to one audited module and stays
+readable in the header. Language bindings are out of
 scope for #397; a later one may generate from the header or add UniFFI over the
 Rust facade.
 
@@ -44,7 +45,7 @@ The exported functions are the only unsafe code, in `crates/ffi/src/abi.rs`:
 the crate denies `unsafe_code` and that module alone allows it, as the platform
 crates do. The workspace keeps its prohibition. Each function checks its
 pointers, catches a panic and returns a status; the work behind it is safe Rust
-in `types.rs`.
+in `types.rs` and `folder.rs`.
 
 ## Versioning: 0.x may break the ABI with a soname bump
 

@@ -173,6 +173,17 @@ pub enum ArcforgeEntryKind {
     Other = 4,
 }
 
+impl From<EntryKind> for ArcforgeEntryKind {
+    fn from(entry: EntryKind) -> Self {
+        match entry {
+            EntryKind::File => Self::File,
+            EntryKind::Directory => Self::Directory,
+            EntryKind::Symlink => Self::Symlink,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// The entry's data is encrypted.
 pub const ARCFORGE_ENTRY_ENCRYPTED: u32 = 1;
 /// `size` holds the entry's size; the archive records it.
@@ -501,6 +512,14 @@ pub(crate) fn open(
 }
 
 impl ArcforgeArchive {
+    pub(crate) fn folder(
+        &self,
+        platform: u32,
+        job: &Job,
+    ) -> Result<crate::folder::ArcforgeFolder, Error> {
+        crate::folder::ArcforgeFolder::build(&self.archive, platform, job)
+    }
+
     pub(crate) fn format(&self) -> *const c_char {
         self.format.as_ptr()
     }
@@ -526,12 +545,7 @@ impl ArcforgeArchive {
             id: entry.id.get(),
             path: path.as_ptr(),
             path_length: path.as_bytes().len(),
-            kind: match entry.kind {
-                EntryKind::File => ArcforgeEntryKind::File,
-                EntryKind::Directory => ArcforgeEntryKind::Directory,
-                EntryKind::Symlink => ArcforgeEntryKind::Symlink,
-                _ => ArcforgeEntryKind::Other,
-            },
+            kind: entry.kind.into(),
             flags,
             size: entry.size.unwrap_or(0),
             compressed_size: entry.compressed_size.unwrap_or(0),

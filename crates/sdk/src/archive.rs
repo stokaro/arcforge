@@ -13,6 +13,7 @@ use arcforge_core::archive::{
 };
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::folder::{FolderIndex, FolderPlatform};
 use crate::job::{Job, Phase, Progress};
 
 /// An entry of an opened archive, stable while that archive stays open.
@@ -45,6 +46,17 @@ pub enum EntryKind {
     /// A device, a pipe or another kind of entry that extraction does not
     /// write.
     Other,
+}
+
+impl EntryKind {
+    pub(crate) fn from_core(kind: CoreKind) -> Self {
+        match kind {
+            CoreKind::File => Self::File,
+            CoreKind::Directory => Self::Directory,
+            CoreKind::Symlink => Self::Symlink,
+            CoreKind::Special => Self::Other,
+        }
+    }
 }
 
 /// One entry of an archive's list.
@@ -294,12 +306,7 @@ impl Archive {
             .map(|entry| Entry {
                 id: EntryId(entry.id),
                 path: entry.name.display.clone(),
-                kind: match entry.kind {
-                    CoreKind::File => EntryKind::File,
-                    CoreKind::Directory => EntryKind::Directory,
-                    CoreKind::Symlink => EntryKind::Symlink,
-                    CoreKind::Special => EntryKind::Other,
-                },
+                kind: EntryKind::from_core(entry.kind),
                 size: entry.container.size,
                 compressed_size: entry.container.packed_size,
                 encrypted: entry.encrypted,
@@ -323,6 +330,13 @@ impl Archive {
     /// The archive's entries, in the order the archive lists them.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// Build a read-only tree of the current list, without opening payloads.
+    /// The job's entry limit applies separately to the input list and to
+    /// visible items including implied directories, excluding the root.
+    pub fn folder_index(&self, platform: FolderPlatform, job: &Job) -> Result<FolderIndex> {
+        FolderIndex::build(&self.snapshot, platform, job)
     }
 
     /// Whether this archive supports `operation`, in this build.

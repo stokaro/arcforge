@@ -27,6 +27,7 @@ mod filename_decisions;
 mod filename_profiles;
 mod filter;
 mod folder;
+pub mod folder_index;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub mod helper;

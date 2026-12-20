@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use arcforge_sdk::Error;
 
+use crate::folder::{ArcforgeFolder, ArcforgeFolderItem, ArcforgeFolderOmission};
 use crate::types::{
     self, ArcforgeArchive, ArcforgeCreateOptions, ArcforgeCreateResult, ArcforgeEntry,
     ArcforgeExtractOptions, ArcforgeExtractResult, ArcforgeJob, ArcforgeLimits, ArcforgeProgress,
@@ -393,6 +394,168 @@ pub unsafe extern "C" fn arcforge_archive_entry(
             ArcforgeStatus::Ok
         }
         _ => ArcforgeStatus::InvalidArgument,
+    }
+}
+
+/// Build a read-only index of the open archive, without reading payloads.
+/// Pass an arcforge_folder_platform. The job's entry limit applies to
+/// source entries and to the number of items including implied parents,
+/// excluding the root. Free the result with arcforge_folder_free.
+///
+/// # Safety
+///
+/// The handles are NULL or live. The out pointer is NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_archive_folder(
+    job: *mut ArcforgeJob,
+    archive: *const ArcforgeArchive,
+    platform: u32,
+    out: *mut *mut ArcforgeFolder,
+) -> ArcforgeStatus {
+    // SAFETY: the handles and output slot meet the caller's guarantees.
+    unsafe {
+        run(job, |job| {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            let archive = reference(archive).ok_or_else(|| invalid("archive is NULL"))?;
+            let folder = archive.folder(platform, &job.job())?;
+            store(out, Box::into_raw(Box::new(folder)));
+            Ok(())
+        })
+    }
+}
+
+/// Free an index and all its names and link targets. NULL does nothing.
+///
+/// # Safety
+///
+/// The pointer is NULL or a unique live handle returned by arcforge_archive_folder.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_free(folder: *mut ArcforgeFolder) {
+    if !folder.is_null() {
+        // SAFETY: the pointer came from Box::into_raw above and is freed once.
+        drop(unsafe { Box::from_raw(folder) });
+    }
+}
+
+/// Return an item's attributes and borrowed names. Use ARCFORGE_FOLDER_ROOT
+/// to start. An invalid ID or a NULL argument gives INVALID_ARGUMENT.
+///
+/// # Safety
+///
+/// The folder is NULL or live. The out pointer is NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_get(
+    folder: *const ArcforgeFolder,
+    id: u64,
+    out: *mut ArcforgeFolderItem,
+) -> ArcforgeStatus {
+    // SAFETY: the caller keeps the index and its names alive.
+    let item = unsafe { reference(folder) }.and_then(|tree| tree.item(id));
+    if let Some(item) = item
+        && !out.is_null()
+    {
+        // SAFETY: the caller guarantees a writable output slot.
+        unsafe { store(out, item) };
+        ArcforgeStatus::Ok
+    } else {
+        ArcforgeStatus::InvalidArgument
+    }
+}
+
+/// Child item ID at a zero-based position in a directory. Returns zero for
+/// an invalid parent, NULL or a position past the end.
+///
+/// # Safety
+///
+/// The folder is NULL or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_child(
+    folder: *const ArcforgeFolder,
+    parent: u64,
+    index: usize,
+) -> u64 {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(folder) }
+        .and_then(|tree| tree.child(parent, index))
+        .unwrap_or(0)
+}
+
+/// Find one visible UTF-8 component. Returns its item ID, or zero for
+/// NULL, a missing item, invalid input or a name containing a slash.
+/// No link traversal.
+///
+/// # Safety
+///
+/// The folder is NULL or live. The name is NULL or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_lookup(
+    folder: *const ArcforgeFolder,
+    parent: u64,
+    name: *const c_char,
+) -> u64 {
+    // SAFETY: both inputs are readable for the call as guaranteed above.
+    let Some(tree) = (unsafe { reference(folder) }) else {
+        return 0;
+    };
+    // SAFETY: the caller supplies a readable string or NULL.
+    let Ok(Some(name)) = (unsafe { text(name, "name") }) else {
+        return 0;
+    };
+    tree.lookup(parent, name).unwrap_or(0)
+}
+
+/// The item ID of an entry from the original listing. Zero for NULL,
+/// an unknown entry or an entry omitted from the folder.
+///
+/// # Safety
+///
+/// The folder is NULL or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_for_entry(
+    folder: *const ArcforgeFolder,
+    entry_id: u64,
+) -> u64 {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(folder) }
+        .and_then(|tree| tree.for_entry(entry_id))
+        .unwrap_or(0)
+}
+
+/// Number of entries left out, or zero for NULL.
+///
+/// # Safety
+///
+/// The folder is NULL or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_omission_count(folder: *const ArcforgeFolder) -> usize {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(folder) }.map_or(0, ArcforgeFolder::omission_count)
+}
+
+/// Look up the omitted entry at a zero-based position in archive order.
+/// A NULL argument or an invalid position gives INVALID_ARGUMENT.
+///
+/// # Safety
+///
+/// The folder is NULL or live. The out pointer is NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_omission_at(
+    folder: *const ArcforgeFolder,
+    index: usize,
+    out: *mut ArcforgeFolderOmission,
+) -> ArcforgeStatus {
+    // SAFETY: as the caller guarantees.
+    let omitted = unsafe { reference(folder) }.and_then(|tree| tree.omission(index));
+    if let Some(reason) = omitted
+        && !out.is_null()
+    {
+        // SAFETY: the caller guarantees a writable output slot.
+        unsafe { store(out, reason) };
+        ArcforgeStatus::Ok
+    } else {
+        ArcforgeStatus::InvalidArgument
     }
 }
 

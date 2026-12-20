@@ -30,6 +30,7 @@ mod archive;
 mod capabilities;
 mod create;
 mod error;
+mod folder;
 mod job;
 mod limits;
 
@@ -40,6 +41,7 @@ pub use archive::{
 pub use capabilities::{CapabilityReport, capabilities};
 pub use create::{CreateOptions, CreateSummary, Format, create};
 pub use error::{Error, ErrorCode, Result};
+pub use folder::{FolderId, FolderIndex, FolderItem, FolderOmission, FolderPlatform};
 pub use job::{CancelHandle, Job, Phase, Progress};
 pub use limits::Limits;
 
@@ -57,6 +59,7 @@ mod tests {
     fn archives_and_jobs_cross_threads() {
         fn shared<T: Send + Sync>() {}
         shared::<Archive>();
+        shared::<FolderIndex>();
         shared::<Job>();
         shared::<CancelHandle>();
         shared::<Error>();

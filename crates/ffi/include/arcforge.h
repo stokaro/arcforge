@@ -18,6 +18,28 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+// Folder item IDs start at 1. Zero is never a valid ID.
+#define ARCFORGE_FOLDER_ROOT 1
+
+// The source entry supplied this item's name.
+#define ARCFORGE_FOLDER_HAS_ENTRY 1
+
+// The file has a payload entry. Reading it may require a password.
+#define ARCFORGE_FOLDER_HAS_DATA 2
+
+#define ARCFORGE_FOLDER_HAS_SIZE 4
+
+#define ARCFORGE_FOLDER_HAS_UTC 8
+
+#define ARCFORGE_FOLDER_HAS_DOS 16
+
+#define ARCFORGE_FOLDER_HAS_MODE 32
+
+#define ARCFORGE_FOLDER_ENCRYPTED 64
+
+// This component is a visible alias.
+#define ARCFORGE_FOLDER_RENAMED 128
+
 // The entry's data is encrypted.
 #define ARCFORGE_ENTRY_ENCRYPTED 1
 
@@ -104,6 +126,27 @@ typedef uint32_t arcforge_entry_kind;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
+// Why an entry is absent from the directory view.
+enum arcforge_omission
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  ARCFORGE_OMISSION_OTHER = 0,
+  ARCFORGE_OMISSION_UNRESOLVED_NAME = 1,
+  ARCFORGE_OMISSION_UNSAFE_PATH = 2,
+  ARCFORGE_OMISSION_SPECIAL_FILE = 3,
+  ARCFORGE_OMISSION_UNSUPPORTED_LINK = 4,
+  ARCFORGE_OMISSION_DUPLICATE_DIRECTORY = 5,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum arcforge_omission arcforge_omission;
+#else
+typedef uint32_t arcforge_omission;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
 // What a test found.
 enum arcforge_test_outcome
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
@@ -124,6 +167,24 @@ enum arcforge_test_outcome
 typedef enum arcforge_test_outcome arcforge_test_outcome;
 #else
 typedef uint32_t arcforge_test_outcome;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+// How names are compared in a folder index, independent of the host.
+enum arcforge_folder_platform
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  ARCFORGE_FOLDER_PLATFORM_MAC_OS = 1,
+  ARCFORGE_FOLDER_PLATFORM_WINDOWS = 2,
+  ARCFORGE_FOLDER_PLATFORM_LINUX = 3,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum arcforge_folder_platform arcforge_folder_platform;
+#else
+typedef uint32_t arcforge_folder_platform;
 #endif // __STDC_VERSION__ >= 202311L
 #endif // __cplusplus
 
@@ -193,6 +254,10 @@ typedef uint32_t arcforge_format;
 // An opened archive and the C copies of its entries' paths.
 typedef struct arcforge_archive arcforge_archive;
 
+// The index owns its component names and link targets. It remains valid
+// after closing the archive. Free it with arcforge_folder_free.
+typedef struct arcforge_folder arcforge_folder;
+
 // A job: limits, a progress callback, a cancellation flag, the message
 // of its last failed call and the warnings of its last call.
 typedef struct arcforge_job arcforge_job;
@@ -245,6 +310,40 @@ typedef struct {
   uint64_t size;
   uint64_t compressed_size;
 } arcforge_entry;
+
+// An item in the read-only folder view. Names and relative link targets are
+// borrowed UTF-8 byte slices, with no trailing NUL. Use their byte
+// lengths. Empty slices use NULL. Both slices stay valid until the
+// folder is freed. Use the HAS flags to distinguish zero from missing.
+typedef struct {
+  uint64_t id;
+  // Zero for the root.
+  uint64_t parent;
+  const uint8_t *name;
+  size_t name_length;
+  arcforge_entry_kind kind;
+  // ARCFORGE_FOLDER_* flags.
+  uint32_t flags;
+  // The original entry ordinal, absent for implied folders and the root.
+  uint64_t entry_id;
+  // Payload ordinal. Hard links and copies can share an earlier entry.
+  uint64_t data_entry_id;
+  uint64_t size;
+  // Seconds since the Unix epoch.
+  int64_t utc_seconds;
+  // Local DOS time interpreted as UTC. No time zone was recorded.
+  int64_t dos_seconds;
+  // Read and search/execute permission bits only.
+  uint32_t mode;
+  size_t child_count;
+  const uint8_t *link_target;
+  size_t link_target_length;
+} arcforge_folder_item;
+
+typedef struct {
+  uint64_t entry_id;
+  arcforge_omission reason;
+} arcforge_folder_omission;
 
 typedef struct {
   arcforge_test_outcome outcome;
@@ -427,6 +526,78 @@ size_t arcforge_archive_entry_count(const arcforge_archive *archive);
 arcforge_status arcforge_archive_entry(const arcforge_archive *archive,
                                        size_t index,
                                        arcforge_entry *out);
+
+// Build a read-only index of the open archive, without reading payloads.
+// Pass an arcforge_folder_platform. The job's entry limit applies to
+// source entries and to the number of items including implied parents,
+// excluding the root. Free the result with arcforge_folder_free.
+//
+// # Safety
+//
+// The handles are NULL or live. The out pointer is NULL or writable.
+arcforge_status arcforge_archive_folder(arcforge_job *job,
+                                        const arcforge_archive *archive,
+                                        uint32_t platform,
+                                        arcforge_folder **out);
+
+// Free an index and all its names and link targets. NULL does nothing.
+//
+// # Safety
+//
+// The pointer is NULL or a unique live handle returned by arcforge_archive_folder.
+void arcforge_folder_free(arcforge_folder *folder);
+
+// Return an item's attributes and borrowed names. Use ARCFORGE_FOLDER_ROOT
+// to start. An invalid ID or a NULL argument gives INVALID_ARGUMENT.
+//
+// # Safety
+//
+// The folder is NULL or live. The out pointer is NULL or writable.
+arcforge_status arcforge_folder_get(const arcforge_folder *folder,
+                                    uint64_t id,
+                                    arcforge_folder_item *out);
+
+// Child item ID at a zero-based position in a directory. Returns zero for
+// an invalid parent, NULL or a position past the end.
+//
+// # Safety
+//
+// The folder is NULL or live.
+uint64_t arcforge_folder_child(const arcforge_folder *folder, uint64_t parent, size_t index);
+
+// Find one visible UTF-8 component. Returns its item ID, or zero for
+// NULL, a missing item, invalid input or a name containing a slash.
+// No link traversal.
+//
+// # Safety
+//
+// The folder is NULL or live. The name is NULL or NUL-terminated.
+uint64_t arcforge_folder_lookup(const arcforge_folder *folder, uint64_t parent, const char *name);
+
+// The item ID of an entry from the original listing. Zero for NULL,
+// an unknown entry or an entry omitted from the folder.
+//
+// # Safety
+//
+// The folder is NULL or live.
+uint64_t arcforge_folder_for_entry(const arcforge_folder *folder, uint64_t entry_id);
+
+// Number of entries left out, or zero for NULL.
+//
+// # Safety
+//
+// The folder is NULL or live.
+size_t arcforge_folder_omission_count(const arcforge_folder *folder);
+
+// Look up the omitted entry at a zero-based position in archive order.
+// A NULL argument or an invalid position gives INVALID_ARGUMENT.
+//
+// # Safety
+//
+// The folder is NULL or live. The out pointer is NULL or writable.
+arcforge_status arcforge_folder_omission_at(const arcforge_folder *folder,
+                                            size_t index,
+                                            arcforge_folder_omission *out);
 
 // Whether the archive supports `operation`, an `arcforge_operation`
 // value, in this build. False for a NULL archive or an unknown operation.
