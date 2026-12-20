@@ -16,7 +16,7 @@ use super::{
 /// An opened source with its provider's metadata checked once. Handles
 /// remain usable when the caller drops the listing. Every subsequent
 /// operation still checks the backing source. No mount or file is created.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PositionedReads {
     session: Arc<dyn ArchiveSession>,
     policy: FilenamePolicy,
@@ -113,6 +113,13 @@ impl ArchiveSnapshot {
 }
 
 impl PositionedReads {
+    /// Check that the open file and its original path still name the same
+    /// unchanged source, even when there have been no recent reads. This
+    /// does not replace the per-read checks or reparse the listing.
+    pub fn check_source(&self) -> Result<(), ArchiveError> {
+        self.origin.source.check_unchanged()
+    }
+
     pub(super) fn policy_for<S: ArchiveSession + ?Sized>(
         &self,
         session: &S,

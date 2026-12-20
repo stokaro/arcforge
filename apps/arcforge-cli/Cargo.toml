@@ -26,6 +26,10 @@ serde_json.workspace = true
 terminal_size.workspace = true
 zeroize.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# A synchronous, user-only mount. No build-time dependency on libfuse.
+fuser = { version = "=0.21.0", default-features = false }
+
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 cap-fs-ext.workspace = true
 cap-std.workspace = true

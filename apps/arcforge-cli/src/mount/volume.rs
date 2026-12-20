@@ -1,0 +1,321 @@
+//! Adapt one core index to Linux metadata and byte reads. A FUSE inode is
+//! the one-based item number in this particular index, never a path on disk.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
+use arcforge_core::archive::{
+    ArchiveError, ArchiveLimits, CacheLimits, CancellationToken, DecodedCache, EntryId, EntryKind,
+    ExtractionLimits, FilenamePolicy, PositionedMember, PositionedReads, StreamLimits,
+    open_archive,
+};
+use fuser::{Errno, FileAttr, FileType, INodeNo};
+use rustix::process::{getegid, geteuid};
+
+const CACHE: CacheLimits = CacheLimits {
+    max_files: 64,
+    max_bytes: 1024 * 1024 * 1024,
+};
+
+pub(super) struct Volume {
+    index: FolderIndex,
+    reads: PositionedReads,
+    cache: Mutex<DecodedCache>,
+    modified: SystemTime,
+    uid: u32,
+    gid: u32,
+    pub disk_bytes: u64,
+    pub entries: u64,
+}
+
+pub(super) struct File {
+    pub ino: INodeNo,
+    entry: EntryId,
+    len: u64,
+    direct: Option<PositionedMember>,
+}
+
+impl File {
+    pub fn is_direct(&self) -> bool {
+        self.direct.is_some()
+    }
+}
+
+fn errno(error: ArchiveError) -> Errno {
+    match error {
+        ArchiveError::Cancelled => Errno::EINTR,
+        ArchiveError::SourceChanged => Errno::ESTALE,
+        ArchiveError::WrongPassword { .. } | ArchiveError::PasswordRequired { .. } => Errno::EACCES,
+        ArchiveError::LimitExceeded(_) => Errno::EFBIG,
+        ArchiveError::Unsupported(_) | ArchiveError::UnsupportedLayout(_) => Errno::ENOTSUP,
+        _ => Errno::EIO,
+    }
+}
+
+fn id(ino: INodeNo) -> Result<ItemId, Errno> {
+    usize::try_from(ino.0)
+        .ok()
+        .and_then(ItemId::new)
+        .ok_or(Errno::ENOENT)
+}
+
+fn inode(id: ItemId) -> INodeNo {
+    INodeNo(id.get() as u64)
+}
+
+fn timestamp(seconds: i64) -> Option<SystemTime> {
+    let span = Duration::from_secs(seconds.unsigned_abs());
+    if seconds < 0 {
+        UNIX_EPOCH.checked_sub(span)
+    } else {
+        UNIX_EPOCH.checked_add(span)
+    }
+}
+
+impl Volume {
+    pub fn open(path: &Path, cancel: &CancellationToken) -> Result<Self, ArchiveError> {
+        let limits = ArchiveLimits::user_started();
+        let snapshot = Arc::new(open_archive(
+            path,
+            &FilenamePolicy::default(),
+            &limits,
+            cancel,
+        )?);
+        let entries = snapshot.entries.len() as u64;
+        let index = FolderIndex::build(
+            &snapshot,
+            FolderPlatform::Linux,
+            &ExtractionLimits::default(),
+            cancel,
+        )?;
+        let metadata = fs::metadata(path).map_err(|_| ArchiveError::SourceChanged)?;
+        let cache = DecodedCache::new(snapshot, CACHE, &limits, cancel)?;
+        Ok(Self {
+            index,
+            reads: cache.direct_reads().clone(),
+            cache: Mutex::new(cache),
+            modified: metadata.modified().unwrap_or(UNIX_EPOCH),
+            disk_bytes: metadata.len(),
+            uid: geteuid().as_raw(),
+            gid: getegid().as_raw(),
+            entries,
+        })
+    }
+
+    pub fn omitted(&self) -> usize {
+        self.index.omissions().len()
+    }
+
+    pub fn check_source(&self) -> Result<(), Errno> {
+        self.reads.check_source().map_err(errno)
+    }
+
+    fn item(&self, ino: INodeNo) -> Result<&FolderItem, Errno> {
+        self.index.item(id(ino)?).ok_or(Errno::ENOENT)
+    }
+
+    pub fn lookup(&self, parent: INodeNo, name: &OsStr) -> Result<INodeNo, Errno> {
+        self.check_source()?;
+        if self.item(parent)?.kind != EntryKind::Directory {
+            return Err(Errno::ENOTDIR);
+        }
+        let name = name.to_str().ok_or(Errno::ENOENT)?;
+        self.index
+            .lookup(id(parent)?, name)
+            .map(inode)
+            .ok_or(Errno::ENOENT)
+    }
+
+    pub fn lookup_attr(&self, parent: INodeNo, name: &OsStr) -> Result<FileAttr, Errno> {
+        self.indexed_attr(self.lookup(parent, name)?)
+    }
+
+    pub fn attr(&self, ino: INodeNo) -> Result<FileAttr, Errno> {
+        self.check_source()?;
+        self.indexed_attr(ino)
+    }
+
+    // lookup and each page of readdirplus check the source once, not for
+    // every inode they project from the index.
+    fn indexed_attr(&self, ino: INodeNo) -> Result<FileAttr, Errno> {
+        let item = self.item(ino)?;
+        let (kind, perm, size) = match item.kind {
+            EntryKind::Directory => (FileType::Directory, 0o500, 0),
+            EntryKind::Symlink => (
+                FileType::Symlink,
+                0o777,
+                item.link_target().ok_or(Errno::EINVAL)?.len() as u64,
+            ),
+            EntryKind::File => (
+                FileType::RegularFile,
+                0o400,
+                item.size.ok_or(Errno::ENOTSUP)?,
+            ),
+            EntryKind::Special => return Err(Errno::ENOTSUP),
+        };
+        // A DOS timestamp has no time zone. Showing it as UTC would
+        // shift the wall time again on a desktop outside UTC.
+        let time = item
+            .modified
+            .utc_seconds
+            .and_then(timestamp)
+            .unwrap_or(self.modified);
+        Ok(FileAttr {
+            ino,
+            size,
+            blocks: size.div_ceil(512),
+            kind,
+            perm,
+            nlink: 1,
+            atime: time,
+            mtime: time,
+            ctime: time,
+            crtime: time,
+            uid: self.uid,
+            gid: self.gid,
+            rdev: 0,
+            blksize: 4096,
+            flags: 0,
+        })
+    }
+
+    pub fn link(&self, ino: INodeNo) -> Result<&str, Errno> {
+        self.check_source()?;
+        self.item(ino)?.link_target().ok_or(Errno::EINVAL)
+    }
+
+    /// The kernel passes back the cookie of the last entry it accepted.
+    /// Start there in constant time, including on a very long flat listing.
+    pub fn list(
+        &self,
+        ino: INodeNo,
+        offset: u64,
+        mut full: impl FnMut(&FileAttr, u64, &str) -> bool,
+    ) -> Result<(), Errno> {
+        self.check_source()?;
+        let current = self.item(ino)?;
+        let children = self.index.children(id(ino)?).ok_or(Errno::ENOTDIR)?;
+        if offset == 0 && full(&self.indexed_attr(ino)?, 1, ".") {
+            return Ok(());
+        }
+        if offset <= 1
+            && full(
+                &self.indexed_attr(inode(current.parent.unwrap_or(ItemId::ROOT)))?,
+                2,
+                "..",
+            )
+        {
+            return Ok(());
+        }
+        let start = usize::try_from(offset.saturating_sub(2)).unwrap_or(usize::MAX);
+        for (n, &child) in children.iter().enumerate().skip(start) {
+            let item = self.index.item(child).ok_or(Errno::EIO)?;
+            if full(&self.indexed_attr(inode(child))?, n as u64 + 3, item.name()) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn open_file(&self, ino: INodeNo, cancel: &CancellationToken) -> Result<File, Errno> {
+        let item = self.item(ino)?;
+        if item.kind == EntryKind::Directory {
+            return Err(Errno::EISDIR);
+        }
+        if item.encrypted {
+            return Err(Errno::EACCES);
+        }
+        let entry = item.data_entry.ok_or(Errno::ENOTSUP)?;
+        let len = item.size.ok_or(Errno::ENOTSUP)?;
+        let direct = self
+            .reads
+            .open(entry, &ArchiveLimits::default(), cancel)
+            .map_err(errno)?;
+        if direct.as_ref().is_some_and(|reader| reader.size() != len) {
+            return Err(Errno::EIO);
+        }
+        if direct.is_none() && len > CACHE.max_bytes {
+            return Err(Errno::EFBIG);
+        }
+        Ok(File {
+            ino,
+            entry,
+            direct,
+            len,
+        })
+    }
+
+    /// Fill a kernel request even when it spans several core ranges. A
+    /// short reply before EOF can turn into zero bytes in a file manager.
+    pub fn read(
+        &self,
+        file: &File,
+        offset: u64,
+        size: u32,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, Errno> {
+        if cancel.is_cancelled() {
+            return Err(Errno::EINTR);
+        }
+        let len = file.len.saturating_sub(offset).min(u64::from(size)) as usize;
+        if len == 0 {
+            self.check_source()?;
+            return Ok(Vec::new());
+        }
+        // Keep a hard bound even if a future kernel requests larger buffers.
+        if len > 16 * 1024 * 1024 {
+            return Err(Errno::EFBIG);
+        }
+        let limits = ArchiveLimits::default();
+        let mut bytes = Vec::new();
+        while bytes.len() < len {
+            let at = offset + bytes.len() as u64;
+            let left = len - bytes.len();
+            let part = match &file.direct {
+                Some(member) => member.read_at(at, left, &limits, cancel).map_err(errno)?,
+                None => self.decoded(file.entry, at, left, &limits, cancel)?,
+            };
+            if part.is_empty() || part.len() > left {
+                return Err(Errno::EIO);
+            }
+            if bytes.is_empty() && part.len() == len {
+                return Ok(part);
+            }
+            bytes.extend_from_slice(&part);
+        }
+        Ok(bytes)
+    }
+
+    fn decoded(
+        &self,
+        entry: EntryId,
+        at: u64,
+        len: usize,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, Errno> {
+        let mut cache = self.cache.lock().map_err(|_| Errno::EIO)?;
+        if let Some(data) = cache
+            .read_at(entry, at, len, limits, cancel)
+            .map_err(errno)?
+        {
+            return Ok(data);
+        }
+        cache
+            .prepare(&[entry], &StreamLimits::default(), cancel, &mut |_| {})
+            .map_err(errno)?;
+        cache
+            .read_at(entry, at, len, limits, cancel)
+            .map_err(errno)?
+            .ok_or(Errno::EIO)
+    }
+
+    #[cfg(test)]
+    pub fn cached_files(&self) -> usize {
+        self.cache.lock().unwrap().files()
+    }
+}

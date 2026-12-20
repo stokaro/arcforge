@@ -71,6 +71,7 @@ pub(crate) enum Command {
     Preset(Preset),
     #[command(subcommand)]
     Mc(Mc),
+    Mount(Mount),
     #[command(subcommand)]
     Quicklook(Quicklook),
     Formats(Formats),
@@ -224,6 +225,18 @@ pub(crate) struct Entries {
         ]
     )]
     pub entry: Vec<EntryId>,
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct Mount {
+    /// The archive to read
+    #[arg(value_name = "archive", value_hint = ValueHint::FilePath, value_parser = values::path())]
+    pub archive: PathBuf,
+    /// Unmount after 1 to 86400 idle seconds. The default is 900
+    #[arg(long, value_name = "seconds", default_value_t = 900, value_parser = clap::value_parser!(u64).range(1..=86400))]
+    pub idle_seconds: u64,
+    #[command(flatten)]
+    pub json: Json,
 }
 
 #[derive(Args, Debug)]

@@ -72,6 +72,12 @@ impl DecodedCache {
         })
     }
 
+    /// Clone this reader to serve directly addressable files independently
+    /// while a worker owns the cache. Both use the same verified session.
+    pub fn direct_reads(&self) -> &PositionedReads {
+        &self.reads
+    }
+
     pub fn limits(&self) -> CacheLimits {
         self.limits
     }

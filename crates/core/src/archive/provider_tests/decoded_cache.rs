@@ -179,10 +179,13 @@ fn replacing_the_archive_invalidates_both_a_hit_and_a_borrowed_range() {
     let token = CancellationToken::new();
     let limits = StreamLimits::default();
     store.prepare(&[0], &limits, &token, &mut |_| {}).unwrap();
+    let reads = store.direct_reads().clone();
+    reads.check_source().unwrap();
     let held = store.member(0, &token).unwrap().unwrap();
     let original = file.directory.join("old.zip");
     fs::rename(&file.path, &original).unwrap();
     fs::copy(&original, &file.path).unwrap();
+    assert_eq!(reads.check_source(), Err(ArchiveError::SourceChanged));
     assert_eq!(
         held.read_at(0, 1, &ArchiveLimits::default(), &token),
         Err(ArchiveError::SourceChanged)
@@ -371,4 +374,29 @@ fn debug_output_omits_the_source_and_the_private_file() {
     assert!(!rendered.contains(&format!("{private:?}")));
     assert!(!rendered.contains(&format!("{:?}", source.path)));
     assert!(rendered.contains("bytes: 5"));
+}
+
+#[test]
+fn direct_reads_from_a_cache_outlive_the_decoded_copies() {
+    let source = TempArchive::new(
+        &zip_fixture(
+            &[
+                EntryFixture::deflated(b"compressed", b"first"),
+                EntryFixture::stored(b"plain", b"second"),
+            ],
+            b"",
+        )
+        .bytes,
+    );
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let mut store = cache(&source, 1, 5);
+    let reads = store.direct_reads().clone();
+    store
+        .prepare(&[0], &StreamLimits::default(), &cancel, &mut |_| {})
+        .unwrap();
+    drop(store);
+    assert!(reads.open(0, &limits, &cancel).unwrap().is_none());
+    let plain = reads.open(1, &limits, &cancel).unwrap().unwrap();
+    assert_eq!(plain.read_at(1, 4, &limits, &cancel).unwrap(), b"econ");
 }

@@ -13,6 +13,8 @@ mod password;
 mod portable_cleanup;
 mod post_actions;
 mod preset;
+#[cfg(target_os = "linux")]
+mod mount;
 mod quicklook;
 mod recovery;
 mod rewrite_review;
@@ -192,6 +194,10 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         Command::Volumes(Volumes::Rebuild(rebuild)) => return recovery::rebuild(rebuild),
         Command::Repair(repair) => return recovery::repair(&repair),
         Command::Preset(command) => return preset::run(command),
+        #[cfg(target_os = "linux")]
+        Command::Mount(options) => return mount::run(options, stdout),
+        #[cfg(not(target_os = "linux"))]
+        Command::Mount(_) => unreachable!("the command line has no mount here"),
         Command::Quicklook(Quicklook::Status(report)) => return quicklook::run(report.json.json),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Command::Mc(command) => return midnight_commander::manage(command),

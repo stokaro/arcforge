@@ -314,6 +314,18 @@
       "path": "LICENSE",
       "file": "licenses/upstream/oconnor663-blake2_simd-47714dc3c424-LICENSE",
       "source_url": "https://github.com/oconnor663/blake2_simd/blob/47714dc3c424e82213d7f2eb4a833e3843017be5/LICENSE"
+    },
+    {
+      "repo": "retep998/winapi-rs",
+      "ref": "9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa",
+      "license": "MIT",
+      "packages": [
+        "winapi-i686-pc-windows-gnu@0.4.0",
+        "winapi-x86_64-pc-windows-gnu@0.4.0"
+      ],
+      "path": "LICENSE-MIT",
+      "file": "licenses/upstream/retep998-winapi-rs-9497609ef44c-LICENSE-MIT",
+      "source_url": "https://github.com/retep998/winapi-rs/blob/9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa/LICENSE-MIT"
     }
   ],
   "metadata_only": [

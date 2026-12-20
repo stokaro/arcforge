@@ -58,6 +58,7 @@ impl System {
     fn only(command: &str) -> Option<(&'static [Self], &'static str)> {
         match command {
             "mc" => Some((&[Self::Linux, Self::MacOs], "on Linux and macOS")),
+            "mount" => Some((&[Self::Linux], "on Linux")),
             "quicklook" => Some((&[Self::MacOs], "on macOS")),
             _ => None,
         }
