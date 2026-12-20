@@ -140,8 +140,10 @@ cargo xtask package-rpm --directory /path/to/portable-bundle
 
 RPM's ELF dependency generator records requirements from the three inspected
 executables. The [spec](../release/linux/arcforge.spec) adds the desktop tools
-and libraries loaded at runtime. The packager verifies that the RPM contains
-the inspected executable bytes. It writes the RPM, checksum, and input build
+and libraries loaded at runtime. Before publishing, the packager compares the
+RPM SHA-256 digest of every staged file with its source. This includes the
+executables, launchers, scalable icons and all fixed sizes of the app and MIME
+icons. It writes the RPM, checksum, and input build
 record to `dist/rpm/arcforge-<version>-1.<architecture>/`. The user can install
 it with `sudo dnf install /absolute/path/to/arcforge-<version>-1.<architecture>.rpm`.
 The package owns the application, GTK helper, desktop entry, icons, and
@@ -156,7 +158,9 @@ icon. Transfer the two RPMs and their checksums to a disposable native Fedora
 system. Install `diffutils` and `util-linux` there and run the
 [lifecycle probe](../scripts/check_linux_rpm_install.sh) as root with the
 predecessor and current RPM paths, in that order. The probe checks package
-ownership, CLI archive operations, settings, and the user's ZIP default.
+ownership, CLI archive operations, settings, and the user's ZIP default. It checks
+that each packaged icon belongs to ArcForge after the upgrade and that removal
+leaves no file or dangling link at any of those paths.
 
 ### Linux development AppImage
 

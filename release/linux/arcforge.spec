@@ -46,6 +46,9 @@ fi
 %attr(0755,root,root) /usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 %attr(0755,root,root) /usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop
 /usr/share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg
+/usr/share/icons/hicolor/*/apps/org.stokaro.arcforge.png
+/usr/share/icons/hicolor/scalable/mimetypes/application-*.svg
+/usr/share/icons/hicolor/*/mimetypes/application-*.png
 /usr/share/icons/hicolor/symbolic/apps/org.stokaro.arcforge-symbolic.svg
 %doc /usr/share/doc/arcforge
 %license /usr/share/licenses/arcforge
