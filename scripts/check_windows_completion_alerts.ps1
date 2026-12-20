@@ -1176,14 +1176,21 @@ function Test-Packages {
     if (-not $msi) { throw 'The package has no MSI.' }
     $msiLog = Join-Path $Output 'msi-install.log'
     $install = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$msiLog`"" -Wait -PassThru
-    $installed = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ArcForge') -Recurse -Filter 'arcforge.exe' | Select-Object -First 1
-    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ArcForge.lnk'
-    Copy-Item -LiteralPath $openGl -Destination $installed.DirectoryName
-    $report.msi = [ordered]@{ file = $msi.Name; sha256 = (Get-FileHash -LiteralPath $msi.FullName).Hash.ToLowerInvariant()
-        install_exit_code = $install.ExitCode; program = $installed.FullName; shortcut = (Test-Path -LiteralPath $shortcut) }
-    Test-Package 'msi' 'shortcut' $shortcut
-    $remove = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/x `"$($msi.FullName)`" /qn" -Wait -PassThru
-    $report.msi.uninstall_exit_code = $remove.ExitCode
+    if ($install.ExitCode -ne 0) { throw "Installing ArcForge failed with exit code $($install.ExitCode)." }
+    try {
+        $installed = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ArcForge') -Recurse -Filter 'arcforge.exe' | Select-Object -First 1
+        $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ArcForge.lnk'
+        $report.msi = [ordered]@{ file = $msi.Name; sha256 = (Get-FileHash -LiteralPath $msi.FullName).Hash.ToLowerInvariant()
+            install_exit_code = $install.ExitCode; program = $installed.FullName; shortcut = (Test-Path -LiteralPath $shortcut) }
+        if (-not $installed -or -not $report.msi.shortcut) { throw 'The program or its Start menu shortcut is missing.' }
+        Copy-Item -LiteralPath $openGl -Destination $installed.DirectoryName
+        Test-Package 'msi' 'shortcut' $shortcut
+    } finally {
+        Get-Process arcforge -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+        $remove = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/x `"$($msi.FullName)`" /qn" -Wait -PassThru
+        if ($report.msi) { $report.msi.uninstall_exit_code = $remove.ExitCode }
+    }
+    if ($remove.ExitCode -ne 0) { throw "Removing ArcForge failed with exit code $($remove.ExitCode)." }
 }
 
 try {
@@ -1205,3 +1212,13 @@ try {
 }
 $failed = @($report.packages | ForEach-Object { $_.steps } | Where-Object { $_.result -ne 'passed' })
 Write-Host "$($failed.Count) steps did not pass."
+if ($report.error) { throw $report.error }
+if ($report.notifications.error) { throw $report.notifications.error }
+$expected = if ($Program) { 'build' } else { 'portable,msi' }
+if (($report.packages.package -join ',') -ne $expected) {
+    throw "Incomplete notification check. Expected $expected."
+}
+foreach ($run in $report.packages) {
+    if (($run.steps.step -join ',') -ne '2,3,4,5,6') { throw "Incomplete steps for $($run.package)." }
+}
+if ($failed.Count) { throw 'Some notification checks failed or were blocked. See report.json.' }

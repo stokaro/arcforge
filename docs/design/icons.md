@@ -2,8 +2,7 @@
 
 This note collects the platform rules, the concept and the image prompts for
 the icons of ArcForge, ArcForge Unpacker Free and the archive files they open.
-The owner generates the images in ChatGPT; the prompts below are written to be
-pasted there as they are. Work and acceptance criteria are tracked in
+The owner chooses the designs. The prompts below can be used in ChatGPT. Work and acceptance criteria are tracked in
 [#863](https://github.com/stokaro/arcforge/issues/863).
 
 Rules and sources were checked on 2026-12-17. Recheck them before the
@@ -418,11 +417,38 @@ icon from the set above, without the page: centered, about 60% of the canvas
 width, transparent background (real alpha). It is used as a badge on macOS.
 ```
 
+## Four candidates for review
+
+![Four blue marks. Top row, Vault and Leaves. Bottom row, Spark and Slice.](../../assets/brand/source/generated/2026-12-20-marks-01.png)
+
+| Number | Mark | Idea | What to check at small sizes |
+| --- | --- | --- | --- |
+| 1 · top left | Vault | The keystone lifts out to open an arch. | The gap around the stone needs to stay open. |
+| 2 · top right | Leaves | Three sheets lift together as an archive opens. | Separate the tips so the sheets still read as layers. |
+| 3 · bottom left | Spark | An anvil and a spark refer to the forge. | Check that the spark is large enough to stand on its own. |
+| 4 · bottom right | Slice | A curved piece lifts off a solid disk. | Keep the cutout visible against both light and dark backgrounds. |
+
+These are shape studies for [#863](https://github.com/stokaro/arcforge/issues/863).
+The shipping icons stay in place until the owner chooses a direction.
+The sheet uses the [M1 brief](#m1-new-marks-exploration) with a fixed order
+so reviewers can refer to each mark by number. Its only input was the text
+below. No third-party artwork was used.
+
+<details>
+<summary>Exact generation prompt</summary>
+
+```text
+Brand mark exploration sheet for ArcForge, a desktop archive utility for macOS, Windows and Linux. It opens, browses and extracts compressed archives and disk images. The name joins an arc with a forge. Draw FOUR completely different, genuinely fresh and beautifully economical professional symbols on ONE square artboard, in a precise 2 by 2 grid. All four marks are equally prominent, isolated in their quadrants with generous margins and uniform visual weight, on a single solid near-white background #F6F7F9. NO separators, NO color tiles, NO labels, NO descriptions or typography of any kind. Flat vector identity design, solely solid ultramarine blue #2946F4 and negative space. No strokes, fine lines, lighting, texture, gradient, drop shadow, reflections, mockups or perspective scene. Each silhouette must be immediately clear at 16 pixels. Think of a maker of precision instruments with exceptionally careful optical balance, shapely curves and confident masses of ink, refined little radius at corners, memorable deliberate negative space.
+Explore one idea per mark, very different silhouettes. Upper left: a solid sculptural arch with a single floating cut keystone lifting out of its crown, an elegant vault opening. Upper right: a sweeping curl of two or three flat stacked sheets peeling up as one in a single flowing gesture, an archive opening. Lower left: a squat confident blacksmith's anvil cut out of positive and negative space with a single bright diamond-shaped spark above its bed. Lower right: a bold circular cutaway, like a round forged ingot with a smooth flat slice sliding free, revealing the layer beneath. Invent precise, distinctive geometry for each. The four should look like four confident original brands. Do not depict letters, numbers, arrows, a cube, a box, zipper, book, strap, folder, keys, devices or a watermark. Do not imitate any existing product logo or trademark. Image aspect ratio 1:1.
+```
+
+</details>
+
 ## Record of generations
 
 | Date | Prompt | Model shown by ChatGPT | Settings | Kept file | Notes |
 | --- | --- | --- | --- | --- | --- |
-| | | | | | |
+| 2026-12-20 | [M1, round 1](#four-candidates-for-review) | ChatGPT `gpt-image` (from the embedded provenance) | Square, opaque, 1254 × 1254 output | [Original sheet](../../assets/brand/source/generated/2026-12-20-marks-01.png) | For review. No selection yet. |
 
 Kept images go under `assets/brand/source/generated/` with the date in the
 name. The owner's choice of mark and document icon system is recorded here
