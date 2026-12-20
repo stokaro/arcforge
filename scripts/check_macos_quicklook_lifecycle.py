@@ -626,7 +626,7 @@ return "no Done, Cancel or OK button"''', timeout=30).stdout.strip()
             self.image_tree = install.tree_digest(app)
         finally:
             run("hdiutil", "detach", mount, check=False)
-        self.types = plist["CFBundleDocumentTypes"][0]["LSItemContentTypes"]
+        self.types = install.accepted_types(plist)
         self.image_version = appex["CFBundleShortVersionString"]
         self.report["image"] = {
             "file": self.options.dmg.name,

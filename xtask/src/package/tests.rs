@@ -664,3 +664,27 @@ fn store_packages_have_no_updater_and_cannot_load_outside_code() {
     }
     assert!(checked >= 3, "found {checked} entitlement files");
 }
+
+#[test]
+fn document_icons_follow_the_linux_launcher_and_include_fixed_sizes() {
+    let launcher = include_str!("../../../assets/brand/org.stokaro.arcforge.desktop");
+    let types = launcher
+        .lines()
+        .find_map(|line| line.strip_prefix("MimeType="))
+        .unwrap();
+    let files = application_icon_files("linux", Variant::Full);
+    let exists = |suffix: &str| files.iter().any(|(_, path)| path.ends_with(suffix));
+    for mime in types.split_terminator(';') {
+        let name = mime.replace('/', "-");
+        assert!(exists(&format!("/scalable/mimetypes/{name}.svg")), "{mime}");
+        assert!(exists(&format!("/16x16/mimetypes/{name}.png")), "{mime}");
+    }
+    for size in [16, 24, 32, 48, 64, 128, 256, 512] {
+        assert!(
+            exists(&format!(
+                "/hicolor/{size}x{size}/apps/org.stokaro.arcforge.png"
+            )),
+            "{size}"
+        );
+    }
+}

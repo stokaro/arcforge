@@ -14,6 +14,7 @@ use crate::{Options, Result};
 
 pub(crate) mod dmg;
 pub(crate) mod explorer_preview;
+mod icons;
 pub(crate) mod macho;
 pub(crate) mod msi;
 pub(crate) mod quicklook;
@@ -435,67 +436,7 @@ fn finder_services_plist(variant: Variant, application: &str) -> String {
     format!("<key>NSServices</key><array>\n{services}</array>\n")
 }
 
-/// Files installed beside the executable or in its native application bundle.
-pub(crate) fn application_icon_files(
-    target: &str,
-    variant: Variant,
-) -> &'static [(&'static str, &'static str)] {
-    if target.contains("apple") && variant == Variant::UnpackerFree {
-        // The Dock shows the bundle's icon while it runs.
-        &[
-            (
-                "assets/brand/unpacker/ArcForgeUnpackerFree.icns",
-                "ArcForge Unpacker Free.app/Contents/Resources/ArcForgeUnpackerFree.icns",
-            ),
-            (
-                "assets/brand/unpacker/Assets.car",
-                "ArcForge Unpacker Free.app/Contents/Resources/Assets.car",
-            ),
-        ]
-    } else if target.contains("apple") {
-        &[
-            (
-                "assets/brand/ArcForge.icns",
-                "ArcForge.app/Contents/Resources/ArcForge.icns",
-            ),
-            (
-                "assets/brand/Assets.car",
-                "ArcForge.app/Contents/Resources/Assets.car",
-            ),
-            (
-                "assets/brand/macos/experiments/crystal-clear/Crystal-Clear.png",
-                "ArcForge.app/Contents/Resources/ArcForge-Running.png",
-            ),
-        ]
-    } else if target.contains("linux") {
-        &[
-            (
-                "assets/brand/org.stokaro.arcforge.desktop",
-                "share/applications/org.stokaro.arcforge.desktop",
-            ),
-            (
-                "assets/brand/org.stokaro.arcforge.compress.desktop",
-                DOLPHIN_SERVICE_MENU,
-            ),
-            (
-                "assets/brand/org.stokaro.arcforge.archive-actions.desktop",
-                DOLPHIN_ARCHIVE_MENU,
-            ),
-            (
-                "assets/brand/arcforge.svg",
-                "share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg",
-            ),
-            (
-                "assets/brand/arcforge-symbolic.svg",
-                "share/icons/hicolor/symbolic/apps/org.stokaro.arcforge-symbolic.svg",
-            ),
-        ]
-    } else if target.contains("windows") {
-        &[("assets/brand/ArcForge.ico", "ArcForge.ico")]
-    } else {
-        &[]
-    }
-}
+pub(crate) use icons::application_icon_files;
 
 /// How this machine runs `target`'s executables, if it can: natively, or
 /// x86_64 macOS under Rosetta 2 on Apple silicon, which CI uses since the

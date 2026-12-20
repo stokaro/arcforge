@@ -71,7 +71,7 @@ pub(super) fn stage_payload<'a>(
         )?;
     }
     for (_, relative) in application_icon_files(&target.target, target.variant) {
-        copy_file(&source.join(relative), &payload.join("usr").join(relative))?;
+        copy_file(&source.join(&relative), &payload.join("usr").join(relative))?;
     }
     let docs = payload.join("usr/share/doc/arcforge");
     for filename in ["README.md", "BUILD-INFO.json", "DEPENDENCIES.json"] {

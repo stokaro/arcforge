@@ -63,7 +63,7 @@ fn fixture_root(path: &Path) -> Result<()> {
     for target in ["apple", "linux", "windows"] {
         for variant in [Variant::Full, Variant::UnpackerFree] {
             for (source, _) in crate::package::application_icon_files(target, variant) {
-                let icon = path.join(source);
+                let icon = path.join(&source);
                 fs::create_dir_all(icon.parent().unwrap())?;
                 fs::write(icon, format!("fixture {source}\n"))?;
             }

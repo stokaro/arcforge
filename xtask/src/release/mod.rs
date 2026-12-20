@@ -837,8 +837,8 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     }
     expected.extend(
         crate::package::application_icon_files(&target.target, target.variant)
-            .iter()
-            .map(|&(_, destination)| destination.to_owned()),
+            .into_iter()
+            .map(|(_, destination)| destination),
     );
     let actual = relative_files(delivered, delivered)?;
     if actual != expected {
