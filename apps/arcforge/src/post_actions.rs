@@ -8,10 +8,21 @@ use arcforge_core::archive::CancellationToken;
 use arcforge_core::archive::post_action::{HostFeature, Notice, PostActionHost, Trashed};
 
 pub(crate) fn host() -> arcforge_ui_egui::SharedPostActionHost {
-    Arc::new(Host)
+    Arc::new(Host::default())
 }
 
-struct Host;
+#[cfg(windows)]
+pub(crate) fn window_host(
+    owner: arcforge_platform_windows::OwnerWindow,
+) -> arcforge_ui_egui::SharedPostActionHost {
+    Arc::new(Host { owner: Some(owner) })
+}
+
+#[derive(Default)]
+struct Host {
+    #[cfg(windows)]
+    owner: Option<arcforge_platform_windows::OwnerWindow>,
+}
 
 impl PostActionHost for Host {
     fn unavailable(&self, feature: HostFeature) -> Option<String> {
@@ -50,7 +61,11 @@ impl PostActionHost for Host {
         #[cfg(not(target_os = "macos"))]
         let _ = cancel;
         #[cfg(windows)]
-        return arcforge_platform_windows::notify(&notice.title, &notice.body);
+        return arcforge_platform_windows::notify_for_window(
+            &notice.title,
+            &notice.body,
+            self.owner,
+        );
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         return arcforge_platform_linux::notify(&notice.title, &notice.body);
     }

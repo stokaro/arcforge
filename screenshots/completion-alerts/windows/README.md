@@ -127,9 +127,9 @@ the overflow window.
 
 - The runners are not Windows 11 Home or Pro on hardware, and nobody moved a
   mouse. The pointer input is injected.
-- Windows names the sender `arcforge.exe`, in the notification and in Settings,
-  because the program has no version resource with a product name. The icon,
-  title and text are ArcForge's.
+- In the builds pictured here Windows named the sender `arcforge.exe` in the
+  notification and in Settings. These captures predate the product name in
+  the executable's version resource. See [current behavior](../../../docs/post-actions.md#notifications).
 - After a click on one notification, the runners kept the next ones on the
   screen until the pointer had passed over them and left; even an icon removed
   with `NIM_DELETE` left its notification there. A small program that makes the

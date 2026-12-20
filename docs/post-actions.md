@@ -352,17 +352,19 @@ it is to be shown. Without an answer after 30 seconds the action has failed and
 can be tried again. Stop and quitting end the wait at once. Until the user allows
 them, in the question or in System Settings, macOS counts them as off.
 
-On Windows the icon is used instead of a toast because a toast needs a shortcut in
-the Start menu or a registry key, which a portable copy does not have. Windows
-drops the text together with the icon, so the icon stays until the user clicks it,
-comes back to ArcForge or quits. With ArcForge in front it goes about 10 seconds
-after the notification showed. A click on the notification restores the archive
-window and brings it to the front. Windows names the sender `arcforge.exe` in the
-notification and in Settings > System > Notifications, since the program has no
-version resource with a product name. Windows cuts a title after 63 characters and
-a text after 255.
+On Windows the notification area works even for a portable copy without a
+Start menu shortcut. The sender appears as **ArcForge** in notifications and
+in Settings > System > Notifications. Windows cuts a title after 63 characters
+and the message after 255.
 
-The notification also comes while the window is minimized.
+Click the notification to restore the window where you started the operation.
+If that window has closed, ArcForge looks for another visible archive window.
+The icon goes away when you click it or quit. If the original window is in
+front, the icon goes away about 10 seconds after the notification appeared.
+Another archive window in front leaves the notification available.
+
+The notification, Activity entry and updates to the list of recent archives
+work even while the window is minimized.
 
 ## Known limits
 
