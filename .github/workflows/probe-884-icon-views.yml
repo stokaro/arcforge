@@ -1,4 +1,4 @@
-name: Review recovered entries and the HTML inspector on Windows 11
+name: Verify Explorer drops and extraction choices on Windows 11
 on:
   push:
     branches: [probe/884-icon-desktop-views]
@@ -7,6 +7,14 @@ permissions:
   actions: read
 jobs:
   desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - script: probe_884_windows_icons.ps1
+            evidence: windows-11-icons
+          - script: probe_884_windows_existing.ps1
+            evidence: windows-11-choices
     runs-on: windows-11-arm
     timeout-minutes: 14
     env:
@@ -20,22 +28,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $source = gh run view 50640841638 -R stokaro/arcforge --json headSha --jq '.headSha'
-          if ($LASTEXITCODE -or $source -cne '7ff2c2b50fed29ad9dad081ab88e084c48237106') { throw 'Wrong product revision.' }
-          gh run download 50640841638 -R stokaro/arcforge -n "arcforge-$env:TARGET" -D "$env:RUNNER_TEMP/kit"
+          $source = gh run view 50647268433 -R stokaro/arcforge --json headSha --jq '.headSha'
+          if ($LASTEXITCODE -or $source -cne 'c8c55d0c7fd27762a0d845813ea90905e1941015') { throw 'Wrong product revision.' }
+          gh run download 50647268433 -R stokaro/arcforge -n "arcforge-$env:TARGET" -D "$env:RUNNER_TEMP/kit"
           if ($LASTEXITCODE) { throw "Cannot fetch the package." }
       - name: Install for the disposable user
         shell: pwsh
         run: |
           if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner only' }
           $file = "$env:RUNNER_TEMP\kit\arcforge-0.2.0-dev-$env:TARGET.msi"
-          if ((Get-FileHash $file).Hash -ne 'd5ecc0c5aa23a0116db811a782e429a81a599d0365e6a41b8a3c0570dcbc0327') { throw 'MSI mismatch' }
+          if ((Get-FileHash $file).Hash -ne '63a76e526984ecd668647ef0966168465eec5a80185f2363e5dde04da581241e') { throw 'MSI mismatch' }
           $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -PassThru -Wait
           if ($install.ExitCode) { throw "Install failed: $($install.ExitCode)" }
           ./scripts/prepare_windows_capture_driver.ps1 -ApplicationDirectory "$env:LOCALAPPDATA\Programs\ArcForge" -Target $env:TARGET
       - name: Observe the Windows shell and installed app
         shell: pwsh
-        run: ./scripts/probe_884_windows_icons.ps1
+        run: ./scripts/${{ matrix.script }}
       - name: Remove the verification driver
         if: always()
         shell: pwsh
@@ -43,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-11-icons
+          name: ${{ matrix.evidence }}
           path: ${{ runner.temp }}/icons
           if-no-files-found: warn
           retention-days: 7

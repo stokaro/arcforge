@@ -17,17 +17,18 @@ public static class IconView {
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int amount, UIntPtr extra);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int action);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd,IntPtr order,int x,int y,int width,int height,uint flags);
     public static void Key(byte key, bool pressed) { keybd_event(key, 0, pressed ? 0u : 2u, UIntPtr.Zero); }
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
 }
 '@
 $display = [ArcForgeDesktop]::Screen()
 $obs = [ordered]@{desktop=(Get-DesktopIdentity); pages=[ordered]@{}; contrasts=[ordered]@{}; errors=@()}
-function Save-View([string]$name, [int]$ms = 750) {
+function Save-View([string]$name, [int]$ms = 750,[switch]$Holding) {
     Start-Sleep -Milliseconds $ms
     $hwnd = [ArcForgeDesktop]::GetForegroundWindow()
     $obs.pages[$name] = [ordered]@{ title=[ArcForgeDesktop]::Title($hwnd); class=[ArcForgeDesktop]::ClassOf($hwnd); dpi=[IconView]::GetDpiForWindow($hwnd) }
-    [ArcForgeDesktop]::MovePointer(3,3)
+    if (!$Holding) { [ArcForgeDesktop]::MovePointer(3,3) }
     Start-Sleep -Milliseconds 180
     $bmp = [Drawing.Bitmap]::new($display[0], $display[1])
     try {
@@ -95,8 +96,7 @@ function Close-Sheets {
 }
 function Start-Review([string]$file,[int]$panel=307) {
     $set=New-Item -ItemType Directory -Path (Join-Path $settings ($file.Replace('.','_'))) -Force
-    @{appearance='light';window=@{width=1100;height=710};pane_sizes=@{favorites=215;inspector=$panel}} |
-        ConvertTo-Json -Depth 4 | Set-Content "$set\settings.json"
+    '{"appearance":"light","window":{"width":950,"height":700},"pane_sizes":{"favorites":175,"inspector":250},"favorites_visible":false,"inspector_visible":false,"presets":[{"id":"desk-zip","name":"Make ZIP","value":{"version":1,"kind":"create","format":"zip"}},{"id":"desk-extract","name":"Unpack","value":{"version":1,"kind":"extract"}}],"drop_bar_presets":{"desk-zip":true,"desk-extract":true}}' | Set-Content "$set\settings.json"
     $start=[Diagnostics.ProcessStartInfo]::new("$kit\arcforge.exe")
     $start.UseShellExecute=$false
     $start.Environment['ARCFORGE_PORTABLE_HOME']=$set.FullName
@@ -128,71 +128,124 @@ function Confirm-Workspace {
         throw 'The scan result was not in the foreground.'
     }
 }
-foreach ($case in @(
-    @{archive='Recovery.zip';result='recovered';record='full-info'},
-    @{archive='Partial.zip';result='partial';record='partial-info'}
-)) {
-    $file = $case.archive
-    $path = Join-Path $fixtures $file
-    $hash = (Get-FileHash $path).Hash
-    try {
-        Start-Review $file
-        Save-UI ($case.result+'-offer')
-        $button = Wait-For 'Scan for entries' {
-            $h = [ArcForgeDesktop]::GetForegroundWindow()
-            if ([ArcForgeDesktop]::ForegroundIsProcess($app.Id)) {
-                $b = Find-Named $h 'Scan for entries'
-                if ($null -eq $b) { $b = Find-Named $h 'Scan for Entries' }
-                if ($b) { $b }
-            }
-        } 14
-        $r = $button.Current.BoundingRectangle
-        [ArcForgeDesktop]::ClickAt([ArcForgeDesktop]::GetForegroundWindow(),[int]($r.Left+$r.Width/2),[int]($r.Top+$r.Height/2),$true)
-        [void](Wait-For 'Scan results' { Find-Row $workspace 'Notes.txt' } 20)
-        Confirm-Workspace
-        Save-UI $case.result 1050
-        Confirm-Workspace
-        Select-Tab 'Info'
-        Save-UI $case.record 1050
-        Confirm-Workspace
-        End-Review
-        if ((Get-FileHash $path).Hash -ne $hash) { throw 'Input archive changed' }
-        $obs[$case.result] = 'Input unchanged'
-    } catch {
-        Save-View 'failure'
-        throw
-    } finally {
-        $obs | ConvertTo-Json -Depth 9 | Set-Content "$out\report.json"
+$shell=New-Object -ComObject Shell.Application
+
+# The File Explorer window that shows the folder, as the shell's own list
+# of windows names it, as in the preview handler check. Its title is not
+# the folder's name alone ("Inbox - File Explorer").
+function Find-ShellWindow([string]$Folder) {
+    foreach ($window in @($shell.Windows())) {
+        try {
+            if ($window.Document -and $window.Document.Folder.Self.Path -eq $Folder) { return $window }
+        } catch { }
     }
+    $null
 }
 
-$path = Join-Path $fixtures 'Survey.zip'
-python -B ./screenshots/formatted-preview/field.py "$path"
-if ($LASTEXITCODE) {throw 'Failed to build survey fixture'}
-$hash = (Get-FileHash $path).Hash
+function Find-FolderWindow([string]$Folder) {
+    $window = Find-ShellWindow $Folder
+    if ($window) { [IntPtr][long]$window.HWND }
+}
+
+# A File Explorer window of the folder, in front.
+function Show-Explorer([string]$Folder, [string]$Select = $null) {
+    $title = [IO.Path]::GetFileName($Folder)
+    $explorerExe = Join-Path $env:SystemRoot 'explorer.exe'
+    Start-Process -FilePath $explorerExe -ArgumentList "`"$Folder`""
+    $handle = Wait-For "an Explorer window of $title" { Find-FolderWindow $Folder } 30
+    if ($Select) {
+        # explorer.exe /select left nothing selected on Windows Server 2025.
+        # SVSI_SELECT | SVSI_DESELECTOTHERS | SVSI_ENSUREVISIBLE | SVSI_FOCUSED.
+        Wait-For "Explorer to select $([IO.Path]::GetFileName($Select))" {
+            $view = (Find-ShellWindow $Folder).Document
+            $item = $view.Folder.ParseName([IO.Path]::GetFileName($Select))
+            if ($item) { $view.SelectItem($item, 29) }
+            @($view.SelectedItems()) | Where-Object { $_.Path -eq $Select }
+        } 30 | Out-Null
+    }
+    Wait-For "Explorer in front" {
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) { [void][ArcForgeDesktop]::SetForegroundWindow($handle) }
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $handle
+    } | Out-Null
+    Start-Sleep -Milliseconds 1200
+    $handle
+}
+
+
+$folder = (New-Item -ItemType Directory -Path "$env:SystemDrive\Drop Tests").FullName
+Copy-Item "$fixtures\Review.zip" "$folder\Review.zip"
+[IO.File]::WriteAllText("$folder\Checklist.txt","Update the survey schedule."+[char]10)
+$before = @(Get-ChildItem $folder -File | Get-FileHash | ForEach-Object Hash)
+
+function Select-Source([IntPtr] $explorer, [string] $file) {
+    $view = (Find-ShellWindow $folder).Document
+    $view.SelectItem($view.Folder.ParseName($file),29)
+    Start-Sleep -Milliseconds 550
+    if (@($view.SelectedItems()).Count -ne 1 -or $view.SelectedItems().Item(0).Path -ne "$folder\$file") {
+        throw 'Unexpected selection in File Explorer.'
+    }
+    $base = [IO.Path]::GetFileNameWithoutExtension($file)
+    $items = (Get-Root $explorer).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($item in $items) {
+        if (!$item.Current.IsOffscreen -and $item.Current.Name -in @($base,$file) -and $item.Current.ControlType.ProgrammaticName -in @('ControlType.ListItem','ControlType.DataItem')) {
+            return $item.Current.BoundingRectangle
+        }
+    }
+    View-Controls $explorer 'explorer'
+    throw "File Explorer did not expose $file"
+}
+function Drag-File([int]$x,[int]$y,[int]$u,[int]$v,[string]$name) {
+    [ArcForgeDesktop]::MovePointer($x,$y)
+    Start-Sleep -Milliseconds 250
+    [IconView]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    try {
+        Start-Sleep -Milliseconds 175
+        for ($i=1;$i -le 40;$i++) {
+            [ArcForgeDesktop]::MovePointer([int]($x+($u-$x)*$i/40),[int]($y+($v-$y)*$i/40))
+            Start-Sleep -Milliseconds 33
+        }
+        Save-View "$name-hover" 1100 -Holding
+    } finally { [IconView]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+    Save-UI "$name-result" 2700
+}
 try {
-    Start-Review 'Survey.zip' 372
-    Press-Element (Wait-For 'Schedule.html' { Find-Row $workspace 'Schedule.html' } 14)
-    Save-UI '01-rendered' 1850
-    Confirm-Workspace
-    $button = Wait-For 'Text view' { Find-Named $workspace 'Text (UTF-8)' } 8
-    Press-Element $button
-    Save-UI '02-text' 900
-    Confirm-Workspace
-    Press-Element (Find-Named $workspace 'Rendered')
-    Save-UI '03-restored' 1300
-    Confirm-Workspace
-    $r = (Find-Named $workspace 'Text (UTF-8)').Current.BoundingRectangle
-    [ArcForgeDesktop]::MovePointer([int]($r.Left + 26),[int]($r.Bottom + 76))
-    [IconView]::mouse_event(0x0800,0,0,-240,[UIntPtr]::Zero)
-    Save-UI '04-table' 1300
-    Confirm-Workspace
+    Start-Review Blank
+    Save-View '01-ready'
+    $f=[ArcForgeDesktop]::FrameBounds($workspace)
+    $xmid=[int](($f[0]+$f[2])/2)
+    $ymid=[int](($f[1]+$f[3])/2)
+    $explorer=Show-Explorer $folder
+    [void][IconView]::ShowWindow($explorer,9)
+    [void][IconView]::SetWindowPos($explorer,[IntPtr]::Zero,10,78,632,346,0x0040)
+    Start-Sleep -Milliseconds 850
+    foreach ($pick in @(
+        @{name='02-test';file='Review.zip';dx=-112},
+        @{name='03-create';file='Checklist.txt';dx=0},
+        @{name='04-extract';file='Review.zip';dx=112}
+    )) {
+        Focus-Window $explorer
+        $b=Select-Source $explorer $pick.file
+        $name=$pick.name
+        Save-View "$name-source" 320
+        Drag-File ([int]($b.Left+43)) ([int]($b.Top+$b.Height/2)) ($xmid+$pick.dx+33) ($ymid+187) $name
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($front -eq $workspace -or $front -eq $explorer) {
+            throw "Expected a new window for $name"
+        }
+        if ($name -eq '02-test') {Send-Chord $app.Id 'Enter'}
+        else {Send-Chord $app.Id 'Escape'}
+        Start-Sleep -Milliseconds 880
+        Save-View "$name-return"
+    }
+    $after=@(Get-ChildItem $folder -File | Get-FileHash | ForEach-Object Hash)
+    if (Compare-Object $before $after) {throw 'Input files changed'}
+    $obs['filesUnchanged']=$true
+    (Find-ShellWindow $folder).Quit()
+    Save-View '05-close'
+    Focus-Window $workspace
     End-Review
-    if ((Get-FileHash $path).Hash -ne $hash) { throw 'Input archive changed' }
-    $obs.survey = 'Input unchanged'
 } catch {
-    Save-View 'failure-html'
+    Save-View 'failure'
+    Write-Error $_
     throw
-} finally {
-    $obs | ConvertTo-Json -Depth 9 | Set-Content "$out\report.json"
 }
