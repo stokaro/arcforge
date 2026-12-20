@@ -286,11 +286,17 @@ pub(crate) fn scaled_client(client: [i32; 2], old_dpi: u32, new_dpi: u32) -> [i3
     client.map(|side| (f64::from(side) * ratio).round() as i32)
 }
 
-/// Give the window this client size, keeping its place. The standard frame
-/// that winit adds after a scale change includes a caption, which the
-/// extended client already contains; left alone, every change of scale
-/// would make the window taller by one caption.
-fn keep_client(window: HWND, [width, height]: [i32; 2]) {
+/// Give the window this client size at the place Windows suggested for the
+/// new scale.
+///
+/// The standard frame that winit adds after a scale change includes a
+/// caption, which the extended client already contains; left alone, every
+/// change of scale would make the window taller by one caption. Winit also
+/// keeps the window on the monitor it was on when the message arrived. During
+/// a drag that is the monitor the window is leaving, so most of the window
+/// could land back there and the scale would change back. Windows' suggested
+/// corner is on the new monitor.
+fn place_after_scale_change(window: HWND, [width, height]: [i32; 2], suggested: RECT) {
     let mut frame = RECT::default();
     let mut client = RECT::default();
     // SAFETY: The owner thread retains the window and both output rectangles.
@@ -299,18 +305,26 @@ fn keep_client(window: HWND, [width, height]: [i32; 2]) {
             || height <= 0
             || GetWindowRect(window, &raw mut frame) == 0
             || GetClientRect(window, &raw mut client) == 0
-            || (client.right == width && client.bottom == height)
+        {
+            return;
+        }
+        let outer = [
+            width.saturating_add((frame.right - frame.left - client.right).max(0)),
+            height.saturating_add((frame.bottom - frame.top - client.bottom).max(0)),
+        ];
+        if [frame.left, frame.top] == [suggested.left, suggested.top]
+            && [frame.right - frame.left, frame.bottom - frame.top] == outer
         {
             return;
         }
         SetWindowPos(
             window,
             null_mut(),
-            0,
-            0,
-            width.saturating_add((frame.right - frame.left - client.right).max(0)),
-            height.saturating_add((frame.bottom - frame.top - client.bottom).max(0)),
-            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER,
+            suggested.left,
+            suggested.top,
+            outer[0],
+            outer[1],
+            SWP_NOACTIVATE | SWP_NOZORDER,
         );
     }
 }
@@ -347,25 +361,57 @@ unsafe extern "system" fn window_message(
     }
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
-        WM_ENTERSIZEMOVE => state.moving.set(true),
+        WM_ENTERSIZEMOVE => {
+            dpi_trace(format_args!("main enter size move {}", rect_text(window)));
+            state.moving.set(true)
+        }
         WM_EXITSIZEMOVE => {
+            dpi_trace(format_args!("main exit size move {}", rect_text(window)));
             state.moving.set(false);
             // A size that waited for the end of the move is checked now.
             (state.repaint)();
         }
-        WM_DPICHANGED => {
+        WM_DPICHANGED if lparam != 0 => {
             let mut before = RECT::default();
             // SAFETY: The client of the live window is read before the
             // default handling applies the new scale.
             let measured = unsafe { IsZoomed(window) } == 0
                 && unsafe { GetClientRect(window, &raw mut before) } != 0;
+            // SAFETY: lParam points to the suggested RECT until the message returns.
+            let suggested = unsafe { *(lparam as *const RECT) };
             let new_dpi = u32::from(wparam as u16);
             let old_dpi = state.dpi.replace(new_dpi);
+            dpi_trace(format_args!(
+                "main enter {old_dpi}->{new_dpi} suggested {},{} {}x{} {} moving {}",
+                suggested.left,
+                suggested.top,
+                suggested.right - suggested.left,
+                suggested.bottom - suggested.top,
+                rect_text(window),
+                state.moving.get()
+            ));
             // SAFETY: Forward the original arguments. Winit resizes the window here.
             let result = unsafe { DefSubclassProc(window, message, wparam, lparam) };
-            if measured {
+            dpi_trace(format_args!(
+                "main after winit {old_dpi}->{new_dpi} {}",
+                rect_text(window)
+            ));
+            // Winit's resize can move most of the window back to the other
+            // monitor, and the next change of scale is then handled inside
+            // this one. Only the latest change places the window.
+            // SAFETY: The window is live on this thread.
+            if measured && unsafe { GetDpiForWindow(window) } == new_dpi {
                 let size = scaled_client([before.right, before.bottom], old_dpi, new_dpi);
-                keep_client(window, size);
+                place_after_scale_change(window, size, suggested);
+                dpi_trace(format_args!(
+                    "main placed {old_dpi}->{new_dpi} {}",
+                    rect_text(window)
+                ));
+            } else {
+                dpi_trace(format_args!(
+                    "main skipped {old_dpi}->{new_dpi} measured {measured} {}",
+                    rect_text(window)
+                ));
             }
             return result;
         }
@@ -446,4 +492,40 @@ mod tests {
         // No DPI known: leave the size alone.
         assert_eq!(scaled_client([1280, 800], 0, 144), [1280, 800]);
     }
+}
+
+/// Probe-only trace of scale changes.
+pub(crate) fn dpi_trace(line: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("ARCFORGE_DPI_TRACE")
+        && let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+    {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or_default();
+        let _ = writeln!(file, "{now} {line}");
+    }
+}
+
+fn rect_text(window: HWND) -> String {
+    let mut frame = RECT::default();
+    let mut client = RECT::default();
+    unsafe {
+        GetWindowRect(window, &raw mut frame);
+        GetClientRect(window, &raw mut client);
+    }
+    format!(
+        "window {},{} {}x{} client {}x{} dpi {}",
+        frame.left,
+        frame.top,
+        frame.right - frame.left,
+        frame.bottom - frame.top,
+        client.right,
+        client.bottom,
+        unsafe { GetDpiForWindow(window) }
+    )
 }

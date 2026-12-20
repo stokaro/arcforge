@@ -14,6 +14,7 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CWPRETSTRUCT, CallNextHookEx, GetClassNameW, GetWindowRect, HHOOK, IsZoomed, SWP_NOACTIVATE,
     SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, SetWindowsHookExW, WH_CALLWNDPROCRET, WM_DPICHANGED,
@@ -76,10 +77,28 @@ unsafe extern "system" fn after_message(code: i32, wparam: WPARAM, lparam: LPARA
             // which stays valid until the sent message returns, after this hook.
             let suggested = unsafe { *(message.lParam as *const RECT) };
             let mut current = RECT::default();
+            unsafe { GetWindowRect(message.hwnd, &raw mut current) };
+            super::title_bar::dpi_trace(format_args!(
+                "hook {:?} to {} dpi now {} current {},{} {}x{} suggested {},{} {}x{}",
+                message.hwnd,
+                message.wParam as u16,
+                unsafe { GetDpiForWindow(message.hwnd) },
+                current.left,
+                current.top,
+                current.right - current.left,
+                current.bottom - current.top,
+                suggested.left,
+                suggested.top,
+                suggested.right - suggested.left,
+                suggested.bottom - suggested.top
+            ));
             // SAFETY: The window belongs to this thread and has just handled
             // the message. The flags keep its size, stacking and activation.
+            // A later change of scale handled inside this one has already
+            // placed the window, so a stale suggestion is ignored.
             unsafe {
                 if IsZoomed(message.hwnd) == 0
+                    && GetDpiForWindow(message.hwnd) == u32::from(message.wParam as u16)
                     && GetWindowRect(message.hwnd, &raw mut current) != 0
                     && let Some((left, top)) = suggested_corner(current, suggested)
                 {
