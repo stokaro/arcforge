@@ -39,6 +39,10 @@ crate. What the module does with unsafe code:
   status. A folder lookup returns the missing ID, zero.
 - **Out pointers.** Results are written with `ptr::write` into a pointer that is
   NULL (then skipped) or writable; the types written are plain data.
+- **Member buffers.** A read copies only the bytes the core returned after
+  its final source check. The count and byte buffer must be disjoint.
+  An empty result never dereferences the buffer. An error clears the
+  count and leaves the buffer unchanged.
 - **Ownership.** Handles are `Box::into_raw` on creation and `Box::from_raw` in
   their one free function, which accepts NULL. Strings handed out point into
   `CString`s that the handle owns, so they live until the handle is freed or, for

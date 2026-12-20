@@ -6,6 +6,8 @@
 //! order are read in one pass, and a member before the current position
 //! starts the decode again.
 
+mod positioned;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
@@ -683,6 +685,25 @@ impl ArchiveSession for TarSession {
     ) -> Result<(), ArchiveError> {
         let file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
         self.check_unchanged(&file)
+    }
+
+    fn start_positioned(
+        &self,
+        _limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.reopen().map(drop)
+    }
+
+    fn open_positioned(
+        self: std::sync::Arc<Self>,
+        entry: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<super::super::EntryPreviewRange>, ArchiveError> {
+        positioned::open(self, entry, limits, cancel)
     }
 
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {

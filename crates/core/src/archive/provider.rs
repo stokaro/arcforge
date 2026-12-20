@@ -1560,6 +1560,32 @@ impl ArchiveSession for SourceState {
         preview_zip_entry(self, self.record(entry)?, entry, policy, limits, cancel)
     }
 
+    fn start_positioned(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        if !self.recheck_within(limits) {
+            return Err(ArchiveError::LimitExceeded(
+                "snapshot exceeds operation metadata limits".into(),
+            ));
+        }
+        self.verify_metadata(limits, cancel)
+    }
+
+    fn open_positioned(
+        self: Arc<Self>,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<super::EntryPreviewRange>, ArchiveError> {
+        Ok(
+            preview_range::StoredZipRange::from_session(self, entry, policy, limits, cancel)?
+                .map(|range| super::EntryPreviewRange::new(entry, range.size(), range)),
+        )
+    }
+
     fn supports_preview_range(&self, entry: EntryId) -> bool {
         preview_range::StoredZipRange::supports(self, entry)
     }

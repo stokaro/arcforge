@@ -10,7 +10,7 @@ pub const PREVIEW_WINDOW_BYTES: usize = 4096;
 
 // A renderer supplies its own buffer. Check and read at most one block
 // at a time even when it asks for more.
-const RENDERER_READ_BYTES: usize = 128 * 1024;
+pub(super) const RANGE_READ_BYTES: usize = 128 * 1024;
 
 /// A UTF-8 code point uses at most four bytes. A code point that starts
 /// on another page can overlap this page by at most three bytes.
@@ -142,7 +142,7 @@ impl EntryPreviewRange {
             .min(PREVIEW_WINDOW_BYTES as u64) as usize
     }
 
-    fn read_bytes(
+    pub(super) fn read_bytes(
         &self,
         offset: u64,
         size: usize,
@@ -231,7 +231,7 @@ impl Read for EntryPreviewReader<'_> {
             .source
             .size()
             .saturating_sub(self.offset)
-            .min(buffer.len().min(RENDERER_READ_BYTES) as u64) as usize;
+            .min(buffer.len().min(RANGE_READ_BYTES) as u64) as usize;
         if let Err(error) = self.source.read_into(
             self.offset,
             &mut buffer[..length],

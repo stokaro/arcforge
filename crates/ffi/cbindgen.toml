@@ -30,6 +30,8 @@ include = [
 ]
 
 [export.rename]
+"ArcforgeReads" = "arcforge_reads"
+"ArcforgeMember" = "arcforge_member"
 "ArcforgeFolder" = "arcforge_folder"
 "ArcforgeFolderItem" = "arcforge_folder_item"
 "ArcforgeFolderPlatform" = "arcforge_folder_platform"

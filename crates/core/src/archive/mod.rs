@@ -53,6 +53,7 @@ pub mod passphrase;
 mod password;
 mod placement;
 mod portable_cleanup;
+mod positioned;
 pub mod post_action;
 pub mod preset;
 mod preview_range;
@@ -162,6 +163,7 @@ pub use password::{
 };
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
+pub use positioned::{PositionedMember, PositionedReads};
 pub use preview_host::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;

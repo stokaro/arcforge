@@ -625,6 +625,24 @@ tree of ordinary entries, regardless of link order. A trailing slash or
 A hard link or copy retains the earlier data entry's size and encryption
 state. No metadata in this projection authorizes a file read.
 
+### Positioned member reads
+
+A worker creates a `PositionedReads` session from a live snapshot. It keeps
+the provider, naming policy and source checks, without copying the list
+of entries. Creating it for ZIP verifies all retained metadata. Each stored
+member then checks its own header and optional descriptor. The ordinary
+preview, test and extraction paths retain their existing checks. A raw TAR
+seeks to the member's header and verifies its recorded extent. Compressed
+TAR and sparse members have no direct representation.
+
+Each read has its own offset, deadline, cancellation token and input budget.
+The member uses a checked window on the source, without a shared cursor.
+Recheck the source even for an empty read. Prepare the bytes privately
+until all checks succeed, then return them. These bytes have partial
+integrity, even if a caller assembles the entire file across several
+requests. The source must stay available under its original name. No
+filesystem module, OS registration or mount command is part of this API.
+
 ## Large files and checked offsets
 
 The following boundaries apply to the current ZIP reader and future providers:

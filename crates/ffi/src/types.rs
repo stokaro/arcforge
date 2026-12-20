@@ -455,6 +455,41 @@ impl ArcforgeJob {
     }
 }
 
+/// Checked source for independent positioned reads.
+pub struct ArcforgeReads(arcforge_sdk::PositionedReads);
+
+/// A member whose byte ranges can be read without extracting it.
+pub struct ArcforgeMember(arcforge_sdk::PositionedMember);
+
+impl ArcforgeReads {
+    pub(crate) fn open(&self, entry: u64, job: &Job) -> Result<ArcforgeMember, Error> {
+        self.0
+            .open(EntryId::new(entry), job)?
+            .map(ArcforgeMember)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::Unsupported,
+                    "This entry cannot be read directly.",
+                )
+            })
+    }
+}
+
+impl ArcforgeMember {
+    pub(crate) fn size(&self) -> u64 {
+        self.0.size()
+    }
+
+    pub(crate) fn read_at(
+        &self,
+        offset: u64,
+        capacity: usize,
+        job: &Job,
+    ) -> Result<Vec<u8>, Error> {
+        self.0.read_at(offset, capacity, job)
+    }
+}
+
 /// An opened archive and the C copies of its entries' paths.
 pub struct ArcforgeArchive {
     archive: Archive,
@@ -512,6 +547,10 @@ pub(crate) fn open(
 }
 
 impl ArcforgeArchive {
+    pub(crate) fn reads(&self, job: &Job) -> Result<ArcforgeReads, Error> {
+        self.archive.positioned_reads(job).map(ArcforgeReads)
+    }
+
     pub(crate) fn folder(
         &self,
         platform: u32,

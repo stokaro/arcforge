@@ -33,6 +33,7 @@ mod error;
 mod folder;
 mod job;
 mod limits;
+mod positioned;
 
 pub use archive::{
     Archive, Entry, EntryId, EntryKind, ExtractOptions, ExtractSummary, OnConflict, OpenOptions,
@@ -44,6 +45,7 @@ pub use error::{Error, ErrorCode, Result};
 pub use folder::{FolderId, FolderIndex, FolderItem, FolderOmission, FolderPlatform};
 pub use job::{CancelHandle, Job, Phase, Progress};
 pub use limits::Limits;
+pub use positioned::{PositionedMember, PositionedReads};
 
 /// The version of ArcForge this library was built from.
 pub const VERSION: &str = arcforge_core::VERSION;

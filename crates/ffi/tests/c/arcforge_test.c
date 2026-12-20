@@ -486,6 +486,56 @@ static void check_cancellation(arcforge_archive *archive) {
   arcforge_job_free(state.job);
 }
 
+static void check_reads(arcforge_job *job, arcforge_reads *reads) {
+  arcforge_member *member = NULL;
+  CHECK(arcforge_reads_open(job, reads, 0, NULL) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_reads_open(job, NULL, 0, &member) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT && !member,
+        "an invalid open has no member");
+  expect(job, arcforge_reads_open(job, reads, 0, &member), ARCFORGE_STATUS_OK,
+         "open a stored member after closing the archive");
+  arcforge_reads_free(reads);
+  if (!member)
+    return;
+  unsigned char buffer[8];
+  size_t count = 99;
+  memset(buffer, 0xee, sizeof buffer);
+  CHECK(arcforge_member_size(member) == 4 &&
+            arcforge_member_read_at(job, member, 1, buffer, sizeof buffer,
+                                    &count) == ARCFORGE_STATUS_OK &&
+            count == 3 && memcmp(buffer, "ine", 3) == 0 && buffer[3] == 0xee,
+        "a short read stops at the end of the entry");
+  CHECK(arcforge_member_read_at(job, member, UINT64_MAX, buffer, sizeof buffer,
+                                &count) == ARCFORGE_STATUS_OK && !count &&
+            arcforge_member_read_at(job, member, 0, NULL, 0, &count) ==
+                ARCFORGE_STATUS_OK && !count,
+        "EOF and empty requests");
+  CHECK(arcforge_member_read_at(job, member, 0, NULL, 1, &count) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_member_read_at(job, member, 0, buffer, 1, NULL) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_member_read_at(job, NULL, 0, buffer, 1, &count) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT,
+        "invalid read arguments");
+  arcforge_limits limits;
+  memset(&limits, 0, sizeof limits);
+  limits.max_read_bytes = 1;
+  count = 99;
+  CHECK(arcforge_job_set_limits(job, &limits) == ARCFORGE_STATUS_OK &&
+            arcforge_member_read_at(job, member, 0, buffer, 4, &count) ==
+                ARCFORGE_STATUS_LIMIT_EXCEEDED &&
+            !count && memcmp(buffer, "ine", 3) == 0 && buffer[3] == 0xee,
+        "a failed read leaves the output untouched");
+  CHECK(arcforge_member_read_at(job, member, 0, buffer, 1, &count) ==
+            ARCFORGE_STATUS_OK && count == 1 && buffer[0] == 'f' &&
+            arcforge_job_set_limits(job, NULL) == ARCFORGE_STATUS_OK,
+        "an independent next read succeeds");
+  arcforge_member_free(member);
+  arcforge_member_free(NULL);
+  arcforge_reads_free(NULL);
+}
+
 static void check_escape(arcforge_job *job) {
   CHECK(write_escape_zip(at("escape.zip")), "cannot write escape.zip");
   arcforge_archive *archive = NULL;
@@ -505,7 +555,12 @@ static void check_escape(arcforge_job *job) {
   expect(job, arcforge_archive_folder(job, archive,
                                      ARCFORGE_FOLDER_PLATFORM_LINUX, &tree),
          ARCFORGE_STATUS_OK, "index only visible members");
+  arcforge_reads *reads = NULL;
+  expect(job, arcforge_archive_reads(job, archive, &reads), ARCFORGE_STATUS_OK,
+         "check metadata once for direct reads");
   arcforge_archive_free(archive);
+  if (reads)
+    check_reads(job, reads);
   if (tree != NULL) {
     arcforge_folder_omission reason;
     CHECK(arcforge_folder_omission_count(tree) == 1 &&

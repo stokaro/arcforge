@@ -262,6 +262,12 @@ typedef struct arcforge_folder arcforge_folder;
 // of its last failed call and the warnings of its last call.
 typedef struct arcforge_job arcforge_job;
 
+// A member whose byte ranges can be read without extracting it.
+typedef struct arcforge_member arcforge_member;
+
+// Checked source for independent positioned reads.
+typedef struct arcforge_reads arcforge_reads;
+
 // Text the library returns, such as the capability report: UTF-8 with a
 // terminating NUL. Free it with `arcforge_string_free`.
 typedef struct arcforge_string arcforge_string;
@@ -526,6 +532,68 @@ size_t arcforge_archive_entry_count(const arcforge_archive *archive);
 arcforge_status arcforge_archive_entry(const arcforge_archive *archive,
                                        size_t index,
                                        arcforge_entry *out);
+
+// Start positioned reads. On success, *out owns a checked source
+// independent of the archive. Keep the source file available and unchanged.
+// Free the result with arcforge_reads_free.
+//
+// # Safety
+//
+// Handles are live or NULL. The out slot is writable or NULL.
+arcforge_status arcforge_archive_reads(arcforge_job *job,
+                                       const arcforge_archive *archive,
+                                       arcforge_reads **out);
+
+// Free a positioned read session. Open members remain valid.
+//
+// # Safety
+//
+// The pointer is NULL or a unique live handle returned by arcforge_archive_reads.
+void arcforge_reads_free(arcforge_reads *reads);
+
+// Open one payload using its source entry ordinal (data_entry_id, not a
+// folder item ID). A member requiring decoding returns UNSUPPORTED.
+// Free the result with arcforge_member_free.
+//
+// # Safety
+//
+// Handles are live or NULL. The out slot is writable or NULL.
+arcforge_status arcforge_reads_open(arcforge_job *job,
+                                    const arcforge_reads *reads,
+                                    uint64_t entry,
+                                    arcforge_member **out);
+
+// Free a member. NULL does nothing.
+//
+// # Safety
+//
+// The pointer is NULL or a unique live handle returned by arcforge_reads_open.
+void arcforge_member_free(arcforge_member *member);
+
+// Return the member's size in bytes, or zero for NULL.
+//
+// # Safety
+//
+// The pointer is NULL or a live member.
+uint64_t arcforge_member_size(const arcforge_member *member);
+
+// Read from offset within the member. Writes at most 128 KiB and never
+// more than capacity. On success *count is the number of bytes written.
+// At or beyond EOF it is zero. Advance by *count on a short read. A range
+// read does not verify the whole file's checksum. On error the buffer
+// is untouched and *count is zero.
+//
+// # Safety
+//
+// Handles are live or NULL. The buffer is writable for capacity bytes
+// or NULL (allowed only for zero capacity). The count slot is writable
+// or NULL. Both outputs are exclusive and disjoint from all inputs.
+arcforge_status arcforge_member_read_at(arcforge_job *job,
+                                        const arcforge_member *member,
+                                        uint64_t offset,
+                                        uint8_t *buffer,
+                                        size_t capacity,
+                                        size_t *count);
 
 // Build a read-only index of the open archive, without reading payloads.
 // Pass an arcforge_folder_platform. The job's entry limit applies to

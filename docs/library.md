@@ -19,6 +19,7 @@ new one by mistake.
 | --- | --- | --- |
 | Open and list | `Archive::open`, `Archive::entries` | `arcforge_archive_open`, `arcforge_archive_entry` |
 | Browse a folder index | `Archive::folder_index` | `arcforge_archive_folder` |
+| Read part of a stored ZIP or raw TAR file | `Archive::positioned_reads` | `arcforge_archive_reads` |
 | Test checksums | `Archive::test` | `arcforge_archive_test` |
 | Extract all or some entries | `Archive::extract` | `arcforge_archive_extract` |
 | Delete entries into a copy | `Archive::delete` | `arcforge_archive_delete` |
@@ -150,7 +151,8 @@ numbers.
 
 - A function that returns a new object returns it through an out pointer, and the
   object has its own free function: `arcforge_job_free`, `arcforge_archive_free`,
-  `arcforge_folder_free`, `arcforge_string_free`. Each accepts NULL.
+  `arcforge_folder_free`, `arcforge_reads_free`, `arcforge_member_free`,
+  `arcforge_string_free`. Each accepts NULL.
 - An item's name and link target are read-only UTF-8 byte slices borrowed from
   the folder handle, valid until that handle is freed. Use the byte lengths.
   The slices have no trailing NUL. Empty slices use NULL.
@@ -246,6 +248,56 @@ An archive **entry** ID can be zero. Check the flags before using it.
   items, including implied folders and excluding the root. Cancellation,
   a timeout or exceeding the item budget discards the whole index.
   The original archive handle remains usable.
+
+## Reading a range of a member
+
+For a ZIP with stored entries or a raw TAR, a reader can request part of
+a file without copying the whole member to disk. The directory index
+provides the payload ordinal. Use `data_entry` in Rust or `data_entry_id`
+in C when `ARCFORGE_FOLDER_HAS_DATA` is set. Only use IDs from the same
+snapshot. A folder item number has a different meaning.
+
+```rust
+use arcforge_sdk::{Archive, EntryId, Job, Result};
+
+fn read_prefix(archive: &Archive, data: EntryId, job: &Job) -> Result<Option<Vec<u8>>> {
+    let reads = archive.positioned_reads(job)?;
+    let Some(file) = reads.open(data, job)? else {
+        return Ok(None);
+    };
+    Ok(Some(file.read_at(0, 4096, job)?))
+}
+```
+
+Reuse `reads` across files. The ZIP reader checks the directory and all
+local metadata once per session. Each file open checks that member's own
+local header and data descriptor. Raw TAR checks the selected header
+records without reading earlier members. Compressed or sparse members
+need a different read path. Opening them returns `Ok(None)` in a supported
+Rust session or `ARCFORGE_STATUS_UNSUPPORTED` in C. Other providers may
+decline the session itself. Password and source errors remain errors.
+
+| Operation | Rust | C |
+| --- | --- | --- |
+| Check the source | `archive.positioned_reads(job)` | `arcforge_archive_reads` |
+| Open a member | `reads.open(data, job)` | `arcforge_reads_open` |
+| Get its length | `file.size()` | `arcforge_member_size` |
+| Read bytes | `file.read_at(offset, requested, job)` | `arcforge_member_read_at` |
+
+The offset is relative to the start of the uncompressed member. Each
+successful call returns up to 128 KiB. Advance by the number of bytes
+returned, including after a short read. A nonempty request at or beyond
+EOF returns zero bytes. In C, pass an exclusive writable buffer and a
+separate `size_t` for the count. On error the count becomes zero and the
+buffer stays unchanged. A partial read **does not verify a file's CRC**.
+Use the archive test or a completed extraction for integrity checking.
+
+The session outlives the archive handle and a member outlives its session.
+Keep the source file available and unchanged. Each operation has its own
+job limits and cancellation. The entry limit applies to the whole listing
+when starting a session and to one file when opening or reading a member.
+Use a separate job on each thread. Finish all calls on a handle before
+freeing it.
 
 ## Capability report
 

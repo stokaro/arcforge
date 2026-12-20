@@ -339,6 +339,16 @@ impl Archive {
         FolderIndex::build(&self.snapshot, platform, job)
     }
 
+    /// Verify the source once for a group of reads of stored ZIP or
+    /// contiguous raw TAR files. Each subsequent open checks the selected
+    /// member. A provider without positioned reads returns Unsupported.
+    pub fn positioned_reads(&self, job: &Job) -> Result<crate::PositionedReads> {
+        Ok(crate::PositionedReads(
+            self.snapshot
+                .positioned_reads(&job.limits().opening(), job.token())?,
+        ))
+    }
+
     /// Whether this archive supports `operation`, in this build.
     pub fn supports(&self, operation: Operation) -> bool {
         self.snapshot

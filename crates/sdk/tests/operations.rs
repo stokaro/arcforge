@@ -470,3 +470,49 @@ fn folder_index_honors_cancel_deadline_and_the_limit_on_implied_items() {
     build(&job).unwrap();
     assert!(finished.load(Ordering::Relaxed));
 }
+
+#[test]
+fn positioned_members_outlive_the_listing_and_enforce_each_requests_limits() {
+    use arcforge_sdk::{EntryId, FolderId, FolderPlatform};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("members.zip");
+    let abc = stored_zip(&[("a", b"abcdef"), ("b", b"uvwxyz")]);
+    fs::write(&path, &abc).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let tree = archive.folder_index(FolderPlatform::MacOs, &job).unwrap();
+    let id = tree.lookup(FolderId::ROOT, "b").unwrap();
+    let entry = tree.item(id).unwrap().data_entry.unwrap();
+    let stopped = Job::new();
+    stopped.cancel();
+    assert_eq!(
+        archive.positioned_reads(&stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    let session = archive.positioned_reads(&job).unwrap();
+    drop(archive);
+    drop(tree);
+    let budget = Job::new().with_limits(Limits::default().with_max_entries(1));
+    let reader = session.open(entry, &budget).unwrap().unwrap();
+    assert_eq!(reader.entry_id(), EntryId::new(1));
+    assert_eq!(reader.size(), 6);
+    drop(session);
+    assert_eq!(
+        reader.read_at(2, 2, &stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    let limited = Job::new().with_limits(Limits::default().with_max_read_bytes(2));
+    assert_eq!(
+        reader.read_at(0, 3, &limited).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    assert_eq!(reader.read_at(4, usize::MAX, &limited).unwrap(), b"yz");
+    assert_eq!(reader.read_at(2, 2, &limited).unwrap(), b"wx");
+    assert!(reader.read_at(u64::MAX, 19, &limited).unwrap().is_empty());
+    fs::rename(&path, dir.path().join("original.zip")).unwrap();
+    fs::write(&path, &abc).unwrap();
+    assert_eq!(
+        reader.read_at(1, 1, &job).unwrap_err().code(),
+        ErrorCode::SourceChanged
+    );
+}

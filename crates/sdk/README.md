@@ -2,7 +2,8 @@
 
 `arcforge-sdk` is the Rust API other programs use for ArcForge's archive
 operations. Programs can open, list, test, extract and create archives, build
-a read-only folder index, and delete or rename entries in a new copy. A `Job`
+a read-only folder index, read ranges from stored ZIP and raw TAR files,
+and delete or rename entries in a new copy. A `Job`
 supplies progress, cancellation and limits. The facade provides a capability
 report and one error type with stable codes. It wraps `arcforge-core`, whose
 API changes with the app, and holds no UI or platform type.

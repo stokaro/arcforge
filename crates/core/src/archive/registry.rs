@@ -716,6 +716,28 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((bytes, self.preview_checks_data()))
     }
 
+    /// Verify the source once for a group of direct member reads.
+    fn start_positioned(
+        &self,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "this provider does not offer positioned reads".into(),
+        ))
+    }
+
+    /// Use the checked listing and revalidate the selected member on open.
+    fn open_positioned(
+        self: Arc<Self>,
+        _entry: EntryId,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<EntryPreviewRange>, ArchiveError> {
+        Ok(None)
+    }
+
     /// Whether retained metadata allows a direct range view.
     fn supports_preview_range(&self, _entry: EntryId) -> bool {
         false

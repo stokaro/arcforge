@@ -579,3 +579,88 @@ fn reading_through_gives_the_same_bytes_within_the_budget() {
     let error = reader.read(&mut more).unwrap_err();
     assert_eq!(error, ArchiveError::SourceChanged);
 }
+
+#[test]
+fn positioned_reads_charge_only_the_selected_header_and_bytes_of_raw_tar() {
+    let folder = Folder::new();
+    let raw = many_files(200);
+    let path = folder.write("plain.tar", &raw);
+    let cancel = CancellationToken::new();
+    let normal = ArchiveLimits::default();
+    let snapshot = open(&path).unwrap();
+    let session = snapshot.positioned_reads(&normal, &cancel).unwrap();
+    let small = ArchiveLimits {
+        max_read_bytes: 512,
+        ..normal.clone()
+    };
+    assert!(session.open(0, &small, &cancel).unwrap().is_none());
+    let reader = session.open(200, &small, &cancel).unwrap().unwrap();
+    drop(session);
+    drop(snapshot);
+    let tiny = ArchiveLimits {
+        max_read_bytes: 4,
+        ..normal.clone()
+    };
+    assert_eq!(reader.read_at(16, 8, &tiny, &cancel).unwrap(), b"199\n");
+    assert_eq!(reader.read_at(1, 4, &tiny, &cancel).unwrap(), b"onte");
+    assert!(matches!(
+        reader.read_at(0, 5, &tiny, &cancel),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    std::fs::rename(&path, folder.path("previous.tar")).unwrap();
+    std::fs::write(&path, &raw).unwrap();
+    assert_eq!(
+        reader.read_at(1, 4, &tiny, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+    assert_eq!(
+        reader.read_at(u64::MAX, 1, &tiny, &cancel),
+        Err(ArchiveError::SourceChanged)
+    );
+    let compressed = open(&folder.write("archive.tar.gz", &gzip(&raw))).unwrap();
+    assert!(
+        compressed
+            .positioned_reads(&normal, &cancel)
+            .unwrap()
+            .open(200, &normal, &cancel)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn positioned_reads_seek_past_four_gibibytes_in_a_raw_tar_without_decoding_a_prefix() {
+    const LENGTH: u64 = (1 << 32) + 512;
+    let folder = Folder::new();
+    let path = folder.path("long.tar");
+    {
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(&Header::new(Magic::Ustar, b"large.bin", b'0', LENGTH).block)
+            .unwrap();
+        file.seek(SeekFrom::Start(512 + LENGTH - 4)).unwrap();
+        file.write_all(b"tail").unwrap();
+        let mut raw = Raw::default();
+        raw.link(b'1', "link", "large.bin");
+        raw.file(Magic::Ustar, "after", b"data");
+        file.write_all(&raw.end()).unwrap();
+    }
+    let snapshot = open(&path).unwrap();
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits {
+        max_read_bytes: 4096,
+        ..ArchiveLimits::default()
+    };
+    let session = snapshot.positioned_reads(&limits, &cancel).unwrap();
+    for entry in [0, 1] {
+        let reader = session.open(entry, &limits, &cancel).unwrap().unwrap();
+        assert_eq!(reader.entry_id(), entry);
+        assert_eq!(reader.size(), LENGTH);
+        assert_eq!(
+            reader.read_at(LENGTH - 4, 9, &limits, &cancel).unwrap(),
+            b"tail"
+        );
+    }
+    let after = session.open(2, &limits, &cancel).unwrap().unwrap();
+    assert_eq!(after.read_at(0, 4, &limits, &cancel).unwrap(), b"data");
+}
