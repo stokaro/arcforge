@@ -74,6 +74,7 @@ function Top-Window([string]$Title, [string]$Class) {
 $shell = New-Object -ComObject Shell.Application
 foreach ($name in 'arcforge.exe', 'afc.exe') {
     $key = [IO.Path]::GetFileNameWithoutExtension($name)
+    $dialog = $null
     try {
         $shellFolder = $shell.Namespace((Resolve-Path -LiteralPath $Folder).Path)
         $shellFolder.ParseName($name).InvokeVerb('properties')
@@ -84,14 +85,26 @@ foreach ($name in 'arcforge.exe', 'afc.exe') {
         }
         $handle = [IntPtr][long]$dialog.Current.NativeWindowHandle
         $null = [ProbeWindow]::Front($handle)
-        $tab = Wait-Until 'the Details tab' {
-            $dialog.FindAll($Scope::Descendants, $All) | Where-Object { (Get-Name $_) -eq 'Details' -and
-                $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem } | Select-Object -First 1 }
-        $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        Start-Sleep -Milliseconds 1200
+        # A shell property sheet may expose just the tab strip through UIA.
+        # Move through the actual pages and identify Details by its fields.
+        # Page order also varies with the installed property extensions.
+        $details = $false
+        for ($i = 0; $i -lt 9; $i++) {
+            if (-not [ProbeWindow]::Front($handle)) { throw 'The file property sheet lost the foreground.' }
+            Start-Sleep -Milliseconds 550
+            $items = @($dialog.FindAll($Scope::Descendants, $All))
+            $texts = @($items | ForEach-Object { Get-Name $_ } | Where-Object { $_ })
+            Note "Page $i of $name has $($items.Count) elements. $(($texts | Select-Object -First 38) -join ' | ')"
+            if (($texts -match '(File description|Product version|File version|Original filename)').Count -gt 0) {
+                $details = $true
+                break
+            }
+            if ([ProbeWindow]::GetForegroundWindow() -ne $handle) { throw 'Properties is no longer active.' }
+            [System.Windows.Forms.SendKeys]::SendWait('^{TAB}')
+        }
+        if (-not $details) { throw "The Details fields are missing for $name." }
         $null = [ProbeWindow]::Front($handle)
-        Start-Sleep -Milliseconds 500
-        $texts = @($dialog.FindAll($Scope::Descendants, $All) | ForEach-Object { Get-Name $_ } | Where-Object { $_ })
+        Start-Sleep -Milliseconds 450
         $report["properties_$key"] = [ordered]@{ frame = Save-Screen "properties-details-$key"; texts = $texts
             foreground = [ProbeWindow]::GetForegroundWindow() -eq $handle }
         Note "$name details: $($texts -join ' | ')"
@@ -101,6 +114,7 @@ foreach ($name in 'arcforge.exe', 'afc.exe') {
         $report["properties_$key"] = [ordered]@{ error = $_.Exception.GetBaseException().Message }
         Note "properties of $($name): $($_.Exception.GetBaseException().Message)"
         try { $null = Save-Screen "failure-properties-$key" } catch { }
+        if ($dialog) { try { $dialog.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { } }
     }
 }
 

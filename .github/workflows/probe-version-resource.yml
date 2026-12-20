@@ -44,6 +44,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
+      - name: Exercise notification result handling
+        run: ./scripts/test_windows_completion_report.ps1
       - name: Build the portable ZIP and MSI
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
