@@ -166,10 +166,23 @@ function web() {
 // the OS consumes are checked in. Keep large export sets outside the repo.
 function exportKit() {
     for (const [source, dest] of [
-        ['ArcForge.ico', 'ArcForge.ico'], ['macos/ArcForge.icon', 'macOS/ArcForge.icon'],
-        ['macos/ArcForgeUnpackerFree.icon', 'macOS/ArcForgeUnpackerFree.icon'],
+        ['ArcForge.ico', 'ArcForge.ico'],
         ['web', 'Web'], ['hicolor', 'Linux'], ['documents.txt', 'Formats.txt'],
     ]) cpSync(join(brand, source), join(kit, dest), {recursive: true});
+    for (const name of ['ArcForge', 'ArcForgeUnpackerFree']) {
+        const bundle = 'macos/' + name + '.icon';
+        const dir = join(kit, 'macOS', name + '.icon');
+        const manifest = text(bundle + '/icon.json');
+        save(join(dir, 'icon.json'), manifest);
+        for (const group of JSON.parse(manifest).groups) {
+            for (const layer of group.layers) {
+                const file = layer['image-name'];
+                save(join(dir, 'Assets', file), readFileSync(join(brand, bundle, 'Assets', file)));
+            }
+        }
+    }
+    const template = readFileSync(new URL('./icons/gallery.html', import.meta.url), 'utf8');
+    save(join(kit, 'index.html'), template.replace('__EXTENSIONS__', JSON.stringify([...documents.keys()])));
     apple('ArcForge', join(kit, 'macOS/ArcForge'));
     apple('ArcForgeUnpackerFree', join(kit, 'macOS/Unpacker'));
 

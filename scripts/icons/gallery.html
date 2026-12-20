@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" sizes="any" href="Web/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="Web/favicon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArcForge · Archive icons</title>
+<link rel="icon" href="Web/favicon.ico" sizes="any">
+<link rel="icon" href="Web/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="Web/favicon-180.png">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--bg:#f8f7f3;--paper:#fff;--line:#dcded8;--text:#142e23;--soft:#596c61;--accent:#15573c;--active:#fcf9eb;--inset:#f1eee8}
+:root.dark{color-scheme:dark;--bg:#0e1b17;--paper:#172a23;--line:#354d44;--text:#f5f4ec;--soft:#adbfba;--accent:#e0e9ce;--active:#12251b;--inset:#263731}
+body{margin:0 auto;padding:0 clamp(16px,5vw,82px);max-width:1512px;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif}
+button,select,input{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 13px}
+button,select{cursor:pointer}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px}
+button:hover,a:hover{color:var(--accent);text-decoration:underline}
+:focus-visible{outline:3px solid #ee8b36;outline-offset:3px}
+nav,.lockup,.line,.controls,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+nav,footer{justify-content:space-between;padding:18px 0}
+nav{border-bottom:1px solid var(--line)}
+.lockup{font-weight:680;letter-spacing:-.7px;font-size:23px;gap:8px}
+.lockup img{width:37px;height:37px}
+nav a,.controls,nav button,footer{font-size:14px}
+nav a{text-decoration:none}
+.line{gap:24px}
+.hero{display:grid;grid-template-columns:1.04fr 1fr;align-items:center;gap:5%;padding:38px 0 42px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(42px,5.5vw,84px);font-weight:710;line-height:1.03;letter-spacing:-.064em;max-width:12ch}
+h2{font-size:clamp(22px,2.4vw,36px);font-weight:640;letter-spacing:-.044em}
+.eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:650;color:var(--soft);margin-bottom:16px}
+.intro{max-width:46ch;color:var(--soft);margin:19px 0 20px;font-size:clamp(15px,1.3vw,19px)}
+.hero figure{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:7%;text-align:center;align-items:center}
+.hero img{width:100%;max-width:256px;aspect-ratio:1;display:block;margin:10px auto 16px;filter:drop-shadow(0 6px 6px #0001) drop-shadow(0 2px 2px #0002)}
+.hero figure a{text-decoration:none;font-size:15px;font-weight:600;letter-spacing:-.02em}
+section{padding:24px 0 32px;border-top:1px solid var(--line)}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.sizes{display:flex;align-items:end;gap:clamp(22px,3vw,48px);overflow-x:auto;min-height:180px;padding:12px 0 5px}
+figure{margin:0}
+.dark img[src*="D-Symbolic"]{filter:invert(1)}
+.sizes figure{flex:none;display:flex;align-items:center;flex-direction:column;justify-content:flex-end;gap:12px}
+figcaption{font-size:13px;font-variant-numeric:tabular-nums;color:var(--soft)}
+#docs{--s:96px;display:grid;grid-template-columns:repeat(auto-fill,minmax(max(110px,calc(var(--s) + 32px)),1fr));gap:10px}
+#docs button{display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px 6px 15px;font-size:15px;font-weight:600}
+#docs button:hover{border-color:var(--soft);text-decoration:none}
+#docs img{width:var(--s);height:var(--s)}
+input{max-width:100%;min-width:0;width:180px}
+label{color:var(--soft);display:flex;align-items:center;gap:10px}
+.controls{gap:10px}
+dialog{background:var(--paper);color:var(--text);border:1px solid var(--line);width:min(94vw,480px);padding:24px;border-radius:20px}
+dialog::backdrop{background:#020e095c;backdrop-filter:blur(4px)}
+dialog img{width:216px;max-width:75%;display:block;margin:20px auto 30px}
+.dialog-links{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.dialog-links a{border:1px solid var(--line);border-radius:8px;text-align:center;padding:10px;text-decoration:none}
+.dialog-links a:hover{background:var(--inset)}
+.note{color:var(--soft);font-size:14px;margin:12px 0 0}
+footer{padding:22px 0 36px;border-top:1px solid var(--line);color:var(--soft)}
+@media(max-width:800px){.hero{grid-template-columns:1fr;gap:26px;padding-top:26px}.hero h1{max-width:20ch}.hero figure{max-width:490px}.hero img{max-width:168px}.controls{gap:6px;max-width:100%}.controls select{max-width:200px}nav .line{gap:12px}nav a{display:none}body{padding:0 16px}}
+</style>
+</head>
+<body>
+<nav><div class="lockup"><img src="Application/B-Relief/96.png" alt="">ArcForge</div><div class="line"><a href="#sizes">App icons</a><a href="#formats">File types</a><button type="button" id="theme">Dark background</button></div></nav>
+<main>
+<div class="hero">
+<div><p class="eyebrow">ArcForge &nbsp; / &nbsp; Icon library</p>
+<h1>Zip it up.<br>Open it out.</h1>
+<p class="intro">A pangolin curls up to protect its contents. Pull the zipper down and the little explorer wakes up.</p>
+<div class="line"><a href="ArcForge.icns" download>macOS ICNS</a><a href="ArcForge.ico" download>Windows ICO</a><a href="Application/B-Relief/B-Relief.svg" download>Linux SVG</a></div>
+</div>
+<figure><a href="ArcForge-macOS.png"><img alt="A sleeping orange pangolin" src="ArcForge-macOS.png">ArcForge</a><a href="ArcForgeUnpackerFree-macOS.png"><img alt="An awake teal pangolin" src="ArcForgeUnpackerFree-macOS.png">Unpacker Free</a></figure>
+</div>
+<section id="sizes">
+<div class="heading"><h2>App icons at actual size</h2>
+<div class="controls"><label>Artwork <select id="style"><option value="A-Pangolin">A · Full detail</option><option value="B-Relief" selected>B · Soft relief</option><option value="C-Flat">C · Flat color</option><option value="D-Symbolic">D · One ink</option><option value="Small">Small sizes</option><option value="A-Unpacker">Unpacker Free</option></select></label>
+<a id="source" href="Application/B-Relief/B-Relief.svg" download>Source</a>
+</div></div>
+<div class="sizes" id="strip"></div>
+</section>
+<section id="formats">
+<div class="heading"><h2>File types <span id="count"></span></h2>
+<div class="controls"><input type="search" aria-label="Filter by extension" id="search" placeholder="Find an extension">
+<label>Size<select id="size"><option>16</option><option>20</option><option>24</option><option>32</option><option>48</option><option>64</option><option selected>96</option><option>128</option><option>256</option></select></label></div></div>
+<div id="docs"></div>
+<p class="note">Select a file type to inspect its artwork and download an icon. Operating systems can share one icon between extensions of the same type.</p>
+</section>
+</main>
+<footer><span>ArcForge · Pangolin</span><div class="line"><a href="Web/favicon.svg" download>Favicon SVG</a><a href="Web/favicon.ico" download>Favicon ICO</a><a href="Web/favicon-180.png" download>Touch icon</a></div></footer>
+<dialog id="detail"><div class="heading"><h2 id="caption"></h2><button type="button" id="close">Close</button></div><img id="enlarged" alt=""><div class="dialog-links" id="links"></div></dialog>
+<script>
+'use strict';
+const extensions = __EXTENSIONS__;
+const find = id => document.getElementById(id);
+const theme = find('theme');
+function setDark(on) {
+  document.documentElement.classList.toggle('dark', on);
+  theme.textContent = on ? 'Light background' : 'Dark background';
+}
+theme.onclick = () => setDark(!document.documentElement.classList.contains('dark'));
+setDark(matchMedia('(prefers-color-scheme: dark)').matches);
+function illustration(src, size, alt) {
+  const img = document.createElement('img');
+  img.width = img.height = size;
+  img.src = src;
+  img.alt = alt;
+  return img;
+}
+function strip() {
+  const variant = find('style').value;
+  const dir = 'Application/' + variant + '/';
+  find('source').href = dir + variant + (variant.startsWith('A-') ? '.png' : '.svg');
+  find('strip').replaceChildren(...[16,20,24,32,40,48,64,96,128,256].map(size => {
+    const figure = document.createElement('figure');
+    const caption = document.createElement('figcaption');
+    caption.textContent = size + ' px';
+    figure.append(illustration(dir + size + '.png', size, variant),caption);
+    return figure;
+  }));
+}
+function detail(ext) {
+  const dir = 'Documents/' + ext + '/';
+  find('caption').textContent = '.' + ext;
+  find('enlarged').src = dir + ext + '.svg';
+  find('links').replaceChildren();
+  for (const [source, title] of [
+    [ext + '.svg','Scalable SVG'],[ext + '-small.svg','Small SVG'],[ext + '.ico','Windows ICO'],
+    [ext + '.icns','macOS ICNS'],['128.png','128 px PNG'],['1024.png','1024 px PNG']
+  ]) {
+    const a = document.createElement('a');
+    a.textContent = title;
+    a.href = dir + source;
+    a.download = title.includes('PNG') ? ext + '-' + source : source;
+    find('links').append(a);
+  }
+  find('detail').showModal();
+}
+function render() {
+  const query = find('search').value.toLowerCase().trim().replace(/^\./, '');
+  const list = extensions.filter(x => x.toLowerCase().includes(query));
+  const size = Number(find('size').value);
+  const items = find('docs');
+  items.style.setProperty('--s', size + 'px');
+  find('count').textContent = '· ' + list.length;
+  items.replaceChildren(...list.map(ext => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.append(illustration('Documents/' + ext + '/' + size + '.png', size, ''), '.' + ext);
+    btn.onclick = () => detail(ext);
+    return btn;
+  }));
+  if (!list.length) items.textContent = 'No matching file types.';
+}
+find('style').onchange = strip;
+find('close').onclick = () => find('detail').close();
+find('size').onchange = render;
+find('search').oninput = render;
+render();
+strip();
+</script>
+</body>
+</html>
