@@ -438,14 +438,23 @@ impl Drop for Session {
 /// runs its program. A lock still held after ten seconds fails the test.
 #[cfg(test)]
 pub(in crate::archive) fn end_session(session: Arc<Session>) {
-    let lock = session.path.join(LOCK_FILE);
+    let path = session.path.clone();
     drop(session);
+    wait_for_unlock(&path);
+}
+
+/// A recovery offer holds the same session lock until it is dropped.
+#[cfg(test)]
+pub(super) fn wait_for_unlock(path: &Path) {
+    let lock = path.join(LOCK_FILE);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         let Ok(file) = std::fs::OpenOptions::new().write(true).open(&lock) else {
             return;
         };
         if file.try_lock().is_ok() {
+            // A concurrent spawn may inherit the probe handle too.
+            file.unlock().unwrap();
             return;
         }
         assert!(
