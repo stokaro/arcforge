@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>RAR — ArcForge</title>
+  <defs>
+    <linearGradient id="paper" x2="0.35" y2="1">
+      <stop stop-color="#fff"/><stop offset="0.6" stop-color="#f8fafc"/><stop offset="1" stop-color="#e1e9f1"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="1" y2="0.2">
+      <stop stop-color="#b9c9d8"/><stop offset=".5" stop-color="#e3edf6"/><stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+  </defs>
+  <path d="M17 14Q17 4 27 4H87L111 28V114Q111 123 102 123H26Q17 123 17 114Z" transform="translate(0 2)" fill="#11253b" opacity=".21"/>
+  <path d="M17 14Q17 4 27 4H87L111 28V114Q111 123 102 123H26Q17 123 17 114Z" fill="url(#paper)" stroke="#97a6b6" stroke-width="1.2" stroke-linejoin="round"/>
+  <path fill="#7288a3" opacity=".21" d="M86 5 111 29V36L90 32Q84 31 85 23Z"/>
+  <path d="M87 4V21Q87 28 94 28H111Z" fill="url(#fold)" stroke="#acbac9" stroke-width="1" stroke-linejoin="round"/>
+  <g transform="translate(22 9) scale(.057)"><path fill="#f46a17" d="M22 197C-2 117 62 26 141 17H179C236 23 295 86 301 139Q220 104 146 157L74 140Q105 126 131 81Q88 120 68 127Q61 161 22 197Z"/><path fill="#ce4109" d="M111 192Q329 50 284 231Q195 162 111 192ZM77 213Q170 153 277 239Q252 279 218 293C166 286 141 198 77 213ZM31 239Q105 194 145 263L205 298C135 328 57 294 31 239Z"/><path fill="#ffb359" d="M22 197 73 139 119 153Q121 192 75 207L40 225Q12 231 22 197Z"/><path fill="#ffc933" d="M145 13H179L188 97H133Z"/></g>
+  <g transform="translate(64 51) scale(0.82) translate(-32 -32)"><rect x="2" y="44" width="60" height="17" rx="5" fill="#0c846c"/><rect x="8" y="49" width="48" height="7" rx="2" fill="#fff2d6"/><rect x="2" y="25" width="60" height="17" rx="5" fill="#3763b4"/><rect x="8" y="30" width="48" height="7" rx="2" fill="#fff2d6"/><rect x="2" y="6" width="60" height="17" rx="5" fill="#bc3754"/><rect x="8" y="11" width="48" height="7" rx="2" fill="#fff2d6"/><rect x="24" y="4" width="17" height="58" rx="2" fill="#663421"/><rect x="19" y="21" width="27" height="23" rx="5" fill="#ffbe3e"/><rect x="24" y="26" width="17" height="13" rx="2" fill="#83361b"/><path d="M32 32H41" fill="none" stroke="#ffe478" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <rect x="14" y="82" width="100" height="37" rx="8" fill="#8a3150"/>
+  <g transform="translate(64 100.5) scale(2.040) translate(-14.5 -5)"
+        fill="none" stroke="#fff" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(0)" d="M0 10V0H3.5Q7 0 7 2.8T3.5 5.6H0M4 5.6 7 10"/><path transform="translate(11)" d="M0 10 3.5 0 7 10M1.4 6.5H5.6"/><path transform="translate(22)" d="M0 10V0H3.5Q7 0 7 2.8T3.5 5.6H0M4 5.6 7 10"/></g>
+</svg>

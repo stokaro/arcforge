@@ -538,20 +538,26 @@ bundle owns the registrations and removing it removes the commands. The
 Mac App Store bundles continue to use Open With and the in-app commands.
 [AppKit service registration](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/properties.html)
 
-macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
-as the source for the asset catalog and ICNS bundle icon displayed by Finder.
-The macOS bundle also includes [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
-as `ArcForge-Running.png`. AppKit uses that RGBA image for the Dock tile
-and Cmd+Tab while ArcForge runs. [AppKit application icon](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage) · [Native macOS captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)
-[Monolith](../assets/brand/macos/ArcForge-Monolith.png) is an alternate macOS
-design. ArcForge Unpacker Free uses Thaw in teal,
-[`ArcForgeUnpackerFree.icon`](../assets/brand/macos/ArcForgeUnpackerFree.icon/icon.json),
-so that the two applications differ in the Dock and in Launchpad. Windows and Linux use the owner-supplied [SVG](../assets/brand/arcforge.svg).
-To regenerate the checked-in native assets on macOS, run
-`python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
-`iconutil`, Xcode 27.2's `actool`, and `llvm-rc` available. Pass
-`--llvm-rc` when LLVM is outside `PATH`. Regular builds use the
-checked-in outputs. [Apple Icon Composer](https://developer.apple.com/icon-composer/)
+The [ArcForge brand assets](../assets/brand/README.md) supply a closed
+orange pangolin for the main application and an awake teal companion for
+ArcForge Unpacker Free. macOS uses the same bundle artwork in Finder,
+the Dock and Cmd+Tab. Keep the layered Icon Composer sources, asset catalogs
+and ten ICNS representations in sync. The previous [Thaw and Crystal Clear
+captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)
+document the old behavior.
+
+The macOS document declarations reference format-specific ICNS files.
+On Windows the MSI uses stable icon group identifiers in the executable
+for file associations. The main executable retains the first icon group.
+The Linux package installs MIME artwork with the application icons in
+`hicolor`. Active desktop themes take precedence. These assets do not
+override the user's application choices.
+
+To regenerate checked-in assets, run `node scripts/generate_app_icons.mjs`
+with Node 24, `rsvg-convert`, `iconutil`, Xcode 27.2's `actool`, and `llvm-rc`.
+Pass `--llvm-rc` when LLVM is outside `PATH`. Normal builds use the committed
+outputs. The [web assets](../assets/brand/guide/index.html) and their Onest
+font are for the guide and website. The desktop uses platform fonts.
 
 The packager checks executable architecture and completeness before archiving. For direct packages, it runs the staged CLI's backend check when the host can execute the target. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 

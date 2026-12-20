@@ -2,7 +2,7 @@
 
 This note collects the platform rules, the concept and the image prompts for
 the icons of ArcForge, ArcForge Unpacker Free and the archive files they open.
-The owner chooses the designs. The prompts below can be used in ChatGPT. Work and acceptance criteria are tracked in
+The owner chose the curled orange pangolin on December 20, 2026. See the [brand guide](../../assets/brand/README.md) for the approved first edition, its companion and document family, reusable website assets and generation instructions. Work and acceptance criteria are tracked in
 [#863](https://github.com/stokaro/arcforge/issues/863).
 
 Start with [the comparison of all twelve objects in four finishes](icon-comparison.md).
@@ -13,7 +13,11 @@ The first brief dates to December 17, 2026. The second pass on December 20
 rechecked the platform guidance, inspected the actual competitor artwork
 and explored different ways to show compression and extraction together.
 
-## Current icons
+## Selected design and production files
+
+The [new sources](../../assets/brand/guide/art/sources.md) record the prompts, transparency and outputs. The Mac app uses a detailed foreground on forest green. Windows and Linux use a transparent relief with a separate cut for small sizes. [Registration maps](../../assets/brand/README.md#source-artwork-and-deliverables) assign document icons independently of application defaults. The initial brief and studies below record the alternatives considered.
+
+## Starting point before the December 20 study
 
 - macOS: `assets/brand/macos/ArcForge.icon` and `ArcForgeUnpackerFree.icon`
   hold one raster layer each (`ArcForge-Thaw.png`, `ArcForge-Unpacker.png`)
@@ -421,6 +425,6 @@ with its date.
 
 OpenAI's [terms of use](https://openai.com/policies/eu-terms-of-use/) assign
 the output to the user, and note that other users may receive similar output.
-The brand README will name the model and these terms as the origin of each
+The [brand README](../../assets/brand/README.md) names the model and these terms as the origin of each
 generated image, and the redrawn SVGs as ArcForge's own work. No third-party
 artwork is used.

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 490" width="1200" height="490">
+  <title>ArcForge overlapping scales</title>
+  <path fill="#FFDA37" d="M6 492C182 24 573 -105 941 153C651 297 359 416 6 492Z"/>
+  <path fill="#F66B0E" d="M6 492C347 9 969 -81 1201 70V492Z"/>
+  <path fill="#D94A0A" d="M6 492C391 118 804 81 1200 224V492Z"/>
+  <path fill="#BB360E" d="M6 492C187 202 815 237 1200 491Z"/>
+  <path fill="#871F0C" d="M6 492C147 321 435 363 612 492Z"/>
+</svg>
