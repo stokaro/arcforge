@@ -126,6 +126,48 @@ class RoundTrip(unittest.TestCase):
             self.assertEqual(details["bytes"], (self.root / name).stat().st_size)
         self.assertEqual(details["gzip_os"], 255)
 
+    def test_metadata_covers_files_and_empty_folders_and_ignores_link_targets(self):
+        path = self.root / "compiler"
+        for member in [path, *path.rglob("*")]:
+            if not member.is_symlink():
+                member.chmod(0o750 if member.is_dir() else 0o440)
+                os.utime(member, (1_500_000_000, 1_500_000_000))
+        archive = self.root / "input.tar.gz"
+        write_tar(archive, self.root, "w:gz")
+        records = bench.archive_metadata(archive, "tar.gz")
+        self.assertNotIn("compiler/LICENSE", records)
+        check = bench.extracted_metadata(self.root, records)
+        self.assertEqual(check["dir"]["mtime_checked"], 4)
+        self.assertEqual(check["file"]["mode_checked"], 2)
+        self.assertEqual(check["mismatches"], 0)
+        os.utime(path / "empty", (1_500_000_003, 1_500_000_003))
+        (path / "README.md").chmod(0o640)
+        check = bench.extracted_metadata(self.root, records)
+        self.assertEqual(check["dir"]["mtime_mismatches"], 1)
+        self.assertEqual(check["file"]["mode_mismatches"], 1)
+        self.assertEqual(check["mismatches"], 2)
+
+    def test_zip_uses_explicit_utc_and_safe_permissions(self):
+        path = self.root / "input.zip"
+        entry = zipfile.ZipInfo("compiler/README.md")
+        entry.create_system = 3
+        entry.external_attr = (stat.S_IFREG | 0o4666) << 16
+        entry.extra = bytes.fromhex("34 12 01 00 04 55 54 05 00 01 00 2f 68 59")
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(entry, b"compiler\n")
+        records = bench.archive_metadata(path, "zip")
+        target = self.root / entry.filename
+        os.utime(target, (1_500_000_000, 1_500_000_000))
+        target.chmod(0o644)
+        check = bench.extracted_metadata(self.root, records)
+        self.assertEqual(check["file"]["mtime_checked"], 1)
+        self.assertEqual(check["file"]["mode_checked"], 1)
+        self.assertEqual(check["mismatches"], 0)
+        self.assertIsNone(bench.zip_utc(b""))
+        self.assertIsNone(bench.zip_utc(bytes.fromhex("55 54 05 00 01 00 00 00 80")))
+        with self.assertRaises(ValueError):
+            bench.zip_utc(bytes.fromhex("55 54 05 00 01 00"))
+
     def test_zip_reader_reproduces_the_tree_and_counts_methods(self):
         write_zip(self.root / "a.zip", self.root)
         found, details = bench.archive_details(self.root / "a.zip", "zip")
