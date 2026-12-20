@@ -355,6 +355,7 @@ dependencies = [
  "flate2",
  "getrandom",
  "html5gum",
+ "io-lifetimes 3.0.1",
  "jiff",
  "lz4_flex",
  "lzxd",

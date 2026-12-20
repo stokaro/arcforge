@@ -541,6 +541,36 @@ fn not_written(path: &Path, output: &Path) {
     assert!(!output.exists());
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+#[test]
+fn cancel_after_metadata_keeps_the_written_tar_file_and_cleans_the_stage() {
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.directory(Magic::Ustar, "folder/")
+        .file(Magic::Ustar, "folder/first", b"first")
+        .file(Magic::Ustar, "folder/later", b"later");
+    let path = folder.write("files.tar", &raw.end());
+    let output = folder.path("out");
+    let cancel = CancellationToken::new();
+    let extraction = streamed_with(&path, &output, &with_metadata(), &cancel, &mut |progress| {
+        if progress.current_entry == Some(2) {
+            cancel.cancel();
+        }
+    })
+    .unwrap();
+    let StreamedExtraction::Extracted(stream) = extraction else {
+        panic!("expected streaming extraction");
+    };
+    assert_eq!(stream.report.status, ExtractionStatus::Cancelled);
+    assert_eq!(stream.report.files_written, 1);
+    let restored = stream.report.metadata.unwrap();
+    assert_eq!(restored.modification_times_restored, 1);
+    assert_eq!(restored.permissions_restored, 1);
+    assert_eq!(fs::read(output.join("folder/first")).unwrap(), b"first");
+    assert_eq!(fs::read_dir(output.join("folder")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+}
+
 #[test]
 fn a_cancel_stops_the_stream_with_the_entries_before_it_written() {
     let folder = Folder::new();

@@ -502,6 +502,109 @@ fn preserve_metadata_locks_a_windows_directory_until_its_time_is_restored() {
     assert_eq!(report.metadata.unwrap().modification_times_restored, 1);
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+#[test]
+fn cancel_after_metadata_keeps_the_written_zip_file_and_cleans_the_stage() {
+    let fixture = Fixture::new(&[
+        Entry {
+            mode: 0o40755,
+            extra: extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+        Entry {
+            mode: 0o100440,
+            extra: extended_time(1_600_000_002),
+            ..Entry::file("folder/first", b"first")
+        },
+        Entry::file("folder/later", b"later"),
+    ]);
+    let output = fixture.output();
+    let cancel = CancellationToken::new();
+    let report = extract_archive_with(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &output,
+        &ExtractionOptions {
+            preserve_metadata: true,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &cancel,
+        &mut |progress| {
+            if progress.current_entry == Some(2) {
+                cancel.cancel();
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Cancelled);
+    assert_eq!(report.files_written, 1);
+    let restored = report.metadata.unwrap();
+    assert_eq!(restored.modification_times_restored, 1);
+    assert_eq!(restored.permissions_restored, 1);
+    assert_eq!(fs::read(output.join("folder/first")).unwrap(), b"first");
+    assert_eq!(fs::read_dir(output.join("folder")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+#[test]
+fn a_new_tree_reuses_one_locked_stage_and_still_refuses_a_name_collision() {
+    let fixture = Fixture::new(&[Entry::file("file", b"bytes")]);
+    let output = fixture.existing_root();
+    let root = Dir::open_ambient_dir(&output, ambient_authority()).unwrap();
+    let homes = StageHomes::new(&output);
+    if !homes.new_tree(&root) {
+        assert!(
+            homes
+                .try_shared_directory(&root, ("", "standalone"))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+        return;
+    }
+    let mut warnings = Vec::new();
+    let stages = || {
+        fs::read_dir(&output)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .filter(|name| name.to_string_lossy().starts_with(".arcforge-folder-"))
+            .collect::<Vec<_>>()
+    };
+    assert!(stages().is_empty());
+    let place = |parent: &Dir, path, leaf, warnings: &mut Vec<String>| {
+        create_output_directory(parent, (path, leaf), (true, false), &homes, warnings)
+    };
+    let Ok(CreatedDirectory::Pinned(first)) = place(&root, "", "first", &mut warnings) else {
+        panic!("missing folder handle");
+    };
+    let live = stages();
+    assert_eq!(live.len(), 1);
+    fs::write(output.join("first/proof"), b"keep").unwrap();
+    assert_eq!(stage::sweep(&root), 0);
+    assert_eq!(stages(), live);
+    assert!(matches!(
+        place(&first, "first", "child", &mut warnings),
+        Ok(CreatedDirectory::Pinned(_))
+    ));
+    assert!(matches!(
+        place(&root, "", "first", &mut warnings),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists
+    ));
+    assert!(matches!(
+        place(&root, "", "last", &mut warnings),
+        Ok(CreatedDirectory::Pinned(_))
+    ));
+    assert_eq!(stages(), live);
+    warnings.extend(homes.take_warnings());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(stages().is_empty());
+    assert_eq!(fs::read(output.join("first/proof")).unwrap(), b"keep");
+    assert!(output.join("first/child").is_dir());
+    assert!(output.join("last").is_dir());
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[test]
 fn preserve_metadata_publishes_folders_exclusively_and_preserves_keep_both_metadata() {
@@ -1098,6 +1201,142 @@ fn overlay_group_probe_matches_direct_creation_without_a_public_name() {
 }
 
 #[cfg(target_os = "linux")]
+fn linux_test_acl() -> Vec<u8> {
+    let mut acl = 2_u32.to_le_bytes().to_vec();
+    for (tag, mode, id) in [
+        (1_u16, 7_u16, u32::MAX), // user::rwx
+        (2, 4, 65534),            // user:65534:r--
+        (4, 5, u32::MAX),         // group::r-x
+        (16, 5, u32::MAX),        // mask::r-x
+        (32, 0, u32::MAX),        // other::---
+    ] {
+        acl.extend_from_slice(&tag.to_le_bytes());
+        acl.extend_from_slice(&mode.to_le_bytes());
+        acl.extend_from_slice(&id.to_le_bytes());
+    }
+    acl
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+#[test]
+fn a_new_tree_rejects_a_replaced_stage_and_leaves_the_replacement_untouched() {
+    let fixture = Fixture::new(&[]);
+    let output = fixture.existing_root();
+    let root = Dir::open_ambient_dir(&output, ambient_authority()).unwrap();
+    let homes = StageHomes::new(&output);
+    if !homes.new_tree(&root) {
+        assert!(
+            homes
+                .try_shared_directory(&root, ("", "standalone"))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+        return;
+    }
+    assert!(
+        homes
+            .try_shared_directory(&root, ("", "first"))
+            .unwrap()
+            .is_some()
+    );
+    let stage = fs::read_dir(&output)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".arcforge-folder-")
+        })
+        .unwrap();
+    fs::rename(&stage, output.join("moved")).unwrap();
+    std::os::unix::fs::symlink("first", &stage).unwrap();
+    fs::write(output.join("first/proof"), b"keep").unwrap();
+    assert!(homes.try_shared_directory(&root, ("", "second")).is_err());
+    let warnings = homes.take_warnings();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Could not confirm cleanup"))
+    );
+    assert!(!output.join("second").exists());
+    assert!(stage.is_symlink());
+    assert_eq!(fs::read(output.join("first/proof")).unwrap(), b"keep");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_tree_keeps_a_local_stage_for_different_group_or_acl_inheritance() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new(&[]);
+    let output = fixture.existing_root();
+    let root = Dir::open_ambient_dir(&output, ambient_authority()).unwrap();
+    let homes = StageHomes::new(&output);
+    assert!(
+        homes
+            .try_shared_directory(&root, ("", "old"))
+            .unwrap()
+            .is_none()
+    );
+    if !homes.new_tree(&root) {
+        assert!(
+            homes
+                .try_shared_directory(&root, ("", "standalone"))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+        return;
+    }
+    let Some(CreatedDirectory::Pinned(parent)) =
+        homes.try_shared_directory(&root, ("", "parent")).unwrap()
+    else {
+        panic!("missing folder handle");
+    };
+    let path = output.join("parent");
+    let mode = fs::metadata(&path).unwrap().permissions().mode();
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode ^ 0o2000)).unwrap();
+    assert!(
+        homes
+            .try_shared_directory(&parent, ("parent", "sgid"))
+            .unwrap()
+            .is_none()
+    );
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    let acl = linux_test_acl();
+    rustix::fs::setxattr(
+        &path,
+        "system.posix_acl_default",
+        &acl,
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
+    assert!(
+        homes
+            .try_shared_directory(&parent, ("parent", "child"))
+            .unwrap()
+            .is_none()
+    );
+    let mut warnings = Vec::new();
+    let CreatedDirectory::Pinned(child) = create_output_directory(
+        &parent,
+        ("parent", "child"),
+        (true, false),
+        &homes,
+        &mut warnings,
+    )
+    .unwrap() else {
+        panic!("missing child handle");
+    };
+    assert_eq!(linux_default_acl(&child).unwrap(), Some(acl));
+    assert!(warnings.is_empty());
+    drop(homes);
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_protected_stage_preserves_inheritance_in_a_shared_linux_parent() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -1116,18 +1355,7 @@ fn a_protected_stage_preserves_inheritance_in_a_shared_linux_parent() {
         rustix::fs::chown(&root, None, Some(rustix::fs::Gid::from_raw(65534))).unwrap();
     }
     fs::set_permissions(&root, fs::Permissions::from_mode(0o2777)).unwrap();
-    let mut acl = 2_u32.to_le_bytes().to_vec();
-    for (tag, mode, id) in [
-        (1_u16, 7_u16, u32::MAX), // user::rwx
-        (2, 4, 65534),            // user:65534:r--
-        (4, 5, u32::MAX),         // group::r-x
-        (16, 5, u32::MAX),        // mask::r-x
-        (32, 0, u32::MAX),        // other::---
-    ] {
-        acl.extend_from_slice(&tag.to_le_bytes());
-        acl.extend_from_slice(&mode.to_le_bytes());
-        acl.extend_from_slice(&id.to_le_bytes());
-    }
+    let acl = linux_test_acl();
     rustix::fs::setxattr(&root, DEFAULT_ACL, &acl, rustix::fs::XattrFlags::empty()).unwrap();
     let parent = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
     assert!(!private_cleanup_parent(&parent).unwrap());

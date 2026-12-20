@@ -3397,6 +3397,10 @@ fn extract_selected<'s>(
         let root_dir = root.open(&mut identity)?;
         if matches!(root, Root::New(_)) {
             marker.directory(&root_dir)?;
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+            if options.preserve_metadata && !pin_promised_directories {
+                placer.homes.new_tree(&root_dir);
+            }
         }
         let volume = Volume::of(&root_dir, &display_root);
         let mut pending_directories = Vec::new();
@@ -4926,13 +4930,11 @@ fn create_pinned_directory(
     warnings: &mut Vec<String>,
     require_pin: bool,
 ) -> io::Result<CreatedDirectory> {
-    use cap_std::fs::MetadataExt;
-    #[cfg(not(target_os = "freebsd"))]
-    use rustix::fs::{RenameFlags, renameat_with};
-
-    // Acquire the directory handle before anyone can reach it at its final
-    // name. Nothing already at that name can be overwritten by this rename.
-    const OUTPUT: &str = stage::OUTPUT;
+    if !require_pin
+        && let Some(created) = homes.try_shared_directory(parent, (parent_path, name))?
+    {
+        return Ok(created);
+    }
     let folder = homes.absolute(parent_path);
     let stage = match PrivateStage::new(parent, &folder, ".arcforge-folder-", homes) {
         Ok(stage) => stage,
@@ -4949,54 +4951,66 @@ fn create_pinned_directory(
         }
         Err(StageError::Io(error)) => return Err(error),
     };
-    let scratch = &stage.directory;
-
-    let result = (|| {
-        scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
-        let pinned = scratch.open_dir_nofollow(OUTPUT)?;
-        #[cfg(target_os = "macos")]
-        let publish = (|| {
-            let acl = arcforge_platform_fs::inherited_acl(parent, true)?;
-            renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)?;
-            Ok::<_, io::Error>(acl)
-        })();
-        #[cfg(target_os = "linux")]
-        let publish = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)
-            .map(|()| None::<()>)
-            .map_err(io::Error::from);
-        #[cfg(target_os = "freebsd")]
-        let publish = arcforge_platform_fs::rename_exclusive(scratch, OUTPUT, parent, name)
-            .map(|()| None::<()>);
-        let _inheritance = match publish {
-            Ok(inheritance) => inheritance,
-            Err(error) => {
-                let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
-                    let actual = named.dir_metadata()?;
-                    let expected = pinned.dir_metadata()?;
-                    Ok(actual.dev() == expected.dev() && actual.ino() == expected.ino())
-                });
-                if same.is_ok_and(|same| same) {
-                    let _ = scratch.remove_dir(OUTPUT);
-                }
-                return Err(error);
-            }
-        };
-        // Renaming before applying deny-delete rules lets the exclusive
-        // creation succeed. Stop before adding children if the ACL fails.
-        #[cfg(target_os = "macos")]
-        if let Some(acl) = _inheritance
-            && let Err(error) = apply_published_directory_acl(&acl, &pinned)
-        {
-            let path = join(parent_path, name);
-            let error = io::Error::other(format!(
-                "Could not apply the inherited ACL to the newly created empty directory {path:?}: {error}"
-            ));
-            return Ok(CreatedDirectory::PublishedAclFailure(pinned, error));
-        }
-        Ok(CreatedDirectory::Pinned(pinned))
-    })();
+    let result = publish_directory(&stage.directory, parent, (parent_path, name));
     stage.finish_cleanup(parent, warnings);
     result
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+fn publish_directory(
+    scratch: &Dir,
+    parent: &Dir,
+    (_parent_path, name): (&str, &str),
+) -> io::Result<CreatedDirectory> {
+    use cap_std::fs::MetadataExt;
+    #[cfg(not(target_os = "freebsd"))]
+    use rustix::fs::{RenameFlags, renameat_with};
+
+    // Acquire the directory handle before anyone can reach it at its final
+    // name. Nothing already at that name can be overwritten by this rename.
+    const OUTPUT: &str = stage::OUTPUT;
+    scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
+    let pinned = scratch.open_dir_nofollow(OUTPUT)?;
+    #[cfg(target_os = "macos")]
+    let publish = (|| {
+        let acl = arcforge_platform_fs::inherited_acl(parent, true)?;
+        renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)?;
+        Ok::<_, io::Error>(acl)
+    })();
+    #[cfg(target_os = "linux")]
+    let publish = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)
+        .map(|()| None::<()>)
+        .map_err(io::Error::from);
+    #[cfg(target_os = "freebsd")]
+    let publish =
+        arcforge_platform_fs::rename_exclusive(scratch, OUTPUT, parent, name).map(|()| None::<()>);
+    let _inheritance = match publish {
+        Ok(inheritance) => inheritance,
+        Err(error) => {
+            let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
+                let actual = named.dir_metadata()?;
+                let expected = pinned.dir_metadata()?;
+                Ok(actual.dev() == expected.dev() && actual.ino() == expected.ino())
+            });
+            if same.is_ok_and(|same| same) {
+                let _ = scratch.remove_dir(OUTPUT);
+            }
+            return Err(error);
+        }
+    };
+    // Renaming before applying deny-delete rules lets the exclusive
+    // creation succeed. Stop before adding children if the ACL fails.
+    #[cfg(target_os = "macos")]
+    if let Some(acl) = _inheritance
+        && let Err(error) = apply_published_directory_acl(&acl, &pinned)
+    {
+        let path = join(_parent_path, name);
+        let error = io::Error::other(format!(
+            "Could not apply the inherited ACL to the newly created empty directory {path:?}: {error}"
+        ));
+        return Ok(CreatedDirectory::PublishedAclFailure(pinned, error));
+    }
+    Ok(CreatedDirectory::Pinned(pinned))
 }
 
 #[cfg(all(test, target_os = "macos"))]

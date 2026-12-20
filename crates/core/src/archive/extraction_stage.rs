@@ -98,12 +98,109 @@ impl From<StageError> for ArchiveError {
     }
 }
 
+/// A newly created output tree can publish its metadata-bearing folders
+/// from one private, locked wrapper. The handle is the original output
+/// root. Existing destinations and drag promises use their own placement.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+struct NewTree {
+    root: Dir,
+    stage: Option<super::PrivateStage>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+impl NewTree {
+    fn finish(&mut self, warnings: &mut Vec<String>) {
+        if let Some(stage) = self.stage.take() {
+            stage.finish_cleanup(&self.root, warnings);
+        }
+    }
+
+    /// Keep a separate local stage when inheritance could differ or when
+    /// the two directories cannot be proved to share their mount policy.
+    fn compatible(scratch: &Dir, parent: &Dir) -> io::Result<bool> {
+        use cap_std::fs::MetadataExt;
+        let from = scratch.dir_metadata()?;
+        let into = parent.dir_metadata()?;
+        if from.gid() != into.gid() || (from.mode() ^ into.mode()) & 0o2000 != 0 {
+            return Ok(false);
+        }
+        let volume = Volume::of(parent)?;
+        if !volume.allows_shared_directory() || volume != Volume::of(scratch)? {
+            return Ok(false);
+        }
+        #[cfg(target_os = "linux")]
+        if super::linux_default_acl(scratch)? != super::linux_default_acl(parent)? {
+            return Ok(false);
+        }
+        // On macOS publication reads the actual parent's ACL for each folder.
+        Ok(true)
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+impl Drop for NewTree {
+    fn drop(&mut self) {
+        self.finish(&mut Vec::new());
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+impl StageHomes {
+    /// Enable reuse only under a fresh root with a compatible policy.
+    /// On other volumes leave the existing per-parent stages alone.
+    pub(super) fn new_tree(&self, root: &Dir) -> bool {
+        if Volume::of(root).is_ok_and(|volume| volume.allows_shared_directory())
+            && let Ok(root) = root.try_clone()
+        {
+            self.tree.replace(Some(NewTree { root, stage: None }));
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(super) fn try_shared_directory(
+        &self,
+        parent: &Dir,
+        path: (&str, &str),
+    ) -> io::Result<Option<super::CreatedDirectory>> {
+        let mut tree = self.tree.borrow_mut();
+        let Some(tree) = tree.as_mut() else {
+            return Ok(None);
+        };
+        let root = &tree.root;
+        if exposure(root)?.is_some() {
+            return Ok(None);
+        }
+        let wrapper = match &tree.stage {
+            Some(stage) => {
+                stage.verify(root)?;
+                stage
+            }
+            None => {
+                self.sweep_once(root);
+                tree.stage.insert(super::PrivateStage::create(
+                    (root, &self.root, super::Holder::Destination),
+                    root,
+                    ".arcforge-folder-",
+                )?)
+            }
+        };
+        if !NewTree::compatible(&wrapper.directory, parent).unwrap_or(false) {
+            return Ok(None);
+        }
+        super::publish_directory(&wrapper.directory, parent, path).map(Some)
+    }
+}
+
 /// The stage homes of one operation, found when a stage first needs one.
 pub(super) struct StageHomes {
     /// The absolute path of the folder that output paths start from.
     root: PathBuf,
     #[cfg(unix)]
     state: RefCell<State>,
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+    tree: RefCell<Option<NewTree>>,
 }
 
 #[cfg(unix)]
@@ -359,6 +456,11 @@ impl Volume {
         None
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+    fn allows_shared_directory(&self) -> bool {
+        !self.only_above() && self.project.is_some()
+    }
+
     /// Only a folder above the destination can hold its stages, so a home
     /// found for one destination says nothing about another.
     fn only_above(&self) -> bool {
@@ -405,6 +507,8 @@ impl StageHomes {
     pub fn new(root: &Path) -> Self {
         Self {
             root: root.to_owned(),
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+            tree: RefCell::new(None),
             #[cfg(unix)]
             state: RefCell::new(State {
                 sources: Sources::system(),
@@ -436,6 +540,10 @@ impl StageHomes {
     /// The warnings recorded so far.
     #[cfg(unix)]
     pub fn take_warnings(&self) -> Vec<String> {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+        if let Some(mut tree) = self.tree.take() {
+            tree.finish(&mut self.state.borrow_mut().warnings);
+        }
         std::mem::take(&mut self.state.borrow_mut().warnings)
     }
 
@@ -967,6 +1075,15 @@ mod tests {
             encrypted,
             project,
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+    #[test]
+    fn only_a_known_plain_volume_can_share_one_folder_stage() {
+        assert!(volume(false, Some(false)).allows_shared_directory());
+        assert!(!volume(true, Some(false)).allows_shared_directory());
+        assert!(!volume(false, Some(true)).allows_shared_directory());
+        assert!(!volume(false, None).allows_shared_directory());
     }
 
     #[test]

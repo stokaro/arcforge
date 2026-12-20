@@ -267,17 +267,21 @@ pub(super) struct Identity {
 }
 
 impl Identity {
+    #[cfg(unix)]
+    pub(super) fn from_metadata(metadata: &cap_std::fs::Metadata) -> Self {
+        use cap_std::fs::MetadataExt as _;
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        }
+    }
+
     /// The identity of an open file. On Windows the handle needs read
     /// attributes access.
     pub(super) fn of(file: &File) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            use cap_std::fs::MetadataExt as _;
-            let metadata = file.metadata()?;
-            Ok(Self {
-                device: metadata.dev(),
-                inode: metadata.ino(),
-            })
+            Ok(Self::from_metadata(&file.metadata()?))
         }
         #[cfg(windows)]
         {

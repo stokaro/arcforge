@@ -31,6 +31,7 @@ sha2.workspace = true
 same-file.workspace = true
 encoding_rs.workspace = true
 cap-std.workspace = true
+io-lifetimes.workspace = true
 cap-fs-ext.workspace = true
 getrandom.workspace = true
 caseless.workspace = true

@@ -260,6 +260,10 @@ fn stream_tar(
     let operation = (|| -> Result<(), ArchiveError> {
         let root_dir = root.open(&mut identity)?;
         marker.directory(&root_dir)?;
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+        if options.preserve_metadata {
+            homes.new_tree(&root_dir);
+        }
         let mut writer = Writer {
             options,
             limits,
@@ -308,6 +312,9 @@ fn stream_tar(
         ended = Some(pass);
         Ok(())
     })();
+    // Release the locked stage before testing whether an unwritten
+    // output tree is empty enough to remove.
+    report.warnings.extend(homes.take_warnings());
     // A stop before any entry was written, other than a cancel, leaves no
     // folder: the file is left to an open, which refuses or diagnoses it
     // before writing, as it would have without streaming.
@@ -319,7 +326,6 @@ fn stream_tar(
             "the extraction stopped before it wrote anything",
         ));
     }
-    report.warnings.extend(homes.take_warnings());
     report.apple_double = outcomes.into_values().collect();
     if left_out {
         report.download_mark = DownloadMarkOutcome::LeftOut;
@@ -1640,18 +1646,20 @@ impl Writer<'_, '_> {
             self.item_arrived(path, Item::File(&file));
         }
         let from = self.report.warnings.len();
-        let mut restored = Restored::default();
-        if let Some(metadata) = self
+        let (restored, identity) = if let Some(metadata) = self
             .options
             .preserve_metadata
             .then(|| ExtractionEntryMetadata::from_entry(entry))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let applied = metadata.restore_file(&file, path);
-            restored = applied.restored();
+            let state = (applied.restored(), applied.identity);
             applied.report(self.report);
-        }
-        let out = match Identity::of(&file) {
+            state
+        } else {
+            (Restored::default(), None)
+        };
+        let out = match identity.map_or_else(|| Identity::of(&file), Ok) {
             Ok(identity) => Out::File {
                 identity,
                 restored,

@@ -5,12 +5,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(not(any(windows, target_os = "macos")))]
 use cap_fs_ext::{DirExt, SystemTimeSpec};
-use cap_std::fs::{Dir, File};
+use cap_std::fs::{Dir, File, Metadata};
+use io_lifetimes::AsFilelike;
 use serde::Serialize;
 
 use super::super::zip_metadata::policy::{
     EXPLICIT_DIRECTORY_TIME, can_restore_permissions, safe_extraction_mode,
 };
+use super::links::Identity;
 use super::{ArchiveEntry, EntryId, EntryKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -92,7 +94,8 @@ impl ExtractionEntryMetadata {
         self.apply(
             path,
             |time| set_file_time(file, time),
-            |mode| set_permissions(|| Ok(file.try_clone()?.into_std()), mode),
+            |mode| set_permissions(file, mode),
+            || file.metadata(),
         )
     }
 
@@ -102,36 +105,38 @@ impl ExtractionEntryMetadata {
             |time| {
                 #[cfg(any(windows, target_os = "macos"))]
                 {
-                    let handle = directory.try_clone()?.into_std_file();
-                    handle.set_modified(time)?;
-                    handle.metadata()?.modified()
+                    set_file_time(directory, time)
                 }
                 #[cfg(not(any(windows, target_os = "macos")))]
                 {
                     directory.set_mtime(
                         ".",
                         SystemTimeSpec::Absolute(cap_std::time::SystemTime::from_std(time)),
-                    )?;
-                    Ok(directory.dir_metadata()?.modified()?.into_std())
+                    )
                 }
             },
             |mode| {
-                #[cfg(target_os = "macos")]
-                let open = || Ok(directory.try_clone()?.into_std_file());
-                // Linux capability directories can be O_PATH and do not
-                // support fchmod, so open the same directory for reading.
-                #[cfg(not(target_os = "macos"))]
-                let open = || Ok(directory.open(".")?.into_std());
-                set_permissions(open, mode)
+                #[cfg(any(target_os = "macos", windows))]
+                {
+                    set_permissions(directory, mode)
+                }
+                // A Linux capability directory can be O_PATH. Open the
+                // same directory for reading so fchmod can operate on it.
+                #[cfg(not(any(target_os = "macos", windows)))]
+                {
+                    set_permissions(&directory.open(".")?, mode)
+                }
             },
+            || directory.dir_metadata(),
         )
     }
 
     fn apply(
         self,
         path: &str,
-        set_time: impl FnOnce(SystemTime) -> io::Result<SystemTime>,
+        set_time: impl FnOnce(SystemTime) -> io::Result<()>,
         set_mode: impl FnOnce(u32) -> io::Result<()>,
+        read_back: impl FnOnce() -> io::Result<Metadata>,
     ) -> AppliedMetadata {
         let mut applied = AppliedMetadata::default();
         if let ExtractionTimeAction::Restore { utc_seconds } = self.modification_time {
@@ -143,29 +148,23 @@ impl ExtractionEntryMetadata {
             };
             let restored = desired
                 .ok_or_else(|| io::Error::other("date is outside the system time range"))
-                .and_then(|desired| {
-                    if set_time(desired)? == desired {
-                        Ok(desired)
-                    } else {
-                        Err(different_time())
-                    }
-                });
-            applied.time = match restored {
-                Ok(time) => Some(time),
-                Err(error) => {
-                    applied.warn(&error, path, "modification time");
-                    None
-                }
-            };
+                .and_then(|time| set_time(time).map(|()| time));
+            match restored {
+                Ok(time) => applied.time = Some(time),
+                Err(error) => applied.warn(&error, path, "modification time"),
+            }
         }
+        let mut mode = None;
         if let ExtractionPermissionsAction::Restore { safe_mode, .. } = self.permissions {
-            applied.mode = match set_mode(safe_mode) {
-                Ok(()) => true,
-                Err(error) => {
-                    applied.warn(&error, path, "permissions");
-                    false
-                }
-            };
+            match set_mode(safe_mode) {
+                Ok(()) => mode = Some(safe_mode),
+                Err(error) => applied.warn(&error, path, "permissions"),
+            }
+        }
+        // Check the final state through the same handle. A failed write
+        // or a value rounded by the filesystem affects only that field.
+        if applied.time.is_some() || mode.is_some() {
+            applied.verify(path, mode, read_back());
         }
         applied
     }
@@ -176,6 +175,8 @@ pub(super) struct AppliedMetadata {
     /// The modification time restored and read back.
     time: Option<SystemTime>,
     mode: bool,
+    /// A streamed entry can be the source of a hard link later in the archive.
+    pub(super) identity: Option<Identity>,
     warnings: Vec<String>,
 }
 
@@ -188,6 +189,37 @@ pub(super) struct Restored {
 }
 
 impl AppliedMetadata {
+    fn verify(&mut self, path: &str, mode: Option<u32>, observed: io::Result<Metadata>) {
+        let metadata = match observed {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                if self.time.take().is_some() {
+                    self.warn(&error, path, "modification time");
+                }
+                if mode.is_some() {
+                    self.warn(&error, path, "permissions");
+                }
+                return;
+            }
+        };
+        #[cfg(unix)]
+        {
+            self.identity = Some(Identity::from_metadata(&metadata));
+        }
+        if let Some(time) = self.time
+            && let Err(error) = check_time(&metadata, time)
+        {
+            self.time = None;
+            self.warn(&error, path, "modification time");
+        }
+        if let Some(mode) = mode {
+            match check_mode(&metadata, mode) {
+                Ok(()) => self.mode = true,
+                Err(error) => self.warn(&error, path, "permissions"),
+            }
+        }
+    }
+
     fn warn(&mut self, error: &io::Error, path: &str, field: &str) {
         self.warnings
             .push(format!("Could not restore {field} for {path:?}: {error}"));
@@ -209,23 +241,25 @@ impl AppliedMetadata {
     }
 }
 
-fn set_file_time(file: &File, time: SystemTime) -> io::Result<SystemTime> {
-    file.try_clone()?.into_std().set_modified(time)?;
-    Ok(file.metadata()?.modified()?.into_std())
+// Borrow the open object for both the update and the read back. This
+// neither consumes the writer's handle nor needs a spare descriptor.
+fn set_file_time(file: &impl AsFilelike, time: SystemTime) -> io::Result<()> {
+    file.as_filelike_view::<std::fs::File>().set_modified(time)
 }
 
-fn different_time() -> io::Error {
-    io::Error::other("the filesystem stored a different time")
+fn check_time(metadata: &Metadata, time: SystemTime) -> io::Result<()> {
+    if metadata.modified()?.into_std() == time {
+        Ok(())
+    } else {
+        Err(io::Error::other("the filesystem stored a different time"))
+    }
 }
 
 /// Set the modification time restored on `file` again, through the open
 /// file, and check what the filesystem stored.
 pub(super) fn restore_time(file: &File, time: SystemTime) -> io::Result<()> {
-    if set_file_time(file, time)? == time {
-        Ok(())
-    } else {
-        Err(different_time())
-    }
+    set_file_time(file, time)?;
+    check_time(&file.metadata()?, time)
 }
 
 /// Give `file`'s owner write access while `apply` runs, when its mode
@@ -245,13 +279,15 @@ pub(super) fn with_owner_write<T>(file: &File, apply: impl FnOnce() -> T) -> (T,
             .filter(|mode| mode & 0o200 == 0)
             .filter(|&mode| {
                 let writable = std::fs::Permissions::from_mode(mode | 0o200);
-                file.try_clone()
-                    .and_then(|file| file.into_std().set_permissions(writable))
+                file.as_filelike_view::<std::fs::File>()
+                    .set_permissions(writable)
                     .is_ok()
             });
         let result = apply();
         let put_back = match read_only {
-            Some(mode) => set_permissions(|| Ok(file.try_clone()?.into_std()), mode),
+            Some(mode) => {
+                set_permissions(file, mode).and_then(|()| check_mode(&file.metadata()?, mode))
+            }
             None => Ok(()),
         };
         (result, put_back)
@@ -264,11 +300,16 @@ pub(super) fn with_owner_write<T>(file: &File, apply: impl FnOnce() -> T) -> (T,
 }
 
 #[cfg(unix)]
-fn set_permissions(open: impl FnOnce() -> io::Result<std::fs::File>, mode: u32) -> io::Result<()> {
+fn set_permissions(file: &impl AsFilelike, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    let file = open()?;
-    file.set_permissions(std::fs::Permissions::from_mode(mode))?;
-    if file.metadata()?.permissions().mode() & 0o7777 == mode {
+    file.as_filelike_view::<std::fs::File>()
+        .set_permissions(std::fs::Permissions::from_mode(mode))
+}
+
+#[cfg(unix)]
+fn check_mode(metadata: &Metadata, mode: u32) -> io::Result<()> {
+    use cap_std::fs::MetadataExt;
+    if metadata.mode() & 0o7777 == mode {
         Ok(())
     } else {
         Err(io::Error::other(
@@ -278,12 +319,57 @@ fn set_permissions(open: impl FnOnce() -> io::Result<std::fs::File>, mode: u32) 
 }
 
 #[cfg(not(unix))]
-fn set_permissions(
-    _open: impl FnOnce() -> io::Result<std::fs::File>,
-    _mode: u32,
-) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "POSIX permissions",
-    ))
+fn set_permissions(_file: &impl AsFilelike, _mode: u32) -> io::Result<()> {
+    Err(unsupported_mode())
+}
+
+#[cfg(not(unix))]
+fn check_mode(_metadata: &Metadata, _mode: u32) -> io::Result<()> {
+    Err(unsupported_mode())
+}
+
+#[cfg(not(unix))]
+fn unsupported_mode() -> io::Error {
+    io::Error::new(io::ErrorKind::Unsupported, "POSIX permissions")
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn metadata_readback_reports_field_errors_independently() {
+    use cap_std::fs::MetadataExt;
+    let input = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+    let file = File::from_std(input);
+    let mode = file.metadata().unwrap().mode() & 0o7777;
+    let plan = ExtractionEntryMetadata {
+        modification_time: ExtractionTimeAction::Restore { utc_seconds: 1 },
+        permissions: ExtractionPermissionsAction::Restore {
+            source_mode: mode,
+            safe_mode: mode,
+        },
+    };
+    // These callbacks simulate a failed time write and a successful
+    // mode write. They never alter the source of the test metadata.
+    let one = plan.apply(
+        "file",
+        |_| Err(io::Error::other("write denied")),
+        |_| Ok(()),
+        || file.metadata(),
+    );
+    assert!(one.time.is_none());
+    assert!(one.mode);
+    assert_eq!(one.identity, Some(Identity::of(&file).unwrap()));
+    assert_eq!(one.warnings.len(), 1);
+    assert!(one.warnings[0].contains("modification time"));
+    let both = plan.apply(
+        "file",
+        |_| Ok(()),
+        |_| Ok(()),
+        || Err(io::Error::other("read failed")),
+    );
+    assert!(both.time.is_none());
+    assert!(!both.mode);
+    assert!(both.identity.is_none());
+    assert_eq!(both.warnings.len(), 2);
+    assert!(both.warnings[0].contains("modification time"));
+    assert!(both.warnings[1].contains("permissions"));
 }
