@@ -168,6 +168,25 @@ def check_tar(cli, root, path):
     print(f"{path.name}: internal links, omitted link, external unmount", flush=True)
 
 
+@contextlib.contextmanager
+def viewer_across_detach(path, child):
+    # This descriptor deliberately outlives the daemon. If it is the first
+    # file closed on this volume, Linux can issue FUSE_FLUSH at close(2).
+    # No server remains to answer. A disconnect is only expected here.
+    opened = path.open("rb", buffering=0)
+    try:
+        yield opened
+        require(child.poll() is not None, "viewer did not outlive afc")
+        denied(lambda: os.pread(opened.fileno(), 1, 0), {errno.ENOTCONN, errno.EIO})
+    finally:
+        try:
+            opened.close()
+        except OSError as error:
+            if error.errno != errno.ENOTCONN or child.poll() is None:
+                raise
+            print("Viewer close after afc exited: ENOTCONN", flush=True)
+
+
 def check_lifetime(cli, root, source):
     before = digest(source)
     with mounted(cli, root, source, idle=2) as (point, child):
@@ -191,7 +210,7 @@ def check_lifetime(cli, root, source):
 
     for event in ["replace", "interrupt"]:
         with mounted(cli, root, source) as (point, child):
-            with (point / "docs/deflated.txt").open("rb", buffering=0) as viewer:
+            with viewer_across_detach(point / "docs/deflated.txt", child) as viewer:
                 require(viewer.read(40) == PAYLOAD[:40], "viewer read")
                 if event == "replace":
                     shutil.copyfile(source, replacement)
@@ -207,7 +226,7 @@ def check_lifetime(cli, root, source):
     print("Busy reader: source change and SIGINT keep their original diagnostics", flush=True)
 
     with mounted(cli, root, source) as (point, child):
-        with (point / "Guide café.txt").open("rb"):
+        with viewer_across_detach(point / "Guide café.txt", child):
             child.send_signal(signal.SIGINT)
             time.sleep(0.02)
             if child.poll() is None:
