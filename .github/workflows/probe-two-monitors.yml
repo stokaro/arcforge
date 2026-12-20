@@ -70,7 +70,7 @@ jobs:
       - name: Put the monitors side by side at 100% and 150%
         run: ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/evidence/display-pair.json"
       - name: Capture the desktop with both monitors
-        run: ./scripts/check_windows_monitor_moves.ps1 -Application $env:ARCFORGE_APP -Output "$env:RUNNER_TEMP/evidence/moves" -DesktopOnly:$${{ inputs.replay == false }}
+        run: ./scripts/check_windows_monitor_moves.ps1 -Application $env:ARCFORGE_APP -Output "$env:RUNNER_TEMP/evidence/moves" -DesktopOnly:$${{ github.event_name == 'workflow_dispatch' && !inputs.replay }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:

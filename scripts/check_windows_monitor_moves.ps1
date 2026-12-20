@@ -410,6 +410,66 @@ function Select-Report([IntPtr]$Window) {
     $null = Wait-For 'the first report selected' { Test-Selected $Window 'Report number 1 with a long name.txt' }
 }
 
+# Windows 11 shows "Choose privacy settings for your device" at the first
+# sign-in of the runner's account, over the desktop and in front of every
+# window. Close that screen and turn it off for the rest of the job.
+function Close-PrivacyExperience {
+    $hosts = @('WWAHost', 'CloudExperienceHostBroker', 'UserOOBEBroker', 'CloudExperienceHost')
+    $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+    $owner = Get-Process -Id ([ArcForgeDesktop]::ProcessOf($foreground)) -ErrorAction SilentlyContinue
+    $before = [ordered]@{ title = [ArcForgeDesktop]::Title($foreground); class = [ArcForgeDesktop]::ClassOf($foreground)
+        process = if ($owner) { $owner.ProcessName } else { $null } }
+    $closed = @(Get-Process -Name $hosts -ErrorAction SilentlyContinue | ForEach-Object {
+        $entry = [ordered]@{ process = $_.ProcessName; id = $_.Id; title = $_.MainWindowTitle }
+        try { $_.Kill(); $null = $_.WaitForExit(5000) } catch { $entry.error = $_.Exception.Message }
+        $entry
+    })
+    $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
+    $null = New-Item -Path $policy -Force
+    $null = New-ItemProperty -Path $policy -Name DisablePrivacyExperience -PropertyType DWord -Value 1 -Force
+    Start-Sleep -Seconds 2
+    [ordered]@{ foreground_before = $before; closed = $closed }
+}
+
+# The caption buttons of a standard window of this process on the monitor
+# at a point: the size other applications' title bars have there.
+function Get-ReferenceCaption([int]$X, [int]$Y) {
+    $form = [System.Windows.Forms.Form]::new()
+    try {
+        $form.StartPosition = 'Manual'
+        $form.Text = 'Reference'
+        $form.ShowInTaskbar = $false
+        $form.Location = [System.Drawing.Point]::new($X, $Y)
+        $form.Size = [System.Drawing.Size]::new(400, 300)
+        $form.Show()
+        for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+        [ordered]@{ dpi = [ArcForgeMonitors]::Dpi($form.Handle); caption_buttons = [ArcForgeMonitors]::CaptionButtons($form.Handle)
+            monitor = Get-Scale ([ArcForgeMonitors]::MonitorOf($form.Handle)) }
+    } finally { $form.Close(); $form.Dispose() }
+}
+
+function Compare-Caption([IntPtr]$Window, [string]$Step) {
+    $frame = [ArcForgeMonitors]::Frame($Window)
+    $reference = Get-ReferenceCaption ($frame[0] + 40) ($frame[1] + 40)
+    $own = [ArcForgeMonitors]::CaptionButtons($Window)
+    if ($reference.caption_buttons.Count -and $own.Count -and
+        ([math]::Abs($reference.caption_buttons[3] - $own[3]) -gt 1 -or [math]::Abs($reference.caption_buttons[2] - $own[2]) -gt 2)) {
+        Add-Problem "${Step}: the caption buttons are $($own[2]) x $($own[3]) pixels; a standard window there has $($reference.caption_buttons[2]) x $($reference.caption_buttons[3])."
+    }
+    Focus-Window $Window
+    [ordered]@{ arcforge = $own; standard_window = $reference }
+}
+
+# The File heading of ArcForge's menu bar in the title bar, from UI Automation.
+function Get-FileHeading([IntPtr]$Window) {
+    $heading = Find-Typed $Window 'File' ([System.Windows.Automation.ControlType]::Button)
+    if (-not $heading) { $heading = Find-Typed $Window 'File' ([System.Windows.Automation.ControlType]::MenuItem) }
+    if ($heading) {
+        $box = $heading.Current.BoundingRectangle
+        @([int]$box.X, [int]$box.Y, [int]$box.Width, [int]$box.Height)
+    } else { [ArcForgeMonitors]::MenuBar($Window, 1) }
+}
+
 function Focus-Window([IntPtr]$Window) {
     $null = Wait-For 'the window in the foreground' {
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $Window) { [void][ArcForgeDesktop]::SetForegroundWindow($Window) }
@@ -419,6 +479,8 @@ function Focus-Window([IntPtr]$Window) {
 
 try {
     $report.desktop_before = Save-Desktop '00-desktop'
+    $report.privacy_experience = Close-PrivacyExperience
+    $report.desktop_ready = Save-Desktop '00-desktop-ready'
     if ($DesktopOnly) {
         $started = Start-ArcForge
         $app = $started[0]
@@ -474,7 +536,9 @@ try {
     # 3. Capture on the 100% monitor.
     $report.stage = '3 capture on 100%'
     Expect-Dpi $workspace 'primary' '3'
-    Add-Step '3 window on the 100% monitor' ([ordered]@{ window = Describe-Window $workspace; frame = Save-Window $workspace '03-main-on-100' })
+    $heading100 = Get-FileHeading $workspace
+    Add-Step '3 window on the 100% monitor' ([ordered]@{ window = Describe-Window $workspace; caption = Compare-Caption $workspace '3'
+        file_heading = $heading100; rows = Get-RowState $workspace; frame = Save-Window $workspace '03-main-on-100' })
 
     # 4. Drag the window by its title bar completely onto the 150% monitor.
     $report.stage = '4 drag to 150%'
@@ -488,8 +552,16 @@ try {
     # 5. Capture on the 150% monitor.
     $report.stage = '5 capture on 150%'
     $rowsOn150 = Get-RowState $workspace
-    Add-Step '5 window on the 150% monitor' ([ordered]@{ window = Describe-Window $workspace; rows = $rowsOn150
-        frame = Save-Window $workspace '05-main-on-150' })
+    $heading150 = Get-FileHeading $workspace
+    if ($heading100.Count -eq 4 -and $heading150.Count -eq 4 -and [math]::Abs($heading150[3] - $heading100[3] * 1.5) -gt 2) {
+        Add-Problem "5: the File heading is $($heading150[3]) pixels high at 150% and $($heading100[3]) at 100%."
+    }
+    if ($rowsOn100.row_height_pixels -and $rowsOn150.row_height_pixels -and
+        [math]::Abs($rowsOn150.row_height_pixels - $rowsOn100.row_height_pixels * 1.5) -gt 2) {
+        Add-Problem "5: rows are $($rowsOn150.row_height_pixels) pixels apart at 150% and $($rowsOn100.row_height_pixels) at 100%."
+    }
+    Add-Step '5 window on the 150% monitor' ([ordered]@{ window = Describe-Window $workspace; caption = Compare-Caption $workspace '5'
+        file_heading = $heading150; rows = $rowsOn150; frame = Save-Window $workspace '05-main-on-150' })
 
     # 6. Resize narrower and wider, select another row, scroll, File menu.
     $report.stage = '6 resize, select, scroll, menu'
@@ -529,7 +601,7 @@ try {
         $open = [ArcForgeMonitors]::Popups($app.Id)
         if ($open.Count -and [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive')) { $open[0] }
     } 5
-    $fileItem = [ArcForgeMonitors]::MenuBar($workspace, 1)
+    $fileItem = Get-FileHeading $workspace
     $menuFrame = Save-Window $workspace '06b-file-menu-on-150'
     $menuGap = @(($popup['bounds'][0] - $fileItem[0]), ($popup['bounds'][1] - ($fileItem[1] + $fileItem[3])))
     if ($popup['dpi'] -ne 144 -or (Get-Scale $popup['monitor']) -ne 'second') { Add-Problem "6: the File menu opened at $($popup['dpi']) DPI on the $(Get-Scale $popup['monitor']) monitor." }
@@ -556,7 +628,7 @@ try {
     if (($rowsBack.selected -join '|') -cne 'Report number 2 with a long name.txt') { Add-Problem "7: the selection changed: $($rowsBack.selected -join ', ')." }
     if ($rowsBack.first_visible -cne $afterScroll.first_visible) { Add-Problem "7: the scroll position changed: $($rowsBack.first_visible)." }
     Add-Step '7 Win+Shift+Left back to the 100% monitor' ([ordered]@{ window = Describe-Window $workspace; rows = $rowsBack
-        frame = Save-Window $workspace '07-main-back-on-100' })
+        caption = Compare-Caption $workspace '7'; file_heading = Get-FileHeading $workspace; frame = Save-Window $workspace '07-main-back-on-100' })
 
     # 8. Straddle both monitors.
     $report.stage = '8 straddle'
