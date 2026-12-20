@@ -107,6 +107,7 @@ public static class AlertDesktop
     }
 
     public static void Minimize(IntPtr hwnd) { PostMessage(hwnd, 0x0112, new IntPtr(0xF020), IntPtr.Zero); }
+    public static void Restore(IntPtr hwnd) { PostMessage(hwnd, 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
 
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
@@ -250,8 +251,8 @@ function Save-Screen([string]$Name) {
     $file
 }
 
-function Get-Children($Element) { @($Element.FindAll($Scope::Children, $All)) }
-function Get-Descendants($Element) { @($Element.FindAll($Scope::Descendants, $All)) }
+function Get-Children($Element) { @($Element.FindAll($script:Scope::Children, $script:All)) }
+function Get-Descendants($Element) { @($Element.FindAll($script:Scope::Descendants, $script:All)) }
 function Get-Name($Element) { try { $Element.Current.Name } catch { '' } }
 function Get-Center($Element) {
     $r = $Element.Current.BoundingRectangle
@@ -308,6 +309,7 @@ function Clear-Desktop {
 }
 
 function Restore-Front($App) {
+    if ([AlertDesktop]::IsIconic($App.window)) { [AlertDesktop]::Restore($App.window); Start-Sleep -Milliseconds 600 }
     for ($i = 0; $i -lt 20 -and [ArcForgeDesktop]::GetForegroundWindow() -ne $App.window; $i++) {
         [void][ArcForgeDesktop]::SetForegroundWindow($App.window)
         Start-Sleep -Milliseconds 250
@@ -329,24 +331,24 @@ function Set-DoNotDisturb([bool]$On, [string]$Frame) {
         if ($found -and $found.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new(
                     $UIA::AutomationIdProperty, 'SystemSettings_Notifications_QuietHours_MuteNotification_Enabled_ToggleSwitch'))) { $found }
     } 40
-    $switch = $window.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new(
+    $quiet = $window.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new(
             $UIA::AutomationIdProperty, 'SystemSettings_Notifications_QuietHours_MuteNotification_Enabled_ToggleSwitch'))
     $notifications = $window.FindFirst($Scope::Descendants, [System.Windows.Automation.PropertyCondition]::new(
             $UIA::AutomationIdProperty, 'SystemSettings_Notifications_ShowAppNotifications_ToggleSwitch'))
-    $toggle = $switch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-    $all = $notifications.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $toggle = $quiet.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $banners = $notifications.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     $state = [ordered]@{
-        before = [ordered]@{ do_not_disturb = "$($toggle.Current.ToggleState)"; notifications = "$($all.Current.ToggleState)"
+        before = [ordered]@{ do_not_disturb = "$($toggle.Current.ToggleState)"; notifications = "$($banners.Current.ToggleState)"
             quiet_hours_profile = [AlertDesktop]::QuietHours(); user_notification_state = [AlertDesktop]::UserState() }
     }
-    if ("$($all.Current.ToggleState)" -ne 'On') { $all.Toggle() }
+    if ("$($banners.Current.ToggleState)" -ne 'On') { $banners.Toggle() }
     $wanted = if ($On) { 'On' } else { 'Off' }
     if ("$($toggle.Current.ToggleState)" -ne $wanted) { $toggle.Toggle() }
     $null = Wait-For "Do not disturb $wanted" { "$($toggle.Current.ToggleState)" -eq $wanted -and
         ([AlertDesktop]::QuietHours() -eq 0) -ne $On } 10
     Start-Sleep -Milliseconds 800
     $state.frame = Save-Screen $Frame
-    $state.after = [ordered]@{ do_not_disturb = "$($toggle.Current.ToggleState)"; notifications = "$($all.Current.ToggleState)"
+    $state.after = [ordered]@{ do_not_disturb = "$($toggle.Current.ToggleState)"; notifications = "$($banners.Current.ToggleState)"
         quiet_hours_profile = [AlertDesktop]::QuietHours(); user_notification_state = [AlertDesktop]::UserState() }
     $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
     $null = Wait-For 'Settings to close' { -not (Find-SettingsWindow) } 15
@@ -478,7 +480,8 @@ function Get-TaskbarTop {
 function Get-ToastPoints {
     $screen = [ArcForgeDesktop]::Screen()
     $top = Get-TaskbarTop
-    @(@([int]($screen[0] - 190), $top - 60), @([int]($screen[0] - 190), $top - 110), @([int]($screen[0] - 60), $top - 40))
+    # Parentheses: the comma binds more tightly than the minus.
+    @(@([int]($screen[0] - 190), [int]($top - 60)), @([int]($screen[0] - 190), [int]($top - 110)), @([int]($screen[0] - 60), [int]($top - 40)))
 }
 
 function Find-Toast {
@@ -1012,8 +1015,8 @@ try {
     # Start menu shortcut.
     $msi = Get-ChildItem -LiteralPath $Package -Recurse -Filter '*.msi' | Select-Object -First 1
     if (-not $msi) { throw 'The package has no MSI.' }
-    $log = Join-Path $Output 'msi-install.log'
-    $install = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$log`"" -Wait -PassThru
+    $msiLog = Join-Path $Output 'msi-install.log'
+    $install = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$msiLog`"" -Wait -PassThru
     $installed = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\ArcForge') -Recurse -Filter 'arcforge.exe' | Select-Object -First 1
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ArcForge.lnk'
     Copy-Item -LiteralPath $openGl -Destination $installed.DirectoryName
