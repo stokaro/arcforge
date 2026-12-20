@@ -81,3 +81,39 @@ try {
     $fixture.Delete($true)
 }
 Write-Host 'Notification driver cleanup checks passed.'
+
+# A hosted desktop can insert a Terminal button between enumeration and
+# the right-click. Both jump lists have the same Close window command.
+foreach ($name in 'Get-ArcForgeCloseCommand', 'Test-AlertActivation') {
+    $function = $ast.Find({ param($item)
+        $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $item.Name -eq $name
+    }, $true)
+    if (-not $function) { throw "Missing $name." }
+    . ([scriptblock]::Create($function.Extent.Text))
+}
+$close = @{ text = 'X Close window'; x = 420 }
+$pin = @{ text = 'Pin to taskbar' }
+$code = @{ text = 'ArcForge' }
+foreach ($wrong in 'Terminal', 'ArcForge notes', 'Command Prompt', '') {
+    if (Get-ArcForgeCloseCommand @(@{ text = $wrong }, $pin, $close)) {
+        throw "Offered to close another app ($wrong)."
+    }
+}
+if (Get-ArcForgeCloseCommand @($code, $pin)) { throw 'No close command.' }
+if (Get-ArcForgeCloseCommand @($code, $close, $close)) { throw 'Ambiguous close command.' }
+if ((Get-ArcForgeCloseCommand @($code, $pin, $close)).x -ne 420) { throw 'Lost ArcForge Close window.' }
+
+# Do not credit a single observation of a restored app. The frontmost
+# window must stay ArcForge, without the driver bringing it forward.
+$watch = @{ since = $null }
+$restored = @{ foreground_is_arcforge = $true; main_minimized = $false }
+$minimized = @{ foreground_is_arcforge = $true; main_minimized = $true }
+$other = @{ foreground_is_arcforge = $false; main_minimized = $false }
+foreach ($sample in @(
+    @(0, $minimized), @(1200, $restored), @(1600, $other),
+    @(2150, $restored), @(2500, $minimized), @(3100, $restored), @(3899, $restored)
+)) {
+    if (Test-AlertActivation $watch $sample[1] $sample[0]) { throw "Transient activation at $($sample[0]) ms." }
+}
+if (-not (Test-AlertActivation $watch $restored 3900)) { throw 'Lost the stable foreground.' }
+Write-Host 'Notification activation and jump list checks passed.'
