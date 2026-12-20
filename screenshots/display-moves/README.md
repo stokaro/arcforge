@@ -28,9 +28,8 @@ successful CI run of `main` when the replays ran (a later run of `main`,
 | Windows x64 | `arcforge-x86_64-pc-windows-msvc` | `arcforge-0.1.0-dev-x86_64-pc-windows-msvc.zip` | `15da2c2abad766cd392f6c25fd5fbf94100f2625cd6ce2bd879888a4736a6037` |
 | Windows ARM64 | `arcforge-aarch64-pc-windows-msvc` | `arcforge-0.1.0-dev-aarch64-pc-windows-msvc.zip` | `c9476bdbbaa1ef792e72b42bdbdd6d3f6aecacf6ce787ac952068765f9f59b78` |
 
-The macOS package passed. The Windows packages failed steps 4, 5, 7 and 10;
-the fix is in the same change as this evidence, and the Windows results
-below are of debug builds of that fix (see the Windows section).
+The macOS package passed. The original Windows packages failed steps 4, 5, 7 and 10.
+Both the debug build and the [updated Windows packages](#release-replay) passed.
 
 ## macOS: a 2× display and a 1× display (#682)
 
@@ -121,8 +120,8 @@ kill %1
 
 ## Windows: a 100% monitor and a 150% monitor (#683)
 
-The packaged Windows build failed this check. The fixed build passes every
-step on both architectures.
+The original packages exposed a scaling defect. Both fixed builds pass
+all ten steps on both architectures.
 
 | Item | x64 | ARM64 |
 | --- | --- | --- |
@@ -273,6 +272,29 @@ branch, the optional `ci_run` input selects a CI package instead. It uses
 the three scripts above and
 [`prepare_windows_capture_driver.ps1`](../../scripts/prepare_windows_capture_driver.ps1).
 
+### Release replay
+
+[Run 50609926065](https://github.com/stokaro/arcforge/actions/runs/50609926065)
+tested the 0.2.0-dev portable packages from
+[43996c983](https://github.com/stokaro/arcforge/actions/runs/50604099202).
+The replay driver was `4f60e44ac533ab493ecfae9763e6dc5456b0229d`.
+The same three virtual monitor pairs and OS builds in the table above passed
+all ten steps without an Open retry. The deployment checks in the package
+build are separate from these results.
+
+| Runner | Second display at 150% | Frame at 150% | Back at 100% | After restart on the primary display |
+| --- | --- | --- | --- | --- |
+| Windows 11 ARM64 | 3840 × 2160 | 1926 × 1203 | 1282 × 801 | 1283 × 802 |
+| Server 2025 x64 | 3840 × 2160 | 1926 × 1203 | 1282 × 801 | 1283 × 802 |
+| Server 2025 x64 | 1920 × 1080 | 1732 × 974 | 1153 × 648 | 1155 × 649 |
+
+Each crossing in step 8 changed DPI once. With the smaller display the
+1733 × 974 frame extended below both screens, leaving 880 visible rows in
+the capture. The Settings and Preview frames at 150% measured 1079 × 891
+and 1176 × 860 pixels in every run. The linked images in the earlier table
+show the debug build. Each release artifact has its own `package.json`,
+`moves/replay.json` and 13 PNG frames.
+
 ## What stays unverified
 
 - Text and icon sharpness on real panels: a Retina display, a 1× monitor and
@@ -281,8 +303,7 @@ the three scripts above and
 - Real cables and adapters, and displays connected or removed while
   ArcForge runs.
 - Intel Macs. The macOS replays ran on Apple silicon only.
-- A release build of the Windows fix and a 175% monitor. The fixed Windows
-  replays used debug builds and 150% only.
+- A 175% monitor. The Windows replays used 100% and 150%.
 - Windows 10, where ArcForge has no title band.
 - A recording of each drag. The replays record the window's frame and scale
   every few milliseconds instead.
