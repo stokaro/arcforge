@@ -19,10 +19,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetMenu, GetWindowLongW, GetWindowPlacement,
     GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS,
     SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERSIZEMOVE,
-    WM_EXITSIZEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
-    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
-    WS_MAXIMIZE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_NCCALCSIZE,
+    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -38,8 +37,6 @@ struct State {
     height: Cell<i32>,
     menu_right: Cell<i32>,
     buttons: Cell<i32>,
-    /// Inside the system's move or size loop on the frame.
-    moving: Cell<bool>,
     repaint: Box<dyn Fn()>,
 }
 
@@ -75,7 +72,6 @@ impl TitleBar {
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
             buttons: Cell::new(size.caption_buttons_px),
-            moving: Cell::new(false),
             repaint: Box::new(repaint),
         });
         // SAFETY: Registration is on the owner thread. The boxed state has
@@ -137,11 +133,6 @@ impl TitleBar {
             height_px: self.state.height.get(),
             caption_buttons_px: self.state.buttons.get(),
         }
-    }
-
-    /// Whether the user is moving or resizing the window by its frame.
-    pub fn moving(&self) -> bool {
-        self.state.moving.get()
     }
 
     pub fn set_menu_right(&self, pixels: i32) {
@@ -305,12 +296,6 @@ unsafe extern "system" fn window_message(
     }
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
-        WM_ENTERSIZEMOVE => state.moving.set(true),
-        WM_EXITSIZEMOVE => {
-            state.moving.set(false);
-            // A size that waited for the end of the move is checked now.
-            (state.repaint)();
-        }
         WM_NCCALCSIZE if wparam != 0 && lparam != 0 => {
             let params = lparam as *mut NCCALCSIZE_PARAMS;
             // SAFETY: With wParam true, lParam points to NCCALCSIZE_PARAMS.
