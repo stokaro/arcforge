@@ -666,6 +666,10 @@ fn scan_for_entries_capture_reports_the_read_only_status_after_switching_tabs() 
             assert_eq!(view.inspector_tab, 1);
             assert_eq!(view.error, None);
             assert_eq!(
+                view.damage_warning,
+                Some("The archive's directory is missing or damaged.")
+            );
+            assert_eq!(
                 view.status,
                 "1 entry recovered from local headers · Read-only · “Download.zip”"
             );
@@ -695,7 +699,12 @@ fn scan_for_entries_keeps_the_early_stop_reason_and_unrelated_errors() {
     let shown = frame(&mut workspace);
     assert!(shown.contains("The scan stopped early"));
     assert!(shown.contains("inside a header"));
-    assert!(!shown.contains("The archive's directory is missing"));
+    assert_eq!(
+        shown
+            .matches("The archive's directory is missing or damaged.")
+            .count(),
+        1
+    );
 
     // Reporting other files from the same open request precedes the scan summary.
     workspace.error = Some("Another file could not be opened.".into());
@@ -731,7 +740,44 @@ fn scan_for_entries_opens_a_read_only_recovered_listing() {
     workspace.show_inspector = false;
     let shown = frame(&mut workspace);
     assert!(shown.contains(&workspace.status));
-    assert!(!shown.contains("The archive's directory is missing"));
+    assert_eq!(
+        shown
+            .matches("The archive's directory is missing or damaged.")
+            .count(),
+        1
+    );
+
+    fn has_damage_warning(shape: &egui::Shape, color: egui::Color32) -> bool {
+        match shape {
+            egui::Shape::Text(text) => {
+                text.galley.job.text == "The archive's directory is missing or damaged."
+                    && text
+                        .galley
+                        .job
+                        .sections
+                        .iter()
+                        .any(|section| section.format.color == color)
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().any(|s| has_damage_warning(s, color)),
+            _ => false,
+        }
+    }
+
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1100.0, 680.0),
+        5,
+        vec![],
+    );
+    let warning = context.global_style().visuals.error_fg_color;
+    assert!(
+        output
+            .shapes
+            .iter()
+            .any(|s| has_damage_warning(&s.shape, warning)),
+        "the damage warning must use the active theme's error color"
+    );
     let state = workspace.toolbar_state();
     assert!(state.can_extract_all, "recovered entries can be extracted");
     assert!(

@@ -29,7 +29,9 @@ The same two files exercise the Inspector, filename controls and extraction dial
 
 The 150% and 200% frames show the second display at 2560 × 1440. Each run selected the prepared destination, reached both conflicts, then canceled without replacing either original. All three Windows scales show a vertical scroll bar in **Review notes** even when its text fits. This is the native read-only field. Check the right edge, the bottom action row and the labels at the left of the drop-down lists.
 
-### Scan results after the change
+### Scan results before owner review
+
+On December 20, 2026 the owner chose to retain the red warning that the archive directory is missing or damaged. Show it alongside the count and read-only status. Keep the early stop visible too. The frames below document the earlier version with the count alone.
 
 | State | macOS | Windows | GNOME | Plasma |
 | --- | --- | --- | --- | --- |
@@ -41,6 +43,8 @@ At `457f8d1e9`, the status row shows two recovered entries and the read-only sta
 The Mac frames use an ad hoc Free release in a fresh macOS 26.6.2 VM. The Linux frames use the two Ubuntu sessions and build command below. Repeat with `Recovery.zip` and `Partial.zip`. The Windows frames come from the [installed ARM64 package](https://github.com/stokaro/arcforge/actions/runs/50640841638) at `7ff2c2b50` on Windows 11 Enterprise 25H2, build 26200.10251. The [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50645700330) used the light appearance at 1024 × 768 and 96 dpi. It checked the status row through UI Automation and verified both inputs after closing.
 
 ### Two existing files after the wording change
+
+On December 20, 2026 the owner approved “Choose an action” and “1 of 2 chosen” on Windows and macOS with each system’s own control sizes and layout.
 
 | State | macOS | Windows |
 | --- | --- | --- |

@@ -4,7 +4,7 @@
 
 ![ArcForge](guide/logos/horizontal-color.svg)
 
-The project owner approved this first edition on December 20, 2026. The mark is **15, Curl**. A sleeping orange pangolin curls into a compact ball and a gold pull closes the archive. Keep the nose on the left, the pull at the top and the spaces between the plates clear. The guide covers the companion, document system, lettering and website language. Check product claims against the actual release before publication. The previous Thaw, Crystal Clear and Monolith designs remain historical studies.
+The project owner approved this first edition on December 20, 2026. The mark is **15, Curl**. A sleeping orange pangolin curls into a compact ball and a gold pull closes the archive. Keep the nose on the left, the pull at the top and the spaces between the plates clear. The owner also selected the teal pangolin for Unpacker Free and document icons by format on December 20, 2026. Keep square Breeze documents as an optional KDE theme. The guide covers the companion, document system, lettering and website language. Check product claims against the actual release before publication. The previous Thaw, Crystal Clear and Monolith designs remain historical studies.
 
 ## Read and use the guide
 

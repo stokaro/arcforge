@@ -138,7 +138,7 @@ The existing arch and ingot are a baseline. The new design should make
 compression and extraction visible in one gesture. Keep the identity
 legible when the system removes color or reduces the icon to a few pixels.
 The arc, color and industrial finish are useful points of continuity.
-The owner chooses the final design and the document icon system.
+On December 20, 2026 the owner confirmed the orange Curl for ArcForge, the teal Curl for Unpacker Free and document icons by format. The square Breeze icons are an optional KDE theme. The Windows follow-up offers a yellow zipped folder with the same mark and the format name.
 
 A new mark means new store icons and a new DMG background as well; the
 production work in #863 covers them. Store screenshots show the app window

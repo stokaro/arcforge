@@ -9235,6 +9235,9 @@ impl ArchiveWorkspace {
                     let label = ui.colored_label(ui.visuals().error_fg_color, error);
                     status_announcement::hide_duplicate(&label);
                 }
+                if let Some(warning) = self.damage_warning() {
+                    ui.colored_label(ui.visuals().error_fg_color, warning);
+                }
                 if let Some(snapshot) = self.recovered_listing() {
                     // The first notice explains every recovered listing. Keep a
                     // specific early stop visible even with the Inspector hidden.

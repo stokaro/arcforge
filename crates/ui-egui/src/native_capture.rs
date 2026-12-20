@@ -1267,6 +1267,7 @@ pub struct ReadyScannedInfo {
     /// The disabled-command reasons the Info tab draws.
     pub reasons: Vec<String>,
     pub dirty: bool,
+    pub damage_warning: Option<&'static str>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -2768,6 +2769,7 @@ impl ArchiveWorkspace {
             implementation: super::implementation_row(&document).map(|(_, text)| text),
             reasons: super::unavailable_reasons(capabilities),
             dirty: document.edits.is_dirty(),
+            damage_warning: self.damage_warning(),
             status: self.status.clone(),
             error: self.error.clone(),
         })))

@@ -1356,6 +1356,13 @@ impl ArchiveWorkspace {
         (snapshot.capabilities().format.id == RECOVERED_FORMAT).then_some(snapshot)
     }
 
+    /// Damage belongs to the archive. Keep the warning visible even after
+    /// another command changes the status or clears its own error.
+    pub(super) fn damage_warning(&self) -> Option<&'static str> {
+        self.recovered_listing()
+            .map(|_| "The archive's directory is missing or damaged.")
+    }
+
     /// The Inspector keeps the full explanation. A successful scan is a
     /// status update and must leave errors from the same open request intact.
     pub(super) fn describe_recovered(&mut self) {
