@@ -649,7 +649,16 @@ filesystem module, OS registration or mount command is part of this API.
 
 ### Private copies of compressed members
 
-A `DecodedCache` holds one shared snapshot and a checked read session.
+A `DecodedCache` holds a checked read session. The SDK keeps the shared
+snapshot, so its callers can keep using the listing. The Linux archive
+folder builds the directory index first. `DecodedCache::for_folder` then
+consumes the listing, keeping the snapshot ID, revision, provider, format
+and one row per entry in original order. Each row gives the read capability,
+the file size when known and the end of its name in one string of names.
+Payload IDs still identify duplicate names independently. The provider
+rechecks the requested entries against the current source on every read.
+The folder does not need the editable listing after this step.
+
 The worker supplies both a live file count and a live payload byte limit.
 Use it only for requested payload IDs. A read reports a miss without
 starting a decoder. Preparation checks the whole group, including hits,

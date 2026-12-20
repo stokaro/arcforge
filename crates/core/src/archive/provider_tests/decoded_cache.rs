@@ -473,3 +473,49 @@ fn a_folder_releases_the_listing_without_losing_member_and_source_checks() {
         Err(ArchiveError::SourceChanged)
     );
 }
+
+#[test]
+fn a_folder_reopens_stored_and_deflated_entries_at_their_checked_local_offsets() {
+    // Repeated names with different local extra fields and both forms of
+    // data descriptor must keep their own offsets after the list is gone.
+    let first = b"first".repeat(40_000);
+    let second = b"second".repeat(35_000);
+    let mut stored = EntryFixture::stored(b"same", &first);
+    stored.local_extra = Some(vec![0xca, 0xfe, 2, 0, 7, 9]);
+    stored.descriptor = Some(false);
+    let mut deflated = EntryFixture::deflated(b"same", &second);
+    deflated.local_extra = Some(vec![0xca, 0xfe, 1, 0, 42]);
+    deflated.comment = b"second member".to_vec();
+    deflated.descriptor = Some(true);
+    let mut bad = EntryFixture::deflated(b"same", &second);
+    bad.data[200_000] ^= 0x20; // ZIP records a different checksum for the same length.
+    let file = TempArchive::new(&zip_fixture(&[stored, deflated, bad], b"").bytes);
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let mut cache = DecodedCache::for_folder(
+        file.open(),
+        CacheLimits {
+            max_files: 1,
+            max_bytes: second.len() as u64,
+        },
+        &limits,
+        &cancel,
+    )
+    .unwrap();
+    let stream = StreamLimits::default();
+    for (id, want) in [(1, &second), (0, &first), (1, &second)] {
+        cache.prepare(&[id], &stream, &cancel, &mut |_| {}).unwrap();
+        assert_eq!(
+            cache
+                .read_at(id, 199_993, 12, &limits, &cancel)
+                .unwrap()
+                .unwrap(),
+            &want[199_993..want.len().min(200_005)]
+        );
+    }
+    assert!(matches!(
+        cache.prepare(&[2], &stream, &cancel, &mut |_| {}),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    assert!(cache.member(2, &cancel).unwrap().is_none());
+}

@@ -8,7 +8,7 @@ use super::super::{
 use super::io::BudgetReader;
 use super::{
     ProviderRecord, SourceState, check_session_handle, entry_kind, open_source_reader,
-    pin_data_start, validate_descriptor, validate_local, validate_policy, verify_source,
+    validate_descriptor, validate_local, validate_policy, verify_source,
 };
 
 /// One extraction operation's source cursor, cumulative budgets and validation.
@@ -136,7 +136,6 @@ impl ZipStream<'_> {
                     source.footer.directory_offset,
                 )?;
             }
-            pin_data_start(record, local.data_start)?;
         }
         check_session_handle(&mut self.reader, source)?;
         self.check()
@@ -280,7 +279,6 @@ impl ZipStream<'_> {
             source.footer.directory_offset,
             Some(choice),
         )?;
-        pin_data_start(record, local.data_start)?;
         let mut entry_bytes_written = 0_u64;
         progress(StreamProgress {
             entry_id,
