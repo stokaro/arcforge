@@ -562,6 +562,7 @@ function Start-ArcForge([string]$How, [string]$Path, [string]$Settings) {
     [ordered]@{ process = $process; window = $window; id = $process.Id }
 }
 
+$script:lastOwn = [IntPtr]::Zero
 # A console of the runner, such as the one of wsl.exe on the Arm image, can
 # open and take the front. Put it away and give the front back to the
 # ArcForge window that had it.
@@ -573,7 +574,7 @@ function Press([int]$AppId, [string]$Chord) {
             [AlertDesktop]::Minimize($foreground)
             Start-Sleep -Milliseconds 500
         }
-        if ($script:lastOwn) { [void][ArcForgeDesktop]::SetForegroundWindow($script:lastOwn) }
+        if ($script:lastOwn -ne [IntPtr]::Zero) { [void][ArcForgeDesktop]::SetForegroundWindow($script:lastOwn) }
         try { $null = Wait-For 'ArcForge in front again' { [ArcForgeDesktop]::ForegroundIsProcess($AppId) } 5 } catch { }
     }
     $script:lastOwn = [ArcForgeDesktop]::GetForegroundWindow()
