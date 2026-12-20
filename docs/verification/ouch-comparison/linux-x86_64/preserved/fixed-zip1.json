@@ -1,0 +1,367 @@
+{
+  "input": {
+    "bytes": 6359222,
+    "sha256": "30def17a05febde5291f5cc747dc2375be5b279500196eb6f3f56baa548c0629",
+    "zip_methods": {
+      "store": 332,
+      "deflate": 2155
+    }
+  },
+  "warmups": 4,
+  "elapsed_ns": [
+    {
+      "zip1": 284798319,
+      "fused": 305967980,
+      "ouch": 248567156,
+      "quiet": 247536158
+    },
+    {
+      "ouch": 247787517,
+      "quiet": 257071662,
+      "zip1": 343102842,
+      "fused": 351315609
+    },
+    {
+      "quiet": 293032872,
+      "ouch": 259931827,
+      "zip1": 279480094,
+      "fused": 286741991
+    },
+    {
+      "ouch": 253177703,
+      "zip1": 285450591,
+      "quiet": 262358148,
+      "fused": 293972863
+    },
+    {
+      "zip1": 280644404,
+      "fused": 285702821,
+      "ouch": 255946690,
+      "quiet": 259584233
+    },
+    {
+      "ouch": 257296888,
+      "quiet": 259598751,
+      "zip1": 289918810,
+      "fused": 298277620
+    },
+    {
+      "quiet": 252920189,
+      "ouch": 265384209,
+      "zip1": 282820430,
+      "fused": 292630681
+    },
+    {
+      "ouch": 261302327,
+      "zip1": 281966514,
+      "quiet": 258840559,
+      "fused": 300019191
+    },
+    {
+      "fused": 289841976,
+      "ouch": 250725047,
+      "quiet": 255904585,
+      "zip1": 281503082
+    },
+    {
+      "zip1": 282773046,
+      "quiet": 264799494,
+      "ouch": 254956775,
+      "fused": 301814723
+    },
+    {
+      "ouch": 255999685,
+      "fused": 299964756,
+      "zip1": 281584268,
+      "quiet": 250887594
+    },
+    {
+      "fused": 300059727,
+      "quiet": 258412055,
+      "zip1": 281464200,
+      "ouch": 253530102
+    },
+    {
+      "ouch": 254445236,
+      "zip1": 281145094,
+      "fused": 290642191,
+      "quiet": 267515674
+    },
+    {
+      "quiet": 257208226,
+      "fused": 294886146,
+      "ouch": 254171024,
+      "zip1": 282298726
+    },
+    {
+      "quiet": 256730719,
+      "zip1": 278367907,
+      "fused": 290758137,
+      "ouch": 276593277
+    },
+    {
+      "quiet": 261212996,
+      "fused": 293166259,
+      "zip1": 282201440,
+      "ouch": 274091119
+    },
+    {
+      "zip1": 274033498,
+      "fused": 288835517,
+      "quiet": 259223263,
+      "ouch": 254901347
+    },
+    {
+      "quiet": 253953927,
+      "zip1": 296453763,
+      "ouch": 254059736,
+      "fused": 293435931
+    },
+    {
+      "fused": 298120852,
+      "quiet": 264863551,
+      "ouch": 252968140,
+      "zip1": 284336834
+    },
+    {
+      "zip1": 287198755,
+      "quiet": 277967896,
+      "fused": 369006899,
+      "ouch": 293355031
+    },
+    {
+      "fused": 333007505,
+      "ouch": 261183401,
+      "zip1": 281914720,
+      "quiet": 270884961
+    },
+    {
+      "ouch": 269381365,
+      "fused": 294030323,
+      "quiet": 275139984,
+      "zip1": 286557493
+    },
+    {
+      "fused": 300766536,
+      "zip1": 279014158,
+      "ouch": 260537224,
+      "quiet": 254143477
+    },
+    {
+      "ouch": 249972322,
+      "quiet": 252794998,
+      "fused": 287495548,
+      "zip1": 277867224
+    },
+    {
+      "zip1": 284731928,
+      "ouch": 267602556,
+      "fused": 291188497,
+      "quiet": 274264034
+    },
+    {
+      "quiet": 254638423,
+      "ouch": 257031596,
+      "fused": 287688959,
+      "zip1": 287222051
+    },
+    {
+      "zip1": 281033924,
+      "ouch": 256249810,
+      "quiet": 257898323,
+      "fused": 291638018
+    },
+    {
+      "fused": 288261286,
+      "zip1": 278249641,
+      "quiet": 258108216,
+      "ouch": 253776023
+    }
+  ],
+  "validation": {
+    "zip1": [
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "mismatches": 0
+        }
+      },
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "mismatches": 0
+        }
+      }
+    ],
+    "fused": [
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "mismatches": 0
+        }
+      },
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 0
+          },
+          "mismatches": 0
+        }
+      }
+    ],
+    "ouch": [
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 2163
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 324
+          },
+          "mismatches": 2487
+        }
+      },
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 2163
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 324
+          },
+          "mismatches": 2487
+        }
+      }
+    ],
+    "quiet": [
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 2163
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 324
+          },
+          "mismatches": 2487
+        }
+      },
+      {
+        "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+        "metadata": {
+          "file": {
+            "mode_checked": 2163,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 2163,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 2163
+          },
+          "dir": {
+            "mode_checked": 324,
+            "mode_unavailable": 0,
+            "mode_mismatches": 0,
+            "mtime_checked": 324,
+            "mtime_unavailable": 0,
+            "mtime_mismatches": 324
+          },
+          "mismatches": 2487
+        }
+      }
+    ]
+  }
+}

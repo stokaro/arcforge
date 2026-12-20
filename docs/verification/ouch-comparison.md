@@ -1489,9 +1489,9 @@ it. The Mac split ran at a load of 47 to 93.
   the whole gap of the ZIP create to ouch and 180 of the TAR.GZ create's
   234 ms. The read-back of a TAR.GZ decodes on one thread, and the TAR
   read-back of `rust` takes 331 ms.
-- `--preserve-metadata` creates each folder through a staging folder and
-  sets times and modes on duplicated handles: 20.7 syscalls per TAR entry
-  against 8.8 without it.
+- The original `--preserve-metadata` path made 20.7 system calls per TAR
+  entry against 8.8 without it. See [the follow-up](#restoring-modification-times-and-permissions)
+  for the change to staging and handle use.
 - The TAR create keeps 121 to 132 MiB at its peak and makes 4.1 `statx`
   per entry, and on the laptop takes 2.85 times GNU tar's time.
 - An extraction that the streamed path does not take still lists the
@@ -1573,6 +1573,37 @@ To repeat, use the commands below with a package from the stated
 revision. Use `--max-load 3 --poll 30`, then `--case tar-extract` and
 a fresh output directory to rerun just that case.
 
+
+### Restoring modification times and permissions
+
+[Issue #890](https://github.com/stokaro/arcforge/issues/890) follows up on
+the per-folder work measured above. We reran the same Rust inputs in a
+Debian 13 container on Linux x86_64. The table compares means on this host.
+The afc columns use the same release profile before and after the change.
+The ouch column is the regular command on the final run. Times include
+process startup. Each command wrote a fresh tree.
+
+| Format | afc before | afc after | ouch | After / ouch |
+| --- | ---: | ---: | ---: | ---: |
+| TAR | 3331.5 ms | 2450.6 ms | 2744.2 ms | 0.893 |
+| TAR.GZ | 245.6 ms | 173.4 ms | 209.9 ms | 0.826 |
+| ZIP | 364.6 ms | 289.0 ms | 261.4 ms | 1.106 |
+
+One extraction of the 39,522-entry TAR with metadata went from 817,076
+system calls to 427,703 (10.82 per entry). ZIP went from 93,628
+to 64,941, a 30.6% reduction from the original 93,634. The
+non-preserving path still made about 346,200 and 46,200 calls.
+
+This run missed the ZIP goal by 0.006. On **the same ZIP bytes** in all 24 orders of
+four commands, afc with metadata averaged 282.7 ms and ouch 260.2 ms.
+The ratio was 1.086. A paired bootstrap interval of 1.069 to 1.102 spans
+the 1.10 goal. With this workload a different order or host can change
+which side of the line a run lands on.
+
+Checks of every output file, directory and link found no content or
+metadata discrepancies in the preserving afc extractions. Some tools
+apply a different timestamp policy, so wall time alone does not measure
+the same work. See the [runs, error cases and raw samples](ouch-comparison/linux-x86_64/preserved/README.md).
 
 ## Reproduce
 
