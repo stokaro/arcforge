@@ -1825,15 +1825,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// The window title for Windows and Linux, where the title bar is the
-    /// document's edited indicator: `*name.zip - ArcForge` while edits are
-    /// staged. macOS shows the archive name and the close button's edited dot
-    /// through AppKit instead.
-    /// The part of a frame that must run while the window is minimized or
-    /// covered, when eframe skips the interface: background results, the
-    /// actions after them, and another window's request for rows cut or
-    /// copied here (#55). The
-    /// interface pass runs it again; the second run finds nothing new.
+    /// Drain worker results, including the actions they started, even when
+    /// eframe skips the interface of a minimized or covered window. Other
+    /// windows may also be waiting for rows cut or copied here (#55).
     pub fn poll_background(&mut self, context: &egui::Context) {
         self.poll();
         // A minimized window gets only this pass, and the user who hid it
@@ -1844,8 +1838,13 @@ impl ArchiveWorkspace {
         self.service_file_manager_action(context);
         self.save_opened_recent_archive(context);
         self.poll_transfers(context);
+        self.poll_post_actions(context);
     }
 
+    /// The window title for Windows and Linux, where the title bar is the
+    /// document's edited indicator: `*name.zip - ArcForge` while edits are
+    /// staged. macOS shows the archive name and the close button's edited dot
+    /// through AppKit instead.
     pub fn portable_window_title(&self) -> String {
         let separator = if cfg!(windows) { " - " } else { " — " };
         match &self.document {
@@ -3860,10 +3859,7 @@ impl ArchiveWorkspace {
             ui.visuals_mut().widgets.noninteractive.bg_stroke = egui::Stroke::new(width, separator);
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
-        self.poll();
-        self.service_file_manager_action(ui.ctx());
-        self.save_opened_recent_archive(ui.ctx());
-        self.poll_transfers(ui.ctx());
+        self.poll_background(ui.ctx());
         self.report_clipboard_failures(ui.ctx());
         self.poll_settings();
         self.poll_presets(ui.ctx());
@@ -3882,7 +3878,6 @@ impl ArchiveWorkspace {
         self.poll_help();
         self.poll_desktop_setup();
         self.poll_relocation(ui.ctx());
-        self.poll_post_actions(ui.ctx());
         // The click that ended the inline editor selects its row once the
         // typed name is staged.
         if self.rename_in_flight.is_none()
