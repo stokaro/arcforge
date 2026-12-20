@@ -17,6 +17,10 @@ and explored different ways to show compression and extraction together.
 
 The [new sources](../../assets/brand/guide/art/sources.md) record the prompts, transparency and outputs. The Mac app uses a detailed foreground on forest green. Windows and Linux use a transparent relief with a separate cut for small sizes. [Registration maps](../../assets/brand/README.md#source-artwork-and-deliverables) assign document icons independently of application defaults. The initial brief and studies below record the alternatives considered.
 
+[Inspect the native desktops](../../screenshots/icons/README.md) to compare the
+two Mac editions, Windows file associations before and after the default app
+changes, the GNOME and Plasma themes and the browser favicon.
+
 ## Starting point before the December 20 study
 
 - macOS: `assets/brand/macos/ArcForge.icon` and `ArcForgeUnpackerFree.icon`

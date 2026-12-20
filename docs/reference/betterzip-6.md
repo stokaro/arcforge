@@ -1,5 +1,14 @@
 # Design reference: BetterZip 6 ideas and ArcForge decisions
 
+## Application and document identity
+
+The [December 20 desktop review](../../screenshots/icons/README.md) compares
+two Mac apps in the same Dock and switcher, Windows document associations,
+and GNOME and Plasma MIME icons. The orange curl stays consistent across
+systems. The document's silhouette, format symbol and label take priority
+over the miniature app mark. A separate [square Breeze version](../../assets/brand/README.md#optional-linux-icon-themes)
+lets KDE users keep their familiar archive shape.
+
 ## Direction and source priority
 
 On **2026-11-29** the project owner set the current direction: ArcForge's own interface is the baseline, and the goal is to make it the reference archive manager, better than the tools it learns from. BetterZip 6 remains the richest source of ideas for archive workflows, but ArcForge no longer aims to recreate its appearance. macOS stays the primary visual target, and actual screenshots are required on macOS, Windows and Linux.
