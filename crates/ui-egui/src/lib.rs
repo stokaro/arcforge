@@ -1830,11 +1830,17 @@ impl ArchiveWorkspace {
     /// staged. macOS shows the archive name and the close button's edited dot
     /// through AppKit instead.
     /// The part of a frame that must run while the window is minimized or
-    /// covered, when eframe skips the interface: background results, and
-    /// another window's request for rows cut or copied here (#55). The
+    /// covered, when eframe skips the interface: background results, the
+    /// actions after them, and another window's request for rows cut or
+    /// copied here (#55). The
     /// interface pass runs it again; the second run finds nothing new.
     pub fn poll_background(&mut self, context: &egui::Context) {
         self.poll();
+        // A minimized window gets only this pass, and the user who hid it
+        // waits for the notification of the actions (#785).
+        for actions in std::mem::take(&mut self.actions_ready) {
+            self.run_post_actions(actions, context);
+        }
         self.service_file_manager_action(context);
         self.save_opened_recent_archive(context);
         self.poll_transfers(context);
