@@ -2,6 +2,85 @@
 
 [Issue #103](https://github.com/stokaro/arcforge/issues/103) adds drop targets for Test and chosen presets to the empty window, and Collect Mode, which gathers files copied in other apps into one new archive ([decision](../../docs/decisions/drop-bar.md)).
 
+## Dragging from a file manager
+
+In the Full edition, start with an empty workspace and two saved presets in
+the Drop Bar. Drag `Review.zip` from the file manager to **Test**, keep the
+pointer still and release. Acknowledge the report. Drag `Checklist.txt` to
+**Make ZIP**, cancel the review, then drag `Review.zip` to **Unpack** and
+cancel the destination panel. All the captures below show actual desktops
+and include their window frames. Each pair shows the pointer held over the
+target, then the window that opened on release.
+
+| File manager | Empty window | Test | Make ZIP | Unpack |
+| --- | --- | --- | --- | --- |
+| Files | [Targets](gnome-wayland/01-ready.png) | [Hover](gnome-wayland/02-test-hover.png) · [Report](gnome-wayland/03-test-result.png) | [Hover](gnome-wayland/04-create-hover.png) · [Review](gnome-wayland/05-create-review.png) | [Hover](gnome-wayland/06-extract-hover.png) · [Destination](gnome-wayland/07-extract-destination.png) |
+| Dolphin | [Targets](plasma-wayland/01-ready.png) | [Hover](plasma-wayland/02-test-hover.png) · [Report](plasma-wayland/03-test-result.png) | [Hover](plasma-wayland/04-create-hover.png) · [Review](plasma-wayland/05-create-review.png) | [Hover](plasma-wayland/06-extract-hover.png) · [Destination](plasma-wayland/07-extract-destination.png) |
+
+**Linux.** Ubuntu 26.10 ARM64 at 100% in nested Wayland sessions. GNOME Shell
+51 with Files ran at 1500 × 900. Plasma 6.7.5 with Dolphin ran at 1600 × 1000.
+Each session used a light ArcForge window and a dark file manager. The debug
+binaries were built with `cargo build --locked -p arcforge -p arcforge-cli`
+from the product code at `255f6b0f7`. The two desktops received
+pointer presses, motion and releases. An initial capture on GNOME at
+`457f8d1e9` showed the central drop area lit until the pointer moved again.
+The pointer can now stop on the tile before Files sends the paths. The
+completed test presents one **OK** button on both desktops. No action
+remains for a Cancel button.
+
+### Reproduce the drops
+
+Create the [small review archive](../desktop-control-review/fixtures.py)
+with `python3 screenshots/desktop-control-review/fixtures.py samples`.
+Copy `samples/Review.zip` and a new `Checklist.txt` with the line
+“Update the survey schedule.” into an otherwise empty folder. Use a fresh
+settings directory. The following `settings.json` makes the workspace and
+targets reproducible with `ARCFORGE_PORTABLE_HOME` pointing to that directory.
+
+```json
+{
+  "appearance": "light",
+  "window": {
+    "width": 950,
+    "height": 700
+  },
+  "pane_sizes": {
+    "favorites": 175,
+    "inspector": 250
+  },
+  "favorites_visible": false,
+  "inspector_visible": false,
+  "presets": [
+    {
+      "id": "desk-zip",
+      "name": "Make ZIP",
+      "value": {
+        "version": 1,
+        "kind": "create",
+        "format": "zip"
+      }
+    },
+    {
+      "id": "desk-extract",
+      "name": "Unpack",
+      "value": {
+        "version": 1,
+        "kind": "extract"
+      }
+    }
+  ],
+  "drop_bar_presets": {
+    "desk-zip": true,
+    "desk-extract": true
+  }
+}
+```
+
+Check the ZIP and the text file against their original bytes after canceling.
+The test reads the ZIP in place. The creation review has one item and uses
+the ZIP preset. The extraction preset asks for a destination. Neither canceled
+operation creates output.
+
 ## macOS 26
 
 The full, ad hoc signed ARM64 `ArcForge.app` from `cargo xtask package --release` at `dacdaee7d` ran from /Applications in a disposable Tart VM with macOS 26.6.2 (25G83), light appearance. The frames are unedited 1920 × 1080 desktop PNGs at 1×, with the native menu bar, window and alerts. The script made `~/Samples/Field.zip` with `arcforge-cli create` from `README.md`, `Schedule.html` and `notes.txt`, opened it with `open -a`, and drove the app through System Events: arrow keys in the list, and the File and Edit menus of the menu bar.
@@ -35,4 +114,4 @@ The scenes come from the labeled CI run [50180609073](https://github.com/stokaro
 | Two copied files | [153-collect-mode.png](x86_64-pc-windows-msvc/153-collect-mode.png) | [153-collect-mode.png](x86_64-unknown-linux-gnu/153-collect-mode.png) |
 | New Archive | [154-archive-from-collection.png](x86_64-pc-windows-msvc/154-archive-from-collection.png) | [154-archive-from-collection.png](x86_64-unknown-linux-gnu/154-archive-from-collection.png) |
 
-The capture controller puts `Agenda.txt` and `Collect inputs/Itinerary.txt` on the platform's file clipboard, as File Explorer and a file manager do, and Collect Mode lists both with their folders. New Archive from Collection… opens the platform's own New Archive with "2 items selected". The empty window's tiles, and the drop on a tile, are not captured on these systems.
+The capture controller puts `Agenda.txt` and `Collect inputs/Itinerary.txt` on the platform's file clipboard, as File Explorer and a file manager do, and Collect Mode lists both with their folders. New Archive from Collection… opens the platform's own New Archive with "2 items selected". This earlier run covered Collect Mode. See [the file manager captures](#dragging-from-a-file-manager) for the Drop Bar.

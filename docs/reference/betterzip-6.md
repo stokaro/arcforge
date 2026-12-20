@@ -655,7 +655,9 @@ material lies behind them.
 [Evidence](../../screenshots/macos-shell-failure/README.md).
 
 The conflict review is an attached AppKit sheet on macOS and an owned dialog
-with a system list on Windows. The Arrow keys select an item in the table.
+with a system list on Windows. Both use “Choose an action” for a pending
+item and show how many actions the user has chosen. The Arrow keys select
+an item in the table.
 Tab reaches its action selector and the bulk choices. Back returns to the
 options, Escape cancels, and Extract remains unavailable until the review can
 proceed. Linux uses the same choices in the workspace form. [Extraction
@@ -1715,7 +1717,11 @@ document or its Drop Bar, a separate window of preset targets, and its
 Collect mode takes items copied in Finder. ArcForge keeps the tiles
 in the window without an archive, under its own drop area, so one window
 does both jobs and a drop beside the tiles still opens the archive. Test is
-always the first tile. Collect Mode gathers into a list that New Archive
+always the first tile. On Wayland, a stationary pointer over a tile keeps
+that target while the file manager delivers the file list. The report offers
+one acknowledgment after the test has finished.
+[File manager captures](../../screenshots/drop-bar-collect/README.md#dragging-from-a-file-manager).
+Collect Mode gathers into a list that New Archive
 then reviews, so nothing is written before the user sees the plan. [Decision](../decisions/drop-bar.md)
 
 **Spotlight importer (#104).** BetterZip 6 keeps its importer in
