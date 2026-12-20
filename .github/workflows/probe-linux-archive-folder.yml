@@ -9,42 +9,48 @@ permissions:
   contents: read
 
 jobs:
-  zip64:
+  rpm:
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    container: registry.fedoraproject.org/fedora:44
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Prepare a fresh Fedora container
+        run: |
+          dnf -y --setopt=install_weak_deps=False install git rust cargo rpm-build cpio tar gzip util-linux findutils diffutils
+          cargo -V
+          rustc -vV
+          uname -m
+          rpm --eval '%{_arch}'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: cef5de47e00c10da58a2e8b1ff7fdb014c8ef0dd
           persist-credentials: false
-      - name: Fetch this branch's portable bundle from its packaging run
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: 50665354405
           github-token: ${{ github.token }}
           name: folder-portable-${{ matrix.runner }}
           path: ${{ runner.temp }}/portable
-      - name: Verify the payload
-        working-directory: ${{ runner.temp }}/portable
+      - name: Build an RPM from the same portable payload
         run: |
-          sha256sum --check arcforge-[0-9]*.tar.gz.sha256
-          tar -xf arcforge-[0-9]*.tar.gz
-          grep -F cef5de47e00c10da58a2e8b1ff7fdb014c8ef0dd arcforge-*/BUILD-INFO.json
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends fuse3
-          fusermount3 -V
-          id -u
-      - name: Read through the kernel and check cache eviction
+          git config --global --add safe.directory "$PWD"
+          git status --short
+          git rev-parse HEAD
+          cargo locate-project --workspace
+          ls -la "$RUNNER_TEMP/portable"
+          chmod +x "$RUNNER_TEMP/portable/xtask"
+          "$RUNNER_TEMP/portable/xtask" package-rpm --directory "$RUNNER_TEMP/portable"
+          rpm -qp --requires dist/rpm/*/*.rpm
+      - name: Check RPM dependencies, upgrade, archive operations and removal
         run: |
-          timeout 240s python3 -IBu research/linux-archive-folder/read_mounted.py \
-            "$RUNNER_TEMP"/portable/arcforge-*/afc "$RUNNER_TEMP/result.json"
-      - name: Retain the timing and memory readings
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: folder-stress-${{ matrix.runner }}
-          path: ${{ runner.temp }}/result.json
-          if-no-files-found: error
-          retention-days: 7
+          test ! -e /usr/bin/afc
+          test ! -L /usr/bin/afc
+          bash scripts/make_linux_rpm_predecessor.sh dist/rpm/*/*.rpm "$RUNNER_TEMP/previous"
+          bash scripts/check_linux_rpm_install.sh "$RUNNER_TEMP"/previous/*.rpm dist/rpm/*/*.rpm
