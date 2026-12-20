@@ -421,6 +421,9 @@ ArcForge extracts just the clicked entry into a new folder of its private sessio
 
 Each open gets its own copy. Edits made in the external app are local to that copy. A copy of an ordinary entry stays available when you close or switch archives and is released when ArcForge quits. A decrypted copy is released when its archive closes or another archive opens in the window, and when ArcForge forgets the archive's password. Releasing removes a copy that is as it was written; a copy that was changed, or whose archive is no longer on disk, is asked about first (see below). **Stop** cancels preparation before the system handoff. A successful handoff leaves the copy available even if cancellation arrives during dispatch. On Linux the feature uses `gio open` and the desktop's registered file association.
 
+The [proposal for opening files with their neighbors](decisions/open-related-files.md)
+is deferred. It does not change the current single-file behavior.
+
 ### Temporary copies and recovery
 
 Every file ArcForge hands to another app lives in one recovery root per user in the system's temporary folder: `arcforge-<uid>` on macOS and Linux, `arcforge-sessions` on Windows. Each running ArcForge has a session folder there, `session-<32 hex digits>`, and each copy a folder of its own inside it. The root and the session folders are private to the user: mode 0700 on macOS and Linux, with inherited ACL entries cleared on macOS, and on Windows a protected access list that grants only the current user, inherited by everything created inside. A root that is a link, a reparse point or a folder of another user is refused, and Open in Default App then reports the folder instead of writing elsewhere.
