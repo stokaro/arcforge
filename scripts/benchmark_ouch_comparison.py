@@ -7,6 +7,7 @@ machine, and checks every archive and extracted tree outside the timed runs.
 """
 
 import argparse
+from decimal import Decimal, ROUND_DOWN, ROUND_FLOOR
 import gzip
 import hashlib
 import json
@@ -294,7 +295,15 @@ def archive_metadata(path, form):
         with tarfile.open(path, "r|*") as archive:
             for entry in archive:
                 if entry.isdir() or entry.isfile():
-                    add(entry.name, entry.isdir(), int(entry.mtime), entry.mode)
+                    # tarfile already rounded fractional PAX times to floats.
+                    # Take the stored text at nanosecond precision before
+                    # finding the UTC second, including before the epoch.
+                    seconds = entry.mtime
+                    if "mtime" in entry.pax_headers:
+                        value = Decimal(entry.pax_headers["mtime"])
+                        precise = value.quantize(Decimal("1e-9"), rounding=ROUND_DOWN)
+                        seconds = precise.to_integral_value(rounding=ROUND_FLOOR)
+                    add(entry.name, entry.isdir(), int(seconds), entry.mode)
     return records
 
 
@@ -310,13 +319,15 @@ def extracted_metadata(root, records):
     counts["mismatches"] = 0
     for name, (kind, mtime, mode) in records.items():
         info = (root / name).lstat()
-        if not (stat.S_ISDIR if kind == "dir" else stat.S_ISREG)(info.st_mode):
+        matches = stat.S_ISDIR if kind == "dir" else stat.S_ISREG
+        if not matches(info.st_mode):
             raise ValueError(f"Unexpected output type for {name}")
         safe = None
         if mode is not None and os.name == "posix":
             safe = (mode & 0o755) | (0o700 if kind == "dir" else 0o400)
+        expected_ns = None if mtime is None else mtime * 1_000_000_000
         for field, expected, actual in (("mode", safe, stat.S_IMODE(info.st_mode)),
-                                        ("mtime", mtime, info.st_mtime_ns // 1_000_000_000)):
+                                        ("mtime", expected_ns, info.st_mtime_ns)):
             if expected is None:
                 counts[kind][field + "_unavailable"] += 1
                 continue

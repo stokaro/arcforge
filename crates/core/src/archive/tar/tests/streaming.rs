@@ -787,6 +787,76 @@ fn replacing_and_waiting_entries_take_work_in_proportion_to_their_number() {
     }
 }
 
+fn nested_cut_archive(folder: &Folder) -> PathBuf {
+    let mut raw = Raw::default();
+    raw.directory(Magic::Ustar, "dir/")
+        .file(Magic::Ustar, "dir/first", b"first")
+        .file(Magic::Ustar, "dir/large", &noise(512 * 1024, 17));
+    let bytes = gzip(&raw.end());
+    folder.write("damaged.tar.gz", &bytes[..bytes.len() * 3 / 4])
+}
+
+#[test]
+fn a_damaged_stream_with_metadata_keeps_only_the_complete_file() {
+    let folder = Folder::new();
+    let output = folder.path("out");
+    let stream = streamed(&nested_cut_archive(&folder), &output, &with_metadata()).unwrap();
+    let report = &stream.report;
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|message| message.contains("damaged"))
+    );
+    assert_eq!(report.bytes_written, 5);
+    assert_eq!(report.files_written, 1);
+    assert!(report.incomplete.is_none());
+    assert_eq!(fs::read(output.join("dir/first")).unwrap(), b"first");
+    assert!(!output.join("dir/large").exists());
+    assert_eq!(fs::read_dir(output).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_damaged_stream_never_removes_a_replacement_or_follows_its_parent() {
+    let folder = Folder::new();
+    let path = nested_cut_archive(&folder);
+    for replace_parent in [false, true] {
+        let output = folder.path(if replace_parent { "parent" } else { "file" });
+        let saved = output.join("kept");
+        let target = output.join("dir/large");
+        let mut changed = false;
+        let result = streamed_with(
+            &path,
+            &output,
+            &with_metadata(),
+            &CancellationToken::new(),
+            &mut |p| {
+                if !changed && p.current_entry == Some(2) && p.bytes_written > 5 {
+                    if replace_parent {
+                        fs::rename(output.join("dir"), &saved).unwrap();
+                        let other = folder.path("other");
+                        fs::create_dir(&other).unwrap();
+                        std::os::unix::fs::symlink(other, output.join("dir")).unwrap();
+                    } else {
+                        fs::rename(&target, &saved).unwrap();
+                    }
+                    fs::write(&target, b"replacement").unwrap();
+                    changed = true;
+                }
+            },
+        )
+        .unwrap();
+        assert!(changed);
+        let StreamedExtraction::Extracted(stream) = result else {
+            panic!("expected streaming extraction");
+        };
+        assert_eq!(stream.report.status, ExtractionStatus::Failed);
+        assert_eq!(fs::read(&target).unwrap(), b"replacement");
+    }
+}
+
 #[test]
 fn damage_inside_the_first_member_leaves_the_file_to_the_open() {
     let mut raw = Raw::default();

@@ -80,9 +80,28 @@ def verify(root, entries, preserve):
                 raise ValueError(f"{name} has mode {info.st_mode:o}")
 
 
+def completed_calls(lines):
+    """Join interleaved strace -f records before inspecting return values."""
+    pending = {}
+    for line in lines:
+        unfinished = re.fullmatch(r"(?:(\d+)\s+)?(\w+)(\(.*)<unfinished \.\.\.>", line)
+        if unfinished:
+            pid, name, args = unfinished.groups()
+            pending[pid, name] = name + args.rstrip()
+            continue
+        resumed = re.fullmatch(r"(?:(\d+)\s+)?<\.\.\. (\w+) resumed>(.*)", line)
+        if resumed:
+            pid, name, rest = resumed.groups()
+            prefix = pending.pop((pid, name), None)
+            if prefix is None:
+                continue
+            line = prefix + rest
+        yield line
+
+
 def trace_counts(path):
     counts = collections.Counter()
-    for line in path.read_text().splitlines():
+    for line in completed_calls(path.read_text().splitlines()):
         call = re.match(r"(?:\d+\s+)?([a-z0-9_]+)\(", line)
         if not call:
             continue
@@ -92,6 +111,11 @@ def trace_counts(path):
             counts["payload_readback"] += 1
         if payload and "F_DUPFD" in line:
             counts["payload_duplicate"] += 1
+        if (call.group(1) == "openat2" and "O_EXCL" in line
+                and "RESOLVE_BENEATH" in line and "RESOLVE_NO_SYMLINKS" in line
+                and re.search(r'"project-\d+/folder-\d+/notes-\d+\.txt"', line)
+                and re.search(r"\)\s+=\s+\d+(?:<.*>)?$", line)):
+            counts["created_beneath"] += 1
         if "F_DUPFD" in line:
             counts["duplicate"] += 1
             if re.search(r"\d+<[^>]+/folder-\d+>", line):
@@ -113,7 +137,7 @@ def run(cli, source, entries, preserve, repeats):
             if trial == -1:
                 trace = Path(tmp) / "operations"
                 command = ["strace", "-f", "-qq", "-yy", "-e",
-                           "trace=mkdir,mkdirat,renameat2,unlinkat,fcntl,statx,newfstatat,fstat,fchmod,utimensat",
+                           "trace=openat2,mkdir,mkdirat,renameat2,unlinkat,fcntl,statx,newfstatat,fstat,fchmod,utimensat",
                            "-o", trace, *command]
             start = time.monotonic_ns()
             subprocess.run(command, check=True, stdout=subprocess.DEVNULL, timeout=120)
@@ -153,12 +177,15 @@ def main():
                 raise ValueError("archive changed")
     print(json.dumps(log, indent=2, sort_keys=True))
     if args.check:
-        for case in log["cases"].values():
+        for kind, case in log["cases"].items():
             after = case["preserved"]["calls"]
             if after.get("fchmod", 0) < len(entries):
                 raise ValueError("trace did not cover metadata restoration")
             if after.get("folder_stage", 0) != 1:
                 raise ValueError("expected one shared stage on an eligible private filesystem")
+            if (kind == "tar"
+                    and after.get("created_beneath", 0) != len(entries) - directories):
+                raise ValueError("expected exclusive creation beneath the root for each TAR file")
             if after.get("payload_duplicate", 0):
                 raise ValueError("restoring metadata still duplicates a regular file handle")
             if after.get("leaf_duplicate", 0):

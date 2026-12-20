@@ -2664,55 +2664,88 @@ fn open_path(root: &Dir, path: &str) -> Result<Dir, ArchiveError> {
 /// walk in [`open_path`] then opens the folder, or reports what it
 /// reports, so a refusal reads the same either way.
 fn open_beneath(root: &Dir, path: &str) -> Option<Dir> {
-    // The planned paths are relative, without `.` or `..`; anything else
-    // takes the walk, as every path does on other systems.
+    beneath(root, path, Beneath::Search)
+        .ok()
+        .flatten()
+        .map(Dir::from_std_file)
+}
+
+fn create_beneath(root: &Dir, path: &str) -> io::Result<Option<File>> {
+    Ok(beneath(root, path, Beneath::Create)?.map(File::from_std))
+}
+
+#[derive(Clone, Copy)]
+enum Beneath {
+    Search,
+    Create,
+}
+
+/// Open an existing directory or create an exclusive, private file in one
+/// lookup. Only fall back for unsupported calls and paths that need a walk.
+/// In particular, never retry a creation that found a conflicting name.
+fn beneath(root: &Dir, path: &str, intent: Beneath) -> io::Result<Option<std::fs::File>> {
     if path.is_empty()
         || path
             .split('/')
             .any(|component| matches!(component, "" | "." | ".."))
     {
-        return None;
+        return Ok(None);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use rustix::fs::{Mode, OFlags};
+        use rustix::io::Errno;
 
-        use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
-        // A kernel before 5.6 has no `openat2`: ask once.
-        static MISSING: AtomicBool = AtomicBool::new(false);
-        if MISSING.load(Ordering::Relaxed) {
-            return None;
-        }
-        // The flags cap-std opens each component with, for the whole path.
-        let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let resolve =
-            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
-        match openat2(root, path, flags, Mode::empty(), resolve) {
-            Ok(fd) => Some(Dir::from_std_file(fd.into())),
-            Err(rustix::io::Errno::NOSYS) => {
-                MISSING.store(true, Ordering::Relaxed);
-                None
+        #[cfg(target_os = "linux")]
+        let search = OFlags::PATH | OFlags::DIRECTORY;
+        #[cfg(target_os = "macos")]
+        let search = OFlags::RDONLY | OFlags::DIRECTORY;
+        let (flags, mode) = match intent {
+            Beneath::Search => (search, Mode::empty()),
+            Beneath::Create => (
+                OFlags::RDWR | OFlags::CREATE | OFlags::EXCL,
+                Mode::RUSR | Mode::WUSR,
+            ),
+        };
+        let flags = flags | OFlags::CLOEXEC;
+        #[cfg(target_os = "linux")]
+        let result = {
+            use rustix::fs::{ResolveFlags, openat2};
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static MISSING: AtomicBool = AtomicBool::new(false);
+            if MISSING.load(Ordering::Relaxed) {
+                return Ok(None);
             }
-            Err(_) => None,
+            let resolve =
+                ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+            match openat2(root, path, flags | OFlags::NOFOLLOW, mode, resolve) {
+                Err(Errno::NOSYS) => {
+                    MISSING.store(true, Ordering::Relaxed);
+                    return Ok(None);
+                }
+                // A sandbox can deny openat2. Keep the existing component walk.
+                Err(Errno::PERM) => return Ok(None),
+                result => result,
+            }
+        };
+        #[cfg(target_os = "macos")]
+        let result = {
+            if !nofollow_any() {
+                return Ok(None);
+            }
+            // NOFOLLOW_ANY also covers the leaf. Adding NOFOLLOW is invalid.
+            rustix::fs::openat(root, path, flags | OFlags::NOFOLLOW_ANY, mode)
+        };
+        match result {
+            Ok(fd) => Ok(Some(fd.into())),
+            Err(Errno::NAMETOOLONG) => Ok(None),
+            Err(error) => Err(error.into()),
         }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use rustix::fs::{Mode, OFlags, openat};
-        if !nofollow_any() {
-            return None;
-        }
-        // `O_NOFOLLOW_ANY` refuses a link at the last component too; with
-        // `O_NOFOLLOW` beside it the call fails with `EINVAL`. It allows
-        // `..`, which the check above leaves out.
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW_ANY | OFlags::CLOEXEC;
-        let fd = openat(root, path, flags, Mode::empty()).ok()?;
-        Some(Dir::from_std_file(fd.into()))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = root;
-        None
+        let _ = (root, intent);
+        Ok(None)
     }
 }
 

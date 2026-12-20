@@ -140,12 +140,24 @@ class RoundTrip(unittest.TestCase):
         self.assertEqual(check["dir"]["mtime_checked"], 4)
         self.assertEqual(check["file"]["mode_checked"], 2)
         self.assertEqual(check["mismatches"], 0)
-        os.utime(path / "empty", (1_500_000_003, 1_500_000_003))
+        shifted = 1_500_000_000_500_000_000
+        os.utime(path / "empty", ns=(shifted, shifted))
         (path / "README.md").chmod(0o640)
         check = bench.extracted_metadata(self.root, records)
         self.assertEqual(check["dir"]["mtime_mismatches"], 1)
         self.assertEqual(check["file"]["mode_mismatches"], 1)
         self.assertEqual(check["mismatches"], 2)
+
+    def test_tar_metadata_reads_fractional_pax_seconds_before_rounding(self):
+        path = self.root / "decimal.tar"
+        with tarfile.open(path, "w", format=tarfile.PAX_FORMAT) as out:
+            for name, value in (("after", "1700000000.999999999"), ("before", "-1.25")):
+                entry = tarfile.TarInfo(name)
+                entry.pax_headers = {"mtime": value}
+                out.addfile(entry)
+        records = bench.archive_metadata(path, "tar")
+        self.assertEqual(records["after"][1], 1_700_000_000)
+        self.assertEqual(records["before"][1], -2)
 
     def test_zip_uses_explicit_utc_and_safe_permissions(self):
         path = self.root / "input.zip"
