@@ -631,6 +631,81 @@ fn the_open_failure_waits_for_an_existing_native_picker() {
     assert!(workspace.open_failure.is_none());
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn scan_for_entries_capture_reports_the_read_only_status_after_switching_tabs() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let bytes = stored_zip_entries(&[(b"one.txt", b"first")]);
+    let directory = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    fs::write(fixture.directory.join("Download.zip"), &bytes[..directory]).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        filesystem: Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap()),
+        filesystem_initialized: true,
+        ..ArchiveWorkspace::default()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    for pass in 0.. {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1280.0, 800.0),
+            pass,
+            vec![],
+        );
+        if let Some(ready) = workspace
+            .prepare_native_capture(Scene::ScannedInfo, &context, &fixture.path)
+            .unwrap()
+        {
+            let ReadyScene::ScannedInfo(view) = ready else {
+                panic!("expected the recovered listing");
+            };
+            assert_eq!(view.entries, 1);
+            assert_eq!(view.inspector_tab, 1);
+            assert_eq!(view.error, None);
+            assert_eq!(
+                view.status,
+                "1 entry recovered from local headers · Read-only · “Download.zip”"
+            );
+            return;
+        }
+        assert!(Instant::now() < deadline, "the scan did not finish");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn scan_for_entries_keeps_the_early_stop_reason_and_unrelated_errors() {
+    let context = egui::Context::default();
+    let mut bytes = incomplete();
+    bytes.extend_from_slice(b"PK\x03\x04");
+    let (fixture, mut workspace, _) = failed_open(&bytes, None, &context);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("the scan is offered");
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ScanEntries), &context);
+    finish_job(&mut workspace);
+
+    assert_eq!(workspace.error, None);
+    assert!(workspace.status.contains("Read-only"));
+    assert!(workspace.status.contains("Partial scan"));
+    workspace.show_inspector = false;
+    let shown = frame(&mut workspace);
+    assert!(shown.contains("The scan stopped early"));
+    assert!(shown.contains("inside a header"));
+    assert!(!shown.contains("The archive's directory is missing"));
+
+    // Reporting other files from the same open request precedes the scan summary.
+    workspace.error = Some("Another file could not be opened.".into());
+    workspace.describe_recovered();
+    let shown = frame(&mut workspace);
+    assert!(shown.contains("Another file could not be opened."));
+    assert!(shown.contains("The scan stopped early"));
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
 #[test]
 fn scan_for_entries_opens_a_read_only_recovered_listing() {
     let context = egui::Context::default();
@@ -645,17 +720,18 @@ fn scan_for_entries_opens_a_read_only_recovered_listing() {
     let document = workspace.document.as_ref().expect("recovered entries");
     assert_eq!(document.snapshot.entries.len(), 2);
     assert_eq!(document.snapshot.capabilities().format.id, "zip-recovered");
-    assert!(
-        workspace
-            .status
-            .starts_with("2 entries recovered from “fixture.zip”")
+    assert_eq!(document.snapshot.warnings.len(), 1);
+    assert!(document.snapshot.warnings[0].contains("recovered from local headers"));
+    assert_eq!(workspace.error, None);
+    assert!(workspace.status_bar_visible());
+    assert_eq!(
+        workspace.status,
+        "2 entries recovered from local headers · Read-only · “fixture.zip”"
     );
-    assert!(
-        workspace
-            .error
-            .as_deref()
-            .is_some_and(|error| error.contains("recovered from local headers"))
-    );
+    workspace.show_inspector = false;
+    let shown = frame(&mut workspace);
+    assert!(shown.contains(&workspace.status));
+    assert!(!shown.contains("The archive's directory is missing"));
     let state = workspace.toolbar_state();
     assert!(state.can_extract_all, "recovered entries can be extracted");
     assert!(

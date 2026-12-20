@@ -23,7 +23,8 @@ use std::task::{Context as TaskContext, Poll, Waker};
 use arcforge_core::access::{Access, Use};
 use arcforge_core::archive::source::Interpretation;
 use arcforge_core::archive::{
-    ArchiveError, ArchivePassword, OpenDiagnosis, OpenFailure, UnsupportedLayout, diagnose_open,
+    ArchiveError, ArchivePassword, ArchiveSnapshot, OpenDiagnosis, OpenFailure, RECOVERED_FORMAT,
+    UnsupportedLayout, diagnose_open,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -1350,24 +1351,26 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Once a scan's entries are shown, say what they are.
+    pub(super) fn recovered_listing(&self) -> Option<&ArchiveSnapshot> {
+        let snapshot = &self.document.as_ref()?.snapshot;
+        (snapshot.capabilities().format.id == RECOVERED_FORMAT).then_some(snapshot)
+    }
+
+    /// The Inspector keeps the full explanation. A successful scan is a
+    /// status update and must leave errors from the same open request intact.
     pub(super) fn describe_recovered(&mut self) {
-        let Some(document) = &self.document else {
+        let Some(snapshot) = self.recovered_listing() else {
             return;
         };
-        if document.snapshot.capabilities().format.id != "zip-recovered" {
-            return;
-        }
-        let count = document.snapshot.entries.len();
+        let prefix = if snapshot.warnings.len() > 1 {
+            "Partial scan · "
+        } else {
+            ""
+        };
         self.status = format!(
-            "{} recovered from “{}” · Read-only; extract what you need",
-            if count == 1 {
-                "1 entry".to_owned()
-            } else {
-                format!("{count} entries")
-            },
-            archive_label(document.snapshot.path())
+            "{prefix}{} recovered from local headers · Read-only · “{}”",
+            super::counted(snapshot.entries.len() as u64, "entry", "entries"),
+            archive_label(snapshot.path()),
         );
-        self.error = Some(document.snapshot.warnings.join(" "));
     }
 }

@@ -2317,7 +2317,12 @@ fn validate_scanned_info_state(value: &Value) -> Result<()> {
             .is_some_and(|id| !id.is_empty())
         && value["provider"] == "zip-scan"
         && value["format"] == "zip-recovered"
-        && value["entry_count"].as_u64().is_some_and(|count| count > 0)
+        && value["entry_count"].as_u64().is_some_and(|count| {
+            let noun = if count == 1 { "entry" } else { "entries" };
+            count > 0
+                && value["workspace_status"]
+                    == format!("{count} {noun} recovered from local headers · Read-only · “{INCOMPLETE_FIXTURE}”")
+        })
         && value["inspector_tab"] == 1
         && value["inspector_visible"] == true
         && value["implementation"] == "Native Rust, bundled"
@@ -2329,15 +2334,12 @@ fn validate_scanned_info_state(value: &Value) -> Result<()> {
             })
         })
         && value["document_dirty"] == false
-        // A scan always reports where its names and sizes came from.
-        && value["workspace_error"]
-            .as_str()
-            .is_some_and(|notice| notice.contains("recovered from local headers"))
+        && value.get("workspace_error") == Some(&Value::Null)
     {
         Ok(())
     } else {
         Err(format!(
-            "the scanned archive capture lacks the Info tab with the implementation and saving reason: {value}"
+            "expected the scanned Info tab, its saving reason and a read-only status without an error: {value}"
         )
         .into())
     }
@@ -8832,17 +8834,30 @@ mod tests {
         info["implementation"] = json!("Native Rust, bundled");
         info["unavailable_reasons"] = json!(["ZIP (recovered entries) does not support saving."]);
         info["document_dirty"] = json!(false);
-        info["workspace_error"] = json!(
-            "14 entries were recovered from local headers. The archive's directory is missing or damaged."
-        );
+        info["workspace_status"] =
+            json!("3 entries recovered from local headers · Read-only · “Download.zip”");
+        info["workspace_error"] = json!(null);
         assert!(validate_scene(&info, "65-scanned-archive-info", None, [1280, 800]).is_ok());
+        let mut missing = info.clone();
+        missing.as_object_mut().unwrap().remove("workspace_error");
+        assert!(validate_scene(&missing, "65-scanned-archive-info", None, [1280, 800]).is_err());
         for (key, value) in [
             ("provider", json!("zip-rs")),
             ("inspector_tab", json!(0)),
             ("implementation", json!(null)),
             ("unavailable_reasons", json!([])),
             ("workspace_error", json!("refused")),
-            ("workspace_error", json!(null)),
+            (
+                "workspace_error",
+                json!("3 entries recovered from local headers"),
+            ),
+            (
+                "workspace_status",
+                json!("3 entries recovered from local headers"),
+            ),
+            ("workspace_status", json!("Read-only")),
+            ("workspace_status", json!(null)),
+            ("entry_count", json!(14)),
         ] {
             let mut invalid = info.clone();
             invalid[key] = value;

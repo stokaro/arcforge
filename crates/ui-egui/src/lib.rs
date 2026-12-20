@@ -9235,6 +9235,13 @@ impl ArchiveWorkspace {
                     let label = ui.colored_label(ui.visuals().error_fg_color, error);
                     status_announcement::hide_duplicate(&label);
                 }
+                if let Some(snapshot) = self.recovered_listing() {
+                    // The first notice explains every recovered listing. Keep a
+                    // specific early stop visible even with the Inspector hidden.
+                    for warning in snapshot.warnings.iter().skip(1) {
+                        ui.label(escape_display(warning));
+                    }
+                }
                 if let Some(waiting) = self.system_open_waiting() {
                     ui.label(waiting);
                 }
@@ -9439,6 +9446,7 @@ impl ArchiveWorkspace {
         self.archive_drag_writing()
             || !cfg!(target_os = "macos")
             || self.newer_settings_notice_visible()
+            || self.recovered_listing().is_some()
             || self.error.is_some()
             || self.system_open.is_some()
             || self.source_changed
