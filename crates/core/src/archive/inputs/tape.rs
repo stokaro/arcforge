@@ -78,8 +78,16 @@ impl Spill {
 }
 
 fn scratch_inside(sources: &[std::path::PathBuf], scratch: &std::path::Path) -> bool {
-    let Ok(scratch) = scratch.canonicalize() else {
-        return true;
+    let scratch = match scratch.canonicalize() {
+        Ok(path) => path,
+        // A new recovery root will be created inside its existing parent.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let Some(parent) = scratch.parent().and_then(|p| p.canonicalize().ok()) else {
+                return true;
+            };
+            parent
+        }
+        Err(_) => return true,
     };
     sources.iter().any(|source| {
         // A selected link is archived as a link. Do not follow it.
@@ -131,10 +139,12 @@ impl<T: Serialize + DeserializeOwned> Tape<T> {
         // Creating scratch below a selected folder changes its stamp and
         // could even include our own session in the scan. Use the reviewed
         // plan's in-memory storage for both passes in that case.
-        if scratch_inside(sources, &std::env::temp_dir()) {
-            Self::in_memory(0)
-        } else {
+        if crate::archive::temporary::process_storage()
+            .is_ok_and(|mut roots| roots.all(|root| !scratch_inside(sources, &root)))
+        {
             Self::new()
+        } else {
+            Self::in_memory(0)
         }
     }
 
@@ -157,14 +167,22 @@ impl<T: Serialize + DeserializeOwned> Tape<T> {
             return Err(too_large());
         }
         if !self.current.is_empty() && self.used + size > self.limit {
-            self.flush()?;
+            self.flush_page()?;
         }
         self.current.push(row);
         self.used += size;
         Ok(())
     }
 
-    pub(super) fn flush(&mut self) -> Result<(), ArchiveError> {
+    /// A completed sorted run cannot reuse the write buffer. Release it
+    /// before the run waits for its merge or for a child directory.
+    pub(super) fn finish_run(&mut self) -> Result<(), ArchiveError> {
+        self.flush_page()?;
+        self.current = Vec::new();
+        Ok(())
+    }
+
+    fn flush_page(&mut self) -> Result<(), ArchiveError> {
         if self.current.is_empty() {
             return Ok(());
         }
@@ -273,6 +291,15 @@ mod tests {
             ));
             assert!(!folder.exists());
         });
+    }
+
+    #[test]
+    fn completed_runs_release_the_write_page_before_merging() {
+        let mut run = Tape::new();
+        run.push(1_u32, 0).unwrap();
+        run.finish_run().unwrap();
+        assert_eq!(run.current.capacity(), 0);
+        assert_eq!(run.rows().unwrap().next().unwrap().unwrap(), 1);
     }
 
     #[test]

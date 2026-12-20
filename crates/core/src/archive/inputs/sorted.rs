@@ -43,7 +43,7 @@ impl<T: Row> Sorted<T> {
             run.push(row, heap)?;
         }
         self.bytes = 0;
-        run.flush()?;
+        run.finish_run()?;
         for slot in &mut self.runs {
             let Some(left) = slot.take() else {
                 *slot = Some(run);
@@ -109,7 +109,7 @@ fn merge<T: Row>(
         let heap = row.heap();
         result.push(row, heap)?;
     }
-    result.flush()?;
+    result.finish_run()?;
     Ok(result)
 }
 

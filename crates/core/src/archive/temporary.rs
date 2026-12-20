@@ -63,6 +63,7 @@ pub use copy::{
     CopyOptions, CopyOrigin, CopyState, EditorCopy, EditorVersion, Released, RemoveFailure,
     Sensitivity, TemporaryCopy, Unkept, Unremoved, record_editor_save,
 };
+pub(super) use folder::process_storage;
 pub use folder::{PrivateFolder, end_process_session, process_session, use_process_root};
 #[cfg(not(target_os = "macos"))]
 pub(crate) use save::dir_identity;
