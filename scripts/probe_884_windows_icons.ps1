@@ -198,125 +198,55 @@ function End-Review {
     throw "Application is still open"
 }
 
-Start-Review 'Review.zip'
-Save-UI '01-workspace'
-Press-Element (Wait-For 'Notes.txt' { Find-Row $workspace 'Notes.txt' } 14)
-Save-UI '02-file'
-Inspect 'checksum' {
-    Select-Tab 'Info'
-    Save-UI '03-inspector' 110
-    Press-Element (Find-Named $workspace 'Checksum algorithm')
-    Save-View '04-checksums'
-    Send-Chord $app.Id 'Escape'
-    Start-Sleep -Milliseconds 350
-    $obs.checksumFocus=[System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name
-}
-Select-Tab 'File'
-Save-UI '05-return' 80
-Inspect 'inspector' {
-    Page-Inspector -2400
-    Save-UI '06-closed'
-    if(!(Press-Optional 'Filename and archive metadata')) {throw 'Missing disclosure'}
-    Start-Sleep -Milliseconds 500
-    Page-Inspector -1440
-    Save-UI '07-open'
-    if(!(Press-Optional "Override this entry's filename interpretation")) {throw 'Missing checkbox'}
-    Save-UI '08-encoding'
-    Press-Element (Find-Typed $workspace 'Filename encoding' ([System.Windows.Automation.ControlType]::ComboBox))
-    Save-View '09-encoding-menu'
-    Send-Chord $app.Id 'Home'
-    Start-Sleep -Milliseconds 160
-    Send-Chord $app.Id 'Down'
-    Send-Chord $app.Id 'Enter'
-    Save-UI '09-step' 930
-    Press-Element (Find-Typed $workspace 'Apply' ([System.Windows.Automation.ControlType]::Button))
-    Save-UI '09-choice' 1250
-    Page-Inspector -2300
-    Save-UI '09-inspector'
-    Press-Element (Find-Typed $workspace 'Filename encoding' ([System.Windows.Automation.ControlType]::ComboBox))
-    Save-View '09-inspector-menu'
-    Send-Chord $app.Id 'Escape'
+function Click-PanelItem([IntPtr]$h, $b){
+    if (!$b) { throw 'Target on the active panel was missing' }
+    $r=$b.Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($h,[int]($r.Left+$r.Width/2),[int]($r.Top+$r.Height/2),$true)
     Start-Sleep -Milliseconds 400
-    Send-Chord $app.Id 'Space'
-    Save-View '09-focus'
-    Send-Chord $app.Id 'Escape'
 }
-Close-Sheets
-Inspect 'command-list' {
-    Focus-Window $workspace
-    Send-Chord $app.Id 'Ctrl+Shift+P'
-    Save-UI '10-commands' 1120
-    Send-Chord $app.Id 'Tab'
-    Send-Chord $app.Id 'End'
-    Save-UI '11-commands-last'
-    Send-Chord $app.Id 'Escape'
-    Save-UI '12-closed'
-}
-Close-Sheets
-Inspect 'review' {
-    Open-Command 'Filename encoding'
-    Save-UI '13-review'
-    $front = [ArcForgeDesktop]::GetForegroundWindow()
-    $button = Find-Typed $front 'Filename encoding' ([System.Windows.Automation.ControlType]::ComboBox)
-    if($button) {
-        $bounds=$button.Current.BoundingRectangle
-        [ArcForgeDesktop]::ClickAt($front, [int]($bounds.Left+$bounds.Width/2),[int]($bounds.Top+$bounds.Height/2),$true)
-        Save-View '14-review-menu'
-        Send-Chord $app.Id 'Escape'
-    }
-    Send-Chord $app.Id 'Escape'
-}
-Close-Sheets
-
+Start-Review 'Review.zip'
+Save-View '01'
 Inspect 'extract' {
     Focus-Window $workspace
     Open-Command 'extract all'
-    Save-View '15-folder'
-    if([ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow()) -notmatch 'folder'){throw 'Expected directory dialog'}
-    Send-Chord $app.Id 'Alt+N'
-    Start-Sleep -Milliseconds 220
-    Send-Chord $app.Id 'Ctrl+A'
-    [ArcForgeDesktop]::TypeText($app.Id, "$fixtures\Extracted")
-    Send-Chord $app.Id 'Enter'
-    Start-Sleep -Milliseconds 1300
+    Save-UI '15-folder'
+    $h=[ArcForgeDesktop]::GetForegroundWindow()
+    if ([ArcForgeDesktop]::Title($h) -notmatch 'folder'){throw 'Expected directory dialog'}
+    $item=Find-Named $h 'Extracted'
+    Click-PanelItem $h $item
+    Send-Chord 0 'Enter'
+    Save-View '15-enter' 1250
     if([ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow()) -match 'folder'){
-        Send-Chord $app.Id 'Enter'
+        $h=[ArcForgeDesktop]::GetForegroundWindow()
+        Click-PanelItem $h (Find-Named $h 'Select Folder')
     }
-    Save-UI '16-options' 1780
+    Save-UI '16-options' 1950
     $front=[ArcForgeDesktop]::GetForegroundWindow()
-    if ([ArcForgeDesktop]::Title($front) -match 'Extract' -and (Find-Named $front 'Continue')) {
-        Send-Chord $app.Id 'Enter'
-        Save-UI '17-conflicts' 1670
+    if ([ArcForgeDesktop]::Title($front) -notmatch 'Extract' -or $front -eq $workspace) {throw 'Expected extraction options'}
+    $combos=(Get-Root $front).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.PropertyCondition]::new(
+      [System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ComboBox))
+    if($combos.Count -lt 2){ throw 'Expected placement' }
+    Click-PanelItem $front $combos[1]
+    Send-Chord 0 'Home'
+    Send-Chord 0 'Enter'
+    Save-UI '16-direct' 850
+    $continue = Find-Named $front 'Continue'
+    if(!$continue){ $continue = Find-Named $front 'Next' }
+    if ($continue) {Click-PanelItem $front $continue} else { Send-Chord $app.Id 'Enter' }
+    Save-UI '17-confirm' 1500
+    $prompt = [ArcForgeDesktop]::GetForegroundWindow()
+    $extract = Find-Named $prompt 'Extract'
+    if($extract -and !$extract.Current.IsEnabled){ Save-UI '17-conflicts' 650 }
+    elseif($extract -and $prompt -ne $workspace){
+        Click-PanelItem $prompt $extract
+        Save-UI '17-conflicts' 1800
     }
-    Send-Chord $app.Id 'Escape'
+    Send-Chord 0 'Escape'
 }
 Close-Sheets
-
-End-Review
-Inspect 'empty' {
-    Start-Review 'Blank'
-    Save-UI '18-empty'
-    End-Review
+$original = Get-Content -Raw -LiteralPath "$fixtures\Extracted\Notes.txt"
+if($original.Trim() -ne 'Existing file.' -or (Get-Content -Raw -LiteralPath "$fixtures\Extracted\Drawings\Guide.txt").Trim() -ne 'Existing guide.') {
+    throw 'The target files changed'
 }
-Inspect 'split' {
-    Start-Review 'Field.z01' 220
-    Save-UI '19-archive'
-    Select-Tab 'Info'
-    Save-UI '20-volumes'
-    Select-Tab 'File'
-    Save-UI '21-return'
-    End-Review
-}
-Inspect 'scan' {
-    Start-Review 'Recovery.zip'
-    Save-UI '22-repair'
-    $h=[ArcForgeDesktop]::GetForegroundWindow()
-    $b=Find-Named $h 'Scan for entries'
-    if ($null -eq $b) { $b=Find-Named $h 'Scan for Entries' }
-    if ($b) {
-        $r=$b.Current.BoundingRectangle
-        [ArcForgeDesktop]::ClickAt($h,[int]($r.Left+$r.Width/2),[int]($r.Top+$r.Height/2),$true)
-        Save-UI '23-recovered' 1550
-    }
-}
+$obs.originals='Both existing files kept their content.'
 $obs | ConvertTo-Json -Depth 9 | Set-Content "$out\report.json"
