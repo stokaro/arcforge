@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
@@ -79,12 +79,7 @@ fn timestamp(seconds: i64) -> Option<SystemTime> {
 impl Volume {
     pub fn open(path: &Path, cancel: &CancellationToken) -> Result<Self, ArchiveError> {
         let limits = ArchiveLimits::user_started();
-        let snapshot = Arc::new(open_archive(
-            path,
-            &FilenamePolicy::default(),
-            &limits,
-            cancel,
-        )?);
+        let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)?;
         let entries = snapshot.entries.len() as u64;
         let index = FolderIndex::build(
             &snapshot,
@@ -93,7 +88,7 @@ impl Volume {
             cancel,
         )?;
         let metadata = fs::metadata(path).map_err(|_| ArchiveError::SourceChanged)?;
-        let cache = DecodedCache::new(snapshot, CACHE, &limits, cancel)?;
+        let cache = DecodedCache::for_folder(snapshot, CACHE, &limits, cancel)?;
         Ok(Self {
             index,
             reads: cache.direct_reads().clone(),
