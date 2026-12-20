@@ -117,6 +117,37 @@ impl NewTree {
 
     /// Keep a separate local stage when inheritance could differ or when
     /// the two directories cannot be proved to share their mount policy.
+    #[cfg(target_os = "linux")]
+    fn compatible(scratch: &Dir, parent: &Dir) -> io::Result<bool> {
+        use rustix::fs::{AtFlags, StatxAttributes, StatxFlags, statx};
+
+        // Use the live values on both sides for every rename. One statx
+        // supplies group inheritance, mount and encryption together. If
+        // any required field is unavailable, keep the parent-local stage.
+        let fields = StatxFlags::MNT_ID | StatxFlags::MODE | StatxFlags::GID;
+        let inspect = |dir: &Dir| statx(dir, "", AtFlags::EMPTY_PATH, fields);
+        let from = inspect(scratch)?;
+        let into = inspect(parent)?;
+        if (from.stx_mask & into.stx_mask) & fields.bits() != fields.bits()
+            || from.stx_mnt_id != into.stx_mnt_id
+            || from.stx_dev_major != into.stx_dev_major
+            || from.stx_dev_minor != into.stx_dev_minor
+            || from.stx_gid != into.stx_gid
+            || (from.stx_mode ^ into.stx_mode) & 0o2000 != 0
+            || (from.stx_attributes | into.stx_attributes).contains(StatxAttributes::ENCRYPTED)
+        {
+            return Ok(false);
+        }
+        // O_PATH cannot answer either query. Use one readable handle
+        // per side for the project flag and default ACL.
+        let from = scratch.open(".")?;
+        let into = parent.open(".")?;
+        Ok(linux_project_flags(&from) == Some(false)
+            && linux_project_flags(&into) == Some(false)
+            && super::read_default_acl(&from)? == super::read_default_acl(&into)?)
+    }
+
+    #[cfg(not(target_os = "linux"))]
     fn compatible(scratch: &Dir, parent: &Dir) -> io::Result<bool> {
         use cap_std::fs::MetadataExt;
         let from = scratch.dir_metadata()?;
@@ -126,10 +157,6 @@ impl NewTree {
         }
         let volume = Volume::of(parent)?;
         if !volume.allows_shared_directory() || volume != Volume::of(scratch)? {
-            return Ok(false);
-        }
-        #[cfg(target_os = "linux")]
-        if super::linux_default_acl(scratch)? != super::linux_default_acl(parent)? {
             return Ok(false);
         }
         // On macOS publication reads the actual parent's ACL for each folder.
@@ -480,12 +507,19 @@ fn linux_encrypted(dir: &Dir) -> bool {
 
 #[cfg(target_os = "linux")]
 fn linux_project_inherit(dir: &Dir) -> Option<bool> {
-    use rustix::fs::{IFlags, Mode, OFlags, ioctl_getflags, openat};
-    use rustix::io::Errno;
+    use rustix::fs::{Mode, OFlags, openat};
     // FS_IOC_GETFLAGS needs a readable descriptor; cap-std holds O_PATH.
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let readable = openat(dir, ".", flags, Mode::empty()).ok()?;
-    match ioctl_getflags(&readable) {
+    linux_project_flags(&readable)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_project_flags(readable: &impl std::os::fd::AsFd) -> Option<bool> {
+    use rustix::fs::{IFlags, ioctl_getflags};
+    use rustix::io::Errno;
+
+    match ioctl_getflags(readable) {
         Ok(flags) => Some(flags.contains(IFlags::PROJECT_INHERIT)),
         // A file system without inode flags has no project quota.
         Err(Errno::NOTTY | Errno::OPNOTSUPP | Errno::INVAL) => Some(false),

@@ -5449,14 +5449,18 @@ fn linux_mount_inherits_group(mounts: &[u8], id: &[u8]) -> Option<bool> {
 /// The default ACL of `folder`, which new entries in it inherit, or `None`.
 #[cfg(target_os = "linux")]
 fn linux_default_acl(folder: &Dir) -> io::Result<Option<Vec<u8>>> {
+    read_default_acl(&folder.open(".")?)
+}
+
+#[cfg(target_os = "linux")]
+fn read_default_acl(folder: &File) -> io::Result<Option<Vec<u8>>> {
     use rustix::fs::{fgetxattr, fgetxattr_query};
     use rustix::io::Errno;
 
-    let folder = folder.open(".")?;
-    match fgetxattr_query(&folder, "system.posix_acl_default") {
+    match fgetxattr_query(folder, "system.posix_acl_default") {
         Ok(length) if length <= 64 * 1024 => {
             let mut acl = vec![0_u8; length];
-            let read = fgetxattr(&folder, "system.posix_acl_default", &mut acl[..])?;
+            let read = fgetxattr(folder, "system.posix_acl_default", &mut acl[..])?;
             acl.truncate(read);
             Ok(Some(acl))
         }
