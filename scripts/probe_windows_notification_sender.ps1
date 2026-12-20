@@ -75,9 +75,13 @@ $shell = New-Object -ComObject Shell.Application
 foreach ($name in 'arcforge.exe', 'afc.exe') {
     $key = [IO.Path]::GetFileNameWithoutExtension($name)
     try {
-        $folder = $shell.Namespace((Resolve-Path -LiteralPath $Folder).Path)
-        $folder.ParseName($name).InvokeVerb('properties')
-        $dialog = Wait-Until "the Properties of $name" { Top-Window "$name Properties" '#32770' }
+        $shellFolder = $shell.Namespace((Resolve-Path -LiteralPath $Folder).Path)
+        $shellFolder.ParseName($name).InvokeVerb('properties')
+        $dialog = Wait-Until "the Properties of $name" {
+            $props = Top-Window "$name Properties" '#32770'
+            if ($props) { return $props }
+            Top-Window "$key Properties" '#32770'
+        }
         $handle = [IntPtr][long]$dialog.Current.NativeWindowHandle
         $null = [ProbeWindow]::Front($handle)
         $tab = Wait-Until 'the Details tab' {
@@ -165,3 +169,7 @@ try {
 
 $report | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Output 'sender.json') -Encoding utf8
 $log | Set-Content -LiteralPath (Join-Path $Output 'log.txt') -Encoding utf8
+if ($report.properties_arcforge.error -or $report.properties_afc.error -or
+    $report.settings_error -or -not $report.settings.matches) {
+    throw 'Windows did not show all the expected properties and notification settings. See sender.json.'
+}

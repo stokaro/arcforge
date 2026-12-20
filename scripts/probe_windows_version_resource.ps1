@@ -15,15 +15,15 @@ foreach ($name in 'arcforge.exe', 'afc.exe') {
     $info = $file.VersionInfo
     $lines.Add("== $name, $($file.Length) bytes, SHA-256 $((Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant())")
     $lines.Add(($info | Format-List * | Out-String -Width 200).Trim())
-    $folder = $shell.Namespace($file.DirectoryName)
-    $item = $folder.ParseName($file.Name)
+    $shellFolder = $shell.Namespace($file.DirectoryName)
+    $item = $shellFolder.ParseName($file.Name)
     $details = [ordered]@{}
     for ($column = 0; $column -lt 400; $column++) {
-        $header = $folder.GetDetailsOf($null, $column)
+        $header = $shellFolder.GetDetailsOf($null, $column)
         if (-not $header) { continue }
         if ($header -notin @('File description', 'Type', 'File version', 'Product name', 'Product version',
                 'Copyright', 'Company', 'Language', 'Original filename', 'Size')) { continue }
-        $details[$header] = $folder.GetDetailsOf($item, $column)
+        $details[$header] = $shellFolder.GetDetailsOf($item, $column)
     }
     $lines.Add('-- Explorer details')
     foreach ($key in $details.Keys) { $lines.Add(('{0,-18} {1}' -f $key, $details[$key])) }

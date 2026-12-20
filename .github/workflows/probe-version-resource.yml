@@ -44,29 +44,30 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
-      - name: Build arcforge.exe and afc.exe
+      - name: Build the portable ZIP and MSI
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
+          rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked --release -p arcforge -p arcforge-cli --bin arcforge --bin afc
+          cargo xtask package --target $env:TARGET --variant full
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git rev-parse HEAD
+          Get-ChildItem dist
       - name: Test the resource writer on this host
         run: |
-          cargo test --locked --release -p arcforge-cli --test version_resource
+          cargo test --locked --release --target $env:TARGET -p arcforge-cli --test version_resource
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Read the version resources
-        run: ./scripts/probe_windows_version_resource.ps1 -Folder target/release -Output "$env:RUNNER_TEMP/evidence/version"
+        run: ./scripts/probe_windows_version_resource.ps1 -Folder "target/$env:TARGET/release" -Output "$env:RUNNER_TEMP/evidence/version"
       - name: Upgrade over programs of equal file version
         if: always()
-        run: ./scripts/probe_windows_msi_same_version.ps1 -Folder target/release -Architecture ${{ matrix.architecture }} -Output "$env:RUNNER_TEMP/evidence/msi"
-      - name: Show completion notifications with the build
+        run: ./scripts/probe_windows_msi_same_version.ps1 -Folder "target/$env:TARGET/release" -Architecture ${{ matrix.architecture }} -Output "$env:RUNNER_TEMP/evidence/msi"
+      - name: Show notifications from the portable ZIP and the installed Start menu shortcut
         if: always()
-        run: ./scripts/check_windows_completion_alerts.ps1 -Program "$env:GITHUB_WORKSPACE/target/release/arcforge.exe" -Target $env:TARGET -Output "$env:RUNNER_TEMP/evidence/alerts"
+        run: ./scripts/check_windows_completion_alerts.ps1 -Package "$env:GITHUB_WORKSPACE/dist" -CiRun "$env:GITHUB_RUN_ID" -Target $env:TARGET -Output "$env:RUNNER_TEMP/evidence/alerts"
       - name: Find the sender in Settings and the Details of the Properties
         if: always()
         run: |
-          ./scripts/probe_windows_notification_sender.ps1 -Folder target/release -Output "$env:RUNNER_TEMP/evidence/sender"
+          ./scripts/probe_windows_notification_sender.ps1 -Folder "target/$env:TARGET/release" -Output "$env:RUNNER_TEMP/evidence/sender"
           $report = Get-Content -LiteralPath "$env:RUNNER_TEMP/evidence/alerts/report.json" -Raw | ConvertFrom-Json
           foreach ($run in $report.packages) {
             foreach ($step in $run.steps) {
