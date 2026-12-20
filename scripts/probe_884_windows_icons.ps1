@@ -135,6 +135,15 @@ Save-View '00-desktop' 500
 Send-Chord 0 'Escape'
 $shell = New-Object -ComObject Shell.Application
 $explorer = [IntPtr]::Zero
+function Folder-Mode([int]$view,[int]$size) {
+    $shellFolder = $shell.Windows() | Where-Object { $_.LocationName -eq 'Archives' } | Select-Object -First 1
+    try {
+        $shellFolder.Document.CurrentViewMode=$view
+        if ($view -eq 1) { $shellFolder.Document.IconSize=$size }
+        Start-Sleep -Milliseconds 500
+        Write-Host "Explorer mode $($shellFolder.Document.CurrentViewMode) size $($shellFolder.Document.IconSize)"
+    } catch { Write-Warning $_ }
+}
 Inspect explorer {
     Start-Process explorer.exe -ArgumentList "`"$fixtures`""
     $win = Wait-For 'archive collection' { $shell.Windows() | Where-Object { $_.LocationName -eq 'Archives' } | Select-Object -First 1 }
@@ -142,11 +151,11 @@ Inspect explorer {
     [void][IconView]::ShowWindow($explorer,3)
     Focus-Window $explorer
     Start-Sleep -Milliseconds 800
-    Send-Chord 0 'Ctrl+Shift+2'
+    Folder-Mode 1 88
     Save-View '01-explorer' 2200
-    Send-Chord 0 'Ctrl+Shift+1'
+    Folder-Mode 1 164
     Save-View '02-explorer-large' 1300
-    Send-Chord 0 'Ctrl+Shift+6'
+    Folder-Mode 4 16
     Save-View '03-explorer-details'
 }
 @{appearance='light';window=@{width=1100;height=710};pane_sizes=@{favorites=215;inspector=310}} |
@@ -211,7 +220,7 @@ try {
                 Save-View '11-high-contrast'
                 if ($explorer -ne [IntPtr]::Zero) {
                     Focus-Window $explorer
-                    Send-Chord 0 'Ctrl+Shift+2'
+                    Folder-Mode 1 88
                     Save-View '12-high-contrast-explorer' 1650
                 }
             }
@@ -261,16 +270,36 @@ function Choose-Here([IntPtr]$h,$item) {
     [ArcForgeDesktop]::ClickAt($h,[int]($b.Left+$b.Width/2),[int]($b.Top+$b.Height/2),$true)
 }
 function Set-ArchiveOpener([IntPtr]$h,[string]$ext) {
-    $row = $null
-    for ($i=0; $i -lt 50; $i++) {
-        $row=Find-Showing $h ('^\.'+$ext+',') 'Button'
-        if ($row -and $row.Current.BoundingRectangle.Bottom -lt 652 -and $row.Current.BoundingRectangle.Top -gt 142) { break }
-        if ($row -and $row.Current.BoundingRectangle.Top -le 142) { Send-Chord 0 'Up' } else { Send-Chord 0 'Tab' }
-        Start-Sleep -Milliseconds 260
+    $pattern='^\.'+$ext+','
+    $row=$null
+    for ($i=0; $i -lt 38; $i++) {
+        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+        $foc = if ($focused) { $focused.Current.Name } else { '' }
+        if ($foc -match $pattern) {
+            Write-Host "Reached the button $foc"
+            $row = $focused
+            break
+        }
+        $items=(Get-Root $h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $wanted = $items | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.Name -match $pattern } | Select-Object -First 1
+        if ($wanted) {
+            try {
+                $scroll=$null
+                if ($wanted.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)) { $scroll.ScrollIntoView() }
+                $wanted.SetFocus()
+                Start-Sleep -Milliseconds 550
+                $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
+                if ($focused -and $focused.Current.Name -match $pattern) { $row=$focused;break }
+            } catch { Write-Host "Moving focus to .$ext by key instead" }
+        }
+        Write-Host "Seeking $ext after $foc"
+        Send-Chord 0 'Tab'
+        Start-Sleep -Milliseconds 380
     }
     if (!$row) { throw "Cannot find .$ext" }
     if ($row.Current.Name -match 'ArcForge') {return}
-    Choose-Here $h $row
+    Save-View "17-row-$ext" 400
+    Send-Chord 0 'Enter'
     Start-Sleep -Milliseconds 1250
     $dialog=[ArcForgeDesktop]::GetForegroundWindow()
     if ($ext -eq '7z') {
@@ -297,6 +326,9 @@ function Set-ArchiveOpener([IntPtr]$h,[string]$ext) {
     } else { throw "The setting for .$ext cannot be confirmed." }
     Start-Sleep -Milliseconds 1030
     $after=Find-Showing $h ('^\.'+$ext+',') 'Button'
+    if (!$after) {
+        $after=(Get-Root $h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $pattern } | Select-Object -First 1
+    }
     if (!$after -or $after.Current.Name -notmatch 'ArcForge') { throw "The setting for .$ext did not change." }
     Write-Host "Windows now reports $($after.Current.Name)"
 }
@@ -317,11 +349,11 @@ Inspect Changed-Openers {
     Focus-Window $explorer
     Send-Chord 0 'F5'
     Start-Sleep -Milliseconds 420
-    Send-Chord 0 'Ctrl+Shift+2'
+    Folder-Mode 1 88
     Save-View '19-associations' 1600
-    Send-Chord 0 'Ctrl+Shift+1'
+    Folder-Mode 1 164
     Save-View '20-associations' 1300
-    Send-Chord 0 'Ctrl+Shift+6'
+    Folder-Mode 4 16
     Save-View '21-associations' 1000
 }
 
