@@ -15,6 +15,7 @@ target, then the window that opened on release.
 | File manager | Empty window | Test | Make ZIP | Unpack |
 | --- | --- | --- | --- | --- |
 | Finder | [Targets](finder/01-ready.png) | [Hover](finder/02-test-hover.png) · [Report](finder/03-test-result.png) | [Hover](finder/04-create-hover.png) · [Review](finder/05-create-review.png) | [Hover](finder/06-extract-hover.png) · [Destination](finder/07-extract-destination.png) |
+| File Explorer | [Targets](explorer/01-ready.png) | [Hover](explorer/02-test-hover.png) · [Report](explorer/03-test-result.png) | [Hover](explorer/04-create-hover.png) · [Review](explorer/05-create-review.png) | [Hover](explorer/06-extract-hover.png) · [Destination](explorer/07-extract-destination.png) |
 | Files | [Targets](gnome-wayland/01-ready.png) | [Hover](gnome-wayland/02-test-hover.png) · [Report](gnome-wayland/03-test-result.png) | [Hover](gnome-wayland/04-create-hover.png) · [Review](gnome-wayland/05-create-review.png) | [Hover](gnome-wayland/06-extract-hover.png) · [Destination](gnome-wayland/07-extract-destination.png) |
 | Dolphin | [Targets](plasma-wayland/01-ready.png) | [Hover](plasma-wayland/02-test-hover.png) · [Report](plasma-wayland/03-test-result.png) | [Hover](plasma-wayland/04-create-hover.png) · [Review](plasma-wayland/05-create-review.png) | [Hover](plasma-wayland/06-extract-hover.png) · [Destination](plasma-wayland/07-extract-destination.png) |
 
@@ -23,6 +24,14 @@ in a fresh VM at 1920 × 1080, 1×, light appearance. Finder was in icon view.
 Test reported success. Make ZIP presented the creation review. Unpack
 presented the system folder picker. Both inputs matched their original bytes
 after the two cancellations.
+
+**Windows.** The [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50653011913/job/156298596984)
+used the [Full MSI](https://github.com/stokaro/arcforge/actions/runs/50647268433)
+at `c8c55d0c7` on Windows 11 Enterprise 25H2 ARM64, build 26200.10251, at
+1024 × 768 and 96 DPI, light appearance. File Explorer was in Details view.
+Test reported both entries intact and offered only **OK**. Make ZIP opened
+the review for one file. Unpack opened the destination picker. Both files
+matched their original hashes after canceling the review and the picker.
 
 **Linux.** Ubuntu 26.10 ARM64 at 100% in nested Wayland sessions. GNOME Shell
 51 with Files ran at 1500 × 900. Plasma 6.7.5 with Dolphin ran at 1600 × 1000.

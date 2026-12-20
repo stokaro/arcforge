@@ -42,13 +42,13 @@ The Mac frames use an ad hoc Free release in a fresh macOS 26.6.2 VM. The Linux 
 
 ### Two existing files after the wording change
 
-| State | macOS |
-| --- | --- |
-| Existing files | [Two pending](macos/24-two-pending.png) · [One chosen](macos/25-one-chosen.png) |
+| State | macOS | Windows |
+| --- | --- | --- |
+| Existing files | [Two pending](macos/24-two-pending.png) · [One chosen](macos/25-one-chosen.png) | [Two pending](windows/32-two-pending.png) · [One chosen](windows/33-one-chosen.png) |
 
 Extract the review archive directly into the prepared folder. Leave both files undecided. Choose Replace for one, then cancel. The counter moves from “0 of 2 chosen” to “1 of 2 chosen.” The untouched row still says “Choose an action.” The archive and both original files matched their starting bytes after Cancel.
 
-The Mac screenshots show the system sheet in the Full build at `275fecfd4` on macOS 26.6.2 ARM64, 1920 × 1080 at 1× in light appearance. The accessibility tree reported both counts and the placeholder. The updated Windows pair is pending.
+The Mac screenshots show the system sheet in the Full build at `275fecfd4` on macOS 26.6.2 ARM64, 1920 × 1080 at 1× in light appearance. The accessibility tree reported both counts and the placeholder. The Windows 11 ARM64 [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50653412133/job/156299864623) used the [Full MSI](https://github.com/stokaro/arcforge/actions/runs/50647268433) at `c8c55d0c7` on build 26200.10251, 1024 × 768 at 96 DPI, light appearance. UI Automation reported two pending actions, then one Replace and one pending choice. SHA-256 checks confirmed all three files were unchanged.
 
 ## What to look for
 
