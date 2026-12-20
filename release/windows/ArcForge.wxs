@@ -35,6 +35,10 @@
     <MajorUpgrade Schedule="afterInstallInitialize"
                   AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of ArcForge is already installed. Uninstall it before installing this version." />
+    <!-- A development upgrade can replace binaries with the same numeric
+         file version. Include equal versions when Windows Installer checks
+         which running programs Restart Manager must close before removal. -->
+    <Property Id="REINSTALLMODE" Value="emus" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Property Id="WINDOWSBUILDNUMBER" Secure="yes">

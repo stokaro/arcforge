@@ -814,9 +814,9 @@ function Start-Creation($App, [string]$Folder) {
     $window = Wait-Question $id $App.window 'Add folders'
     $null = Move-FocusTo $id @('Add folders') -Maximum 10
     Press $id 'Enter'
-    $null = Wait-For 'the folder panel' {
-        $dialog = [ArcForgeDesktop]::Find($id, 'Choose Folders for New Archive', $true)
-        $dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog
+    $dialog = Wait-For 'the folder panel' {
+        $panel = [ArcForgeDesktop]::Find($id, 'Choose Folders for New Archive', $true)
+        if ($panel -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $panel) { $panel }
     } 20
     # Explorer's autocomplete can take input halfway through a typed path.
     # Paste it in one action on this disposable desktop, and verify both
