@@ -810,6 +810,8 @@ pub(crate) struct NativeShell {
     #[cfg(not(target_os = "macos"))]
     title: String,
     #[cfg(windows)]
+    archive_owner: Option<arcforge_platform_windows::OwnerWindow>,
+    #[cfg(windows)]
     desktop_menu_attempted: bool,
     #[cfg(windows)]
     desktop_menu: Option<arcforge_platform_windows::DesktopMenuBar>,
@@ -869,6 +871,23 @@ fn linux_drop_files(
 }
 
 impl NativeShell {
+    #[cfg(windows)]
+    pub(crate) fn bind_archive_window(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        frame: &eframe::Frame,
+    ) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if let Ok(handle) = frame.window_handle()
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+            && self.archive_owner != Some(handle.hwnd.get())
+        {
+            self.archive_owner = Some(handle.hwnd.get());
+            crate::applications::bind_desktop_window(workspace, handle.hwnd.get());
+        }
+    }
+
     #[cfg(windows)]
     pub(crate) fn windows_caption_is_integrated(&self) -> bool {
         self.title_bar.is_some()

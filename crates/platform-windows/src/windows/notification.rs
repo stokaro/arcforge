@@ -68,12 +68,17 @@ pub fn notifications_unavailable() -> Option<String> {
 }
 
 /// Show a notification, with its icon on a thread of its own.
-pub fn notify(title: &str, body: &str) -> Result<(), String> {
+pub fn notify(title: &str, body: &str, owner: Option<crate::OwnerWindow>) -> Result<(), String> {
     let (title, body) = (title.to_owned(), body.to_owned());
     let (sender, shown) = channel();
     std::thread::Builder::new()
         .name("arcforge-notification".into())
-        .spawn(move || run(&title, &body, &sender))
+        .spawn(move || {
+            // Each icon has its own message loop. Capture the window before
+            // the shell can deliver a click, even during registration.
+            OWNER.set(owner);
+            run(&title, &body, &sender);
+        })
         .map_err(|error| format!("the notification could not start: {error}"))?;
     shown
         .recv()
@@ -275,7 +280,11 @@ fn is_own(window: HWND) -> bool {
 
 fn in_front() -> bool {
     // SAFETY: no arguments; the answer may be null.
-    is_own(unsafe { GetForegroundWindow() })
+    let front = unsafe { GetForegroundWindow() };
+    match live_owner() {
+        Some(owner) => front == owner,
+        None => is_own(front),
+    }
 }
 
 /// Whether `window` is one of ArcForge's archive windows: one of this
@@ -312,7 +321,18 @@ fn bring_to_front() {
     }
 }
 
+fn live_owner() -> Option<HWND> {
+    OWNER
+        .get()
+        .map(|owner| owner as HWND)
+        .filter(|window| is_archive_window(*window))
+}
+
 fn archive_window() -> HWND {
+    if let Some(owner) = live_owner() {
+        return owner;
+    }
+    // A window can close while its notification is still visible.
     unsafe extern "system" fn find(window: HWND, found: LPARAM) -> BOOL {
         if is_archive_window(window) {
             // SAFETY: `found` is the variable below, which outlives the
@@ -428,7 +448,7 @@ mod tests {
     #[test]
     fn a_session_without_a_taskbar_says_so() {
         if notifications_unavailable().is_some() {
-            let error = notify("Title", "Body").unwrap_err();
+            let error = notify("Title", "Body", None).unwrap_err();
             assert!(error.contains("did not take"), "{error}");
         }
     }

@@ -372,6 +372,9 @@ impl eframe::App for DesktopApp {
         // eframe calls only this while the window is minimized or covered,
         // which is when Finder or the Dock usually sends a file. Settings
         // and Activity can be in front then.
+        #[cfg(windows)]
+        self.native_shell
+            .bind_archive_window(&mut self.workspace, frame);
         self.open_requests.route(&mut self.workspace, context);
         #[cfg(target_os = "linux")]
         self.native_shell

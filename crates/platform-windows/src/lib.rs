@@ -216,13 +216,23 @@ pub fn notifications_unavailable() -> Option<String> {
 /// to the front. Windows cuts a title after 63 characters and a body after
 /// 255.
 pub fn notify(title: &str, body: &str) -> Result<(), String> {
+    notify_for_window(title, body, None)
+}
+
+/// Show a completion notification for an archive window. A click restores
+/// that window if it still exists, or another archive window if it closed.
+pub fn notify_for_window(
+    title: &str,
+    body: &str,
+    owner: Option<OwnerWindow>,
+) -> Result<(), String> {
     #[cfg(windows)]
     {
-        windows::notify(title, body)
+        windows::notify(title, body, owner)
     }
     #[cfg(not(windows))]
     {
-        let _ = (title, body);
+        let _ = (title, body, owner);
         Err("The notification area is only on Windows".into())
     }
 }
