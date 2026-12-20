@@ -670,6 +670,41 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
+### Read-only archive folders on Linux
+
+`afc mount` owns one foreground FUSE session. It lives in the CLI so
+the headless package can use the same readers without depending on the
+desktop shell. The archive core has no FUSE types or mount operations.
+The [script contract](automation.md#read-an-archive-as-a-folder-on-linux)
+covers startup, limits and exit. This command is separate from
+[opening a selected file in another app](decisions/open-related-files.md).
+
+The command creates a new mount point in the user's private runtime
+directory. The connection restricts the session to its owner, requests
+kernel permission checks and mounts read-only with `nodev`, `nosuid` and
+`noexec`. It exposes regular files, folders and checked internal links.
+Use the archive's modification time when no UTC time is available.
+A position in a directory listing resumes at the next child in the
+folder index. A file handle keeps the data entry and its checked direct
+reader, if available. Request direct I/O so that cached kernel pages
+cannot outlive the reader's source checks. Applications that require
+memory mapping may need a separately extracted file.
+
+Four FUSE dispatch threads serve metadata and direct reads. A separate
+worker serializes reads that need the decoded cache, with at most 128
+queued jobs. Interrupting a pending request replies without waiting for
+the current decode. The worker checks cancellation for an active job.
+A decoder prepares one requested member at a time. Two reads of different
+members in a solid archive can traverse the same block twice. The budget
+covers cached payloads, not the cost of traversing a block.
+
+The controller checks for cancellation, a changed source or an idle
+session every 250 ms. Source changes invalidate metadata as well as file
+reads. A busy client can delay teardown. The command keeps the original
+reason for stopping and reports a teardown failure as a warning when both
+occur. Cleanup only attempts to remove the original, empty directory.
+It never recursively removes a mount point.
+
 ## Large files and checked offsets
 
 The following boundaries apply to the current ZIP reader and future providers:

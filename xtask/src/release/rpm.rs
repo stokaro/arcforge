@@ -126,6 +126,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mount_needs_the_host_fuse3_tools_even_without_weak_dependencies() {
+        let requirements = SPEC
+            .lines()
+            .filter_map(|line| line.strip_prefix("Requires:"));
+        assert!(
+            requirements
+                .flat_map(|r| r.split(','))
+                .any(|r| r.trim() == "fuse3")
+        );
+    }
+
+    #[test]
     fn rpm_must_ship_every_staged_icon_unchanged() -> Result<()> {
         let payload = Directory::new()?;
         let icon = "usr/share/icons/hicolor/16x16/mimetypes/application-zip.png";
