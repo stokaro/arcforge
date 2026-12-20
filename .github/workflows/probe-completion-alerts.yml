@@ -48,7 +48,7 @@ jobs:
       # A push runs with these.
       CI_RUN: ${{ inputs.ci_run || '50488198367' }}
       MODE: ${{ inputs.mode || 'build' }}
-      BUILD_REF: ${{ inputs.build_ref || '4dcbb043a0ae56a1f1cb70fc1d0fa439eb756434' }}
+      BUILD_REF: ${{ inputs.build_ref || 'aa8137db1261b358842ad0207e8704ccd65a33f0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +86,15 @@ jobs:
           cargo build --locked -p arcforge --bin arcforge --release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git rev-parse HEAD
+      - name: Test the notification module on this desktop
+        if: env.MODE == 'build'
+        working-directory: source
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          cargo test --locked --release -p arcforge-platform-windows --lib notification
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run the steps of the issue with the build
         if: env.MODE == 'build'
         working-directory: source
