@@ -206,8 +206,11 @@ same in full screen (#781).
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
 The macOS path bar below the list follows a single selected item. It uses
-system symbols for the archive, folders and the selected file. This lets
-the path render while the file icon service is still responding. Click a
+small system labels and the same type icons as the file list. Icons come
+from the background worker. While it looks up a type, a square system
+symbol keeps the spacing stable. The archive, including each nested
+archive, has its own file type. A folder always uses a folder icon.
+No archive entry is treated as a path on disk. Click a
 folder once to navigate to it, or click the archive name to go to its root.
 The mouse's Back and Forward buttons follow the same folder history as the
 navigation arrows.

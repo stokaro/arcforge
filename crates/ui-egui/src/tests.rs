@@ -2354,7 +2354,15 @@ fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
     workspace.native_archive_path_bounds = Some(egui::Rect::ZERO);
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     let (_, folders, file) = workspace.native_archive_path().unwrap();
-    assert_eq!(folders, ["fixture.zip", "Documents", "Notes"]);
+    use ArchivePathLevel::{Archive, Folder};
+    assert_eq!(
+        folders,
+        [
+            Archive("fixture.zip".into()),
+            Folder("Documents".into()),
+            Folder("Notes".into())
+        ]
+    );
     assert_eq!(file.as_deref(), Some("Guide.txt"));
 
     workspace.open_archive_path_level(3, &context);
@@ -2385,7 +2393,11 @@ fn opening_an_archive_path_ancestor_clears_a_selection_hidden_in_that_folder() {
     assert!(matches!(workspace.rows.as_slice(), [row] if row.folder.is_some()));
     assert_eq!(workspace.selection_count(), 0);
     let (_, folders, file) = workspace.native_archive_path().unwrap();
-    assert_eq!(folders, ["fixture.zip", "Documents"]);
+    use ArchivePathLevel::{Archive, Folder};
+    assert_eq!(
+        folders,
+        [Archive("fixture.zip".into()), Folder("Documents".into())]
+    );
     assert_eq!(file, None);
 }
 

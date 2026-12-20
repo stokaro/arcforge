@@ -1581,9 +1581,28 @@ impl NativeShell {
                     let zoom = context.zoom_factor();
                     let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom));
-                    shell.update_archive_path(Some(bounds), folders, file);
+                    use arcforge_platform_macos::{ArchivePathItem, PathIcon};
+                    use arcforge_ui_egui::ArchivePathLevel;
+                    let parts = folders
+                        .into_iter()
+                        .map(|level| match level {
+                            ArchivePathLevel::Archive(label) => (label, PathIcon::Archive),
+                            ArchivePathLevel::Folder(label) => (label, PathIcon::Folder),
+                        })
+                        .chain(file.map(|label| (label, PathIcon::File)))
+                        .map(|(label, icon)| {
+                            let name =
+                                (!matches!(icon, PathIcon::Folder)).then_some(label.as_str());
+                            ArchivePathItem {
+                                rgba: workspace.native_path_artwork(name),
+                                label,
+                                icon,
+                            }
+                        })
+                        .collect();
+                    shell.update_archive_path(Some(bounds), parts);
                 } else {
-                    shell.update_archive_path(None, Vec::new(), None);
+                    shell.update_archive_path(None, Vec::new());
                 }
                 let zoom = context.zoom_factor().max(0.01);
                 let files_controls =

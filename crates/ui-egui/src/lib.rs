@@ -812,6 +812,14 @@ enum WindowOpenRequest {
     Routing(PathBuf),
 }
 
+/// Navigation distinguishes a nested archive from a folder, even when
+/// the folder has an archive extension.
+#[derive(Debug, Eq, PartialEq)]
+pub enum ArchivePathLevel {
+    Archive(String),
+    Folder(String),
+}
+
 pub struct ArchiveWorkspace {
     /// Which edition of the app this is, for a test; `has` and `offers`
     /// read it. Outside the tests it is the one that was compiled.
@@ -10695,11 +10703,29 @@ impl ArchiveWorkspace {
     /// An archive inside another lists the levels behind it first: the
     /// file, the folders that hold the next archive, that archive, down to
     /// the focused folder (#54).
-    pub fn native_archive_path(&self) -> Option<(egui::Rect, Vec<String>, Option<String>)> {
+    pub fn native_archive_path(
+        &self,
+    ) -> Option<(egui::Rect, Vec<ArchivePathLevel>, Option<String>)> {
         let bounds = self.native_archive_path_bounds?;
         let (items, leaf) = self.path_items(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS)?;
-        let parts = items.into_iter().map(|item| item.label).collect();
+        let parts = items
+            .into_iter()
+            .map(|item| {
+                if item.folder.is_some() {
+                    ArchivePathLevel::Folder(item.label)
+                } else {
+                    ArchivePathLevel::Archive(item.label)
+                }
+            })
+            .collect();
         Some((bounds, parts, leaf))
+    }
+
+    /// The same premultiplied RGBA icon as in the file list, when ready.
+    /// No name means a folder. A supplied name contributes only its suffix.
+    #[cfg(target_os = "macos")]
+    pub fn native_path_artwork(&mut self, name: Option<&str>) -> Option<Arc<[u8]>> {
+        self.file_icons.as_mut()?.path_artwork(name)
     }
 
     pub fn open_archive_path_level(&mut self, level: usize, context: &egui::Context) {

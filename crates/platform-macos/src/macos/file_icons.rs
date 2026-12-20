@@ -152,9 +152,8 @@ pub fn disclosure_icons(pixels: u16) -> Option<[Vec<u8>; 2]> {
     })
 }
 
-fn render_icon(image: &NSImage, pixels: u16) -> Option<Vec<u8>> {
+fn rgba_bitmap(pixels: u16) -> Option<Retained<NSBitmapImageRep>> {
     let side = pixels as isize;
-    let len = usize::from(pixels) * usize::from(pixels) * 4;
     // A null planes pointer asks AppKit to allocate a packed, owned bitmap.
     // The size and stride are bounded, and the zero flags select alpha-last.
     let bitmap = unsafe {
@@ -165,10 +164,47 @@ fn render_icon(image: &NSImage, pixels: u16) -> Option<Vec<u8>> {
     }?;
     // Draw into the same color space as the renderer's textures.
     let bitmap = bitmap.bitmapImageRepByRetaggingWithColorSpace(&NSColorSpace::sRGBColorSpace())?;
-    let data = bitmap.bitmapData();
-    if data.is_null() || bitmap.bytesPerRow() != side * 4 {
+    if bitmap.bytesPerRow() != side * 4 {
         return None;
     }
+    Some(bitmap)
+}
+
+const PATH_PIXELS: u16 = 32;
+
+/// A fixed 16 pt square with a 2× representation keeps the text aligned
+/// even for portrait or landscape artwork.
+pub(super) fn path_image(rgba: &[u8]) -> Option<Retained<NSImage>> {
+    if rgba.len() != usize::from(PATH_PIXELS).pow(2) * 4 {
+        return None;
+    }
+    let bitmap = rgba_bitmap(PATH_PIXELS)?;
+    let data = std::ptr::NonNull::new(bitmap.bitmapData())?;
+    // SAFETY: The fresh, non-planar bitmap owns exactly 32 rows of
+    // 32 RGBA pixels. Its storage is distinct from the worker's slice.
+    unsafe {
+        data.as_ptr()
+            .copy_from_nonoverlapping(rgba.as_ptr(), rgba.len())
+    };
+    let size = NSSize::new(16., 16.);
+    bitmap.setSize(size);
+    let image = NSImage::initWithSize(NSImage::alloc(), size);
+    image.addRepresentation(&bitmap);
+    Some(image)
+}
+
+pub(super) fn path_placeholder(symbol: &NSImage) -> Option<Retained<NSImage>> {
+    // NSPathControl stretches a symbol to the bar height when given the
+    // symbol directly. Use the same square as the eventual file icon.
+    let image = path_image(&render_icon(symbol, PATH_PIXELS)?)?;
+    image.setTemplate(true);
+    Some(image)
+}
+
+fn render_icon(image: &NSImage, pixels: u16) -> Option<Vec<u8>> {
+    let bitmap = rgba_bitmap(pixels)?;
+    let len = usize::from(pixels) * usize::from(pixels) * 4;
+    let data = std::ptr::NonNull::new(bitmap.bitmapData())?.as_ptr();
     // The bitmap owns these bytes through the draw and subsequent copy.
     unsafe { data.write_bytes(0, len) };
     let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&bitmap)?;
@@ -189,6 +225,15 @@ fn render_icon(image: &NSImage, pixels: u16) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn path_artwork_needs_a_full_retina_square() {
+        assert!(super::path_image(&[]).is_none());
+        assert!(super::path_image(&[0; 32 * 32 * 4 - 1]).is_none());
+        let image = super::path_image(&[255; 32 * 32 * 4]).unwrap();
+        assert_eq!(image.size(), super::NSSize::new(16., 16.));
+        assert!(!image.isTemplate());
+    }
+
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 

@@ -404,9 +404,17 @@ fn three_levels_name_their_chain_and_the_path_bar_returns_to_any_of_them() {
         title_chain(&["three.zip", "two.zip", "one.zip", "fixture.zip", "ArcForge"])
     );
     let (_, parts, leaf) = workspace.native_archive_path().unwrap();
+    use ArchivePathLevel::{Archive, Folder};
     assert_eq!(
         parts,
-        ["fixture.zip", "a", "one.zip", "two.zip", "x", "three.zip"]
+        [
+            Archive("fixture.zip".into()),
+            Folder("a".into()),
+            Archive("one.zip".into()),
+            Archive("two.zip".into()),
+            Folder("x".into()),
+            Archive("three.zip".into())
+        ]
     );
     assert_eq!(leaf, None);
 

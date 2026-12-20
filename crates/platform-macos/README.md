@@ -43,6 +43,9 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   `public.folder`. The worker renders each icon in a bounded AppKit-owned RGBA
   bitmap, restores its thread's previous graphics context, then copies the bytes
   while the native bitmap is retained. The renderer receives only owned bytes.
+  The path bar uses the same worker result. AppKit gets a separate 16-point
+  image with a 32 × 32 bitmap after the adapter checks the slice length,
+  row stride and destination pointer. No file path leaves the archive.
   [NSWorkspace icon lookup](https://developer.apple.com/documentation/appkit/nsworkspace/icon(for:))
 - Image I/O decodes checked JPEG and PNG payloads on the preview worker. The
   adapter validates the detected type, image status and pixel dimensions before

@@ -15,16 +15,16 @@ use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSColorSpace,
     NSCompositingOperation, NSControl, NSControlSize, NSControlStateValueOn,
     NSControlTextEditingDelegate, NSEvent, NSEventMask, NSEventModifierFlags, NSFont,
-    NSFontAttributeName, NSImage, NSLayoutAttribute, NSLayoutConstraint, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSMenuItemValidation, NSMenuToolbarItem, NSModalResponseCancel,
-    NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSPopUpButton,
-    NSRectFillUsingOperation, NSScrollView, NSSearchField, NSSearchFieldDelegate,
-    NSSearchToolbarItem, NSSplitView, NSSplitViewController, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment, NSTextFieldDelegate, NSTextView,
-    NSTitlebarAccessoryViewController, NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
-    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
-    NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSLayoutAttribute,
+    NSLayoutConstraint, NSMenu, NSMenuDelegate, NSMenuItem, NSMenuItemValidation,
+    NSMenuToolbarItem, NSModalResponseCancel, NSMutableParagraphStyle,
+    NSParagraphStyleAttributeName, NSPopUpButton, NSRectFillUsingOperation, NSScrollView,
+    NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView, NSSplitViewController,
+    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment,
+    NSTextFieldDelegate, NSTextView, NSTitlebarAccessoryViewController, NSTitlebarSeparatorStyle,
+    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
+    NSToolbarItem, NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation,
+    NSToolbarItemGroupSelectionMode, NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowDidBecomeKeyNotification,
     NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -2408,7 +2408,17 @@ fn show_about_panel(mtm: MainThreadMarker, edition: &str) {
     }
 }
 
-enum PathIcon {
+/// One physical path-bar position and optional 32 × 32 premultiplied RGBA
+/// from the file-type worker. No URL is synthesized from an archive name.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArchivePathItem {
+    pub label: String,
+    pub icon: PathIcon,
+    pub rgba: Option<Arc<[u8]>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathIcon {
     Archive,
     Folder,
     File,
@@ -2424,10 +2434,11 @@ impl PathIcon {
             Self::Folder => "folder",
             Self::File => "doc",
         };
-        NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        let symbol = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str(symbol),
             None,
-        )
+        )?;
+        file_icons::path_placeholder(&symbol)
     }
 }
 
@@ -3587,7 +3598,7 @@ pub struct NativeShell {
     files_search: Retained<NSSearchField>,
     files_refresh: Retained<NSButton>,
     archive_path: Retained<NSControl>,
-    path_items: RefCell<(Vec<String>, Option<String>)>,
+    path_items: RefCell<Vec<ArchivePathItem>>,
     target: Retained<ShellTarget>,
     menu_observer: Retained<DocumentMenuObserver>,
     previous_menu: Option<Retained<NSMenu>>,
@@ -3880,6 +3891,7 @@ impl NativeShell {
                 .expect("NSPathControl is available on macOS 11+");
             let control: Retained<NSControl> = msg_send![class, new];
             let _: () = msg_send![&*control, setEditable: false];
+            control.setControlSize(NSControlSize::Small);
             control.setAction(Some(sel!(openArchivePath:)));
             control.setTarget(Some(&*target));
             control
@@ -4040,7 +4052,7 @@ impl NativeShell {
             files_search,
             files_refresh,
             archive_path,
-            path_items: RefCell::new((Vec::new(), None)),
+            path_items: RefCell::default(),
             target,
             menu_observer,
             previous_menu,
@@ -4453,12 +4465,7 @@ impl NativeShell {
     }
 
     /// Shows a virtual path in the archive body's reserved AppKit rectangle.
-    pub fn update_archive_path(
-        &self,
-        bounds: Option<[f64; 4]>,
-        folders: Vec<String>,
-        file: Option<String>,
-    ) {
+    pub fn update_archive_path(&self, bounds: Option<[f64; 4]>, parts: Vec<ArchivePathItem>) {
         self.archive_path.setHidden(bounds.is_none());
         let Some([x, y, width, height]) = bounds else {
             return;
@@ -4477,42 +4484,52 @@ impl NativeShell {
             ),
         );
         let mut previous = self.path_items.borrow_mut();
-        if previous.0 == folders && previous.1 == file {
+        if *previous == parts {
             return;
         }
-        // NSPathControl and NSPathControlItem are public AppKit classes.
-        // Installing items directly avoids treating archive names as disk paths.
+        let font = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
+        let color = NSColor::secondaryLabelColor();
+        // SAFETY: AppKit exports the font and color keys. NSPathControlItem
+        // copies its attributed title and retains its image. The control
+        // owns the resulting items and handles clipping and navigation.
         unsafe {
+            let attributes = NSDictionary::<NSString, AnyObject>::from_slices(
+                &[NSFontAttributeName, NSForegroundColorAttributeName],
+                &[&*font as &AnyObject, &*color as &AnyObject],
+            );
             let class = objc2::runtime::AnyClass::get(c"NSPathControlItem")
                 .expect("NSPathControlItem is available on macOS 11+");
-            let part = |title: &str, icon: PathIcon| {
-                let item: Retained<AnyObject> = msg_send![class, new];
-                let _: () = msg_send![&*item, setTitle: &*NSString::from_str(title)];
-                let image = icon.image();
-                let _: () = msg_send![&*item, setImage: image.as_deref()];
-                item
-            };
-            let mut items: Vec<_> = folders
+            // Setting the control's font alone leaves each item at 13 pt.
+            let folder = OnceCell::new();
+            let items: Vec<_> = parts
                 .iter()
-                .enumerate()
-                .map(|(index, title)| {
-                    part(
-                        title,
-                        if index == 0 {
-                            PathIcon::Archive
-                        } else {
-                            PathIcon::Folder
-                        },
-                    )
+                .map(|part| {
+                    let item: Retained<AnyObject> = msg_send![class, new];
+                    let title = NSAttributedString::initWithString_attributes(
+                        NSAttributedString::alloc(),
+                        &NSString::from_str(&part.label),
+                        Some(&attributes),
+                    );
+                    let _: () = msg_send![&*item, setAttributedTitle: &*title];
+                    let render = || {
+                        part.rgba
+                            .as_deref()
+                            .and_then(file_icons::path_image)
+                            .or_else(|| part.icon.image())
+                    };
+                    let image = if part.icon == PathIcon::Folder {
+                        folder.get_or_init(render).clone()
+                    } else {
+                        render()
+                    };
+                    let _: () = msg_send![&*item, setImage: image.as_deref()];
+                    item
                 })
                 .collect();
-            if let Some(file) = &file {
-                items.push(part(file, PathIcon::File));
-            }
             let items = NSArray::from_retained_slice(&items);
             let _: () = msg_send![&*self.archive_path, setPathItems: &*items];
         }
-        *previous = (folders, file);
+        *previous = parts;
     }
 
     pub fn is_editing_text(&self) -> bool {
@@ -6006,6 +6023,12 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn path_bar_uses_a_square_icon_even_while_the_worker_is_busy() {
+        let symbol = PathIcon::Archive.image().expect("path placeholder");
+        assert_eq!(symbol.size(), NSSize::new(16., 16.));
+    }
 
     #[test]
     fn path_bar_uses_template_symbols_instead_of_waiting_for_file_icons() {
