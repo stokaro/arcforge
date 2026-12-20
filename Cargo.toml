@@ -139,7 +139,7 @@ eframe = { path = "vendor/eframe" }
 # Keep transactional presentation across the lifetime of the macOS root surface.
 egui-wgpu = { path = "vendor/egui-wgpu" }
 # Preserve native X11 and Windows input, and expose the held Wayland drag press. See THIRD_PARTY_NOTICES.md.
-winit = { git = "https://github.com/stokaro/winit", rev = "70cde13936531bc53e1024ab3874fb63e2dacc66" }
+winit = { git = "https://github.com/stokaro/winit", rev = "5250787f917ac57b1398670d874e0d2fe77ed8be" }
 # Files dropped from other applications under Wayland, on the clipboard's data device (#55).
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
 # PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.

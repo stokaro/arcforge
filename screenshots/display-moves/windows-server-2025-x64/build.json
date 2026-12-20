@@ -1,0 +1,8 @@
+{
+  "build": "source",
+  "variant": "fixed",
+  "commit": "ca206c7e21f51138a9f6349b981d190bcbd4f22b",
+  "winit": "5250787f917ac57b1398670d874e0d2fe77ed8be",
+  "profile": "debug",
+  "application_sha256": "45b3a1e99f3180f8a767438233693d5d349bc67631e3d5e7445db95c48f501f1"
+}

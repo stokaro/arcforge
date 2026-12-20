@@ -1,0 +1,2745 @@
+{
+  "status": "passed",
+  "stage": "done",
+  "problems": [],
+  "input": "SendInput pointer drags on the title bar and the frame edge, SendInput keys; UI Automation and Win32 queries observe",
+  "product": {
+    "application_sha256": "8f953012a27f773194aff541902fbeaa58b7ecf8e82f7130b68e412e9aef4bba",
+    "driver_commit": "ca206c7e21f51138a9f6349b981d190bcbd4f22b",
+    "product_commit": "ca206c7e21f51138a9f6349b981d190bcbd4f22b"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "monitors": [
+    {
+      "device": "\\\\.\\DISPLAY1",
+      "primary": true,
+      "bounds": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "work_area": [
+        0,
+        0,
+        1920,
+        1032
+      ]
+    },
+    {
+      "device": "\\\\.\\DISPLAY2",
+      "primary": false,
+      "bounds": [
+        1920,
+        0,
+        1920,
+        1080
+      ],
+      "work_area": [
+        1920,
+        0,
+        1920,
+        1008
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "step": "1 start on the 100% monitor and open with Ctrl+O",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            33,
+            26,
+            1282,
+            801
+          ],
+          "client_pixels": [
+            1280,
+            800
+          ],
+          "caption_buttons": [
+            1143,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 1026882,
+          "on_second_pixels": 0
+        },
+        "dialog": {
+          "title": "Open archive",
+          "dpi": 96,
+          "monitor": "primary"
+        },
+        "path": "%USERPROFILE%\\Desktop\\monitor-test\\Monitor test archive with a long name.zip"
+      }
+    },
+    {
+      "step": "2 expand, select, Inspector",
+      "observed": {
+        "rows": {
+          "selected": [
+            "Report number 1 with a long name.txt"
+          ],
+          "named_outside_list": [
+            "Report number 1 with a long name.txt"
+          ],
+          "first_visible": "Documents",
+          "visible_rows": 25,
+          "row_height_pixels": 24.0
+        },
+        "preview_text_found": true
+      }
+    },
+    {
+      "step": "3 window on the 100% monitor",
+      "observed": {
+        "window": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            33,
+            26,
+            1282,
+            801
+          ],
+          "client_pixels": [
+            1280,
+            800
+          ],
+          "caption_buttons": [
+            1143,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 1026882,
+          "on_second_pixels": 0
+        },
+        "caption": {
+          "arcforge": [
+            1143,
+            0,
+            146,
+            30
+          ],
+          "standard_window": {
+            "dpi": 96,
+            "awareness": 2,
+            "caption_buttons": [
+              247,
+              0,
+              146,
+              30
+            ],
+            "monitor": "primary"
+          }
+        },
+        "file_heading": [
+          40,
+          30,
+          38,
+          24
+        ],
+        "rows": {
+          "selected": [
+            "Report number 1 with a long name.txt"
+          ],
+          "named_outside_list": [
+            "Report number 1 with a long name.txt"
+          ],
+          "first_visible": "Documents",
+          "visible_rows": 25,
+          "row_height_pixels": 24.0
+        },
+        "frame": {
+          "file": "03-main-on-100.png",
+          "area": [
+            33,
+            26,
+            1282,
+            801
+          ]
+        }
+      }
+    },
+    {
+      "step": "4 drag by the title bar onto the 150% monitor",
+      "observed": {
+        "drag": {
+          "from": [
+            610,
+            41
+          ],
+          "to": [
+            2846,
+            63
+          ],
+          "frame_before": [
+            33,
+            26,
+            1282,
+            801
+          ],
+          "dpi_changes": 1,
+          "dpis": [
+            96,
+            144
+          ],
+          "frame_sizes_during_drag": [
+            "1282x801",
+            "1926x1203"
+          ],
+          "changes_after_release": [
+            {
+              "ms": 1,
+              "dpi": 144,
+              "frame": [
+                1979,
+                40,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2",
+              "after_release": true
+            },
+            {
+              "ms": 331,
+              "dpi": 144,
+              "frame": [
+                1979,
+                40,
+                1732,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2",
+              "after_release": true
+            }
+          ],
+          "frame_after": [
+            1979,
+            40,
+            1732,
+            974
+          ],
+          "samples": [
+            {
+              "pointer": [
+                665,
+                41
+              ],
+              "dpi": 96,
+              "frame": [
+                88,
+                26,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                721,
+                42
+              ],
+              "dpi": 96,
+              "frame": [
+                144,
+                27,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                777,
+                42
+              ],
+              "dpi": 96,
+              "frame": [
+                200,
+                27,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                833,
+                43
+              ],
+              "dpi": 96,
+              "frame": [
+                256,
+                28,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                889,
+                43
+              ],
+              "dpi": 96,
+              "frame": [
+                312,
+                28,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                945,
+                44
+              ],
+              "dpi": 96,
+              "frame": [
+                368,
+                29,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1001,
+                44
+              ],
+              "dpi": 96,
+              "frame": [
+                424,
+                29,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1057,
+                45
+              ],
+              "dpi": 96,
+              "frame": [
+                480,
+                30,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1113,
+                45
+              ],
+              "dpi": 96,
+              "frame": [
+                536,
+                30,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1169,
+                46
+              ],
+              "dpi": 96,
+              "frame": [
+                592,
+                31,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1224,
+                47
+              ],
+              "dpi": 96,
+              "frame": [
+                647,
+                32,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1280,
+                47
+              ],
+              "dpi": 96,
+              "frame": [
+                703,
+                32,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1336,
+                48
+              ],
+              "dpi": 96,
+              "frame": [
+                759,
+                33,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1392,
+                48
+              ],
+              "dpi": 96,
+              "frame": [
+                815,
+                33,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1448,
+                49
+              ],
+              "dpi": 96,
+              "frame": [
+                871,
+                34,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1504,
+                49
+              ],
+              "dpi": 96,
+              "frame": [
+                927,
+                34,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1560,
+                50
+              ],
+              "dpi": 96,
+              "frame": [
+                983,
+                35,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1616,
+                50
+              ],
+              "dpi": 96,
+              "frame": [
+                1039,
+                35,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1672,
+                51
+              ],
+              "dpi": 96,
+              "frame": [
+                1095,
+                36,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1728,
+                52
+              ],
+              "dpi": 96,
+              "frame": [
+                1151,
+                37,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1783,
+                52
+              ],
+              "dpi": 96,
+              "frame": [
+                1206,
+                37,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1839,
+                53
+              ],
+              "dpi": 96,
+              "frame": [
+                1262,
+                38,
+                1282,
+                801
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1895,
+                53
+              ],
+              "dpi": 144,
+              "frame": [
+                1028,
+                30,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                1951,
+                54
+              ],
+              "dpi": 144,
+              "frame": [
+                1028,
+                30,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2007,
+                54
+              ],
+              "dpi": 144,
+              "frame": [
+                1028,
+                30,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2063,
+                55
+              ],
+              "dpi": 144,
+              "frame": [
+                1028,
+                30,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2119,
+                55
+              ],
+              "dpi": 144,
+              "frame": [
+                1028,
+                30,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2175,
+                56
+              ],
+              "dpi": 144,
+              "frame": [
+                1028,
+                30,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2231,
+                56
+              ],
+              "dpi": 144,
+              "frame": [
+                1028,
+                30,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2287,
+                57
+              ],
+              "dpi": 144,
+              "frame": [
+                1420,
+                34,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2342,
+                58
+              ],
+              "dpi": 144,
+              "frame": [
+                1420,
+                34,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2398,
+                58
+              ],
+              "dpi": 144,
+              "frame": [
+                1531,
+                35,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2454,
+                59
+              ],
+              "dpi": 144,
+              "frame": [
+                1587,
+                36,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2510,
+                59
+              ],
+              "dpi": 144,
+              "frame": [
+                1643,
+                36,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2566,
+                60
+              ],
+              "dpi": 144,
+              "frame": [
+                1699,
+                37,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2622,
+                60
+              ],
+              "dpi": 144,
+              "frame": [
+                1755,
+                37,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2678,
+                61
+              ],
+              "dpi": 144,
+              "frame": [
+                1811,
+                38,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2734,
+                61
+              ],
+              "dpi": 144,
+              "frame": [
+                1867,
+                38,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2790,
+                62
+              ],
+              "dpi": 144,
+              "frame": [
+                1923,
+                39,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2846,
+                63
+              ],
+              "dpi": 144,
+              "frame": [
+                1979,
+                40,
+                1926,
+                1203
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            }
+          ]
+        },
+        "sizes_after_drop": [
+          "1732x974",
+          "1732x974",
+          "1732x974",
+          "1732x974",
+          "1732x974",
+          "1732x974"
+        ],
+        "window": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1979,
+            40,
+            1732,
+            974
+          ],
+          "client_pixels": [
+            1728,
+            972
+          ],
+          "caption_buttons": [
+            1520,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1686968
+        },
+        "fits_on_150": true
+      }
+    },
+    {
+      "step": "5 window on the 150% monitor",
+      "observed": {
+        "window": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1979,
+            40,
+            1732,
+            974
+          ],
+          "client_pixels": [
+            1728,
+            972
+          ],
+          "caption_buttons": [
+            1520,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1686968
+        },
+        "caption": {
+          "arcforge": [
+            1520,
+            0,
+            220,
+            44
+          ],
+          "standard_window": {
+            "dpi": 144,
+            "awareness": 2,
+            "caption_buttons": [
+              170,
+              0,
+              220,
+              44
+            ],
+            "monitor": "second"
+          }
+        },
+        "file_heading": [
+          1990,
+          46,
+          57,
+          36
+        ],
+        "rows": {
+          "selected": [
+            "Report number 1 with a long name.txt"
+          ],
+          "named_outside_list": [
+            "Report number 1 with a long name.txt"
+          ],
+          "first_visible": "Documents",
+          "visible_rows": 19,
+          "row_height_pixels": 36.0
+        },
+        "frame": {
+          "file": "05-main-on-150.png",
+          "area": [
+            1979,
+            40,
+            1732,
+            974
+          ]
+        }
+      }
+    },
+    {
+      "step": "6 resize, select another row, scroll, File menu",
+      "observed": {
+        "before": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1979,
+            40,
+            1732,
+            974
+          ],
+          "client_pixels": [
+            1728,
+            972
+          ],
+          "caption_buttons": [
+            1520,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1686968
+        },
+        "narrow_drag_samples": 21,
+        "narrowed": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1979,
+            40,
+            1432,
+            974
+          ],
+          "client_pixels": [
+            1428,
+            972
+          ],
+          "caption_buttons": [
+            1220,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1394768
+        },
+        "narrowed_frame": {
+          "file": "06a-main-narrower-on-150.png",
+          "area": [
+            1979,
+            40,
+            1432,
+            974
+          ]
+        },
+        "widened": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1979,
+            40,
+            1732,
+            974
+          ],
+          "client_pixels": [
+            1728,
+            972
+          ],
+          "caption_buttons": [
+            1520,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1686968
+        },
+        "rows_before_scroll": {
+          "selected": [
+            "Report number 2 with a long name.txt"
+          ],
+          "named_outside_list": [
+            "Report number 2 with a long name.txt"
+          ],
+          "first_visible": "Documents",
+          "visible_rows": 19,
+          "row_height_pixels": 36.0
+        },
+        "rows_after_scroll": {
+          "selected": [],
+          "named_outside_list": [
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
+          ],
+          "first_visible": "Report number 5 with a long name.txt",
+          "visible_rows": 19,
+          "row_height_pixels": 36.0
+        },
+        "rows_after_resize": {
+          "selected": [],
+          "named_outside_list": [
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
+          ],
+          "first_visible": "Report number 5 with a long name.txt",
+          "visible_rows": 19,
+          "row_height_pixels": 36.0
+        },
+        "rows_after_menu": {
+          "selected": [],
+          "named_outside_list": [
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
+          ],
+          "first_visible": "Report number 5 with a long name.txt",
+          "visible_rows": 19,
+          "row_height_pixels": 36.0
+        },
+        "file_menu": {
+          "caption": [
+            1990,
+            46,
+            57,
+            36
+          ],
+          "caption_monitor": "second",
+          "popup": {
+            "bounds": [
+              1990,
+              0,
+              516,
+              1077
+            ],
+            "dpi": 144,
+            "monitor": "\\\\.\\DISPLAY2"
+          },
+          "offset_from_caption": [
+            0,
+            -82
+          ],
+          "moved_up_to_fit": true,
+          "frame": {
+            "file": "06b-file-menu-on-150.png",
+            "area": [
+              1979,
+              0,
+              1732,
+              1077
+            ]
+          }
+        },
+        "menu_bar_height": null,
+        "system_menu_height_at_144": 30
+      }
+    },
+    {
+      "step": "7 Win+Shift+Left back to the 100% monitor",
+      "observed": {
+        "before": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1979,
+            40,
+            1732,
+            974
+          ],
+          "client_pixels": [
+            1728,
+            972
+          ],
+          "caption_buttons": [
+            1520,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1686968
+        },
+        "changes": [
+          {
+            "ms": 0,
+            "dpi": 96,
+            "frame": [
+              57,
+              40,
+              1153,
+              648
+            ],
+            "monitor": "\\\\.\\DISPLAY1"
+          }
+        ],
+        "window": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            57,
+            40,
+            1153,
+            648
+          ],
+          "client_pixels": [
+            1151,
+            647
+          ],
+          "caption_buttons": [
+            1014,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 747144,
+          "on_second_pixels": 0
+        },
+        "rows": {
+          "selected": [],
+          "named_outside_list": [
+            "Report number 2 with a long name.txt",
+            "Report number 4 with a long name.txt"
+          ],
+          "first_visible": "Report number 5 with a long name.txt",
+          "visible_rows": 19,
+          "row_height_pixels": 24.0
+        },
+        "caption": {
+          "arcforge": [
+            1014,
+            0,
+            146,
+            30
+          ],
+          "standard_window": {
+            "dpi": 96,
+            "awareness": 2,
+            "caption_buttons": [
+              247,
+              0,
+              146,
+              30
+            ],
+            "monitor": "primary"
+          }
+        },
+        "file_heading": [
+          64,
+          44,
+          38,
+          24
+        ],
+        "frame": {
+          "file": "07-main-back-on-100.png",
+          "area": [
+            57,
+            40,
+            1153,
+            648
+          ]
+        }
+      }
+    },
+    {
+      "step": "8 straddle both monitors",
+      "observed": {
+        "drag": {
+          "from": [
+            576,
+            55
+          ],
+          "to": [
+            2220,
+            223
+          ],
+          "frame_before": [
+            57,
+            40,
+            1153,
+            648
+          ],
+          "dpi_changes": 1,
+          "dpis": [
+            96,
+            144
+          ],
+          "frame_sizes_during_drag": [
+            "1153x648",
+            "1733x974"
+          ],
+          "changes_after_release": [
+            {
+              "ms": 0,
+              "dpi": 144,
+              "frame": [
+                1440,
+                200,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2",
+              "after_release": true
+            }
+          ],
+          "frame_after": [
+            1440,
+            200,
+            1733,
+            974
+          ],
+          "samples": [
+            {
+              "pointer": [
+                617,
+                59
+              ],
+              "dpi": 96,
+              "frame": [
+                98,
+                44,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                658,
+                63
+              ],
+              "dpi": 96,
+              "frame": [
+                139,
+                48,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                699,
+                67
+              ],
+              "dpi": 96,
+              "frame": [
+                180,
+                52,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                740,
+                71
+              ],
+              "dpi": 96,
+              "frame": [
+                221,
+                56,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                781,
+                76
+              ],
+              "dpi": 96,
+              "frame": [
+                262,
+                61,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                822,
+                80
+              ],
+              "dpi": 96,
+              "frame": [
+                303,
+                65,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                863,
+                84
+              ],
+              "dpi": 96,
+              "frame": [
+                344,
+                69,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                904,
+                88
+              ],
+              "dpi": 96,
+              "frame": [
+                385,
+                73,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                945,
+                92
+              ],
+              "dpi": 96,
+              "frame": [
+                426,
+                77,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                987,
+                97
+              ],
+              "dpi": 96,
+              "frame": [
+                468,
+                82,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1028,
+                101
+              ],
+              "dpi": 96,
+              "frame": [
+                509,
+                86,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1069,
+                105
+              ],
+              "dpi": 96,
+              "frame": [
+                550,
+                90,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1110,
+                109
+              ],
+              "dpi": 96,
+              "frame": [
+                591,
+                94,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1151,
+                113
+              ],
+              "dpi": 96,
+              "frame": [
+                632,
+                98,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1192,
+                118
+              ],
+              "dpi": 96,
+              "frame": [
+                673,
+                103,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1233,
+                122
+              ],
+              "dpi": 96,
+              "frame": [
+                714,
+                107,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1274,
+                126
+              ],
+              "dpi": 96,
+              "frame": [
+                755,
+                111,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1315,
+                130
+              ],
+              "dpi": 96,
+              "frame": [
+                796,
+                115,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1356,
+                134
+              ],
+              "dpi": 96,
+              "frame": [
+                837,
+                119,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1398,
+                139
+              ],
+              "dpi": 96,
+              "frame": [
+                879,
+                124,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1439,
+                143
+              ],
+              "dpi": 96,
+              "frame": [
+                920,
+                128,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1480,
+                147
+              ],
+              "dpi": 96,
+              "frame": [
+                961,
+                132,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1521,
+                151
+              ],
+              "dpi": 96,
+              "frame": [
+                1002,
+                136,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1562,
+                155
+              ],
+              "dpi": 96,
+              "frame": [
+                1043,
+                140,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1603,
+                160
+              ],
+              "dpi": 96,
+              "frame": [
+                1084,
+                145,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1644,
+                164
+              ],
+              "dpi": 96,
+              "frame": [
+                1125,
+                149,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1685,
+                168
+              ],
+              "dpi": 96,
+              "frame": [
+                1166,
+                153,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1726,
+                172
+              ],
+              "dpi": 96,
+              "frame": [
+                1207,
+                157,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1767,
+                176
+              ],
+              "dpi": 96,
+              "frame": [
+                1248,
+                161,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1809,
+                181
+              ],
+              "dpi": 96,
+              "frame": [
+                1290,
+                166,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1850,
+                185
+              ],
+              "dpi": 96,
+              "frame": [
+                1331,
+                170,
+                1153,
+                648
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            },
+            {
+              "pointer": [
+                1891,
+                189
+              ],
+              "dpi": 144,
+              "frame": [
+                1111,
+                166,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                1932,
+                193
+              ],
+              "dpi": 144,
+              "frame": [
+                1111,
+                166,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                1973,
+                197
+              ],
+              "dpi": 144,
+              "frame": [
+                1111,
+                166,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2014,
+                202
+              ],
+              "dpi": 144,
+              "frame": [
+                1234,
+                179,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2055,
+                206
+              ],
+              "dpi": 144,
+              "frame": [
+                1275,
+                183,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2096,
+                210
+              ],
+              "dpi": 144,
+              "frame": [
+                1316,
+                187,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2137,
+                214
+              ],
+              "dpi": 144,
+              "frame": [
+                1357,
+                191,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2178,
+                218
+              ],
+              "dpi": 144,
+              "frame": [
+                1398,
+                195,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            },
+            {
+              "pointer": [
+                2220,
+                223
+              ],
+              "dpi": 144,
+              "frame": [
+                1440,
+                200,
+                1733,
+                974
+              ],
+              "monitor": "\\\\.\\DISPLAY2"
+            }
+          ]
+        },
+        "window": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1440,
+            200,
+            1733,
+            974
+          ],
+          "client_pixels": [
+            1729,
+            972
+          ],
+          "caption_buttons": [
+            1521,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 422400,
+          "on_second_pixels": 1102640
+        },
+        "majority": "second",
+        "frame": {
+          "file": "08-main-straddling.png",
+          "area": [
+            1440,
+            200,
+            1733,
+            880
+          ]
+        },
+        "desktop": "08-desktop-straddling.jpg"
+      }
+    },
+    {
+      "step": "9 close on the 150% monitor and start again",
+      "observed": {
+        "before_close": {
+          "title": "Monitor test archive with a long name.zip - ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1980,
+            40,
+            1733,
+            974
+          ],
+          "client_pixels": [
+            1729,
+            972
+          ],
+          "caption_buttons": [
+            1521,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1687942
+        },
+        "restarted": {
+          "title": "ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            85,
+            78,
+            1155,
+            649
+          ],
+          "client_pixels": [
+            1153,
+            648
+          ],
+          "caption_buttons": [
+            1016,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 749595,
+          "on_second_pixels": 0
+        },
+        "frame": {
+          "file": "09-main-after-restart.png",
+          "area": [
+            85,
+            78,
+            1155,
+            649
+          ]
+        },
+        "desktop": "09-desktop-after-restart.jpg"
+      }
+    },
+    {
+      "step": "10 Settings and the Preview window",
+      "observed": {
+        "settings": {
+          "start": {
+            "title": "ArcForge Settings",
+            "monitor": "primary",
+            "dpi": 96,
+            "awareness": 2,
+            "frame": [
+              285,
+              133,
+              755,
+              538
+            ],
+            "client_pixels": [
+              753,
+              506
+            ],
+            "caption_buttons": [
+              713,
+              0,
+              49,
+              30
+            ],
+            "menu_bar": [],
+            "on_primary_pixels": 406190,
+            "on_second_pixels": 0
+          },
+          "start_frame": {
+            "file": "10-settings-1-start.png",
+            "area": [
+              285,
+              133,
+              755,
+              538
+            ]
+          },
+          "drag": {
+            "from": [
+              625,
+              148
+            ],
+            "to": [
+              2510,
+              83
+            ],
+            "frame_before": [
+              285,
+              133,
+              755,
+              538
+            ],
+            "dpi_changes": 1,
+            "dpis": [
+              96,
+              144
+            ],
+            "frame_sizes_during_drag": [
+              "755x538",
+              "1083x893",
+              "1079x891"
+            ],
+            "changes_after_release": [
+              {
+                "ms": 0,
+                "dpi": 144,
+                "frame": "2024 58 1079 891",
+                "monitor": "\\\\.\\DISPLAY2",
+                "after_release": true
+              }
+            ],
+            "frame_after": [
+              2024,
+              58,
+              1079,
+              891
+            ],
+            "samples": [
+              {
+                "pointer": "672 147",
+                "dpi": 96,
+                "frame": "285 133 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "719 145",
+                "dpi": 96,
+                "frame": "379 130 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "766 144",
+                "dpi": 96,
+                "frame": "426 129 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "813 142",
+                "dpi": 96,
+                "frame": "473 127 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "860 140",
+                "dpi": 96,
+                "frame": "473 127 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "907 139",
+                "dpi": 96,
+                "frame": "567 124 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "954 137",
+                "dpi": 96,
+                "frame": "567 124 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1002 135",
+                "dpi": 96,
+                "frame": "662 120 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1049 134",
+                "dpi": 96,
+                "frame": "662 120 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1096 132",
+                "dpi": 96,
+                "frame": "756 117 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1143 131",
+                "dpi": 96,
+                "frame": "756 117 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1190 129",
+                "dpi": 96,
+                "frame": "850 114 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1237 127",
+                "dpi": 96,
+                "frame": "850 114 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1284 126",
+                "dpi": 96,
+                "frame": "944 111 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1331 124",
+                "dpi": 96,
+                "frame": "944 111 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1379 122",
+                "dpi": 96,
+                "frame": "1039 107 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1426 121",
+                "dpi": 96,
+                "frame": "1086 106 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1473 119",
+                "dpi": 96,
+                "frame": "1133 104 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1520 118",
+                "dpi": 96,
+                "frame": "1133 104 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1567 116",
+                "dpi": 96,
+                "frame": "1227 101 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1614 114",
+                "dpi": 96,
+                "frame": "1274 99 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1661 113",
+                "dpi": 96,
+                "frame": "1274 99 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1708 111",
+                "dpi": 96,
+                "frame": "1368 96 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1756 109",
+                "dpi": 96,
+                "frame": "1416 94 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1803 108",
+                "dpi": 96,
+                "frame": "1416 94 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1850 106",
+                "dpi": 96,
+                "frame": "1510 91 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1897 105",
+                "dpi": 96,
+                "frame": "1510 91 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1944 103",
+                "dpi": 144,
+                "frame": "1510 91 755 538",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1991 101",
+                "dpi": 144,
+                "frame": "1456 78 1083 893",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2038 100",
+                "dpi": 144,
+                "frame": "1458 78 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2085 98",
+                "dpi": 144,
+                "frame": "1458 78 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2133 96",
+                "dpi": 144,
+                "frame": "1458 78 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2180 95",
+                "dpi": 144,
+                "frame": "1694 70 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2227 93",
+                "dpi": 144,
+                "frame": "1741 68 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2274 92",
+                "dpi": 144,
+                "frame": "1788 67 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2321 90",
+                "dpi": 144,
+                "frame": "1788 67 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2368 88",
+                "dpi": 144,
+                "frame": "1882 63 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2415 87",
+                "dpi": 144,
+                "frame": "1929 62 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2462 85",
+                "dpi": 144,
+                "frame": "1929 62 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2510 83",
+                "dpi": 144,
+                "frame": "2024 58 1079 891",
+                "monitor": "\\\\.\\DISPLAY2"
+              }
+            ]
+          },
+          "on_150": {
+            "title": "ArcForge Settings",
+            "monitor": "second",
+            "dpi": 144,
+            "awareness": 2,
+            "frame": [
+              2024,
+              58,
+              1079,
+              891
+            ],
+            "client_pixels": [
+              1075,
+              844
+            ],
+            "caption_buttons": [
+              1013,
+              0,
+              74,
+              44
+            ],
+            "menu_bar": [],
+            "on_primary_pixels": 0,
+            "on_second_pixels": 961389
+          },
+          "on_150_frame": {
+            "file": "10-settings-2-on-150.png",
+            "area": [
+              2024,
+              58,
+              1079,
+              891
+            ]
+          },
+          "key_changes": [
+            {
+              "ms": 0,
+              "dpi": 96,
+              "frame": [
+                102,
+                58,
+                755,
+                538
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            }
+          ],
+          "back": {
+            "title": "ArcForge Settings",
+            "monitor": "primary",
+            "dpi": 96,
+            "awareness": 2,
+            "frame": [
+              102,
+              58,
+              755,
+              538
+            ],
+            "client_pixels": [
+              753,
+              506
+            ],
+            "caption_buttons": [
+              713,
+              0,
+              49,
+              30
+            ],
+            "menu_bar": [],
+            "on_primary_pixels": 406190,
+            "on_second_pixels": 0
+          },
+          "back_frame": {
+            "file": "10-settings-3-back-on-100.png",
+            "area": [
+              102,
+              58,
+              755,
+              538
+            ]
+          }
+        },
+        "preview": {
+          "start": {
+            "title": "Report number 1 with a long name.txt — Preview",
+            "monitor": "primary",
+            "dpi": 96,
+            "awareness": 2,
+            "frame": [
+              111,
+              104,
+              782,
+              572
+            ],
+            "client_pixels": [
+              780,
+              540
+            ],
+            "caption_buttons": [
+              643,
+              0,
+              146,
+              30
+            ],
+            "menu_bar": [],
+            "on_primary_pixels": 447304,
+            "on_second_pixels": 0
+          },
+          "start_frame": {
+            "file": "10-preview-1-start.png",
+            "area": [
+              111,
+              104,
+              782,
+              572
+            ]
+          },
+          "drag": {
+            "from": [
+              463,
+              119
+            ],
+            "to": [
+              2528,
+              83
+            ],
+            "frame_before": [
+              111,
+              104,
+              782,
+              572
+            ],
+            "dpi_changes": 1,
+            "dpis": [
+              96,
+              144
+            ],
+            "frame_sizes_during_drag": [
+              "782x572",
+              "1176x860"
+            ],
+            "changes_after_release": [
+              {
+                "ms": 0,
+                "dpi": 144,
+                "frame": "1998 60 1176 860",
+                "monitor": "\\\\.\\DISPLAY2",
+                "after_release": true
+              }
+            ],
+            "frame_after": [
+              1998,
+              60,
+              1176,
+              860
+            ],
+            "samples": [
+              {
+                "pointer": "514 119",
+                "dpi": 96,
+                "frame": "162 104 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "566 118",
+                "dpi": 96,
+                "frame": "214 103 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "617 117",
+                "dpi": 96,
+                "frame": "265 102 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "669 116",
+                "dpi": 96,
+                "frame": "317 101 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "721 115",
+                "dpi": 96,
+                "frame": "369 100 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "772 114",
+                "dpi": 96,
+                "frame": "420 99 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "824 113",
+                "dpi": 96,
+                "frame": "472 98 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "876 112",
+                "dpi": 96,
+                "frame": "524 97 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "927 111",
+                "dpi": 96,
+                "frame": "575 96 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "979 110",
+                "dpi": 96,
+                "frame": "627 95 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1030 110",
+                "dpi": 96,
+                "frame": "678 95 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1082 109",
+                "dpi": 96,
+                "frame": "730 94 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1134 108",
+                "dpi": 96,
+                "frame": "782 93 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1185 107",
+                "dpi": 96,
+                "frame": "833 92 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1237 106",
+                "dpi": 96,
+                "frame": "885 91 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1289 105",
+                "dpi": 96,
+                "frame": "937 90 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1340 104",
+                "dpi": 96,
+                "frame": "988 89 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1392 103",
+                "dpi": 96,
+                "frame": "1040 88 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1443 102",
+                "dpi": 96,
+                "frame": "1091 87 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1495 101",
+                "dpi": 96,
+                "frame": "1143 86 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1547 101",
+                "dpi": 96,
+                "frame": "1195 86 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1598 100",
+                "dpi": 96,
+                "frame": "1246 85 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1650 99",
+                "dpi": 96,
+                "frame": "1298 84 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1702 98",
+                "dpi": 96,
+                "frame": "1350 83 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1753 97",
+                "dpi": 96,
+                "frame": "1401 82 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1805 96",
+                "dpi": 96,
+                "frame": "1453 81 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1856 95",
+                "dpi": 96,
+                "frame": "1504 80 782 572",
+                "monitor": "\\\\.\\DISPLAY1"
+              },
+              {
+                "pointer": "1908 94",
+                "dpi": 144,
+                "frame": "1378 71 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "1960 93",
+                "dpi": 144,
+                "frame": "1430 70 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2011 92",
+                "dpi": 144,
+                "frame": "1481 69 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2063 92",
+                "dpi": 144,
+                "frame": "1533 69 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2115 91",
+                "dpi": 144,
+                "frame": "1585 68 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2166 90",
+                "dpi": 144,
+                "frame": "1636 67 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2218 89",
+                "dpi": 144,
+                "frame": "1688 66 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2269 88",
+                "dpi": 144,
+                "frame": "1739 65 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2321 87",
+                "dpi": 144,
+                "frame": "1791 64 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2373 86",
+                "dpi": 144,
+                "frame": "1843 63 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2424 85",
+                "dpi": 144,
+                "frame": "1894 62 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2476 84",
+                "dpi": 144,
+                "frame": "1946 61 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              },
+              {
+                "pointer": "2528 83",
+                "dpi": 144,
+                "frame": "1998 60 1176 860",
+                "monitor": "\\\\.\\DISPLAY2"
+              }
+            ]
+          },
+          "on_150": {
+            "title": "Report number 1 with a long name.txt — Preview",
+            "monitor": "second",
+            "dpi": 144,
+            "awareness": 2,
+            "frame": [
+              1998,
+              60,
+              1176,
+              860
+            ],
+            "client_pixels": [
+              1172,
+              813
+            ],
+            "caption_buttons": [
+              964,
+              0,
+              220,
+              44
+            ],
+            "menu_bar": [],
+            "on_primary_pixels": 0,
+            "on_second_pixels": 1011360
+          },
+          "on_150_frame": {
+            "file": "10-preview-2-on-150.png",
+            "area": [
+              1998,
+              60,
+              1176,
+              860
+            ]
+          },
+          "key_changes": [
+            {
+              "ms": 0,
+              "dpi": 96,
+              "frame": [
+                76,
+                60,
+                782,
+                572
+              ],
+              "monitor": "\\\\.\\DISPLAY1"
+            }
+          ],
+          "back": {
+            "title": "Report number 1 with a long name.txt — Preview",
+            "monitor": "primary",
+            "dpi": 96,
+            "awareness": 2,
+            "frame": [
+              76,
+              60,
+              782,
+              572
+            ],
+            "client_pixels": [
+              780,
+              540
+            ],
+            "caption_buttons": [
+              643,
+              0,
+              146,
+              30
+            ],
+            "menu_bar": [],
+            "on_primary_pixels": 447304,
+            "on_second_pixels": 0
+          },
+          "back_frame": {
+            "file": "10-preview-3-back-on-100.png",
+            "area": [
+              76,
+              60,
+              782,
+              572
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "open_retries": [],
+  "desktop_before": "00-desktop.jpg",
+  "privacy_experience": {
+    "foreground_before": {
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
+      "class": "CASCADIA_HOSTING_WINDOW_CLASS",
+      "process": "WindowsTerminal"
+    },
+    "closed": [
+      {
+        "process": "UserOOBEBroker",
+        "id": 8452,
+        "title": ""
+      }
+    ],
+    "escapes": 0,
+    "foreground_after": {
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
+      "class": "CASCADIA_HOSTING_WINDOW_CLASS"
+    }
+  },
+  "drag_full_windows_before": false,
+  "drag_full_windows": true,
+  "desktop_ready": "00-desktop-ready.jpg",
+  "fixture": {
+    "name": "Monitor test archive with a long name.zip",
+    "entries": 39,
+    "sha256": "ae2534e258f3bcf91667389d366072cd430df2aa6b82d572976624a9fa35c841"
+  },
+  "reopened_archive_at_start": false
+}

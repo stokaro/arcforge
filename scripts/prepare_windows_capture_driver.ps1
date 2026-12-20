@@ -7,6 +7,9 @@ Mesa 26.3.1, LLVM 23.1.5. See docs/native-captures.md for sources and terms.
 param(
     [ValidateSet('x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc')]
     [string]$Target,
+    # A packaged arcforge.exe to run with the driver; the debug capture
+    # build by default.
+    [string]$ApplicationDirectory,
     [switch]$Cleanup
 )
 
@@ -49,7 +52,7 @@ switch ($Target) {
     }
 }
 
-$CaptureApplicationDirectory = Join-Path $env:GITHUB_WORKSPACE "target/$Target/debug"
+$CaptureApplicationDirectory = if ($ApplicationDirectory) { $ApplicationDirectory } else { Join-Path $env:GITHUB_WORKSPACE "target/$Target/debug" }
 if (-not (Test-Path -LiteralPath (Join-Path $CaptureApplicationDirectory 'arcforge.exe'))) {
     throw 'Build the native debug capture application before preparing its driver.'
 }

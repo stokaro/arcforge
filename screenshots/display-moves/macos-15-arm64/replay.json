@@ -1,0 +1,1801 @@
+{
+  "architecture" : "arm64",
+  "displays" : [
+    {
+      "bounds_points" : [
+        0,
+        0,
+        1512,
+        982
+      ],
+      "display_id" : 2,
+      "main" : true,
+      "name" : "Virtual Retina",
+      "pixels" : [
+        3024,
+        1964
+      ],
+      "scale" : 2
+    },
+    {
+      "bounds_points" : [
+        1512,
+        0,
+        1920,
+        1080
+      ],
+      "display_id" : 1,
+      "main" : false,
+      "name" : "Apple Virtual",
+      "pixels" : [
+        1920,
+        1080
+      ],
+      "scale" : 1
+    }
+  ],
+  "fixture" : {
+    "entries" : 18,
+    "name" : "Monitor test archive with a long name.zip",
+    "pictures" : 9,
+    "sha256" : "4d0a35755993deae38bda01cd11bda5b7eca00a7b9e4c61dde4df4b75981eb72"
+  },
+  "input" : "Quartz pointer drags on the title bar and window edge, Quartz key events; Accessibility observes",
+  "macos" : "Version 15.7.7 (Build 24G720)",
+  "model" : "VirtualMac2,1",
+  "problems" : [
+
+  ],
+  "stage" : "done",
+  "status" : "passed",
+  "steps" : [
+    {
+      "observed" : {
+        "start_display" : "retina",
+        "start_frame" : [
+          116,
+          44,
+          1280,
+          800
+        ],
+        "title" : "Monitor test archive with a long name.zip"
+      },
+      "step" : "1 start on the 2× display and open with Command-O"
+    },
+    {
+      "observed" : {
+        "inspector_on" : "1",
+        "preview_text_seen" : true,
+        "rows" : {
+          "first_visible" : "Documents",
+          "inspector_preview" : [
+            "Entry 1"
+          ],
+          "row_pitch_points" : 20,
+          "selected" : [
+            "Report number 1 with a long name.txt"
+          ],
+          "visible_rows" : 18
+        }
+      },
+      "step" : "2 expand Documents, select a text entry, Inspector"
+    },
+    {
+      "observed" : {
+        "frame" : {
+          "capture_scale" : 2,
+          "file" : "03-main-on-retina.png",
+          "pair_detail" : 1.0209999999999999,
+          "pixels" : [
+            2560,
+            1600
+          ],
+          "window_points" : [
+            116,
+            44,
+            1280,
+            800
+          ]
+        },
+        "idle_cpu" : 0,
+        "layout" : {
+          "files_width" : 227.40625,
+          "inspector_width" : 423.5,
+          "rows" : {
+            "first_visible" : "Documents",
+            "inspector_preview" : [
+              "Entry 1"
+            ],
+            "row_pitch_points" : 20,
+            "selected" : [
+              "Report number 1 with a long name.txt"
+            ],
+            "visible_rows" : 18
+          },
+          "toolbar_height" : 52,
+          "window" : [
+            116,
+            44,
+            1280,
+            800
+          ]
+        }
+      },
+      "step" : "3 window on the 2× display"
+    },
+    {
+      "observed" : {
+        "display_after" : "standard",
+        "frame_after" : [
+          1812,
+          119,
+          1280,
+          800
+        ],
+        "frame_before" : [
+          116,
+          44,
+          1280,
+          800
+        ],
+        "from" : [
+          269.60000000000002,
+          56
+        ],
+        "samples" : [
+          {
+            "frame" : [
+              116,
+              44,
+              1280,
+              800
+            ],
+            "pointer" : [
+              439.20000000000005,
+              63.600000000000001
+            ]
+          },
+          {
+            "frame" : [
+              455,
+              59,
+              1280,
+              800
+            ],
+            "pointer" : [
+              608.80000000000007,
+              71.200000000000003
+            ]
+          },
+          {
+            "frame" : [
+              624,
+              66,
+              1280,
+              800
+            ],
+            "pointer" : [
+              778.39999999999998,
+              78.799999999999997
+            ]
+          },
+          {
+            "frame" : [
+              794,
+              74,
+              1280,
+              800
+            ],
+            "pointer" : [
+              948.00000000000011,
+              86.400000000000006
+            ]
+          },
+          {
+            "frame" : [
+              964,
+              82,
+              1280,
+              800
+            ],
+            "pointer" : [
+              1117.5999999999999,
+              94
+            ]
+          },
+          {
+            "frame" : [
+              1133,
+              89,
+              1280,
+              800
+            ],
+            "pointer" : [
+              1287.1999999999998,
+              101.59999999999999
+            ]
+          },
+          {
+            "frame" : [
+              1303,
+              97,
+              1280,
+              800
+            ],
+            "pointer" : [
+              1456.7999999999997,
+              109.19999999999999
+            ]
+          },
+          {
+            "frame" : [
+              1472,
+              102,
+              1280,
+              800
+            ],
+            "pointer" : [
+              1626.4000000000001,
+              116.80000000000001
+            ]
+          },
+          {
+            "frame" : [
+              1642,
+              111,
+              1280,
+              800
+            ],
+            "pointer" : [
+              1796,
+              124.40000000000001
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1280,
+              800
+            ],
+            "pointer" : [
+              1965.5999999999999,
+              132
+            ]
+          }
+        ],
+        "settle_changed_pixels" : [
+          0,
+          0
+        ],
+        "settle_failures" : [
+
+        ],
+        "settle_sizes" : [
+          [
+            1280,
+            800
+          ],
+          [
+            1280,
+            800
+          ],
+          [
+            1280,
+            800
+          ]
+        ],
+        "to" : [
+          1965.5999999999999,
+          132
+        ]
+      },
+      "step" : "4 drag by the title bar onto the 1× display"
+    },
+    {
+      "observed" : {
+        "frame" : {
+          "capture_scale" : 1,
+          "file" : "05-main-on-standard.png",
+          "pixels" : [
+            1280,
+            800
+          ],
+          "window_points" : [
+            1812,
+            119,
+            1280,
+            800
+          ]
+        },
+        "idle_cpu" : 0,
+        "layout" : {
+          "files_width" : 227.40625,
+          "inspector_width" : 424,
+          "rows" : {
+            "first_visible" : "Documents",
+            "inspector_preview" : [
+              "Entry 1"
+            ],
+            "row_pitch_points" : 20,
+            "selected" : [
+              "Report number 1 with a long name.txt"
+            ],
+            "visible_rows" : 18
+          },
+          "toolbar_height" : 52,
+          "window" : [
+            1812,
+            119,
+            1280,
+            800
+          ]
+        },
+        "pair_detail_of_this_capture_enlarged_to_2x" : 0.23000000000000001
+      },
+      "step" : "5 window on the 1× display"
+    },
+    {
+      "observed" : {
+        "frame" : {
+          "capture_scale" : 1,
+          "file" : "06b-main-scrolled-on-standard.png",
+          "pixels" : [
+            1280,
+            440
+          ],
+          "window_points" : [
+            1812,
+            119,
+            1280,
+            440
+          ]
+        },
+        "idle_cpu" : 0,
+        "narrower_frame" : {
+          "capture_scale" : 1,
+          "file" : "06a-main-narrower-on-standard.png",
+          "pixels" : [
+            980,
+            440
+          ],
+          "window_points" : [
+            1812,
+            119,
+            980,
+            440
+          ]
+        },
+        "narrower_layout" : {
+          "files_width" : 227.40625,
+          "inspector_width" : 424,
+          "rows" : {
+            "first_visible" : "Documents",
+            "inspector_preview" : [
+              "Entry 1"
+            ],
+            "row_pitch_points" : 20,
+            "selected" : [
+              "Report number 1 with a long name.txt"
+            ],
+            "visible_rows" : 16
+          },
+          "toolbar_height" : 52,
+          "window" : [
+            1812,
+            119,
+            980,
+            440
+          ]
+        },
+        "narrower_samples" : [
+          {
+            "frame" : [
+              1812,
+              119,
+              1220,
+              720
+            ],
+            "pointer" : [
+              3030,
+              837
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1160,
+              640
+            ],
+            "pointer" : [
+              2970,
+              757
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1100,
+              560
+            ],
+            "pointer" : [
+              2910,
+              677
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1040,
+              480
+            ],
+            "pointer" : [
+              2850,
+              597
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              980,
+              440
+            ],
+            "pointer" : [
+              2790,
+              517
+            ]
+          }
+        ],
+        "rows_after_resize" : {
+          "first_visible" : "Report number 2 with a long name.txt",
+          "inspector_preview" : [
+            "Entry 2"
+          ],
+          "row_pitch_points" : 20,
+          "selected" : [
+            "Report number 2 with a long name.txt"
+          ],
+          "visible_rows" : 16
+        },
+        "rows_after_scroll" : {
+          "first_visible" : "Report number 2 with a long name.txt",
+          "inspector_preview" : [
+            "Entry 2"
+          ],
+          "row_pitch_points" : 20,
+          "selected" : [
+            "Report number 2 with a long name.txt"
+          ],
+          "visible_rows" : 16
+        },
+        "rows_before_scroll" : {
+          "first_visible" : "Documents",
+          "inspector_preview" : [
+            "Entry 2"
+          ],
+          "row_pitch_points" : 20,
+          "selected" : [
+            "Report number 2 with a long name.txt"
+          ],
+          "visible_rows" : 16
+        },
+        "wheel" : "-4 lines",
+        "wider_layout" : {
+          "files_width" : 227.40625,
+          "inspector_width" : 424,
+          "rows" : {
+            "first_visible" : "Documents",
+            "inspector_preview" : [
+              "Entry 1"
+            ],
+            "row_pitch_points" : 20,
+            "selected" : [
+              "Report number 1 with a long name.txt"
+            ],
+            "visible_rows" : 16
+          },
+          "toolbar_height" : 52,
+          "window" : [
+            1812,
+            119,
+            1280,
+            440
+          ]
+        },
+        "wider_samples" : [
+          {
+            "frame" : [
+              1812,
+              119,
+              1040,
+              440
+            ],
+            "pointer" : [
+              2850,
+              557
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1100,
+              440
+            ],
+            "pointer" : [
+              2910,
+              557
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1160,
+              440
+            ],
+            "pointer" : [
+              2970,
+              557
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1220,
+              440
+            ],
+            "pointer" : [
+              3030,
+              557
+            ]
+          },
+          {
+            "frame" : [
+              1812,
+              119,
+              1280,
+              440
+            ],
+            "pointer" : [
+              3090,
+              557
+            ]
+          }
+        ]
+      },
+      "step" : "6 resize, select another row, scroll"
+    },
+    {
+      "observed" : {
+        "displays" : [
+          "07-displays-retina.jpg",
+          "07-displays-standard.jpg"
+        ],
+        "frame" : {
+          "capture_scale" : 2,
+          "file" : "07-main-straddling.png",
+          "pair_detail" : 1.006,
+          "pixels" : [
+            2560,
+            880
+          ],
+          "window_points" : [
+            872,
+            120,
+            1280,
+            440
+          ]
+        },
+        "idle_cpu" : 0,
+        "move" : {
+          "display_after" : "retina",
+          "frame_after" : [
+            872,
+            120,
+            1280,
+            440
+          ],
+          "frame_before" : [
+            1812,
+            119,
+            1280,
+            440
+          ],
+          "from" : [
+            1965.5999999999999,
+            131
+          ],
+          "samples" : [
+            {
+              "frame" : [
+                1718,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1871.5999999999999,
+                131.09999999999999
+              ]
+            },
+            {
+              "frame" : [
+                1639,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1777.5999999999999,
+                131.19999999999999
+              ]
+            },
+            {
+              "frame" : [
+                1577,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1683.5999999999999,
+                131.30000000000001
+              ]
+            },
+            {
+              "frame" : [
+                1498,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1589.5999999999999,
+                131.40000000000001
+              ]
+            },
+            {
+              "frame" : [
+                1404,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1495.5999999999999,
+                131.5
+              ]
+            },
+            {
+              "frame" : [
+                1310,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1401.5999999999999,
+                131.59999999999999
+              ]
+            },
+            {
+              "frame" : [
+                1216,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1307.5999999999999,
+                131.69999999999999
+              ]
+            },
+            {
+              "frame" : [
+                1122,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1213.5999999999999,
+                131.80000000000001
+              ]
+            },
+            {
+              "frame" : [
+                1028,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1119.5999999999999,
+                131.90000000000001
+              ]
+            },
+            {
+              "frame" : [
+                934,
+                119,
+                1280,
+                440
+              ],
+              "pointer" : [
+                1025.5999999999999,
+                132
+              ]
+            }
+          ],
+          "settle_changed_pixels" : [
+            0,
+            0
+          ],
+          "settle_failures" : [
+
+          ],
+          "settle_sizes" : [
+            [
+              2560,
+              880
+            ],
+            [
+              2560,
+              880
+            ],
+            [
+              2560,
+              880
+            ]
+          ],
+          "to" : [
+            1025.5999999999999,
+            132
+          ]
+        },
+        "on_retina_points" : 640,
+        "on_standard_points" : 640,
+        "rendered_for" : "retina",
+        "rows" : {
+          "first_visible" : "Report number 2 with a long name.txt",
+          "inspector_preview" : [
+            "Entry 2"
+          ],
+          "row_pitch_points" : 20,
+          "selected" : [
+            "Report number 2 with a long name.txt"
+          ],
+          "visible_rows" : 16
+        }
+      },
+      "step" : "7 straddle both displays"
+    },
+    {
+      "observed" : {
+        "frame" : {
+          "capture_scale" : 2,
+          "file" : "08-main-back-on-retina.png",
+          "pair_detail" : 1.006,
+          "pixels" : [
+            2560,
+            880
+          ],
+          "window_points" : [
+            80,
+            60,
+            1280,
+            440
+          ]
+        },
+        "idle_cpu" : 0.0030000000000000001,
+        "layout" : {
+          "files_width" : 227.40625,
+          "inspector_width" : 423.5,
+          "rows" : {
+            "first_visible" : "Report number 2 with a long name.txt",
+            "inspector_preview" : [
+              "Entry 2"
+            ],
+            "row_pitch_points" : 20,
+            "selected" : [
+              "Report number 2 with a long name.txt"
+            ],
+            "visible_rows" : 16
+          },
+          "toolbar_height" : 52,
+          "window" : [
+            80,
+            60,
+            1280,
+            440
+          ]
+        },
+        "move" : {
+          "display_after" : "retina",
+          "frame_after" : [
+            80,
+            60,
+            1280,
+            440
+          ],
+          "frame_before" : [
+            872,
+            120,
+            1280,
+            440
+          ],
+          "from" : [
+            1025.5999999999999,
+            132
+          ],
+          "samples" : [
+            {
+              "frame" : [
+                792,
+                114,
+                1280,
+                440
+              ],
+              "pointer" : [
+                946.39999999999986,
+                126
+              ]
+            },
+            {
+              "frame" : [
+                713,
+                108,
+                1280,
+                440
+              ],
+              "pointer" : [
+                867.19999999999993,
+                120
+              ]
+            },
+            {
+              "frame" : [
+                634,
+                102,
+                1280,
+                440
+              ],
+              "pointer" : [
+                787.99999999999989,
+                114
+              ]
+            },
+            {
+              "frame" : [
+                634,
+                102,
+                1280,
+                440
+              ],
+              "pointer" : [
+                708.79999999999995,
+                108
+              ]
+            },
+            {
+              "frame" : [
+                476,
+                90,
+                1280,
+                440
+              ],
+              "pointer" : [
+                629.59999999999991,
+                102
+              ]
+            },
+            {
+              "frame" : [
+                396,
+                84,
+                1280,
+                440
+              ],
+              "pointer" : [
+                550.39999999999986,
+                96
+              ]
+            },
+            {
+              "frame" : [
+                396,
+                84,
+                1280,
+                440
+              ],
+              "pointer" : [
+                471.19999999999993,
+                90
+              ]
+            },
+            {
+              "frame" : [
+                238,
+                72,
+                1280,
+                440
+              ],
+              "pointer" : [
+                391.99999999999989,
+                84
+              ]
+            },
+            {
+              "frame" : [
+                238,
+                72,
+                1280,
+                440
+              ],
+              "pointer" : [
+                312.79999999999984,
+                78
+              ]
+            },
+            {
+              "frame" : [
+                80,
+                60,
+                1280,
+                440
+              ],
+              "pointer" : [
+                233.59999999999991,
+                72
+              ]
+            }
+          ],
+          "settle_changed_pixels" : [
+            0,
+            0
+          ],
+          "settle_failures" : [
+
+          ],
+          "settle_sizes" : [
+            [
+              2560,
+              880
+            ],
+            [
+              2560,
+              880
+            ],
+            [
+              2560,
+              880
+            ]
+          ],
+          "to" : [
+            233.59999999999991,
+            72
+          ]
+        }
+      },
+      "step" : "8 back on the 2× display"
+    },
+    {
+      "observed" : {
+        "display_after_start" : "standard",
+        "displays" : [
+          "09-displays-retina.jpg",
+          "09-displays-standard.jpg"
+        ],
+        "frame" : {
+          "capture_scale" : 1,
+          "file" : "09-main-after-restart.png",
+          "pixels" : [
+            1280,
+            440
+          ],
+          "window_points" : [
+            1812,
+            120,
+            1280,
+            440
+          ]
+        },
+        "frame_after_start" : [
+          1812,
+          120,
+          1280,
+          440
+        ],
+        "frame_before_quit" : [
+          1812,
+          120,
+          1280,
+          440
+        ],
+        "title" : "Untitled"
+      },
+      "step" : "9 quit on the 1× display and start again"
+    },
+    {
+      "observed" : {
+        "preview" : {
+          "move_back" : {
+            "display_after" : "retina",
+            "frame_after" : [
+              120,
+              90,
+              780,
+              568
+            ],
+            "frame_before" : [
+              1712,
+              120,
+              780,
+              568
+            ],
+            "from" : [
+              1805.5999999999999,
+              132
+            ],
+            "samples" : [
+              {
+                "frame" : [
+                  1552,
+                  117,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1646.3999999999999,
+                  129
+                ]
+              },
+              {
+                "frame" : [
+                  1393,
+                  114,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1487.1999999999998,
+                  126
+                ]
+              },
+              {
+                "frame" : [
+                  1234,
+                  111,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1328,
+                  123
+                ]
+              },
+              {
+                "frame" : [
+                  1075,
+                  108,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1168.7999999999997,
+                  120
+                ]
+              },
+              {
+                "frame" : [
+                  916,
+                  105,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1009.5999999999999,
+                  117
+                ]
+              },
+              {
+                "frame" : [
+                  756,
+                  102,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  850.39999999999998,
+                  114
+                ]
+              },
+              {
+                "frame" : [
+                  597,
+                  99,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  691.20000000000005,
+                  111
+                ]
+              },
+              {
+                "frame" : [
+                  438,
+                  96,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  531.99999999999977,
+                  108
+                ]
+              },
+              {
+                "frame" : [
+                  279,
+                  93,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  372.79999999999995,
+                  105
+                ]
+              },
+              {
+                "frame" : [
+                  120,
+                  90,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  213.59999999999991,
+                  102
+                ]
+              }
+            ],
+            "settle_changed_pixels" : [
+              0,
+              0
+            ],
+            "settle_failures" : [
+
+            ],
+            "settle_sizes" : [
+              [
+                1560,
+                1136
+              ],
+              [
+                1560,
+                1136
+              ],
+              [
+                1560,
+                1136
+              ]
+            ],
+            "to" : [
+              213.59999999999991,
+              102
+            ]
+          },
+          "move_to_standard" : {
+            "display_after" : "standard",
+            "frame_after" : [
+              1712,
+              120,
+              780,
+              568
+            ],
+            "frame_before" : [
+              366,
+              103,
+              780,
+              568
+            ],
+            "from" : [
+              459.60000000000002,
+              115
+            ],
+            "samples" : [
+              {
+                "frame" : [
+                  500,
+                  104,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  594.20000000000005,
+                  116.7
+                ]
+              },
+              {
+                "frame" : [
+                  612,
+                  106,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  728.79999999999995,
+                  118.40000000000001
+                ]
+              },
+              {
+                "frame" : [
+                  747,
+                  107,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  863.40000000000009,
+                  120.09999999999999
+                ]
+              },
+              {
+                "frame" : [
+                  881,
+                  109,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  998,
+                  121.8
+                ]
+              },
+              {
+                "frame" : [
+                  1016,
+                  111,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1132.5999999999999,
+                  123.5
+                ]
+              },
+              {
+                "frame" : [
+                  1151,
+                  112,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1267.2,
+                  125.2
+                ]
+              },
+              {
+                "frame" : [
+                  1285,
+                  114,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1401.8,
+                  126.90000000000001
+                ]
+              },
+              {
+                "frame" : [
+                  1420,
+                  116,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1536.4000000000001,
+                  128.59999999999999
+                ]
+              },
+              {
+                "frame" : [
+                  1554,
+                  118,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1671,
+                  130.30000000000001
+                ]
+              },
+              {
+                "frame" : [
+                  1689,
+                  119,
+                  780,
+                  568
+                ],
+                "pointer" : [
+                  1805.5999999999999,
+                  132
+                ]
+              }
+            ],
+            "settle_changed_pixels" : [
+              0,
+              0
+            ],
+            "settle_failures" : [
+
+            ],
+            "settle_sizes" : [
+              [
+                780,
+                568
+              ],
+              [
+                780,
+                568
+              ],
+              [
+                780,
+                568
+              ]
+            ],
+            "to" : [
+              1805.5999999999999,
+              132
+            ]
+          },
+          "on_retina" : {
+            "capture_scale" : 2,
+            "file" : "10-preview-3-back-on-retina.png",
+            "pair_detail" : 0.99299999999999999,
+            "pixels" : [
+              1560,
+              1136
+            ],
+            "window_points" : [
+              120,
+              90,
+              780,
+              568
+            ]
+          },
+          "on_standard" : {
+            "capture_scale" : 1,
+            "file" : "10-preview-2-on-standard.png",
+            "pixels" : [
+              780,
+              568
+            ],
+            "window_points" : [
+              1712,
+              120,
+              780,
+              568
+            ]
+          },
+          "start" : {
+            "capture_scale" : 2,
+            "file" : "10-preview-1-start.png",
+            "pair_detail" : 0.99199999999999999,
+            "pixels" : [
+              1560,
+              1136
+            ],
+            "window_points" : [
+              366,
+              103,
+              780,
+              568
+            ]
+          },
+          "start_display" : "retina",
+          "start_frame" : [
+            366,
+            103,
+            780,
+            568
+          ]
+        },
+        "settings" : {
+          "move_back" : {
+            "display_after" : "retina",
+            "frame_after" : [
+              120,
+              90,
+              800,
+              540
+            ],
+            "frame_before" : [
+              1712,
+              120,
+              800,
+              540
+            ],
+            "from" : [
+              1808,
+              132
+            ],
+            "samples" : [
+              {
+                "frame" : [
+                  1552,
+                  117,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1648.8,
+                  129
+                ]
+              },
+              {
+                "frame" : [
+                  1393,
+                  114,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1489.5999999999999,
+                  126
+                ]
+              },
+              {
+                "frame" : [
+                  1260,
+                  111,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1330.4000000000001,
+                  123
+                ]
+              },
+              {
+                "frame" : [
+                  1101,
+                  108,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1171.1999999999998,
+                  120
+                ]
+              },
+              {
+                "frame" : [
+                  942,
+                  105,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1012,
+                  117
+                ]
+              },
+              {
+                "frame" : [
+                  783,
+                  102,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  852.80000000000007,
+                  114
+                ]
+              },
+              {
+                "frame" : [
+                  650,
+                  100,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  693.60000000000014,
+                  111
+                ]
+              },
+              {
+                "frame" : [
+                  491,
+                  97,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  534.39999999999986,
+                  108
+                ]
+              },
+              {
+                "frame" : [
+                  332,
+                  94,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  375.20000000000005,
+                  105
+                ]
+              },
+              {
+                "frame" : [
+                  173,
+                  91,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  216,
+                  102
+                ]
+              }
+            ],
+            "settle_changed_pixels" : [
+              0,
+              0
+            ],
+            "settle_failures" : [
+
+            ],
+            "settle_sizes" : [
+              [
+                1600,
+                1080
+              ],
+              [
+                1600,
+                1080
+              ],
+              [
+                1600,
+                1080
+              ]
+            ],
+            "to" : [
+              216,
+              102
+            ]
+          },
+          "move_to_standard" : {
+            "display_after" : "standard",
+            "frame_after" : [
+              1712,
+              120,
+              800,
+              540
+            ],
+            "frame_before" : [
+              356,
+              110,
+              800,
+              540
+            ],
+            "from" : [
+              452,
+              122
+            ],
+            "samples" : [
+              {
+                "frame" : [
+                  356,
+                  110,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  587.60000000000002,
+                  123
+                ]
+              },
+              {
+                "frame" : [
+                  627,
+                  112,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  723.20000000000005,
+                  124
+                ]
+              },
+              {
+                "frame" : [
+                  740,
+                  112,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  858.79999999999995,
+                  125
+                ]
+              },
+              {
+                "frame" : [
+                  853,
+                  113,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  994.39999999999998,
+                  126
+                ]
+              },
+              {
+                "frame" : [
+                  988,
+                  114,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1130,
+                  127
+                ]
+              },
+              {
+                "frame" : [
+                  1124,
+                  115,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1265.5999999999999,
+                  128
+                ]
+              },
+              {
+                "frame" : [
+                  1260,
+                  116,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1401.1999999999998,
+                  129
+                ]
+              },
+              {
+                "frame" : [
+                  1395,
+                  117,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1536.8,
+                  130
+                ]
+              },
+              {
+                "frame" : [
+                  1531,
+                  118,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1672.4000000000001,
+                  131
+                ]
+              },
+              {
+                "frame" : [
+                  1666,
+                  119,
+                  800,
+                  540
+                ],
+                "pointer" : [
+                  1808,
+                  132
+                ]
+              }
+            ],
+            "settle_changed_pixels" : [
+              0,
+              0
+            ],
+            "settle_failures" : [
+
+            ],
+            "settle_sizes" : [
+              [
+                800,
+                540
+              ],
+              [
+                800,
+                540
+              ],
+              [
+                800,
+                540
+              ]
+            ],
+            "to" : [
+              1808,
+              132
+            ]
+          },
+          "on_retina" : {
+            "capture_scale" : 2,
+            "file" : "10-settings-3-back-on-retina.png",
+            "pair_detail" : 0.96999999999999997,
+            "pixels" : [
+              1600,
+              1080
+            ],
+            "window_points" : [
+              120,
+              90,
+              800,
+              540
+            ]
+          },
+          "on_standard" : {
+            "capture_scale" : 1,
+            "file" : "10-settings-2-on-standard.png",
+            "pixels" : [
+              800,
+              540
+            ],
+            "window_points" : [
+              1712,
+              120,
+              800,
+              540
+            ]
+          },
+          "start" : {
+            "capture_scale" : 2,
+            "file" : "10-settings-1-start.png",
+            "pair_detail" : 0.96999999999999997,
+            "pixels" : [
+              1600,
+              1080
+            ],
+            "window_points" : [
+              356,
+              110,
+              800,
+              540
+            ]
+          },
+          "start_display" : "retina",
+          "start_frame" : [
+            356,
+            110,
+            800,
+            540
+          ]
+        }
+      },
+      "step" : "10 Settings and the Preview window"
+    }
+  ]
+}

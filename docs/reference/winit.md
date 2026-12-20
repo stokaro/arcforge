@@ -1,16 +1,19 @@
 # winit source
 
 ArcForge builds `winit` 0.30.13 from the
-[`arcforge/document-launch-activation` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/document-launch-activation),
+[`arcforge/dpi-suggested-rect` branch of stokaro/winit](https://github.com/stokaro/winit/tree/arcforge/dpi-suggested-rect),
 a fork of [rust-windowing/winit](https://github.com/rust-windowing/winit).
+That branch is
+[`arcforge/document-launch-activation`](https://github.com/stokaro/winit/tree/arcforge/document-launch-activation)
+(commit `70cde13`, items 1 to 8) with item 9 on top.
 The root `Cargo.toml` replaces the crates.io release through
 `[patch.crates-io]` with a pinned commit of that branch.
 
 | Item | Value |
 | --- | --- |
 | Upstream base | tag `v0.30.13`, commit `e9809ef` |
-| Pinned commit | `70cde13936531bc53e1024ab3874fb63e2dacc66` |
-| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/70cde13936531bc53e1024ab3874fb63e2dacc66/LICENSE)) |
+| Pinned commit | `5250787f917ac57b1398670d874e0d2fe77ed8be` |
+| License | Apache-2.0, unchanged ([`LICENSE`](https://github.com/stokaro/winit/blob/5250787f917ac57b1398670d874e0d2fe77ed8be/LICENSE)) |
 
 ## Modifications
 
@@ -86,9 +89,29 @@ The root `Cargo.toml` replaces the crates.io release through
    0.30 event set. Wayland drops go through ArcForge's copy of
    smithay-clipboard, which reports the position itself
    ([smithay-clipboard record](smithay-clipboard.md)).
+9. `src/platform_impl/windows/event_loop.rs` and
+   `src/platform_impl/windows/dpi.rs`: on `WM_DPICHANGED` the window takes
+   the rectangle that Windows suggests in `lParam`, as Microsoft's
+   per-monitor DPI guidance asks
+   ([#683](https://github.com/stokaro/arcforge/issues/683)). 0.30.13 placed
+   the window in a rectangle of its own: the old logical size, shifted to
+   keep the cursor in the title bar, then nudged until it overlapped the
+   monitor that `MonitorFromWindow` named. Most of the enlarged window could
+   end up on the monitor it was leaving, and Windows changed the DPI back
+   from inside winit's `SetWindowPos`: a drag from a 100% to a 150% monitor
+   changed the DPI up to sixteen times and left the window on the wrong
+   monitor at the wrong size. 0.30.13 also computed the frame from the
+   window styles with `AdjustWindowRectEx`, which counts a standard caption
+   that ArcForge's title band replaces, so the window grew by a caption at
+   each change. `ScaleFactorChanged` now proposes the inner size of the
+   suggested rectangle, with the frame measured on the window; a size the
+   application writes goes into the suggested position and is then met
+   exactly. Unit tests cover the frame and rectangle arithmetic. Not offered
+   upstream yet.
 
 The dependency set in `Cargo.lock` is otherwise identical to the crates.io
 release. Drop the patch when an upstream release supplies the required input,
-drag, and launch behavior and passes
+drag, launch and DPI change behavior and passes
 `scripts/check_windows_marquee.ps1` and the step "pin folders" of
-`scripts/check_windows_keyboard_workflow.ps1`, which cover item 4.
+`scripts/check_windows_keyboard_workflow.ps1`, which cover item 4, and
+`scripts/check_windows_monitor_moves.ps1`, which covers item 9.
