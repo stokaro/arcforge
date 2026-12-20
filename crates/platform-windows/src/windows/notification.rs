@@ -49,6 +49,7 @@ static ICONS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
 thread_local! {
     static SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
+    static OWNER: Cell<Option<crate::OwnerWindow>> = const { Cell::new(None) };
 }
 
 fn icons() -> std::sync::MutexGuard<'static, Vec<isize>> {
@@ -298,6 +299,20 @@ fn is_archive_window(window: HWND) -> bool {
 /// Show the archive window, as a click on any notification does. Windows
 /// lets the program that got the click take the front.
 fn bring_to_front() {
+    let main = archive_window();
+    // SAFETY: this window is in our own process. If it has just gone,
+    // the calls fail.
+    unsafe {
+        if !main.is_null() {
+            if IsIconic(main) != 0 {
+                ShowWindow(main, SW_RESTORE);
+            }
+            SetForegroundWindow(main);
+        }
+    }
+}
+
+fn archive_window() -> HWND {
     unsafe extern "system" fn find(window: HWND, found: LPARAM) -> BOOL {
         if is_archive_window(window) {
             // SAFETY: `found` is the variable below, which outlives the
@@ -309,16 +324,8 @@ fn bring_to_front() {
     }
     let mut main: HWND = null_mut();
     // SAFETY: the callback gets the address of `main` during this call only.
-    // The other calls take a window of this process.
-    unsafe {
-        EnumWindows(Some(find), std::ptr::from_mut(&mut main) as LPARAM);
-        if !main.is_null() {
-            if IsIconic(main) != 0 {
-                ShowWindow(main, SW_RESTORE);
-            }
-            SetForegroundWindow(main);
-        }
-    }
+    unsafe { EnumWindows(Some(find), std::ptr::from_mut(&mut main) as LPARAM) };
+    main
 }
 
 #[cfg(test)]
@@ -388,13 +395,32 @@ mod tests {
             WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MINIMIZE,
             title.as_ptr(),
         );
+        let sibling = window(
+            0,
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MINIMIZE,
+            title.as_ptr(),
+        );
         let found = (is_archive_window(events), is_archive_window(archive));
+        // Two minimized archives can even have identical titles. Both
+        // notifications must restore their own window regardless of Z order.
+        let owners = [archive, sibling];
+        let selected = owners.map(|owner| {
+            OWNER.set(Some(owner as isize));
+            archive_window()
+        });
+        OWNER.set(Some(events as isize));
+        let fallback = archive_window();
+        OWNER.set(None);
         // SAFETY: the windows of this test, destroyed on their thread.
         unsafe {
             DestroyWindow(events);
             DestroyWindow(archive);
+            DestroyWindow(sibling);
         }
         assert_eq!(found, (false, true));
+        assert_eq!(selected, owners);
+        assert_ne!(fallback, events);
+        assert!(!fallback.is_null());
     }
 
     /// Without a taskbar, as in a container, the reason comes before the
