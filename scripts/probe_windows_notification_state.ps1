@@ -96,6 +96,17 @@ public static class NotificationProbe
         }
     }
 
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    public static void Click(int x, int y, bool right)
+    {
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(80);
+        mouse_event(right ? 0x0008u : 0x0002u, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(50);
+        mouse_event(right ? 0x0010u : 0x0004u, 0, 0, 0, UIntPtr.Zero);
+    }
+
     public static void Chord(byte modifier, byte key)
     {
         if (modifier != 0) keybd_event(modifier, 0, 0, UIntPtr.Zero);
@@ -172,6 +183,52 @@ Note "os: $($version.ProductName) $($version.EditionID) $($version.InstallationT
 Note "image: $env:ImageOS $env:ImageVersion arch $([Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"
 Note "interactive: $([Environment]::UserInteractive) session $((Get-Process -Id $PID).SessionId)"
 Note ("explorer: " + (@(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ' '))
+function Get-RootWindows {
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        try {
+            $current = $window.Current
+            $process = try { (Get-Process -Id $current.ProcessId).ProcessName } catch { '?' }
+            $r = $current.BoundingRectangle
+            "$($current.NativeWindowHandle)|$($current.ClassName)|$($current.Name)|$process|$([int]$r.X),$([int]$r.Y),$([int]$r.Width),$([int]$r.Height)|offscreen=$($current.IsOffscreen)"
+        } catch { }
+    }
+}
+
+# The privacy questions of a first sign-in cover the screen of some images.
+function Close-Oobe {
+    for ($round = 0; $round -lt 8; $round++) {
+        $proxy = @([NotificationProbe]::Windows() | Where-Object { $_.Split('|')[1] -eq 'Shell_OOBEProxy' })
+        if (-not $proxy) { Note "no first sign-in window after $round rounds"; return }
+        Note "first sign-in window: $($proxy -join ' / ')"
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $buttons = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.PropertyCondition]::new(
+                    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::Button)) | Where-Object {
+                try { $_.Current.Name -in @('Accept', 'Next', 'Skip', 'Not now', 'Skip for now') -and -not $_.Current.IsOffscreen } catch { $false } })
+        Note ("buttons: " + (@($buttons | ForEach-Object { "$($_.Current.Name)@$((Get-Process -Id $_.Current.ProcessId).ProcessName)" }) -join ', '))
+        $button = @($buttons | Where-Object { $_.Current.Name -eq 'Accept' }) + @($buttons | Where-Object { $_.Current.Name -ne 'Accept' }) | Select-Object -First 1
+        if ($button) {
+            $pattern = $null
+            if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+                Note "invoke $($button.Current.Name)"
+                $pattern.Invoke()
+            } else {
+                $r = $button.Current.BoundingRectangle
+                Note "click $($button.Current.Name) at $r"
+                [NotificationProbe]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $false)
+            }
+        } else {
+            Note 'no button; Enter'
+            [NotificationProbe]::Chord(0, 0x0D)
+        }
+        Start-Sleep -Seconds 3
+        [NotificationProbe]::Screen((Join-Path $Output "00-oobe-$round.png"))
+    }
+}
+Set-Content -LiteralPath (Join-Path $Output 'uia-root-start.txt') -Value (Get-RootWindows) -Encoding utf8
+Close-Oobe
 Read-State 'at start'
 [NotificationProbe]::Screen((Join-Path $Output '01-desktop.png'))
 Set-Content -LiteralPath (Join-Path $Output 'windows-start.txt') -Value ([NotificationProbe]::Windows()) -Encoding utf8
@@ -184,7 +241,12 @@ function Show-Balloon([string]$Name) {
     $icon.Icon = [System.Drawing.SystemIcons]::Information
     $icon.Text = 'Probe'
     $icon.Visible = $true
+    $script:clicked = $false
+    $icon.add_BalloonTipClicked({ $script:clicked = $true })
     $icon.ShowBalloonTip(10000, "Probe title $Name", "Probe body $Name", [System.Windows.Forms.ToolTipIcon]::Info)
+    $rootBefore = @{}
+    foreach ($line in Get-RootWindows) { $rootBefore[$line] = $true }
+    $clickedAt = $null
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $shot = 0
     $seen = @{}
@@ -195,6 +257,31 @@ function Show-Balloon([string]$Name) {
             if (-not $before.ContainsKey($handle) -and -not $seen.ContainsKey($handle)) {
                 $seen[$handle] = $true
                 Note ("new window after {0:n1} s: {1}" -f $clock.Elapsed.TotalSeconds, $line)
+            }
+        }
+        foreach ($line in Get-RootWindows) {
+            if (-not $rootBefore.ContainsKey($line)) {
+                $rootBefore[$line] = $true
+                Note ("new UIA root child after {0:n1} s: {1}" -f $clock.Elapsed.TotalSeconds, $line)
+            }
+        }
+        if (-not $clickedAt) {
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $text = @($root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { try { $_.Current.Name -match 'notification' } catch { $false } } | ForEach-Object {
+                    $window = $_
+                    @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                        [System.Windows.Automation.Condition]::TrueCondition)) | Where-Object { try { $_.Current.Name -match "Probe title $Name" } catch { $false } }
+                }) | Select-Object -First 1
+            if ($text) {
+                $r = $text.Current.BoundingRectangle
+                Note ("toast element after {0:n1} s: {1} '{2}' at {3}" -f $clock.Elapsed.TotalSeconds, $text.Current.ControlType.ProgrammaticName, $text.Current.Name, $r)
+                [NotificationProbe]::Screen((Join-Path $Output "balloon-$Name-toast.png"))
+                if ($Name -eq 'after') {
+                    [NotificationProbe]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $false)
+                    $clickedAt = $clock.Elapsed.TotalSeconds
+                    Note "clicked the toast"
+                } else { $clickedAt = -1 }
             }
         }
         if ($clock.Elapsed.TotalSeconds -ge $shot * 1.5 + 1) {
@@ -213,6 +300,31 @@ function Show-Balloon([string]$Name) {
             }
         } catch { }
     }
+    Note "BalloonTipClicked: $script:clicked"
+    # The icon in the notification area: the taskbar, then its overflow.
+    $tray = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long](@([NotificationProbe]::Windows() | Where-Object { $_.Split('|')[1] -eq 'Shell_TrayWnd' })[0].Split('|')[0]))
+    $names = @($tray.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { try { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' id '$($_.Current.AutomationId)' class '$($_.Current.ClassName)'" } catch { } })
+    Set-Content -LiteralPath (Join-Path $Output "tray-$Name.txt") -Value $names -Encoding utf8
+    $chevron = @($tray.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { try { $_.Current.Name -match 'hidden icons' } catch { $false } }) | Select-Object -First 1
+    if ($chevron) {
+        $r = $chevron.Current.BoundingRectangle
+        [NotificationProbe]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $false)
+        Start-Sleep -Seconds 2
+        [NotificationProbe]::Screen((Join-Path $Output "tray-$Name-overflow.png"))
+        Set-Content -LiteralPath (Join-Path $Output "uia-root-overflow-$Name.txt") -Value (Get-RootWindows) -Encoding utf8
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $overflow = @($root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { try { $_.Current.Name -match 'overflow' } catch { $false } }) | Select-Object -First 1
+        if ($overflow) {
+            $names = @($overflow.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object { try { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' id '$($_.Current.AutomationId)'" } catch { } })
+            Set-Content -LiteralPath (Join-Path $Output "tray-$Name-overflow.txt") -Value $names -Encoding utf8
+        }
+        [NotificationProbe]::Chord(0, 0x1B)
+        Start-Sleep -Seconds 1
+    } else { Note 'no hidden icons button' }
     $icon.Visible = $false
     $icon.Dispose()
 }
@@ -256,6 +368,31 @@ if ($settings) {
             $pattern.Toggle()
             Start-Sleep -Seconds 2
             Note "now: $($pattern.Current.ToggleState)"
+        }
+    }
+    $group = @($settings.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Turn on do not disturb automatically')) |
+        Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Group }) | Select-Object -First 1
+    if ($group) {
+        $expander = $group.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'EntityItemButton'))
+        $pattern = $null
+        if ($expander -and $expander.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+            $pattern.Expand(); Note 'expanded the automatic rules'
+        } elseif ($expander -and $expander.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+            $pattern.Invoke(); Note 'invoked the automatic rules'
+        } elseif ($expander -and $expander.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+            $pattern.Toggle(); Note 'toggled the automatic rules'
+        } else { Note 'the automatic rules do not expand' }
+        Start-Sleep -Seconds 2
+        foreach ($box in @($settings.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                    [System.Windows.Automation.PropertyCondition]::new(
+                        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)))) {
+            $toggle = $null
+            if ($box.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
+                Note "rule '$($box.Current.Name)': $($toggle.Current.ToggleState)"
+            }
         }
     }
     [NotificationProbe]::Screen((Join-Path $Output '04-settings-notifications-after.png'))
