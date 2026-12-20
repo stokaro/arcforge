@@ -52,7 +52,7 @@ $layout=Get-Content -Raw "$env:RUNNER_TEMP/pair.json" | ConvertFrom-Json
 $second = @($layout.after.monitors | Where-Object { !$_.primary })[0]
 if ($second.dpi -ne ([int]$env:SCALE * 96 / 100)) {throw 'Expected the requested scale.'}
 $box = $second.bounds
-$display = @(([int]$box[2]-[int]$box[0]), ([int]$box[3]-[int]$box[1]))
+$display = @([int]$box[2], [int]$box[3])
 Copy-Item "$env:RUNNER_TEMP/pair.json" "$out\pair.json"
 $obs = [ordered]@{desktop=(Get-DesktopIdentity); pages=[ordered]@{}; contrasts=[ordered]@{}; errors=@()}
 function Save-View([string]$name, [int]$ms = 750) {
@@ -85,7 +85,14 @@ function Focus-Window([IntPtr]$h) {
     [IconView]::Key(18,$false)
     [void][ArcForgeDesktop]::SetForegroundWindow($h)
     Start-Sleep -Milliseconds 400
-    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $h) { throw 'The target did not come forward.' }
+    for ($i=0; $i -lt 7 -and [ArcForgeDesktop]::GetForegroundWindow() -ne $h; $i++) {
+        $other=[ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow())
+        Write-Host "Foreground is '$other'"
+        [IconView]::Key(18,$true);[IconView]::Key(18,$false)
+        [void][ArcForgeDesktop]::SetForegroundWindow($h)
+        Start-Sleep -Milliseconds 480
+    }
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $h) { Save-View 'focus-failure'; throw 'The target did not come forward.' }
 }
 function Press-Element($item) {
     if ($null -eq $item -or $item.Current.IsOffscreen -or -not $item.Current.IsEnabled) { throw 'Cannot click the requested element.' }
@@ -127,6 +134,19 @@ if ([ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow()) -eq 'Micr
             [void]$item.WaitForExit(5000)
         }
     }
+}
+# The stock Arm64 image occasionally puts an unrelated update terminal
+# over the running app. Restrict cleanup to the prompt on this test desktop.
+$observer = Start-Job -ArgumentList @((Get-Process -Id $PID).SessionId) -ScriptBlock {
+    param([int]$only)
+    $stop = [DateTime]::UtcNow.AddMinutes(2)
+    do {
+        $p = [Diagnostics.Process]::GetProcessesByName('WindowsTerminal')
+        if (@($p|Where-Object { $_.SessionId -eq $only -and $_.MainWindowTitle -match '\\wsl\.exe$' }).Count -gt 0) {
+            Get-Process -Name wsl -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $only } | Stop-Process -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $stop)
 }
 Start-Sleep -Seconds 3
 Send-Chord 0 'Escape'
@@ -236,7 +256,12 @@ Inspect 'extract' {
         $h=[ArcForgeDesktop]::GetForegroundWindow()
         Click-PanelItem $h (Find-Named $h 'Select Folder')
     }
-    Save-UI '16-options' 1950
+    $options=Wait-For 'opened dialog' {
+        $p=[ArcForgeDesktop]::Find($app.Id,'Extract archive',$true)
+        if ($p -ne [IntPtr]::Zero) { $p }
+    } 9
+    Focus-Window $options
+    Save-UI '16-options' 650
     $front=[ArcForgeDesktop]::GetForegroundWindow()
     if ([ArcForgeDesktop]::Title($front) -notmatch 'Extract' -or $front -eq $workspace) {throw 'Expected extraction options'}
     $combo = Find-Named $front 'In a new folder'
@@ -273,3 +298,7 @@ if($original.Trim() -ne 'Existing file.' -or (Get-Content -Raw -LiteralPath "$fi
 }
 $obs.originals='Both existing files kept their content.'
 $obs | ConvertTo-Json -Depth 9 | Set-Content "$out\report.json"
+
+Stop-Job $observer
+Remove-Job $observer
+if ($obs.errors.Count -or !$obs.pages.Contains('18-existing')) { throw 'Required state not recorded' }
