@@ -3803,7 +3803,7 @@ type TransferSources = (
 
 /// The inputs of a paste or drop: the rows another window named on the
 /// clipboard by the key `named`, once it prepared them, and the items of
-/// ArcForge transfers linked into a transfer folder of this session, so
+/// ArcForge transfers copied into a transfer folder of this session, so
 /// they stay while the staged edits need them. `None` when the key names
 /// no transfer.
 fn transfer_sources(

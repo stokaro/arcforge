@@ -175,11 +175,29 @@ fn a_transfer_of_a_session_whose_process_ended_is_not_found() {
 }
 
 #[test]
-fn pasted_items_are_linked_into_the_target_session_and_keep_their_data() {
+fn pasted_items_are_copied_into_the_target_session_and_keep_their_data() {
     let scratch = Scratch::new();
     let source = scratch.session();
     let target = scratch.session();
     let (outgoing, paths) = published(&source, "Docs", true);
+    // The archive stores the time the extraction gave each item, also to
+    // one the archive made read-only.
+    let extracted = outgoing.items_path().join("Docs/a.txt");
+    let read_only = outgoing.items_path().join("Docs/sub/b.txt");
+    let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
+    for item in [&extracted, &read_only] {
+        fs::File::options()
+            .write(true)
+            .open(item)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&read_only, fs::Permissions::from_mode(0o444)).unwrap();
+    }
     let unrelated = scratch.0.join("plain.txt");
     fs::write(&unrelated, b"plain").unwrap();
     let mut sources = paths.clone();
@@ -198,10 +216,104 @@ fn pasted_items_are_linked_into_the_target_session_and_keep_their_data() {
     assert_eq!(fs::read(copy.join("sub/b.txt")).unwrap(), b"beta");
     assert_eq!(imported.tickets.len(), 1);
     assert!(imported.tickets[0].moving);
+    let copied = fs::metadata(copy.join("a.txt")).unwrap();
+    assert_eq!(copied.modified().unwrap(), time);
+    let copied_read_only = fs::metadata(copy.join("sub/b.txt")).unwrap();
+    assert_eq!(copied_read_only.modified().unwrap(), time);
+    #[cfg(unix)]
+    assert!(copied_read_only.permissions().readonly());
+    // A file of the target's own, not another name of the source's.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let extracted = fs::metadata(&extracted).unwrap();
+        assert_ne!(copied.ino(), extracted.ino());
+        assert_eq!(copied.nlink(), 1);
+    }
 
     // The source going away leaves the target's copies.
     drop(outgoing);
     assert_eq!(fs::read(copy.join("a.txt")).unwrap(), b"alpha");
+}
+
+/// What a save of `item` reads, when `during` runs after the save opened
+/// it and before it checked the file again at its end.
+fn save_reads(item: &Path, during: impl FnOnce()) -> Result<Vec<u8>, crate::archive::ArchiveError> {
+    let input = crate::archive::StagedInput::new_for_test(item.to_path_buf());
+    let mut during = Some(during);
+    let mut read = Vec::new();
+    crate::archive::provider::copy_verified(&input, &CancellationToken::new(), |chunk| {
+        if let Some(during) = during.take() {
+            during();
+        }
+        read.extend_from_slice(chunk);
+        Ok(())
+    })?;
+    Ok(read)
+}
+
+#[test]
+fn the_source_going_away_while_a_save_reads_a_pasted_item_changes_nothing() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", false);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let item = imported.sources[0].join("a.txt");
+
+    // The source window closes, and its transfer folder goes, while the
+    // target's save reads the item.
+    let source_folder = outgoing.path().to_path_buf();
+    let read = save_reads(&item, || drop(outgoing)).unwrap();
+    assert_eq!(read, b"alpha");
+    assert!(!source_folder.exists());
+}
+
+#[test]
+fn another_paste_of_the_same_items_while_a_save_reads_them_changes_nothing() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (_outgoing, paths) = published(&source, "Docs", false);
+    let first = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let item = first.sources[0].join("sub/b.txt");
+
+    // A third window pastes the items, and then discards its paste, while
+    // the first target's save reads them.
+    let read = save_reads(&item, || {
+        let second = import(&target, &paths, &CancellationToken::new())
+            .unwrap()
+            .unwrap();
+        drop(second);
+    })
+    .unwrap();
+    assert_eq!(read, b"beta");
+}
+
+#[test]
+fn edits_to_a_clipboard_file_do_not_change_a_pending_paste() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", false);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let pasted = imported.sources[0].join("a.txt");
+
+    fs::write(outgoing.items_path().join("Docs/a.txt"), b"newer").unwrap();
+    assert_eq!(save_reads(&pasted, || {}).unwrap(), b"alpha");
+
+    // A real change to the target's own input must still stop the save.
+    let input = crate::archive::StagedInput::new_for_test(pasted.clone());
+    fs::write(&pasted, b"changed").unwrap();
+    let result =
+        crate::archive::provider::copy_verified(&input, &CancellationToken::new(), |_| Ok(()));
+    assert!(matches!(result, Err(ArchiveError::InputUnavailable { .. })));
 }
 
 #[test]

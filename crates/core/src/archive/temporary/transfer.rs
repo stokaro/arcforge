@@ -24,11 +24,10 @@
 //! ```
 //!
 //! Another window that pastes the items does not read them in place: it
-//! links or copies them into a transfer folder of its own session first,
-//! so they stay while its staged edits need them, whatever the source
-//! window does. A cut moves only after the target saved: the target lists
-//! what it saved in `moved.json`, and the source window stages the removal
-//! of exactly those items, as an edit it saves like any other.
+//! first copies them into its own session. Closing the source window or
+//! editing a file on the clipboard cannot change a pending paste. For a
+//! cut, the target records what it saved in `moved.json`. Only then does
+//! the source stage the removal of those items as an ordinary edit.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -558,9 +557,8 @@ impl ImportedTicket {
     }
 }
 
-/// Link or copy the sources that ArcForge extracted for a transfer, of this
-/// window or another, into a new transfer folder of `session`. Returns
-/// `None` when no source is one.
+/// Copy items from ArcForge transfers into a new folder owned by `session`.
+/// Returns `None` when none of the sources belong to a transfer.
 pub fn import(
     session: &Arc<Session>,
     sources: &[PathBuf],
@@ -635,8 +633,8 @@ pub fn import(
     }))
 }
 
-/// Link or copy `source` to `target`, which does not exist, without
-/// following links: a link is created again as a link.
+/// Copy `source` to `target`, which does not exist, without following
+/// links: a link is created again as a link.
 fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> io::Result<()> {
     let mut pending = vec![(source.to_path_buf(), target.to_path_buf())];
     while let Some((from, to)) = pending.pop() {
@@ -654,14 +652,39 @@ fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> io::Re
                 pending.push((entry.path(), to.join(entry.file_name())));
             }
         } else if kind.is_file() {
-            // A link shares the extracted data; another volume or a file
-            // system without links gets a copy.
-            if fs::hard_link(&from, &to).is_err() {
-                fs::copy(&from, &to)?;
-            }
+            copy_file(&from, &to, &metadata)?;
         }
     }
     Ok(())
+}
+
+/// Preserve the modification time that Save writes into the archive.
+///
+/// A hard link would share the source's change time. Closing the source
+/// window or pasting into a third window changes the link count and can
+/// cause the writer to reject an unchanged file mid-save. An independent
+/// copy also isolates staged bytes from edits by other apps. `fs::copy`
+/// can use a copy-on-write clone on supported file systems.
+fn copy_file(from: &Path, to: &Path, metadata: &fs::Metadata) -> io::Result<()> {
+    fs::copy(from, to)?;
+    open_for_times(to)?.set_modified(metadata.modified()?)
+}
+
+/// Set timestamps without requesting permission to write file contents.
+fn open_for_times(path: &Path) -> io::Result<fs::File> {
+    #[cfg(not(windows))]
+    {
+        // Owning the file is enough.
+        fs::File::open(path)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+        fs::File::options()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .open(path)
+    }
 }
 
 #[cfg(unix)]
