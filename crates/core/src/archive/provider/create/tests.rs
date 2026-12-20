@@ -232,3 +232,92 @@ fn cancellation_and_source_changes_with_pending_compressions_leave_no_stage() {
         assert_eq!(contents(&dir), before);
     }
 }
+
+#[test]
+fn the_byte_limit_drains_in_order_before_a_large_file_and_resumes_after_it() {
+    let dir = process_session()
+        .unwrap()
+        .private_folder("zip-size-boundary", Sensitivity::Ordinary)
+        .unwrap();
+    let mut paths = Vec::new();
+    let limit = 2 * 1024 * 1024;
+    for index in 0..8 {
+        let path = dir.path().join(format!("{index}.dat"));
+        let size = if index == 5 { limit + 1 } else { limit };
+        let mut file = fs::File::create(&path).unwrap();
+        file.write_all(&[index]).unwrap();
+        file.set_len(size).unwrap();
+        paths.push(path);
+    }
+    let inputs =
+        plan_new_archive_inputs(&paths, &InputLimits::default(), &CancellationToken::new())
+            .unwrap();
+    let options = CreateOptions {
+        compression: CreateCompression::Deflate { level: 1 },
+        ..CreateOptions::default()
+    };
+    let limits = StreamLimits::default();
+    let serial = write(&dir, &inputs, 1, &options, &limits);
+    let concurrent = write(&dir, &inputs, 8, &options, &limits);
+    assert!(serial == concurrent);
+    // Three 2 MiB inputs and their worst-case output fit. Four do not.
+    assert_eq!(PENDING.get(), 3);
+    assert!((12 * 1024 * 1024..=16 * 1024 * 1024).contains(&BUFFERED.get()));
+}
+
+#[test]
+fn a_short_write_during_compression_discards_all_results_and_the_stage() {
+    use crate::archive::free_space::test_space::WRITE_LEFT;
+
+    let (dir, inputs) = fixture(12, 65_536);
+    let before = contents(&dir);
+    let dest = dir.path().join("new.zip");
+    let mut injected = false;
+    REQUEST.set(Some(4));
+    PENDING.set(0);
+    let result = create_archive(
+        &inputs,
+        &dest,
+        &CreateOptions::default(),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |p| {
+            if !injected && p.phase == CreatePhase::Writing && PENDING.get() >= 2 {
+                WRITE_LEFT.set(Some(23));
+                injected = true;
+            }
+        },
+    );
+    REQUEST.set(None);
+    assert!(injected && WRITE_LEFT.take().is_none());
+    assert!(result.is_err());
+    assert!(!dest.exists());
+    assert_eq!(contents(&dir), before);
+}
+
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+#[test]
+fn password_protected_entries_do_not_reach_compression_workers() {
+    use crate::archive::create_archive_encrypted;
+
+    let (dir, inputs) = fixture(4, 65_536);
+    let dest = dir.path().join("new.zip");
+    REQUEST.set(Some(4));
+    PENDING.set(0);
+    let archive = create_archive_encrypted(
+        &inputs,
+        &dest,
+        &CreateOptions::default(),
+        Some(&NewArchiveEncryption {
+            password: ArchivePassword::new("temporary test".to_owned()).unwrap(),
+            encrypt_names: false,
+        }),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    REQUEST.set(None);
+    archive.unwrap();
+    assert!(dest.is_file());
+    assert_eq!(PENDING.get(), 0);
+}
