@@ -17,6 +17,7 @@ integrations/midnight-commander/host/extfs-4.8.33.patch -whitespace
 *.png binary
 *.ico binary
 *.icns binary
+*.res binary
 *.zip binary
 *.gz binary
 tests/fixtures/disk/*.dmg binary

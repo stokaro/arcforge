@@ -1,0 +1,31 @@
+// What apps/arcforge/build.rs writes for version 0.2.0-dev, as a VERSIONINFO
+// statement. arcforge.res is llvm-rc 23.1.7's output:
+//   llvm-rc /fo arcforge.res arcforge.rc
+1 VERSIONINFO
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0x2
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Stokaro"
+      VALUE "FileDescription", "ArcForge"
+      VALUE "FileVersion", "0.2.0-dev"
+      VALUE "InternalName", "arcforge"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Stokaro"
+      VALUE "OriginalFilename", "arcforge.exe"
+      VALUE "ProductName", "ArcForge"
+      VALUE "ProductVersion", "0.2.0-dev"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
