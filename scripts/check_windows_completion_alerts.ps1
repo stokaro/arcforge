@@ -365,10 +365,11 @@ function Clear-Desktop {
 # WSL opens in Windows Terminal and takes the front. Windows Terminal also
 # holds the runner's own console, so only wsl.exe is stopped.
 function Close-Intruders {
-    $stopped = @(Get-Process -Name wsl -ErrorAction SilentlyContinue)
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    $stopped = @(Get-Process -Name wsl -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited -and $_.SessionId -eq $session })
     foreach ($process in $stopped) {
         Note "stopping wsl.exe $($process.Id), which took the front"
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue
     }
     if ($stopped.Count) { Start-Sleep -Milliseconds 800 }
 }
@@ -846,6 +847,17 @@ function Start-Creation($App, [string]$Folder) {
     Press $id 'Enter'
 }
 
+# Take the activation observation after 800 ms continuously in front.
+# Never restore ArcForge here. The click itself must bring the app forward.
+function Test-AlertActivation($Watch, $Front, [long]$Milliseconds) {
+    if (-not $Front.foreground_is_arcforge -or $Front.main_minimized) {
+        $Watch.since = $null
+        return $false
+    }
+    if ($null -eq $Watch.since) { $Watch.since = $Milliseconds }
+    $Milliseconds - $Watch.since -ge 800
+}
+
 function Test-Front($App) {
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     [ordered]@{
@@ -924,8 +936,36 @@ Save-Report
 # --------------------------------------------------------------- one package
 function Test-Listed($Tray) { @(@($Tray.taskbar) + @($Tray.overflow) | Where-Object { $_ -match '^ArcForge' }).Count -gt 0 }
 
-# The jump list of a taskbar button: right-click it, find the list above it
-# and read its items.
+# Windows 11 centers the taskbar again when the hosted WSL prompt appears.
+# Locate the button after the overflow closes and let the positions settle.
+function Get-AlertTaskbarButton {
+    $location = @{ last = ''; since = 0 }
+    $positionClock = [Diagnostics.Stopwatch]::StartNew()
+    Wait-For 'a stationary ArcForge taskbar button' {
+        Close-Intruders
+        $tray = $UIA::FromHandle((Get-TrayWindow))
+        $button = Get-Descendants $tray | Where-Object { (Get-Name $_) -match '^ArcForge\b' -and
+            $_.Current.AutomationId -notmatch 'NotifyItemIcon|SystemTrayIcon' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button } |
+            Select-Object -First 1
+        $center = if ($button) { (Get-Center $button) -join ',' } else { '' }
+        if ($center -ne $location.last) {
+            $location.last = $center
+            $location.since = $positionClock.ElapsedMilliseconds
+        } elseif ($center -and $positionClock.ElapsedMilliseconds - $location.since -ge 500) {
+            $button
+        }
+    } 10
+}
+
+# A right-click can still land on a neighbor as the taskbar moves.
+# A generic Close window command alone is never permission to click it.
+function Get-ArcForgeCloseCommand($Items) {
+    if (-not ($Items | Where-Object { $_.text.Trim() -eq 'ArcForge' })) { return }
+    $close = @($Items | Where-Object { $_.text -match '(^|\s)Close (window|all windows)$' })
+    if ($close.Count -eq 1) { $close[0] }
+}
+
+# Right-click the settled button and identify the new window above it.
 function Open-JumpList($Button) {
     $at = Get-Center $Button
     $top = Get-TaskbarTop
@@ -940,7 +980,7 @@ function Open-JumpList($Button) {
         }
     } 10
     Start-Sleep -Milliseconds 700
-    [ordered]@{ class = $list[1]; title = $list[2]; process = $list[3]
+    [ordered]@{ handle = $list[0]; class = $list[1]; title = $list[2]; process = $list[3]
         left = [int]$list[5]; top = [int]$list[6]; right = [int]$list[7]; bottom = [int]$list[8] }
 }
 
@@ -1015,8 +1055,17 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         [AlertDesktop]::Glide($x, $y)
         [AlertDesktop]::Click($x, $y, $false)
         [AlertDesktop]::Park()
-        try { $null = Wait-For 'ArcForge in front' { (Test-Front $script:app).foreground_is_arcforge -and -not [AlertDesktop]::IsIconic($script:app.window) } 8 } catch { }
-        Start-Sleep -Milliseconds 800
+        $watch = @{ since = $null }
+        $activationClock = [Diagnostics.Stopwatch]::StartNew()
+        $activated = $false
+        try {
+            $activated = Wait-For 'ArcForge in front' {
+                $front = Test-Front $script:app
+                if (-not $front.foreground_is_arcforge) { Close-Intruders }
+                Test-AlertActivation $watch $front $activationClock.ElapsedMilliseconds
+            } 8
+        } catch { Note $_.Exception.Message }
+        $step.stable_activation = $activated
         $step.front = Test-Front $script:app
         $step.foreground_after_click = "$([ArcForgeDesktop]::ClassOf([ArcForgeDesktop]::GetForegroundWindow())) $([ArcForgeDesktop]::GetForegroundWindow().ToInt64())"
         $step.windows_after_click = [AlertDesktop]::WindowsOf($script:app.id)
@@ -1031,7 +1080,7 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
             $two.tray_while_shown = 'read in step 3, before the click: see the frame of step 2'
             Save-Report
         }
-        if (-not $step.front.foreground_is_arcforge -or $step.front.main_minimized) { Fail $step "ArcForge is not in front: $($step.front | ConvertTo-Json -Compress)" }
+        if (-not $activated -or -not $step.front.foreground_is_arcforge -or $step.front.main_minimized) { Fail $step "ArcForge is not in front: $($step.front | ConvertTo-Json -Compress)" }
         elseif (-not $gone) { Fail $step 'The icon stayed in the notification area.' }
         elseif ($step.shell_icon_rect) { Fail $step 'The shell still has the icon.' }
         elseif (Test-Listed $step.tray) { Fail $step 'The notification area still lists ArcForge.' }
@@ -1099,20 +1148,20 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         # Let the notification go to the notification center first.
         $null = Wait-For 'the notification to go' { -not (Find-Toast) } 20
         $step.tray_before = Get-TrayIcons "$Kind-step5-notification-area-before"
-        $tray = $UIA::FromHandle((Get-TrayWindow))
-        $button = Get-Descendants $tray | Where-Object { (Get-Name $_) -match '^ArcForge' -and
-            $_.Current.AutomationId -notmatch 'NotifyItemIcon|SystemTrayIcon' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button } |
-            Select-Object -First 1
-        if (-not $button) { throw "No taskbar button for ArcForge: $((Get-Descendants $tray | ForEach-Object { Get-Name $_ } | Where-Object { $_ }) -join ' | ')" }
+        $button = Get-AlertTaskbarButton
         $step.taskbar_button = Get-Name $button
         $list = Open-JumpList $button
         $step.jump_list = $list
         $step.jump_list_frame = Save-Screen "$Kind-step5-jump-list"
         $items = @(Read-ScreenText "$Kind-step5-jump-list" $list.left $list.top ($list.right - $list.left) ($list.bottom - $list.top))
         $step.jump_list_items = Join-Text $items
-        $close = $items | Where-Object { $_.text -match '(^|\s)Close (window|all windows)$' } | Select-Object -First 1
-        if (-not $close) { throw "The jump list has no Close window: $($step.jump_list_items)" }
-        [AlertDesktop]::Click([int]($close.x + $close.width / 2), [int]($close.y + $close.height / 2), $false)
+        $close = Get-ArcForgeCloseCommand $items
+        if (-not $close) { throw "Cannot identify ArcForge's Close window command: $($step.jump_list_items)" }
+        $x = [int]($close.x + $close.width / 2)
+        $y = [int]($close.y + $close.height / 2)
+        $current = [AlertDesktop]::At($x, $y)
+        if (-not $current -or $current[0] -ne $list.handle) { throw 'The jump list moved or closed during OCR.' }
+        [AlertDesktop]::Click($x, $y, $false)
         $exited = $false
         try { $exited = Wait-For 'ArcForge to quit' { $script:app.process.HasExited } 30 } catch { }
         $step.exited = $exited
