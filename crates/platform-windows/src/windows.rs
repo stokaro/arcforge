@@ -28,6 +28,7 @@ mod open_path;
 mod password;
 mod process;
 mod save_dialog;
+mod scale_placement;
 mod session_end;
 mod title_bar;
 
@@ -50,6 +51,7 @@ pub use open_path::open_path;
 pub(crate) use password::ask_password;
 pub(crate) use process::{runs_on_arm, window_station_is_visible};
 pub(crate) use save_dialog::save_file;
+pub use scale_placement::keep_windows_on_their_new_monitor;
 pub use session_end::SessionEnd;
 pub use title_bar::{TitleBar, TitleBarMetrics};
 

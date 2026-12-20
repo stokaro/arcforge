@@ -250,7 +250,8 @@ public static class ArcForgeMonitors
         using var bitmap = new Bitmap(area[2], area[3]);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.CopyFromScreen(new Point(area[0], area[1]), Point.Empty, new Size(area[2], area[3]));
-        bitmap.Save(file, ImageFormat.Png);
+        // Whole desktops are mostly wallpaper and are written as JPEG.
+        bitmap.Save(file, file.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? ImageFormat.Jpeg : ImageFormat.Png);
         return new[] { area[2], area[3] };
     }
 
@@ -354,8 +355,8 @@ function Save-Window([IntPtr]$Window, [string]$Name) {
 }
 
 function Save-Desktop([string]$Name) {
-    [ArcForgeMonitors]::CaptureArea([ArcForgeMonitors]::VirtualScreen(), (Join-Path $Output "$Name.png")) | Out-Null
-    "$Name.png"
+    [ArcForgeMonitors]::CaptureArea([ArcForgeMonitors]::VirtualScreen(), (Join-Path $Output "$Name.jpg")) | Out-Null
+    "$Name.jpg"
 }
 
 function Add-Step([string]$Name, $Observed) {
@@ -546,6 +547,13 @@ function Focus-Window([IntPtr]$Window) {
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $Window) { [void][ArcForgeDesktop]::SetForegroundWindow($Window) }
         [ArcForgeDesktop]::GetForegroundWindow() -eq $Window
     } 5
+}
+
+# The Windows 11 ARM64 image starts a console that offers to install WSL
+# at sign-in, and again later; it takes the foreground. Close it whenever
+# it appears while the replay runs.
+$wslWatch = Start-ThreadJob -ScriptBlock {
+    while ($true) { Get-Process -Name 'wsl' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
 }
 
 try {
@@ -803,6 +811,8 @@ try {
     try { $report.failure_desktop = Save-Desktop 'failure-desktop' } catch { }
     throw
 } finally {
+    Stop-Job $wslWatch -ErrorAction SilentlyContinue
+    Remove-Job $wslWatch -Force -ErrorAction SilentlyContinue
     if ($app -and -not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
     $report | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
 }

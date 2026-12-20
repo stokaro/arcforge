@@ -1,17 +1,14 @@
 name: Probe two monitors
 
-# Manual tests #683 on hosted runners: a virtual second monitor at 150%
-# beside the 100% one, and ArcForge's package from a CI run of main.
+# Manual test #683 on hosted runners: a virtual second monitor at 150%
+# beside the 100% one. `package` replays ArcForge's package from a CI run
+# of main; `source` builds this branch and replays that build.
 on:
   workflow_dispatch:
     inputs:
       ci_run:
         description: CI run of main whose Windows packages are tested
         required: true
-      replay:
-        description: Run the window moves (off only adds the monitor and captures the desktop)
-        type: boolean
-        default: true
   # A workflow that is not on main runs on a push to its branch; the
   # CI run below is then the default.
   push:
@@ -30,18 +27,25 @@ jobs:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             second: 3840x2160
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
+            build: package
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
             second: 3840x2160
-          # A 150% monitor too small for ArcForge's default window.
+            build: source
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             second: 1920x1080
+            build: source
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
-            second: 1920x1080
+            second: 3840x2160
+            build: package
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            second: 3840x2160
+            build: source
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh
@@ -49,13 +53,15 @@ jobs:
       TARGET: ${{ matrix.target }}
       CI_RUN: ${{ inputs.ci_run || '50488198367' }}
       GH_TOKEN: ${{ github.token }}
+      RUSTUP_TOOLCHAIN: 1.100.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Download and unpack the package
+        if: matrix.build == 'package'
         run: |
-          $evidence = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
+          $evidence = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/evidence"
           $download = "$env:RUNNER_TEMP/package"
           gh run download $env:CI_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $download
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the package.' }
@@ -66,13 +72,32 @@ jobs:
           if ($exe.Count -ne 1) { throw 'Expected one arcforge.exe in the package.' }
           $view = gh run view $env:CI_RUN -R $env:GITHUB_REPOSITORY --json headSha,headBranch,conclusion,workflowName | ConvertFrom-Json
           [ordered]@{
-            ci_run = $env:CI_RUN; ci_commit = $view.headSha; ci_branch = $view.headBranch; ci_conclusion = $view.conclusion
+            build = 'package'; ci_run = $env:CI_RUN; ci_commit = $view.headSha; ci_branch = $view.headBranch; ci_conclusion = $view.conclusion
             package = $zip[0].Name; package_sha256 = (Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             application_sha256 = (Get-FileHash -LiteralPath $exe[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json | Set-Content -LiteralPath "$evidence/package.json"
           "ARCFORGE_APP=$($exe[0].FullName)" >> $env:GITHUB_ENV
           "ARCFORGE_PRODUCT_COMMIT=$($view.headSha)" >> $env:GITHUB_ENV
-      - name: Place the pinned software OpenGL driver beside the package
+      - name: Install pinned Rust toolchain
+        if: matrix.build == 'source'
+        run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --target "$env:TARGET"
+      - name: Build and test this branch
+        if: matrix.build == 'source'
+        run: |
+          $evidence = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/evidence"
+          cargo test --locked --target $env:TARGET -p arcforge-platform-windows scale
+          if ($LASTEXITCODE -ne 0) { throw 'The platform tests failed.' }
+          cargo test --locked --target $env:TARGET -p arcforge window_size
+          if ($LASTEXITCODE -ne 0) { throw 'The window size tests failed.' }
+          cargo build --locked -p arcforge --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+          $exe = (Resolve-Path "target/$env:TARGET/debug/arcforge.exe").Path
+          [ordered]@{ build = 'source'; commit = $env:GITHUB_SHA; profile = 'debug'
+            application_sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json | Set-Content -LiteralPath "$evidence/package.json"
+          "ARCFORGE_APP=$exe" >> $env:GITHUB_ENV
+          "ARCFORGE_PRODUCT_COMMIT=$env:GITHUB_SHA" >> $env:GITHUB_ENV
+      - name: Place the pinned software OpenGL driver beside the application
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Split-Path -Parent $env:ARCFORGE_APP)
       - name: Add a virtual second monitor
         run: ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/evidence/virtual-display.json"
@@ -80,11 +105,11 @@ jobs:
         run: |
           $size = '${{ matrix.second }}' -split 'x'
           ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/evidence/display-pair.json" -SecondWidth $size[0] -SecondHeight $size[1]
-      - name: Capture the desktop with both monitors
-        run: ./scripts/check_windows_monitor_moves.ps1 -Application $env:ARCFORGE_APP -Output "$env:RUNNER_TEMP/evidence/moves" -DesktopOnly:$${{ github.event_name == 'workflow_dispatch' && !inputs.replay }}
+      - name: Replay the window moves
+        run: ./scripts/check_windows_monitor_moves.ps1 -Application $env:ARCFORGE_APP -Output "$env:RUNNER_TEMP/evidence/moves"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: two-monitors-${{ matrix.target }}-${{ matrix.second }}
+          name: two-monitors-${{ matrix.target }}-${{ matrix.second }}-${{ matrix.build }}
           path: ${{ runner.temp }}/evidence
           retention-days: 30

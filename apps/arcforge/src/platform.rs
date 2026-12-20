@@ -874,6 +874,16 @@ impl NativeShell {
         self.title_bar.is_some()
     }
 
+    /// Whether the user is moving or resizing the main window by its frame.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn window_moving(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(band) = &self.title_bar {
+            return band.moving();
+        }
+        false
+    }
+
     #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
     pub(crate) fn request_inner_size(
         &self,
@@ -1305,6 +1315,8 @@ impl NativeShell {
             workspace.set_native_archive_drag_attached(self.archive_drag.is_some());
             let repaint = context.clone();
             self.title_bar = TitleBar::attach(owner, move || repaint.request_repaint());
+            // The Preview and other winit windows share this thread.
+            arcforge_platform_windows::keep_windows_on_their_new_monitor();
             attach_standard_menu = self.title_bar.is_none();
         }
         // A logoff waits for the user while closing would ask about changes.
