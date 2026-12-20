@@ -55,6 +55,10 @@ fn plain_sync<F>(_file: F, other: impl FnOnce() -> io::Result<()>) -> io::Result
 pub(crate) fn sync_all(file: &impl SyncFile) -> io::Result<()> {
     #[cfg(test)]
     FULL_SYNCS.with(|count| count.set(count.get() + 1));
+    #[cfg(test)]
+    if FAIL_NEXT_SYNC.take() {
+        return Err(io::Error::other("test failure flushing the staged file"));
+    }
     match file.full_sync() {
         Err(error) if full_sync_refused(&error) => file.plain_sync(),
         result => result,
@@ -63,6 +67,7 @@ pub(crate) fn sync_all(file: &impl SyncFile) -> io::Result<()> {
 
 #[cfg(test)]
 thread_local! {
+    pub(crate) static FAIL_NEXT_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The full flushes this thread asked for, for tests that count them.
     pub(crate) static FULL_SYNCS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }

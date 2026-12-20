@@ -139,6 +139,33 @@ fn new_archives_in_every_variant_and_compression_read_back() {
         let created = create(&folder, source, &name, &options)
             .unwrap_or_else(|_| panic!("{name}: archive creation failed"));
         assert_eq!(created.report.format, variant.id(), "{name}");
+        let report_path = folder.path(&format!("report-{name}"));
+        let CreateFormat::Tar(tar) = &options.format else {
+            unreachable!()
+        };
+        let (report, warnings) = crate::archive::inputs::tape::with_small_pages(|| {
+            super::super::create_tar_report(
+                std::slice::from_ref(source),
+                &report_path,
+                tar,
+                false,
+                &StreamLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+        })
+        .unwrap_or_else(|error| panic!("{name} with a paged plan: {error:?}"));
+        assert_eq!(report.files, created.report.files);
+        assert!(warnings.is_empty());
+        if compression.is_none() {
+            assert_eq!(
+                fs::read(&report_path).unwrap(),
+                fs::read(folder.path(&name)).unwrap()
+            );
+        }
+        let restored = folder.path(&format!("report-{name}-out"));
+        extract_all(&open(&report_path).unwrap(), &restored);
+        assert_eq!(tree(&restored.join("Field Notes")), tree(source), "{name}");
         let snapshot = open(&folder.path(&name)).unwrap();
         assert_eq!(snapshot.capabilities().format.id, variant.id(), "{name}");
         // Brotli records no check of its data, so a save could not tell a
