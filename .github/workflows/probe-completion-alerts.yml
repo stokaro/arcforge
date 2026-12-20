@@ -47,8 +47,8 @@ jobs:
       TARGET: ${{ matrix.target }}
       # A push runs with these.
       CI_RUN: ${{ inputs.ci_run || '50488198367' }}
-      MODE: ${{ inputs.mode || 'balloon' }}
-      BUILD_REF: ${{ inputs.build_ref || '5651cf83ab6551b60ba369db89edd10df962001a' }}
+      MODE: ${{ inputs.mode || 'build' }}
+      BUILD_REF: ${{ inputs.build_ref || '731210355e8e3fa2f0abefd62333818e0bdc1188' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
