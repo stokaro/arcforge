@@ -6,7 +6,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 $out = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\icons").FullName
 $kit = Join-Path $env:LOCALAPPDATA 'Programs\ArcForge'
-$fixtures = (New-Item -ItemType Directory -Path ([IO.Path]::Combine([Environment]::GetFolderPath('MyDocuments'),'Archives')) -Force).FullName
+$fixtures = (New-Item -ItemType Directory -Path ([IO.Path]::Combine($env:SystemDrive+'\','Archives')) -Force).FullName
 $settings = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\preferences").FullName
 . "$PSScriptRoot\windows_desktop_input.ps1"
 Add-Type -TypeDefinition @'
@@ -194,6 +194,10 @@ try {
         Press-Element (Wait-For 'inspector' { Find-Named $workspace 'Info' } 5)
         Save-View '09-info'
         View-Controls $workspace '09-info'
+        Press-Element (Find-Named $workspace 'Checksum algorithm')
+        Save-View '09-info-menu'
+        Send-Chord 0 'Escape'
+        Start-Sleep -Milliseconds 320
         Send-Chord $app.Id 'Alt+F'
         Save-View '10-file'
         Send-Chord 0 'Escape'
@@ -217,7 +221,9 @@ try {
             Save-View "13-settings-$tag" 2700
             $pref=[ArcForgeDesktop]::GetForegroundWindow()
             View-Controls $pref "13-settings-$tag"
-            Send-Chord 0 'Ctrl+Tab'
+            [ArcForgeDesktop]::ClickAt($pref,192,185,$true)
+            Start-Sleep -Milliseconds 440
+            View-Controls $pref "14-toolbar-$tag"
             Save-View "14-toolbar-$tag"
             Send-Chord 0 'Escape'
             Start-Sleep -Milliseconds 480
@@ -239,5 +245,70 @@ Inspect defaults {
     Save-View '16-defaults' 4500
     View-Controls ([ArcForgeDesktop]::GetForegroundWindow()) '16-defaults'
 }
+function Find-Showing([IntPtr]$h,[string]$expression,[string]$role) {
+    $items=(Get-Root $h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($item in $items) {
+        try {
+            if ($item.Current.ControlType.ProgrammaticName -match $role -and $item.Current.Name -match $expression -and !$item.Current.IsOffscreen -and !$item.Current.BoundingRectangle.IsEmpty) {
+                return $item
+            }
+        } catch { }
+    }
+}
+function Choose-Here([IntPtr]$h,$item) {
+    if (!$item) { throw 'No item to choose' }
+    $b=$item.Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($h,[int]($b.Left+$b.Width/2),[int]($b.Top+$b.Height/2),$true)
+}
+function Set-ArchiveOpener([IntPtr]$h,[string]$ext) {
+    $row = $null
+    for ($i=0; $i -lt 50; $i++) {
+        $row=Find-Showing $h ('^\.'+$ext+',') 'Button'
+        if ($row -and $row.Current.BoundingRectangle.Bottom -lt 652 -and $row.Current.BoundingRectangle.Top -gt 142) { break }
+        if ($row -and $row.Current.BoundingRectangle.Top -le 142) { Send-Chord 0 'Up' } else { Send-Chord 0 'Tab' }
+        Start-Sleep -Milliseconds 260
+    }
+    if (!$row) { throw "Cannot find .$ext" }
+    if ($row.Current.Name -match 'ArcForge') {return}
+    Choose-Here $h $row
+    Start-Sleep -Milliseconds 1250
+    $dialog=[ArcForgeDesktop]::GetForegroundWindow()
+    if ($ext -eq '7z') {
+        Save-View "17-open-with-$ext"
+        View-Controls $dialog "17-open-with-$ext"
+    }
+    $candidate = Find-Showing $dialog '^ArcForge($|,)' 'ListItem|RadioButton|DataItem'
+    if (!$candidate) { $candidate=Find-Showing $dialog '^ArcForge$' 'Text' }
+    if (!$candidate -or $candidate.Current.BoundingRectangle.Top -lt 132) { throw "No ArcForge choice for .$ext" }
+    Choose-Here $dialog $candidate
+    Start-Sleep -Milliseconds 420
+    $button=Find-Showing $dialog '^(Set default|Always)$' 'Button'
+    if (!$button) { throw "The setting for .$ext cannot be confirmed." }
+    Choose-Here $dialog $button
+    Start-Sleep -Milliseconds 1030
+    $after=Find-Showing $h ('^\.'+$ext+',') 'Button'
+    if (!$after -or $after.Current.Name -notmatch 'ArcForge') { throw "The setting for .$ext did not change." }
+    Write-Host "Windows now reports $($after.Current.Name)"
+}
+Inspect Set-Default-App {
+    $properties=[ArcForgeDesktop]::GetForegroundWindow()
+    if ([ArcForgeDesktop]::Title($properties) -ne 'Settings') {throw 'Expected application settings'}
+    foreach ($ext in @('7z','bz2','cab','gz','tar','xz','zip')) {
+        Set-ArchiveOpener $properties $ext
+        Save-View "18-$ext" 300
+    }
+}
+Inspect Changed-Openers {
+    Focus-Window $explorer
+    Send-Chord 0 'F5'
+    Start-Sleep -Milliseconds 420
+    Send-Chord 0 'Ctrl+Shift+2'
+    Save-View '19-associations' 1600
+    Send-Chord 0 'Ctrl+Shift+1'
+    Save-View '20-associations' 1300
+    Send-Chord 0 'Ctrl+Shift+6'
+    Save-View '21-associations' 1000
+}
+
 $obs|ConvertTo-Json -Depth 10 | Set-Content "$out\report.json"
 if ($obs.errors.Count) { throw "$($obs.errors.Count) views need review." }
