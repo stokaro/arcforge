@@ -783,10 +783,15 @@ try {
 
     # 8. Straddle both monitors.
     $report.stage = '8 straddle'
-    # Release well below the top of the screen: there Snap would place the
-    # window in a corner or half of one monitor instead.
+    # Release the pointer 300 pixels inside the 150% monitor and well below
+    # the top of the screen. Near an edge between monitors or at the top,
+    # Snap would fit the window into half or a quarter of one monitor. Most
+    # of the window, grown to 150% around the pointer, is then on the 150%
+    # monitor and the rest on the 100% one.
     $frame = [ArcForgeMonitors]::Frame($workspace)
-    $straddle = Move-ByCaption $workspace ($second.bounds[0] - [int]($frame[2] / 2)) ($primary.bounds[1] + 200)
+    $grab = Get-CaptionPoint $workspace
+    $left = $second.bounds[0] + 300 - [int][math]::Ceiling(($grab[0] - $frame[0]) * 1.5)
+    $straddle = Move-ByCaption $workspace $left ($primary.bounds[1] + 200) 144
     Start-Sleep -Milliseconds 800
     $straddled = Describe-Window $workspace
     if ($straddled.on_primary_pixels -eq 0 -or $straddled.on_second_pixels -eq 0) {
