@@ -31,14 +31,14 @@ The 150% and 200% frames show the second display at 2560 × 1440. Each run selec
 
 ### Scan results after the change
 
-| State | macOS | GNOME | Plasma |
-| --- | --- | --- | --- |
-| All complete headers | [Complete scan](macos/20-success.png) · [Details](macos/21-scan-info.png) | [Complete scan](linux-gnome/33-success.png) · [Details](linux-gnome/34-scan-info.png) | [Complete scan](linux-kde/33-success.png) · [Details](linux-kde/34-scan-info.png) |
-| Partial header | [Early stop](macos/22-partial.png) · [Reason](macos/23-partial-info.png) | [Early stop](linux-gnome/35-partial.png) · [Reason](linux-gnome/36-partial-info.png) | [Early stop](linux-kde/35-partial.png) · [Reason](linux-kde/36-partial-info.png) |
+| State | macOS | Windows | GNOME | Plasma |
+| --- | --- | --- | --- | --- |
+| All complete headers | [Complete scan](macos/20-success.png) · [Details](macos/21-scan-info.png) | [Complete scan](windows/28-success.png) · [Details](windows/29-scan-info.png) | [Complete scan](linux-gnome/33-success.png) · [Details](linux-gnome/34-scan-info.png) | [Complete scan](linux-kde/33-success.png) · [Details](linux-kde/34-scan-info.png) |
+| Partial header | [Early stop](macos/22-partial.png) · [Reason](macos/23-partial-info.png) | [Early stop](windows/30-partial.png) · [Reason](windows/31-partial-info.png) | [Early stop](linux-gnome/35-partial.png) · [Reason](linux-gnome/36-partial-info.png) | [Early stop](linux-kde/35-partial.png) · [Reason](linux-kde/36-partial-info.png) |
 
 At `457f8d1e9`, the status row shows two recovered entries and the read-only state. The Inspector still explains what the missing directory means. In the second fixture, four bytes start another local header at offset 126. The two complete entries remain visible. A separate line reports the incomplete header, even when the Inspector is closed. Neither scan changed its input.
 
-The Mac frames use an ad hoc Free release in a fresh macOS 26.6.2 VM. The Linux frames use the two Ubuntu sessions and build command below. Repeat with `Recovery.zip` and `Partial.zip`. An updated Windows frame is pending.
+The Mac frames use an ad hoc Free release in a fresh macOS 26.6.2 VM. The Linux frames use the two Ubuntu sessions and build command below. Repeat with `Recovery.zip` and `Partial.zip`. The Windows frames come from the [installed ARM64 package](https://github.com/stokaro/arcforge/actions/runs/50640841638) at `7ff2c2b50` on Windows 11 Enterprise 25H2, build 26200.10251. The [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50645700330) used the light appearance at 1024 × 768 and 96 dpi. It checked the status row through UI Automation and verified both inputs after closing.
 
 ## What to look for
 

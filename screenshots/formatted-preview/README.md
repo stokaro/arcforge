@@ -32,12 +32,13 @@ The scenes come from the labeled CI run [50180609073](https://github.com/stokaro
 
 `Documents/Release-notes.md` selected: Rendered comes first, beside Text (UTF-8), with the heading and the bulleted list drawn from the verified preview bytes.
 
-## HTML on Linux
+## HTML on Windows 11 and Linux
 
 The December 20 follow-up uses the same survey schedule as the Mac examples. The [fixture script](field.py) rebuilds the visible content in a new 580-byte UTF-8 page. The image is a local reference with no image file in the ZIP. The Mac fixture above also tested active elements.
 
 | Desktop | First selection | Source | After returning to Rendered and scrolling |
 | --- | --- | --- | --- |
+| Windows 11 | [Rendered](windows-11-arm64/01-html-rendered.png) | [Text](windows-11-arm64/02-html-text.png) | [Table](windows-11-arm64/03-html-table.png) |
 | GNOME | [Rendered](linux-gnome/01-html-rendered.png) | [Text](linux-gnome/02-html-text.png) | [Table](linux-gnome/03-html-table.png) |
 | Plasma | [Rendered](linux-kde/01-html-rendered.png) | [Text](linux-kde/02-html-text.png) | [Table](linux-kde/03-html-table.png) |
 
@@ -46,3 +47,5 @@ Run `python3 screenshots/formatted-preview/field.py Survey.zip` from the reposit
 The Linux captures show the entire guest desktop, including the native window frame. Both Ubuntu 26.10 ARM64 sessions used nested Wayland at 1× in the light appearance. GNOME Shell 51 used 1500 × 900 pixels and Plasma with KWin 6.7.5 used 1600 × 1000 pixels. The window was 1280 × 755 with a 345-point Inspector. The build was `cargo build --locked -p arcforge -p arcforge-cli` at `457f8d1e9`.
 
 On both Linux desktops, the same 315 × 240 pixels of preview content matched before switching to Text and after returning to Rendered. The comparison starts at (1057, 321) on GNOME and (1107, 328) on Plasma. The source view differed in both cases. Both archive copies matched the input after the check.
+
+The Windows frames come from the [installed ARM64 package](https://github.com/stokaro/arcforge/actions/runs/50640841638) at `7ff2c2b50` on Windows 11 Enterprise 25H2, build 26200.10251. The [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50645700330) used the light appearance at 1024 × 768 and 96 dpi. The 323 × 270 area at (690, 158) matched pixel for pixel after returning to Rendered and differed in Text. The scrolled preview shows both table rows. The archive was unchanged.
