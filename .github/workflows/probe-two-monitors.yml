@@ -50,7 +50,7 @@ jobs:
           $download = "$env:RUNNER_TEMP/package"
           gh run download $env:CI_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $download
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the package.' }
-          $zip = @(Get-ChildItem -LiteralPath $download -Filter "arcforge-*-$env:TARGET.zip")
+          $zip = @(Get-ChildItem -LiteralPath $download -Filter "arcforge-*-$env:TARGET.zip" | Where-Object Name -notlike 'arcforge-library-*')
           if ($zip.Count -ne 1) { throw "Expected one desktop package ZIP, found $($zip.Name -join ', ')." }
           Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath "$env:RUNNER_TEMP/app"
           $exe = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/app" -Recurse -Filter arcforge.exe)
