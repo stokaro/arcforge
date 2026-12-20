@@ -114,27 +114,23 @@ foreach ($ext in @('zip','7z','tar','xz','lzma','gz','bz2','cab','zz')) {
     $prog = $p.GetValue(".$ext")
     $obs.icons[$ext]=[ordered]@{ class=$prog; resource=if($prog){(Get-Item -LiteralPath "HKCU:\Software\Classes\$prog\DefaultIcon").GetValue('')} }
 }
-# Windows 11 may have the setup experience pinned over the shell. Hide
-# that window in this disposable session without choosing any preferences.
-$root=[System.Windows.Automation.AutomationElement]::RootElement
-function Clear-Overlays {
-    foreach ($u in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
-        try {
-            $name=$u.Current.Name
-            $type=$u.Current.ClassName
-            if ($type -eq 'Shell_OOBEProxy' -or ($name -eq 'Microsoft account' -and $type -in @('Windows.UI.Core.CoreWindow','ApplicationFrameWindow'))) {
-                $winId=[IntPtr]$u.Current.NativeWindowHandle
-                if ($winId.ToInt64()) { [void][IconView]::ShowWindow($winId,0) }
-            }
-        } catch { }
+# Same first-sign-in hosts as the monitor replay. Only this disposable
+# account is on the image. Never confirm a privacy choice.
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:ImageOS -notmatch 'win11-') { throw 'Expected a hosted Windows 11 desktop' }
+if ([ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow()) -eq 'Microsoft account') {
+    $hosts = @('WWAHost','CloudExperienceHostBroker','UserOOBEBroker','CloudExperienceHost')
+    foreach ($item in @(Get-Process -Name $hosts -ErrorAction SilentlyContinue)) {
+        if ($item.SessionId -eq (Get-Process -Id $PID).SessionId) {
+            $item.Kill()
+            [void]$item.WaitForExit(5000)
+        }
     }
 }
-Clear-Overlays
-Start-Sleep -Seconds 1
+Start-Sleep -Seconds 3
 Send-Chord 0 'Escape'
+Start-Sleep -Milliseconds 900
 Send-Chord 0 'Win+Ctrl+D'
 Start-Sleep -Seconds 2
-Clear-Overlays
 Save-View '00-desktop' 500
 Send-Chord 0 'Escape'
 $shell = New-Object -ComObject Shell.Application
