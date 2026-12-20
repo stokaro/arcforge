@@ -2,6 +2,9 @@
 
 Design review for [#863](https://github.com/stokaro/arcforge/issues/863) · December 20, 2026
 
+[Compare all twelve objects from full material to one-color silhouettes.](icon-comparison.md)
+The design notes below follow the exploration leading to those choices.
+
 **Look for the point where separate pages touch.** In an archive manager
 the same tool packs many things together and lets you take one back out.
 We can show both actions in one still image. The eye follows the fan to
@@ -44,7 +47,7 @@ selected a direction.
 | **7 · Pleat** | One strip folds into a compact cuff. A particularly good image for a single compressed stream. | The clasp disappears first and the open sheet begins to look like a map. Show a thicker end-on view of the cuff. |
 | **8 · Shell** | A clear spiral keeps several files safe. The distinctive curl survives reduction. | The amber tab disappears and the stack turns into a wedge. Keep one white page over a darker page and simplify the inner curl. |
 
-**5 was the first-round pick among these objects.** The pressure point is the most useful detail in
+**5 was my first pick in this set.** The pressure point is the most useful detail in
 the design. It explains the action, gives the icon its outline and provides
 a place for one warm accent. A one-color drawing still has the two jaws and
 the wedge of light in between. **6** is the strongest alternative if the

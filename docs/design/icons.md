@@ -5,7 +5,8 @@ the icons of ArcForge, ArcForge Unpacker Free and the archive files they open.
 The owner chooses the designs. The prompts below can be used in ChatGPT. Work and acceptance criteria are tracked in
 [#863](https://github.com/stokaro/arcforge/issues/863).
 
-Start with [the four springs](icon-studies.md#spring-studies), compare
+Start with [the comparison of all twelve objects in four finishes](icon-comparison.md).
+For the earlier explorations see [the four springs](icon-studies.md#spring-studies), compare
 [the four working objects](icon-studies.md#four-working-objects) and
 [the first four marks](#four-candidates-for-review).
 The first brief dates to December 17, 2026. The second pass on December 20
@@ -409,6 +410,8 @@ Explore one idea per mark, very different silhouettes. Upper left: a solid sculp
 | 2026-12-20 | [M1, round 1](#four-candidates-for-review) | ChatGPT `gpt-image` (from the embedded provenance) | Square, opaque, 1254 × 1254 output | [Original sheet](../../assets/brand/source/generated/2026-12-20-marks-01.png) | For review. No selection yet. |
 | 2026-12-20 | [Compression studies](icon-studies.md#original-art) | ChatGPT `gpt-image` (embedded provenance) | Square, opaque, 1254 × 1254 output | [Original sheet](../../assets/brand/source/generated/2026-12-20-marks-02.png) | Options 5–8 for owner review. |
 | 2026-12-20 | [Spring studies](icon-studies.md#spring-study-source) | ChatGPT `gpt-image` (embedded provenance) | Square, opaque, 1254 × 1254 output | [Original sheet](../../assets/brand/source/generated/2026-12-20-marks-03.png) | Options 9–12 for owner review. |
+| 2026-12-20 | [Binding and release](icon-comparison.md#sources-and-reproduction) | ChatGPT `gpt-image` | Opaque, 1254 × 1254 | [Original sheet](../../assets/brand/source/generated/2026-12-20-marks-04.png) | Options 13–16. |
+| 2026-12-20 | [Simplification studies](icon-comparison.md#sources-and-reproduction) | ChatGPT `gpt-image` | Three opaque 1254 × 1254 sheets | [5–8](../../assets/brand/source/generated/2026-12-20-simplifications-05.png), [9–12](../../assets/brand/source/generated/2026-12-20-simplifications-06.png), [13–16](../../assets/brand/source/generated/2026-12-20-simplifications-07.png) | Three simplifications for each object. |
 
 Kept images go under `assets/brand/source/generated/` with the date in the
 name. The owner's choice of mark and document icon system is recorded here
