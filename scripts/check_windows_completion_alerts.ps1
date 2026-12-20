@@ -1170,6 +1170,14 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
     }
 }
 
+function Invoke-WithTestDriver([string]$Driver, [string]$Folder, [scriptblock]$Test) {
+    # This file is outside the MSI inventory. Leave no test DLL behind
+    # to keep the installation folder alive after uninstall.
+    $library = Join-Path $Folder 'opengl32.dll'
+    [IO.File]::Copy($Driver, $library, $false)
+    try { & $Test } finally { [IO.File]::Delete($library) }
+}
+
 function Test-Packages {
     $report.package_files = @(Get-ChildItem -LiteralPath $Package -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length)" })
     $zip = Get-ChildItem -LiteralPath $Package -Recurse -Filter "arcforge-*$Target*.zip" | Where-Object { $_.Name -notmatch 'library|symbols|debug' } |
@@ -1196,10 +1204,19 @@ function Test-Packages {
         $report.msi = [ordered]@{ file = $msi.Name; sha256 = (Get-FileHash -LiteralPath $msi.FullName).Hash.ToLowerInvariant()
             install_exit_code = $install.ExitCode; program = $installed.FullName; shortcut = (Test-Path -LiteralPath $shortcut) }
         if (-not $installed -or -not $report.msi.shortcut) { throw 'The program or its Start menu shortcut is missing.' }
-        Copy-Item -LiteralPath $openGl -Destination $installed.DirectoryName
-        Test-Package 'msi' 'shortcut' $shortcut
+        Invoke-WithTestDriver $openGl $installed.DirectoryName {
+            try {
+                Test-Package 'msi' 'shortcut' $shortcut
+            } finally {
+                foreach ($process in @(Get-Process arcforge -ErrorAction SilentlyContinue)) {
+                    if ($process.Path -eq $installed.FullName) {
+                        $process | Stop-Process -ErrorAction SilentlyContinue
+                        if (-not $process.WaitForExit(15000)) { throw 'The installed app did not quit.' }
+                    }
+                }
+            }
+        }
     } finally {
-        Get-Process arcforge -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
         $remove = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/x `"$($msi.FullName)`" /qn" -Wait -PassThru
         if ($report.Contains('msi')) { $report.msi.uninstall_exit_code = $remove.ExitCode }
     }
