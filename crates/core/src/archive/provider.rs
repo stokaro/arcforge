@@ -53,7 +53,6 @@ pub(super) use rewrite::{
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
 use std::hash::BuildHasher as _;
 use std::io::{Read as _, Seek as _, SeekFrom};
@@ -79,6 +78,7 @@ use super::{
     PasswordStatus, ProviderDescriptor, ProviderSource, Publication, StreamLimits,
     Utf8EntryMetadata, WrittenArchive, resolve_names,
 };
+use crate::settings::hex_encode as hex;
 use crypt::Encryption;
 use headers::{
     CentralRecord, Footer, LocalRecord, checked_end, invalid, preflight, read_central, read_local,
@@ -2433,7 +2433,16 @@ fn verify_local_evidence(
     reader.seek(SeekFrom::Start(record.raw.local_offset))?;
     let mut remaining = record.local.metadata_len();
     let mut hash = Sha256::new();
-    let mut chunk = [0; 16 * 1024];
+    // Most local headers fit in a few hundred bytes. Rechecking them
+    // should not clear 16 KiB for each file on every pass.
+    let mut short = [0; 256];
+    let mut long;
+    let chunk: &mut [u8] = if remaining <= short.len() as u64 {
+        &mut short
+    } else {
+        long = [0; 16 * 1024];
+        &mut long
+    };
     while remaining != 0 {
         reader.check()?;
         let size = remaining.min(chunk.len() as u64) as usize;
@@ -2619,13 +2628,4 @@ fn payload_read_error(error: std::io::Error) -> ArchiveError {
     } else {
         error.into()
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        // Writing to a String is infallible.
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
 }
