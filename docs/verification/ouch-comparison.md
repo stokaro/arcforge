@@ -1504,8 +1504,75 @@ it. The Mac split ran at a load of 47 to 93.
   and 3 were close calls on the Mac
   ([each level's encoder](#each-levels-encoder)).
 - ZIP create compresses one entry after another on one thread.
-- The Mac rows above ran at a load of 15 to 114; a quiet Mac would give
-  wall times to compare with #867's first five cases.
+
+### macOS arm64 with a low starting load
+
+On December 20, 2026 the one-minute load was below 3 at the start of
+each timed case. We used the Free package at
+[`457f8d1e9`](https://github.com/stokaro/arcforge/commit/457f8d1e9fedc8846ff6c6b57f6363558bd7539f)
+on an 11-core M3 Pro with 36 GB of RAM, macOS 27.2.1, AC power and
+external APFS storage. The checks compared the source, compiler subset
+and extraction input inventories before accepting a repeat. All 33
+commands passed their round trips before timing. The driver took four
+warm-ups per command and hyperfine 2.0.0 recorded 382 timed samples.
+
+[All 33 measurements](ouch-comparison/macos-arm64/quiet/README.md)
+include medians, CPU time, peak memory, archive sizes and one-minute
+load at both ends of each case. The largest relative standard deviation
+was 7.38% for ZIP creation with `afc`. Its median was 343 ms and its
+mean was 357 ms. These are baseline measurements for #887. The round
+trips verified contents and link targets. They did not compare the
+restored modes and modification times.
+
+The table reports mean wall time in milliseconds. Each comparison uses
+the lower mean of the ordinary and quiet forms of ouch 0.8.3 and the
+system command. The last column divides the ArcForge time by the ouch
+time. Times within a row use the same machine and volume. Changes in
+storage and host activity make differences from the December 19 table
+unsuitable for estimating the effect of a code change.
+
+| Case | afc | ouch | System tool | afc / ouch |
+| --- | ---: | ---: | ---: | ---: |
+| TAR create | 1,258.3 | 1,417.8 | 2,388.8 | 0.89 |
+| TAR extract | 3,171.1 | 4,787.4 | 3,719.7 | 0.66 |
+| TAR extract, preserve metadata | 4,030.5 | 4,787.4 | 3,719.7 | 0.84 |
+| TAR.GZ create | 152.8 | 85.9 | 534.2 | 1.78 |
+| TAR.GZ extract | 216.9 | 337.3 | 253.4 | 0.64 |
+| TAR.GZ extract, preserve metadata | 256.2 | 337.3 | 253.4 | 0.76 |
+| ZIP create | 356.5 | 281.2 | 410.9 | 1.27 |
+| ZIP extract | 260.6 | 297.2 | 355.7 | 0.88 |
+| ZIP extract, preserve metadata | 309.5 | 297.2 | 355.7 | 1.04 |
+
+With the default extraction settings, `afc` took less time than ouch
+in all three formats. The ZIP comparison changed direction when `afc`
+also restored metadata. The largest creation gap was TAR.GZ, where
+`afc` needed 153 ms and ouch 86 ms on the compiler subset. Plain TAR
+creation used the full Rust tree, so comparing the two rows cannot isolate
+compression cost.
+
+The [six-case run](ouch-comparison/macos-arm64/quiet/initial/report.json)
+supplied five cases. Its TAR extraction ended with Cargo active. This
+case includes removing and recreating thousands of files between runs.
+Load rose during the test. We repeated the complete case on
+the same input without changing the order, options or warm-ups. A second
+run ended with `xtask` active. In a third, 15 of 27 timed load samples
+included a build process. In both the fourth and fifth attempts, one of
+25 did, even though no build was active at the end. We excluded all five
+intervals for this case.
+
+The [sixth TAR interval](ouch-comparison/macos-arm64/quiet/rested/report.json)
+started at a load of 2.92 and ended at 5.55. None of its 26
+twenty-second samples during timing found `cargo`, `rustc` or `xtask`.
+Other work could still have run between samples. We did not record
+continuous load during the other five cases. The [observations](ouch-comparison/macos-arm64/quiet/load.json)
+list the available samples for each TAR attempt. Each report has the
+raw hyperfine output next to it in `raw/`. The reports replace the
+filesystem's local device and mount point with a description.
+
+To repeat, use the commands below with a package from the stated
+revision. Use `--max-load 3 --poll 30`, then `--case tar-extract` and
+a fresh output directory to rerun just that case.
+
 
 ## Reproduce
 
