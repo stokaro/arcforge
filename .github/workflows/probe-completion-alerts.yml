@@ -1,0 +1,71 @@
+name: Probe completion alerts (temporary)
+
+# Issue #785 on hosted Windows desktops: notifications turned on, the
+# notification after a new archive, its click, the icon in the notification
+# area, and Do Not Disturb. Uses the packages of a green CI run of main.
+
+on:
+  push:
+    branches: [probe/completion-alerts]
+  workflow_dispatch:
+    inputs:
+      ci_run:
+        description: CI run of main whose packages are tested
+        required: true
+        type: string
+      mode:
+        description: recon (settings only) or full (issue steps)
+        type: choice
+        options: [recon, full]
+        default: full
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    name: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      # A push runs with these.
+      CI_RUN: ${{ inputs.ci_run || '50488198367' }}
+      MODE: ${{ inputs.mode || 'recon' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the notification settings and turn Do Not Disturb off
+        if: env.MODE == 'recon'
+        run: ./scripts/probe_windows_notification_state.ps1 -Output "$env:RUNNER_TEMP/evidence/recon"
+      - name: Download the packages of the CI run
+        if: env.MODE == 'full'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:CI_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D "$env:RUNNER_TEMP/package"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem "$env:RUNNER_TEMP/package" | Format-Table Name, Length
+      - name: Run the steps of the issue
+        if: env.MODE == 'full'
+        run: ./scripts/check_windows_completion_alerts.ps1 -Package "$env:RUNNER_TEMP/package" -Target $env:TARGET -Output "$env:RUNNER_TEMP/evidence/full" -CiRun $env:CI_RUN
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: completion-alerts-${{ matrix.target }}
+          path: ${{ runner.temp }}/evidence
+          compression-level: 0
+          retention-days: 14
