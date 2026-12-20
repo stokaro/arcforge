@@ -17,7 +17,7 @@ on:
       mode:
         description: recon (settings only), full (issue steps with the CI packages) or build (issue steps with a build of build_ref)
         type: choice
-        options: [recon, full, build]
+        options: [recon, full, build, balloon]
         default: build
       build_ref:
         description: Commit built and tested in build mode
@@ -47,15 +47,18 @@ jobs:
       TARGET: ${{ matrix.target }}
       # A push runs with these.
       CI_RUN: ${{ inputs.ci_run || '50488198367' }}
-      MODE: ${{ inputs.mode || 'build' }}
+      MODE: ${{ inputs.mode || 'balloon' }}
       BUILD_REF: ${{ inputs.build_ref || 'aa8137db1261b358842ad0207e8704ccd65a33f0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Read the notification settings and turn Do Not Disturb off
-        if: env.MODE == 'recon'
+        if: env.MODE == 'recon' || env.MODE == 'balloon'
         run: ./scripts/probe_windows_notification_state.ps1 -Output "$env:RUNNER_TEMP/evidence/recon"
+      - name: See how long a balloon stays after its icon is deleted
+        if: env.MODE == 'balloon'
+        run: ./scripts/probe_windows_balloon_lifetime.ps1 -Output "$env:RUNNER_TEMP/evidence/balloon"
       - name: Download the packages of the CI run
         if: env.MODE == 'full'
         env:
