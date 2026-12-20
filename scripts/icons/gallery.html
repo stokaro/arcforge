@@ -62,7 +62,7 @@ footer{padding:22px 0 36px;border-top:1px solid var(--line);color:var(--soft)}
 </style>
 </head>
 <body>
-<nav><div class="lockup"><img src="Application/B-Relief/96.png" alt="">ArcForge</div><div class="line"><a href="#sizes">App icons</a><a href="#formats">File types</a><button type="button" id="theme">Dark background</button></div></nav>
+<nav><div class="lockup"><img src="Application/B-Relief/B-Relief.svg" alt="">ArcForge</div><div class="line"><a href="#sizes">App icons</a><a href="#formats">File types</a><button type="button" id="theme">Dark background</button></div></nav>
 <main>
 <div class="hero">
 <div><p class="eyebrow">ArcForge &nbsp; / &nbsp; Icon library</p>
@@ -84,7 +84,7 @@ footer{padding:22px 0 36px;border-top:1px solid var(--line);color:var(--soft)}
 <div class="controls"><input type="search" aria-label="Filter by extension" id="search" placeholder="Find an extension">
 <label>Size<select id="size"><option>16</option><option>20</option><option>24</option><option>32</option><option>48</option><option>64</option><option selected>96</option><option>128</option><option>256</option></select></label></div></div>
 <div id="docs"></div>
-<p class="note">Select a file type to inspect its artwork and download an icon. Operating systems can share one icon between extensions of the same type.</p>
+<p class="note">Select a file type to inspect its artwork and download an icon. Sizes are in CSS pixels. Operating systems can share one icon between extensions of the same type.</p>
 </section>
 </main>
 <footer><span>ArcForge · Pangolin</span><div class="line"><a href="Web/favicon.svg" download>Favicon SVG</a><a href="Web/favicon.ico" download>Favicon ICO</a><a href="Web/favicon-180.png" download>Touch icon</a></div></footer>
@@ -110,12 +110,13 @@ function illustration(src, size, alt) {
 function strip() {
   const variant = find('style').value;
   const dir = 'Application/' + variant + '/';
-  find('source').href = dir + variant + (variant.startsWith('A-') ? '.png' : '.svg');
+  const source = dir + variant + (variant.startsWith('A-') ? '.png' : '.svg');
+  find('source').href = source;
   find('strip').replaceChildren(...[16,20,24,32,40,48,64,96,128,256].map(size => {
     const figure = document.createElement('figure');
     const caption = document.createElement('figcaption');
     caption.textContent = size + ' px';
-    figure.append(illustration(dir + size + '.png', size, variant),caption);
+    figure.append(illustration(source, size, variant),caption);
     return figure;
   }));
 }
@@ -125,7 +126,8 @@ function detail(ext) {
   find('enlarged').src = dir + ext + '.svg';
   find('links').replaceChildren();
   for (const [source, title] of [
-    [ext + '.svg','Scalable SVG'],[ext + '-small.svg','Small SVG'],[ext + '.ico','Windows ICO'],
+    [ext + '.svg','Full SVG'],[ext + '-medium.svg','Medium SVG'],
+    [ext + '-compact.svg','Compact SVG'],[ext + '-small.svg','Small SVG'],[ext + '.ico','Windows ICO'],
     [ext + '.icns','macOS ICNS'],['128.png','128 px PNG'],['1024.png','1024 px PNG']
   ]) {
     const a = document.createElement('a');
@@ -140,13 +142,16 @@ function render() {
   const query = find('search').value.toLowerCase().trim().replace(/^\./, '');
   const list = extensions.filter(x => x.toLowerCase().includes(query));
   const size = Number(find('size').value);
+  // Pick the drawing by its display size. The browser rasterizes each SVG
+  // at the screen density, including after a zoom or display change.
+  const artwork = size < 32 ? '-small' : size < 48 ? '-compact' : size < 96 ? '-medium' : '';
   const items = find('docs');
   items.style.setProperty('--s', size + 'px');
   find('count').textContent = '· ' + list.length;
   items.replaceChildren(...list.map(ext => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.append(illustration('Documents/' + ext + '/' + size + '.png', size, ''), '.' + ext);
+    btn.append(illustration('Documents/' + ext + '/' + ext + artwork + '.svg', size, ''), '.' + ext);
     btn.onclick = () => detail(ext);
     return btn;
   }));

@@ -212,6 +212,8 @@ function exportKit() {
         const dir = join(kit, 'Documents', ext);
         const render = (size, pt) => fileIcon(ext, size, pt);
         save(join(dir, ext + '.svg'), vector(ext, 128));
+        save(join(dir, ext + '-medium.svg'), vector(ext, 48));
+        save(join(dir, ext + '-compact.svg'), vector(ext, 32));
         save(join(dir, ext + '-small.svg'), vector(ext, 16));
         for (const px of [...sizes, 512, 1024]) save(join(dir, px + '.png'), render(px));
         save(join(dir, ext + '.ico'), iconDirectory(render));

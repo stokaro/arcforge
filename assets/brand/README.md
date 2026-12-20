@@ -39,7 +39,7 @@ node scripts/generate_app_icons.mjs --kit /path/to/ArcForge-Pangolin
 node scripts/generate_app_icons.mjs --llvm-rc /path/to/llvm-rc
 ```
 
-The first command creates a searchable offline gallery, masters and per-size exports. The second regenerates the shipping files. The kit includes a 17-size Windows ICO from 16 to 256 px, the standard macOS 1× and 2× iconset representations, scalable Linux artwork, favicons, and normal and small SVG drawings for every suffix. Open `index.html` in the kit to inspect the results. The browser-tab ICO intentionally contains only the small sizes.
+The first command creates a searchable offline gallery, masters and per-size exports. The second regenerates the shipping files. The kit includes a 17-size Windows ICO from 16 to 256 px, the standard macOS 1× and 2× iconset representations, scalable Linux artwork, favicons, and four SVG drawings for every suffix. Open `index.html` in the kit to inspect the results. The gallery selects the drawing by its width in CSS pixels (small below 32, compact at 32, medium at 48 and full at 96). The browser renders the vector at the display’s pixel density. The PNG files retain their exact pixel dimensions for export. The browser-tab ICO intentionally contains only the small sizes.
 
 ## Provenance
 
