@@ -29,10 +29,42 @@ $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]
 if ($errors.Count) { throw $errors[0] }
 $functions = $ast.FindAll({param($item)
     $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-    $item.Name -in @('Get-WindowTextSample', 'Wait-Window')
+    $item.Name -in @('Get-WindowTextSample', 'Wait-Window', 'Select-OpenWithHosts', 'Test-OpenWithList')
 }, $true)
-if ($functions.Count -ne 2) { throw 'Expected both production functions' }
+if ($functions.Count -ne 4) { throw 'Expected four production functions' }
 foreach ($f in $functions) { . ([scriptblock]::Create($f.Extent.Text)) }
+# A terminal can appear on the hosted desktop while the list loads.
+# Its process, other sessions and earlier choosers must
+# never be candidates, even when the real chooser has not appeared yet.
+$since = [datetime]'2026-01-15T12:30:00Z'
+function Fake-Process([int]$Id, [string]$Name, [int]$SessionId = 1, [int]$Offset = 1) {
+    [pscustomobject]@{ Id = $Id; ProcessName = $Name; SessionId = $SessionId; StartTime = $since.AddSeconds($Offset) }
+}
+if (@(Select-OpenWithHosts @() 35 1 $since).Count) { throw 'A closed launcher is still present.' }
+$unrelated = @(
+    Fake-Process 31 'WindowsTerminal'
+    Fake-Process 32 'rundll32'
+    Fake-Process 33 'OpenWith' 2
+    Fake-Process 34 'OpenWith' 1 -10
+    Fake-Process 35 'conhost'
+)
+if (@(Select-OpenWithHosts $unrelated 35 1 $since).Count) { throw 'A different window could win the dialog search.' }
+$launcher = Fake-Process 35 'rundll32'
+$chooser = Fake-Process 36 'OpenWith'
+foreach ($owner in @($launcher, $chooser)) {
+    $hosts = @(Select-OpenWithHosts ($unrelated + @($owner)) 35 1 $since)
+    if ($hosts.Count -ne 1 -or $hosts[0].Id -ne $owner.Id) { throw 'Lost the real Open with host.' }
+}
+$ready = @(15, 36, 'Open With', '', 'FindWindowEx', 2, 4, 480, 650, @('Select an app', 'ArcForge'))
+foreach ($index in @(0, 1, 5, 6, 7, 8, 9)) {
+    $changed = $ready.Clone()
+    $changed[$index] = 77
+    if (Test-OpenWithList $ready $changed) { throw "Accepted an incomplete or moving list at field $index" }
+}
+if ((Test-OpenWithList $ready $null) -or (Test-OpenWithList $null $ready)) { throw 'Accepted a missing chooser.' }
+if (!(Test-OpenWithList $ready $ready)) { throw 'Rejected a stable Open with list.' }
+'Checked Open with process handoff, window bounds and the visible application list.'
+
 function Find-Windows([int]$ProcessId) {
     if ($ProcessId -ne $PID) { throw 'Wrong process' }
     ,@([IntPtr]11, $PID, 'First', 'First archive')

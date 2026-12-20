@@ -1224,6 +1224,20 @@ function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
     }
     $found
 }
+
+function Select-OpenWithHosts($Processes, [int]$LauncherId, [int]$SessionId, [datetime]$Since) {
+    $Processes | Where-Object {
+        $_.SessionId -eq $SessionId -and $_.StartTime -ge $Since -and
+        ($_.ProcessName -eq 'OpenWith' -or ($_.Id -eq $LauncherId -and $_.ProcessName -eq 'rundll32'))
+    }
+}
+
+function Test-OpenWithList($Previous, $Sample) {
+    $Sample -and $Previous -and $Sample[1] -eq $Previous[1] -and
+        $Sample[0] -eq $Previous[0] -and ($Sample[5..8] -join ',') -eq ($Previous[5..8] -join ',') -and
+        ($Sample[9] -join ' ') -match 'ArcForge'
+}
+
 # Only for a read inside Wait-Window. Discard a stale UI Automation
 # snapshot and let the existing deadline bound the next observation.
 # Never repeat the Explorer command or accept an incomplete match.
@@ -1703,26 +1717,35 @@ Invoke-Check 'open-with-dialog' {
     $dialog = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\rundll32.exe') -ArgumentList "shell32.dll,OpenAs_RunDLL $Archive" -PassThru
     # The dialog belongs to a process started for it: rundll32 itself, or
     # OpenWith.exe on Windows 10 and 11. It may have no title.
+    $sessionId = (Get-Process -Id $PID).SessionId
     $found = $null
+    $previous = $null
     $started = @()
-    $deadline = (Get-Date).AddSeconds(30)
-    while (-not $found -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 500
-        $started = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -and $_.StartTime -ge $since })
-        $found = [ArcForgeWindows]::FindDialog([int[]]@($started | ForEach-Object { $_.Id }))
-    }
-    $file = Join-Path $Output '06-open-with-dialog.png'
     try {
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+            # The launcher can disappear while OpenWith takes over. Recheck
+            # both hosts and the visible list together, never a cached window.
+            $candidates = @(Get-Process -Name rundll32,OpenWith -ErrorAction SilentlyContinue)
+            $started = @(Select-OpenWithHosts $candidates $dialog.Id $sessionId $since)
+            $sample = $null
+            if ($started.Count) { $sample = [ArcForgeWindows]::FindDialog([int[]]$started.Id) }
+            if (Test-OpenWithList $previous $sample) {
+                $found = $sample
+                $process = ($started | Where-Object Id -eq $found[1]).ProcessName
+                break
+            }
+            $previous = $sample
+        }
+        $file = Join-Path $Output '06-open-with-dialog.png'
         if (-not $found) {
             [ArcForgeWindows]::CaptureScreen([IntPtr]::Zero, $file) | Out-Null
-            $processes = @($started | ForEach-Object { "$($_.Id) $($_.Name)" })
+            $processes = @($started | ForEach-Object { "$($_.Id) $($_.ProcessName)" })
             $windows = @([ArcForgeWindows]::Describe([int[]]@($started | ForEach-Object { $_.Id })))
-            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Foreground unlocked: $unlocked."
+            $observed = if ($previous) { $previous[9] -join ' | ' } else { 'no chooser' }
+            throw "No stable Open with window offered ArcForge. Last observation: $observed. 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Foreground unlocked: $unlocked."
         }
-        # Let the list fill and the opening animation end, then read it again.
-        Start-Sleep -Seconds 4
-        $found = [ArcForgeWindows]::FindDialog([int[]]@($found[1])) ?? $found
-        $process = (Get-Process -Id $found[1] -ErrorAction SilentlyContinue).Name
         $texts = @($found[9] | Select-Object -Unique)
         $children = @($found[10] | Select-Object -Unique)
         $size = [ArcForgeWindows]::CaptureArea($found[5], $found[6], $found[7], $found[8], $file)
@@ -1731,7 +1754,7 @@ Invoke-Check 'open-with-dialog' {
         # on Windows 11), which UI Automation reads through that window.
         Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | '); child windows: $($children -join ', ')"
     } finally {
-        Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+        Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.StartTime -ge $since } | Stop-Process
         if (-not $dialog.HasExited) { $dialog.Kill() }
     }
     Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
