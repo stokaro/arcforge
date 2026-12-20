@@ -44,6 +44,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
+      - name: Exercise the actual MSI observer against missing windows
+        run: ./scripts/test_windows_msi_observer.ps1
       - name: Exercise notification result handling
         run: ./scripts/test_windows_completion_report.ps1
       - name: Build the portable ZIP and MSI
