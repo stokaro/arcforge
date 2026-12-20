@@ -581,20 +581,22 @@ fn inspector_sha256_menu_takes_return_without_starting_rename() {
     assert!(workspace.inline_rename.is_none());
     assert!(workspace.drawn_menu_open());
 
-    for frame_index in 4..=5 {
-        native_workspace_frame(
-            &context,
-            &mut workspace,
-            size,
-            frame_index,
-            vec![key(egui::Key::ArrowDown)],
-        );
-    }
+    // Like the other choice buttons, the menu starts on the first enabled
+    // item. One Down moves from CRC32 to SHA-256. A second would wrap.
+    assert_eq!(workspace.drawn_menu.as_ref().unwrap().focus, Some(0));
     native_workspace_frame(
         &context,
         &mut workspace,
         size,
-        6,
+        4,
+        vec![key(egui::Key::ArrowDown)],
+    );
+    assert_eq!(workspace.drawn_menu.as_ref().unwrap().focus, Some(1));
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        size,
+        5,
         vec![key(egui::Key::Enter)],
     );
     assert_eq!(

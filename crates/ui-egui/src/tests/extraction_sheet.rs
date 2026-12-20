@@ -695,6 +695,29 @@ fn extraction_options_present_native_choices_and_do_not_write() {
 }
 
 #[test]
+fn escape_restores_conflict_button_for_space_and_enter() {
+    let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
+    let out = folder(&fixture);
+    fs::create_dir(out.join("Project")).unwrap();
+    let existing = out.join("Project/a.txt");
+    fs::write(&existing, b"old").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    extract(&mut workspace, &context);
+    let size = egui::vec2(1100.0, 680.0);
+    for pass in 0..2 {
+        native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
+    }
+    let ready = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (label, _) = painted_text_rect(&ready, "Choose…").unwrap();
+    super::popup_buttons::dismiss_and_reopen_choice(&context, &mut workspace, size, label.center());
+    assert_eq!(conflicts(&mut workspace).choice(0), None);
+    assert_eq!(fs::read(existing).unwrap(), b"old");
+    assert!(!out.join("Project/b.txt").exists());
+}
+
+#[test]
 fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
     let fixture = archive(&[(b"Project/a.txt", b"new"), (b"Project/b.txt", b"b")]);
     let out = folder(&fixture);
@@ -801,6 +824,7 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
         ConflictStep::ShowChoices {
             row: 0,
             anchor: menu.anchor,
+            button: egui::Id::unique("previous conflict"),
         },
         &context,
     );

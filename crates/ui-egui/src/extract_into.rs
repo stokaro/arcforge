@@ -767,7 +767,11 @@ fn cell_label(ui: &mut egui::Ui, width: f32, height: f32, text: &str) -> egui::R
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ConflictStep {
     Stay,
-    ShowChoices { row: usize, anchor: egui::Pos2 },
+    ShowChoices {
+        row: usize,
+        anchor: egui::Pos2,
+        button: egui::Id,
+    },
     Extract,
     Back,
     Dismiss,
@@ -851,6 +855,7 @@ pub(super) fn conflicts_ui(
                                 step = ConflictStep::ShowChoices {
                                     row,
                                     anchor: button.rect.left_bottom(),
+                                    button: button.id,
                                 };
                             }
                         });

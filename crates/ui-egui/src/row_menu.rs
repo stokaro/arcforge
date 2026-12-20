@@ -91,6 +91,14 @@ pub(super) fn popup_button(
         }
         None => ui.add_enabled(enabled, egui::Button::new(value).right_text(disclosure)),
     };
+    // The Inspector paints its menu later in the same frame. The press
+    // opening the button must not also select the first algorithm or encoding.
+    if button.has_focus() && button.clicked() {
+        ui.input_mut(|input| {
+            keys::consume(input, egui::Modifiers::NONE, egui::Key::Space);
+            keys::consume(input, egui::Modifiers::NONE, egui::Key::Enter);
+        });
+    }
     let label = popup_name(ui.ctx().os(), name, value);
     button
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, button.enabled(), &label));
@@ -655,7 +663,12 @@ impl ArchiveWorkspace {
     /// shell places its menus over the archive window only, so a button in
     /// another egui window, the Linux Settings window, draws its menu there.
     pub(super) fn open_choice_menu(&mut self, entries: Vec<MenuEntry>, button: &egui::Response) {
-        self.open_choice_menu_in(button.ctx.viewport_id(), entries, button);
+        self.open_choice_menu_in(
+            button.ctx.viewport_id(),
+            entries,
+            button.rect.left_bottom(),
+            button.id,
+        );
     }
 
     /// The same for a button in the egui window `viewport`. The context of
@@ -664,10 +677,11 @@ impl ArchiveWorkspace {
         &mut self,
         viewport: egui::ViewportId,
         entries: Vec<MenuEntry>,
-        button: &egui::Response,
+        anchor: egui::Pos2,
+        button: egui::Id,
     ) {
         let first = entries.iter().position(selectable);
-        self.open_context_menu(entries, button.rect.left_bottom());
+        self.open_context_menu(entries, anchor);
         if viewport != egui::ViewportId::ROOT
             && let Some(pending) = self.context_menu.take()
         {
@@ -680,7 +694,7 @@ impl ArchiveWorkspace {
         };
         if let Some(pending) = pending {
             pending.focus = first;
-            pending.return_focus = Some(button.id);
+            pending.return_focus = Some(button);
             pending.pointer_focus = false;
             pending.reveal_focus = first.is_some();
             pending.viewport = viewport;

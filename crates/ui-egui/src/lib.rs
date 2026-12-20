@@ -7636,7 +7636,11 @@ impl ArchiveWorkspace {
         }
         match step {
             extract_into::ConflictStep::Stay => {}
-            extract_into::ConflictStep::ShowChoices { row, anchor } => {
+            extract_into::ConflictStep::ShowChoices {
+                row,
+                anchor,
+                button,
+            } => {
                 if self.extraction.open
                     && !self.menu_open()
                     && let ExtractionState::Conflicts(conflicts) = &self.extraction.state
@@ -7658,7 +7662,7 @@ impl ArchiveWorkspace {
                             },
                         })
                         .collect();
-                    self.open_context_menu(entries, anchor);
+                    self.open_choice_menu_in(context.viewport_id(), entries, anchor, button);
                 }
             }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
@@ -12693,7 +12697,7 @@ impl ArchiveWorkspace {
                         command: MenuCommand::ShowChecksum(choice),
                     })
                     .collect();
-                self.open_context_menu(entries, button.rect.left_bottom());
+                self.open_choice_menu(entries, &button);
             }
             let ready = !menu_open
                 && !self.blocks_selection
