@@ -7,9 +7,14 @@ permissions:
   actions: read
 jobs:
   desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [150, 200]
     runs-on: windows-11-arm
     timeout-minutes: 14
     env:
+      SCALE: ${{ matrix.scale }}
       TARGET: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -31,6 +36,11 @@ jobs:
           $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -PassThru -Wait
           if ($install.ExitCode) { throw "Install failed: $($install.ExitCode)" }
           ./scripts/prepare_windows_capture_driver.ps1 -ApplicationDirectory "$env:LOCALAPPDATA\Programs\ArcForge" -Target $env:TARGET
+      - name: Set the second display scale on the temporary desktop
+        shell: pwsh
+        run: |
+          ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/extra.json"
+          ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/pair.json" -SecondPercent $env:SCALE -Width 1024 -Height 768 -SecondWidth 2560 -SecondHeight 1600
       - name: Observe the Windows shell and installed app
         shell: pwsh
         run: ./scripts/probe_884_windows_icons.ps1
@@ -41,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-11-icons
+          name: windows-11-icons-${{ matrix.scale }}
           path: ${{ runner.temp }}/icons
           if-no-files-found: warn
           retention-days: 7

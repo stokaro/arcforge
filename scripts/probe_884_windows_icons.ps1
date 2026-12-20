@@ -48,7 +48,12 @@ public static class IconView {
 
 }
 '@
-$display = [ArcForgeDesktop]::Screen()
+$layout=Get-Content -Raw "$env:RUNNER_TEMP/pair.json" | ConvertFrom-Json
+$second = @($layout.after.monitors | Where-Object { !$_.primary })[0]
+if ($second.dpi -ne ([int]$env:SCALE * 96 / 100)) {throw 'Expected the requested scale.'}
+$box = $second.bounds
+$display = @([int]$box[2]-[int]$box[0], [int]$box[3]-[int]$box[1])
+Copy-Item "$env:RUNNER_TEMP/pair.json" "$out\pair.json"
 $obs = [ordered]@{desktop=(Get-DesktopIdentity); pages=[ordered]@{}; contrasts=[ordered]@{}; errors=@()}
 function Save-View([string]$name, [int]$ms = 750) {
     Start-Sleep -Milliseconds $ms
@@ -59,7 +64,7 @@ function Save-View([string]$name, [int]$ms = 750) {
     $bmp = [Drawing.Bitmap]::new($display[0], $display[1])
     try {
         $draw = [Drawing.Graphics]::FromImage($bmp)
-        try { $draw.CopyFromScreen(0,0,0,0,$bmp.Size) } finally { $draw.Dispose() }
+        try { $draw.CopyFromScreen($box[0],$box[1],0,0,$bmp.Size) } finally { $draw.Dispose() }
         $bmp.Save("$out\$name.png",[Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Recorded $name"
     } finally { $bmp.Dispose() }
@@ -184,7 +189,13 @@ function Start-Review([string]$file,[int]$panel=307) {
         $h=[ArcForgeDesktop]::Find($app.Id,'ArcForge',$false)
         if ($h -ne [IntPtr]::Zero){$h}
     } 40
+    [void][IconView]::ShowWindow($workspace,9)
+    Start-Sleep -Milliseconds 500
+    if(![IconView]::MoveWindow($workspace, $box[0]+156,$box[1]+116,1180,720,$true)){throw 'Failed to move to secondary'}
+    Start-Sleep -Seconds 2
     [void][IconView]::ShowWindow($workspace,3)
+    Start-Sleep -Seconds 2
+    if([IconView]::GetDpiForWindow($workspace) -ne $second.dpi){throw 'ArcForge missed the second monitor'}
     if($file -ne 'Recovery.zip'){ Focus-Window $workspace }
     Start-Sleep -Milliseconds 1700
 }
