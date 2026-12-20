@@ -1,57 +1,50 @@
-name: Windows desktop icon review
+name: Linux browser icon on the offline guide
 on:
   push:
     branches: [probe/884-icon-desktop-views]
 permissions:
   contents: read
-  actions: read
 jobs:
-  desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        scale: [150, 200]
-    runs-on: windows-11-arm
-    timeout-minutes: 14
-    env:
-      SCALE: ${{ matrix.scale }}
-      TARGET: aarch64-pc-windows-msvc
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Fetch the ArcForge MSI from the packaged icons run
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Open the guide in two native tabs
+        shell: bash
         run: |
-          gh run download 50609867022 -R stokaro/arcforge -n "icons-$env:TARGET" -D "$env:RUNNER_TEMP/kit"
-          if ($LASTEXITCODE) { throw "Cannot fetch the package." }
-      - name: Install for the disposable user
-        shell: pwsh
-        run: |
-          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner only' }
-          $file = "$env:RUNNER_TEMP\kit\arcforge-0.2.0-dev-$env:TARGET.msi"
-          if ((Get-FileHash $file).Hash -ne '26fee03668c02e39da0c6d16d807edcda388ad16bf0b04e02a80ddbc98b604b3') { throw 'MSI mismatch' }
-          $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -PassThru -Wait
-          if ($install.ExitCode) { throw "Install failed: $($install.ExitCode)" }
-          ./scripts/prepare_windows_capture_driver.ps1 -ApplicationDirectory "$env:LOCALAPPDATA\Programs\ArcForge" -Target $env:TARGET
-      - name: Set the second display scale on the temporary desktop
-        shell: pwsh
-        run: |
-          ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/extra.json"
-          ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/pair.json" -SecondPercent $env:SCALE -Width 1024 -Height 768 -SecondWidth 2560 -SecondHeight 1600
-      - name: Observe the Windows shell and installed app
-        shell: pwsh
-        run: ./scripts/probe_884_windows_icons.ps1
-      - name: Remove the verification driver
-        if: always()
-        shell: pwsh
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+          set -euo pipefail
+          sudo apt-get -q update
+          sudo apt-get -y install --no-install-recommends openbox xdotool imagemagick
+          work="$RUNNER_TEMP/browser"
+          mkdir -p "$work/out"
+          git archive --format=tar HEAD -- assets/brand/guide assets/brand/web | tar -xf - -C "$work"
+          cd "$work"
+          export DISPLAY=:90
+          Xvfb :90 -screen 0 1440x900x24 -nolisten tcp & xv=$!
+          sleep 1
+          openbox >window.log 2>&1 & wm=$!
+          python3 -m http.server 8432 --bind 127.0.0.1 --directory assets/brand >server.log 2>&1 & server=$!
+          trap 'kill "$server" "$wm" "$xv" || true' EXIT
+          google-chrome --version | tee out/browser.txt
+          sleep .8
+          google-chrome --user-data-dir="$work/empty" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-background-networking --start-maximized 'http://127.0.0.1:8432/guide/#files' 'http://127.0.0.1:8432/guide/' > chrome.log 2>&1 &
+          sleep 6
+          xdotool mousemove 1412 870
+          import -window root -depth 8 out/01-open.png
+          xdotool search --onlyvisible --class google-chrome getwindowname || { tail -15 chrome.log; exit 1; }
+          xdotool key ctrl+2
+          sleep 1.5
+          import -window root -depth 8 out/02-cover.png
+          xdotool key ctrl+1
+          sleep 1.5
+          import -window root -depth 8 out/03-assets.png
+          grep -E 'GET /web/favicon\.(ico|svg).* 200 ' server.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-11-icons-${{ matrix.scale }}
-          path: ${{ runner.temp }}/icons
-          if-no-files-found: warn
+          name: chrome-tabs
+          path: ${{ runner.temp }}/browser/out
           retention-days: 7
