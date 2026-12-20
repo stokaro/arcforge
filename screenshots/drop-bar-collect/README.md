@@ -14,8 +14,15 @@ target, then the window that opened on release.
 
 | File manager | Empty window | Test | Make ZIP | Unpack |
 | --- | --- | --- | --- | --- |
+| Finder | [Targets](finder/01-ready.png) | [Hover](finder/02-test-hover.png) · [Report](finder/03-test-result.png) | [Hover](finder/04-create-hover.png) · [Review](finder/05-create-review.png) | [Hover](finder/06-extract-hover.png) · [Destination](finder/07-extract-destination.png) |
 | Files | [Targets](gnome-wayland/01-ready.png) | [Hover](gnome-wayland/02-test-hover.png) · [Report](gnome-wayland/03-test-result.png) | [Hover](gnome-wayland/04-create-hover.png) · [Review](gnome-wayland/05-create-review.png) | [Hover](gnome-wayland/06-extract-hover.png) · [Destination](gnome-wayland/07-extract-destination.png) |
 | Dolphin | [Targets](plasma-wayland/01-ready.png) | [Hover](plasma-wayland/02-test-hover.png) · [Report](plasma-wayland/03-test-result.png) | [Hover](plasma-wayland/04-create-hover.png) · [Review](plasma-wayland/05-create-review.png) | [Hover](plasma-wayland/06-extract-hover.png) · [Destination](plasma-wayland/07-extract-destination.png) |
+
+**Mac.** An ad hoc Full release at `275fecfd4` ran on macOS 26.6.2 ARM64
+in a fresh VM at 1920 × 1080, 1×, light appearance. Finder was in icon view.
+Test reported success. Make ZIP presented the creation review. Unpack
+presented the system folder picker. Both inputs matched their original bytes
+after the two cancellations.
 
 **Linux.** Ubuntu 26.10 ARM64 at 100% in nested Wayland sessions. GNOME Shell
 51 with Files ran at 1500 × 900. Plasma 6.7.5 with Dolphin ran at 1600 × 1000.
@@ -92,7 +99,7 @@ The full, ad hoc signed ARM64 `ArcForge.app` from `cargo xtask package --release
 | [Two copied files](macos-26-arm64/03-two-copied-files.png) | `README.md` and `notes.txt` copied in Finder with Command-C appear with their folders; the subtitle counts them. |
 | [New Archive](macos-26-arm64/04-new-archive-from-collection.png) | File → New Archive from Collection… opens New Archive with "2 items selected"; it was canceled, and the files stayed where they were. |
 
-The drop on a tile itself needs a drag from Finder, which this script does not do; the unit tests cover the drop positions and their actions.
+See [the Finder replay](#dragging-from-a-file-manager) for the corresponding drops.
 
 ## macOS 15
 
