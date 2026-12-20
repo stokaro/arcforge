@@ -28,6 +28,14 @@ use crc32fast::Hasher;
 use same_file::Handle;
 use serde::Serialize;
 
+use super::super::inputs::{
+    record::{LinkNotes, Record},
+    scan_new_disk,
+};
+use super::super::{InputLimits, PlannedInput};
+
+use super::super::inputs::tape::Tape;
+
 use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 pub(super) use super::super::free_space::SpaceChecked;
@@ -595,6 +603,30 @@ fn spec<'a>(entry: &'a Planned<'_>, variant: TarVariant) -> MemberSpec<'a> {
     }
 }
 
+fn check_compression(options: &TarWriteOptions) -> Result<(), ArchiveError> {
+    if let Some(compression) = &options.compression {
+        check_write_options(compression)?;
+        crate::archive::backends::require_stream(compression.format)?;
+    }
+    Ok(())
+}
+
+fn unavailable(problem: &PlannedInput, reason: &impl std::fmt::Display) -> ArchiveError {
+    ArchiveError::InputUnavailable {
+        path: problem.source.as_ref().map_or_else(
+            || problem.path.clone(),
+            |path| path.to_string_lossy().into_owned(),
+        ),
+        reason: reason.to_string(),
+    }
+}
+
+fn no_inputs() -> ArchiveError {
+    ArchiveError::Unsupported(
+        "none of the selected inputs can be added; review the input plan".into(),
+    )
+}
+
 fn planned<'a>(
     inputs: &'a NewArchiveInputs,
     options: &TarWriteOptions,
@@ -602,21 +634,12 @@ fn planned<'a>(
     cancel: &CancellationToken,
 ) -> Result<Vec<Planned<'a>>, ArchiveError> {
     cancel.check()?;
-    if let Some(compression) = &options.compression {
-        check_write_options(compression)?;
-        crate::archive::backends::require_stream(compression.format)?;
-    }
+    check_compression(options)?;
     if !skip_problems
         && let Some(problem) = inputs.preview().problems().next()
         && let InputAction::Skip { reason } = &problem.action
     {
-        return Err(ArchiveError::InputUnavailable {
-            path: problem.source.as_ref().map_or_else(
-                || problem.path.clone(),
-                |path| path.to_string_lossy().into_owned(),
-            ),
-            reason: reason.to_string(),
-        });
+        return Err(unavailable(problem, reason));
     }
     let planned: Vec<_> = inputs
         .staged()
@@ -633,9 +656,7 @@ fn planned<'a>(
         })
         .collect();
     if planned.is_empty() && inputs.preview().summary().skipped > 0 {
-        return Err(ArchiveError::Unsupported(
-            "none of the selected inputs can be added; review the input plan".into(),
-        ));
+        return Err(no_inputs());
     }
     for entry in &planned {
         cancel.check()?;
@@ -668,14 +689,14 @@ pub(in crate::archive) fn new_tar_destination(
 }
 
 /// What a written member must read back as.
-#[derive(Clone, Debug)]
-pub(super) struct Expected {
-    pub name: Vec<u8>,
+#[derive(Serialize, serde::Deserialize)]
+struct Expected {
+    name: String,
     pub kind: MemberKind,
     pub size: u64,
     /// CRC-32 of a file's content.
     pub crc32: Option<u32>,
-    pub link: Vec<u8>,
+    link: String,
 }
 
 /// Write the planned inputs as a new TAR at an unused `destination`, verify
@@ -720,45 +741,235 @@ pub(in crate::archive) fn create_guarded(
     super::super::capabilities::require_creating()?;
     let budget = WriteBudget::new("TAR creation", limits);
     budget.run(cancel, |cancel| {
-        write_tar(
-            inputs,
+        let entries = planned(inputs, options, skip_problems, cancel)?;
+        let plan = WritePlan::from_review(inputs, entries);
+        let (report, snapshot) = write_tar(
+            plan,
             target,
             options,
-            skip_problems,
             &budget,
             cancel,
             progress,
             guard,
-        )
+            open_created,
+        )?;
+        Ok(CreatedArchive {
+            report,
+            metadata_policy: options.variant.create_policy(),
+            snapshot,
+        })
     })
 }
 
-#[allow(clippy::too_many_arguments)] // Use the writer's existing budget through readback.
-fn write_tar(
-    inputs: &NewArchiveInputs,
-    target: &DestinationParent,
+/// Create an archive from disk paths for a caller that needs the report
+/// and link warnings, without retaining a document to edit.
+pub fn create_tar_report(
+    sources: &[std::path::PathBuf],
+    destination: &Path,
     options: &TarWriteOptions,
     skip_problems: bool,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(CreateProgress),
+) -> Result<(CreateReport, Vec<String>), ArchiveError> {
+    super::super::capabilities::require_creating()?;
+    let budget = WriteBudget::new("TAR creation", limits);
+    budget.run(cancel, |cancel| {
+        cancel.check()?;
+        let mut notes = LinkNotes::default();
+        let (plan, target) = WritePlan::from_disk(
+            sources,
+            destination,
+            options,
+            skip_problems,
+            limits,
+            cancel,
+            &mut notes,
+        )?;
+        let (report, ()) = write_tar(
+            plan,
+            &target,
+            options,
+            &budget,
+            cancel,
+            progress,
+            &mut CreationGuard::default(),
+            |_, _| Ok(()),
+        )?;
+        Ok((report, notes.warnings()))
+    })
+}
+
+enum Items<'a> {
+    Document(Vec<Planned<'a>>),
+    Report(Box<Tape<Record>>, &'a mut LinkNotes),
+}
+
+impl Items<'_> {
+    fn visit(
+        self,
+        cancel: &CancellationToken,
+        mut consume: impl FnMut(Planned<'_>) -> Result<(), ArchiveError>,
+    ) -> Result<(), ArchiveError> {
+        match self {
+            Self::Document(rows) => {
+                for entry in rows {
+                    consume(entry)?;
+                }
+            }
+            Self::Report(rows, notes) => {
+                let zone = jiff::tz::TimeZone::system();
+                for record in rows.rows()? {
+                    let (name, input) = record?.into_input(&zone)?;
+                    notes.written(&name, cancel)?;
+                    consume(Planned {
+                        name,
+                        input: &input,
+                    })?;
+                }
+                notes.finish(cancel)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+struct WritePlan<'a> {
+    entries: Items<'a>,
+    count: usize,
+    folders: usize,
+    links: usize,
+    bytes: u64,
+    skipped: usize,
+}
+
+impl<'a> WritePlan<'a> {
+    fn from_review(inputs: &NewArchiveInputs, entries: Vec<Planned<'a>>) -> Self {
+        let summary = inputs.preview().summary();
+        Self {
+            folders: entries.iter().filter(|item| item.input.directory).count(),
+            links: entries
+                .iter()
+                .filter(|item| item.input.link.is_some())
+                .count(),
+            count: entries.len(),
+            entries: Items::Document(entries),
+            bytes: summary.bytes,
+            skipped: summary.skipped,
+        }
+    }
+
+    fn from_disk(
+        sources: &[std::path::PathBuf],
+        destination: &Path,
+        options: &TarWriteOptions,
+        skip_problems: bool,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        notes: &'a mut LinkNotes,
+    ) -> Result<(Self, DestinationParent), ArchiveError> {
+        let mut rows = Box::new(Tape::for_sources(sources));
+        let mut problem = None;
+        let mut unsupported = None;
+        let (mut count, mut folders, mut links, mut skipped) = (0, 0, 0, 0);
+        let mut bytes = 0_u64;
+        let spill = rows.can_spill();
+        let mut accept = |item: PlannedInput| {
+            cancel.check()?;
+            if let InputAction::Skip { reason } = &item.action {
+                if !skip_problems && reason.is_problem() && problem.is_none() {
+                    problem = Some(unavailable(&item, reason));
+                }
+                skipped += 1;
+                return Ok(());
+            }
+            let input = item
+                .staged()
+                .ok_or_else(|| ArchiveError::Io("missing TAR disk input".into()))?;
+            count += 1;
+            folders += usize::from(input.directory);
+            links += usize::from(input.link.is_some());
+            bytes = bytes
+                .checked_add(input.size)
+                .filter(|&n| n <= limits.max_total_bytes)
+                .ok_or_else(|| {
+                    ArchiveError::LimitExceeded("total size of the files to add".into())
+                })?;
+            let entry = Planned {
+                name: item.path.clone(),
+                input,
+            };
+            if problem.is_some() || unsupported.is_some() {
+                return Ok(());
+            }
+            if let Err(reason) = member_headers(options.variant, &spec(&entry, options.variant)) {
+                unsupported = Some(ArchiveError::Unsupported(reason));
+                return Ok(());
+            }
+            notes.consider(&item, spill, cancel)?;
+            let record = Record::from_disk(item)?;
+            let heap = record.heap();
+            rows.push(record, heap)
+        };
+        scan_new_disk(
+            sources,
+            &InputLimits::from(limits),
+            cancel,
+            spill,
+            &mut accept,
+        )?;
+        // A reviewed creation checks the destination and inputs before it
+        // reports a name or timestamp that the requested format cannot store.
+        let target = new_tar_destination(destination)?;
+        check_compression(options)?;
+        if let Some(error) = problem.or(unsupported) {
+            return Err(error);
+        }
+        if count == 0 && skipped != 0 {
+            return Err(no_inputs());
+        }
+        Ok((
+            Self {
+                entries: Items::Report(rows, notes),
+                count,
+                folders,
+                links,
+                bytes,
+                skipped,
+            },
+            target,
+        ))
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // The same staged write serves documents and reports.
+fn write_tar<T>(
+    plan: WritePlan<'_>,
+    target: &DestinationParent,
+    options: &TarWriteOptions,
     budget: &WriteBudget,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(CreateProgress),
     guard: &mut CreationGuard<'_>,
-) -> Result<CreatedArchive, ArchiveError> {
-    let planned = planned(inputs, options, skip_problems, cancel)?;
-    let links = planned
-        .iter()
-        .filter(|entry| entry.input.link.is_some())
-        .count();
-    let folders = planned.iter().filter(|entry| entry.input.directory).count();
-    let files = planned.len() - folders - links;
-    let bytes_total = inputs.preview().summary().bytes;
+    finish: impl FnOnce(ProviderSource, &CancellationToken) -> Result<T, ArchiveError>,
+) -> Result<(CreateReport, T), ArchiveError> {
+    let WritePlan {
+        entries,
+        count,
+        folders,
+        links,
+        bytes: bytes_total,
+        skipped,
+    } = plan;
+    let files = count - folders - links;
+    let report_only = matches!(entries, Items::Report(..));
     let staging = StagingZip::new(target)?;
     let file = staging.create_file()?;
     guard.set_mark(&staging, &file)?;
     let mut sample = CreateProgress {
         phase: CreatePhase::Writing,
         entries_done: 0,
-        entries_total: planned.len() as u64,
+        entries_total: count as u64,
         bytes_done: 0,
         bytes_total,
     };
@@ -768,36 +979,40 @@ fn write_tar(
         options.compression.as_ref(),
         None,
     )?;
-    let mut expected = Vec::with_capacity(planned.len());
+    let mut expected = if matches!(&entries, Items::Report(tape, _) if tape.can_spill()) {
+        Tape::new()
+    } else {
+        Tape::in_memory(count)
+    };
     let mut input_folders = InputFolders::default();
-    for (index, entry) in planned.iter().enumerate() {
+    entries.visit(cancel, |entry| {
         cancel.check()?;
         let spec = MemberSpec {
-            extended: index == 0,
-            ..spec(entry, options.variant)
+            extended: sample.entries_done == 0,
+            ..spec(&entry, options.variant)
         };
         let headers = member_headers(options.variant, &spec).map_err(ArchiveError::Unsupported)?;
-        if entry.input.directory {
+        let row = if entry.input.directory {
             input_folders.enter_directory(entry.input)?;
             output.writer().write_all(&headers)?;
-            expected.push(Expected {
-                name: entry.name.as_bytes().to_vec(),
+            Expected {
+                name: entry.name,
                 kind: MemberKind::Directory,
                 size: 0,
                 crc32: None,
-                link: Vec::new(),
-            });
+                link: String::new(),
+            }
         } else if entry.input.link.is_some() {
             // The headers hold the planned target; the link must still have it.
             let target = input_folders.verify_link(entry.input)?;
             output.writer().write_all(&headers)?;
-            expected.push(Expected {
-                name: entry.name.as_bytes().to_vec(),
+            Expected {
+                name: entry.name,
                 kind: MemberKind::Symlink,
                 size: 0,
                 crc32: None,
-                link: target.as_bytes().to_vec(),
-            });
+                link: target.to_owned(),
+            }
         } else {
             output.writer().write_all(&headers)?;
             let mut copied = 0_u64;
@@ -820,17 +1035,20 @@ fn write_tar(
                 });
             }
             output.writer().write_all(&vec![0; data_padding(copied)])?;
-            expected.push(Expected {
-                name: entry.name.as_bytes().to_vec(),
+            Expected {
+                name: entry.name,
                 kind: MemberKind::File,
                 size: copied,
                 crc32: Some(crc32),
-                link: Vec::new(),
-            });
-        }
-        sample.entries_done = index as u64 + 1;
+                link: String::new(),
+            }
+        };
+        let heap = row.name.capacity() + row.link.capacity();
+        expected.push(row, heap)?;
+        sample.entries_done += 1;
         progress(sample);
-    }
+        Ok(())
+    })?;
     input_folders.finish()?;
     let writer = output.finish()?;
     let file = writer
@@ -860,10 +1078,11 @@ fn write_tar(
     }
     let stamp = SourceStamp::of(&staged)?;
     verify_stage(
-        &staged,
+        &mut staged,
         bytes_written,
         options.compression.map(|options| options.format),
-        &expected,
+        report_only.then_some(target.path.as_path()),
+        expected,
         budget.meter(),
         cancel,
         &mut |done, bytes| {
@@ -875,7 +1094,7 @@ fn write_tar(
     // Open the verified stage under its new name before publishing, so
     // nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let snapshot = open_created(
+    let result = finish(
         ProviderSource {
             meter: budget.meter().clone(),
             ..ProviderSource::new(target.path.clone(), staged)
@@ -884,7 +1103,7 @@ fn write_tar(
     )?;
 
     sample.phase = CreatePhase::Publishing;
-    sample.entries_done = planned.len() as u64;
+    sample.entries_done = count as u64;
     progress(sample);
     guard.check(budget.reads())?;
     staging.verify_file(&identity, &stamp)?;
@@ -893,23 +1112,22 @@ fn write_tar(
     staging.publish(&identity)?;
     let post_commit_warnings = staging.publication_warnings();
     drop(staging);
-    Ok(CreatedArchive {
-        report: CreateReport {
+    Ok((
+        CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
             format: options.variant.id().into(),
             files,
             links,
             folders,
-            skipped: inputs.preview().summary().skipped,
+            skipped,
             bytes_written,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
             self_extracting: None,
             post_commit_warnings,
         },
-        metadata_policy: options.variant.create_policy(),
-        snapshot,
-    })
+        result,
+    ))
 }
 
 #[cfg(test)]
@@ -944,15 +1162,41 @@ fn mismatch(what: impl std::fmt::Display) -> ArchiveError {
 /// the same names, kinds and sizes in the same order, every file's CRC-32,
 /// an end marker, and a stream whose own check passes and which ends where
 /// the file does.
-pub(super) fn verify_stage(
-    staged: &std::fs::File,
+#[allow(clippy::too_many_arguments)] // The exact stage, expected sequence and caller budget.
+fn verify_stage(
+    staged: &mut std::fs::File,
     bytes_written: u64,
     compression: Option<StreamFormat>,
-    expected: &[Expected],
+    recognize: Option<&Path>,
+    expected: Tape<Expected>,
     meter: &ReadMeter,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), ArchiveError> {
+    // Opening a document reads its signature and stream facts as part of
+    // building the listing. For a report collect those facts here, so the
+    // same decoder can validate the payload and walk the entire TAR once.
+    let mut facts = None;
+    if let Some(path) = recognize {
+        cancel.check()?;
+        let (_, detected) = super::container(staged, path, meter)?;
+        if detected != compression {
+            return Err(mismatch("has a different stream format"));
+        }
+        if let Some(format) = detected {
+            facts = Some(
+                super::outer_facts(
+                    staged,
+                    format,
+                    meter,
+                    &ArchiveLimits::user_started(),
+                    cancel,
+                    &mut |_| {},
+                )?
+                .0,
+            );
+        }
+    }
     let budget = ReadBudget {
         // The stage is complete: its length bounds the reads.
         max_read: bytes_written,
@@ -963,7 +1207,7 @@ pub(super) fn verify_stage(
         // The stage holds ArcForge's own stream, written with its own
         // dictionary and window: what the work may take is no bound here.
         memory: super::super::DecoderMemory::Available,
-        recorded_size: None,
+        recorded_size: facts.as_ref().and_then(|facts| facts.size),
     };
     // Each read also counts against the write's own read limit, if any.
     let mut source = match compression {
@@ -979,7 +1223,7 @@ pub(super) fn verify_stage(
             staged.try_clone()?,
             format,
             &budget,
-            None,
+            facts.and_then(|facts| facts.dictionary_window),
             Some(meter),
         )?),
     };
@@ -992,22 +1236,26 @@ pub(super) fn verify_stage(
         max_members: u64::MAX,
     });
     let mut bytes = 0_u64;
-    for (index, want) in expected.iter().enumerate() {
+    for (index, want) in expected.rows()?.enumerate() {
         cancel.check()?;
+        let want = want?;
         let member = walker
             .next(input)?
             .ok_or_else(|| mismatch(format!("ends before member {}", index + 1)))?;
-        if member.name != want.name || member.kind != want.kind || member.size != want.size {
+        if member.name != want.name.as_bytes()
+            || member.kind != want.kind
+            || member.size != want.size
+        {
             return Err(mismatch(format!(
                 "has {} where {} was written",
                 String::from_utf8_lossy(&member.name),
-                String::from_utf8_lossy(&want.name)
+                want.name
             )));
         }
-        if member.link != want.link {
+        if member.link != want.link.as_bytes() {
             return Err(mismatch(format!(
                 "has another link target for {}",
-                String::from_utf8_lossy(&want.name)
+                want.name
             )));
         }
         let mut crc = Hasher::new();
@@ -1019,7 +1267,7 @@ pub(super) fn verify_stage(
         if want.crc32.is_some_and(|value| value != crc.finalize()) {
             return Err(mismatch(format!(
                 "does not give back the bytes of {}",
-                String::from_utf8_lossy(&want.name)
+                want.name
             )));
         }
         let left = member.end_offset() - input.position();

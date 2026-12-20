@@ -68,7 +68,7 @@ impl fmt::Display for ZipInputTime {
 }
 
 /// The permission evidence available on the input filesystem.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, serde::Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum ZipInputPermissions {
     PosixMode { mode: u32 },
