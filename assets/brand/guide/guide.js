@@ -65,14 +65,16 @@ q('.theme').addEventListener('click', function () {
     container.dataset.afTheme = dark ? 'dark' : 'light';
     this.setAttribute('aria-pressed', String(dark));
 });
-const formats = {
-    zip: 'A zipper marks a ZIP archive.',
-    '7z': 'A numeral marks a 7z archive.',
-    tar: 'A tied bundle marks a TAR archive.',
-};
+const formats = new Map([
+    ['zip', {icon: 'art/files/zip.svg', copy: 'A zipper marks a ZIP archive.'}],
+    ['7z', {icon: 'art/files/7z.svg', copy: 'A numeral marks a 7z archive.'}],
+    ['tar', {icon: 'art/files/tar.svg', copy: 'A tied bundle marks a TAR archive.'}],
+]);
 q('#archive-choice').addEventListener('change', function () {
-    q('#format-copy').textContent = formats[this.value];
-    q('#format-icon').src = 'art/files/' + this.value + '.svg';
+    const format = formats.get(this.value);
+    if (!format) return;
+    q('#format-copy').textContent = format.copy;
+    q('#format-icon').src = format.icon;
 });
 
 // Print links to a known source tree. Absolute file: URLs would disclose the

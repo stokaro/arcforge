@@ -107,10 +107,20 @@ function illustration(src, size, alt) {
   img.alt = alt;
   return img;
 }
+// The selector chooses an existing asset. Only the paths below can be
+// displayed or offered for download.
+const appArtwork = new Map([
+  ['A-Pangolin', 'Application/A-Pangolin/A-Pangolin.png'],
+  ['B-Relief', 'Application/B-Relief/B-Relief.svg'],
+  ['C-Flat', 'Application/C-Flat/C-Flat.svg'],
+  ['D-Symbolic', 'Application/D-Symbolic/D-Symbolic.svg'],
+  ['Small', 'Application/Small/Small.svg'],
+  ['A-Unpacker', 'Application/A-Unpacker/A-Unpacker.png'],
+]);
 function strip() {
   const variant = find('style').value;
-  const dir = 'Application/' + variant + '/';
-  const source = dir + variant + (variant.startsWith('A-') ? '.png' : '.svg');
+  const source = appArtwork.get(variant);
+  if (!source) return;
   find('source').href = source;
   find('strip').replaceChildren(...[16,20,24,32,40,48,64,96,128,256].map(size => {
     const figure = document.createElement('figure');
