@@ -1167,6 +1167,65 @@ fn positioned_reads_hold_the_published_file_after_creation() {
 }
 
 #[test]
+fn report_only_keeps_the_session_out_of_selected_folders() {
+    use crate::archive::inputs::tape::{Tape, with_small_pages};
+    use crate::archive::temporary::{process_session, use_process_root};
+
+    // Session configuration is process-wide. Do not disturb parallel tests.
+    const CHILD: &str = "ARCFORGE_TEST_TAR_SESSION";
+    if std::env::var_os(CHILD).is_none() {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "archive::tar::tests::write::report_only_keeps_the_session_out_of_selected_folders",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(
+            String::from_utf8_lossy(&run.stdout).contains("1 passed"),
+            "{run:?}"
+        );
+        return;
+    }
+    let dir = Folder::new();
+    let source = dir.path("input");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("a"), b"a").unwrap();
+    fs::write(source.join("b"), b"b").unwrap();
+    let sources = [source];
+    let private = sources[0].join("sessions");
+    use_process_root(private.clone());
+    let path = dir.path("created.tar");
+    with_small_pages(|| {
+        super::super::create_tar_report(
+            &sources,
+            &path,
+            &TarWriteOptions::default(),
+            false,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    })
+    .unwrap();
+    assert!(path.is_file());
+    assert!(!private.exists());
+
+    // A changed setting does not move a live session. Both locations matter.
+    let live = process_session().unwrap();
+    let other = dir.path("other");
+    fs::create_dir(&other).unwrap();
+    use_process_root(other.join("new"));
+    assert!(!Tape::<String>::for_sources(&sources).can_spill());
+    assert!(!Tape::<String>::for_sources(&[other]).can_spill());
+    drop(live);
+    assert!(Tape::<String>::for_sources(&sources).can_spill());
+}
+
+#[test]
 fn report_only_checks_each_tar_byte_once_without_reopening_a_document() {
     for compression in [None, Some(StreamFormat::Gzip)] {
         let folder = Folder::new();
