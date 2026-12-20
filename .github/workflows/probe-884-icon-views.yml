@@ -1,53 +1,49 @@
-name: Linux browser icon on the offline guide
+name: Review recovered entries and the HTML inspector on Windows 11
 on:
   push:
     branches: [probe/884-icon-desktop-views]
 permissions:
   contents: read
+  actions: read
 jobs:
-  browser:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  desktop:
+    runs-on: windows-11-arm
+    timeout-minutes: 14
+    env:
+      TARGET: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Open the guide in two native tabs
-        shell: bash
+      - name: Fetch the ArcForge MSI from the six-platform check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          sudo apt-get -q update
-          sudo apt-get -y install --no-install-recommends openbox xdotool imagemagick dbus-x11
-          work="$RUNNER_TEMP/browser"
-          mkdir -p "$work/out"
-          git archive --format=tar HEAD -- assets/brand/guide assets/brand/web assets/brand/macos/ArcForge.icon/Assets/Pangolin.png assets/brand/arcforge.svg assets/brand/arcforge-{flat,symbolic,small}.svg assets/brand/ArcForge.ico screenshots/desktop-workspace/{macos-26-layout/light-1280-archive/02-image-inspector,plasma-wayland-gallery/01-image-preview,windows-server-2025-gallery/01-image-preview}.png | tar -xf - -C "$work"
-          cd "$work"
-          export DISPLAY=:90
-          Xvfb :90 -screen 0 1440x900x24 -nolisten tcp & xv=$!
-          sleep 1
-          openbox >window.log 2>&1 & wm=$!
-          python3 -m http.server 8432 --bind 127.0.0.1 --directory . >server.log 2>&1 & server=$!
-          trap 'kill "$server" "$wm" "$xv" || true' EXIT
-          google-chrome --version | tee out/browser.txt
-          sleep .8
-          eval "$(dbus-launch --sh-syntax --exit-with-session)"
-          google-chrome --user-data-dir="$work/empty" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-background-networking --start-maximized 'http://127.0.0.1:8432/assets/brand/guide/#files' 'http://127.0.0.1:8432/assets/brand/guide/' > chrome.log 2>&1 &
-          timeout 45 xdotool search --onlyvisible --sync --name 'ArcForge brand guide' getwindowname || { tail -12 chrome.log;cat server.log;exit 1; }
-          sleep 3
-          xdotool mousemove 1412 870
-          import -window root -depth 8 out/01-open.png
-          xdotool getactivewindow getwindowname
-          xdotool key ctrl+2
-          sleep 1.5
-          import -window root -depth 8 out/02-cover.png
-          xdotool key ctrl+1
-          sleep 1.5
-          import -window root -depth 8 out/03-assets.png
-          grep -E 'GET /assets/brand/web/favicon\.(ico|svg).* 200 ' server.log
-          if grep -F 'code 404' server.log; then exit 1;fi
+          $source = gh run view 50640841638 -R stokaro/arcforge --json headSha --jq '.headSha'
+          if ($LASTEXITCODE -or $source -cne '7ff2c2b50fed29ad9dad081ab88e084c48237106') { throw 'Wrong product revision.' }
+          gh run download 50640841638 -R stokaro/arcforge -n "arcforge-$env:TARGET" -D "$env:RUNNER_TEMP/kit"
+          if ($LASTEXITCODE) { throw "Cannot fetch the package." }
+      - name: Install for the disposable user
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner only' }
+          $file = "$env:RUNNER_TEMP\kit\arcforge-0.2.0-dev-$env:TARGET.msi"
+          if ((Get-FileHash $file).Hash -ne 'd5ecc0c5aa23a0116db811a782e429a81a599d0365e6a41b8a3c0570dcbc0327') { throw 'MSI mismatch' }
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -PassThru -Wait
+          if ($install.ExitCode) { throw "Install failed: $($install.ExitCode)" }
+          ./scripts/prepare_windows_capture_driver.ps1 -ApplicationDirectory "$env:LOCALAPPDATA\Programs\ArcForge" -Target $env:TARGET
+      - name: Observe the Windows shell and installed app
+        shell: pwsh
+        run: ./scripts/probe_884_windows_icons.ps1
+      - name: Remove the verification driver
+        if: always()
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: chrome-tabs
-          path: ${{ runner.temp }}/browser/out
+          name: windows-11-icons
+          path: ${{ runner.temp }}/icons
+          if-no-files-found: warn
           retention-days: 7
