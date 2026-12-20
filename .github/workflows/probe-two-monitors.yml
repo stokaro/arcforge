@@ -1,0 +1,75 @@
+name: Probe two monitors
+
+# Manual tests #683 on hosted runners: a virtual second monitor at 150%
+# beside the 100% one, and ArcForge's package from a CI run of main.
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run:
+        description: CI run of main whose Windows packages are tested
+        required: true
+      replay:
+        description: Run the window moves (off only adds the monitor and captures the desktop)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      CI_RUN: ${{ inputs.ci_run }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download and unpack the package
+        run: |
+          $evidence = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
+          $download = "$env:RUNNER_TEMP/package"
+          gh run download $env:CI_RUN -R $env:GITHUB_REPOSITORY -n "arcforge-$env:TARGET" -D $download
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the package.' }
+          $zip = @(Get-ChildItem -LiteralPath $download -Filter "arcforge-*-$env:TARGET.zip")
+          if ($zip.Count -ne 1) { throw "Expected one desktop package ZIP, found $($zip.Name -join ', ')." }
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath "$env:RUNNER_TEMP/app"
+          $exe = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/app" -Recurse -Filter arcforge.exe)
+          if ($exe.Count -ne 1) { throw 'Expected one arcforge.exe in the package.' }
+          $view = gh run view $env:CI_RUN -R $env:GITHUB_REPOSITORY --json headSha,headBranch,conclusion,workflowName | ConvertFrom-Json
+          [ordered]@{
+            ci_run = $env:CI_RUN; ci_commit = $view.headSha; ci_branch = $view.headBranch; ci_conclusion = $view.conclusion
+            package = $zip[0].Name; package_sha256 = (Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            application_sha256 = (Get-FileHash -LiteralPath $exe[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json | Set-Content -LiteralPath "$evidence/package.json"
+          "ARCFORGE_APP=$($exe[0].FullName)" >> $env:GITHUB_ENV
+          "ARCFORGE_PRODUCT_COMMIT=$($view.headSha)" >> $env:GITHUB_ENV
+      - name: Place the pinned software OpenGL driver beside the package
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Split-Path -Parent $env:ARCFORGE_APP)
+      - name: Add a virtual second monitor
+        run: ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/evidence/virtual-display.json"
+      - name: Put the monitors side by side at 100% and 150%
+        run: ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/evidence/display-pair.json"
+      - name: Capture the desktop with both monitors
+        run: ./scripts/check_windows_monitor_moves.ps1 -Application $env:ARCFORGE_APP -Output "$env:RUNNER_TEMP/evidence/moves" -DesktopOnly:$${{ !inputs.replay }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: two-monitors-${{ matrix.target }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 30
