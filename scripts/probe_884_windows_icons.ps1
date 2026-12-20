@@ -185,7 +185,7 @@ function Start-Review([string]$file,[int]$panel=307) {
         if ($h -ne [IntPtr]::Zero){$h}
     } 40
     [void][IconView]::ShowWindow($workspace,3)
-    Focus-Window $workspace
+    if($file -ne 'Recovery.zip'){ Focus-Window $workspace }
     Start-Sleep -Milliseconds 1700
 }
 function End-Review {
@@ -222,12 +222,24 @@ Inspect 'inspector' {
     Save-UI '07-open'
     if(!(Press-Optional "Override this entry's filename interpretation")) {throw 'Missing checkbox'}
     Save-UI '08-encoding'
-    if(!(Press-Optional 'Filename encoding')) {throw 'Missing choice'}
+    Press-Element (Find-Typed $workspace 'Filename encoding' ([System.Windows.Automation.ControlType]::ComboBox))
     Save-View '09-encoding-menu'
+    Send-Chord $app.Id 'Home'
+    Start-Sleep -Milliseconds 160
+    Send-Chord $app.Id 'Down'
+    Send-Chord $app.Id 'Enter'
+    Save-UI '09-step' 930
+    Press-Element (Find-Typed $workspace 'Apply' ([System.Windows.Automation.ControlType]::Button))
+    Save-UI '09-choice' 1250
+    Page-Inspector -2300
+    Save-UI '09-inspector'
+    Press-Element (Find-Typed $workspace 'Filename encoding' ([System.Windows.Automation.ControlType]::ComboBox))
+    Save-View '09-inspector-menu'
     Send-Chord $app.Id 'Escape'
-    Start-Sleep -Milliseconds 300
-    $obs.encodingFocus=[System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name
-    if(!(Press-Optional "Override this entry's filename interpretation")) {throw 'Cannot uncheck'}
+    Start-Sleep -Milliseconds 400
+    Send-Chord $app.Id 'Space'
+    Save-View '09-focus'
+    Send-Chord $app.Id 'Escape'
 }
 Close-Sheets
 Inspect 'command-list' {
@@ -245,7 +257,7 @@ Inspect 'review' {
     Open-Command 'Filename encoding'
     Save-UI '13-review'
     $front = [ArcForgeDesktop]::GetForegroundWindow()
-    $button = Find-Named $front 'Filename encoding'
+    $button = Find-Typed $front 'Filename encoding' ([System.Windows.Automation.ControlType]::ComboBox)
     if($button) {
         $bounds=$button.Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($front, [int]($bounds.Left+$bounds.Width/2),[int]($bounds.Top+$bounds.Height/2),$true)
@@ -266,6 +278,10 @@ Inspect 'extract' {
     Send-Chord $app.Id 'Ctrl+A'
     [ArcForgeDesktop]::TypeText($app.Id, "$fixtures\Extracted")
     Send-Chord $app.Id 'Enter'
+    Start-Sleep -Milliseconds 1300
+    if([ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow()) -match 'folder'){
+        Send-Chord $app.Id 'Enter'
+    }
     Save-UI '16-options' 1780
     $front=[ArcForgeDesktop]::GetForegroundWindow()
     if ([ArcForgeDesktop]::Title($front) -match 'Extract' -and (Find-Named $front 'Continue')) {
