@@ -352,6 +352,78 @@ fn the_saved_paths_of_a_transfer_map_back_to_its_items() {
 }
 
 #[test]
+fn cancel_during_a_paste_stops_before_the_next_chunk() {
+    let scratch = Scratch::new();
+    let item = scratch.0.join("large.bin");
+    fs::write(&item, vec![b'x'; 512 * 1024]).unwrap();
+    let input = StagedInput::new_for_test(item);
+    let cancel = CancellationToken::new();
+    let mut written = 0;
+    let result = copy_contents(&input, &cancel, |chunk| {
+        written += chunk.len() as u64;
+        cancel.cancel();
+        Ok(())
+    });
+    assert!(matches!(result, Err(ArchiveError::Cancelled)));
+    assert!(written > 0 && written < input.size);
+}
+
+// On Windows Save's reader denies concurrent writes to the open file.
+#[cfg(unix)]
+#[test]
+fn a_clipboard_file_edited_mid_paste_cannot_be_reported_as_moved() {
+    for truncate in [true, false] {
+        let scratch = Scratch::new();
+        let source = scratch.session();
+        let (outgoing, paths) = published(&source, "Docs", true);
+        let item = paths[0].join("a.txt");
+        fs::write(&item, vec![b'a'; 512 * 1024]).unwrap();
+        let input = StagedInput::new_for_test(item.clone());
+        let mut edited = false;
+        let result = copy_contents(&input, &CancellationToken::new(), |_| {
+            if !edited {
+                use std::io::Write as _;
+                let mut file = fs::File::options()
+                    .write(true)
+                    .truncate(truncate)
+                    .open(&item)?;
+                file.write_all(b"edit")?;
+                file.set_modified(
+                    std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000),
+                )?;
+                edited = true;
+            }
+            Ok(())
+        });
+        assert!(edited);
+        assert!(matches!(result, Err(ArchiveError::InputUnavailable { .. })));
+        assert_eq!(outgoing.moved().unwrap(), None);
+    }
+}
+
+#[test]
+fn a_cut_that_would_use_the_disk_reserve_leaves_no_copy_or_move() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", true);
+    let _full = crate::archive::free_space::test_space::set(crate::archive::FREE_SPACE_RESERVE + 1);
+    assert!(matches!(
+        import(&target, &paths, &CancellationToken::new()),
+        Err(ArchiveError::InsufficientSpace { .. })
+    ));
+    assert_eq!(outgoing.moved().unwrap(), None);
+    assert_eq!(fs::read(paths[0].join("a.txt")).unwrap(), b"alpha");
+    assert!(!fs::read_dir(target.path()).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("work-")
+    }));
+}
+
+#[test]
 fn a_cut_moves_only_while_its_source_takes_the_items() {
     let scratch = Scratch::new();
     let source = scratch.session();

@@ -31,7 +31,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Read as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -45,7 +45,9 @@ use super::copy::Sensitivity;
 use super::folder::{FOLDER_PREFIX, FOLDER_RECORD, FolderRecord, PrivateFolder};
 use super::session::{LOCK_FILE, SESSION_PREFIX, Session, write_atomic};
 use super::{RECORD_FORMAT, hex, private};
-use crate::archive::{ArchiveError, CancellationToken};
+use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
+use crate::archive::inputs::InputStamp;
+use crate::archive::{ArchiveError, CancellationToken, StagedInput};
 
 /// The purpose word of a transfer folder.
 const PURPOSE: &str = "transfer";
@@ -513,8 +515,7 @@ impl Ticket {
     }
 }
 
-/// Items of transfers linked or copied into a transfer folder of this
-/// session.
+/// Items copied into a transfer folder of this session.
 #[derive(Debug)]
 pub struct Imported {
     /// Keep it while staged inputs read from it.
@@ -617,13 +618,7 @@ pub fn import(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        if let Err(error) = copy_tree(source, &target, cancel) {
-            return Err(if cancel.is_cancelled() {
-                ArchiveError::Cancelled
-            } else {
-                error.into()
-            });
-        }
+        copy_tree(source, &target, cancel)?;
         imported.push(target);
     }
     Ok(Some(Imported {
@@ -635,56 +630,58 @@ pub fn import(
 
 /// Copy `source` to `target`, which does not exist, without following
 /// links: a link is created again as a link.
-fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> io::Result<()> {
+fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> Result<(), ArchiveError> {
     let mut pending = vec![(source.to_path_buf(), target.to_path_buf())];
     while let Some((from, to)) = pending.pop() {
-        if cancel.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "canceled"));
-        }
-        let metadata = fs::symlink_metadata(&from)?;
+        cancel.check()?;
+        let (metadata, stamp) = InputStamp::read_path(&from)?;
         let kind = metadata.file_type();
         if kind.is_symlink() {
             copy_link(&from, &to)?;
         } else if kind.is_dir() {
             fs::create_dir(&to)?;
             for entry in fs::read_dir(&from)? {
+                cancel.check()?;
                 let entry = entry?;
                 pending.push((entry.path(), to.join(entry.file_name())));
             }
         } else if kind.is_file() {
-            copy_file(&from, &to, &metadata)?;
+            let input = StagedInput::new(from, &metadata, &jiff::tz::TimeZone::UTC, stamp);
+            let file = fs::File::create_new(&to)?;
+            check_needed(volume_space(&file), input.size)?;
+            let mut output = SpaceChecked::new(file);
+            copy_contents(&input, cancel, |chunk| output.write_all(chunk))?;
+            let file = output.finish()?;
+            file.set_modified(metadata.modified()?.into_std())?;
+            file.set_permissions(metadata.permissions().into_std(&file)?)?;
+        } else {
+            return Err(ArchiveError::InputUnavailable {
+                path: from.to_string_lossy().into_owned(),
+                reason: "cannot be pasted into an archive".into(),
+            });
         }
     }
+    cancel.check()
+}
+
+/// Give the paste independent bytes. A hard link shares the change time:
+/// a second paste or closing the source could interrupt an unrelated Save.
+/// Check the open file as Save does, then check that the clipboard path
+/// still names that file before accepting an item from a Cut.
+fn copy_contents(
+    input: &StagedInput,
+    cancel: &CancellationToken,
+    sink: impl FnMut(&[u8]) -> io::Result<()>,
+) -> Result<(), ArchiveError> {
+    crate::archive::provider::copy_verified(input, cancel, sink)?;
+    let (_, current) = InputStamp::read_path(&input.source)?;
+    if input.stamp != current || input.stamp.change_time != current.change_time {
+        return Err(ArchiveError::InputUnavailable {
+            path: input.source.to_string_lossy().into_owned(),
+            reason: "changed during Paste".into(),
+        });
+    }
     Ok(())
-}
-
-/// Preserve the modification time that Save writes into the archive.
-///
-/// A hard link would share the source's change time. Closing the source
-/// window or pasting into a third window changes the link count and can
-/// cause the writer to reject an unchanged file mid-save. An independent
-/// copy also isolates staged bytes from edits by other apps. `fs::copy`
-/// can use a copy-on-write clone on supported file systems.
-fn copy_file(from: &Path, to: &Path, metadata: &fs::Metadata) -> io::Result<()> {
-    fs::copy(from, to)?;
-    open_for_times(to)?.set_modified(metadata.modified()?)
-}
-
-/// Set timestamps without requesting permission to write file contents.
-fn open_for_times(path: &Path) -> io::Result<fs::File> {
-    #[cfg(not(windows))]
-    {
-        // Owning the file is enough.
-        fs::File::open(path)
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
-        fs::File::options()
-            .access_mode(FILE_WRITE_ATTRIBUTES)
-            .open(path)
-    }
 }
 
 #[cfg(unix)]
