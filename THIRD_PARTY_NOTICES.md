@@ -148,7 +148,12 @@ for the whole program. ArcForge writes ZIP entries at Deflate levels 1 and
 2 that way ([#875](https://github.com/stokaro/arcforge/issues/875)). ArcForge uses the
 original library source and build manifest without importing upstream
 examples, benchmarks, or tests; the published `Cargo.toml.orig` is kept as
-it was. The [upstream MIT license](vendor/zip/LICENSE) is unchanged.
+it was. For ordered ZIP creation, ArcForge adds
+[`src/write/prepared.rs`](vendor/zip/src/write/prepared.rs) and writer
+methods in [`src/write.rs`](vendor/zip/src/write.rs). A worker can
+compress a small unencrypted entry using the writer's existing backend
+and level. The archive writer still owns the entry order, headers and
+directory. The [upstream MIT license](vendor/zip/LICENSE) is unchanged.
 
 ## winit source
 

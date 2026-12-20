@@ -35,6 +35,11 @@ use super::stream::begin_zip_stream;
 use super::{OpenedZip, ProviderRecord, ZipProvider, added, hex, read_zip};
 use crate::archive::registry::snapshot_id;
 
+mod parallel;
+mod pool;
+#[cfg(test)]
+mod tests;
+
 pub(in crate::archive) fn create_zip(
     inputs: &NewArchiveInputs,
     destination: &Path,
@@ -123,57 +128,15 @@ pub(in crate::archive) fn create_guarded(
     } else {
         writer
     };
-    let mut checksums = Vec::with_capacity(entries.len());
-    let mut folders = added::InputFolders::default();
-    for &(name, input) in &entries {
-        cancel.check()?;
-        remaining_time(started, limits)?;
-        let time = input.zip_time();
-        let password = encryption
-            .filter(|_| !input.directory)
-            .map(|encryption| &encryption.password);
-        let file_options = entry_options(input, options, password, time)?;
-        let crc32 = if input.directory {
-            folders.enter_directory(input)?;
-            writer
-                .add_directory(name, file_options)
-                .map_err(zip_error)?;
-            0
-        } else if input.link.is_some() {
-            // A link made on Unix stores its target as its data, as
-            // Info-ZIP writes it. It is read again, not followed.
-            let target = folders.verify_link(input)?;
-            writer.start_file(name, file_options).map_err(zip_error)?;
-            writer.write_all(target.as_bytes())?;
-            crc32fast::hash(target.as_bytes())
-        } else {
-            writer.start_file(name, file_options).map_err(zip_error)?;
-            folders.copy_verified(input, cancel, |chunk| {
-                remaining_time(started, limits).map_err(io::Error::other)?;
-                writer.write_all(chunk)?;
-                progress_sample.bytes_done += chunk.len() as u64;
-                progress(progress_sample);
-                Ok(())
-            })?
-        };
-        let method = if input.directory || input.link.is_some() {
-            added::STORED
-        } else {
-            match options.compression {
-                CreateCompression::Stored => added::STORED,
-                CreateCompression::Deflate { .. } => added::DEFLATED,
-            }
-        };
-        checksums.push(EntryVerification {
-            crc32,
-            method,
-            encrypted: password.is_some(),
-            time,
-        });
-        progress_sample.entries_done += 1;
-        progress(progress_sample);
+    let checksums = parallel::Ordered {
+        writer: &mut writer,
+        started,
+        limits,
+        cancel,
+        sample: progress_sample,
+        progress,
     }
-    folders.finish()?;
+    .write(&entries, options, encryption)?;
     cancel.check()?;
     remaining_time(started, limits)?;
     let mut file = writer
