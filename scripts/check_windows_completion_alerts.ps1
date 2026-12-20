@@ -135,9 +135,27 @@ public static class AlertDesktop
         return found.ToArray();
     }
 
+    // Pointer moves as input, in steps, so that the window under the pointer
+    // sees it come and go. SetCursorPos alone does not end the hover of a
+    // notification.
+    public static void Glide(int x, int y)
+    {
+        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        Point from;
+        GetCursorPos(out from);
+        for (int i = 1; i <= 12; i++)
+        {
+            int px = from.X + (x - from.X) * i / 12, py = from.Y + (y - from.Y) * i / 12;
+            mouse_event(0x0001 | 0x8000, px * 65535 / (width - 1), py * 65535 / (height - 1), 0, UIntPtr.Zero);
+            Thread.Sleep(25);
+        }
+        Thread.Sleep(150);
+    }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+
     // Out of the way of the notifications, which stay while the pointer
     // rests on them.
-    public static void Park() { SetCursorPos(8, 300); Thread.Sleep(150); }
+    public static void Park() { Glide(8, 300); }
 
     public static void Minimize(IntPtr hwnd) { PostMessage(hwnd, 0x0112, new IntPtr(0xF020), IntPtr.Zero); }
     public static void Restore(IntPtr hwnd) { PostMessage(hwnd, 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
@@ -542,10 +560,35 @@ function Find-Toast {
 
 # A notification under the pointer stays on the screen, also after its icon
 # is gone, and would be taken for the next one.
+#
+# After a click on a notification, the next ones on the runner stayed until
+# the pointer had been on them and left again, as if the shell still saw the
+# pointer of the click on them.
+function Reset-ToastHover($Toast) {
+    [AlertDesktop]::Glide([int](($Toast.left + $Toast.right) / 2), [int](($Toast.top + $Toast.bottom) / 2))
+    Start-Sleep -Milliseconds 400
+    [AlertDesktop]::Park()
+}
+
 function Wait-NoToast {
     [AlertDesktop]::Park()
-    try { $null = Wait-For 'the last notification to go' { -not (Find-Toast) } 30 }
-    catch { Note 'a notification stayed on the screen' }
+    $script:staleToasts = 0
+    for ($round = 0; $round -lt 3; $round++) {
+        try { $null = Wait-For 'the last notification to go' { -not (Find-Toast) } 10; return } catch { }
+        $toast = Find-Toast
+        if (-not $toast) { return }
+        $script:staleToasts++
+        if ($round -lt 2) {
+            Note 'a notification stays on the screen; the pointer goes over it and away'
+            Reset-ToastHover $toast
+        } else {
+            Note 'a notification stays on the screen; closing it'
+            [AlertDesktop]::Glide($toast.right - 43, $toast.top + 52)
+            [AlertDesktop]::Click($toast.right - 43, $toast.top + 52, $false)
+            [AlertDesktop]::Park()
+        }
+    }
+    if (Find-Toast) { Note 'a notification stayed on the screen' }
 }
 
 # Watch until a notification shows, or the time runs out. Records when the
@@ -942,6 +985,7 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         $step.clicked_at = @($x, $y)
         $step.under_the_pointer = [AlertDesktop]::At($x, $y)
         $step.windows_before_click = [AlertDesktop]::WindowsOf($script:app.id)
+        [AlertDesktop]::Glide($x, $y)
         [AlertDesktop]::Click($x, $y, $false)
         [AlertDesktop]::Park()
         try { $null = Wait-For 'ArcForge in front' { (Test-Front $script:app).foreground_is_arcforge -and -not [AlertDesktop]::IsIconic($script:app.window) } 8 } catch { }
@@ -1024,6 +1068,7 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         if ($seen.toast) { $null = Get-ToastText $seen; $step.notification = $seen.toast }
         $icon = $seen.icon_window
         if (-not $icon) { throw 'No icon came.' }
+        if ($seen.toast -and $seen.toast.text_joined -notmatch 'Survey drafts\.zip') { throw "Another notification was on the screen: $($seen.toast.text_joined)" }
         # Let the notification go to the notification center first.
         $null = Wait-For 'the notification to go' { -not (Find-Toast) } 20
         $step.tray_before = Get-TrayIcons "$Kind-step5-notification-area-before"
@@ -1066,7 +1111,11 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
             $seen = Watch-Notification $script:app.id "$Kind-step6-banner" 15
             $step.icon_after_seconds = $seen.icon_after
             $step.banner = [bool]$seen.toast
-            if ($seen.toast) { $null = Get-ToastText $seen; $step.banner_text = $seen.toast.text_joined }
+            if ($seen.toast) {
+                $null = Get-ToastText $seen
+                $step.banner_text = $seen.toast.text_joined
+                $step.banner_names_this_archive = $seen.toast.text_joined -match 'Survey quiet\.zip'
+            }
             $step.banner_frame = $seen.frame
             $step.frames_without_banner = $seen.frames
             $step.tray = Get-TrayIcons "$Kind-step6-notification-area"
