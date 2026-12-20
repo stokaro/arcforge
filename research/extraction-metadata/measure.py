@@ -106,6 +106,10 @@ def trace_counts(path):
         if not call:
             continue
         counts[call.group(1)] += 1
+        if call.group(1) == "statx" and "STATX_MNT_ID" in line:
+            request = line.split("{", 1)[0]
+            if "STATX_MODE" in request and "STATX_GID" in request:
+                counts["mount_and_inheritance"] += 1
         payload = re.search(r"^\s*(?:\d+\s+)?\w+\(\d+<[^>]+/notes-\d+\.txt>", line)
         if payload and call.group(1) in ("statx", "fstat", "newfstatat"):
             counts["payload_readback"] += 1
@@ -186,6 +190,8 @@ def main():
             if (kind == "tar"
                     and after.get("created_beneath", 0) != len(entries) - directories):
                 raise ValueError("expected exclusive creation beneath the root for each TAR file")
+            if after.get("mount_and_inheritance", 0) != directories * 2:
+                raise ValueError("expected one combined mount, mode and group query per side of each rename")
             if after.get("payload_duplicate", 0):
                 raise ValueError("restoring metadata still duplicates a regular file handle")
             if after.get("leaf_duplicate", 0):

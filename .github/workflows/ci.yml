@@ -432,6 +432,13 @@ jobs:
             --probe "target/$TARGET/debug/examples/automation_probe$extension" \
             --cli "target/$TARGET/debug/afc$extension" \
             --directory "$RUNNER_TEMP/arcforge-automation" --repeat 3
+      - name: Check file and folder metadata against independent TAR, TAR.GZ and ZIP inputs
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -B scripts/verify_extraction_metadata.py --cli "target/$TARGET/debug/afc.exe"
+          else
+            python3 -B scripts/verify_extraction_metadata.py --cli "target/$TARGET/debug/afc"
+          fi
       - name: Read and detach archive folders through Linux FUSE
         if: runner.os == 'Linux'
         timeout-minutes: 3

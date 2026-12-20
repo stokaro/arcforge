@@ -1169,6 +1169,31 @@ fn zipaligned(name: &[u8], data: &[u8], padding: usize) -> EntryFixture {
 }
 
 #[test]
+fn short_and_large_zip_header_rechecks_keep_the_same_evidence() {
+    // Thirty fixed bytes, one name byte and nine timestamp bytes precede
+    // the padding. Cover both sides of the short and chunked reads.
+    for len in [255, 256, 257, 16_383, 16_384, 16_385] {
+        let item = zipaligned(b"x", b"payload", len - 40);
+        let expected = item
+            .local_extra
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let fixture = zip_fixture(&[item], b"");
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        let entry = &snapshot.entries[0];
+        assert_eq!(entry.raw_local_extra_hex, expected);
+        assert_eq!(entry.raw_name_hex, "78");
+        let read = preview(&snapshot, entry.id);
+        assert_eq!(read.bytes, b"payload");
+        assert!(read.crc32_verified);
+    }
+}
+
+#[test]
 fn zipalign_padding_after_the_local_extra_fields_is_not_damage() {
     let fixture = zip_fixture(
         &[
