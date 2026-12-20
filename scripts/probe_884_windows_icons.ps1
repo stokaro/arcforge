@@ -52,7 +52,7 @@ $layout=Get-Content -Raw "$env:RUNNER_TEMP/pair.json" | ConvertFrom-Json
 $second = @($layout.after.monitors | Where-Object { !$_.primary })[0]
 if ($second.dpi -ne ([int]$env:SCALE * 96 / 100)) {throw 'Expected the requested scale.'}
 $box = $second.bounds
-$display = @([int]$box[2]-[int]$box[0], [int]$box[3]-[int]$box[1])
+$display = @(([int]$box[2]-[int]$box[0]), ([int]$box[3]-[int]$box[1]))
 Copy-Item "$env:RUNNER_TEMP/pair.json" "$out\pair.json"
 $obs = [ordered]@{desktop=(Get-DesktopIdentity); pages=[ordered]@{}; contrasts=[ordered]@{}; errors=@()}
 function Save-View([string]$name, [int]$ms = 750) {
