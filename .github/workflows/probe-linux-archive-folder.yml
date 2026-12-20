@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 65
     steps:
@@ -26,6 +26,16 @@ jobs:
           ls -l /dev/fuse
           uname -r
           id -u
+      - name: Prepare the x86-64 reference reader pinned by the release workflow
+        run: |
+          file=rarlinux-x64-723.tar.gz
+          sha=759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588
+          dir="$RUNNER_TEMP/unrar"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/$file" "https://www.rarlab.com/rar/$file"
+          echo "$sha  $dir/$file" | sha256sum -c -
+          tar -xzf "$dir/$file" -C "$dir" rar/unrar
+          echo "ARCFORGE_UNRAR=$dir/rar/unrar" >> "$GITHUB_ENV"
       - name: Build and verify the portable package and its writes
         run: |
           cargo xtask package
