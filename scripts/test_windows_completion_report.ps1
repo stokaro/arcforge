@@ -45,3 +45,39 @@ Expect-Failure { param($r) $r.packages[1].steps.RemoveAt(3) } 'Incomplete steps 
 Expect-Failure { param($r) $r.packages[0].steps[0].result = 'blocked' } 'failed or were blocked'
 Expect-Failure { param($r) $r.packages[1].steps[4].result = 'failed' } 'failed or were blocked'
 Write-Host 'Notification report checks passed.'
+
+# The notification runner adds a display driver to the installed folder.
+# Leaving the DLL behind makes the next portable-mode check see an installation.
+$driverCheck = $ast.Find({ param($item)
+    $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $item.Name -eq 'Invoke-WithTestDriver'
+}, $true)
+if (-not $driverCheck) { throw 'Missing scoped display driver for the installed package.' }
+. ([scriptblock]::Create($driverCheck.Extent.Text))
+$fixture = [IO.Directory]::CreateTempSubdirectory('af-alerts-')
+try {
+    $driver = Join-Path $fixture.FullName 'driver'
+    $folder = $fixture.CreateSubdirectory('app').FullName
+    $dest = Join-Path $folder 'opengl32.dll'
+    [IO.File]::WriteAllText($driver, 'fixture')
+    Invoke-WithTestDriver $driver $folder {
+        if ([IO.File]::ReadAllText($dest) -ne 'fixture') { throw 'Missing driver during the test.' }
+    }
+    if ([IO.File]::Exists($dest)) { throw 'The test driver survived the check.' }
+    try {
+        Invoke-WithTestDriver $driver $folder { throw 'Test interrupted.' }
+        throw 'Lost the test failure.'
+    } catch {
+        if ($_.Exception.Message -ne 'Test interrupted.') { throw }
+    }
+    if ([IO.File]::Exists($dest)) { throw 'The test driver survived a failure.' }
+    [IO.File]::WriteAllText($dest, 'existing')
+    try {
+        Invoke-WithTestDriver $driver $folder { throw 'Replaced an existing driver.' }
+        throw 'Accepted an existing driver.'
+    } catch [IO.IOException] { }
+    if ([IO.File]::ReadAllText($dest) -ne 'existing') { throw 'Changed an existing driver.' }
+} finally {
+    $fixture.Delete($true)
+}
+Write-Host 'Notification driver cleanup checks passed.'
