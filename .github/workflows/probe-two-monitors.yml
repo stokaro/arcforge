@@ -29,8 +29,17 @@ jobs:
         include:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
+            second: 3840x2160
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
+            second: 3840x2160
+          # A 150% monitor too small for ArcForge's default window.
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            second: 1920x1080
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            second: 1920x1080
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     defaults:
@@ -68,12 +77,14 @@ jobs:
       - name: Add a virtual second monitor
         run: ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/evidence/virtual-display.json"
       - name: Put the monitors side by side at 100% and 150%
-        run: ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/evidence/display-pair.json"
+        run: |
+          $size = '${{ matrix.second }}' -split 'x'
+          ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/evidence/display-pair.json" -SecondWidth $size[0] -SecondHeight $size[1]
       - name: Capture the desktop with both monitors
         run: ./scripts/check_windows_monitor_moves.ps1 -Application $env:ARCFORGE_APP -Output "$env:RUNNER_TEMP/evidence/moves" -DesktopOnly:$${{ github.event_name == 'workflow_dispatch' && !inputs.replay }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: two-monitors-${{ matrix.target }}
+          name: two-monitors-${{ matrix.target }}-${{ matrix.second }}
           path: ${{ runner.temp }}/evidence
           retention-days: 30

@@ -10,7 +10,10 @@ param(
     [int]$PrimaryPercent = 100,
     [int]$SecondPercent = 150,
     [int]$Width = 1920,
-    [int]$Height = 1080
+    [int]$Height = 1080,
+    # The second monitor's resolution; the first monitor's by default.
+    [int]$SecondWidth = 0,
+    [int]$SecondHeight = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -210,7 +213,10 @@ function Describe-Paths {
     })
 }
 
-function Pick-Mode([string]$Device) {
+if (-not $SecondWidth) { $SecondWidth = $Width }
+if (-not $SecondHeight) { $SecondHeight = $Height }
+
+function Pick-Mode([string]$Device, [int]$Width, [int]$Height) {
     $modes = @([ArcForgeDisplayPair]::Modes($Device) | Where-Object { $_.BitsPerPel -eq 32 })
     $exact = @($modes | Where-Object { $_.Width -eq $Width -and $_.Height -eq $Height })
     if ($exact.Count) { return @($Width, $Height) }
@@ -223,7 +229,7 @@ function Pick-Mode([string]$Device) {
 
 $state = [ordered]@{
     status = 'started'
-    requested = [ordered]@{ primary_percent = $PrimaryPercent; second_percent = $SecondPercent; size = @($Width, $Height) }
+    requested = [ordered]@{ primary_percent = $PrimaryPercent; second_percent = $SecondPercent; size = @($Width, $Height); second_size = @($SecondWidth, $SecondHeight) }
     before = [ordered]@{ paths = Describe-Paths; monitors = [ArcForgeDisplayPair]::Monitors() }
 }
 try {
@@ -238,8 +244,8 @@ try {
         primary = @([ArcForgeDisplayPair]::Modes($primary) | ForEach-Object { "$($_.Width)x$($_.Height)" } | Select-Object -Unique)
         second = @([ArcForgeDisplayPair]::Modes($second) | ForEach-Object { "$($_.Width)x$($_.Height)" } | Select-Object -Unique)
     }
-    $primarySize = Pick-Mode $primary
-    $secondSize = Pick-Mode $second
+    $primarySize = Pick-Mode $primary $Width $Height
+    $secondSize = Pick-Mode $second $SecondWidth $SecondHeight
     $state.stage = [ordered]@{
         primary = [ArcForgeDisplayPair]::Stage($primary, $primarySize[0], $primarySize[1], 0, 0, $true)
         second = [ArcForgeDisplayPair]::Stage($second, $secondSize[0], $secondSize[1], $primarySize[0], 0, $false)
