@@ -1603,6 +1603,15 @@ impl ArchiveSession for SourceState {
         )
     }
 
+    fn begin_positioned_stream<'a>(
+        &'a self,
+        reads: &'a super::PositionedReads,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        Ok(Box::new(stream::from_session(self, reads, limits, cancel)?))
+    }
+
     fn begin_stream<'a>(
         &'a self,
         policy: &'a FilenamePolicy,

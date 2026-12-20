@@ -776,6 +776,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         true
     }
 
+    /// A cache fill after the group has verified the listing. Providers
+    /// retain their normal stream checks unless they can validate a local
+    /// member against the checked listing.
+    fn begin_positioned_stream<'a>(
+        &'a self,
+        reads: &'a super::PositionedReads,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        self.begin_stream(reads.policy_for(self)?, limits, cancel)
+    }
+
     fn begin_stream<'a>(
         &'a self,
         _policy: &'a FilenamePolicy,

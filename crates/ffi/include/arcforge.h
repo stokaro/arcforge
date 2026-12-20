@@ -254,6 +254,9 @@ typedef uint32_t arcforge_format;
 // An opened archive and the C copies of its entries' paths.
 typedef struct arcforge_archive arcforge_archive;
 
+// Private checked copies for one archive. Mutations require exclusive access.
+typedef struct arcforge_cache arcforge_cache;
+
 // The index owns its component names and link targets. It remains valid
 // after closing the archive. Free it with arcforge_folder_free.
 typedef struct arcforge_folder arcforge_folder;
@@ -594,6 +597,85 @@ arcforge_status arcforge_member_read_at(arcforge_job *job,
                                         uint8_t *buffer,
                                         size_t capacity,
                                         size_t *count);
+
+// Start a cache of private decoded files for one archive. Both limits
+// apply to the entire resident set. A zero limit disables preparation.
+// The cache retains the listing after arcforge_archive_free. Keep the
+// source available and unchanged. Free with arcforge_cache_free.
+//
+// # Safety
+//
+// Handles are live or NULL. The out slot is writable or NULL.
+arcforge_status arcforge_archive_cache(arcforge_job *job,
+                                       const arcforge_archive *archive,
+                                       size_t max_files,
+                                       uint64_t max_bytes,
+                                       arcforge_cache **out);
+
+// Free the cache and remove its private copies.
+//
+// # Safety
+//
+// The pointer is NULL or a unique live handle returned by arcforge_archive_cache.
+void arcforge_cache_free(arcforge_cache *cache);
+
+// Drop all cached copies, keeping the checked source.
+//
+// # Safety
+//
+// The pointer is NULL or an exclusively held live cache.
+void arcforge_cache_clear(arcforge_cache *cache);
+
+// Number of cached files. Returns zero for NULL.
+//
+// # Safety
+//
+// The pointer is NULL or a live cache with no concurrent changes.
+size_t arcforge_cache_files(const arcforge_cache *cache);
+
+// Cached payload bytes, excluding filesystem overhead. Returns zero for NULL.
+//
+// # Safety
+//
+// The pointer is NULL or a live cache with no concurrent changes.
+uint64_t arcforge_cache_bytes(const arcforge_cache *cache);
+
+// Prepare distinct data entry IDs synchronously. Call on a worker.
+// *decoded receives the number of new files on success or zero on
+// failure. A failed operation publishes no new files. It may have
+// evicted other entries. A request for zero entries prepares nothing.
+//
+// # Safety
+//
+// Handles are live or NULL. Hold the cache exclusively until return,
+// including during callbacks. The array is readable for count IDs or
+// NULL when count is zero. The decoded slot is writable and disjoint
+// from the inputs, or NULL.
+arcforge_status arcforge_cache_prepare(arcforge_job *job,
+                                       arcforge_cache *cache,
+                                       const uint64_t *entries,
+                                       size_t count,
+                                       uint64_t *decoded);
+
+// Read at most 128 KiB without decoding. On a hit, *hit is true and
+// *count receives the number of bytes copied, possibly zero at EOF.
+// A miss returns OK. On a miss or error, *hit is false, *count is zero
+// and the buffer is unchanged.
+//
+// # Safety
+//
+// Handles are live or NULL. Hold the cache exclusively for this call.
+// The buffer is writable for capacity bytes or NULL for zero capacity.
+// Out slots are writable or NULL. All outputs are disjoint from one
+// another and from the inputs.
+arcforge_status arcforge_cache_read_at(arcforge_job *job,
+                                       arcforge_cache *cache,
+                                       uint64_t entry,
+                                       uint64_t offset,
+                                       uint8_t *buffer,
+                                       size_t capacity,
+                                       size_t *count,
+                                       bool *hit);
 
 // Build a read-only index of the open archive, without reading payloads.
 // Pass an arcforge_folder_platform. The job's entry limit applies to

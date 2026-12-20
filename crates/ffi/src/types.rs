@@ -461,6 +461,50 @@ pub struct ArcforgeReads(arcforge_sdk::PositionedReads);
 /// A member whose byte ranges can be read without extracting it.
 pub struct ArcforgeMember(arcforge_sdk::PositionedMember);
 
+/// Private checked copies for one archive. Mutations require exclusive access.
+pub struct ArcforgeCache(arcforge_sdk::DecodedCache);
+
+impl ArcforgeCache {
+    pub(crate) fn files(&self) -> usize {
+        self.0.files()
+    }
+
+    pub(crate) fn bytes(&self) -> u64 {
+        self.0.bytes()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn prepare(&mut self, entries: &[u64], job: &Job) -> Result<u64, Error> {
+        // Capacity cannot exceed the number of entries in the open listing.
+        if entries.len() > self.0.capacity()
+            || job
+                .limits()
+                .max_entries
+                .is_some_and(|max| entries.len() as u64 > max)
+        {
+            return Err(Error::new(
+                ErrorCode::LimitExceeded,
+                "decoded cache entry count",
+            ));
+        }
+        let ids: Vec<_> = entries.iter().copied().map(EntryId::new).collect();
+        self.0.prepare(&ids, job)
+    }
+
+    pub(crate) fn read_at(
+        &mut self,
+        entry: u64,
+        offset: u64,
+        capacity: usize,
+        job: &Job,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        self.0.read_at(EntryId::new(entry), offset, capacity, job)
+    }
+}
+
 impl ArcforgeReads {
     pub(crate) fn open(&self, entry: u64, job: &Job) -> Result<ArcforgeMember, Error> {
         self.0
@@ -547,6 +591,17 @@ pub(crate) fn open(
 }
 
 impl ArcforgeArchive {
+    pub(crate) fn cache(
+        &self,
+        max_files: usize,
+        max_bytes: u64,
+        job: &Job,
+    ) -> Result<ArcforgeCache, Error> {
+        self.archive
+            .decoded_cache(max_files, max_bytes, job)
+            .map(ArcforgeCache)
+    }
+
     pub(crate) fn reads(&self, job: &Job) -> Result<ArcforgeReads, Error> {
         self.archive.positioned_reads(job).map(ArcforgeReads)
     }

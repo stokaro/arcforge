@@ -516,3 +516,108 @@ fn positioned_members_outlive_the_listing_and_enforce_each_requests_limits() {
         ErrorCode::SourceChanged
     );
 }
+
+#[test]
+fn decoded_cache_reuses_only_requested_bytes_and_obeys_the_job() {
+    use arcforge_sdk::{EntryId, Phase};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cached.zip");
+    fs::write(&path, stored_zip(&[("a", b"first"), ("b", b"later")])).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let mut store = archive.decoded_cache(1, 5, &job).unwrap();
+    drop(archive);
+    let a = EntryId::new(0);
+    let b = EntryId::new(1);
+    let stopped = Job::new();
+    stopped.cancel();
+    assert_eq!(
+        store.prepare(&[a], &stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    assert_eq!(store.read_at(a, 0, 1, &job).unwrap(), None);
+    let saw_progress = Arc::new(AtomicBool::new(false));
+    let heard = Arc::clone(&saw_progress);
+    let watched = Job::new().with_progress(move |p| {
+        if p.phase == Phase::Extracting && p.bytes_done == 5 {
+            heard.store(true, Ordering::Relaxed);
+        }
+    });
+    assert_eq!(store.prepare(&[a], &watched).unwrap(), 1);
+    assert!(saw_progress.load(Ordering::Relaxed));
+    assert_eq!((store.files(), store.bytes()), (1, 5));
+    let small = Job::new().with_limits(Limits::default().with_max_read_bytes(2));
+    assert_eq!(store.prepare(&[a], &small).unwrap(), 0);
+    assert_eq!(
+        store.read_at(a, 0, 5, &small).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    assert_eq!(store.read_at(a, 3, 5, &small).unwrap().unwrap(), b"st");
+    assert_eq!(
+        store.read_at(a, u64::MAX, 5, &small).unwrap(),
+        Some(Vec::new())
+    );
+    assert_eq!(
+        store.prepare(&[a, b], &job).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    assert_eq!(store.prepare(&[b], &job).unwrap(), 1);
+    assert_eq!(store.read_at(a, 1, 1, &job).unwrap(), None);
+    assert_eq!(store.read_at(b, 1, 3, &job).unwrap().unwrap(), b"ate");
+    assert_eq!(
+        store.read_at(b, 1, 3, &stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    store.clear();
+    assert_eq!((store.files(), store.bytes()), (0, 0));
+    fs::rename(&path, dir.path().join("moved.zip")).unwrap();
+    assert_eq!(
+        store.prepare(&[a], &job).unwrap_err().code(),
+        ErrorCode::SourceChanged
+    );
+}
+
+#[test]
+fn decoded_cache_misses_are_still_subject_to_the_read_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("miss.zip");
+    fs::write(&path, stored_zip(&[("a", b"first")])).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let mut store = archive.decoded_cache(1, 5, &job).unwrap();
+    for limits in [
+        Limits::default().with_timeout(std::time::Duration::ZERO),
+        Limits::default().with_max_entries(0),
+    ] {
+        let limited = Job::new().with_limits(limits);
+        let result = store.read_at(arcforge_sdk::EntryId::new(0), 0, 1, &limited);
+        assert_eq!(result.unwrap_err().code(), ErrorCode::LimitExceeded);
+    }
+}
+
+#[test]
+fn decoded_cache_a_failed_read_does_not_promote_the_slot() {
+    use arcforge_sdk::EntryId;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("order.zip");
+    fs::write(
+        &path,
+        stored_zip(&[("a", b"aaa"), ("b", b"bbb"), ("c", b"ccc")]),
+    )
+    .unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let mut store = archive.decoded_cache(2, 6, &job).unwrap();
+    let [a, b, c] = [0, 1, 2].map(EntryId::new);
+    store.prepare(&[a, b], &job).unwrap();
+    let short = Job::new().with_limits(Limits::default().with_max_read_bytes(1));
+    assert_eq!(
+        store.read_at(a, 0, 3, &short).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    store.prepare(&[c], &job).unwrap();
+    assert_eq!(store.read_at(a, 0, 1, &job).unwrap(), None);
+    assert_eq!(store.read_at(b, 0, 1, &job).unwrap().unwrap(), b"b");
+    store.prepare(&[a], &job).unwrap();
+    assert_eq!(store.read_at(c, 0, 1, &job).unwrap(), None);
+}

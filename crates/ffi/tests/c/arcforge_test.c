@@ -343,6 +343,68 @@ static void check_folder(arcforge_job *job, const arcforge_archive *archive) {
   arcforge_folder_free(NULL);
 }
 
+static void check_cache(arcforge_job *job, arcforge_cache *cache,
+                        uint64_t readme, uint64_t large) {
+  unsigned char buffer[12];
+  memset(buffer, 0xcc, sizeof buffer);
+  bool hit = true;
+  size_t count = 99;
+  uint64_t decoded = 99;
+  CHECK(arcforge_cache_read_at(job, cache, readme, 0, buffer, sizeof buffer,
+                              &count, &hit) == ARCFORGE_STATUS_OK &&
+            !hit && !count && buffer[0] == 0xcc,
+        "an unprepared cache does not decode on a miss");
+  CHECK(arcforge_cache_prepare(job, cache, NULL, 1, &decoded) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT && !decoded &&
+            arcforge_cache_prepare(job, cache, &readme, 1, NULL) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_cache_prepare(job, NULL, &readme, 1, &decoded) ==
+                ARCFORGE_STATUS_INVALID_ARGUMENT,
+        "invalid cache arguments");
+  CHECK(arcforge_cache_read_at(job, cache, UINT64_MAX, 0, buffer, 1, &count,
+                              &hit) == ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            !hit && !count,
+        "an unknown entry is an error, not a miss");
+  expect(job, arcforge_cache_prepare(job, cache, &readme, 1, &decoded),
+         ARCFORGE_STATUS_OK, "decode after closing the archive");
+  CHECK(decoded == 1 && arcforge_cache_files(cache) == 1 &&
+            arcforge_cache_bytes(cache) == 20,
+        "one complete copy");
+  CHECK(arcforge_cache_prepare(job, cache, &readme, 1, &decoded) ==
+            ARCFORGE_STATUS_OK && decoded == 0,
+        "the same entry does not decode twice");
+  CHECK(arcforge_cache_prepare(job, cache, &large, 1, &decoded) ==
+            ARCFORGE_STATUS_LIMIT_EXCEEDED &&
+            !decoded && arcforge_cache_bytes(cache) == 20,
+        "an oversize request does not evict the earlier entry");
+  CHECK(arcforge_cache_read_at(job, cache, readme, 11, buffer, sizeof buffer,
+                              &count, &hit) == ARCFORGE_STATUS_OK &&
+            hit && count == 9 && memcmp(buffer, "arcforge\n", 9) == 0 &&
+            buffer[9] == 0xcc,
+        "a short read of the prepared bytes");
+  CHECK(arcforge_cache_read_at(job, cache, readme, 20, buffer, sizeof buffer,
+                              &count, &hit) == ARCFORGE_STATUS_OK &&
+            hit && count == 0 &&
+            arcforge_cache_read_at(job, cache, readme, 0, NULL, 0, &count,
+                                   &hit) == ARCFORGE_STATUS_OK && hit && !count,
+        "EOF and empty requests are hits");
+  CHECK(arcforge_cache_read_at(job, cache, readme, 0, NULL, 1, &count, &hit) ==
+            ARCFORGE_STATUS_INVALID_ARGUMENT && !hit && !count &&
+            arcforge_cache_read_at(job, cache, readme, 0, buffer, 1, NULL,
+                                   &hit) == ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            arcforge_cache_read_at(job, cache, readme, 0, buffer, 1, &count,
+                                   NULL) == ARCFORGE_STATUS_INVALID_ARGUMENT &&
+            buffer[0] == 'a',
+        "invalid read arguments preserve the buffer");
+  arcforge_cache_clear(cache);
+  CHECK(!arcforge_cache_files(cache) && !arcforge_cache_bytes(cache) &&
+            arcforge_cache_read_at(job, cache, readme, 0, buffer, 1, &count,
+                                   &hit) == ARCFORGE_STATUS_OK && !hit && !count,
+        "clear releases the copy");
+  arcforge_cache_free(cache);
+  arcforge_cache_free(NULL);
+}
+
 static void check_listing(arcforge_job *job, const char *name,
                           const char *format) {
   arcforge_archive *archive = NULL;
@@ -363,9 +425,11 @@ static void check_listing(arcforge_job *job, const char *name,
         "readme.txt size %llu", (unsigned long long)entry.size);
   CHECK(entry.path_length == strlen("input/readme.txt"), "path length %zu",
         entry.path_length);
+  const uint64_t readme = entry.id;
   CHECK(find_entry(archive, "input/docs/data.bin", &entry) &&
             entry.size == (4u << 20),
         "%s lists no 4 MiB data.bin", name);
+  const uint64_t large = entry.id;
   CHECK(arcforge_archive_entry(archive, arcforge_archive_entry_count(archive),
                                &entry) == ARCFORGE_STATUS_INVALID_ARGUMENT,
         "an entry past the end");
@@ -380,7 +444,12 @@ static void check_listing(arcforge_job *job, const char *name,
          "test the archive");
   CHECK(tested.outcome == ARCFORGE_TEST_OUTCOME_VERIFIED,
         "%s test outcome %u", name, (unsigned)tested.outcome);
+  arcforge_cache *cache = NULL;
+  expect(job, arcforge_archive_cache(job, archive, 1, 20, &cache),
+         ARCFORGE_STATUS_OK, "create a private cache");
   arcforge_archive_free(archive);
+  if (cache)
+    check_cache(job, cache, readme, large);
 }
 
 static void check_extraction(arcforge_job *job, arcforge_archive *archive) {

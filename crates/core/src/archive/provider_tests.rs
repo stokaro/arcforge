@@ -34,6 +34,7 @@ mod conversion;
 mod copies;
 mod created_links;
 mod creation;
+mod decoded_cache;
 mod direct_mode;
 mod editions;
 mod encrypted_creation;

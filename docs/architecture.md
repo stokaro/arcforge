@@ -647,6 +647,29 @@ integrity, even if a caller assembles the entire file across several
 requests. The source must stay available under its original name. No
 filesystem module, OS registration or mount command is part of this API.
 
+### Private copies of compressed members
+
+A `DecodedCache` holds one shared snapshot and a checked read session.
+The worker supplies both a live file count and a live payload byte limit.
+Use it only for requested payload IDs. A read reports a miss without
+starting a decoder. Preparation checks the whole group, including hits,
+then preflights new entries in source order. The ZIP provider reuses the
+session's checked directory, still checking each local record. For a solid
+archive, one stream can serve several requested entries. The provider
+owns any work needed to pass over unrequested data.
+
+Before writing, evict unrequested files in least recently used order
+until both limits can accommodate the entire batch. Each missing file
+gets a private spool subject to the temporary storage reserve. Check
+entry identity, byte count, provider completion, the source stamp and
+cancellation before publishing the group. Recheck each private file at
+publication, including hits. A rejected read leaves the eviction order
+unchanged. Failure drops every new spool
+and leaves earlier evictions in effect. Touch successful entries in
+request order. Borrow a range only while the cache owns its slot, and
+return copied bytes across the SDK and C boundaries. No caller receives
+a temporary path. Clear or drop the cache when leaving the archive.
+
 ## Large files and checked offsets
 
 The following boundaries apply to the current ZIP reader and future providers:

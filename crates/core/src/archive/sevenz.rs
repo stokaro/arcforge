@@ -1346,7 +1346,12 @@ impl Session {
             .ok_or(ArchiveError::EntryNotFound(id))
     }
 
-    fn verify(&self, reader: &mut BudgetReader, binding: Binding<'_>) -> Result<(), ArchiveError> {
+    fn verify(
+        &self,
+        reader: &mut BudgetReader,
+        binding: Binding<'_>,
+        limits: &ArchiveLimits,
+    ) -> Result<(), ArchiveError> {
         let unchanged = |file: &File| -> Result<bool, ArchiveError> {
             Ok(SourceStamp::read(file)? == self.stamp && binding.matches(&self.identity))
         };
@@ -1354,7 +1359,7 @@ impl Session {
             return Err(ArchiveError::SourceChanged);
         }
         let key = self.header_key()?;
-        match read_header(reader, &self.limits, key.as_ref()) {
+        match read_header(reader, limits, key.as_ref()) {
             Ok((_, header)) if header == self.metadata && unchanged(reader.one_file()?)? => Ok(()),
             Err(
                 error @ (ArchiveError::Cancelled

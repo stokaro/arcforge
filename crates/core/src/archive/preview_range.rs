@@ -63,7 +63,6 @@ pub(super) trait RangeReader: fmt::Debug + Send + Sync {
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError>;
 
-    #[cfg(target_os = "macos")]
     fn prepared_spool(&self) -> Option<&std::sync::Arc<super::source::Spool>> {
         None
     }
@@ -180,7 +179,15 @@ impl EntryPreviewRange {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    pub(super) fn check_private_copy(&self) -> Result<(), ArchiveError> {
+        use super::source::ReadSource as _;
+        self.reader
+            .prepared_spool()
+            .ok_or(ArchiveError::SourceChanged)?
+            .check_private_copy()
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
     pub(super) fn verified_spool(&self) -> Option<&std::sync::Arc<super::source::Spool>> {
         if self.integrity == PreviewRangeIntegrity::Verified {
             self.reader.prepared_spool()

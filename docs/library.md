@@ -20,6 +20,7 @@ new one by mistake.
 | Open and list | `Archive::open`, `Archive::entries` | `arcforge_archive_open`, `arcforge_archive_entry` |
 | Browse a folder index | `Archive::folder_index` | `arcforge_archive_folder` |
 | Read part of a stored ZIP or raw TAR file | `Archive::positioned_reads` | `arcforge_archive_reads` |
+| Prepare compressed files for range reads | `Archive::decoded_cache` | `arcforge_archive_cache` |
 | Test checksums | `Archive::test` | `arcforge_archive_test` |
 | Extract all or some entries | `Archive::extract` | `arcforge_archive_extract` |
 | Delete entries into a copy | `Archive::delete` | `arcforge_archive_delete` |
@@ -152,7 +153,7 @@ numbers.
 - A function that returns a new object returns it through an out pointer, and the
   object has its own free function: `arcforge_job_free`, `arcforge_archive_free`,
   `arcforge_folder_free`, `arcforge_reads_free`, `arcforge_member_free`,
-  `arcforge_string_free`. Each accepts NULL.
+  `arcforge_cache_free`, `arcforge_string_free`. Each accepts NULL.
 - An item's name and link target are read-only UTF-8 byte slices borrowed from
   the folder handle, valid until that handle is freed. Use the byte lengths.
   The slices have no trailing NUL. Empty slices use NULL.
@@ -299,6 +300,61 @@ job limits and cancellation. The entry limit applies to the whole listing
 when starting a session and to one file when opening or reading a member.
 Use a separate job on each thread. Finish all calls on a handle before
 freeing it.
+
+## Reading compressed members
+
+If direct reads are unavailable, a worker can prepare **specific files**
+from the listing. For example, when a file manager asks for two small
+files from a solid archive, preparing both at once lets the provider
+decode them in one pass. The API never chooses neighbors on its own.
+
+```rust
+use arcforge_sdk::{Archive, EntryId, Job, Result};
+
+fn read_pair(archive: &Archive, first: EntryId, second: EntryId, job: &Job) -> Result<()> {
+    let mut cache = archive.decoded_cache(2, 32 * 1024 * 1024, job)?;
+    cache.prepare(&[first, second], job)?;
+    if let Some(prefix) = cache.read_at(first, 0, 4096, job)? {
+        println!("Read {} bytes", prefix.len());
+    }
+    Ok(())
+}
+```
+
+Use the same data entry IDs as for direct reads. The example uses limits
+of two files and 32 MiB of payload. A zero file or byte limit disables
+preparation. Even an empty file occupies one slot. Keep the cache between
+requests and use it on one worker at a time. It holds the listing after
+the original archive handle is closed. Keep the archive unchanged and
+available until the last read.
+
+| Operation | Rust | C |
+| --- | --- | --- |
+| Start | `archive.decoded_cache(files, bytes, job)` | `arcforge_archive_cache` |
+| Prepare distinct entries | `cache.prepare(&ids, job)` | `arcforge_cache_prepare` |
+| Read up to 128 KiB | `cache.read_at(id, offset, capacity, job)` | `arcforge_cache_read_at` |
+| Count private files | `cache.files()` | `arcforge_cache_files` |
+| Count payload bytes | `cache.bytes()` | `arcforge_cache_bytes` |
+| Remove copies | `cache.clear()` | `arcforge_cache_clear` |
+| Release everything | `drop(cache)` | `arcforge_cache_free` |
+
+A read never starts a decoder. A miss returns `Ok(None)` or an OK status
+with `*hit = false`. A hit at EOF returns an empty buffer or `*hit = true`
+and `*count = 0`. An unknown ID is an error. On a miss or error, the C
+buffer stays unchanged. Use separate, writable count and hit slots.
+Hold the cache exclusively during prepare, read, clear and free. A
+progress callback must never call back into that cache.
+
+Preparation returns the number of **new** copies. A request consisting
+entirely of hits returns zero. Job limits on entry count and payload
+size apply to the requested group, including hits. Each file must have
+a known size and qualify for private preview and extraction. Pass the
+target's data ID for a hard link. A link's own ordinal and encrypted
+members are ineligible. A provider may decline this operation. When
+space is short, the cache evicts the least recently used files outside
+the group. A failed batch adds nothing, even when some files finished
+before the failure. Evictions can still take effect. A complete copy
+only has checksum verification when its provider performed that check.
 
 ## Capability report
 

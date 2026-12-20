@@ -700,3 +700,52 @@ fn positioned_reads_reject_a_rewritten_tar_even_with_its_modification_time_resto
         ArchiveError::SourceChanged
     );
 }
+
+#[test]
+fn decoded_cache_reuses_compressed_tar_members_without_claiming_a_payload_crc() {
+    use crate::archive::{CacheLimits, DecodedCache, PreviewRangeIntegrity, StreamTotals};
+    let folder = Folder::new();
+    let path = folder.write("group.tar.gz", &gzip(&many_files(10)));
+    let cancel = CancellationToken::new();
+    let normal = ArchiveLimits::default();
+    let snapshot = std::sync::Arc::new(open(&path).unwrap());
+    let mut cache = DecodedCache::new(
+        snapshot,
+        CacheLimits {
+            max_files: 2,
+            max_bytes: 48,
+        },
+        &normal,
+        &cancel,
+    )
+    .unwrap();
+    let limits = crate::archive::StreamLimits::default();
+    assert_eq!(
+        cache
+            .prepare(&[10, 9], &limits, &cancel, &mut |_| {})
+            .unwrap()
+            .entries,
+        2
+    );
+    let no_read = crate::archive::StreamLimits {
+        max_read_bytes: 0,
+        ..limits
+    };
+    assert_eq!(
+        cache
+            .prepare(&[9, 10], &no_read, &cancel, &mut |_| panic!(
+                "unexpected decode"
+            ))
+            .unwrap(),
+        StreamTotals::default()
+    );
+    let reader = cache.member(10, &cancel).unwrap().unwrap();
+    assert_eq!(
+        reader.integrity(),
+        PreviewRangeIntegrity::CompleteUnverified
+    );
+    assert_eq!(
+        reader.read_at(0, 128, &normal, &cancel).unwrap(),
+        b"content of file 9\n"
+    );
+}

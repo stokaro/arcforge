@@ -1,6 +1,9 @@
 //! Positioned reads for file systems. The caller chooses a new budget for
 //! opening the session, opening each member and reading each byte range.
 
+mod cache;
+pub use cache::{CacheLimits, DecodedCache};
+
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -32,6 +35,20 @@ fn check(cancel: &CancellationToken, deadline: Option<Instant>) -> Result<(), Ar
         return Err(ArchiveError::LimitExceeded("positioned read time".into()));
     }
     Ok(())
+}
+
+fn read_deadline(
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<Option<Instant>, ArchiveError> {
+    let deadline = limits.deadline(Instant::now());
+    check(cancel, deadline)?;
+    if limits.max_entries == 0 {
+        return Err(ArchiveError::LimitExceeded(
+            "positioned read entry count".into(),
+        ));
+    }
+    Ok(deadline)
 }
 
 impl ArchiveSnapshot {
@@ -96,6 +113,19 @@ impl ArchiveSnapshot {
 }
 
 impl PositionedReads {
+    pub(super) fn policy_for<S: ArchiveSession + ?Sized>(
+        &self,
+        session: &S,
+    ) -> Result<&FilenamePolicy, ArchiveError> {
+        // A prechecked stream must use the exact provider session whose
+        // directory was verified. Neither an equal name nor equal bytes
+        // identify that session.
+        if !std::ptr::addr_eq(self.session.as_ref(), session) {
+            return Err(ArchiveError::SourceChanged);
+        }
+        Ok(&self.policy)
+    }
+
     /// Open a file by its source entry ordinal. A directory or a readable
     /// member requiring decoding returns `None`. Unsupported methods,
     /// unavailable passwords and changes to the source remain errors.
@@ -105,13 +135,7 @@ impl PositionedReads {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Option<PositionedMember>, ArchiveError> {
-        let deadline = limits.deadline(Instant::now());
-        check(cancel, deadline)?;
-        if limits.max_entries == 0 {
-            return Err(ArchiveError::LimitExceeded(
-                "positioned read entry count".into(),
-            ));
-        }
+        let deadline = read_deadline(limits, cancel)?;
         if entry >= self.entry_count {
             return Err(ArchiveError::EntryNotFound(entry));
         }
@@ -126,6 +150,11 @@ impl PositionedReads {
 }
 
 impl PositionedMember {
+    #[cfg(test)]
+    pub(super) fn verified_copy_path(&self) -> Option<&std::path::Path> {
+        self.0.verified_spool().map(|copy| copy.path())
+    }
+
     pub fn entry_id(&self) -> EntryId {
         self.0.entry_id()
     }
@@ -149,13 +178,7 @@ impl PositionedMember {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, ArchiveError> {
-        let deadline = limits.deadline(Instant::now());
-        check(cancel, deadline)?;
-        if limits.max_entries == 0 {
-            return Err(ArchiveError::LimitExceeded(
-                "positioned read entry count".into(),
-            ));
-        }
+        let deadline = read_deadline(limits, cancel)?;
         let length = self
             .size()
             .saturating_sub(offset)

@@ -76,11 +76,7 @@ pub fn prepare_entry_preview_range(
     };
     let (spool, integrity) =
         prepare_preview_spool(snapshot, entry, name, limits, cancel, progress)?;
-    Ok(
-        EntryPreviewRange::new(entry, spool.len(), SpoolRange(Arc::new(spool)))
-            .with_origin(snapshot.origin.clone())
-            .with_integrity(integrity),
-    )
+    Ok(spool_range(entry, spool, integrity).with_origin(snapshot.origin.clone()))
 }
 
 /// Holds the original bytes of a verified PDF and its private file lifetime.
@@ -199,9 +195,33 @@ fn prepare_preview_spool(
     let totals = stream.finish()?;
     budget.charge_read(totals.bytes_read)?;
     backing.check_unchanged()?;
-    if checked.bytes_written != writer.written() {
+    #[cfg(target_os = "macos")]
+    if name == PRIVATE_PDF_NAME {
+        writer.make_read_only()?;
+    }
+    let (spool, integrity) = finish_copy(snapshot, entry, backing, writer, checked)?;
+    let bytes = spool.len();
+    progress.finish(
+        OpenProgress::bytes(OpenPhase::Copying, bytes, Some(bytes))
+            .decoded(totals.bytes_discarded, None),
+    );
+    cancel.check()?;
+    Ok((spool, integrity))
+}
+
+pub(super) fn finish_copy(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    backing: Arc<dyn ReadSource>,
+    writer: SpoolWriter,
+    checked: super::StreamedEntry,
+) -> Result<(Spool, PreviewRangeIntegrity), ArchiveError> {
+    let member = snapshot
+        .entry(entry)
+        .ok_or(ArchiveError::EntryNotFound(entry))?;
+    if checked.entry_id != entry || checked.bytes_written != writer.written() {
         return Err(ArchiveError::InvalidArchive(
-            "private preview length disagrees with the entry stream".into(),
+            "private copy disagrees with the entry stream".into(),
         ));
     }
 
@@ -213,30 +233,28 @@ fn prepare_preview_spool(
         provider: snapshot.capabilities().provider.clone(),
         format: snapshot.capabilities().format.id.clone(),
     });
-    #[cfg(target_os = "macos")]
-    if name == PRIVATE_PDF_NAME {
-        writer.make_read_only()?;
-    }
     let spool = writer.finish(identity, Some(backing))?;
-    let bytes = spool.len();
     let integrity = if checked.crc32_verified {
         PreviewRangeIntegrity::Verified
     } else {
         PreviewRangeIntegrity::CompleteUnverified
     };
-    progress.finish(
-        OpenProgress::bytes(OpenPhase::Copying, bytes, Some(bytes))
-            .decoded(totals.bytes_discarded, None),
-    );
-    cancel.check()?;
     Ok((spool, integrity))
+}
+
+pub(super) fn spool_range(
+    entry: EntryId,
+    spool: Spool,
+    integrity: PreviewRangeIntegrity,
+) -> EntryPreviewRange {
+    EntryPreviewRange::new(entry, spool.len(), SpoolRange(Arc::new(spool)))
+        .with_integrity(integrity)
 }
 
 #[derive(Debug)]
 struct SpoolRange(Arc<Spool>);
 
 impl RangeReader for SpoolRange {
-    #[cfg(target_os = "macos")]
     fn prepared_spool(&self) -> Option<&Arc<Spool>> {
         Some(&self.0)
     }

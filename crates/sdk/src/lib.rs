@@ -45,7 +45,7 @@ pub use error::{Error, ErrorCode, Result};
 pub use folder::{FolderId, FolderIndex, FolderItem, FolderOmission, FolderPlatform};
 pub use job::{CancelHandle, Job, Phase, Progress};
 pub use limits::Limits;
-pub use positioned::{PositionedMember, PositionedReads};
+pub use positioned::{DecodedCache, PositionedMember, PositionedReads};
 
 /// The version of ArcForge this library was built from.
 pub const VERSION: &str = arcforge_core::VERSION;

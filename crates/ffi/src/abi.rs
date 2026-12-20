@@ -16,10 +16,10 @@ use arcforge_sdk::Error;
 
 use crate::folder::{ArcforgeFolder, ArcforgeFolderItem, ArcforgeFolderOmission};
 use crate::types::{
-    self, ArcforgeArchive, ArcforgeCreateOptions, ArcforgeCreateResult, ArcforgeEntry,
-    ArcforgeExtractOptions, ArcforgeExtractResult, ArcforgeJob, ArcforgeLimits, ArcforgeMember,
-    ArcforgeProgress, ArcforgeReads, ArcforgeSaveResult, ArcforgeStatus, ArcforgeString,
-    ArcforgeTestResult, invalid,
+    self, ArcforgeArchive, ArcforgeCache, ArcforgeCreateOptions, ArcforgeCreateResult,
+    ArcforgeEntry, ArcforgeExtractOptions, ArcforgeExtractResult, ArcforgeJob, ArcforgeLimits,
+    ArcforgeMember, ArcforgeProgress, ArcforgeReads, ArcforgeSaveResult, ArcforgeStatus,
+    ArcforgeString, ArcforgeTestResult, invalid,
 };
 
 static VERSION: &CStr =
@@ -492,6 +492,28 @@ pub unsafe extern "C" fn arcforge_member_size(member: *const ArcforgeMember) -> 
     unsafe { reference(member) }.map_or(0, ArcforgeMember::size)
 }
 
+fn validate_buffer(buffer: *mut u8, capacity: usize, count: *mut usize) -> Result<(), Error> {
+    if count.is_null() || (capacity != 0 && buffer.is_null()) || capacity > isize::MAX as usize {
+        return Err(invalid("invalid positioned read buffer or count"));
+    }
+    Ok(())
+}
+
+/// # Safety
+///
+/// The output is writable for capacity bytes, or NULL for zero capacity.
+/// The count is writable and disjoint. Both must be separate from bytes.
+unsafe fn copy_range(bytes: &[u8], buffer: *mut u8, capacity: usize, count: *mut usize) {
+    if !bytes.is_empty() {
+        assert!(bytes.len() <= capacity);
+        // SAFETY: the caller provides disjoint outputs with the checked extent.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer, bytes.len());
+            store(count, bytes.len());
+        }
+    }
+}
+
 /// Read from offset within the member. Writes at most 128 KiB and never
 /// more than capacity. On success *count is the number of bytes written.
 /// At or beyond EOF it is zero. Advance by *count on a short read. A range
@@ -516,19 +538,163 @@ pub unsafe extern "C" fn arcforge_member_read_at(
     unsafe {
         store(count, 0);
         run(job, |job| {
-            if count.is_null()
-                || (capacity != 0 && buffer.is_null())
-                || capacity > isize::MAX as usize
-            {
-                return Err(invalid("invalid positioned read buffer or count"));
-            }
+            validate_buffer(buffer, capacity, count)?;
             let member = reference(member).ok_or_else(|| invalid("member is NULL"))?;
             let bytes = member.read_at(offset, capacity, &job.job())?;
-            if !bytes.is_empty() {
-                // Check the extent here, before crossing the C boundary.
-                assert!(bytes.len() <= capacity);
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer, bytes.len());
-                store(count, bytes.len());
+            copy_range(&bytes, buffer, capacity, count);
+            Ok(())
+        })
+    }
+}
+
+/// Start a cache of private decoded files for one archive. Both limits
+/// apply to the entire resident set. A zero limit disables preparation.
+/// The cache retains the listing after arcforge_archive_free. Keep the
+/// source available and unchanged. Free with arcforge_cache_free.
+///
+/// # Safety
+///
+/// Handles are live or NULL. The out slot is writable or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_archive_cache(
+    job: *mut ArcforgeJob,
+    archive: *const ArcforgeArchive,
+    max_files: usize,
+    max_bytes: u64,
+    out: *mut *mut ArcforgeCache,
+) -> ArcforgeStatus {
+    // SAFETY: the handles and the output slot meet the caller's guarantees.
+    unsafe {
+        store(out, std::ptr::null_mut());
+        run(job, |job| {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            let archive = reference(archive).ok_or_else(|| invalid("archive is NULL"))?;
+            let cache = archive.cache(max_files, max_bytes, &job.job())?;
+            store(out, Box::into_raw(Box::new(cache)));
+            Ok(())
+        })
+    }
+}
+
+/// Free the cache and remove its private copies.
+///
+/// # Safety
+///
+/// The pointer is NULL or a unique live handle returned by arcforge_archive_cache.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_free(cache: *mut ArcforgeCache) {
+    if !cache.is_null() {
+        // SAFETY: this is the unique pointer previously returned by Box::into_raw.
+        drop(unsafe { Box::from_raw(cache) });
+    }
+}
+
+/// Drop all cached copies, keeping the checked source.
+///
+/// # Safety
+///
+/// The pointer is NULL or an exclusively held live cache.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_clear(cache: *mut ArcforgeCache) {
+    // SAFETY: the caller holds the cache exclusively for this call.
+    if let Some(cache) = unsafe { cache.as_mut() } {
+        cache.clear();
+    }
+}
+
+/// Number of cached files. Returns zero for NULL.
+///
+/// # Safety
+///
+/// The pointer is NULL or a live cache with no concurrent changes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_files(cache: *const ArcforgeCache) -> usize {
+    // SAFETY: the caller supplies a readable cache or NULL.
+    unsafe { reference(cache) }.map_or(0, ArcforgeCache::files)
+}
+
+/// Cached payload bytes, excluding filesystem overhead. Returns zero for NULL.
+///
+/// # Safety
+///
+/// The pointer is NULL or a live cache with no concurrent changes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_bytes(cache: *const ArcforgeCache) -> u64 {
+    // SAFETY: the caller supplies a readable cache or NULL.
+    unsafe { reference(cache) }.map_or(0, ArcforgeCache::bytes)
+}
+
+/// Prepare distinct data entry IDs synchronously. Call on a worker.
+/// *decoded receives the number of new files on success or zero on
+/// failure. A failed operation publishes no new files. It may have
+/// evicted other entries. A request for zero entries prepares nothing.
+///
+/// # Safety
+///
+/// Handles are live or NULL. Hold the cache exclusively until return,
+/// including during callbacks. The array is readable for count IDs or
+/// NULL when count is zero. The decoded slot is writable and disjoint
+/// from the inputs, or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_prepare(
+    job: *mut ArcforgeJob,
+    cache: *mut ArcforgeCache,
+    entries: *const u64,
+    count: usize,
+    decoded: *mut u64,
+) -> ArcforgeStatus {
+    // SAFETY: the caller supplies a live job, exclusive cache and disjoint output.
+    unsafe {
+        store(decoded, 0);
+        run(job, |job| {
+            if decoded.is_null() || count > isize::MAX as usize / size_of::<u64>() {
+                return Err(invalid("invalid cache entry count or output"));
+            }
+            let cache = cache.as_mut().ok_or_else(|| invalid("cache is NULL"))?;
+            let entries = elements(entries, count, "entries")?;
+            store(decoded, cache.prepare(entries, &job.job())?);
+            Ok(())
+        })
+    }
+}
+
+/// Read at most 128 KiB without decoding. On a hit, *hit is true and
+/// *count receives the number of bytes copied, possibly zero at EOF.
+/// A miss returns OK. On a miss or error, *hit is false, *count is zero
+/// and the buffer is unchanged.
+///
+/// # Safety
+///
+/// Handles are live or NULL. Hold the cache exclusively for this call.
+/// The buffer is writable for capacity bytes or NULL for zero capacity.
+/// Out slots are writable or NULL. All outputs are disjoint from one
+/// another and from the inputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_read_at(
+    job: *mut ArcforgeJob,
+    cache: *mut ArcforgeCache,
+    entry: u64,
+    offset: u64,
+    buffer: *mut u8,
+    capacity: usize,
+    count: *mut usize,
+    hit: *mut bool,
+) -> ArcforgeStatus {
+    // SAFETY: the caller supplies a live job, exclusive cache and disjoint outputs.
+    unsafe {
+        store(count, 0);
+        store(hit, false);
+        run(job, |job| {
+            if hit.is_null() {
+                return Err(invalid("hit is NULL"));
+            }
+            validate_buffer(buffer, capacity, count)?;
+            let cache = cache.as_mut().ok_or_else(|| invalid("cache is NULL"))?;
+            if let Some(bytes) = cache.read_at(entry, offset, capacity, &job.job())? {
+                copy_range(&bytes, buffer, capacity, count);
+                store(hit, true);
             }
             Ok(())
         })

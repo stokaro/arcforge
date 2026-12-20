@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchivePassword, ArchiveSnapshot, ConflictChoice,
@@ -241,7 +242,7 @@ pub struct SaveSummary {
 /// file that was opened; one that changed fails with
 /// [`ErrorCode::SourceChanged`].
 pub struct Archive {
-    snapshot: ArchiveSnapshot,
+    snapshot: Arc<ArchiveSnapshot>,
     entries: Vec<Entry>,
 }
 
@@ -313,7 +314,10 @@ impl Archive {
                 modified: entry.modified.clone(),
             })
             .collect();
-        Ok(Self { snapshot, entries })
+        Ok(Self {
+            snapshot: Arc::new(snapshot),
+            entries,
+        })
     }
 
     /// The file the archive was opened from.
@@ -347,6 +351,28 @@ impl Archive {
             self.snapshot
                 .positioned_reads(&job.limits().opening(), job.token())?,
         ))
+    }
+
+    /// Keep a private cache for compressed members. Both the maximum
+    /// file count and total uncompressed bytes must fit. Creating a cache
+    /// verifies the source without decoding any payload. A cache owns its
+    /// reference to the listing, independent of this handle.
+    pub fn decoded_cache(
+        &self,
+        max_files: usize,
+        max_bytes: u64,
+        job: &Job,
+    ) -> Result<crate::DecodedCache> {
+        use arcforge_core::archive::{CacheLimits, DecodedCache};
+        Ok(crate::DecodedCache(DecodedCache::new(
+            Arc::clone(&self.snapshot),
+            CacheLimits {
+                max_files,
+                max_bytes,
+            },
+            &job.limits().opening(),
+            job.token(),
+        )?))
     }
 
     /// Whether this archive supports `operation`, in this build.

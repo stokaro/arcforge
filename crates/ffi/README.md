@@ -50,6 +50,9 @@ crate. What the module does with unsafe code:
   borrowed from the immutable index, with explicit lengths and no terminal
   NUL. A zero length has a NULL pointer. The caller must finish all reads
   before freeing the folder, even if it already freed the archive.
+- **Cache.** Preparing, reading, clearing or freeing a decoded cache requires
+  exclusive access. Copy bytes to the caller only after the read succeeds.
+  A miss and a read at EOF both return zero bytes. Check the `hit` flag.
 - **Callback.** The progress callback and its `user_data` are wrapped in a type
   marked `Send` and `Sync`, because the header requires them to be usable from
   any thread. The facade's reporter calls them under a lock, one call at a time,
