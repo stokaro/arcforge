@@ -473,7 +473,7 @@ unsafe fn show_progress(dialog: HWND, state: &Session<'_>) {
     // SAFETY: Set text and state only on existing template controls.
     unsafe {
         let summary = format!(
-            "{} · {} of {} decided",
+            "{} · {} of {} chosen",
             state.form.summary, update.chosen, state.form.count
         );
         set_text(control(dialog, SUMMARY), &summary);

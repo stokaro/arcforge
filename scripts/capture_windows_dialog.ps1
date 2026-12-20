@@ -909,14 +909,15 @@ namespace ArcForge.Capture
             IntPtr summary = ExtractionControl(dialog, pid, Summary, "Static");
             if (IsWindowEnabled(dialog.Owner) || IsWindowEnabled(dialog.AcceptButton) ||
                 !IsWindowEnabled(choice) ||
-                !ControlText(summary).EndsWith("0 of 2 decided", StringComparison.Ordinal))
+                ControlText(choice) != "Choose an action" ||
+                !ControlText(summary).EndsWith("0 of 2 chosen", StringComparison.Ordinal))
                 throw new InvalidOperationException("The modal conflict review must start at zero choices.");
             SelectExtractionCombo(dialog, choice, Choice, 3, "Keep both");
             AwaitExtractionControl(dialog, pid, title, () => {
                 UIntPtr count;
                 // The selected row may no longer present the unresolved
                 // placeholder, which would mask a decision still in effect.
-                return ControlText(summary).EndsWith("1 of 2 decided", StringComparison.Ordinal) &&
+                return ControlText(summary).EndsWith("1 of 2 chosen", StringComparison.Ordinal) &&
                     ControlText(choice) == "Keep both" && !IsWindowEnabled(dialog.AcceptButton) &&
                     SendMessageTimeoutW(choice, 0x0146, UIntPtr.Zero, IntPtr.Zero,
                         2, 2000, out count) != IntPtr.Zero && count.ToUInt64() == 4;

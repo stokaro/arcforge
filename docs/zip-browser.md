@@ -2695,9 +2695,10 @@ In the extraction options, **If a file exists**, **If a folder exists**, and
 **If names repeat** open system menus on macOS and Windows. The menu marks the
 current choice, and keyboard focus returns to its control after a selection or
 Escape. The menu changes the extraction options before any files are written.
-In the conflict list, **Choose…** uses the same system menu and shows the chosen
-action on the button. On Linux these choices use workspace popups, since the
-current Linux window does not provide a native menu presenter.
+The macOS and Windows conflict lists show **Choose an action** in each
+unresolved row and in its action menu. Choosing an action updates both labels
+and the count, for example **1 of 2 chosen**. On Linux, **Choose…** opens a
+workspace popup because the current Linux window lacks a system menu presenter.
 
 While ArcForge writes an extraction, **Continue in Background** closes the
 progress sheet so you can use the window again. Activity shows the same job's

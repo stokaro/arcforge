@@ -30,6 +30,7 @@ const BACK: isize = 1;
 const CANCEL: isize = 2;
 const CONTINUE: isize = 3;
 const FIRST_BULK: isize = 4;
+const UNCHOSEN: &str = "Choose an action";
 const BULK: [ExtractionConflictChoice; 3] = [
     ExtractionConflictChoice::Replace,
     ExtractionConflictChoice::KeepBoth,
@@ -290,7 +291,7 @@ impl ConflictSheet {
             1 => item.existing,
             2 => item
                 .choice
-                .map_or("Needs a choice", ExtractionConflictChoice::label),
+                .map_or(UNCHOSEN, ExtractionConflictChoice::label),
             _ => return None,
         };
         let text = NSString::from_str(value);
@@ -313,7 +314,7 @@ impl ConflictSheet {
             self.action.setEnabled(false);
             return;
         };
-        let mut labels = vec!["Choose…"];
+        let mut labels = vec![UNCHOSEN];
         labels.extend(
             item.allowed
                 .iter()

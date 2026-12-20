@@ -1970,6 +1970,12 @@ do {
         capture("26-extraction-conflicts")
         let order = try tabOrder(in: form)
         try requireNames(popUps, in: "The conflict sheet")
+        let labels = descendants(form).filter { text($0, "AXRole") == "AXStaticText" }
+            .compactMap { text($0, "AXValue") }
+        try require(labels.contains("0 of 1 chosen") && labels.contains("Choose an action"),
+                    "The conflict count or pending action is missing.")
+        try require(popUps.contains { $0["name"] == "Action for selection" && $0["value"] == "Choose an action" },
+                    "The selected row and its action menu must show the same prompt.")
         try requireNamed(["AXTable: Existing items", "AXTextArea: Note"], in: areas, of: "The conflict sheet")
         try requireClear(beside, of: "The conflict sheet")
         try require(order.missed.isEmpty,
