@@ -174,6 +174,7 @@ pub(super) fn is_directory(directory: &Dir, identity: &Handle) -> Result<bool, A
 }
 
 /// Whether `left` and `right` are the same folder.
+#[cfg(any(not(unix), test))]
 pub(super) fn same_directory(left: &Dir, right: &Dir) -> Result<bool, ArchiveError> {
     #[cfg(unix)]
     {

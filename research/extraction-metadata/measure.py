@@ -94,6 +94,8 @@ def trace_counts(path):
             counts["payload_duplicate"] += 1
         if "F_DUPFD" in line:
             counts["duplicate"] += 1
+            if re.search(r"\d+<[^>]+/folder-\d+>", line):
+                counts["leaf_duplicate"] += 1
         if call.group(1) in ("mkdir", "mkdirat") and '".arcforge-folder-' in line:
             counts["folder_stage"] += 1
     return dict(counts)
@@ -159,6 +161,8 @@ def main():
                 raise ValueError("expected one shared stage on an eligible private filesystem")
             if after.get("payload_duplicate", 0):
                 raise ValueError("restoring metadata still duplicates a regular file handle")
+            if after.get("leaf_duplicate", 0):
+                raise ValueError("a pinned leaf folder is still duplicated")
             # Each file is written through a fresh handle. For TAR the
             # identity for later links is part of the same observation.
             if after.get("payload_readback") != len(entries) - directories:

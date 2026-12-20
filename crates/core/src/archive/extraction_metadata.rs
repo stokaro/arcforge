@@ -100,6 +100,18 @@ impl ExtractionEntryMetadata {
     }
 
     pub(super) fn restore_directory(self, directory: &Dir, path: &str) -> AppliedMetadata {
+        // Linux O_PATH handles cannot be used with fchmod. When the
+        // directory needs a mode, use the same readable handle for its
+        // timestamp and the final check. A failed open must not prevent
+        // an independent timestamp update.
+        #[cfg(target_os = "linux")]
+        if matches!(
+            self.permissions,
+            ExtractionPermissionsAction::Restore { .. }
+        ) && let Ok(handle) = directory.open(".")
+        {
+            return self.restore_file(&handle, path);
+        }
         self.apply(
             path,
             |time| {

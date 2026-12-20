@@ -24,8 +24,10 @@ use unicode_normalization::UnicodeNormalization;
 use super::apple_double_index::{MembersRead, read_members, unread_members};
 #[cfg(unix)]
 use super::destination::path_is;
+#[cfg(any(not(unix), test))]
+use super::destination::same_directory;
 use super::destination::{
-    DestinationParent, directory_identity, is_directory, private_directory_builder, same_directory,
+    DestinationParent, directory_identity, is_directory, private_directory_builder,
 };
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
@@ -3467,6 +3469,8 @@ fn extract_selected<'s>(
                         pending_directories.push(PendingDirectory {
                             planned: &entry.path,
                             actual,
+                            #[cfg(unix)]
+                            identity: links::Identity::from_metadata(&directory.dir_metadata()?),
                             directory,
                             metadata,
                         });
@@ -3762,7 +3766,7 @@ impl<'p> Output<'_, 'p> {
             self.marker
                 .file(&file, self.display_root, on_disk.as_deref())?;
             // The file is in `directory`, so on its volume.
-            let volume = &directory;
+            let volume: &Dir = &directory;
             let verified = {
                 #[cfg(test)]
                 let mut writer = TestWriter {
@@ -4173,6 +4177,10 @@ struct PendingDirectory<'a> {
     planned: &'a str,
     actual: String,
     directory: Dir,
+    // The pinned handle keeps this inode alive. Check the current name
+    // against it on every use, even for an immediate child.
+    #[cfg(unix)]
+    identity: links::Identity,
     metadata: ExtractionEntryMetadata,
 }
 
@@ -4180,30 +4188,55 @@ impl PendingDirectory<'_> {
     fn verify(&self, root: &Dir) -> Result<(), ArchiveError> {
         let current =
             open_path(root, &self.actual).map_err(|_| ArchiveError::DestinationChanged)?;
-        if !same_directory(&current, &self.directory)? {
+        #[cfg(unix)]
+        let same = links::Identity::from_metadata(&current.dir_metadata()?) == self.identity;
+        #[cfg(not(unix))]
+        let same = same_directory(&current, &self.directory)?;
+        if !same {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
     }
 }
 
-fn open_output_directory(
-    root: &Dir,
+/// A parent already pinned by the extraction can be used in place.
+/// A deeper path needs its own handle for the duration of the write.
+enum OutputDirectory<'a> {
+    Borrowed(&'a Dir),
+    Opened(Dir),
+}
+
+impl std::ops::Deref for OutputDirectory<'_> {
+    type Target = Dir;
+
+    fn deref(&self) -> &Dir {
+        match self {
+            Self::Borrowed(directory) => directory,
+            Self::Opened(directory) => directory,
+        }
+    }
+}
+
+fn open_output_directory<'d>(
+    root: &'d Dir,
     path: &str,
-    anchored: Option<&PendingDirectory<'_>>,
-) -> Result<Dir, ArchiveError> {
+    anchored: Option<&'d PendingDirectory<'_>>,
+) -> Result<OutputDirectory<'d>, ArchiveError> {
     let Some(parent) = anchored else {
-        return open_path(root, path);
+        if path.is_empty() {
+            return Ok(OutputDirectory::Borrowed(root));
+        }
+        return open_path(root, path).map(OutputDirectory::Opened);
     };
     parent.verify(root)?;
     let relative = match path.strip_prefix(&parent.actual) {
-        Some("") => "",
+        Some("") => return Ok(OutputDirectory::Borrowed(&parent.directory)),
         Some(suffix) => suffix
             .strip_prefix('/')
             .ok_or(ArchiveError::DestinationChanged)?,
         None => return Err(ArchiveError::DestinationChanged),
     };
-    open_path(&parent.directory, relative)
+    open_path(&parent.directory, relative).map(OutputDirectory::Opened)
 }
 
 /// Order `entries` so that each folder's contents come together, right after
@@ -4401,12 +4434,12 @@ impl<'a> Placer<'a> {
         }
     }
 
-    fn open_directory(
+    fn open_directory<'d>(
         &self,
-        root: &Dir,
+        root: &'d Dir,
         path: &str,
-        anchored: Option<&PendingDirectory<'_>>,
-    ) -> Result<Dir, ArchiveError> {
+        anchored: Option<&'d PendingDirectory<'_>>,
+    ) -> Result<OutputDirectory<'d>, ArchiveError> {
         let Some(promised) = &self.promised_directories else {
             return open_output_directory(root, path, anchored);
         };
@@ -4423,7 +4456,7 @@ impl<'a> Placer<'a> {
                 return Err(ArchiveError::DestinationChanged);
             }
         }
-        Ok(current)
+        Ok(OutputDirectory::Opened(current))
     }
 
     /// The actual path of the planned folder, created or merged as needed,
