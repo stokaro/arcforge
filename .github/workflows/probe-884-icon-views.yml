@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get -q update
-          sudo apt-get -y install --no-install-recommends openbox xdotool imagemagick
+          sudo apt-get -y install --no-install-recommends openbox xdotool imagemagick dbus-x11
           work="$RUNNER_TEMP/browser"
           mkdir -p "$work/out"
           git archive --format=tar HEAD -- assets/brand/guide assets/brand/web assets/brand/macos/ArcForge.icon/Assets/Pangolin.png assets/brand/arcforge.svg assets/brand/arcforge-{flat,symbolic,small}.svg assets/brand/ArcForge.ico screenshots/desktop-workspace/{macos-26-layout/light-1280-archive/02-image-inspector,plasma-wayland-gallery/01-image-preview,windows-server-2025-gallery/01-image-preview}.png | tar -xf - -C "$work"
@@ -30,11 +30,13 @@ jobs:
           trap 'kill "$server" "$wm" "$xv" || true' EXIT
           google-chrome --version | tee out/browser.txt
           sleep .8
+          eval "$(dbus-launch --sh-syntax --exit-with-session)"
           google-chrome --user-data-dir="$work/empty" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-background-networking --start-maximized 'http://127.0.0.1:8432/assets/brand/guide/#files' 'http://127.0.0.1:8432/assets/brand/guide/' > chrome.log 2>&1 &
-          sleep 6
+          timeout 45 xdotool search --onlyvisible --sync --name 'ArcForge brand guide' getwindowname || { tail -12 chrome.log;cat server.log;exit 1; }
+          sleep 3
           xdotool mousemove 1412 870
           import -window root -depth 8 out/01-open.png
-          xdotool search --onlyvisible --class google-chrome getwindowname || { tail -15 chrome.log; exit 1; }
+          xdotool getactivewindow getwindowname
           xdotool key ctrl+2
           sleep 1.5
           import -window root -depth 8 out/02-cover.png
