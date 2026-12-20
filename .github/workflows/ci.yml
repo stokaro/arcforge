@@ -287,9 +287,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
-      - name: Install the shells for the completion tests
+      - name: Install shells and tools for the Linux CLI tests
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y zsh fish
+        run: sudo apt-get install -y zsh fish fuse3
       # The TAR interoperability tests read every archive ArcForge writes
       # with GNU tar, bsdtar and Python's tarfile, and fail in CI when one
       # is missing. GNU tar runs the compressors as programs.
@@ -432,6 +432,10 @@ jobs:
             --probe "target/$TARGET/debug/examples/automation_probe$extension" \
             --cli "target/$TARGET/debug/afc$extension" \
             --directory "$RUNNER_TEMP/arcforge-automation" --repeat 3
+      - name: Read and detach archive folders through Linux FUSE
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: python3 -Bu scripts/verify_linux_archive_mount.py --cli "target/$TARGET/debug/afc"
       - name: Verify Linux CLI interruption as PID 1
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |

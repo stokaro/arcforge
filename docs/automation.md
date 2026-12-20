@@ -116,6 +116,47 @@ uses the new command names from the same table. Exit codes kept their meaning.
 A reader that closes standard output early, as `head` does, does not change
 the status: the command finishes its work, and the status is that work's.
 
+### Read an archive as a folder on Linux
+
+Run `afc mount photos.zip` in one terminal. When the folder is ready,
+`afc` prints its absolute path and stays in the foreground. In a second
+terminal, use that path with `ls` or `cp`. No file manager starts.
+You need a working `/dev/fuse`, FUSE 3 tools and an absolute
+`XDG_RUNTIME_DIR` owned by your account with mode 0700. Run as your
+ordinary user. Every invocation creates a separate read-only folder
+under `$XDG_RUNTIME_DIR/arcforge`.
+
+With `--json`, read one line from stdout without waiting for the
+process to exit. For example,
+
+```json
+{"data":{"omitted":0,"path":"/run/user/1000/arcforge/archive-aB12cd","read_only":true},"kind":"mount","schema_version":2}
+```
+
+The example path is illustrative. Use the returned path. `omitted`
+counts entries left out of the [folder index](architecture.md#read-only-archive-folders-on-linux),
+such as a link pointing outside the archive. Without `--json`, a nonzero
+count goes to stderr. An entry can appear but still be unreadable. For
+example, opening a password-protected file fails with `EACCES`. There
+is no password prompt. The command never writes changes back.
+
+Opening the folder does not unpack the whole archive. An application
+that reads a compressed member, including a thumbnail generator, can
+cause `afc` to decode that file to private temporary storage. The cache
+holds at most 64 files and 1 GiB of payload in total. A single file
+requiring more than that to decode fails with `EFBIG`. Stored ZIP and
+ordinary uncompressed TAR files can be read in ranges. Use `afc test`
+for an integrity check.
+
+Close open files and leave the folder before stopping. Unmount with
+`fusermount3 -u "$path"` or press Ctrl+C in the first terminal. Idle
+folders close after 900 seconds by default. `--idle-seconds` accepts
+1 through 86400. An open file or directory keeps the folder alive.
+A change to the source archive stops the session. Start a new mount
+to read the new version. A successful ready line guarantees neither a
+successful read nor a clean exit. Keep checking stderr and the process
+status. The signal exit rules below apply after startup as well.
+
 ### Stopping a command
 
 Ctrl+C or SIGTERM (on Windows Ctrl+C or Ctrl+Break) stops a command at the

@@ -11,6 +11,42 @@ which is not merged.
 Sources were read on 2026-12-19. Measurements and screenshots were taken the
 same day in the lab described under [Reproduce](#reproduce).
 
+**Implementation update.** The [foreground CLI command](../../docs/automation.md#read-an-archive-as-a-folder-on-linux)
+uses the shared folder index and checked readers. Run the
+[kernel replay](../../docs/development.md#linux-archive-folders) against
+the CLI. The prototype measurements below still describe the research
+branch. Desktop commands, automatic launch of a file manager and password
+handling remain separate work.
+
+## CLI verification
+
+On December 20, 2026 the [command and test](https://github.com/stokaro/arcforge/tree/bb5291b6c581e44ccbff975d5cdf511c0b4302e3)
+ran as an ordinary user on Ubuntu 24.04
+[AMD64](https://github.com/stokaro/arcforge/actions/runs/50664242884/job/156333658286)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/50664242884/job/156333657623).
+The [test branch](https://github.com/stokaro/arcforge/tree/504367199ddb03c212edd651dcf77f5c42e2115c)
+added only the workflow. Both machines reported Linux 7.0.0-1020-azure
+and fusermount3 3.14.0. They built the debug CLI from the lockfile.
+
+- ZIP listed 1,200 children in one directory and returned the expected
+  bytes to six concurrent workers reading stored and Deflate files.
+  Creation, deletion and writing failed. The ZIP stayed byte-identical.
+- TAR and TAR.GZ returned both internal links' contents, omitted the
+  link outside the tree and detached on `fusermount3 -u`. A 7z listed an
+  encrypted file but refused its contents. An unencrypted file opened.
+- An open file held the mount past its idle time. Replacing the archive
+  with a byte-identical copy invalidated the old handle. Replacement
+  and Ctrl+C each preserved their own exit status and diagnostic with
+  a busy viewer. A repeated Ctrl+C also detached the mount. We checked
+  the mount point and the private temporary tree after each case.
+
+The [first run](https://github.com/stokaro/arcforge/actions/runs/50663780397)
+failed when the test closed a reader after the server had exited. The
+repeat tested the last successful read, loss of access after exit and
+close separately. Both machines returned `ENOTCONN` on that last close.
+The verifier accepts it only at close after confirmed exit. No file
+manager or graphical desktop participated in these tests.
+
 ## Recommendation
 
 Give ArcForge its own read-only FUSE file system, written in Rust with the
