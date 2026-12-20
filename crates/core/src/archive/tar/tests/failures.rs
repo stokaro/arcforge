@@ -76,6 +76,127 @@ fn input(folder: &Folder) -> PathBuf {
     input
 }
 
+fn creation_with_progress(
+    options: &crate::archive::CreateOptions,
+    inputs: &[PathBuf],
+    target: &Path,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(crate::archive::CreateProgress),
+) -> Result<(), ArchiveError> {
+    let limits = StreamLimits::default();
+    if let crate::archive::CreateFormat::Tar(tar) = &options.format {
+        crate::archive::inputs::tape::with_small_pages(|| {
+            super::super::create_tar_report(inputs, target, tar, false, &limits, cancel, progress)
+        })?;
+    } else {
+        create_archive(&plan(inputs), target, options, &limits, cancel, progress)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Failure {
+    ShortWrite,
+    Sync,
+    CancelWhileChecking,
+    DestinationTaken,
+}
+
+#[test]
+fn failed_creation_never_publishes_a_partial_archive_or_replaces_a_competitor() {
+    use crate::archive::free_space::test_space::WRITE_LEFT;
+    use crate::durable::FAIL_NEXT_SYNC;
+
+    for options in [
+        tar_options(TarVariant::Pax, None),
+        tar_options(TarVariant::Pax, Some(StreamFormat::Gzip)),
+        crate::archive::CreateOptions::default(),
+    ] {
+        for failure in [
+            Failure::ShortWrite,
+            Failure::Sync,
+            Failure::CancelWhileChecking,
+            Failure::DestinationTaken,
+        ] {
+            let source = Folder::new();
+            let inputs = [input(&source), source.write("other.txt", b"second")];
+            let output = Folder::new();
+            let name = format!("package.{}", options.format.extension());
+            let target = output.path(&name);
+            let cancel = CancellationToken::new();
+            let mut fired = false;
+            let result = creation_with_progress(&options, &inputs, &target, &cancel, &mut |p| {
+                if fired {
+                    return;
+                }
+                match (failure, p.phase) {
+                    (Failure::ShortWrite, CreatePhase::Writing) => WRITE_LEFT.set(Some(17)),
+                    (Failure::Sync, CreatePhase::Writing) => FAIL_NEXT_SYNC.set(true),
+                    (Failure::CancelWhileChecking, CreatePhase::Verifying)
+                        if p.entries_done > 0 =>
+                    {
+                        cancel.cancel();
+                    }
+                    (Failure::DestinationTaken, CreatePhase::Publishing) => {
+                        fs::write(&target, b"keep").unwrap();
+                    }
+                    _ => return,
+                }
+                fired = true;
+            });
+            assert!(fired, "{name} {failure:?}");
+            let error = result.unwrap_err();
+            assert!(WRITE_LEFT.take().is_none(), "{name} {failure:?}");
+            assert!(!FAIL_NEXT_SYNC.take(), "{name} {failure:?}");
+            if matches!(failure, Failure::CancelWhileChecking) {
+                assert_eq!(error, ArchiveError::Cancelled, "{name}");
+            }
+            if matches!(failure, Failure::DestinationTaken) {
+                assert_eq!(fs::read(&target).unwrap(), b"keep");
+                only(&output.0, &[&name]);
+            } else {
+                only(&output.0, &[]);
+            }
+            assert_eq!(fs::read(&inputs[0]).unwrap(), b"field notes\n".repeat(200));
+            assert_eq!(fs::read(&inputs[1]).unwrap(), b"second");
+        }
+    }
+}
+
+#[test]
+fn a_changed_or_replaced_disk_input_invalidates_a_spilled_plan() {
+    for replace in [false, true] {
+        let source = Folder::new();
+        let inputs = [input(&source), source.write("z.txt", b"second")];
+        let output = Folder::new();
+        let mut changed = false;
+        let error = creation_with_progress(
+            &tar_options(TarVariant::Pax, None),
+            &inputs,
+            &output.path("notes.tar"),
+            &CancellationToken::new(),
+            &mut |p| {
+                if p.phase == CreatePhase::Writing && !changed {
+                    if replace {
+                        fs::rename(&inputs[0], source.path("moved")).unwrap();
+                        fs::write(&inputs[0], b"x".repeat(2400)).unwrap();
+                    } else {
+                        fs::write(&inputs[0], b"changed").unwrap();
+                    }
+                    changed = true;
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(changed);
+        assert!(
+            matches!(error, ArchiveError::InputUnavailable { .. }),
+            "{error:?}"
+        );
+        only(&output.0, &[]);
+    }
+}
+
 #[test]
 fn the_read_back_refuses_a_damaged_created_stage() {
     for compression in [None, Some(StreamFormat::Gzip), Some(StreamFormat::Xz)] {
@@ -87,7 +208,7 @@ fn the_read_back_refuses_a_damaged_created_stage() {
             let target = output.path(&format!("notes.{}", options.format.extension()));
             before_next_verify(move |stage| damage.apply(compression.is_some(), stage));
             let error = create_archive(
-                &plan(&[input]),
+                &plan(std::slice::from_ref(&input)),
                 &target,
                 &options,
                 &StreamLimits::default(),
@@ -98,6 +219,21 @@ fn the_read_back_refuses_a_damaged_created_stage() {
             assert!(
                 matches!(error, ArchiveError::InvalidArchive(_)),
                 "{compression:?} {damage:?}: read-back must refuse the damaged stage"
+            );
+            only(&output.0, &[]);
+
+            before_next_verify(move |stage| damage.apply(compression.is_some(), stage));
+            let error = creation_with_progress(
+                &options,
+                &[input],
+                &target,
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap_err();
+            assert!(
+                matches!(error, ArchiveError::InvalidArchive(_)),
+                "{error:?}"
             );
             only(&output.0, &[]);
         }
