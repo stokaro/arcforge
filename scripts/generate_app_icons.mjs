@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {documentSvg} from './icons/documents.mjs';
 import {linuxThemes} from './icons/linux-themes.mjs';
+import {folderSvg, folderResource} from './icons/windows-folders.mjs';
 
 const {values} = parseArgs({options: {
     'llvm-rc': {type: 'string', default: 'llvm-rc'},
@@ -16,6 +17,7 @@ const {values} = parseArgs({options: {
     'platform': {type: 'string', default: 'all'},
     'kit': {type: 'string'},
     'linux-themes': {type: 'string'},
+    'windows-folders': {type: 'string'},
 }});
 const target = values['unpacker-only'] ? 'macos' : values.platform;
 if (!['all', 'macos', 'linux', 'windows', 'web'].includes(target)) throw Error('Unknown platform ' + target);
@@ -137,9 +139,45 @@ function windows() {
         save(join(temp, file), iconDirectory(px => fileIcon(ext, px)));
         resources.push(`${resource} ICON "${file}"`);
     }
+    // Append the second family so existing group IDs and image order stay stable.
+    for (const group of groups) {
+        const id = folderResource(group.resource);
+        const file = id + '.ico';
+        save(join(temp, file), iconDirectory(px => png(folderSvg(group, group.primary, px), px)));
+        resources.push(`${id} ICON "${file}"`);
+    }
     save(join(temp, 'arcforge.rc'), resources.join('\n') + '\n');
     execFileSync(values['llvm-rc'], ['/fo', 'arcforge.res', 'arcforge.rc'], {cwd: temp});
     copyFileSync(join(temp, 'arcforge.res'), join(brand, 'arcforge.res'));
+}
+
+function windowsGallery(root, documentFolder) {
+    const planes = [...sizes, 512, 1024];
+    const assets = (dir, ext) => ({
+        png: Object.fromEntries(planes.map(px => [px, dir + '/' + ext + '/' + px + '.png'])),
+        svg: dir + '/' + ext + '/' + ext + '.svg',
+        ico: dir + '/' + ext + '/' + ext + '.ico',
+    });
+    const library = Array.from(documents, ([ext, group]) => [ext, {
+        primary: group.primary,
+        folders: assets('Formats', ext),
+        documents: assets(documentFolder, ext),
+    }]);
+    const template = readFileSync(new URL('./icons/windows-folders.html', import.meta.url), 'utf8');
+    save(join(root, 'index.html'), template.replace('__CATALOG__', JSON.stringify(library))
+        .replace('__SIZES__', JSON.stringify(planes)));
+}
+
+function windowsFolders(root) {
+    for (const [ext, group] of documents) {
+        const dir = join(root, ext);
+        const render = px => png(folderSvg(group, ext, px), px);
+        save(join(dir, ext + '.svg'), folderSvg(group, ext));
+        save(join(dir, ext + '-small.svg'), folderSvg(group, ext, 16));
+        save(join(dir, ext + '-compact.svg'), folderSvg(group, ext, 32));
+        save(join(dir, ext + '.ico'), iconDirectory(render));
+        for (const px of [...sizes, 512, 1024]) save(join(dir, px + '.png'), render(px));
+    }
 }
 
 function linux() {
@@ -184,6 +222,8 @@ function exportKit() {
         }
     }
     linuxThemes(join(kit, 'Linux', 'Themes'), brand, documents);
+    windowsFolders(join(kit, 'Windows', 'Formats'));
+    windowsGallery(join(kit, 'Windows'), '../Documents');
     const template = readFileSync(new URL('./icons/gallery.html', import.meta.url), 'utf8');
     save(join(kit, 'index.html'), template.replace('__EXTENSIONS__', JSON.stringify([...documents.keys()])));
     apple('ArcForge', join(kit, 'macOS/ArcForge'));
@@ -224,7 +264,17 @@ function exportKit() {
     }
 }
 try {
-    if (values['linux-themes']) {
+    if (values['windows-folders']) {
+        const root = resolve(values['windows-folders']);
+        windowsFolders(join(root, 'Formats'));
+        for (const ext of documents.keys()) {
+            const dir = join(root, 'Documents', ext);
+            save(join(dir, ext + '.svg'), vector(ext, 128));
+            save(join(dir, ext + '.ico'), iconDirectory(px => fileIcon(ext, px)));
+            for (const px of [...sizes, 512, 1024]) save(join(dir, px + '.png'), fileIcon(ext, px));
+        }
+        windowsGallery(root, 'Documents');
+    } else if (values['linux-themes']) {
         linuxThemes(resolve(values['linux-themes']), brand, documents);
     } else if (kit) {
         mkdirSync(kit, {recursive: true});

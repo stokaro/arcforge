@@ -816,6 +816,28 @@ fn document_icons_reject_a_missing_windows_format_even_if_the_app_icon_is_intact
 }
 
 #[test]
+fn document_icons_need_a_folder_alternative_for_each_windows_class() {
+    let dir = icon_fixture("windows");
+    let file = dir.0.join("assets/brand/arcforge.res");
+    let mut bytes = fs::read(&file).unwrap();
+    // Rename only the alternate group for ZIP, leaving its document intact.
+    if let Some(at) = bytes
+        .windows(8)
+        .position(|w| w == [255, 255, 14, 0, 255, 255, 201, 0])
+    {
+        bytes[at + 6] = 200;
+        fs::write(file, bytes).unwrap();
+    }
+    let reason = icons::verify_inputs(&dir.0, "windows", Variant::Full)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        reason.contains("arcforge.res") && reason.contains("201"),
+        "{reason}"
+    );
+}
+
+#[test]
 fn document_icons_reject_an_incomplete_windows_app_directory() {
     let dir = icon_fixture("windows");
     let file = dir.0.join("assets/brand/ArcForge.ico");

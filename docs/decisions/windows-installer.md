@@ -101,6 +101,23 @@ Contract: [Windows installer](../release.md#windows-installer).
    change notification, because that takes custom action code; a program
    that read the Open with lists before the installation may show ArcForge
    only after it restarts.
+   In File Explorer, archives associated with ArcForge use yellow zipped
+   folders by default. **Settings → Formats → File Explorer icons** switches
+   the current user's installed ArcForge classes to **Documents** or back.
+   The per-machine installation retains the installer default. A portable
+   copy has no registration to change. Neither case creates a shadow key
+   in the user's profile. Windows may cache an icon until Explorer refreshes.
+
+   The installer reads the previous style marker and ZIP icon during
+   AppSearch. Only an installation that offered the choice and still uses
+   the document resource for ZIP selects series 1 on upgrade or repair.
+   Older installs that always showed documents get the new series 2.
+   Only the two literal series numbers can reach the formatted resource
+   value. The executable path always comes from the current install folder.
+   The setting changes no extension, command, application or preview handler.
+   See [the adapter boundary](../../crates/platform-windows/README.md) and
+   [Windows file icons](../design/icons.md#windows-file-explorer).
+
 7. **Upgrades replace the whole product inside one transaction.**
    `MajorUpgrade` removes the old version after `InstallInitialize`, so a
    failed upgrade rolls back to the old version. Equal versions upgrade each

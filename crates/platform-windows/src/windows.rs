@@ -1274,6 +1274,7 @@ pub(super) fn open_with(
     Ok(())
 }
 
+pub(super) mod archive_icons;
 mod default_apps;
 mod notification;
 mod reveal;

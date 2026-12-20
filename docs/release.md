@@ -562,6 +562,11 @@ document the old behavior.
 The macOS document declarations reference format-specific ICNS files.
 On Windows the MSI uses stable icon group identifiers in the executable
 for file associations. The main executable retains the first icon group.
+The [Windows file icon styles](design/icons.md#windows-file-explorer) occupy
+groups 101–156 (documents) and 201–256 (zipped folders, the default).
+Each pair has the same 17 sizes, from 16 to 256 px. The per-user MSI
+retains a document choice across upgrades. Check both resource families,
+a first installation and upgrades with and without a previous style choice.
 The Linux package installs MIME artwork with the application icons in
 `hicolor`. Active desktop themes take precedence. These assets do not
 override the user's application choices. TAR.BZ2 uses the same artwork for

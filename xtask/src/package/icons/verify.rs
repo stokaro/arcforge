@@ -224,8 +224,10 @@ fn windows_resources(mut data: &[u8], ico: &[&[u8]]) -> Result<()> {
             .next()
             .ok_or("missing resource ID")?
             .parse::<u16>()?;
-        if !ids.insert(id) {
-            return Err(format!("duplicate group {id} in documents.txt").into());
+        // A missing second family would leave broken icons after a switch.
+        // Only the hundreds digit changes between the two installer series.
+        if !(101..200).contains(&id) || !ids.insert(id) || !ids.insert(id + 100) {
+            return Err(format!("invalid or duplicate group {id} in documents.txt").into());
         }
     }
     for id in ids {

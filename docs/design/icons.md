@@ -138,7 +138,25 @@ The existing arch and ingot are a baseline. The new design should make
 compression and extraction visible in one gesture. Keep the identity
 legible when the system removes color or reduces the icon to a few pixels.
 The arc, color and industrial finish are useful points of continuity.
-On December 20, 2026 the owner confirmed the orange Curl for ArcForge, the teal Curl for Unpacker Free and document icons by format. The square Breeze icons are an optional KDE theme. The Windows follow-up offers a yellow zipped folder with the same mark and the format name.
+On December 20, 2026 the owner confirmed the orange Curl for ArcForge, the teal Curl for Unpacker Free and document icons by format. The square Breeze icons are an optional KDE theme.
+
+### Windows File Explorer
+
+On December 21 the owner chose zipped folders for Windows after comparing
+LZMA and ZZ documents with native ZIP folders in the same Explorer window.
+In a grid, the yellow folder tab and continuous silver zipper identify an
+archive first. The Curl sits above the teeth, opposite the pull. Larger
+sizes have the format name below the zipper in the document family's color.
+At 16–30 px the mark grows and the letters disappear. Long names need
+at least 44 px. The outline, gradients, slider, teeth and lettering are
+original vector artwork. No Windows artwork is redistributed.
+
+**Settings → Formats → File Explorer icons** lets a user of the per-user MSI
+choose **Zipped folders** or **Documents**. Both use the same extensions
+and open commands. The [installer decision](../decisions/windows-installer.md)
+explains upgrade handling and the [brand kit](../../assets/brand/README.md#windows-file-explorer)
+includes an offline comparison with both styles. This is separate from the
+application icon, desktop shortcuts and macOS and Linux document artwork.
 
 A new mark means new store icons and a new DMG background as well; the
 production work in #863 covers them. Store screenshots show the app window

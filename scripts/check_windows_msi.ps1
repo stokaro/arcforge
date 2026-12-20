@@ -951,12 +951,12 @@ function Assert-DefaultsKept($Before, $After, [string]$Stage, [switch]$Exact) {
 }
 
 # The expected data of an MSI registry value, resolved for a folder.
-function Resolve-Data([string]$Value, [string]$Folder) {
+function Resolve-Data([string]$Value, [string]$Folder, [int]$IconSeries) {
     if ($null -eq $Value) { return '' }
     if ($Value -match '^#(\d+)$') { return [int]$Matches[1] }
-    $Value.Replace('[INSTALLFOLDER]', $Folder)
+    $Value.Replace('[INSTALLFOLDER]', $Folder).Replace('[IconSeries]', [string]$IconSeries)
 }
-function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
+function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned, [int]$IconSeries = 2) {
     $present = @(); $missing = @(); $wrong = @()
     foreach ($row in $Expected) {
         # The installer leaves such an extension to its handler, so neither
@@ -973,7 +973,7 @@ function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
         $present += "$($row[1])\$name"
         if ($Folder -and $withheld) { $wrong += "$($row[1])\$name beside the type's default" }
         if ($Folder) {
-            $expected = Resolve-Data $row[3] $Folder
+            $expected = Resolve-Data $row[3] $Folder $IconSeries
             if ("$actual" -ne "$expected") { $wrong += "$($row[1])\$name = '$actual', expected '$expected'" }
         }
     }
@@ -985,8 +985,8 @@ function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
     ) | Where-Object { Test-Path -LiteralPath "$($Hives[$Hive])\$_" })
     [ordered]@{ present = $present; missing = $missing; wrong = $wrong; keys = $keys }
 }
-function Assert-Registered([string]$Hive, [string]$Folder) {
-    $state = Get-OwnedState $Hive $Folder
+function Assert-Registered([string]$Hive, [string]$Folder, [int]$IconSeries = 2) {
+    $state = Get-OwnedState $Hive $Folder -IconSeries $IconSeries
     Assert ($state.missing.Count -eq 0) "Missing $Hive registrations: $($state.missing -join '; ')"
     # A per-machine installation gives way to the machine's handler only.
     $othersHeld = if ($Hive -eq 'machine') { $PreviewedByMachine } else { $PreviewedByOthers }
@@ -1922,6 +1922,13 @@ Invoke-Check 'explorer-previews-installed' {
     if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
     $older = Invoke-Msiexec "/i `"$OlderMsi`"" 'explorer-older'
     Assert ($older.exit_code -eq 0) "Installation returned $($older.exit_code)."
+    # A legacy per-user installation had documents but no style choice.
+    # An upgrade should install the new default rather than pinning those.
+    $iconKey = 'HKCU:\Software\Classes\ArcForge.zip\DefaultIcon'
+    $oldIcon = Get-Value $iconKey ''
+    Assert ($oldIcon.EndsWith(',-201')) 'Fresh installs must use zipped folders.'
+    Set-Item -LiteralPath $iconKey -Value ($oldIcon -replace ',-201$', ',-101')
+    Remove-ItemProperty -LiteralPath 'HKCU:\Software\Stokaro\ArcForge' -Name 'ArchiveIconStyles'
     $seen = Test-ExplorerPreview 'user' $UserPrograms "/i `"$Msi`""
     Compare-Inventory (Get-Inventory $UserPrograms) $BundleInventory
     Assert-Registered 'user' ($UserPrograms + '\') | Out-Null
@@ -2056,6 +2063,16 @@ function Test-UpgradeKeepsChoices([string]$Context, [string]$Folder) {
     $product = Get-Single
     Assert ($product.version -eq $OlderVersion -and $product.location.TrimEnd('\') -eq $Folder) "The older version $($product.version) went to $($product.location)."
     Assert (Get-PathEntries $scope | Where-Object { $_.TrimEnd('\') -eq $Folder }) "The older version did not add $Folder to the $scope PATH."
+    # Reproduce a document preference in the user installation. Old
+    # packages without the style marker are covered separately.
+    $iconSeries = 2
+    if (-not $machine) {
+        $key = 'HKCU:\Software\Classes\ArcForge.zip\DefaultIcon'
+        $defaultIcon = Get-Value $key ''
+        Assert ($defaultIcon.EndsWith(',-201')) 'ZIP did not start as a zipped folder.'
+        Set-Item -LiteralPath $key -Value ($defaultIcon -replace ',-201$', ',-101')
+        $iconSeries = 1
+    }
     $upgrade = Invoke-Msiexec "/i `"$Msi`"$perMachine" "$Context-upgrade-without-choices"
     Assert ($upgrade.exit_code -eq 0) "The upgrade returned $($upgrade.exit_code)."
     $product = Get-Single
@@ -2067,7 +2084,7 @@ function Test-UpgradeKeepsChoices([string]$Context, [string]$Folder) {
     $entries = @(Get-PathEntries $scope | Where-Object { $_.TrimEnd('\') -eq $Folder })
     Assert ($entries.Count -eq 1) "The $scope PATH lists $Folder $($entries.Count) times after the upgrade."
     Assert ((Get-ShortcutTarget $shortcut) -eq (Join-Path $Folder 'arcforge.exe')) 'The shortcut does not reach the kept folder.'
-    Assert-Registered $Context ($Folder + '\') | Out-Null
+    Assert-Registered $Context ($Folder + '\') -IconSeries $iconSeries | Out-Null
     $remove = Invoke-Msiexec "/x `"$Msi`"" "$Context-upgrade-uninstall"
     Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
     Assert-Removed $Folder $shortcut

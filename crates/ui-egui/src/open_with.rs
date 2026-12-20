@@ -69,6 +69,54 @@ impl PendingChooser {
     }
 }
 
+/// Appearance of the installed archive types in the system file manager.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArchiveIconStyle {
+    Documents,
+    ZippedFolders,
+}
+
+/// Shared by the Settings windows in this process. A change to the
+/// installed types invalidates other windows' snapshots, including on
+/// failure (a partial rollback may have left mixed styles).
+pub struct ArchiveIconPicker {
+    apply: fn(Option<ArchiveIconStyle>) -> Result<Option<ArchiveIconStyle>, String>,
+    revision: std::sync::atomic::AtomicU64,
+}
+
+impl ArchiveIconPicker {
+    /// None reads the installed style, Some changes it. Return None if the
+    /// types have different styles. Called on a worker thread.
+    pub const fn new(
+        apply: fn(Option<ArchiveIconStyle>) -> Result<Option<ArchiveIconStyle>, String>,
+    ) -> Self {
+        Self {
+            apply,
+            revision: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(crate) fn run(
+        &self,
+        choice: Option<ArchiveIconStyle>,
+    ) -> (u64, Result<Option<ArchiveIconStyle>, String>) {
+        let before = self.revision();
+        let outcome = (self.apply)(choice);
+        let change = u64::from(choice.is_some());
+        if change != 0 {
+            self.revision
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+        // If another window changed the registry during our operation,
+        // our result is stale too. The next frame will request a read.
+        (before.wrapping_add(change), outcome)
+    }
+}
+
 /// The platform's applications for a file type. `list` and `open` run on
 /// worker threads, never during a frame.
 pub trait Applications: Send + Sync {
@@ -105,6 +153,11 @@ pub trait Applications: Send + Sync {
     /// Whether `application` is ArcForge.
     fn is_arcforge(&self, _application: &Application) -> bool {
         false
+    }
+
+    /// Present only on platforms that offer per-user archive icon styles.
+    fn archive_icon_picker(&self) -> Option<&'static ArchiveIconPicker> {
+        None
     }
 
     /// How the platform lets ArcForge become the default application.

@@ -177,7 +177,8 @@ pub use open_path::{
     OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
 };
 pub use open_with::{
-    Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
+    Application, Applications, ArchiveIconPicker, ArchiveIconStyle, Chooser, ChooserFuture,
+    ChooserOutcome, DefaultChange,
 };
 pub use post_actions::SharedPostActionHost;
 pub use preferences::settings_path;
@@ -1847,6 +1848,7 @@ impl ArchiveWorkspace {
         self.save_opened_recent_archive(context);
         self.poll_transfers(context);
         self.poll_post_actions(context);
+        self.poll_closed_icon_change(context);
     }
 
     /// The window title for Windows and Linux, where the title bar is the
