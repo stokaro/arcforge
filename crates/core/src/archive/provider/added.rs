@@ -788,13 +788,14 @@ fn read_all(
     let mut hasher = Hasher::new();
     let expected_sha256 = input.saved_child_sha256();
     let mut sha256 = expected_sha256.map(|_| Sha256::new());
-    let mut buffer = vec![0_u8; CHUNK];
     let mut total = 0_u64;
     // One byte more than staged shows a file that grew.
     let allowance = input
         .size
         .checked_add(1)
         .ok_or_else(|| ArchiveError::LimitExceeded("staged file length".into()))?;
+    // A small member needs room for its bytes and the growth check.
+    let mut buffer = vec![0_u8; allowance.min(CHUNK as u64) as usize];
     let mut limited = Read::by_ref(file).take(allowance);
     loop {
         check_control()?;
@@ -879,6 +880,41 @@ fn changed(input: &StagedInput) -> ArchiveError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_buffers_still_check_for_an_extra_byte_and_read_the_last_block() {
+        let path =
+            std::env::temp_dir().join(format!("arcforge-read-boundary-{}", std::process::id()));
+        for size in [0, 1, CHUNK - 1, CHUNK, CHUNK + 1] {
+            let data = vec![3; size];
+            std::fs::write(&path, &data).unwrap();
+            let input = StagedInput::new_for_test(path.clone());
+            let mut chunks = Vec::new();
+            let crc = read_all(
+                &mut File::open(&path).unwrap(),
+                &input,
+                &|| Ok(()),
+                |bytes| {
+                    assert!(!bytes.is_empty() && bytes.len() <= CHUNK);
+                    chunks.extend_from_slice(bytes);
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(chunks, data);
+            assert_eq!(crc, crc32fast::hash(&data));
+
+            let mut longer = data;
+            longer.push(4);
+            std::fs::write(&path, &longer).unwrap();
+            let error = read_all(&mut File::open(&path).unwrap(), &input, &|| Ok(()), |_| {
+                Ok(())
+            })
+            .unwrap_err();
+            assert!(matches!(error, ArchiveError::InputUnavailable { .. }));
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn a_file_with_another_length_than_staged_is_refused_while_it_is_read() {
