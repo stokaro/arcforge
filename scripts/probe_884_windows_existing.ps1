@@ -71,7 +71,7 @@ function Inspect([string]$name, [scriptblock]$body) {
         Write-Warning $msg
         $obs.errors += $msg
         Save-View "problem-$name"
-        Send-Chord 0 'Escape'
+        if ([ArcForgeDesktop]::ForegroundIsProcess($app.Id)) { Send-Chord 0 'Escape' }
     }
 }
 function Focus-Window([IntPtr]$h) {
@@ -197,6 +197,14 @@ Inspect 'extract' {
         $p=[ArcForgeDesktop]::Find($app.Id,'Choose a folder for extraction',$true)
         if ($p -ne [IntPtr]::Zero) { $p }
     } 9
+    # The disposable ARM image can put its WSL update offer in front of
+    # the shell picker. Leave it alone until its countdown has elapsed.
+    Start-Sleep -Seconds 5
+    $until = [DateTime]::UtcNow.AddSeconds(88)
+    while (Get-Process -Name wsl -ErrorAction SilentlyContinue) {
+        if ([DateTime]::UtcNow -gt $until) { throw 'WSL prompt did not time out' }
+        Start-Sleep -Milliseconds 750
+    }
     Focus-Window $pick
     Save-UI '15-folder'
     $h=[ArcForgeDesktop]::GetForegroundWindow()

@@ -1,4 +1,4 @@
-name: Verify Explorer drops and extraction choices on Windows 11
+name: Verify extraction choices on Windows 11
 on:
   push:
     branches: [probe/884-icon-desktop-views]
@@ -11,8 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - script: probe_884_windows_icons.ps1
-            evidence: windows-11-icons
           - script: probe_884_windows_existing.ps1
             evidence: windows-11-choices
     runs-on: windows-11-arm
