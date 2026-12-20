@@ -2,7 +2,8 @@ name: Probe completion alerts (temporary)
 
 # Issue #785 on hosted Windows desktops: notifications turned on, the
 # notification after a new archive, its click, the icon in the notification
-# area, and Do Not Disturb. Uses the packages of a green CI run of main.
+# area, and Do Not Disturb. Uses the packages of a green CI run of main, or
+# a release build of a commit that has a fix.
 
 on:
   push:
@@ -14,10 +15,13 @@ on:
         required: true
         type: string
       mode:
-        description: recon (settings only) or full (issue steps)
+        description: recon (settings only), full (issue steps with the CI packages) or build (issue steps with a build of build_ref)
         type: choice
-        options: [recon, full]
-        default: full
+        options: [recon, full, build]
+        default: build
+      build_ref:
+        description: Commit built and tested in build mode
+        type: string
 
 permissions:
   contents: read
@@ -35,7 +39,7 @@ jobs:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 120
     defaults:
       run:
         shell: pwsh
@@ -43,7 +47,8 @@ jobs:
       TARGET: ${{ matrix.target }}
       # A push runs with these.
       CI_RUN: ${{ inputs.ci_run || '50488198367' }}
-      MODE: ${{ inputs.mode || 'full' }}
+      MODE: ${{ inputs.mode || 'build' }}
+      BUILD_REF: ${{ inputs.build_ref || '4dcbb043a0ae56a1f1cb70fc1d0fa439eb756434' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +67,29 @@ jobs:
       - name: Run the steps of the issue
         if: env.MODE == 'full'
         run: ./scripts/check_windows_completion_alerts.ps1 -Package "$env:RUNNER_TEMP/package" -Target $env:TARGET -Output "$env:RUNNER_TEMP/evidence/full" -CiRun $env:CI_RUN
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.MODE == 'build'
+        with:
+          ref: ${{ env.BUILD_REF }}
+          path: source
+          persist-credentials: false
+      - name: Build the desktop program
+        if: env.MODE == 'build'
+        working-directory: source
+        env:
+          # A release build as packaged, without the slow link-time steps.
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p arcforge --bin arcforge --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git rev-parse HEAD
+      - name: Run the steps of the issue with the build
+        if: env.MODE == 'build'
+        working-directory: source
+        run: ./scripts/check_windows_completion_alerts.ps1 -Program "$env:GITHUB_WORKSPACE/source/target/release/arcforge.exe" -Target $env:TARGET -Output "$env:RUNNER_TEMP/evidence/build"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
