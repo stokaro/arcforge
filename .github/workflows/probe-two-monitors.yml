@@ -2,7 +2,10 @@ name: Probe two monitors
 
 # Manual test #683 on hosted runners: a virtual second monitor at 150%
 # beside the 100% one. `package` replays ArcForge's package from a CI run
-# of main; `source` builds this branch and replays that build.
+# of main; `source` builds a commit of this branch and replays that build:
+# `fixed` is this branch's head, `winit-only` the commit before it, which
+# has winit's placement fix without the size keeper's wait for the end of
+# a move.
 on:
   workflow_dispatch:
     inputs:
@@ -27,23 +30,33 @@ jobs:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             second: 3840x2160
-            build: package
-          - runner: windows-2025
-            target: x86_64-pc-windows-msvc
-            second: 3840x2160
             build: source
+            variant: fixed
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             second: 1920x1080
             build: source
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            second: 3840x2160
-            build: package
+            variant: fixed
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
             second: 3840x2160
             build: source
+            variant: fixed
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            second: 3840x2160
+            build: source
+            variant: winit-only
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            second: 1920x1080
+            build: source
+            variant: winit-only
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            second: 3840x2160
+            build: source
+            variant: winit-only
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     defaults:
@@ -54,10 +67,22 @@ jobs:
       CI_RUN: ${{ inputs.ci_run || '50488198367' }}
       GH_TOKEN: ${{ github.token }}
       RUSTUP_TOOLCHAIN: 1.100.1
+      WINIT_COMMIT: 5250787f917ac57b1398670d874e0d2fe77ed8be
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Check out the commit with winit's fix only
+        if: matrix.variant == 'winit-only'
+        run: |
+          $parent = git rev-parse HEAD~1
+          git checkout --quiet $parent -- apps crates Cargo.toml Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the parent commit.' }
+          "ARCFORGE_SOURCE_COMMIT=$parent" >> $env:GITHUB_ENV
+      - name: Name the commit under test
+        if: matrix.variant != 'winit-only'
+        run: '"ARCFORGE_SOURCE_COMMIT=$env:GITHUB_SHA" >> $env:GITHUB_ENV'
       - name: Download and unpack the package
         if: matrix.build == 'package'
         run: |
@@ -85,18 +110,29 @@ jobs:
         if: matrix.build == 'source'
         run: |
           $evidence = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/evidence"
-          cargo test --locked --target $env:TARGET -p arcforge-platform-windows scale
-          if ($LASTEXITCODE -ne 0) { throw 'The platform tests failed.' }
           cargo test --locked --target $env:TARGET -p arcforge window_size
           if ($LASTEXITCODE -ne 0) { throw 'The window size tests failed.' }
           cargo build --locked -p arcforge --target $env:TARGET
           if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
           $exe = (Resolve-Path "target/$env:TARGET/debug/arcforge.exe").Path
-          [ordered]@{ build = 'source'; commit = $env:GITHUB_SHA; profile = 'debug'
+          [ordered]@{ build = 'source'; variant = '${{ matrix.variant }}'; commit = $env:ARCFORGE_SOURCE_COMMIT; winit = $env:WINIT_COMMIT; profile = 'debug'
             application_sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json | Set-Content -LiteralPath "$evidence/package.json"
           "ARCFORGE_APP=$exe" >> $env:GITHUB_ENV
-          "ARCFORGE_PRODUCT_COMMIT=$env:GITHUB_SHA" >> $env:GITHUB_ENV
+          "ARCFORGE_PRODUCT_COMMIT=$env:ARCFORGE_SOURCE_COMMIT" >> $env:GITHUB_ENV
+      # winit's unit tests run only on Windows; the geometry of its DPI change
+      # placement is tested here, at the commit that ArcForge pins.
+      - name: Test winit's DPI change placement
+        if: matrix.variant == 'fixed' && matrix.second == '3840x2160'
+        run: |
+          git clone --quiet --filter=blob:none https://github.com/stokaro/winit "$env:RUNNER_TEMP/winit"
+          git -C "$env:RUNNER_TEMP/winit" checkout --quiet $env:WINIT_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out winit.' }
+          Push-Location "$env:RUNNER_TEMP/winit"
+          cargo test --target $env:TARGET --lib platform_impl::platform::dpi 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/evidence/winit-tests.txt"
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw 'The winit tests failed.' }
       # The Windows 11 image opens a console that offers to install WSL some
       # minutes after sign-in; it takes the foreground from the replay.
       - name: Keep the WSL installer prompt from starting
@@ -121,6 +157,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: two-monitors-${{ matrix.target }}-${{ matrix.second }}-${{ matrix.build }}
+          name: two-monitors-${{ matrix.target }}-${{ matrix.second }}-${{ matrix.variant }}
           path: ${{ runner.temp }}/evidence
           retention-days: 30

@@ -874,6 +874,16 @@ impl NativeShell {
         self.title_bar.is_some()
     }
 
+    /// Whether the user is moving or resizing the main window by its frame.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn window_moving(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(band) = &self.title_bar {
+            return band.moving();
+        }
+        false
+    }
+
     #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
     pub(crate) fn request_inner_size(
         &self,
