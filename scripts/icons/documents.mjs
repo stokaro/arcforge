@@ -147,3 +147,42 @@ export function documentSvg({glyph, tint}, extension, size = 128) {
 </svg>
 `.replace(/^ +$\n/gm, '');
 }
+
+// Alternative for a Breeze desktop. The compact monochrome square keeps
+// the zipper and the pull. Larger squares also carry the format and color.
+export function zippedTile({tint}, extension, size) {
+    const ink = tar[extension] || '#' + tint;
+    const label = extension.toUpperCase();
+    if (size === 16 || size === 22) {
+        const pad = (size - 16) / 2;
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+  <style id="current-color-scheme">.ColorScheme-Text { color:#38424a; }</style>
+  <g class="ColorScheme-Text" fill="currentColor">
+    <path fill-rule="evenodd" d="M1 1H${size-1}V${size-1}H1ZM2 2V${size-2}H${size-2}V2Z"/>
+    <path transform="translate(${pad} 0)" fill-rule="evenodd" d="M7 2H9V3H7ZM6 3H8V4H6ZM8 4H10V5H8ZM6 5H8V6H6ZM7 6H9L11 11H5ZM7.5 8L7 10H9L8.5 8Z"/>
+  </g>
+</svg>
+`;
+    }
+    const showLabel = size >= 32;
+    const s = showLabel ? 1 : 1.4;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="top" x1="0" x2="0.35" y1="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".21"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="12" width="112" height="112" rx="8" fill="#000" opacity=".1"/>
+  <rect x="8" y="8" width="112" height="112" rx="8" fill="${ink}"/>
+  <rect x="8" y="8" width="112" height="112" rx="8" fill="url(#top)"/>
+  <g transform="translate(64 8) scale(${s})">
+    <path fill="#14222d" opacity=".30" d="M-14 0H14V47H-14Z"/>
+    <path fill="#fff" d="M-12 0H2V7H-12ZM-2 8H12V15H-2ZM-12 16H2V23H-12ZM-2 24H12V31H-2Z"/>
+    <path fill="#15222a" opacity=".18" d="M-11 38H11L23 73H-23Z"/>
+    <path fill="#ffd465" fill-rule="evenodd" d="M-10 34H10L21 62Q23 70 15 70H-15Q-23 70-21 62ZM-7 54Q-12 54-12 59Q-12 63-7 63H7Q12 63 12 59Q12 54 7 54Z"/>
+    <rect x="-5" y="28" width="10" height="17" rx="4" fill="#fff2b1"/>
+  </g>
+  ${showLabel ? lettering(label) : ''}
+</svg>
+`;
+}

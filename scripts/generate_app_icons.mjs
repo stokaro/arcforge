@@ -8,12 +8,14 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {documentSvg} from './icons/documents.mjs';
+import {linuxThemes} from './icons/linux-themes.mjs';
 
 const {values} = parseArgs({options: {
     'llvm-rc': {type: 'string', default: 'llvm-rc'},
     'unpacker-only': {type: 'boolean'},
     'platform': {type: 'string', default: 'all'},
     'kit': {type: 'string'},
+    'linux-themes': {type: 'string'},
 }});
 const target = values['unpacker-only'] ? 'macos' : values.platform;
 if (!['all', 'macos', 'linux', 'windows', 'web'].includes(target)) throw Error('Unknown platform ' + target);
@@ -181,6 +183,7 @@ function exportKit() {
             }
         }
     }
+    linuxThemes(join(kit, 'Linux', 'Themes'), brand, documents);
     const template = readFileSync(new URL('./icons/gallery.html', import.meta.url), 'utf8');
     save(join(kit, 'index.html'), template.replace('__EXTENSIONS__', JSON.stringify([...documents.keys()])));
     apple('ArcForge', join(kit, 'macOS/ArcForge'));
@@ -221,7 +224,9 @@ function exportKit() {
     }
 }
 try {
-    if (kit) {
+    if (values['linux-themes']) {
+        linuxThemes(resolve(values['linux-themes']), brand, documents);
+    } else if (kit) {
         mkdirSync(kit, {recursive: true});
         exportKit();
     } else {

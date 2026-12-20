@@ -41,6 +41,33 @@ node scripts/generate_app_icons.mjs --llvm-rc /path/to/llvm-rc
 
 The first command creates a searchable offline gallery, masters and per-size exports. The second regenerates the shipping files. The kit includes a 17-size Windows ICO from 16 to 256 px, the standard macOS 1× and 2× iconset representations, scalable Linux artwork, favicons, and four SVG drawings for every suffix. Open `index.html` in the kit to inspect the results. The gallery selects the drawing by its width in CSS pixels (small below 32, compact at 32, medium at 48 and full at 96). The browser renders the vector at the display’s pixel density. The PNG files retain their exact pixel dimensions for export. The browser-tab ICO intentionally contains only the small sizes.
 
+## Optional Linux icon themes
+
+If Files or Dolphin shows the desktop's archive icons, the active theme
+found them before it needed `hicolor`. Installing ArcForge, choosing a
+default app and selecting an icon theme are independent actions.
+
+The kit includes `Linux/Themes`. Choose **ArcForge Adwaita** or **ArcForge
+Breeze** for the document artwork. **ArcForge Breeze Zip** is a comparison
+based on [KDE's archive shape](https://develop.kde.org/hig/icons/colorful/mimetype/).
+It uses a square with a zipper, monochrome at 16 and 22 px. Each theme
+supplies only the archive MIME icons and inherits everything else. The
+packages carry the fallback artwork. They do not select a theme for you.
+
+Copy one theme folder to `$XDG_DATA_HOME/icons/` (usually
+`~/.local/share/icons/`) and choose it in GNOME Tweaks or Plasma System
+Settings. Reopen Files or Dolphin. The override applies to those file
+types for the whole desktop, even for files opened with another app.
+To undo, choose the previous theme and remove the folder you added.
+
+Rebuild these optional themes alone and check their MIME names and sizes
+with Node.js 24.
+
+```sh
+node scripts/generate_app_icons.mjs --linux-themes /path/to/Themes
+node --test scripts/icons/linux-themes.test.mjs
+```
+
 ## Provenance
 
 The [production prompts](guide/art/sources.md) record the date, inputs and outputs for the two characters and enamel study. ChatGPT's embedded image provenance identifies `gpt-image`. See OpenAI's [EU terms of use](https://openai.com/policies/eu-terms-of-use/) and [terms of use](https://openai.com/policies/terms-of-use/) for output and similarity provisions. Keep the original rasters for exact reproduction. No competing app's art was incorporated into the new marks. The wordmark, shell motifs, SVG characters, document outlines and pictograms were drawn for ArcForge. The app screenshots belong to the [desktop gallery](../../screenshots/desktop-workspace/README.md).
