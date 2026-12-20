@@ -15,6 +15,7 @@ using System.Runtime.InteropServices;
 using System.ComponentModel;
 
 public static class IconView {
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int amount, UIntPtr extra);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int action);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -92,28 +93,24 @@ function View-Controls([IntPtr]$h,[string]$name) {
 }
 @'
 from pathlib import Path
-import bz2, gzip, lzma, zlib, tarfile, zipfile, sys
-a = Path(sys.argv[1])
-payload = b"ArcForge test file.\n"*15
-with zipfile.ZipFile(a/"Studio Pack.zip","w",zipfile.ZIP_DEFLATED) as z:
- z.write("assets/brand/macos/ArcForge.icon/Assets/Pangolin.png","Pangolin.png")
- z.writestr("Notes.txt",payload)
- z.writestr("Drawings/Archive.txt",payload)
-with tarfile.open(a/"Drawings.tar","w") as t:
- t.add("assets/brand/arcforge.svg","ArcForge.svg")
-for name, encode in [("Guide.bz2",bz2.compress),("Notes.gz",gzip.compress),("Banners.xz",lzma.compress),("Type.zz",zlib.compress)]:
- (a/name).write_bytes(encode(payload))
-(a/"Model.lzma").write_bytes(lzma.compress(payload,format=lzma.FORMAT_ALONE))
+import zipfile, zlib, sys, re
+target = Path(sys.argv[1])
+target.mkdir(parents=True,exist_ok=True)
+with zipfile.ZipFile(target/'Review.zip','w',zipfile.ZIP_DEFLATED) as z:
+ z.writestr('Notes.txt','Archive notes.\n')
+ z.writestr('Drawings/Guide.txt','Illustration guide.\n')
+with zipfile.ZipFile(target/'Review.zip') as z:
+ (target/'Recovery.zip').write_bytes((target/'Review.zip').read_bytes()[:z.start_dir])
+(target/'Extracted/Drawings').mkdir(parents=True,exist_ok=True)
+(target/'Extracted/Drawings/Guide.txt').write_text('Existing guide.\n')
+(target/'Extracted/Notes.txt').write_text('Existing file.\n')
+text = Path('tests/fixtures/split-zip-sets.hex').read_text()
+for name in ['Field.z01', 'Field.z02', 'Field.zip']:
+ segments = text.split(name+'\n',1)[1]
+ enc = re.match(r'[A-Fa-f0-9\n]+(?=\n[A-Za-z]+\.|$)',segments).group()
+ (target/name).write_bytes(zlib.decompress(bytes.fromhex(enc),-15))
 '@ | python - "$fixtures"
-if ($LASTEXITCODE) { throw 'Fixture failed.' }
-& 7z a -t7z "$fixtures\Logos.7z" assets/brand/arcforge.svg | Out-Null
-& makecab.exe assets\brand\arcforge.svg "$fixtures\Website.cab" | Out-Null
-$obs.icons = [ordered]@{}
-foreach ($ext in @('zip','7z','tar','xz','lzma','gz','bz2','cab','zz')) {
-    $p = Get-Item -LiteralPath 'HKCU:\Software\Stokaro\ArcForge\Capabilities\FileAssociations'
-    $prog = $p.GetValue(".$ext")
-    $obs.icons[$ext]=[ordered]@{ class=$prog; resource=if($prog){(Get-Item -LiteralPath "HKCU:\Software\Classes\$prog\DefaultIcon").GetValue('')} }
-}
+if ($LASTEXITCODE) {throw 'Failed to build test archives'}
 # Same first-sign-in hosts as the monitor replay. Only this disposable
 # account is on the image. Never confirm a privacy choice.
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:ImageOS -notmatch 'win11-') { throw 'Expected a hosted Windows 11 desktop' }
@@ -133,235 +130,177 @@ Send-Chord 0 'Win+Ctrl+D'
 Start-Sleep -Seconds 2
 Save-View '00-desktop' 500
 Send-Chord 0 'Escape'
-$shell = New-Object -ComObject Shell.Application
-$explorer = [IntPtr]::Zero
-function Folder-Mode([int]$view,[int]$size) {
-    $shellFolder = $shell.Windows() | Where-Object { $_.LocationName -eq 'Archives' } | Select-Object -First 1
-    try {
-        $shellFolder.Document.CurrentViewMode=$view
-        if ($view -eq 1) { $shellFolder.Document.IconSize=$size }
-        Start-Sleep -Milliseconds 500
-        Write-Host "Explorer mode $($shellFolder.Document.CurrentViewMode) size $($shellFolder.Document.IconSize)"
-    } catch { Write-Warning $_ }
+
+function Page-Inspector([int]$amount){
+    [ArcForgeDesktop]::MovePointer(901,472)
+    [IconView]::mouse_event(0x0800,0,0,$amount,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 750
 }
-Inspect explorer {
-    Start-Process explorer.exe -ArgumentList "`"$fixtures`""
-    $win = Wait-For 'archive collection' { $shell.Windows() | Where-Object { $_.LocationName -eq 'Archives' } | Select-Object -First 1 }
-    $script:explorer = [IntPtr]$win.HWND
-    [void][IconView]::ShowWindow($explorer,3)
-    Focus-Window $explorer
-    Start-Sleep -Milliseconds 800
-    Folder-Mode 1 88
-    Save-View '01-explorer' 2200
-    Folder-Mode 1 132
-    Save-View '02-explorer-large' 1300
-    Folder-Mode 4 16
-    Save-View '03-explorer-details'
+function Select-Tab([string]$name) {
+    $b = Find-Typed $workspace $name ([System.Windows.Automation.ControlType]::TabItem)
+    Press-Element $b
 }
-@{appearance='light';window=@{width=1100;height=710};pane_sizes=@{favorites=215;inspector=310}} |
-    ConvertTo-Json -Depth 4 | Set-Content "$settings\settings.json"
-$start=[Diagnostics.ProcessStartInfo]::new("$kit\arcforge.exe")
-$start.UseShellExecute=$false
-$start.Environment['ARCFORGE_PORTABLE_HOME']=$settings
-$start.ArgumentList.Add('--')
-$start.ArgumentList.Add("$fixtures\Studio Pack.zip")
-$app=[Diagnostics.Process]::Start($start)
-$prior=[IconView]::HighContrastOn()
-try {
-    $workspace=Wait-For 'opened ArcForge' {
-        $h=[ArcForgeDesktop]::Find($app.Id, ' - ArcForge',$false)
-        if ($h -ne [IntPtr]::Zero) { $h }
+function Save-UI([string]$name, [int]$ms=700) {
+    Save-View $name $ms
+    $front = [ArcForgeDesktop]::GetForegroundWindow()
+    View-Controls $front $name
+}
+function Press-Optional([string]$name){
+    $item=Find-Named $workspace $name
+    if($null -eq $item -or $item.Current.IsOffscreen -or $item.Current.BoundingRectangle.Height -lt 3) { return $false }
+    Press-Element $item
+    return $true
+}
+function Open-Command([string]$query) {
+    Send-Chord $app.Id 'Ctrl+Shift+P'
+    $window = Wait-For 'Find a Command' { $w=[ArcForgeDesktop]::GetForegroundWindow(); if ($w -ne $workspace -and [ArcForgeDesktop]::ForegroundIsProcess($app.Id)) { $w } } 6
+    Start-Sleep -Milliseconds 500
+    [ArcForgeDesktop]::TypeText($app.Id, $query)
+    Start-Sleep -Milliseconds 450
+    Send-Chord $app.Id 'Enter'
+    Start-Sleep -Milliseconds 850
+}
+function Close-Sheets {
+    foreach ($turn in 1..5) {
+        if (![ArcForgeDesktop]::ForegroundIsProcess($app.Id)) { break }
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $workspace) { break }
+        Send-Chord $app.Id 'Escape'
+        Start-Sleep -Milliseconds 380
+    }
+}
+function Start-Review([string]$file,[int]$panel=307) {
+    $set=New-Item -ItemType Directory -Path (Join-Path $settings ($file.Replace('.','_'))) -Force
+    @{appearance='light';window=@{width=1100;height=710};pane_sizes=@{favorites=215;inspector=$panel}} |
+        ConvertTo-Json -Depth 4 | Set-Content "$set\settings.json"
+    $start=[Diagnostics.ProcessStartInfo]::new("$kit\arcforge.exe")
+    $start.UseShellExecute=$false
+    $start.Environment['ARCFORGE_PORTABLE_HOME']=$set.FullName
+    if($file -ne 'Blank') {
+        $start.ArgumentList.Add('--')
+        $start.ArgumentList.Add("$fixtures\$file")
+    }
+    $script:app=[Diagnostics.Process]::Start($start)
+    $script:workspace=Wait-For 'ArcForge application' {
+        $h=[ArcForgeDesktop]::Find($app.Id,'ArcForge',$false)
+        if ($h -ne [IntPtr]::Zero){$h}
     } 40
     [void][IconView]::ShowWindow($workspace,3)
     Focus-Window $workspace
-    Save-View '04-workspace' 2400
-    Inspect 'preview' {
-        Press-Element (Wait-For 'loaded file' { Find-Row $workspace 'Pangolin.png' } 14)
-        Save-View '05-preview' 2200
-    }
-    Inspect 'switcher' {
-        Focus-Window $workspace
-        [IconView]::Key(18,$true)
-        try {
-            [IconView]::Key(9,$true)
-            [IconView]::Key(9,$false)
-            Save-View '06-switcher' 1300
-            Send-Chord 0 'Escape'
-        } finally { [IconView]::Key(18,$false) }
-    }
-    Inspect 'start' {
-        Send-Chord 0 'Ctrl+Escape'
-        Save-View '07-start' 1600
-        [ArcForgeDesktop]::TypeText(0,'ArcForge')
-        Save-View '08-start-search' 3000
-        Send-Chord 0 'Escape'
-        Start-Sleep -Milliseconds 400
-        Send-Chord 0 'Escape'
-    }
-    Inspect 'inspector' {
-        Focus-Window $workspace
-        Press-Element (Wait-For 'inspector' { Find-Named $workspace 'Info' } 5)
-        Save-View '09-info'
-        View-Controls $workspace '09-info'
-        Press-Element (Find-Named $workspace 'Checksum algorithm')
-        Save-View '09-info-menu'
-        Send-Chord 0 'Escape'
-        Start-Sleep -Milliseconds 320
-        Send-Chord $app.Id 'Alt+F'
-        Save-View '10-file'
-        Send-Chord 0 'Escape'
-    }
-    foreach ($contrast in @($false,$true)) {
-        $tag=if($contrast){'contrast'}else{'normal'}
-        Inspect $tag {
-            if ($contrast) {
-                [IconView]::SetHighContrast($true)
-                Start-Sleep -Seconds 4
-                Save-View '11-high-contrast'
-                if ($explorer -ne [IntPtr]::Zero) {
-                    Focus-Window $explorer
-                    Folder-Mode 1 88
-                    Save-View '12-high-contrast-explorer' 1650
-                }
-            }
-            $obs.contrasts[$tag]=[IconView]::HighContrastOn()
-            Focus-Window $workspace
-            Send-Chord $app.Id 'Ctrl+Comma'
-            Save-View "13-settings-$tag" 2700
-            $pref=[ArcForgeDesktop]::GetForegroundWindow()
-            View-Controls $pref "13-settings-$tag"
-            [ArcForgeDesktop]::ClickAt($pref,192,205,$true)
-            Start-Sleep -Milliseconds 440
-            View-Controls $pref "14-toolbar-$tag"
-            Save-View "14-toolbar-$tag"
-            Send-Chord 0 'Escape'
-            Start-Sleep -Milliseconds 480
-        }
-    }
-} finally {
-    if ([IconView]::HighContrastOn() -ne $prior) { [IconView]::SetHighContrast($prior); Start-Sleep -Seconds 3 }
-    $obs | ConvertTo-Json -Depth 9 | Set-Content "$out\report.json"
+    Start-Sleep -Milliseconds 1700
 }
-Inspect favicon {
-    $exe = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
-    if (!(Test-Path $exe)) { $exe = Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe' }
-    $page = [Uri]::new((Resolve-Path assets/brand/guide/index.html).Path).AbsoluteUri
-    $edge = Start-Process $exe -ArgumentList "--no-first-run --no-default-browser-check --disable-sync --disable-background-networking --start-maximized --user-data-dir=`"$env:RUNNER_TEMP\edge-art`" $page" -PassThru
-    Save-View '15-web' 5200
-}
-Inspect defaults {
-    Start-Process 'ms-settings:defaultapps?registeredAppUser=ArcForge'
-    Save-View '16-defaults' 4500
-    View-Controls ([ArcForgeDesktop]::GetForegroundWindow()) '16-defaults'
-}
-function Find-Showing([IntPtr]$h,[string]$expression,[string]$role) {
-    $items=(Get-Root $h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    foreach ($item in $items) {
-        try {
-            if ($item.Current.ControlType.ProgrammaticName -match $role -and $item.Current.Name -match $expression -and !$item.Current.IsOffscreen -and !$item.Current.BoundingRectangle.IsEmpty) {
-                return $item
-            }
-        } catch { }
+function End-Review {
+    if ($app.HasExited){return}
+    Close-Sheets
+    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $workspace) {
+        Send-Chord $app.Id 'Alt+F4'
+        if($app.WaitForExit(4800)){return}
     }
-}
-function Choose-Here([IntPtr]$h,$item) {
-    if (!$item) { throw 'No item to choose' }
-    $b=$item.Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($h,[int]($b.Left+$b.Width/2),[int]($b.Top+$b.Height/2),$true)
-}
-function Set-ArchiveOpener([IntPtr]$h,[string]$ext) {
-    $pattern='^\.'+$ext+','
-    $row=$null
-    for ($i=0; $i -lt 64; $i++) {
-        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-        $foc = if ($focused) { $focused.Current.Name } else { '' }
-        if ($foc -match $pattern) {
-            Write-Host "Reached the button $foc"
-            $row = $focused
-            break
-        }
-        $items=(Get-Root $h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        $wanted = $items | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.Name -match $pattern } | Select-Object -First 1
-        if ($wanted) {
-            try {
-                $scroll=$null
-                if ($wanted.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)) { $scroll.ScrollIntoView() }
-                $wanted.SetFocus()
-                Start-Sleep -Milliseconds 550
-                $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
-                if ($focused -and $focused.Current.Name -match $pattern) { $row=$focused;break }
-            } catch { Write-Host "Moving focus to .$ext by key instead" }
-        }
-        Write-Host "Seeking $ext after $foc"
-        if ($foc -match '^\.([A-Za-z0-9]+),') {
-            if ($Matches[1] -gt $ext) { Send-Chord 0 'Up' } else { Send-Chord 0 'Down' }
-        } else { Send-Chord 0 'Tab' }
-        Start-Sleep -Milliseconds 380
-    }
-    if (!$row) { throw "Cannot find .$ext" }
-    if ($row.Current.Name -match 'ArcForge') {return}
-    Save-View "17-row-$ext" 400
-    Send-Chord 0 'Enter'
-    Start-Sleep -Milliseconds 1250
-    $dialog=[ArcForgeDesktop]::GetForegroundWindow()
-    if ($ext -eq '7z') {
-        Save-View "17-open-with-$ext"
-        View-Controls $dialog "17-open-with-$ext"
-    }
-    $candidate = Find-Showing $dialog '^ArcForge($|,)' 'ListItem|RadioButton|DataItem'
-    if (!$candidate) { $candidate=Find-Showing $dialog '^ArcForge$' 'Text' }
-    if ($candidate) {
-        Choose-Here $dialog $candidate
-    } elseif ([ArcForgeDesktop]::ClassOf($dialog) -eq 'Open With') {
-        # The Open With host on 25H2 exposes no descendants to this session.
-        # On this fixed size desktop the suggested app follows the current app.
-        Save-View "17-empty-tree-$ext" 300
-        [ArcForgeDesktop]::ClickAt($dialog,415,302,$true)
-    } else { throw "No ArcForge choice for .$ext" }
-    Start-Sleep -Milliseconds 420
-    $button=Find-Showing $dialog '^(Set default|Always)$' 'Button'
-    if ($button) {
-        Choose-Here $dialog $button
-    } elseif ([ArcForgeDesktop]::ClassOf($dialog) -eq 'Open With') {
-        Save-View "17-selection-$ext" 360
-        [ArcForgeDesktop]::ClickAt($dialog,640,663,$true)
-    } else { throw "The setting for .$ext cannot be confirmed." }
-    Start-Sleep -Milliseconds 1030
-    $after=Find-Showing $h ('^\.'+$ext+',') 'Button'
-    if (!$after) {
-        $after=(Get-Root $h).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $pattern } | Select-Object -First 1
-    }
-    if (!$after -or $after.Current.Name -notmatch 'ArcForge') { throw "The setting for .$ext did not change." }
-    Write-Host "Windows now reports $($after.Current.Name)"
-}
-Inspect Set-Default-App {
-    $properties=[ArcForgeDesktop]::GetForegroundWindow()
-    if ([ArcForgeDesktop]::Title($properties) -ne 'Settings') {throw 'Expected application settings'}
-    foreach ($ext in @('7z','bz2','cab','gz','tar','xz','zip')) {
-        try { Set-ArchiveOpener $properties $ext } catch {
-            $obs.errors += "Open .$ext in ArcForge - $($_.Exception.Message)"
-            Save-View "17-error-$ext" 220
-            if ([ArcForgeDesktop]::ClassOf([ArcForgeDesktop]::GetForegroundWindow()) -eq 'Open With') { Send-Chord 0 'Escape'; Start-Sleep -Milliseconds 400 }
-            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $properties) {throw}
-        }
-        Save-View "18-$ext" 300
-    }
-}
-Inspect Changed-Openers {
-    Focus-Window $explorer
-    Send-Chord 0 'F5'
-    Start-Sleep -Milliseconds 420
-    Folder-Mode 1 88
-    Save-View '19-associations' 1600
-    Folder-Mode 1 132
-    Save-View '20-associations' 1300
-    Folder-Mode 4 16
-    Save-View '21-associations' 1000
-    Folder-Mode 1 114
-    Save-View '22-associations' 1100
-    Folder-Mode 1 232
-    Save-View '23-associations' 1100
+    throw "Application is still open"
 }
 
-$obs|ConvertTo-Json -Depth 10 | Set-Content "$out\report.json"
-if ($obs.errors.Count) { throw "$($obs.errors.Count) views need review." }
+Start-Review 'Review.zip'
+Save-UI '01-workspace'
+Press-Element (Wait-For 'Notes.txt' { Find-Row $workspace 'Notes.txt' } 14)
+Save-UI '02-file'
+Inspect 'checksum' {
+    Select-Tab 'Info'
+    Save-UI '03-inspector' 110
+    Press-Element (Find-Named $workspace 'Checksum algorithm')
+    Save-View '04-checksums'
+    Send-Chord $app.Id 'Escape'
+    Start-Sleep -Milliseconds 350
+    $obs.checksumFocus=[System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name
+}
+Select-Tab 'File'
+Save-UI '05-return' 80
+Inspect 'inspector' {
+    Page-Inspector -2400
+    Save-UI '06-closed'
+    if(!(Press-Optional 'Filename and archive metadata')) {throw 'Missing disclosure'}
+    Start-Sleep -Milliseconds 500
+    Page-Inspector -1440
+    Save-UI '07-open'
+    if(!(Press-Optional "Override this entry's filename interpretation")) {throw 'Missing checkbox'}
+    Save-UI '08-encoding'
+    if(!(Press-Optional 'Filename encoding')) {throw 'Missing choice'}
+    Save-View '09-encoding-menu'
+    Send-Chord $app.Id 'Escape'
+    Start-Sleep -Milliseconds 300
+    $obs.encodingFocus=[System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name
+    if(!(Press-Optional "Override this entry's filename interpretation")) {throw 'Cannot uncheck'}
+}
+Close-Sheets
+Inspect 'command-list' {
+    Focus-Window $workspace
+    Send-Chord $app.Id 'Ctrl+Shift+P'
+    Save-UI '10-commands' 1120
+    Send-Chord $app.Id 'Tab'
+    Send-Chord $app.Id 'End'
+    Save-UI '11-commands-last'
+    Send-Chord $app.Id 'Escape'
+    Save-UI '12-closed'
+}
+Close-Sheets
+Inspect 'review' {
+    Open-Command 'Filename encoding'
+    Save-UI '13-review'
+    $front = [ArcForgeDesktop]::GetForegroundWindow()
+    $button = Find-Named $front 'Filename encoding'
+    if($button) {
+        $bounds=$button.Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($front, [int]($bounds.Left+$bounds.Width/2),[int]($bounds.Top+$bounds.Height/2),$true)
+        Save-View '14-review-menu'
+        Send-Chord $app.Id 'Escape'
+    }
+    Send-Chord $app.Id 'Escape'
+}
+Close-Sheets
+
+Inspect 'extract' {
+    Focus-Window $workspace
+    Open-Command 'extract all'
+    Save-View '15-folder'
+    if([ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow()) -notmatch 'folder'){throw 'Expected directory dialog'}
+    Send-Chord $app.Id 'Alt+N'
+    Start-Sleep -Milliseconds 220
+    Send-Chord $app.Id 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, "$fixtures\Extracted")
+    Send-Chord $app.Id 'Enter'
+    Save-UI '16-options' 1780
+    $front=[ArcForgeDesktop]::GetForegroundWindow()
+    if ([ArcForgeDesktop]::Title($front) -match 'Extract' -and (Find-Named $front 'Continue')) {
+        Send-Chord $app.Id 'Enter'
+        Save-UI '17-conflicts' 1670
+    }
+    Send-Chord $app.Id 'Escape'
+}
+Close-Sheets
+
+End-Review
+Inspect 'empty' {
+    Start-Review 'Blank'
+    Save-UI '18-empty'
+    End-Review
+}
+Inspect 'split' {
+    Start-Review 'Field.z01' 220
+    Save-UI '19-archive'
+    Select-Tab 'Info'
+    Save-UI '20-volumes'
+    Select-Tab 'File'
+    Save-UI '21-return'
+    End-Review
+}
+Inspect 'scan' {
+    Start-Review 'Recovery.zip'
+    Save-UI '22-repair'
+    $h=[ArcForgeDesktop]::GetForegroundWindow()
+    $b=Find-Named $h 'Scan for entries'
+    if ($null -eq $b) { $b=Find-Named $h 'Scan for Entries' }
+    if ($b) {
+        $r=$b.Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($h,[int]($r.Left+$r.Width/2),[int]($r.Top+$r.Height/2),$true)
+        Save-UI '23-recovered' 1550
+    }
+}
+$obs | ConvertTo-Json -Depth 9 | Set-Content "$out\report.json"
