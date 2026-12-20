@@ -20,17 +20,17 @@ jobs:
           sudo apt-get -y install --no-install-recommends openbox xdotool imagemagick
           work="$RUNNER_TEMP/browser"
           mkdir -p "$work/out"
-          git archive --format=tar HEAD -- assets/brand/guide assets/brand/web | tar -xf - -C "$work"
+          git archive --format=tar HEAD -- assets/brand/guide assets/brand/web assets/brand/macos/ArcForge.icon/Assets/Pangolin.png assets/brand/arcforge.svg assets/brand/arcforge-{flat,symbolic,small}.svg assets/brand/ArcForge.ico screenshots/desktop-workspace/{macos-26-layout/light-1280-archive/02-image-inspector,plasma-wayland-gallery/01-image-preview,windows-server-2025-gallery/01-image-preview}.png | tar -xf - -C "$work"
           cd "$work"
           export DISPLAY=:90
           Xvfb :90 -screen 0 1440x900x24 -nolisten tcp & xv=$!
           sleep 1
           openbox >window.log 2>&1 & wm=$!
-          python3 -m http.server 8432 --bind 127.0.0.1 --directory assets/brand >server.log 2>&1 & server=$!
+          python3 -m http.server 8432 --bind 127.0.0.1 --directory . >server.log 2>&1 & server=$!
           trap 'kill "$server" "$wm" "$xv" || true' EXIT
           google-chrome --version | tee out/browser.txt
           sleep .8
-          google-chrome --user-data-dir="$work/empty" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-background-networking --start-maximized 'http://127.0.0.1:8432/guide/#files' 'http://127.0.0.1:8432/guide/' > chrome.log 2>&1 &
+          google-chrome --user-data-dir="$work/empty" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --disable-background-networking --start-maximized 'http://127.0.0.1:8432/assets/brand/guide/#files' 'http://127.0.0.1:8432/assets/brand/guide/' > chrome.log 2>&1 &
           sleep 6
           xdotool mousemove 1412 870
           import -window root -depth 8 out/01-open.png
@@ -41,7 +41,8 @@ jobs:
           xdotool key ctrl+1
           sleep 1.5
           import -window root -depth 8 out/03-assets.png
-          grep -E 'GET /web/favicon\.(ico|svg).* 200 ' server.log
+          grep -E 'GET /assets/brand/web/favicon\.(ico|svg).* 200 ' server.log
+          if grep -F 'code 404' server.log; then exit 1;fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
