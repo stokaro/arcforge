@@ -176,8 +176,10 @@ impl Header {
                 ));
             }
         };
-        let count = length / sector as u64;
-        if !length.is_multiple_of(sector as u64) || count < 3 || count > u64::from(MAX_SECTOR) + 2 {
+        // Windows Installer can end a file at the last byte of a stream.
+        // Count the partial sector here and validate its owner during mapping.
+        let count = length.div_ceil(sector as u64);
+        if count < 3 || count > u64::from(MAX_SECTOR) + 2 {
             return Err(bad("file length is inconsistent with its sector size"));
         }
         let count = (count - 1) as u32;
@@ -401,6 +403,13 @@ impl Opening<'_> {
         if h.version == 4 && count != u64::from(h.directory) {
             return Err(bad("directory sector count differs from the header"));
         }
+        // All metadata sectors were read in full. An unpadded final
+        // sector must end a data chain and be claimed by exactly one
+        // declared stream (take replaces its end marker with FREE).
+        let partial = !self.source.len().is_multiple_of(h.sector as u64);
+        if partial && fat.0.last() != Some(&END) {
+            return Err(bad("partial sector does not end a stream"));
+        }
         let root = directory.root()?;
         let root_class = root.class;
         let mini_stream = fat.claim(root.start, root.size, &h, None, &self, &mut memory)?;
@@ -418,6 +427,9 @@ impl Opening<'_> {
                 fat.claim(slot.start, slot.size, &h, None, &self, &mut memory)
             }
         })?;
+        if partial && fat.0.last() != Some(&FREE) {
+            return Err(bad("unclaimed partial sector"));
+        }
         self.source.check_unchanged()?;
         self.check()?;
         Ok(Document {
@@ -490,6 +502,9 @@ impl Chain {
             } else {
                 h.offset(next)?
             };
+            if at + size > opening.source.len() {
+                return Err(bad("stream extends past the end of the file"));
+            }
             next = self.take(next)?;
             stream.append(at, size, memory)?;
         }

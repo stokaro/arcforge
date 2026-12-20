@@ -15,7 +15,11 @@ use 64-byte mini sectors for nonempty streams shorter than 4,096 bytes.
 The reader checks the sector counts and links, including additional DIFAT
 pages, and tracks ownership across the directory, the FAT, the mini FAT, the
 root mini stream and the individual streams. It rejects truncated, cyclic,
-shared or out-of-range chains. It does not certify tree color or sort order.
+shared or out-of-range chains. Some Windows Installer packages end immediately
+after the last byte of a stream. The reader accepts a short final sector only
+when a single stream claims it as the end of its chain and all declared bytes
+are present. Metadata sectors must be complete. It does not certify tree
+color or sort order.
 
 The inspector records the directory ID, original UTF-16LE component bytes,
 class and state information, and stored times where available. Control
