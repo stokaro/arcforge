@@ -130,8 +130,36 @@ public static class ArcForgeMonitors
 
     // 2 is per-monitor aware: Windows does not stretch the window's bitmap.
     public static int Awareness(IntPtr hwnd) { return GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(hwnd)); }
-    // Windows that this thread creates from now on: -4 is per-monitor aware (v2).
-    public static IntPtr ThreadAwareness(IntPtr context) { return SetThreadDpiAwarenessContext(context); }
+    // A plain overlapped window that scales per monitor (v2), the way a
+    // standard desktop app's window does, as the reference for the caption.
+    delegate IntPtr WindowProcedure(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WindowClass { public uint Style; public WindowProcedure Procedure; public int ClassExtra, WindowExtra;
+        public IntPtr Instance, Icon, Cursor, Background; public string Menu, Name; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WindowClass windowClass);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint exStyle, string className,
+        string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr hwnd);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
+    static readonly WindowProcedure referenceProcedure = (hwnd, message, wparam, lparam) => DefWindowProcW(hwnd, message, wparam, lparam);
+    static bool referenceRegistered;
+    public static IntPtr ReferenceWindow(int x, int y)
+    {
+        if (!referenceRegistered) {
+            WindowClass windowClass = new WindowClass { Procedure = referenceProcedure, Instance = GetModuleHandleW(null), Name = "ArcForgeReferenceWindow" };
+            if (RegisterClassW(ref windowClass) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+            referenceRegistered = true;
+        }
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try {
+            // WS_OVERLAPPEDWINDOW | WS_VISIBLE
+            return CreateWindowExW(0, "ArcForgeReferenceWindow", "Reference", 0x00CF0000 | 0x10000000, x, y, 400, 300,
+                IntPtr.Zero, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
+        } finally {
+            if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous);
+        }
+    }
 
     public static string MonitorOf(IntPtr hwnd)
     {
@@ -437,9 +465,11 @@ function Get-RowState([IntPtr]$Window) {
     }
 }
 
+# The selected row when it is on screen; otherwise the Inspector's title.
+# A row cut off at the edge of the list can also be named outside it.
 function Test-Report2Selected($Rows) {
     if ($Rows.selected.Count) { return ($Rows.selected -join '|') -ceq 'Report number 2 with a long name.txt' }
-    ($Rows.named_outside_list -join '|') -ceq 'Report number 2 with a long name.txt'
+    $Rows.named_outside_list -ccontains 'Report number 2 with a long name.txt'
 }
 
 function Find-NewWindow([int[]]$Known, [string]$Description) {
@@ -519,31 +549,24 @@ function Close-PrivacyExperience {
 # The caption buttons of a standard window of this process on the monitor
 # at a point: the size other applications' title bars have there.
 function Get-ReferenceCaption([int]$X, [int]$Y) {
-    # A standard window that scales per monitor, as ArcForge does; without
-    # this the form would be scaled as a bitmap and report 100% sizes.
-    $previous = [ArcForgeMonitors]::ThreadAwareness([IntPtr]::new(-4))
-    $form = [System.Windows.Forms.Form]::new()
+    # A plain Win32 window that scales per monitor, as a standard desktop
+    # app's window does. A WinForms form stayed at 96 DPI on the 150% monitor.
+    $reference = [ArcForgeMonitors]::ReferenceWindow($X, $Y)
+    if ($reference -eq [IntPtr]::Zero) { return [ordered]@{ error = 'The reference window was not created.' } }
     try {
-        $form.StartPosition = 'Manual'
-        $form.Text = 'Reference'
-        $form.ShowInTaskbar = $false
-        $form.Location = [System.Drawing.Point]::new($X, $Y)
-        $form.Size = [System.Drawing.Size]::new(400, 300)
-        $form.Show()
         for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-        [ordered]@{ dpi = [ArcForgeMonitors]::Dpi($form.Handle); awareness = [ArcForgeMonitors]::Awareness($form.Handle)
-            caption_buttons = [ArcForgeMonitors]::CaptionButtons($form.Handle); monitor = Get-Scale ([ArcForgeMonitors]::MonitorOf($form.Handle)) }
-    } finally {
-        $form.Close(); $form.Dispose()
-        if ($previous -ne [IntPtr]::Zero) { $null = [ArcForgeMonitors]::ThreadAwareness($previous) }
-    }
+        [ordered]@{ dpi = [ArcForgeMonitors]::Dpi($reference); awareness = [ArcForgeMonitors]::Awareness($reference)
+            caption_buttons = [ArcForgeMonitors]::CaptionButtons($reference); monitor = Get-Scale ([ArcForgeMonitors]::MonitorOf($reference)) }
+    } finally { $null = [ArcForgeMonitors]::DestroyWindow($reference) }
 }
 
 function Compare-Caption([IntPtr]$Window, [string]$Step) {
     $monitor = if ([ArcForgeMonitors]::MonitorOf($Window) -eq $second.device) { $second } else { $primary }
     $reference = Get-ReferenceCaption ($monitor.bounds[0] + 200) ($monitor.bounds[1] + 200)
     $own = [ArcForgeMonitors]::CaptionButtons($Window)
-    if ($reference.caption_buttons.Count -and $own.Count -and
+    if ($reference.dpi -ne [ArcForgeMonitors]::Dpi($Window)) {
+        Add-Problem "${Step}: the reference window has $($reference.dpi) DPI and ArcForge's window $([ArcForgeMonitors]::Dpi($Window)); the captions were not compared."
+    } elseif ($reference.caption_buttons.Count -and $own.Count -and
         ([math]::Abs($reference.caption_buttons[3] - $own[3]) -gt 1 -or [math]::Abs($reference.caption_buttons[2] - $own[2]) -gt 2)) {
         Add-Problem "${Step}: the caption buttons are $($own[2]) x $($own[3]) pixels; a standard window there has $($reference.caption_buttons[2]) x $($reference.caption_buttons[3])."
     }
@@ -727,7 +750,11 @@ try {
     $headingMonitor = Get-Scale ([ArcForgeMonitors]::MonitorAt($fileItem[0] + [int]($fileItem[2] / 2), $fileItem[1] + [int]($fileItem[3] / 2)))
     $menuDpi = if ($headingMonitor -eq 'second') { 144 } else { 96 }
     if ($popup['dpi'] -ne $menuDpi -or (Get-Scale $popup['monitor']) -ne $headingMonitor) { Add-Problem "6: the File menu opened at $($popup['dpi']) DPI on the $(Get-Scale $popup['monitor']) monitor; its caption is on the $headingMonitor monitor." }
-    if ([math]::Abs($menuGap[0]) -gt 12 -or [math]::Abs($menuGap[1]) -gt 12) { Add-Problem "6: the File menu opened $($menuGap -join ', ') pixels away from its caption." }
+    # A menu taller than the room below its caption is moved up to fit the
+    # monitor, with scroll arrows, as every Win32 menu is.
+    $menuMonitor = if ($headingMonitor -eq 'second') { $second } else { $primary }
+    $clamped = ($popup['bounds'][1] + $popup['bounds'][3]) -ge ($menuMonitor.bounds[1] + $menuMonitor.bounds[3] - 80)
+    if ([math]::Abs($menuGap[0]) -gt 12 -or ([math]::Abs($menuGap[1]) -gt 12 -and -not $clamped)) { Add-Problem "6: the File menu opened $($menuGap -join ', ') pixels away from its caption." }
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'the File menu closed' { [ArcForgeDesktop]::Popups($app.Id).Count -eq 0 } 5
     Send-Chord $app.Id 'Escape'
@@ -735,7 +762,7 @@ try {
     Add-Step '6 resize, select another row, scroll, File menu' ([ordered]@{
         before = $before; narrow_drag_samples = $narrow.Count; narrowed = $narrowed; narrowed_frame = $narrowFrame; widened = $widened
         rows_before_scroll = $beforeScroll; rows_after_scroll = $afterScroll; rows_after_resize = $afterResize; rows_after_menu = $afterMenu
-        file_menu = [ordered]@{ caption = $fileItem; caption_monitor = $headingMonitor; popup = $popup; offset_from_caption = $menuGap; frame = $menuFrame }
+        file_menu = [ordered]@{ caption = $fileItem; caption_monitor = $headingMonitor; popup = $popup; offset_from_caption = $menuGap; moved_up_to_fit = $clamped; frame = $menuFrame }
         menu_bar_height = if ($widened.menu_bar.Count) { $widened.menu_bar[3] } else { $null }
         system_menu_height_at_144 = [ArcForgeMonitors]::MetricForDpi(15, 144)
     })

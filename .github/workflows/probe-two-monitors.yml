@@ -97,6 +97,17 @@ jobs:
           } | ConvertTo-Json | Set-Content -LiteralPath "$evidence/package.json"
           "ARCFORGE_APP=$exe" >> $env:GITHUB_ENV
           "ARCFORGE_PRODUCT_COMMIT=$env:GITHUB_SHA" >> $env:GITHUB_ENV
+      # The Windows 11 image opens a console that offers to install WSL some
+      # minutes after sign-in; it takes the foreground from the replay.
+      - name: Keep the WSL installer prompt from starting
+        if: matrix.runner == 'windows-11-arm'
+        run: |
+          $wsl = Join-Path $env:windir 'System32\wsl.exe'
+          if (Test-Path -LiteralPath $wsl) {
+            takeown /f $wsl 2>&1 | Out-String | Write-Host
+            icacls $wsl /deny '*S-1-1-0:(X)' 2>&1 | Out-String | Write-Host
+          }
+          Get-Process -Name wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
       - name: Place the pinned software OpenGL driver beside the application
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Split-Path -Parent $env:ARCFORGE_APP)
       - name: Add a virtual second monitor
