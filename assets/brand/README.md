@@ -1,6 +1,6 @@
 # ArcForge identity · Version 1.0
 
-[Open the guide source](guide/index.html) · [Logo files](guide/logos) · [The icon studies](../../docs/design/icon-comparison.md) · [What we learned from eleven archive managers](../../docs/design/icon-studies.md#what-survives-in-other-archive-managers)
+[Read the PDF](ArcForge-Brand-Guide.pdf) · [Open the guide source](guide/index.html) · [Logo files](guide/logos) · [The icon studies](../../docs/design/icon-comparison.md) · [What we learned from eleven archive managers](../../docs/design/icon-studies.md#what-survives-in-other-archive-managers)
 
 ![ArcForge](guide/logos/horizontal-color.svg)
 
