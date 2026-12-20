@@ -28,9 +28,11 @@ no position.
 | Report the drag position from winit's existing drop targets as `CursorMoved` (chosen) | A few lines in each of the three targets; egui sees an ordinary pointer; the 0.30 event set stays the same | One more fork change to carry until the upgrade |
 
 Wayland drops do not go through winit: ArcForge's copy of smithay-clipboard
-already receives them, and now reports the position too. A drop whose
-position was not reported is treated as a drop on the window, so a system
-that does not report it keeps the behavior from before.
+already receives them and reports the position. The pointer can stop moving
+before the file manager finishes sending the list of paths. ArcForge keeps
+the latest position until it can deliver it with the list, even if the
+button has been released. Leaving the window or starting a new drag clears
+the previous position. With no position, the drop goes to the window.
 
 ## Watching the clipboard
 
