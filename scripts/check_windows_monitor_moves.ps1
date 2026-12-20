@@ -783,10 +783,15 @@ try {
 
     # 8. Straddle both monitors.
     $report.stage = '8 straddle'
+    # Release well below the top of the screen: there Snap would place the
+    # window in a corner or half of one monitor instead.
     $frame = [ArcForgeMonitors]::Frame($workspace)
-    $straddle = Move-ByCaption $workspace ($second.bounds[0] - [int]($frame[2] / 2)) ($frame[1])
+    $straddle = Move-ByCaption $workspace ($second.bounds[0] - [int]($frame[2] / 2)) ($primary.bounds[1] + 200)
     Start-Sleep -Milliseconds 800
     $straddled = Describe-Window $workspace
+    if ($straddled.on_primary_pixels -eq 0 -or $straddled.on_second_pixels -eq 0) {
+        Add-Problem "8: the window is not on both monitors after the drop: $($straddled.frame -join ' ')."
+    }
     $majority = if ($straddled.on_second_pixels -gt $straddled.on_primary_pixels) { 'second' } else { 'primary' }
     if ($straddled.monitor -ne $majority) { Add-Problem "8: the window follows the $($straddled.monitor) monitor, but most of it is on the $majority monitor." }
     if (($majority -eq 'second' -and $straddled.dpi -ne 144) -or ($majority -eq 'primary' -and $straddled.dpi -ne 96)) {
