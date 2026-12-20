@@ -384,9 +384,10 @@ work even while the window is minimized.
   copy gets the access rights of its new folder, as with File Explorer.
 - The system decides whether a notification is seen. The action counts as done
   in every case below.
-- With Do Not Disturb on, Windows 11 and Windows Server 2025 took it and showed
-  nothing, also not in their notification center; the icon stayed in the
-  notification area ([evidence](../screenshots/completion-alerts/windows/README.md)).
+- With Do Not Disturb on, Windows suppressed the banner but kept the icon in
+  the notification area. Only one of the four package tests left an entry in
+  Notification Center, the MSI on Windows Server 2025
+  ([results](../screenshots/completion-alerts/windows/README.md#packaged-replay-with-the-fixes)).
 - On macOS the command line shows it through `osascript`, as Script Editor. On a
   fresh account, macOS 14 and 26 dropped the first one and then allowed Script
   Editor by themselves, so the next ones showed. macOS 15 showed none and did

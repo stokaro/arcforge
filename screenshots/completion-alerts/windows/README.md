@@ -21,7 +21,39 @@ Mesa 26.3.1's software OpenGL (`opengl32.dll` beside `arcforge.exe`), since the
 runners have no GPU driver. Each step makes its archive from its own folder of
 100 MiB of random bytes, so each archive takes a few seconds.
 
-## Builds
+## Packaged replay with the fixes
+
+[Run 50616880005](https://github.com/stokaro/arcforge/actions/runs/50616880005)
+built the 0.2.0-dev portable ZIP and per-user MSI from
+[`76069f862`](https://github.com/stokaro/arcforge/blob/76069f8620c0f41afc6991f0fa0ba661e033cc2b/.github/workflows/probe-884-msi.yml).
+The workflow ran `cargo xtask package --target <target> --variant full`
+without link-time optimization on the two images above. The sample, desktop
+size, scale and input method stayed the same. The screenshots below include
+the taskbar and native chrome in the default light theme.
+
+Both machines started with Do Not Disturb on. After turning it off, both
+packages passed steps 2 through 6 on each machine. The notification identified
+**ArcForge**. Clicking it restored the archive window and removed the icon.
+The icon also went away when the app stayed in front or quit from the taskbar.
+The Windows Settings sender list included **ArcForge** on both machines.
+
+| System and package | Banner after minimizing | Icon lifetime in front | Notification Center with Do Not Disturb on |
+| --- | ---: | ---: | --- |
+| [Windows 11 Arm64 · ZIP](11-arm64/current-zip-banner.png) | 2.57 s | 9.7 s | [No entry](11-arm64/current-zip-center.png) |
+| [Windows 11 Arm64 · MSI](11-arm64/current-msi-banner.png) | 2.55 s | 9.9 s | [No entry](11-arm64/current-msi-center.png) |
+| [Server 2025 x64 · ZIP](server-2025-x64/current-zip-banner.png) | 4.03 s | 10.0 s | [No entry](server-2025-x64/current-zip-center.png) |
+| [Server 2025 x64 · MSI](server-2025-x64/current-msi-banner.png) | 2.96 s | 10.0 s | [Entry present](server-2025-x64/current-msi-center.png) |
+
+Do Not Disturb suppressed all four banners. The table records the contents
+of Notification Center at the time of each observation. Neither package
+can guarantee that Windows keeps an entry. For the individual results see
+`alerts/report.json` in the `version-resource-<target>` artifacts of the
+[Arm64 job](https://github.com/stokaro/arcforge/actions/runs/50616880005/job/156185545285)
+and the [x64 job](https://github.com/stokaro/arcforge/actions/runs/50616880005/job/156185545106).
+These observations cover the notification steps only. The installer upgrade
+check runs separately.
+
+## Earlier builds
 
 1. The packages of CI run
    [50488198367](https://github.com/stokaro/arcforge/actions/runs/50488198367),
@@ -35,11 +67,11 @@ runners have no GPU driver. Each step makes its archive from its own folder of
    [50564803455](https://github.com/stokaro/arcforge/actions/runs/50564803455).
 2. A release build of `731210355` with the two fixes below, built on the runner
    with `cargo build --locked -p arcforge --bin arcforge --release` (link-time
-   optimization off to save time) and started from its folder. CI makes packages
-   only for `main`, so this build has no MSI. Run:
+   optimization off to save time) and started from its folder. This early run
+   did not build an MSI. Run:
    [50570778060](https://github.com/stokaro/arcforge/actions/runs/50570778060).
 
-The workflow is `.github/workflows/probe-completion-alerts.yml` on the branch
+The earlier workflow is `.github/workflows/probe-completion-alerts.yml` on the branch
 `probe/completion-alerts`; the steps are
 [`check_windows_completion_alerts.ps1`](../../../scripts/check_windows_completion_alerts.ps1).
 
@@ -55,7 +87,7 @@ disturb switch off through UI Automation; the profile then reads 0
 and off again at the end. On the Arm64 image the check first closes the
 "Choose privacy settings" screen of the first sign-in with Enter.
 
-## Results
+## Earlier results
 
 | Step | 6f9b7e794, portable and MSI, both runners | 731210355, both runners |
 | --- | --- | --- |
@@ -89,7 +121,7 @@ takes the front and opens the menu again.
   `a_click_finds_the_archive_window_and_not_the_event_window`, which passed on
   both runners).
 
-## Pictures
+## Earlier pictures
 
 | Scene | x64 | Arm64 |
 | --- | --- | --- |
@@ -127,7 +159,7 @@ the overflow window.
 
 - The runners are not Windows 11 Home or Pro on hardware, and nobody moved a
   mouse. The pointer input is injected.
-- In the builds pictured here Windows named the sender `arcforge.exe` in the
+- In the earlier builds Windows named the sender `arcforge.exe` in the
   notification and in Settings. These captures predate the product name in
   the executable's version resource. See [current behavior](../../../docs/post-actions.md#notifications).
 - After a click on one notification, the runners kept the next ones on the
@@ -138,5 +170,3 @@ the overflow window.
   the shell of these images. The check moves the pointer over such a
   notification and away before the next step. Whether a desktop with a real
   mouse does this is not verified.
-- The MSI of the fixed build was not tested; only CI makes MSI packages, and
-  only for `main`. The fix is in code that both packages share.
