@@ -46,6 +46,7 @@ public static class ArcForgeMonitors
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool GetMenuBarInfo(IntPtr hwnd, int objectId, int item, ref MenuBarInfo info);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out NativeRect bounds);
@@ -129,6 +130,8 @@ public static class ArcForgeMonitors
 
     // 2 is per-monitor aware: Windows does not stretch the window's bitmap.
     public static int Awareness(IntPtr hwnd) { return GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(hwnd)); }
+    // Windows that this thread creates from now on: -4 is per-monitor aware (v2).
+    public static IntPtr ThreadAwareness(IntPtr context) { return SetThreadDpiAwarenessContext(context); }
 
     public static string MonitorOf(IntPtr hwnd)
     {
@@ -303,6 +306,7 @@ $report = [ordered]@{
     desktop = Get-DesktopIdentity
     monitors = $layout
     steps = [Collections.Generic.List[object]]::new()
+    open_retries = [Collections.Generic.List[object]]::new()
 }
 $app = $null
 
@@ -389,11 +393,15 @@ function Get-RightEdgePoint([IntPtr]$Window) {
 
 # Drag the window by its caption so that its visible frame's left edge
 # lands at $Left (and its top edge at $Top) in physical pixels.
-function Move-ByCaption([IntPtr]$Window, [int]$Left, [int]$Top) {
+# Drag by the caption so that the window's frame ends at Left, Top. A window
+# that takes another scale on the way grows or shrinks around the pointer,
+# so with TargetDpi the grab point's offset is scaled to that DPI.
+function Move-ByCaption([IntPtr]$Window, [int]$Left, [int]$Top, [int]$TargetDpi = 0) {
     $frame = [ArcForgeMonitors]::Frame($Window)
     $start = Get-CaptionPoint $Window
-    $endX = $start[0] + ($Left - $frame[0])
-    $endY = $start[1] + ($Top - $frame[1])
+    $ratio = if ($TargetDpi) { $TargetDpi / [double][ArcForgeMonitors]::Dpi($Window) } else { 1.0 }
+    $endX = $Left + [int][math]::Ceiling(($start[0] - $frame[0]) * $ratio)
+    $endY = $Top + [int][math]::Ceiling(($start[1] - $frame[1]) * $ratio)
     $samples = [ArcForgeMonitors]::Drag($Window, $start[0], $start[1], $endX, $endY, 40)
     Start-Sleep -Milliseconds 300
     $dpis = @($samples | ForEach-Object { $_['dpi'] })
@@ -409,15 +417,20 @@ function Move-ByCaption([IntPtr]$Window, [int]$Left, [int]$Top) {
 function Get-RowState([IntPtr]$Window) {
     $rows = @(Get-Rows $Window | Sort-Object { $_.Current.BoundingRectangle.Y })
     $selected = @($rows | Where-Object { (Describe-Element $_).selected } | ForEach-Object { $_.Current.Name })
-    # The list exposes only the rows on screen. The Inspector's Preview
-    # shows the selected report's text, "Entry N", wherever the row is.
-    $previewed = @(Find-NamesContaining $Window 'Entry ' | Where-Object { $_ -match '^Entry \d+$' })
+    # The list exposes only the rows on screen. The Inspector's title and
+    # the path bar name the selected entry wherever its row is: count the
+    # report names shown outside the rows.
+    $outside = [System.Collections.Generic.List[string]]::new()
+    foreach ($name in @(Find-NamesContaining $Window ' with a long name.txt')) {
+        if ($name -match '^Report number \d+ with a long name\.txt$') { $outside.Add($name) }
+    }
+    foreach ($row in $rows) { $null = $outside.Remove($row.Current.Name) }
     $list = Find-ArchiveContents $Window
     $listTop = if ($list) { $list.Current.BoundingRectangle.Y } else { 0 }
     $first = @($rows | Where-Object { $_.Current.BoundingRectangle.Y -ge $listTop - 1 } | Select-Object -First 1)
     [ordered]@{
         selected = $selected
-        inspector_preview = $previewed
+        named_outside_list = @($outside | Sort-Object -Unique)
         first_visible = if ($first.Count) { $first[0].Current.Name } else { $null }
         visible_rows = $rows.Count
         row_height_pixels = if ($rows.Count -gt 1) { [math]::Round($rows[1].Current.BoundingRectangle.Y - $rows[0].Current.BoundingRectangle.Y, 1) } else { $null }
@@ -426,7 +439,7 @@ function Get-RowState([IntPtr]$Window) {
 
 function Test-Report2Selected($Rows) {
     if ($Rows.selected.Count) { return ($Rows.selected -join '|') -ceq 'Report number 2 with a long name.txt' }
-    ($Rows.inspector_preview -join '|') -ceq 'Entry 2'
+    ($Rows.named_outside_list -join '|') -ceq 'Report number 2 with a long name.txt'
 }
 
 function Find-NewWindow([int[]]$Known, [string]$Description) {
@@ -506,6 +519,9 @@ function Close-PrivacyExperience {
 # The caption buttons of a standard window of this process on the monitor
 # at a point: the size other applications' title bars have there.
 function Get-ReferenceCaption([int]$X, [int]$Y) {
+    # A standard window that scales per monitor, as ArcForge does; without
+    # this the form would be scaled as a bitmap and report 100% sizes.
+    $previous = [ArcForgeMonitors]::ThreadAwareness([IntPtr]::new(-4))
     $form = [System.Windows.Forms.Form]::new()
     try {
         $form.StartPosition = 'Manual'
@@ -515,9 +531,12 @@ function Get-ReferenceCaption([int]$X, [int]$Y) {
         $form.Size = [System.Drawing.Size]::new(400, 300)
         $form.Show()
         for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-        [ordered]@{ dpi = [ArcForgeMonitors]::Dpi($form.Handle); caption_buttons = [ArcForgeMonitors]::CaptionButtons($form.Handle)
-            monitor = Get-Scale ([ArcForgeMonitors]::MonitorOf($form.Handle)) }
-    } finally { $form.Close(); $form.Dispose() }
+        [ordered]@{ dpi = [ArcForgeMonitors]::Dpi($form.Handle); awareness = [ArcForgeMonitors]::Awareness($form.Handle)
+            caption_buttons = [ArcForgeMonitors]::CaptionButtons($form.Handle); monitor = Get-Scale ([ArcForgeMonitors]::MonitorOf($form.Handle)) }
+    } finally {
+        $form.Close(); $form.Dispose()
+        if ($previous -ne [IntPtr]::Zero) { $null = [ArcForgeMonitors]::ThreadAwareness($previous) }
+    }
 }
 
 function Compare-Caption([IntPtr]$Window, [string]$Step) {
@@ -540,6 +559,20 @@ function Get-FileHeading([IntPtr]$Window) {
         $box = $heading.Current.BoundingRectangle
         @([int]$box.X, [int]$box.Y, [int]$box.Width, [int]$box.Height)
     } else { [ArcForgeMonitors]::MenuBar($Window, 1) }
+}
+
+# Type the archive path into the Open dialog. On the Windows 11 image a
+# console or sign-in screen can still take the foreground; close it, bring
+# the dialog back and type again.
+function Enter-OpenPath([int]$AppId, [IntPtr]$Dialog, [string]$Path) {
+    for ($attempt = 1; ; $attempt++) {
+        try { return Enter-DialogPath $AppId $Path }
+        catch {
+            if ($attempt -ge 3) { throw }
+            $report.open_retries.Add([ordered]@{ error = "$_"; cleanup = Close-PrivacyExperience })
+            Focus-Window $Dialog
+        }
+    }
 }
 
 function Focus-Window([IntPtr]$Window) {
@@ -599,7 +632,7 @@ try {
     }
     $dialogState = [ordered]@{ title = [ArcForgeDesktop]::Title($dialog); dpi = [ArcForgeMonitors]::Dpi($dialog)
         monitor = Get-Scale ([ArcForgeMonitors]::MonitorOf($dialog)) }
-    $entered = Enter-DialogPath $app.Id $archive
+    $entered = Enter-OpenPath $app.Id $dialog $archive
     Send-Chord $app.Id 'Enter'
     $title = 'Monitor test archive with a long name.zip'
     $null = Wait-For 'the opened archive' { (Find-Row $workspace 'Documents') -and [ArcForgeDesktop]::Title($workspace).Contains($title) } 20
@@ -624,14 +657,17 @@ try {
 
     # 4. Drag the window by its title bar completely onto the 150% monitor.
     $report.stage = '4 drag to 150%'
-    $move = Move-ByCaption $workspace ($second.bounds[0] + 60) ($second.bounds[1] + 40)
+    $move = Move-ByCaption $workspace ($second.bounds[0] + 60) ($second.bounds[1] + 40) 144
     Expect-Dpi $workspace 'second' '4'
     $settled = @(1..6 | ForEach-Object { Start-Sleep -Milliseconds 400; "$(([ArcForgeMonitors]::Frame($workspace))[2])x$(([ArcForgeMonitors]::Frame($workspace))[3])" })
     if ($move.dpi_changes -ne 1) { Add-Problem "4: the DPI changed $($move.dpi_changes) times during and after the drag." }
     $dropped = Describe-Window $workspace
-    if ($dropped.on_primary_pixels -gt 0) { Add-Problem "4: after the drop, $($dropped.on_primary_pixels) pixels of the window are on the 100% monitor; the drag ended with the window clear of it." }
+    # The window fits on the 150% monitor unless it is wider than it; a
+    # window that does not fit is made smaller, where it is.
+    $fits = $move.frame_after[2] -le ($second.bounds[2] - 60)
+    if ($fits -and $dropped.on_primary_pixels -gt 0) { Add-Problem "4: after the drop, $($dropped.on_primary_pixels) pixels of the window are on the 100% monitor; the drag ended with the window clear of it." }
     if (@($settled | Select-Object -Unique).Count -ne 1) { Add-Problem "4: the window size kept changing after the drop: $($settled -join ', ')." }
-    Add-Step '4 drag by the title bar onto the 150% monitor' ([ordered]@{ drag = $move; sizes_after_drop = $settled; window = $dropped })
+    Add-Step '4 drag by the title bar onto the 150% monitor' ([ordered]@{ drag = $move; sizes_after_drop = $settled; window = $dropped; fits_on_150 = $fits })
 
     # 5. Capture on the 150% monitor.
     $report.stage = '5 capture on 150%'
@@ -678,7 +714,7 @@ try {
     Start-Sleep -Milliseconds 800
     $afterResize = Get-RowState $workspace
     if ($afterResize.first_visible -cne $afterScroll.first_visible) { Add-Problem "6: the scroll position changed on resize: $($afterScroll.first_visible) to $($afterResize.first_visible)." }
-    if (-not (Test-Report2Selected $afterResize)) { Add-Problem "6: the selection changed on resize: $($afterResize.selected -join ', ') $($afterResize.inspector_preview -join ', ')." }
+    if (-not (Test-Report2Selected $afterResize)) { Add-Problem "6: the selection changed on resize: $($afterResize.selected -join ', ') $($afterResize.named_outside_list -join ', ')." }
     Focus-Window $workspace
     Send-Chord $app.Id 'Alt+F'
     $popup = Wait-For 'the File menu' {
@@ -713,7 +749,7 @@ try {
     Expect-Dpi $workspace 'primary' '7'
     Start-Sleep -Milliseconds 300
     $rowsBack = Get-RowState $workspace
-    if (-not (Test-Report2Selected $rowsBack)) { Add-Problem "7: the selection changed: $($rowsBack.selected -join ', ') $($rowsBack.inspector_preview -join ', ')." }
+    if (-not (Test-Report2Selected $rowsBack)) { Add-Problem "7: the selection changed: $($rowsBack.selected -join ', ') $($rowsBack.named_outside_list -join ', ')." }
     if ($rowsBack.first_visible -cne $afterScroll.first_visible) { Add-Problem "7: the scroll position changed: $($rowsBack.first_visible)." }
     Add-Step '7 Win+Shift+Left back to the 100% monitor' ([ordered]@{ before = $beforeKey; changes = $keyMove; window = Describe-Window $workspace; rows = $rowsBack
         caption = Compare-Caption $workspace '7'; file_heading = Get-FileHeading $workspace; frame = Save-Window $workspace '07-main-back-on-100' })
@@ -734,7 +770,7 @@ try {
 
     # 9. Close on the 150% monitor and start again.
     $report.stage = '9 restart'
-    $null = Move-ByCaption $workspace ($second.bounds[0] + 60) ($second.bounds[1] + 40)
+    $null = Move-ByCaption $workspace ($second.bounds[0] + 60) ($second.bounds[1] + 40) 144
     Expect-Dpi $workspace 'second' '9'
     $beforeClose = Describe-Window $workspace
     Focus-Window $workspace
@@ -760,11 +796,11 @@ try {
     $report.reopened_archive_at_start = [ArcForgeDesktop]::Title($workspace).Contains($title)
     if (-not $report.reopened_archive_at_start) {
         Send-Chord $app.Id 'Ctrl+O'
-        $null = Wait-For 'the Open archive dialog' {
+        $reopen = Wait-For 'the Open archive dialog' {
             $foreground = [ArcForgeDesktop]::GetForegroundWindow()
             if ([ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and [ArcForgeDesktop]::ClassOf($foreground) -eq '#32770') { $foreground }
         }
-        $null = Enter-DialogPath $app.Id $archive
+        $null = Enter-OpenPath $app.Id $reopen $archive
         Send-Chord $app.Id 'Enter'
     }
     $null = Wait-For 'the archive' { (Find-Row $workspace 'Documents') -and [ArcForgeDesktop]::Title($workspace).Contains($title) } 20
@@ -784,7 +820,7 @@ try {
         Start-Sleep -Milliseconds 800
         $first = Describe-Window $window
         $firstFrame = Save-Window $window "10-$kind-1-start"
-        $drag = Move-ByCaption $window ($second.bounds[0] + 80) ($second.bounds[1] + 60)
+        $drag = Move-ByCaption $window ($second.bounds[0] + 80) ($second.bounds[1] + 60) 144
         Expect-Dpi $window 'second' "10 $kind"
         $on150 = Describe-Window $window
         $frame150 = Save-Window $window "10-$kind-2-on-150"

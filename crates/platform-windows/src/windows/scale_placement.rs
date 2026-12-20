@@ -102,8 +102,6 @@ fn attach(window: HWND) {
         }));
         if SetWindowSubclass(window, Some(window_message), SUBCLASS, state as usize) == 0 {
             drop(Box::from_raw(state));
-        } else {
-            dpi_trace(format_args!("attached {}", rect_text(window)));
         }
     }
 }
@@ -158,24 +156,10 @@ unsafe extern "system" fn window_message(
             // SAFETY: lParam points to the suggested RECT until the message returns.
             let suggested = unsafe { *(lparam as *const RECT) };
             let outer = state.suggested.replace(Some(suggested));
-            dpi_trace(format_args!(
-                "enter to {} suggested {},{} {}x{} window {}",
-                wparam as u16,
-                suggested.left,
-                suggested.top,
-                suggested.right - suggested.left,
-                suggested.bottom - suggested.top,
-                rect_text(window)
-            ));
             // SAFETY: Forward the original arguments. Winit records the new
             // scale and calls SetWindowPos, which WM_WINDOWPOSCHANGING steers.
             let result = unsafe { DefSubclassProc(window, message, wparam, lparam) };
             state.suggested.set(outer);
-            dpi_trace(format_args!(
-                "after to {} window {}",
-                wparam as u16,
-                rect_text(window)
-            ));
             let mut current = RECT::default();
             // SAFETY: The window is live on this thread. Place it only if
             // winit did not, and only for the scale it still has.
@@ -207,19 +191,7 @@ unsafe extern "system" fn window_message(
             if let Some(suggested) = state.suggested.get() {
                 // SAFETY: lParam points to the WINDOWPOS of the pending
                 // change, which the window may edit.
-                let position = unsafe { &mut *(lparam as *mut WINDOWPOS) };
-                let before = (
-                    position.x,
-                    position.y,
-                    position.cx,
-                    position.cy,
-                    position.flags,
-                );
-                steer(position, suggested);
-                dpi_trace(format_args!(
-                    "steer {:?} {:?} -> {},{} {}x{}",
-                    window, before, position.x, position.y, position.cx, position.cy
-                ));
+                steer(unsafe { &mut *(lparam as *mut WINDOWPOS) }, suggested);
             }
         }
         WM_NCDESTROY => {
@@ -291,39 +263,4 @@ mod tests {
             (999, 27, 1942, 1256)
         );
     }
-}
-
-/// Probe-only trace of scale changes.
-fn dpi_trace(line: std::fmt::Arguments<'_>) {
-    use std::io::Write;
-    if let Some(path) = std::env::var_os("ARCFORGE_DPI_TRACE")
-        && let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-    {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or_default();
-        let _ = writeln!(file, "{now} {line}");
-    }
-}
-
-fn rect_text(window: HWND) -> String {
-    let mut frame = RECT::default();
-    unsafe { GetWindowRect(window, &raw mut frame) };
-    format!(
-        "{:?} at {},{} {}x{} dpi {}",
-        window,
-        frame.left,
-        frame.top,
-        frame.right - frame.left,
-        frame.bottom - frame.top,
-        unsafe { GetDpiForWindow(window) }
-    )
-}
-
-pub(crate) fn trace_line(text: &str) {
-    dpi_trace(format_args!("{text}"));
 }

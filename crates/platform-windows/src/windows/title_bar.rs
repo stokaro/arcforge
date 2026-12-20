@@ -305,12 +305,8 @@ unsafe extern "system" fn window_message(
     }
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
-        WM_ENTERSIZEMOVE => {
-            super::scale_placement::trace_line("enter size move");
-            state.moving.set(true)
-        }
+        WM_ENTERSIZEMOVE => state.moving.set(true),
         WM_EXITSIZEMOVE => {
-            super::scale_placement::trace_line("exit size move");
             state.moving.set(false);
             // A size that waited for the end of the move is checked now.
             (state.repaint)();
