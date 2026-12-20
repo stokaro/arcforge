@@ -38,4 +38,4 @@ jobs:
           tar -xf dist/arcforge-[0-9]*.tar.gz -C "$RUNNER_TEMP"
           afc=("$RUNNER_TEMP"/arcforge-*/afc)
           "${afc[0]}" commands --json | jq -e '[.data.commands[] | select(.path=="mount")] | length == 1'
-          python3 -IBu scripts/verify_linux_archive_mount.py "${afc[0]}"
+          python3 -IBu scripts/verify_linux_archive_mount.py --cli "${afc[0]}"
