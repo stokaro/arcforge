@@ -790,13 +790,27 @@ function Wait-Question([int]$AppId, [IntPtr]$Main, [string]$Text) {
 function Start-Creation($App, [string]$Folder) {
     $id = $App.id
     Wait-NoToast
-    Press $id 'Alt+F'
-    $null = Wait-For 'the File menu' { [ArcForgeDesktop]::PopupContains($id, 'New archive with preset') }
-    Move-MenuTo $id 'New archive with preset'
-    Press $id 'Right'
-    $null = Wait-For 'the presets' { [ArcForgeDesktop]::PopupContains($id, $script:PresetName) }
-    Move-MenuTo $id $script:PresetName
-    Press $id 'Enter'
+    # A window of the runner that takes the front closes the menu; then the
+    # menu is opened again.
+    for ($try = 1; ; $try++) {
+        try {
+            Press $id 'Alt+F'
+            $null = Wait-For 'the File menu' { [ArcForgeDesktop]::PopupContains($id, 'New archive with preset') }
+            Move-MenuTo $id 'New archive with preset'
+            Press $id 'Right'
+            $null = Wait-For 'the presets' { [ArcForgeDesktop]::PopupContains($id, $script:PresetName) }
+            Move-MenuTo $id $script:PresetName
+            Press $id 'Enter'
+            break
+        } catch {
+            if ($try -ge 3) { throw }
+            Note "the menu closed ($($_.Exception.Message)); once more"
+            [AlertDesktop]::Keys(0, 0x1B)
+            [AlertDesktop]::Keys(0, 0x1B)
+            Close-Intruders
+            $null = Restore-Front $App
+        }
+    }
     $window = Wait-Question $id $App.window 'Add folders'
     $null = Move-FocusTo $id @('Add folders') -Maximum 10
     Press $id 'Enter'
@@ -1083,7 +1097,7 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         $step.jump_list_frame = Save-Screen "$Kind-step5-jump-list"
         $items = @(Read-ScreenText "$Kind-step5-jump-list" $list.left $list.top ($list.right - $list.left) ($list.bottom - $list.top))
         $step.jump_list_items = Join-Text $items
-        $close = $items | Where-Object { $_.text -match '^Close (window|all windows)$' } | Select-Object -First 1
+        $close = $items | Where-Object { $_.text -match '(^|\s)Close (window|all windows)$' } | Select-Object -First 1
         if (-not $close) { throw "The jump list has no Close window: $($step.jump_list_items)" }
         [AlertDesktop]::Click([int]($close.x + $close.width / 2), [int]($close.y + $close.height / 2), $false)
         $exited = $false
