@@ -975,7 +975,7 @@ fn write_tar<T>(
     };
     progress(sample);
     let mut output = Output::new(
-        BufWriter::new(SpaceChecked::new(file.into_std())),
+        BufWriter::with_capacity(128 * 1024, SpaceChecked::new(file.into_std())),
         options.compression.as_ref(),
         None,
     )?;
@@ -1034,7 +1034,9 @@ fn write_tar<T>(
                         .into(),
                 });
             }
-            output.writer().write_all(&vec![0; data_padding(copied)])?;
+            output
+                .writer()
+                .write_all(&[0; BLOCK_BYTES][..data_padding(copied)])?;
             Expected {
                 name: entry.name,
                 kind: MemberKind::File,
