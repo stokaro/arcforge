@@ -40,11 +40,21 @@ At `457f8d1e9`, the status row shows two recovered entries and the read-only sta
 
 The Mac frames use an ad hoc Free release in a fresh macOS 26.6.2 VM. The Linux frames use the two Ubuntu sessions and build command below. Repeat with `Recovery.zip` and `Partial.zip`. The Windows frames come from the [installed ARM64 package](https://github.com/stokaro/arcforge/actions/runs/50640841638) at `7ff2c2b50` on Windows 11 Enterprise 25H2, build 26200.10251. The [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50645700330) used the light appearance at 1024 × 768 and 96 dpi. It checked the status row through UI Automation and verified both inputs after closing.
 
+### Two existing files after the wording change
+
+| State | macOS |
+| --- | --- |
+| Existing files | [Two pending](macos/24-two-pending.png) · [One chosen](macos/25-one-chosen.png) |
+
+Extract the review archive directly into the prepared folder. Leave both files undecided. Choose Replace for one, then cancel. The counter moves from “0 of 2 chosen” to “1 of 2 chosen.” The untouched row still says “Choose an action.” The archive and both original files matched their starting bytes after Cancel.
+
+The Mac screenshots show the system sheet in the Full build at `275fecfd4` on macOS 26.6.2 ARM64, 1920 × 1080 at 1× in light appearance. The accessibility tree reported both counts and the placeholder. The updated Windows pair is pending.
+
 ## What to look for
 
 - **Buttons and menus.** The Inspector keeps the checksum and encoding next to their values. macOS and Windows open system menus. The Linux menus use the same presentation as the app's context menus. The checkmark identifies the current choice even when keyboard focus moves. On Windows the File tab frame follows a separate tab selection. The encoding sequence demonstrates reopening with Space.
 - **Keyboard focus.** On Linux, pressing Escape originally dismissed the checksum and conflict menus but left the next Space with no effect. The button now regains focus. Escape followed by Space and Escape followed by Enter each reopen the menu. The first arrow key moves to the next choice. Cancel preserves both files in the destination.
-- **Conflicts.** On the Mac the names line up with the items in the list. The space above the bulk action leaves room for a warning without moving the buttons. The Mac sheet uses “chosen” and “Needs a choice.” Windows uses “decided” and “Choose an action.” The captions describe the same state. The Windows frames show two pending choices. The Mac sequence also shows one completed choice.
+- **Conflicts.** On the Mac the names line up with the items in the list. The space above the bulk action leaves room for a warning without moving the buttons. The initial comparison shows “Needs a choice” on the Mac and “decided” on Windows. The updated dialog uses “Choose an action” and counts the choices on both systems.
 - **Windows settings and commands.** In General and Toolbar, captions and controls use the page background in both standard and contrast appearances. Ctrl+Shift+P opens Find a Command, which replaced Command Availability. Tab to the list, press End to reach the final command, then press Escape. The last row remains visible above the action buttons.
 - **Empty workspace.** Open and New have equal button outlines. Compare the sentence case on Windows with the capitalization used by the Linux desktop.
 - **Inspector.** At narrow widths the Mac previously put “bytes)” on its own line. The compact layout now keeps the number and unit together. The Info and File captures show the selected tab and the corresponding contents after the click. A static image cannot establish frame timing.
