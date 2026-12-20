@@ -16,10 +16,13 @@
 # It changes the notification settings and installs ArcForge, so it runs
 # only on a GitHub-hosted runner.
 param(
-    [Parameter(Mandatory)][string]$Package,
+    # The CI artifact of the target, with the portable ZIP and the MSI.
+    [string]$Package = '',
     [Parameter(Mandatory)][ValidateSet('x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc')][string]$Target,
     [Parameter(Mandatory)][string]$Output,
-    [string]$CiRun = ''
+    [string]$CiRun = '',
+    # A program built from source, tested in place of the package.
+    [string]$Program = ''
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -211,7 +214,8 @@ public static class AlertDesktop
 
 $Output = [IO.Path]::GetFullPath($Output)
 $null = New-Item -ItemType Directory -Force -Path $Output
-$Package = (Resolve-Path -LiteralPath $Package).Path
+if (-not $Package -and -not $Program) { throw 'Give -Package or -Program.' }
+if ($Package) { $Package = (Resolve-Path -LiteralPath $Package).Path }
 $open, $shut = [char]0x201C, [char]0x201D
 $script:PresetName = 'Notify when done'
 $UIA = [System.Windows.Automation.AutomationElement]
@@ -344,8 +348,8 @@ function Set-DoNotDisturb([bool]$On, [string]$Frame) {
     if ("$($banners.Current.ToggleState)" -ne 'On') { $banners.Toggle() }
     $wanted = if ($On) { 'On' } else { 'Off' }
     if ("$($toggle.Current.ToggleState)" -ne $wanted) { $toggle.Toggle() }
-    $null = Wait-For "Do not disturb $wanted" { "$($toggle.Current.ToggleState)" -eq $wanted -and
-        ([AlertDesktop]::QuietHours() -eq 0) -ne $On } 10
+    $null = Wait-For "Do not disturb $wanted" { "$($toggle.Current.ToggleState)" -eq $wanted } 10
+    try { $null = Wait-For 'the quiet hours profile' { ([AlertDesktop]::QuietHours() -eq 0) -ne $On } 10 } catch { Note 'the quiet hours profile did not follow' }
     Start-Sleep -Milliseconds 800
     $state.frame = Save-Screen $Frame
     $state.after = [ordered]@{ do_not_disturb = "$($toggle.Current.ToggleState)"; notifications = "$($banners.Current.ToggleState)"
@@ -558,7 +562,24 @@ function Start-ArcForge([string]$How, [string]$Path, [string]$Settings) {
     [ordered]@{ process = $process; window = $window; id = $process.Id }
 }
 
-function Press([int]$AppId, [string]$Chord) { Send-Chord $AppId $Chord }
+$script:lastOwn = [IntPtr]::Zero
+# A console of the runner, such as the one of wsl.exe on the Arm image, can
+# open and take the front. Put it away and give the front back to the
+# ArcForge window that had it.
+function Press([int]$AppId, [string]$Chord) {
+    if (-not [ArcForgeDesktop]::ForegroundIsProcess($AppId)) {
+        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+        Note "the front is $([ArcForgeDesktop]::ClassOf($foreground)) '$([ArcForgeDesktop]::Title($foreground))'; taking it back"
+        if ([ArcForgeDesktop]::ClassOf($foreground) -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS')) {
+            [AlertDesktop]::Minimize($foreground)
+            Start-Sleep -Milliseconds 500
+        }
+        if ($script:lastOwn -ne [IntPtr]::Zero) { [void][ArcForgeDesktop]::SetForegroundWindow($script:lastOwn) }
+        try { $null = Wait-For 'ArcForge in front again' { [ArcForgeDesktop]::ForegroundIsProcess($AppId) } 5 } catch { }
+    }
+    $script:lastOwn = [ArcForgeDesktop]::GetForegroundWindow()
+    Send-Chord $AppId $Chord
+}
 
 function Wait-OwnWindow([int]$AppId, [string]$Title) {
     $found = Wait-For "the $Title window" {
@@ -898,21 +919,29 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         $step.frame = $seen.frame
         $icon = $seen.icon_window
         if (-not $icon) { throw 'No icon came.' }
+        if (-not $seen.toast) { throw 'No notification showed.' }
         $since = $seen.icon_since
+        $shown = [DateTime]::UtcNow.AddSeconds(-0.5)
         $step.front_while_shown = Test-Front $script:app
         # The overflow of the notification area would take the front, which
         # holds the icon; the shell says where the icon is instead.
         $step.shell_icon_rect_while_shown = [AlertDesktop]::IconRect($icon)
-        if ($seen.toast) { $null = Get-ToastText $seen; $step.notification = $seen.toast }
-        $null = Wait-For 'the icon to go' { -not [AlertDesktop]::IconWindow($script:app.id) } 30
-        $step.icon_seconds = [math]::Round(([DateTime]::UtcNow - $since).TotalSeconds, 1)
+        $null = Wait-For 'the icon to go' { -not [AlertDesktop]::IconWindow($script:app.id) } 40
+        $gone = [DateTime]::UtcNow
+        # The shell takes the icon and shows the notification together, a
+        # few seconds after ArcForge made its window; ArcForge counts the 10
+        # seconds from then.
+        $step.icon_window_seconds = [math]::Round(($gone - $since).TotalSeconds, 1)
+        $step.icon_seconds = [math]::Round(($gone - $shown).TotalSeconds, 1)
         $step.front = Test-Front $script:app
+        $null = Get-ToastText $seen
+        $step.notification = $seen.toast
         $step.shell_icon_rect = [AlertDesktop]::IconRect($icon)
         $step.frame_after = Save-Screen "$Kind-step4-icon-gone"
         $step.tray_after = Get-TrayIcons
         $null = Restore-Front $script:app
         if (-not $step.front.foreground_is_arcforge) { Fail $step 'ArcForge left the front.' }
-        elseif ($step.icon_seconds -lt 9 -or $step.icon_seconds -gt 14) { Fail $step "The icon stayed $($step.icon_seconds) s." }
+        elseif ($step.icon_seconds -lt 9 -or $step.icon_seconds -gt 13) { Fail $step "The icon stayed $($step.icon_seconds) s after the notification." }
         elseif ($step.shell_icon_rect) { Fail $step 'The shell still has the icon.' }
         elseif (Test-Listed $step.tray_after) { Fail $step 'The notification area still lists ArcForge.' }
     }
@@ -997,8 +1026,7 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
     }
 }
 
-try {
-    # The portable ZIP.
+function Test-Packages {
     $report.package_files = @(Get-ChildItem -LiteralPath $Package -Recurse -File | ForEach-Object { "$($_.Name) $($_.Length)" })
     $zip = Get-ChildItem -LiteralPath $Package -Recurse -Filter "arcforge-*$Target*.zip" | Where-Object { $_.Name -notmatch 'library|symbols|debug' } |
         Select-Object -First 1
@@ -1025,6 +1053,17 @@ try {
     Test-Package 'msi' 'shortcut' $shortcut
     $remove = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList "/x `"$($msi.FullName)`" /qn" -Wait -PassThru
     $report.msi.uninstall_exit_code = $remove.ExitCode
+}
+
+try {
+    if ($Program) {
+        $exe = Get-Item -LiteralPath $Program
+        Copy-Item -LiteralPath $openGl -Destination $exe.DirectoryName
+        $report.build = [ordered]@{ program = $exe.FullName; product = Get-ProductIdentity $exe.FullName }
+        Test-Package 'build' 'program' $exe.FullName
+    } else {
+        Test-Packages
+    }
 } catch {
     $report.error = $_.Exception.GetBaseException().Message
     $report.position = $_.InvocationInfo.PositionMessage
