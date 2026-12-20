@@ -25,6 +25,7 @@ executable_digests() {
 expected=$(executable_digests "$package")
 test "$(printf '%s\n' "$expected" | wc -l)" -eq 3
 test "$(executable_digests "$previous")" = "$expected"
+rpm -qp --requires "$package" | grep -Fx fuse3
 if rpm -q arcforge >/dev/null 2>&1; then
     echo "Use a clean machine without an existing ArcForge package" >&2
     exit 2
@@ -92,6 +93,8 @@ test ! -e "$retired_icon"
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
 rpm --verify arcforge
+as_user fusermount3 -V
+as_user /usr/bin/afc mount --help
 icons=/usr/share/icons/hicolor
 rpm -qpl "$package" | grep "^$icons/" > "$scratch/installed-icons"
 for icon in scalable/apps/org.stokaro.arcforge.svg symbolic/apps/org.stokaro.arcforge-symbolic.svg \

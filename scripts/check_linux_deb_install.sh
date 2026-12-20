@@ -17,6 +17,7 @@ if [[ $(dpkg-deb --field "$package" Package) != arcforge ||
     echo "Expected a native ArcForge development DEB with distribution revision 1" >&2
     exit 2
 fi
+dpkg-deb --field "$package" Depends | tr ',' '\n' | grep -Ex '[[:space:]]*fuse3[[:space:]]*'
 if dpkg-query -W arcforge >/dev/null 2>&1; then
     echo "Use a clean machine without an existing ArcForge package" >&2
     exit 2
@@ -96,6 +97,8 @@ for program in arcforge afc arcforge-alert-gtk; do
     test "$(dpkg-query -S "/usr/bin/$program")" = "arcforge: /usr/bin/$program"
 done
 test ! -e /usr/bin/arcforge-cli
+as_user fusermount3 -V
+as_user /usr/bin/afc mount --help
 launcher=/usr/share/applications/org.stokaro.arcforge.desktop
 service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 archive_actions=/usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop

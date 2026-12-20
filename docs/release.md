@@ -83,6 +83,15 @@ Debian's `amd64` and `arm64`. A development version such as `0.1.0-dev` becomes
 portable tarballs remain the Linux assets in the tag release.
 
 The package installs the GUI, CLI, and GTK helper together in `/usr/bin`.
+For [read-only archive folders](automation.md#read-an-archive-as-a-folder-on-linux),
+both DEB and RPM require the distribution's `fuse3` tools. The portable
+tarball and the AppImage (`--cli mount`) use the host's `fusermount3`
+program. Install `fuse3` on [Debian](https://packages.debian.org/trixie/amd64/fuse3/filelist),
+[Ubuntu](https://packages.ubuntu.com/noble/amd64/fuse3/filelist) or
+[Fedora](https://packages.fedoraproject.org/pkgs/fuse3/fuse3/fedora-44.html)
+for this command. The device `/dev/fuse` must be available to your user.
+Listing or extracting an archive with `afc` still works without the
+device. The mount lasts only while that foreground process runs.
 It installs the desktop launcher and icons under `/usr/share`, and the build
 record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
 The DEB and RPM offer ArcForge in **Open With** for ZIP, 7z, TAR, and TAR

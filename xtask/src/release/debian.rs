@@ -14,10 +14,10 @@ use crate::{Options, Result};
 
 const PREINST: &str = include_str!("../../../release/linux/preinst");
 const MAINTAINER: &str = "Stokaro <5462781+denisvmedia@users.noreply.github.com>";
-// Window-system libraries loaded at runtime and desktop integration tools
+// Runtime-loaded libraries, desktop tools and the FUSE mount helper
 // do not appear in the ELF dependency records.
 const DESKTOP_DEPENDS: &str = concat!(
-    "desktop-file-utils, hicolor-icon-theme, libegl1, libgl1, libglib2.0-bin, ",
+    "desktop-file-utils, fuse3, hicolor-icon-theme, libegl1, libgl1, libglib2.0-bin, ",
     "libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, ",
     "libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrandr2, shared-mime-info",
 );
@@ -138,6 +138,11 @@ fn parse_dependencies(output: &str) -> Result<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mount_needs_the_host_fuse3_tools_even_without_recommends() {
+        assert!(DESKTOP_DEPENDS.split(',').any(|dep| dep.trim() == "fuse3"));
+    }
 
     #[test]
     fn uses_native_debian_architectures_and_orders_prereleases_first() -> Result<()> {
