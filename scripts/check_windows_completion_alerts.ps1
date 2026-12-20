@@ -109,6 +109,36 @@ public static class AlertDesktop
         return texts.ToArray();
     }
 
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr state);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr hwnd, StringBuilder text, int size);
+
+    // The top-level windows of a process in their order on the screen:
+    // handle, class, title, visible, minimized, owned, extended style.
+    public static string[] WindowsOf(int pid)
+    {
+        var found = new List<string>();
+        EnumWindows((hwnd, state) => {
+            uint process;
+            GetWindowThreadProcessId(hwnd, out process);
+            if (process != (uint)pid) return true;
+            var title = new StringBuilder(512);
+            var name = new StringBuilder(256);
+            InternalGetWindowText(hwnd, title, title.Capacity);
+            GetClassNameW(hwnd, name, name.Capacity);
+            found.Add(String.Format("{0} {1} '{2}' visible={3} minimized={4} owned={5} exstyle=0x{6:X8}",
+                hwnd.ToInt64(), name, title, IsWindowVisible(hwnd), IsIconic(hwnd), GetWindow(hwnd, 4) != IntPtr.Zero,
+                GetWindowLongPtrW(hwnd, -20).ToInt64()));
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+
+    // Out of the way of the notifications, which stay while the pointer
+    // rests on them.
+    public static void Park() { SetCursorPos(8, 300); Thread.Sleep(150); }
+
     public static void Minimize(IntPtr hwnd) { PostMessage(hwnd, 0x0112, new IntPtr(0xF020), IntPtr.Zero); }
     public static void Restore(IntPtr hwnd) { PostMessage(hwnd, 0x0112, new IntPtr(0xF120), IntPtr.Zero); }
 
@@ -292,6 +322,7 @@ function Close-FirstSignIn {
 # the pictures; minimize them. The Start menu can open after the first
 # sign-in; close it.
 function Clear-Desktop {
+    Close-Intruders
     $minimized = @()
     foreach ($window in Get-Children $UIA::RootElement) {
         try {
@@ -310,6 +341,18 @@ function Clear-Desktop {
     }
     Start-Sleep -Seconds 1
     $minimized
+}
+
+# The Arm image starts wsl.exe from time to time, and its prompt to update
+# WSL opens in Windows Terminal and takes the front. Windows Terminal also
+# holds the runner's own console, so only wsl.exe is stopped.
+function Close-Intruders {
+    $stopped = @(Get-Process -Name wsl -ErrorAction SilentlyContinue)
+    foreach ($process in $stopped) {
+        Note "stopping wsl.exe $($process.Id), which took the front"
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    }
+    if ($stopped.Count) { Start-Sleep -Milliseconds 800 }
 }
 
 function Restore-Front($App) {
@@ -497,6 +540,14 @@ function Find-Toast {
     }
 }
 
+# A notification under the pointer stays on the screen, also after its icon
+# is gone, and would be taken for the next one.
+function Wait-NoToast {
+    [AlertDesktop]::Park()
+    try { $null = Wait-For 'the last notification to go' { -not (Find-Toast) } 30 }
+    catch { Note 'a notification stayed on the screen' }
+}
+
 # Watch until a notification shows, or the time runs out. Records when the
 # icon came, keeps a picture of the screen and reads the notification.
 function Watch-Notification([int]$AppId, [string]$Frame, [double]$Seconds = 25) {
@@ -570,6 +621,7 @@ function Press([int]$AppId, [string]$Chord) {
     if (-not [ArcForgeDesktop]::ForegroundIsProcess($AppId)) {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
         Note "the front is $([ArcForgeDesktop]::ClassOf($foreground)) '$([ArcForgeDesktop]::Title($foreground))'; taking it back"
+        Close-Intruders
         if ([ArcForgeDesktop]::ClassOf($foreground) -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS')) {
             [AlertDesktop]::Minimize($foreground)
             Start-Sleep -Milliseconds 500
@@ -694,6 +746,7 @@ function Wait-Question([int]$AppId, [IntPtr]$Main, [string]$Text) {
 # Review contents…, Create archive. Returns when the archive is being made.
 function Start-Creation($App, [string]$Folder) {
     $id = $App.id
+    Wait-NoToast
     Press $id 'Alt+F'
     $null = Wait-For 'the File menu' { [ArcForgeDesktop]::PopupContains($id, 'New archive with preset') }
     Move-MenuTo $id 'New archive with preset'
@@ -888,10 +941,14 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         $y = [int](($toast.top + $toast.bottom) / 2)
         $step.clicked_at = @($x, $y)
         $step.under_the_pointer = [AlertDesktop]::At($x, $y)
+        $step.windows_before_click = [AlertDesktop]::WindowsOf($script:app.id)
         [AlertDesktop]::Click($x, $y, $false)
+        [AlertDesktop]::Park()
         try { $null = Wait-For 'ArcForge in front' { (Test-Front $script:app).foreground_is_arcforge -and -not [AlertDesktop]::IsIconic($script:app.window) } 8 } catch { }
         Start-Sleep -Milliseconds 800
         $step.front = Test-Front $script:app
+        $step.foreground_after_click = "$([ArcForgeDesktop]::ClassOf([ArcForgeDesktop]::GetForegroundWindow())) $([ArcForgeDesktop]::GetForegroundWindow().ToInt64())"
+        $step.windows_after_click = [AlertDesktop]::WindowsOf($script:app.id)
         $step.frame = Save-Screen "$Kind-step3-after-click"
         $gone = $false
         try { $gone = Wait-For 'the icon to go' { -not [AlertDesktop]::IconWindow($script:app.id) } 5 } catch { }
@@ -926,7 +983,18 @@ function Test-Package([string]$Kind, [string]$How, [string]$Path) {
         # The overflow of the notification area would take the front, which
         # holds the icon; the shell says where the icon is instead.
         $step.shell_icon_rect_while_shown = [AlertDesktop]::IconRect($icon)
-        $null = Wait-For 'the icon to go' { -not [AlertDesktop]::IconWindow($script:app.id) } 40
+        # Something else in the front holds the icon, as it should; take
+        # the front back as a user would, and say so.
+        $step.front_taken_back = @()
+        $null = Wait-For 'the icon to go' {
+            if (-not [ArcForgeDesktop]::ForegroundIsProcess($script:app.id)) {
+                $foreground = [ArcForgeDesktop]::GetForegroundWindow()
+                $step.front_taken_back += "$([ArcForgeDesktop]::ClassOf($foreground)) '$([ArcForgeDesktop]::Title($foreground))'"
+                Close-Intruders
+                $null = Restore-Front $script:app
+            }
+            -not [AlertDesktop]::IconWindow($script:app.id)
+        } 40
         $gone = [DateTime]::UtcNow
         # The shell takes the icon and shows the notification together, a
         # few seconds after ArcForge made its window; ArcForge counts the 10
