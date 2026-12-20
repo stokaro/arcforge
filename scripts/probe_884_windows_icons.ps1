@@ -209,6 +209,11 @@ Save-View '01'
 Inspect 'extract' {
     Focus-Window $workspace
     Open-Command 'extract all'
+    $pick=Wait-For 'opened picker' {
+        $p=[ArcForgeDesktop]::Find($app.Id,'Choose a folder for extraction',$true)
+        if ($p -ne [IntPtr]::Zero) { $p }
+    } 9
+    Focus-Window $pick
     Save-UI '15-folder'
     $h=[ArcForgeDesktop]::GetForegroundWindow()
     if ([ArcForgeDesktop]::Title($h) -notmatch 'folder'){throw 'Expected directory dialog'}
@@ -223,23 +228,30 @@ Inspect 'extract' {
     Save-UI '16-options' 1950
     $front=[ArcForgeDesktop]::GetForegroundWindow()
     if ([ArcForgeDesktop]::Title($front) -notmatch 'Extract' -or $front -eq $workspace) {throw 'Expected extraction options'}
-    $combos=(Get-Root $front).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.PropertyCondition]::new(
-      [System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ComboBox))
-    if($combos.Count -lt 2){ throw 'Expected placement' }
-    Click-PanelItem $front $combos[1]
+    $combo = Find-Named $front 'In a new folder'
+    if ($combo) {
+        $r = $combo.Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($front,[int]($r.Right-8),[int]($r.Top+$r.Height/2),$true)
+    } else {throw 'Expected placement'}
+    Start-Sleep -Milliseconds 420
+    Save-View '16-placement' 350
     Send-Chord 0 'Home'
     Send-Chord 0 'Enter'
     Save-UI '16-direct' 850
-    $continue = Find-Named $front 'Continue'
+    $continue = Find-Named $front 'Continue…'
     if(!$continue){ $continue = Find-Named $front 'Next' }
     if ($continue) {Click-PanelItem $front $continue} else { Send-Chord $app.Id 'Enter' }
     Save-UI '17-confirm' 1500
     $prompt = [ArcForgeDesktop]::GetForegroundWindow()
     $extract = Find-Named $prompt 'Extract'
     if($extract -and !$extract.Current.IsEnabled){ Save-UI '17-conflicts' 650 }
-    elseif($extract -and $prompt -ne $workspace){
+    elseif($extract -and $prompt -ne $workspace -and [ArcForgeDesktop]::Title($prompt) -notmatch 'Existing'){
         Click-PanelItem $prompt $extract
         Save-UI '17-conflicts' 1800
+    }
+    $last = [ArcForgeDesktop]::GetForegroundWindow()
+    if ([ArcForgeDesktop]::Title($last) -match 'Existing') {
+        Save-UI '18-existing'
     }
     Send-Chord 0 'Escape'
 }
