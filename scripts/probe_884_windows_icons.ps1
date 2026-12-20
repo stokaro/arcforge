@@ -153,7 +153,7 @@ Inspect explorer {
     Start-Sleep -Milliseconds 800
     Folder-Mode 1 88
     Save-View '01-explorer' 2200
-    Folder-Mode 1 164
+    Folder-Mode 1 132
     Save-View '02-explorer-large' 1300
     Folder-Mode 4 16
     Save-View '03-explorer-details'
@@ -272,7 +272,7 @@ function Choose-Here([IntPtr]$h,$item) {
 function Set-ArchiveOpener([IntPtr]$h,[string]$ext) {
     $pattern='^\.'+$ext+','
     $row=$null
-    for ($i=0; $i -lt 38; $i++) {
+    for ($i=0; $i -lt 64; $i++) {
         $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
         $foc = if ($focused) { $focused.Current.Name } else { '' }
         if ($foc -match $pattern) {
@@ -293,7 +293,9 @@ function Set-ArchiveOpener([IntPtr]$h,[string]$ext) {
             } catch { Write-Host "Moving focus to .$ext by key instead" }
         }
         Write-Host "Seeking $ext after $foc"
-        Send-Chord 0 'Tab'
+        if ($foc -match '^\.([A-Za-z0-9]+),') {
+            if ($Matches[1] -gt $ext) { Send-Chord 0 'Up' } else { Send-Chord 0 'Down' }
+        } else { Send-Chord 0 'Tab' }
         Start-Sleep -Milliseconds 380
     }
     if (!$row) { throw "Cannot find .$ext" }
@@ -351,10 +353,14 @@ Inspect Changed-Openers {
     Start-Sleep -Milliseconds 420
     Folder-Mode 1 88
     Save-View '19-associations' 1600
-    Folder-Mode 1 164
+    Folder-Mode 1 132
     Save-View '20-associations' 1300
     Folder-Mode 4 16
     Save-View '21-associations' 1000
+    Folder-Mode 1 114
+    Save-View '22-associations' 1100
+    Folder-Mode 1 232
+    Save-View '23-associations' 1100
 }
 
 $obs|ConvertTo-Json -Depth 10 | Set-Content "$out\report.json"
