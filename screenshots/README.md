@@ -5,6 +5,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | Topic | Evidence |
 | --- | --- |
 | [Application and archive icons](icons/README.md) | Finder, Dock, switchers, Launchpad, Explorer, Start, GNOME, Plasma and three browser tabs. Includes two Mac editions, four icon appearances and opt-in Linux themes. |
+| [Desktop controls in an archive workflow](desktop-control-review/README.md) | Compare menus, focus, extraction dialogs, conflict choices, high contrast, volume sizes and recovery across four desktops. |
 | [Mac App Store listing references](app-store/dev-e78f77dca328/README.md) | Development captures of the paid App Store edition and Unpacker Free at 2,880 × 1,800 for the store pages, not store assets |
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
 | [Windows live workspace scale](windows-live-workspace-scale/README.md) | One archive window and its native commands across 100%, 150% and back to 100% |

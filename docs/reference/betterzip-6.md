@@ -9,6 +9,14 @@ systems. The document's silhouette, format symbol and label take priority
 over the miniature app mark. A separate [square Breeze version](../../assets/brand/README.md#optional-linux-icon-themes)
 lets KDE users keep their familiar archive shape.
 
+## Inspector and extraction controls
+
+The [December 20 comparison](../../screenshots/desktop-control-review/README.md)
+uses the same two file conflicts on four desktops. A closed menu must return
+focus to its button so Space and Enter can open it again without a mouse.
+The volume list keeps the exact byte count with its unit at narrow widths.
+Test the Windows dialogs at 100%, 150% and 200% when changing their layout.
+
 ## Direction and source priority
 
 On **2026-11-29** the project owner set the current direction: ArcForge's own interface is the baseline, and the goal is to make it the reference archive manager, better than the tools it learns from. BetterZip 6 remains the richest source of ideas for archive workflows, but ArcForge no longer aims to recreate its appearance. macOS stays the primary visual target, and actual screenshots are required on macOS, Windows and Linux.

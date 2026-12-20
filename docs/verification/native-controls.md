@@ -1,5 +1,9 @@
 # Native control accessibility verification
 
+The [desktop review and fixture](../../screenshots/desktop-control-review/README.md)
+cover keyboard focus after Escape, the Windows contrast appearance, three
+Windows display scales, and both GNOME and Plasma on Wayland.
+
 Run the [native desktop capture](../native-captures.md) for the application
 commit under test. Keep its original screens and the ownership and fixture
 records. Test with the real menu bar and document window. Use the
