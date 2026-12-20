@@ -29,6 +29,17 @@ The same two files exercise the Inspector, filename controls and extraction dial
 
 The 150% and 200% frames show the second display at 2560 × 1440. Each run selected the prepared destination, reached both conflicts, then canceled without replacing either original. All three Windows scales show a vertical scroll bar in **Review notes** even when its text fits. This is the native read-only field. Check the right edge, the bottom action row and the labels at the left of the drop-down lists.
 
+### Scan results after the change
+
+| State | macOS | GNOME | Plasma |
+| --- | --- | --- | --- |
+| All complete headers | [Complete scan](macos/20-success.png) · [Details](macos/21-scan-info.png) | [Complete scan](linux-gnome/33-success.png) · [Details](linux-gnome/34-scan-info.png) | [Complete scan](linux-kde/33-success.png) · [Details](linux-kde/34-scan-info.png) |
+| Partial header | [Early stop](macos/22-partial.png) · [Reason](macos/23-partial-info.png) | [Early stop](linux-gnome/35-partial.png) · [Reason](linux-gnome/36-partial-info.png) | [Early stop](linux-kde/35-partial.png) · [Reason](linux-kde/36-partial-info.png) |
+
+At `457f8d1e9`, the status row shows two recovered entries and the read-only state. The Inspector still explains what the missing directory means. In the second fixture, four bytes start another local header at offset 126. The two complete entries remain visible. A separate line reports the incomplete header, even when the Inspector is closed. Neither scan changed its input.
+
+The Mac frames use an ad hoc Free release in a fresh macOS 26.6.2 VM. The Linux frames use the two Ubuntu sessions and build command below. Repeat with `Recovery.zip` and `Partial.zip`. An updated Windows frame is pending.
+
 ## What to look for
 
 - **Buttons and menus.** The Inspector keeps the checksum and encoding next to their values. macOS and Windows open system menus. The Linux menus use the same presentation as the app's context menus. The checkmark identifies the current choice even when keyboard focus moves. On Windows the File tab frame follows a separate tab selection. The encoding sequence demonstrates reopening with Space.
@@ -47,7 +58,7 @@ From the repository root choose a new directory and run
 python3 screenshots/desktop-control-review/fixtures.py review-samples
 ```
 
-The [fixture builder](fixtures.py) creates `Review.zip`, `Recovery.zip` without its central directory, the three [Field volumes](../../tests/fixtures/split-zip-sets.hex) and an `Extracted` folder with two existing files. The helper refuses an existing directory. The regenerated files matched the original samples byte for byte.
+The [fixture builder](fixtures.py) creates `Review.zip`, `Recovery.zip` without its central directory, `Partial.zip` with the start of another header, the three [Field volumes](../../tests/fixtures/split-zip-sets.hex) and an `Extracted` folder with two existing files. The helper refuses an existing directory. The regenerated files matched the original samples byte for byte.
 
 1. Open `Review.zip`. Select `Notes.txt`, switch to Info and open the checksum list. Dismiss it with Escape, then use Space or Return without a pointer click.
 2. Switch to File. Expand Filename and archive metadata, enable the entry override, choose an encoding and open the selector again. On Windows and Linux also open Filename encoding from the File menu and cancel the review. On Linux open Settings with Ctrl+, and find Archive filename fallback.

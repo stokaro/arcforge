@@ -24,7 +24,9 @@ def make_fixtures(target: Path) -> None:
     directory_offset = struct.unpack_from("<I", data, len(data) - 6)[0]
     if data[directory_offset : directory_offset + 4] != b"PK\x01\x02":
         raise ValueError("Expected the central directory of Review.zip")
-    (target / "Recovery.zip").write_bytes(data[:directory_offset])
+    recovered = data[:directory_offset]
+    (target / "Recovery.zip").write_bytes(recovered)
+    (target / "Partial.zip").write_bytes(recovered + b"PK\x03\x04")
 
     existing = target / "Extracted"
     (existing / "Drawings").mkdir(parents=True)
