@@ -116,10 +116,66 @@ Python reader and the kernel's page cache.
 
 The time to open another small member stayed close to one millisecond
 or less at both sizes. Most of the memory cost was already present when
-the mount became ready. The next measurement should isolate the cost of
-the full archive snapshot. The test only covers short files on hosted
-runners. Large solid blocks, throughput and thumbnail generation need
-separate tests.
+the mount became ready.
+
+### Keeping only the data the folder needs
+
+The folder now releases the editable listing after building its directory
+index. It keeps entry IDs in order, sizes and read capabilities, and stores
+the names needed for decoded copies together. ZIP also releases the second
+copy of each central record after validating the sizes, offsets and CRC-32.
+The original central and local headers remain available for validation.
+The SDK continues to share its snapshot.
+
+A separate ARM64 Linux process measured each step with the same 100,000
+short Deflate files and no kernel mount. Each row gives the median of
+three fresh processes and the maximum high-water mark, in MiB. The
+process opened the archive, built the Linux index, prepared the cache,
+then decoded and checked the last entry. This isolates the cost of
+retaining the listing from the cost of building it.
+
+| Build | Listing | With index | Cache ready | Peak through cache setup |
+| --- | ---: | ---: | ---: | ---: |
+| [Before](https://github.com/stokaro/arcforge/commit/ade55437f404e5ca5cb643b761b9699bc762bace) | 136.6 | 166.0 | 166.0 | 166.0 |
+| [Release the listing](https://github.com/stokaro/arcforge/commit/641e1368f26510a65339114d139f8649d8d9609a) | 136.6 | 166.0 | 124.8 | 168.2 |
+| [Release duplicate ZIP metadata too](https://github.com/stokaro/arcforge/commit/48054550efcfcde717d655592318a448b4aacd96) | 119.9 | 149.4 | 108.2 | 151.6 |
+
+The [installed package run](https://github.com/stokaro/arcforge/actions/runs/50670715957)
+used [`066518f69`](https://github.com/stokaro/arcforge/commit/066518f691522eabcc36661a65a5b1660c2c2eae),
+which adds the test workflow to `48054550e`. On each Ubuntu 24.04 host
+the executable from the DEB matched the portable executable byte for byte.
+The command above ran against `/usr/bin/afc`. Both archives matched the
+earlier inputs by SHA-256. All 20 mounts passed the same checks for
+open files, eviction, overlapping reads and unchanged source bytes.
+The [x86-64](compact-x86_64.json) and [ARM64](compact-aarch64.json)
+records include the executable digest, kernel and individual trials.
+
+| Host | Files | Ready | After listing | After concurrent reads | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x86-64 | 1,000 | 17.0 | 17.8 | 18.1 | 18.2 |
+| x86-64 | 100,000 | 114.4 | 115.1 | 115.5 | 156.9 |
+| ARM64 | 1,000 | 14.9 | 15.6 | 16.0 | 16.0 |
+| ARM64 | 100,000 | 112.4 | 113.1 | 113.5 | 154.8 |
+
+At 100,000 entries resident memory at readiness fell 33.8% on x86-64
+and 34.6% on ARM64. Peak memory fell 10.0% and 10.5% respectively.
+The full listing still overlaps the directory index during setup.
+At 1,000 entries the change at readiness was +0.5 MiB on x86-64 and
+−0.5 MiB on ARM64.
+
+The same latency measures in milliseconds were as follows.
+
+| Host | Files | Ready | First open | Repeat | Repeat p95 | List | New file | New file p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x86-64 | 1,000 | 14.106 | 1.915 | 0.196 | 0.228 | 0.802 | 0.948 | 1.144 |
+| x86-64 | 100,000 | 624.347 | 2.413 | 0.188 | 0.221 | 27.021 | 0.928 | 1.202 |
+| ARM64 | 1,000 | 15.007 | 1.887 | 0.148 | 0.169 | 0.784 | 0.810 | 1.031 |
+| ARM64 | 100,000 | 713.297 | 1.921 | 0.149 | 0.193 | 21.108 | 0.869 | 1.110 |
+
+Readiness at 100,000 entries took less time on x86-64 and more time on
+ARM64. The two runs used different hosted machines, so they do not
+establish a latency improvement. These trials cover short files. Large
+solid blocks, throughput and thumbnail generation need separate tests.
 
 ## Recommendation
 
