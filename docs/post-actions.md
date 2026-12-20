@@ -355,8 +355,14 @@ them, in the question or in System Settings, macOS counts them as off.
 On Windows the icon is used instead of a toast because a toast needs a shortcut in
 the Start menu or a registry key, which a portable copy does not have. Windows
 drops the text together with the icon, so the icon stays until the user clicks it,
-comes back to ArcForge or quits. Windows cuts a title after 63 characters and a
-text after 255.
+comes back to ArcForge or quits. With ArcForge in front it goes about 10 seconds
+after the notification showed. A click on the notification restores the archive
+window and brings it to the front. Windows names the sender `arcforge.exe` in the
+notification and in Settings > System > Notifications, since the program has no
+version resource with a product name. Windows cuts a title after 63 characters and
+a text after 255.
+
+The notification also comes while the window is minimized.
 
 ## Known limits
 
@@ -374,11 +380,18 @@ text after 255.
 - Access control lists of macOS folders and alternate data streams of Windows
   folders are not carried to another volume. Those of files are. On Windows the
   copy gets the access rights of its new folder, as with File Explorer.
-- The system decides whether a notification is seen. With Do Not Disturb on,
-  Windows 11 and Windows Server 2025 took it and showed nothing, also not in
-  their notification center. On macOS the command line shows it through
-  `osascript`, as Script Editor; on an account where that was never allowed,
-  macOS took it and showed nothing. The action counts as done in both cases.
+- The system decides whether a notification is seen. The action counts as done
+  in every case below.
+- With Do Not Disturb on, Windows 11 and Windows Server 2025 took it and showed
+  nothing, also not in their notification center; the icon stayed in the
+  notification area ([evidence](../screenshots/completion-alerts/windows/README.md)).
+- On macOS the command line shows it through `osascript`, as Script Editor. On a
+  fresh account, macOS 14 and 26 dropped the first one and then allowed Script
+  Editor by themselves, so the next ones showed. macOS 15 showed none and did
+  not list Script Editor in System Settings > Notifications. There, run
+  `display notification "test"` once in Script Editor itself and answer Allow;
+  afterward the command line's notifications show
+  ([evidence](../screenshots/completion-alerts/macos/README.md)).
 - Brotli stores no checksum. Its archive is compared through the SHA-256 of the
   data that was read from it.
 - `--max-read-bytes` and `--time-limit-seconds` limit the archive work, not the
