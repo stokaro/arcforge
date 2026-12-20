@@ -972,7 +972,10 @@ pub(crate) const PAGES: &[Page] = &[
         about: "Read an archive as a folder on Linux",
         outcome: "Mount a read-only folder, print its path and stay in the foreground.",
         usage: &["afc mount <archive> [--idle-seconds <seconds>] [--json]"],
-        examples: &["afc mount photos.zip", "afc mount source.tar --idle-seconds 300"],
+        examples: &[
+            "afc mount photos.zip",
+            "afc mount source.tar --idle-seconds 300",
+        ],
         short: &["idle-seconds"],
         detail: &[
             "This needs FUSE and a private XDG_RUNTIME_DIR. Only your account can browse the folder. ArcForge never starts a file.",

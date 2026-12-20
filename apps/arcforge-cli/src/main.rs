@@ -6,6 +6,8 @@ mod filter;
 mod interrupt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
+#[cfg(target_os = "linux")]
+mod mount;
 mod on_path;
 mod open_progress;
 mod options;
@@ -13,8 +15,6 @@ mod password;
 mod portable_cleanup;
 mod post_actions;
 mod preset;
-#[cfg(target_os = "linux")]
-mod mount;
 mod quicklook;
 mod recovery;
 mod rewrite_review;
