@@ -223,6 +223,23 @@ public class Balloon
 
     public static void Park() { SetCursorPos(8, 300); }
 
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+
+    // Pointer moves as input, in steps.
+    public static void Glide(int x, int y)
+    {
+        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        Point from;
+        GetCursorPos(out from);
+        for (int i = 1; i <= 12; i++)
+        {
+            int px = from.X + (x - from.X) * i / 12, py = from.Y + (y - from.Y) * i / 12;
+            mouse_event(0x0001 | 0x8000, px * 65535 / (width - 1), py * 65535 / (height - 1), 0, UIntPtr.Zero);
+            Thread.Sleep(25);
+        }
+        Thread.Sleep(150);
+    }
+
     public static void Save(string file)
     {
         int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
@@ -311,16 +328,58 @@ function Test-UntilHidden([string]$Name, [uint32]$Id) {
     if (-not $balloon.Ended) { $balloon.Delete(); Start-Sleep -Seconds 1; Flush }
 }
 
+# The pointer goes over the toast and away as input.
+function Reset-Hover([string]$Name) {
+    $toast = [Balloon]::Toast()
+    if (-not $toast) { Note "$Name no toast to hover"; return }
+    [Balloon]::Glide([int](($toast[1] + $toast[3]) / 2), [int](($toast[2] + $toast[4]) / 2))
+    Start-Sleep -Milliseconds 400
+    [Balloon]::Glide(8, 300)
+    Note "$Name pointer went over the toast and away"
+}
+
+# Shown and left alone: when does the shell take it away?
+function Test-Alone([string]$Name, [double]$Seconds = 25) {
+    $balloon = [Balloon]::Show($Name, 1, 'Archive created', "$Name is ready.")
+    $toast = Wait-Toast 15
+    Note "$Name toast: $(if ($toast) { $toast -join ',' } else { 'none' })"
+    Watch-Screen $Name $Seconds
+    $balloon.Delete()
+    Start-Sleep -Seconds 1
+    Flush
+}
+
+# Clicked; the pointer then jumps away or glides away.
+function Test-Click([string]$Name, [bool]$GlideAway) {
+    $balloon = [Balloon]::Show($Name, 1, 'Archive created', "$Name is ready.")
+    $toast = Wait-Toast 15
+    if (-not $toast) { Note "$Name toast: none"; $balloon.Delete(); return }
+    Start-Sleep -Milliseconds 700
+    $x = [int](($toast[1] + $toast[3]) / 2); $y = [int](($toast[2] + $toast[4]) / 2)
+    [Balloon]::Glide($x, $y)
+    [Balloon]::Click($x, $y)
+    if ($GlideAway) { [Balloon]::Glide(8, 300) } else { [Balloon]::Park() }
+    Start-Sleep -Seconds 2
+    Flush
+    Note "$Name clicked, pointer $(if ($GlideAway) { 'glided' } else { 'jumped' }) away; ended $($balloon.Ended)"
+    if (-not $balloon.Ended) { $balloon.Delete() }
+    Watch-Screen $Name 8
+}
+
 $os = Get-CimInstance Win32_OperatingSystem
 Note "system: $($os.Caption) $($os.Version) build $($os.BuildNumber); image $env:ImageOS $env:ImageVersion"
 Shot 'start'
-Test-Deleted 'first' 1
-Test-Deleted 'second' 1
-Test-Clicked 'clicked' 1
-Test-Deleted 'after-click' 1
-Test-Deleted 'after-click-id-7' 7
-Test-Deleted 'after-click-at-3s' 1 3
-Test-UntilHidden 'until-hidden' 1
-Test-Deleted 'last' 1
+Note "toast at the start: $([bool][Balloon]::Toast())"
+Reset-Hover 'start'
+Watch-Screen 'start' 10
+Test-Alone 'alone-1'
+Test-Click 'click-jump' $false
+Test-Alone 'after-jump'
+Shot 'after-jump'
+Reset-Hover 'after-jump'
+Watch-Screen 'after-jump-reset' 15
+Test-Alone 'after-reset'
+Test-Click 'click-glide' $true
+Test-Alone 'after-glide'
 Shot 'end'
 Flush
