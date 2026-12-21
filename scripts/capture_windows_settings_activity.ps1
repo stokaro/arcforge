@@ -372,6 +372,23 @@ try {
         Save-Frame $window '01-presets'
         Press 'Space'
         $preset = Wait-Window ("Preset " + [char]0x201c + 'Weekly' + [char]0x201d)
+        if ($env:ARCFORGE_CAPTURE_NAMING -eq '1') {
+            $focus = Move-NativeFocus $preset 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Name pattern*' }
+            Add-Step 'reach name pattern' @('Tab') $focus
+            Save-Frame $preset '01-pattern-before'
+            # US keyboard on the disposable hosted desktop.
+            $script:Keys['Minus'] = 0xBD
+            $script:Keys['OpenBracket'] = 0xDB
+            $script:Keys['CloseBracket'] = 0xDD
+            foreach ($key in @('Ctrl+A','Shift+W','e','e','k','l','y','Minus','Shift+OpenBracket','n','a','m','e','Shift+CloseBracket','Minus','f','i','n','a','l','Tab')) {
+                Press $key
+            }
+            $null = Wait-For 'the saved name pattern' {
+                (Get-Content -Raw -LiteralPath $settingsFile | ConvertFrom-Json).presets[0].value.name_pattern -ceq 'Weekly-{name}-final'
+            }
+            Start-Sleep -Milliseconds 400
+            Save-Frame $preset '01-pattern-after'
+        }
         $null = Open-Page $preset 'Format'
         Save-Frame $preset '02-writer'
         $focus = Move-NativeFocus $preset 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Compression threads*' }

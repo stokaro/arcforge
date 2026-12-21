@@ -307,6 +307,17 @@ def run(application, output, source):
                 keys("space")
                 focused(title)
                 time.sleep(0.6)
+                if os.environ.get("ARCFORGE_CAPTURE_NAMING") == "1":
+                    reach("Name pattern", title)
+                    frame("01-pattern-before", title)
+                    keys("ctrl+a")
+                    xdotool("type", "--delay", "60", "Weekly-{name}-final")
+                    keys("Tab")
+                    expect("the saved name pattern",
+                           lambda: json.loads(settings_file.read_text())["presets"][0]["value"].get("name_pattern")
+                           == "Weekly-{name}-final")
+                    frame("01-pattern-after", title)
+                    reach("General", title)
                 reach("Format", title, "Down")
                 frame("02-writer", title)
                 reach("Compression threads", title)
