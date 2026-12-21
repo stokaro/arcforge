@@ -751,6 +751,80 @@ and revalidate the private file and the original source. Direct windows
 carry a partial integrity state, and a prepared view reports the complete
 entry's provider verification result.
 
+## Creating ZIP and TAR archives
+
+### Plan once and verify the stage
+
+The desktop and the CLI share the core's input checks, writers and verification
+rules. The desktop needs a document it can keep browsing after creation. So do
+callers that ask for one. The ordinary text command for a new TAR needs only a
+report. `afc create` calls `create_tar_report` for one combined TAR when there
+is no dry run, JSON, filter, preset, follow-up action or password option. The
+report keeps counts and warnings. It never needs a second index of the new
+document.
+
+The report path starts its deadline before walking the inputs. The scanner
+records the original native spelling, link targets, file identities, change
+and modification times, sizes and permissions. When a directory is wide,
+sorted runs group conflicting names by the archive collision key. A second
+sort restores input order with every participant in a collision marked.
+A large link set uses a sorted join with the set of archive names. The
+writer rechecks each planned input through its parent directory and records
+the member and its expected checksum in order. Consuming a plan releases its
+records. Verification consumes the second sequence, in the same order.
+
+Each sequence keeps short runs in memory and can spill pages to a private
+file. A page targets 1 MiB of records and allows at most 8 MiB serialized.
+A page's seal stays in memory. It holds a length and SHA-256 digest that
+must match before any record from disk is used. Each tape limits its seal
+table to 8 MiB. The merge keeps at most one run at each level and reads two
+runs at a time. A storage error, failed limit check or bad page aborts the
+operation before publication. The free-space reserve also applies to scratch
+storage.
+
+The working set depends on nesting depth, retained warnings, merge levels,
+codecs and the number of page seals. The page limits apply to these
+sequences individually. When a scratch root could be inside a selected
+directory or its location cannot be established, the plan stays in memory
+to avoid changing an input. An unusually deep tree, many warnings or this
+fallback can still grow with the input. [Measurements up to one million
+entries](verification/ouch-comparison.md#tar-creation-memory) include the
+temporary storage cost.
+
+The TAR report verifies the container and outer stream on the read-back
+pass. It checks every header, member and end marker, including the checksum
+of each file's data against the input read. It enforces read limits and the
+cooperative deadline. The document path additionally opens the result as a
+document. Both paths flush the stage, retain the final identity checks and
+publish without replacing an existing destination.
+
+### ZIP compression in input order
+
+Only unencrypted ZIP creation with Deflate can dispatch work. The core
+requires at least two nonempty eligible files and 128 KiB of eligible data.
+It chooses the smallest of the eligible count, available parallelism, eight
+and an optional lower `ARCFORGE_ZIP_THREADS` cap. Fewer than two workers, a
+failed pool start or an insufficient memory allowance selects serial
+compression. The shared memory check allows 4 MiB per worker for its stack,
+compressor and overhead in addition to the 16 MiB buffer budget.
+
+The writer alone owns input and output handles. Workers accept verified
+bytes of one regular file of at most 2 MiB. A job reserves its input and the
+full bounded output capacity until the writer consumes the result. The
+window holds at most three rows per worker and at most 16 MiB of these
+reservations in total. The writer drains the oldest row to make room. It
+drains preceding rows before streaming a larger file directly. No worker
+writes temporary files. This bounds compression buffers separately from the
+ZIP inventory, central directory and verification records.
+
+The vendored writer's prepared entry owns the compressed bytes, compression
+level, checksum and uncompressed length. The writer checks the options and
+uses its ordinary header, descriptor, offset and ZIP64 handling. Only the
+writer advances the archive or reports progress. It checks cancellation and
+the deadline while waiting and again after draining. On exit it stops the
+workers, closes the queue and joins them. Entry verification, storage
+flushes and publication use the same path for both modes.
+
 ## Extraction placement and partial outcomes
 
 The core validates the entire selected set before creating output. Portable path checks and Unicode case/canonical-normalization collision keys use the resolved names from the snapshot, including explicit representation choices and staged renames. Before returning a public extraction plan or creating the destination directory, it verifies source identity, rehashes the original central and local metadata extents, and validates each selected entry's local structure and descriptor. Changed local names or Unicode fields invalidate the source even if its central directory, length and timestamp are unchanged. These reads share operation byte/time/cancellation budgets. The selected parent is opened as an explicit ambient capability; all new-root and child operations use capability-relative `cap-std`/`cap-fs-ext` handles, no-follow directory opens, and exclusive file creation. Source/session identity is checked before writes, per entry, and at finalization.

@@ -7,8 +7,8 @@
 //! The stage is then read back with ArcForge's own reader, through the
 //! stream decoder when it is compressed: every member must have the planned
 //! name, kind and size, and every file the CRC-32 of the bytes read from
-//! disk. Only then is the stage opened as the new document and linked to
-//! the chosen name.
+//! disk. The document path then opens the stage as a document. The CLI
+//! report can publish the verified stage without building another index.
 //!
 //! A symbolic link is stored as a link (`2`) with its target, read again
 //! without following it right before its header is written; it must still

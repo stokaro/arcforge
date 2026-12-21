@@ -1,0 +1,56 @@
+{
+  "zip": {
+    "bytes": 6307906,
+    "sha256": "9d5ea9b9ecc7b4df456482bf889935199a8dcb8f0fbcecc5b526fa7c63308885",
+    "zip_methods": {
+      "store": 324,
+      "deflate": 2163
+    },
+    "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+    "counts": {
+      "dir": 324,
+      "file": 2163
+    },
+    "attributes_checked": 2487,
+    "readers": [
+      "Python 3.13.5",
+      "bsdtar 3.7.4 - libarchive 3.7.4 zlib/1.3.1 liblzma/5.8.1 bz2lib/1.0.8 liblz4/1.10.0 libzstd/1.5.7"
+    ],
+    "zip_test": "UnZip 6.00 of 20 April 2009, by Debian. Original by Info-ZIP."
+  },
+  "tar.gz": {
+    "bytes": 5267127,
+    "sha256": "c2b0a558fbbdc510e9f177a86d459c94e74094efc945d430ca7efe46095d0e5c",
+    "gzip_xfl": 0,
+    "gzip_os": 255,
+    "tar_dialect": "POSIX ustar or pax",
+    "inventory": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863",
+    "counts": {
+      "dir": 324,
+      "file": 2163
+    },
+    "attributes_checked": 2487,
+    "readers": [
+      "Python 3.13.5",
+      "tar (GNU tar) 1.35",
+      "bsdtar 3.7.4 - libarchive 3.7.4 zlib/1.3.1 liblzma/5.8.1 bz2lib/1.0.8 liblz4/1.10.0 libzstd/1.5.7"
+    ]
+  },
+  "tar": {
+    "bytes": 120248320,
+    "sha256": "4388d163351ab1ddbf2229e825cd08f745d6e40e470afe8d6d02fe8d8520de84",
+    "tar_dialect": "POSIX ustar or pax",
+    "inventory": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f",
+    "counts": {
+      "dir": 2716,
+      "file": 36804,
+      "link": 2
+    },
+    "attributes_checked": 39520,
+    "readers": [
+      "Python 3.13.5",
+      "tar (GNU tar) 1.35",
+      "bsdtar 3.7.4 - libarchive 3.7.4 zlib/1.3.1 liblzma/5.8.1 bz2lib/1.0.8 liblz4/1.10.0 libzstd/1.5.7"
+    ]
+  }
+}

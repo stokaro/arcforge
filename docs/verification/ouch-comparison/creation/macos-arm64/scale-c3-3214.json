@@ -1,0 +1,42 @@
+{
+  "entries": 3214,
+  "system": "Darwin",
+  "cpu": "arm64",
+  "readers": [
+    "3.15.2",
+    "tar (GNU tar) 1.35",
+    "bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8 "
+  ],
+  "counts": {
+    "dir": 5,
+    "link": 3,
+    "file": 3206
+  },
+  "name_bytes": [
+    24,
+    28,
+    67,
+    140,
+    30
+  ],
+  "before": {
+    "wall_ns": 108023833,
+    "user_s": 0.026699999999999998,
+    "system_s": 0.057569999999999996,
+    "rss_bytes": 24936448,
+    "scratch_sample_bytes": null,
+    "scratch_items_left": 0,
+    "archive_bytes": 4608000
+  },
+  "current": {
+    "wall_ns": 120236708,
+    "user_s": 0.029741,
+    "system_s": 0.074198,
+    "rss_bytes": 17907712,
+    "scratch_sample_bytes": null,
+    "scratch_items_left": 0,
+    "archive_bytes": 4608000
+  },
+  "identical": true,
+  "verified": true
+}

@@ -1,0 +1,15 @@
+{
+  "os": "Linux",
+  "machine": "x86_64",
+  "files": 65536,
+  "zip64_entries": 65537,
+  "bytes": 10531309,
+  "file_methods": {
+    "8": 65536
+  },
+  "identical": true,
+  "classic_refused": true,
+  "python_zipfile": true,
+  "unzip_test": true,
+  "staging_files_left": 0
+}
