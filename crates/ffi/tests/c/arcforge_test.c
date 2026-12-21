@@ -140,11 +140,14 @@ static void put32(unsigned char **out, unsigned long value) {
   put16(out, (unsigned)((value >> 16) & 0xFFFF));
 }
 
-/* A stored ZIP with "ok.txt" and "../escape.txt", written by hand: no
- * archiver writes an entry that leaves the destination. */
-static int write_escape_zip(const char *path) {
-  static const char *names[2] = {"ok.txt", "../escape.txt"};
-  static const char *texts[2] = {"fine", "outside"};
+/* Some filesystems cannot store these pairs. Write a two-entry, UTF-8,
+ * stored ZIP directly. Fixed headers and the end record take 174 bytes. */
+static int write_pair(const char *path, const char *const names[2],
+                      const char *const texts[2]) {
+  for (int i = 0; i < 2; i++) {
+    if (strlen(names[i]) > 64 || strlen(texts[i]) > 32)
+      return 0;
+  }
   unsigned char buffer[512];
   unsigned char *out = buffer;
   unsigned long offsets[2];
@@ -153,7 +156,7 @@ static int write_escape_zip(const char *path) {
     offsets[i] = (unsigned long)(out - buffer);
     put32(&out, 0x04034b50ul);
     put16(&out, 20);
-    put16(&out, 0);
+    put16(&out, 0x800);
     put16(&out, 0);
     put16(&out, 0);
     put16(&out, 0x21);
@@ -173,7 +176,7 @@ static int write_escape_zip(const char *path) {
     put32(&out, 0x02014b50ul);
     put16(&out, 0x0314);
     put16(&out, 20);
-    put16(&out, 0);
+    put16(&out, 0x800);
     put16(&out, 0);
     put16(&out, 0);
     put16(&out, 0x21);
@@ -605,8 +608,79 @@ static void check_reads(arcforge_job *job, arcforge_reads *reads) {
   arcforge_reads_free(NULL);
 }
 
+/* The file manager can ask for a different spelling from the spelling
+ * in the ZIP. Both entries must keep their own data after a collision. */
+static void check_folder_names(arcforge_job *job) {
+  static const char *names[] = {"M\xc3\xbcnchen.txt", "Mu\xcc\x88nchen.txt"};
+  static const char *texts[] = {"first", "second"};
+  static const struct {
+    arcforge_folder_platform profile;
+    const char *queries[2];
+  } cases[] = {
+      {ARCFORGE_FOLDER_PLATFORM_MAC_OS,
+       {"Mu\xcc\x88nchen.txt", "M\xc3\xbcnchen (2).txt"}},
+      {ARCFORGE_FOLDER_PLATFORM_WINDOWS,
+       {"M\xc3\x9cNCHEN.TXT", "MU\xcc\x88NCHEN (2).TXT"}},
+      {ARCFORGE_FOLDER_PLATFORM_LINUX,
+       {"M\xc3\xbcnchen.txt", "Mu\xcc\x88nchen.txt"}},
+  };
+  CHECK(write_pair(at("names.zip"), names, texts), "cannot write names.zip");
+  arcforge_archive *archive = NULL;
+  expect(job, arcforge_archive_open(job, at("names.zip"), NULL, &archive),
+         ARCFORGE_STATUS_OK, "open a ZIP with NFC and NFD spellings");
+  CHECK(archive != NULL, "expected the archive with both spellings");
+  if (archive == NULL)
+    return;
+  arcforge_reads *reads = NULL;
+  expect(job, arcforge_archive_reads(job, archive, &reads), ARCFORGE_STATUS_OK,
+         "start one shared read session for both spellings");
+  CHECK(reads != NULL, "expected a shared read session");
+  for (size_t n = 0; reads && n < sizeof cases / sizeof cases[0]; n++) {
+    arcforge_folder *tree = NULL;
+    expect(job, arcforge_archive_folder(job, archive, cases[n].profile, &tree),
+           ARCFORGE_STATUS_OK, "index both spellings");
+    CHECK(tree != NULL, "profile %zu returned no folder index", n);
+    if (tree == NULL)
+      continue;
+    if (cases[n].profile == ARCFORGE_FOLDER_PLATFORM_MAC_OS) {
+      CHECK(!arcforge_folder_lookup(tree, ARCFORGE_FOLDER_ROOT,
+                                    "m\xc3\xbcnchen.txt"),
+            "the Mac archive profile keeps case distinctions");
+    }
+    for (size_t i = 0; i < 2; i++) {
+      const uint64_t id = arcforge_folder_lookup(
+          tree, ARCFORGE_FOLDER_ROOT, cases[n].queries[i]);
+      arcforge_folder_item item;
+      if (!id || id != arcforge_folder_for_entry(tree, i) ||
+          arcforge_folder_get(tree, id, &item) != ARCFORGE_STATUS_OK ||
+          !(item.flags & ARCFORGE_FOLDER_HAS_DATA) || item.data_entry_id != i) {
+        CHECK(0, "profile %zu did not find entry %zu", n, i);
+        continue;
+      }
+      arcforge_member *member = NULL;
+      expect(job, arcforge_reads_open(job, reads, item.data_entry_id, &member),
+             ARCFORGE_STATUS_OK, "read the entry by its payload ID");
+      CHECK(member != NULL, "profile %zu returned no reader for entry %zu", n, i);
+      if (member != NULL) {
+        unsigned char bytes[16];
+        size_t count = 0;
+        CHECK(arcforge_member_read_at(job, member, 0, bytes, sizeof bytes,
+                                      &count) == ARCFORGE_STATUS_OK &&
+                  count == strlen(texts[i]) && !memcmp(bytes, texts[i], count),
+              "profile %zu returned the wrong content for entry %zu", n, i);
+        arcforge_member_free(member);
+      }
+    }
+    arcforge_folder_free(tree);
+  }
+  arcforge_reads_free(reads);
+  arcforge_archive_free(archive);
+}
+
 static void check_escape(arcforge_job *job) {
-  CHECK(write_escape_zip(at("escape.zip")), "cannot write escape.zip");
+  static const char *names[] = {"ok.txt", "../escape.txt"};
+  static const char *texts[] = {"fine", "outside"};
+  CHECK(write_pair(at("escape.zip"), names, texts), "cannot write escape.zip");
   arcforge_archive *archive = NULL;
   expect(job, arcforge_archive_open(job, at("escape.zip"), NULL, &archive),
          ARCFORGE_STATUS_OK, "list an archive with an escaping entry");
@@ -856,6 +930,7 @@ int main(int argc, char **argv) {
     check_cancellation(archive);
     arcforge_archive_free(archive);
   }
+  check_folder_names(job);
   check_escape(job);
   check_edits(job);
   check_passwords(job);
