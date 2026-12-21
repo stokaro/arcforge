@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Observe ArcForge's GTK portal file chooser or native alert under X11.
+"""Observe ArcForge's workspace, GTK portal file chooser or native alert under X11.
 
 The caller supplies the running application's PID and exact dialog title. This
 helper never creates a chooser or an archive request. It reads visible pixels
@@ -134,7 +134,7 @@ class X11Capture:
         self.app = process_identity(app_pid)
         self.kind = kind
         self.progress_pid = progress_pid
-        self.portal = None if kind == "message-box" else portal_identity()
+        self.portal = None if kind in {"message-box", "workspace"} else portal_identity()
         self.backend = self.portal
         self.title = title
         self.atoms = {}
@@ -240,6 +240,10 @@ class X11Capture:
             raise CaptureError("application process identity changed")
         pid = self.number(window, "_NET_WM_PID", self.Xatom.CARDINAL)
         parent = window.get_wm_transient_for()
+        if self.kind == "workspace":
+            if pid != self.app["pid"] or parent is not None:
+                raise CaptureError("the workspace must be the application's own top-level window")
+            return self.frame(window)
         if self.kind == "message-box":
             if pid is None or pid <= 0:
                 raise CaptureError("native alert has no process identity")
@@ -516,7 +520,9 @@ def capture(arguments):
          or arguments.turn_on_direct_mode)
             and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1"):
         raise CaptureError("native input requires scripts/run_linux_gui_capture.sh")
-    if arguments.kind != "message-box" and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+    if arguments.kind == "workspace" and os.environ.get("ARCFORGE_CAPTURE_ISOLATED_X11") != "1":
+        raise CaptureError("workspace capture requires the isolated X11 desktop")
+    if arguments.kind not in {"message-box", "workspace"} and not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         raise CaptureError("portal capture requires the matching session D-Bus")
     agenda = None
     if arguments.open_agenda:
@@ -539,6 +545,15 @@ def capture(arguments):
         session.revalidate(window, observed)
         with output.open("xb") as destination:
             image.save(destination, format="PNG")
+        if arguments.kind == "workspace":
+            return {
+                "status": "captured", "os": "linux", "capture_kind": "native-window",
+                "capture_api": "X11 XGetImage of visible Openbox frame bounds",
+                "native_window_chrome": True, "window_role": "workspace",
+                "ownership_verified": True, "app_process_id": arguments.app_pid,
+                "window_title": session.title, "pixel_dimensions": list(image.size),
+                **observed,
+            }
         if arguments.wait_for_expiry:
             cancellation = session.wait_for_close(window, 22, "observed application dismissal")
         elif agenda is not None:
@@ -606,7 +621,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-pid", type=int, required=True)
     parser.add_argument("--title", required=True)
-    parser.add_argument("--kind", choices=("save-panel", "open-panel", "message-box"), default="save-panel")
+    parser.add_argument("--kind", choices=("save-panel", "open-panel", "message-box", "workspace"), default="save-panel")
     parser.add_argument("--output", required=True)
     completion = parser.add_mutually_exclusive_group()
     completion.add_argument("--wait-for-expiry", action="store_true")

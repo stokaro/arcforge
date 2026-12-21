@@ -9,6 +9,39 @@ from unittest.mock import Mock, patch
 import capture_linux_dialog as capture
 
 
+class WorkspaceOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        self.window = Mock(id=100)
+        self.window.get_wm_transient_for.return_value = None
+        self.session = capture.X11Capture.__new__(capture.X11Capture)
+        self.session.kind = "workspace"
+        self.session.portal = {"pid": 45}
+        self.session.title = "Field notes.zip — ArcForge"
+        self.session.window_title = Mock(return_value=self.session.title)
+        self.session.Xatom = Mock()
+        self.session.app = {"pid": 42, "start_ticks": "99"}
+        self.session.number = Mock(return_value=42)
+        self.session.frame = Mock(return_value=Mock(id=200))
+        identity = patch.object(capture, "process_identity", return_value=self.session.app)
+        self.process = identity.start()
+        self.addCleanup(identity.stop)
+
+    def test_workspace_uses_the_process_and_frame_instead_of_a_transient_dialog(self):
+        self.assertEqual(self.session.verify_owner(self.window).id, 200)
+        self.window.get_wm_transient_for.return_value = Mock(id=40)
+        with self.assertRaises(capture.CaptureError):
+            self.session.verify_owner(self.window)
+
+    def test_reject_foreign_same_title_window_and_reused_pid(self):
+        self.session.number.return_value = 43
+        with self.assertRaises(capture.CaptureError):
+            self.session.verify_owner(self.window)
+        self.session.number.return_value = 42
+        self.process.return_value = {"pid": 42, "start_ticks": "100"}
+        with self.assertRaises(capture.CaptureError):
+            self.session.verify_owner(self.window)
+
+
 class ZenityOwnershipTests(unittest.TestCase):
     def setUp(self):
         self.app = {"pid": 41, "parent_pid": 40, "executable": "/build/arcforge", "start_ticks": "10"}

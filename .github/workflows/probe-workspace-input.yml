@@ -11,8 +11,12 @@ env:
 
 jobs:
   mac:
-    name: Check column switches with the keyboard on macOS 26
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    name: Keyboard and focus on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 65
     env:
       TARGET: aarch64-apple-darwin
@@ -57,9 +61,42 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: keyboard-macos-26
+          name: keyboard-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/replay/*.png
             ${{ runner.temp }}/replay/*.json
+          retention-days: 7
+          if-no-files-found: warn
+  linux:
+    runs-on: ubuntu-24.04-arm
+    name: Capture the visible Openbox workspace on Linux ARM64
+    timeout-minutes: 60
+    env:
+      TARGET: aarch64-unknown-linux-gnu
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      ARCFORGE_CAPTURE_MOUSEPAD: "1"
+      ARCFORGE_CAPTURE_ACCESSIBILITY: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install -y xvfb xauth x11-utils libgl1-mesa-dri libxkbcommon-x11-0 dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity openbox python3-xlib python3-pil xdotool python3-gi gir1.2-gtk-4.0 fonts-noto-cjk at-spi2-core python3-pyatspi imagemagick mousepad libglib2.0-bin desktop-file-utils shared-mime-info
+          rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+      - name: Check ownership, framing, selection and the restored screen
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s scripts -p 'test_capture_linux_dialog.py'
+          cargo test --locked -p xtask gui_capture::native_workspace
+          bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$RUNNER_TEMP/desktop"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: replay-linux-openbox
+          path: ${{ runner.temp }}/desktop/
           retention-days: 7
           if-no-files-found: warn
