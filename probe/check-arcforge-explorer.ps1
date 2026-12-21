@@ -411,7 +411,7 @@ try {
     }
     for ($trial = 1; $trial -le 5; $trial++) {
         $conflict = $trial -ge 4
-        if ($conflict) {
+        if ($trial -eq 4) {
             $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $file))
             if (-not $VirtualFile) { $null = [IO.Directory]::CreateDirectory($empty) }
             [IO.File]::WriteAllText($file, $existing)
@@ -454,6 +454,7 @@ try {
             } else {
                 [bool](Get-ChildItem -LiteralPath $destination.FullName -Force)
             }
+            Capture-Desktop (Join-Path $Output "explorer-held-$trial.png")
             if ($destinationChanged -or (Test-StagedDrop)) {
                 throw 'The held gesture wrote a file before release.'
             }
@@ -512,7 +513,9 @@ try {
         } elseif ($trial -eq 4) {
             $null = Wait-For 'cleanup of private staging after canceling the conflict' { -not (Test-StagedDrop) }
             if ([IO.File]::ReadAllText($file) -cne $existing) { throw 'Cancel changed the preexisting file.' }
-            Move-Item -LiteralPath (Join-Path $destination.FullName $rootName) -Destination (Join-Path $Output "Copy $trial")
+            # Drag again to the very file whose replacement we just canceled.
+            # Moving it away and recreating it can race Explorer's folder refresh.
+            Capture-Desktop (Join-Path $Output "explorer-after-cancel.png")
             Write-Output 'Verified that canceling the Explorer conflict preserved the preexisting file.'
         } else {
             try {
