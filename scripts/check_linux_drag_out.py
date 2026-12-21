@@ -158,7 +158,9 @@ class DragOut(base.Replay):
         if self.receiver == "thunar":
             # Never change associations outside the disposable replay profile.
             assert Path(os.environ["XDG_CONFIG_HOME"]).resolve() == (self.output.parent / "config").resolve()
-            association = next(Path("/usr/share/applications").glob("*mousepad*.desktop")).name
+            # Mousepad also installs mousepad-settings.desktop.
+            association = next(file.name for file in Path("/usr/share/applications").glob("*mousepad.desktop")
+                               if "text/plain" in file.read_text())
             subprocess.run(["gio", "mime", "text/plain", association], check=True, timeout=5)
             default = subprocess.check_output(["gio", "mime", "text/plain"], text=True, timeout=5)
             assert default.splitlines()[0].endswith(association), default
@@ -248,6 +250,24 @@ class DragOut(base.Replay):
         assert logo.read_bytes() == b"logo\n" and (folder / "Plan.txt").read_bytes() == b"plan\n"
         return {"offered_one_folder": True, "cleared_at_quit": True}
 
+    def drop_announcement(self):
+        message = "Sent file paths. If a file opens empty, use Extract…"
+        for app in pyatspi.Registry.getDesktop(0):
+            if app.get_process_id() != self.app.pid:
+                continue
+            pending = list(app)
+            while pending:
+                node = pending.pop()
+                if node is None:
+                    continue
+                try:
+                    if node.name == message:
+                        return message
+                    pending.extend(node)
+                except GLib.Error:
+                    continue
+        return None
+
     def release_to_editor(self):
         """A syntactically valid file URI cannot grant access to the host's /tmp."""
         self.activate(self.app_window)
@@ -263,27 +283,28 @@ class DragOut(base.Replay):
         time.sleep(3)
         self.frame("x11-after-editor-drop")
         new = set(copy_folders()) - before
-        # The receiver can also reject XDND outright. It must never receive
-        # bytes by way of a host path that the sandbox cannot see.
-        assert len(new) <= 1
-        if new:
-            directory = new.pop()
-            assert directory in copy_records()
-            copy = payload(directory, "Notes.txt")
-            assert copy is not None and copy.read_bytes() == b"first line\n"
-            subprocess.run(["flatpak", "run", "--user", "--command=sh", "org.gnome.TextEditor",
-                            "-c", 'test -f /.flatpak-info && test ! -e "$1"', "sh", str(copy)],
-                           check=True, timeout=30)
+        # The sandbox takes the URI. Its /tmp does not contain the host
+        # payload. This must not be reported as a successful editor open.
+        assert len(new) == 1, "the release did not deliver one URI"
+        directory = new.pop()
+        assert directory in copy_records()
+        copy = payload(directory, "Notes.txt")
+        assert copy is not None and copy.read_bytes() == b"first line\n"
+        subprocess.run(["flatpak", "run", "--user", "--command=sh", "org.gnome.TextEditor",
+                        "-c", 'test -f /.flatpak-info && test ! -e "$1"', "sh", str(copy)],
+                       check=True, timeout=30)
         # A missing window or a crashed editor cannot count as a refusal.
         clients = subprocess.check_output(["flatpak", "ps", "--columns=application"], text=True, timeout=5)
         assert "org.gnome.TextEditor" in clients.split(), clients
         title = self.title(self.files_window)
-        assert title, "the editor closed during the drag"
+        assert "Notes.txt" in title, "the editor never received the Notes.txt URI"
+        message = wait("the accessible drop fallback", self.drop_announcement, 25)
+        self.frame("x11-sandbox-fallback")
         assert not self.locate("first", (0, 0, 655, 995)), "the sandbox displayed the private file"
         assert sha256(self.archive) == original
         self.quit(self.app, self.app_window)
         return {"cursor": cursor, "host_copy": bool(held != set(copy_folders())),
-                "displayed_contents": False, "editor_title": title}
+                "displayed_contents": False, "editor_received_uri": True, "announcement": message}
 
     def copy_file_to_thunar(self):
         original = sha256(self.archive)
