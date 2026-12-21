@@ -113,6 +113,7 @@ def check_locked(path, expected):
         assert stream.read() == bytes(range(224, 256))
     event("Names, empty and multi-chunk reads passed")
     for action in [
+        lambda: (path.parent / "New").mkdir(),
         lambda: (path / "New").mkdir(),
         lambda: (folder / "New").mkdir(),
         lambda: (folder / "New.txt").write_bytes(b"edited"),

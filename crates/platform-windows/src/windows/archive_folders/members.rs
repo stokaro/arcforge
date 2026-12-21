@@ -147,6 +147,11 @@ pub(super) fn publish(
     let mut visited = BTreeSet::new();
     let mut todo = vec![(folder.path.clone(), FIRST, 0)];
     while let Some((path, parent, depth)) = todo.pop() {
+        if cancel() || !source.current() {
+            return Err(io::Error::other(
+                "The archive changed or opening was canceled.",
+            ));
+        }
         if depth > MAX_DEPTH || !visited.insert(parent) {
             return Err(io::Error::other(
                 "The archive folder tree is too deep or cyclic.",
@@ -241,6 +246,11 @@ fn remove_entry(
             remove_entry(&entry?.path(), view, permission, depth + 1)?;
         }
     }
-    access::delete(path, file, permission)
-        .map_err(|e| io::Error::other(format!("Remove archive item. {e}")))
+    access::delete(path, file, permission).map_err(|e| {
+        if e.raw_os_error() == Some(32) {
+            e
+        } else {
+            io::Error::other(format!("Remove archive item. {e}"))
+        }
+    })
 }

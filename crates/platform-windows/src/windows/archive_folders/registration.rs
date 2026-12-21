@@ -65,23 +65,10 @@ impl Registration {
             .custom_flags((FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT).0)
             .open(base.join(".archive-folders.lock"))
             .map_err(|_| io::Error::other("Another ArcForge process is using archive folders."))?;
-        let path = base.join("Archive folders");
-        let created = match fs::create_dir(&path) {
-            Ok(()) => true,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
-            Err(error) => return Err(error),
-        };
-        let directory = access::inspect(&path)?;
-        if created && let Err(error) = register(&path) {
-            drop(directory);
-            let _ = fs::remove_dir(&path);
-            return Err(error);
-        }
-        if !owned(&directory)? {
-            return Err(io::Error::other(
-                "The folder in this location does not belong to ArcForge.",
-            ));
-        }
+        let (path, directory) = reserve(&base)?;
+        // A writable parent with FILE_DELETE_CHILD could let Explorer
+        // rename even an individually read-only archive folder.
+        access::Permissions::new(false)?.apply(&directory)?;
         let table = read::callbacks();
         let name = wide(&path);
         // SAFETY: terminated wide path and callback table. Callback
@@ -132,6 +119,7 @@ impl Registration {
                 "Some files remain in the archive folder. ArcForge kept them.",
             ));
         }
+        access::Permissions::new(true)?.apply(&file)?;
         let path = wide(&self.path);
         // SAFETY: a live handle pins the checked root and the UTF-16
         // path remains terminated and live for the unregister operation.
@@ -145,6 +133,50 @@ impl Drop for Registration {
     fn drop(&mut self) {
         let _ = self.stop();
     }
+}
+
+/// Prefer an existing, verifiably owned root after a crash. A crash
+/// between mkdir and register, or between unregister and rmdir, can
+/// leave an ordinary directory. Never claim it, even when it is empty.
+fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
+    let candidate = |n| match n {
+        1 => base.join("Archive folders"),
+        _ => base.join(format!("Archive folders ({n})")),
+    };
+    for n in 1..=32 {
+        let path = candidate(n);
+        if let Ok(file) = access::inspect(&path)
+            && owned(&file).unwrap_or(false)
+        {
+            return Ok((path, file));
+        }
+    }
+    for n in 1..=32 {
+        let path = candidate(n);
+        match fs::create_dir(&path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        let directory = access::inspect(&path)?;
+        if directory.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(io::Error::other("The archive folder changed during setup."));
+        }
+        if let Err(error) = register(&path) {
+            drop(directory);
+            let _ = fs::remove_dir(&path);
+            return Err(error);
+        }
+        if !owned(&directory)? {
+            return Err(io::Error::other(
+                "Windows did not register the archive folder.",
+            ));
+        }
+        return Ok((path, directory));
+    }
+    Err(io::Error::other(
+        "There is no available archive folder location.",
+    ))
 }
 
 fn register(path: &Path) -> io::Result<()> {

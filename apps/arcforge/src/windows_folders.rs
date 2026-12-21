@@ -30,7 +30,7 @@ fn execute(
         let folders: Vec<_> = root
             .iter()
             .flat_map(|r| r.folders())
-            .map(describe)
+            .map(|folder| describe(&folder))
             .collect();
         return Ok(json!({ "folders": folders }));
     }
@@ -39,7 +39,7 @@ fn execute(
             .as_mut()
             .ok_or_else(|| io::Error::other("No open archive folders."))?;
         registered.close(id)?;
-        if registered.folders().next().is_none()
+        if registered.count() == 0
             && let Some(last) = root.take()
         {
             last.stop()?;
@@ -55,7 +55,7 @@ fn execute(
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| io::Error::other("Invalid archive name."))?;
-    if root.iter().flat_map(|r| r.folders()).count() >= MAX_FOLDERS {
+    if root.as_ref().is_some_and(|r| r.count() >= MAX_FOLDERS) {
         return Err(io::Error::other(
             "Close another archive folder before opening one more.",
         ));
@@ -110,8 +110,11 @@ fn run() -> io::Result<()> {
     let mut root: Option<Root> = None;
     let mut output = io::stdout().lock();
     loop {
-        if let Some(registration) = root.as_mut() {
-            registration.check_sources();
+        if root.as_ref().is_some_and(|r| r.count() == 0)
+            && let Some(last) = root.take()
+            && let Err(error) = last.stop()
+        {
+            eprintln!("ArcForge could not close the archive folder. {error}");
         }
         match rx.recv_timeout(Duration::from_millis(250)) {
             Ok((request, token)) => {

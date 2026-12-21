@@ -19,10 +19,18 @@ use super::{Source, members};
 const CHUNK: usize = 1 << 20;
 type Request = (i64, i64, i64);
 
+struct Pending {
+    view: u64,
+    cancel: Arc<AtomicBool>,
+    // Drop clears this before returning control to Cloud Files. A
+    // heartbeat racing with the end of a read must not reuse its key.
+    progress: Mutex<Option<(i64, i64)>>,
+}
+
 #[derive(Default)]
 struct Registry {
     sources: BTreeMap<u64, Arc<dyn Source>>,
-    pending: BTreeMap<Request, (u64, Arc<AtomicBool>)>,
+    pending: BTreeMap<Request, Arc<Pending>>,
 }
 
 #[derive(Default)]
@@ -43,9 +51,9 @@ impl State {
 
     pub(super) fn detach(&self, id: u64) {
         let mut registry = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        for (view, flag) in registry.pending.values() {
-            if *view == id {
-                flag.store(true, Ordering::Release);
+        for pending in registry.pending.values() {
+            if pending.view == id {
+                pending.cancel.store(true, Ordering::Release);
             }
         }
         let source = registry.sources.remove(&id);
@@ -53,27 +61,58 @@ impl State {
         drop(source);
     }
 
-    fn begin(&self, view: u64, request: Request) -> Option<Read<'_>> {
+    /// Reporting an unchanged byte count also renews the Cloud Files
+    /// timeout while a long decode or its queue is still in progress.
+    pub(super) fn report(&self) {
+        let requests: Vec<_> = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pending
+            .iter()
+            .map(|(key, pending)| (*key, pending.clone()))
+            .collect();
+        for ((connection, transfer, _), pending) in requests {
+            let progress = pending.progress.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((total, done)) = *progress
+                && !pending.cancel.load(Ordering::Acquire)
+            {
+                // SAFETY: the progress lock pins the callback until the
+                // report returns. No registry lock crosses this call.
+                let _ = unsafe {
+                    CfReportProviderProgress(CF_CONNECTION_KEY(connection), transfer, total, done)
+                };
+            }
+        }
+    }
+
+    fn begin(&self, view: u64, request: Request, total: i64) -> Option<Read<'_>> {
         let mut registry = self.0.lock().ok()?;
         let source = registry.sources.get(&view)?.clone();
         if registry.pending.contains_key(&request) {
             return None;
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        registry.pending.insert(request, (view, cancel.clone()));
+        let pending = Arc::new(Pending {
+            view,
+            cancel: cancel.clone(),
+            progress: Mutex::new(Some((total, 0))),
+        });
+        registry.pending.insert(request, pending.clone());
         Some(Read {
             state: self,
             request,
             source,
+            pending,
             cancel,
         })
     }
 
     fn cancel(&self, request: Request) {
         if let Ok(registry) = self.0.lock()
-            && let Some((_, flag)) = registry.pending.get(&request)
+            && let Some(pending) = registry.pending.get(&request)
         {
-            flag.store(true, Ordering::Release);
+            pending.cancel.store(true, Ordering::Release);
         }
     }
 }
@@ -82,11 +121,17 @@ struct Read<'a> {
     state: &'a State,
     request: Request,
     source: Arc<dyn Source>,
+    pending: Arc<Pending>,
     cancel: Arc<AtomicBool>,
 }
 
 impl Drop for Read<'_> {
     fn drop(&mut self) {
+        *self
+            .pending
+            .progress
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
         if let Ok(mut registry) = self.state.0.lock() {
             registry.pending.remove(&self.request);
         }
@@ -152,7 +197,7 @@ unsafe extern "system" fn fetch(
         };
         let (view, item) = members::decode(key).ok_or(STATUS_CLOUD_FILE_ACCESS_DENIED)?;
         let read = STATE
-            .begin(view, request(info))
+            .begin(view, request(info), fetch.RequiredLength)
             .ok_or(STATUS_CLOUD_FILE_ACCESS_DENIED)?;
         while at < end {
             let count = (end - at).min(CHUNK as i64) as usize;
@@ -172,16 +217,12 @@ unsafe extern "system" fn fetch(
             transfer(info, at, count as i64, NTSTATUS(0), Some(&bytes))
                 .map_err(|_| STATUS_CLOUD_FILE_UNSUCCESSFUL)?;
             at += count as i64;
-            // SAFETY: the keys belong to this callback. Progress describes
-            // only the bytes transferred for this request.
-            let _ = unsafe {
-                CfReportProviderProgress(
-                    info.ConnectionKey,
-                    info.TransferKey,
-                    fetch.RequiredLength,
-                    at - fetch.RequiredFileOffset,
-                )
-            };
+            *read
+                .pending
+                .progress
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) =
+                Some((fetch.RequiredLength, at - fetch.RequiredFileOffset));
         }
         Ok(())
     }));

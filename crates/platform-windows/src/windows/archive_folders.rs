@@ -9,8 +9,9 @@ mod registration;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use windows_api::Win32::System::Com::CoCreateGuid;
 
@@ -51,23 +52,145 @@ struct View {
     source: Arc<dyn Source>,
 }
 
+/// A per-root worker. Drop and join before disconnecting Cloud Files.
+struct Worker {
+    stop: mpsc::Sender<()>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Worker {
+    fn start(
+        name: &str,
+        interval: Duration,
+        mut poll: impl FnMut() + Send + 'static,
+    ) -> io::Result<Self> {
+        let (stop, rx) = mpsc::channel();
+        let handle = std::thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || {
+                while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(interval) {
+                    poll();
+                }
+            })?;
+        Ok(Self {
+            stop,
+            handle: Some(handle),
+        })
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Views {
+    active: Mutex<BTreeMap<u64, View>>,
+    retiring: Mutex<BTreeMap<u64, PathBuf>>,
+}
+
+impl Views {
+    fn active(&self) -> std::sync::MutexGuard<'_, BTreeMap<u64, View>> {
+        self.active.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn retiring(&self) -> std::sync::MutexGuard<'_, BTreeMap<u64, PathBuf>> {
+        self.retiring.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn retire(&self, folder: Folder) -> io::Result<()> {
+        read::STATE.detach(folder.id);
+        // Never list a detached view. A reader without delete sharing
+        // can keep the placeholder alive until its last handle closes.
+        if let Err(error) = members::remove(&folder.path, folder.id) {
+            self.retiring().insert(folder.id, folder.path);
+            if error.raw_os_error() != Some(32) {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    fn close(&self, id: u64) -> io::Result<()> {
+        let view = self.active().remove(&id).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "The archive folder is no longer open.",
+            )
+        })?;
+        self.retire(view.folder)
+    }
+
+    fn retry(&self) {
+        let paths = self.retiring().clone();
+        for (id, path) in paths {
+            if members::remove(&path, id).is_ok() {
+                self.retiring().remove(&id);
+            }
+        }
+    }
+
+    fn poll(&self) {
+        // Do not block list or publication on filesystem checks.
+        let sources: Vec<_> = self
+            .active()
+            .iter()
+            .map(|(&id, view)| (id, view.source.clone()))
+            .collect();
+        for (id, source) in sources {
+            if !source.current() {
+                let _ = self.close(id);
+            }
+        }
+        self.retry();
+    }
+}
+
 /// Use on the helper's command thread. Cloud callbacks own references to
 /// active sources, never the surrounding desktop window or its handles.
 pub struct Root {
-    active: BTreeMap<u64, View>,
+    monitor: Worker,
+    progress: Worker,
+    views: Arc<Views>,
     registration: Registration,
 }
 
 impl Root {
     pub fn start() -> io::Result<Self> {
+        let registration = Registration::start()?;
+        let views = Arc::new(Views::default());
+        let observer = views.clone();
+        let monitor = Worker::start(
+            "archive-folder-monitor",
+            Duration::from_millis(250),
+            move || observer.poll(),
+        )?;
+        let progress = Worker::start("archive-folder-progress", Duration::from_secs(5), || {
+            read::STATE.report()
+        })?;
         Ok(Self {
-            active: BTreeMap::new(),
-            registration: Registration::start()?,
+            monitor,
+            progress,
+            views,
+            registration,
         })
     }
 
-    pub fn folders(&self) -> impl Iterator<Item = &Folder> {
-        self.active.values().map(|view| &view.folder)
+    pub fn folders(&self) -> Vec<Folder> {
+        self.views
+            .active()
+            .values()
+            .map(|view| view.folder.clone())
+            .collect()
+    }
+
+    pub fn count(&self) -> usize {
+        self.views.active().len() + self.views.retiring().len()
     }
 
     pub fn open(
@@ -79,7 +202,10 @@ impl Root {
         members::validate(label)?;
         // SAFETY: the OS generates a new identifier with no caller buffers.
         let id = unsafe { CoCreateGuid()? }.to_u128() as u64;
-        if id == 0 || self.active.contains_key(&id) {
+        if id == 0
+            || self.views.active().contains_key(&id)
+            || self.views.retiring().contains_key(&id)
+        {
             return Err(io::Error::other("Could not allocate an archive folder."));
         }
         let base = self.registration.path();
@@ -107,11 +233,10 @@ impl Root {
             }
         });
         if let Err(error) = build {
-            session.detach(id);
-            let _ = members::remove(&folder.path, id);
+            let _ = self.views.retire(folder);
             return Err(error);
         }
-        self.active.insert(
+        self.views.active().insert(
             id,
             View {
                 folder: folder.clone(),
@@ -121,40 +246,21 @@ impl Root {
         Ok(folder)
     }
 
-    pub fn close(&mut self, id: u64) -> io::Result<()> {
-        let view = self.active.get(&id).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "The archive folder is no longer open.",
-            )
-        })?;
-        self.registration.state().detach(id);
-        members::remove(&view.folder.path, id)?;
-        self.active.remove(&id);
-        Ok(())
-    }
-
-    pub fn check_sources(&mut self) {
-        let stale: Vec<_> = self
-            .active
-            .iter()
-            .filter(|(_, v)| !v.source.current())
-            .map(|(&id, _)| id)
-            .collect();
-        for id in stale {
-            // A remaining handle can temporarily prevent deletion. Detach
-            // immediately and retry on the next poll.
-            let _ = self.close(id);
-        }
+    pub fn close(&self, id: u64) -> io::Result<()> {
+        self.views.close(id)
     }
 
     pub fn stop(mut self) -> io::Result<()> {
+        drop(self.monitor);
         let mut result = Ok(());
-        for id in self.active.keys().copied().collect::<Vec<_>>() {
-            if let Err(error) = self.close(id) {
+        let ids: Vec<_> = self.views.active().keys().copied().collect();
+        for id in ids {
+            if let Err(error) = self.views.close(id) {
                 result = Err(error);
             }
         }
+        self.views.retry();
+        drop(self.progress);
         let stopped = self.registration.stop();
         result.and(stopped)
     }

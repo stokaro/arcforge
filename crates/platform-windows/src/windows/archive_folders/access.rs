@@ -89,8 +89,11 @@ impl Permissions {
         // The owner retains WRITE_DAC so the provider can populate and
         // close this directory. No process gets write access to its data.
         let sid = user_sid()?;
-        let rights = if removing { "FRFXSD" } else { "FRFX" };
-        let sddl: Vec<_> = format!("D:P(A;OICI;{rights};;;{sid})(A;OICI;FA;;;SY)")
+        // Cleanup grants DELETE and FILE_WRITE_ATTRIBUTES on the verified
+        // object only. Do not propagate either right to its descendants.
+        let rights = if removing { "0x001301a9" } else { "FRFX" };
+        let inheritance = if removing { "" } else { "OICI" };
+        let sddl: Vec<_> = format!("D:P(A;{inheritance};{rights};;;{sid})(A;OICI;FA;;;SY)")
             .encode_utf16()
             .chain([0])
             .collect();
@@ -133,19 +136,38 @@ impl Drop for Permissions {
 
 pub(super) fn delete(path: &Path, owned: File, permissions: &Permissions) -> io::Result<()> {
     let id = file_id(&owned)?;
-    permissions.apply(&owned)?;
+    permissions
+        .apply(&owned)
+        .map_err(|e| io::Error::other(format!("Allow removal. {e}")))?;
     // DELETE access is checked when opening. Compare the newly opened
     // object's file ID before disposing it, including its volume.
     drop(owned);
     let file = open(
         path,
-        DELETE | FILE_READ_ATTRIBUTES,
+        DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
     )?;
     if file_id(&file)? != id {
         return Err(io::Error::other(
             "The archive folder changed during cleanup.",
         ));
+    }
+    use std::os::windows::fs::MetadataExt as _;
+    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0 {
+        let attributes = FILE_BASIC_INFO {
+            FileAttributes: FILE_ATTRIBUTE_NORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: clear read-only only on this validated, pinned file.
+        unsafe {
+            SetFileInformationByHandle(
+                handle(&file),
+                FileBasicInfo,
+                std::ptr::from_ref(&attributes).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            )
+        }
+        .map_err(|e| io::Error::other(format!("Clear read-only. {e}")))?;
     }
     let disposition = FILE_DISPOSITION_INFO_EX {
         Flags: FILE_DISPOSITION_INFO_EX_FLAGS(
@@ -162,7 +184,8 @@ pub(super) fn delete(path: &Path, owned: File, permissions: &Permissions) -> io:
             FileDispositionInfoEx,
             std::ptr::from_ref(&disposition).cast(),
             size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
-        )?;
+        )
+        .map_err(|e| io::Error::other(format!("Dispose of placeholder. {e}")))?;
     }
     Ok(())
 }

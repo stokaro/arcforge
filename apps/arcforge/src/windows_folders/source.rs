@@ -4,7 +4,8 @@
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
+use std::time::Duration;
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderPlatform, ItemId};
 use arcforge_core::archive::{
@@ -97,7 +98,9 @@ impl Source for Archive {
             let size = match item.kind {
                 EntryKind::Directory => None,
                 EntryKind::File
-                    if !item.encrypted && item.data_entry.is_some() && item.size.is_some() =>
+                    if !item.encrypted
+                        && item.data_entry.is_some()
+                        && item.size.is_some_and(|size| size <= CACHE.max_bytes) =>
                 {
                     item.size
                 }
@@ -146,40 +149,38 @@ impl Source for Archive {
         }
         let token = CancellationToken::from_shared_flag(canceled);
         let limits = ArchiveLimits::default();
-        let direct = self
-            .reads
-            .open(entry, &limits, &token)
-            .map_err(io::Error::other)?;
-        if direct.as_ref().is_some_and(|reader| reader.size() != len) {
-            return Err(io::Error::other("The archive changed."));
-        }
+        // Cloud Files may keep the bytes after this callback. A positioned
+        // read of a stored ZIP member only verifies a range, so hydrate
+        // from the same complete, checked stream as a compressed member.
+        let mut cache = loop {
+            if token.is_cancelled() {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            match self.cache.try_lock() {
+                Ok(cache) => break cache,
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+                Err(TryLockError::Poisoned(_)) => {
+                    return Err(io::Error::other("Decoded archive cache unavailable."));
+                }
+            }
+        };
         let mut bytes = Vec::with_capacity(count);
         while bytes.len() < count {
             let at = offset + bytes.len() as u64;
             let left = count - bytes.len();
-            let part = if let Some(reader) = direct.as_ref() {
-                reader
-                    .read_at(at, left, &limits, &token)
-                    .map_err(io::Error::other)?
+            let part = if let Some(bytes) = cache
+                .read_at(entry, at, left, &limits, &token)
+                .map_err(io::Error::other)?
+            {
+                bytes
             } else {
-                let mut cache = self
-                    .cache
-                    .lock()
-                    .map_err(|_| io::Error::other("Decoded archive cache unavailable."))?;
-                if let Some(bytes) = cache
+                cache
+                    .prepare_folder_read(&self.index, id, &token)
+                    .map_err(io::Error::other)?;
+                cache
                     .read_at(entry, at, left, &limits, &token)
                     .map_err(io::Error::other)?
-                {
-                    bytes
-                } else {
-                    cache
-                        .prepare_folder_read(&self.index, id, &token)
-                        .map_err(io::Error::other)?;
-                    cache
-                        .read_at(entry, at, left, &limits, &token)
-                        .map_err(io::Error::other)?
-                        .ok_or_else(|| io::Error::other("Missing decoded archive entry."))?
-                }
+                    .ok_or_else(|| io::Error::other("Missing decoded archive entry."))?
             };
             if part.is_empty() || part.len() > left {
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
