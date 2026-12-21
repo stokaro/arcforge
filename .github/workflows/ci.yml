@@ -444,7 +444,7 @@ jobs:
       - name: Read and detach archive folders through Linux FUSE
         if: runner.os == 'Linux'
         timeout-minutes: 3
-        run: python3 -Bu scripts/verify_linux_archive_mount.py --cli "target/$TARGET/debug/afc"
+        run: python3 -Bu scripts/verify_linux_archive_mount.py --stress --cli "target/$TARGET/debug/afc"
       - name: Verify Linux CLI interruption as PID 1
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
