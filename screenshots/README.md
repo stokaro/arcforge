@@ -66,6 +66,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Settings on Linux](linux-settings-menu/README.md) | Configure ArcForge on Plasma in both Breeze themes, and Edit > Preferences on X11 |
 | [Linux archive preview study](linux-archive-preview/README.md) | Sushi's GTK hierarchy inside Files, handler order, limits and stock Dolphin folder navigation on Ubuntu 26.10 |
 | [Protected archive folders](protected-folders/README.md) | Locked ZIP contents, encrypted 7z names, a retry, the unlocked folder and the cached thumbnail after unmounting. |
+| [Archive folders on Windows](windows-archive-folders/README.md) | Explorer, the desktop, a third-party Open panel, Search, Close folder and the installed command. |
 | [Archive folders on Linux](linux-archive-folder/README.md) | Open and unmount read-only archive folders, choose the action in Files, Dolphin, Thunar and Nemo, and compare the earlier FUSE prototype. |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, the former Settings location, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
