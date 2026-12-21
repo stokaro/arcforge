@@ -277,10 +277,11 @@ def run(application, output, source):
                 start(ARCHIVE, log)
                 title = "Preset “Weekly”"
 
-                def reach(name, window_title, key="Tab"):
+                def reach(name, window_title, key="Tab", role=None):
                     for _ in range(24):
                         seen = controls(window_title)
                         if any((node.get("focused") or key == "Down" and node.get("selected"))
+                               and (role is None or node["role"] == role)
                                and node["name"].startswith(name) for node in seen):
                             return
                         keys(key)
@@ -292,7 +293,7 @@ def run(application, output, source):
                 time.sleep(0.6)
                 reach("Presets", SETTINGS, "Down")
                 frame("01-presets", SETTINGS)
-                reach("Presets", SETTINGS)
+                reach("Presets", SETTINGS, role="list box")
                 keys("Down")
                 time.sleep(0.4)
                 if not any(node.get("selected") and node["name"].startswith("Weekly")
