@@ -132,10 +132,12 @@ You need a working `/dev/fuse`, FUSE 3 tools and an absolute
 ordinary user. Each new mount creates a separate read-only folder
 under `$XDG_RUNTIME_DIR/arcforge`.
 
-If ArcForge runs in a Flatpak or Snap environment, it omits the two
-folder commands from the File menu. `afc mount`, including `--list` and
-`--unmount`, reports that the feature is unavailable in that environment.
-You can still extract the files.
+In Flatpak, **Open as Folder** stays visible but disabled. The menu
+explains that the package lacks mount access. To mount archives, install
+the AppImage, DEB or RPM. You can still browse archives, edit supported
+formats and extract files in Flatpak. Snap omits the folder commands.
+In both environments, `afc mount`, `--list` and `--unmount` report the
+[package restriction](../research/linux-archive-folder/flatpak.md).
 
 With `--json`, read one line from stdout without waiting for the
 process to exit. For example,

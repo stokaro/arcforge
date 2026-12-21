@@ -90,20 +90,27 @@ paths with spaces, leading hyphens and non-UTF-8 bytes.
 
 ## File menu with and without the mount helper
 
-| Ordinary launch | Package environment without the helper |
+![Open as Folder explains that Flatpak has no mount access](18-flatpak-mount-access.png)
+
+The message is visible without hovering over the disabled item.
+The menu still offers **Extract**. A file manager request explains
+how to use the AppImage, DEB or RPM for mounting.
+
+| Ordinary launch | Snap environment |
 | --- | --- |
 | ![Open as Folder and Mounted Archives appear below Open As](16-file-menu.png) | ![Close Archive directly follows Open As](17-package-hints.png) |
 
 These are complete 1400 × 940 X11 frames of
-[`ec44997ba`](https://github.com/stokaro/arcforge/tree/ec44997babb84630e26d4ac5213f2daeeac2f573)
+[`5563419c9`](https://github.com/stokaro/arcforge/tree/5563419c9654e1493beafe732b2587aebff9b635)
 on Ubuntu 26.10 ARM64 in Xvfb with Openbox, light appearance at 1×.
 Open the same four-entry Field Notes ZIP as above in a fresh profile,
 hide the side panes and press Alt+F. Repeat with `FLATPAK_ID` set in
 the child process. Repeat once more with `SNAP` and `SNAP_NAME` set
-instead. The latter two frames were byte-identical. AT-SPI found
-the adjacent **Open As** item in all three sessions and both folder
-commands only in the first. These checks exercise environment detection.
-They do not establish that a Flatpak or Snap package works under confinement.
+instead. AT-SPI found the complete reason on a disabled menu item only
+in the Flatpak case. Only the ordinary launch had **Mounted Archives**.
+The regular and Snap frames match their earlier captures at
+[`ec44997ba`](https://github.com/stokaro/arcforge/tree/ec44997babb84630e26d4ac5213f2daeeac2f573).
+These three captures exercise environment detection outside the sandbox.
 
 ## Prototype in Files and Dolphin
 
