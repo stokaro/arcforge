@@ -303,16 +303,35 @@ function Test-Samples([string]$name,[int]$expected) {
         if ($r[2] -ne $side -or $r[3] -ne $side) {throw "Expected a $side px sample on $name"}
     }
 }
+function Test-PreviewMatch([string]$a,[string]$b) {
+    $first=[Drawing.Bitmap]::new("$out\$a.png")
+    $second=[Drawing.Bitmap]::new("$out\$b.png")
+    try {
+        for ($i=0;$i -lt 3;$i++) {
+            $r=$obs.pages[$a].samples[$i]
+            $s=$obs.pages[$b].samples[$i]
+            for ($x=0;$x -lt $r[2];$x++) {
+                for ($y=0;$y -lt $r[3];$y++) {
+                    if ($first.GetPixel(($r[0]+$x),($r[1]+$y)).ToArgb() -ne $second.GetPixel(($s[0]+$x),($s[1]+$y)).ToArgb()) {throw "The pixels in sample $i differ between $a and $b at $x,$y"}
+                }
+            }
+        }
+        Write-Host "All three native samples match in $a and $b"
+    } finally { $first.Dispose(); $second.Dispose() }
+}
 function Pick-Style([string]$name,[int]$offset) {
     $before=100-$offset
-    Press 'Alt+Down'
+    $control = [System.Windows.Automation.AutomationElement]::FocusedElement
+    if ($control.Current.ClassName -ne 'ComboBox' -or $control.Current.Name -notlike 'File Explorer icons*') {throw 'Expected icon picker focus'}
+    $area=$control.Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($window,[int]($area.Right - 10),[int]($area.Top+$area.Height/2),$true)
     Save-View ($name+'-choices') 500
     Test-Samples ($name+'-choices') $before
     $target = [int]($offset -eq 100)
     $position=[IconView]::OpenStyle($window,$target)
     [ArcForgeDesktop]::MovePointer($position[0],$position[1])
     Save-View ($name+'-mouse') 650
-    Test-Samples ($name+'-mouse') -1
+    Test-Samples ($name+'-mouse') $offset
     $state=[IconView]::OpenStyle($window,$target)
     $obs.pages[$name+'-mouse'].hover=@{before=$position;after=$state}
     Write-Host "Pointer $name $($position -join ',') -> $($state -join ',')"
@@ -370,6 +389,12 @@ try {
     if (!(Test-Series 0)) {throw 'The document style did not survive the restart'}
     Pick-Style '30-folders' 100
     Quit-Review
+    foreach ($n in '27-documents','30-folders') {
+        Test-PreviewMatch ($n+'-mouse') $n
+        Test-PreviewMatch ($n+'-highlight') $n
+        Test-PreviewMatch ($n+'-choices') ($n+'-mouse-revert')
+        Test-PreviewMatch ($n+'-choices') ($n+'-canceled')
+    }
     $obs.confirmed=$true
     Write-Host "Both switches passed with $($classes.Count) icons and $($initial.Count) associations."
 } catch {
