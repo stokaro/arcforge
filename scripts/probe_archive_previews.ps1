@@ -117,6 +117,7 @@ function Save-View([string]$name, [int]$ms = 750) {
     try {
         $draw = [Drawing.Graphics]::FromImage($bmp)
         try { $draw.CopyFromScreen($x,$y,0,0,$bmp.Size) } finally { $draw.Dispose() }
+        if ($name -match '^(26|27|29|30)-' -and [ArcForgeDesktop]::GetForegroundWindow() -ne $script:window) { throw "Window lost focus during $name" }
         $bmp.Save("$out\$name.png",[Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Recorded $name"
     } finally { $bmp.Dispose() }

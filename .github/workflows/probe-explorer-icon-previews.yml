@@ -15,8 +15,8 @@ jobs:
             evidence: windows-11-previews
             percent: 125
           - script: probe_archive_previews.ps1
-            evidence: windows-11-previews-100
-            percent: 100
+            evidence: windows-11-previews-150
+            percent: 150
     runs-on: windows-11-arm
     timeout-minutes: 58
     env:
@@ -45,6 +45,12 @@ jobs:
       - name: Set the primary screen to the chosen scale when Windows allows it
         shell: pwsh
         run: ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP\primary.json" -SingleDisplay -PrimaryPercent ${{ matrix.percent }}
+      - name: Keep first-login setup away from keyboard and mouse input
+        shell: pwsh
+        run: |
+          $ready = (Get-Process -Name explorer | Select-Object -First 1).StartTime.AddSeconds(170)
+          $seconds = [int]([Math]::Ceiling(($ready - (Get-Date)).TotalSeconds))
+          if ($seconds -gt 0) { Start-Sleep -Seconds ([Math]::Min(170,$seconds)) }
       - name: Observe the Windows shell and installed app
         shell: pwsh
         run: ./scripts/${{ matrix.script }}
