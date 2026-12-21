@@ -15,6 +15,13 @@ use std::time::{Duration, Instant};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::geteuid;
 
+/// Only a password rejection before mounting may lead to another prompt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MountOutcome {
+    Opened { omitted: u64 },
+    WrongPassword,
+}
+
 /// A distribution without a way to create a folder visible to the host.
 /// A future host service can supply its own actions independently of the
 /// local helper. Environment hints are never a grant of mount access.

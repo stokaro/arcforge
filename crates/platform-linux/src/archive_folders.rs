@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use arcforge_platform_fs::archive_folders::mounted_archives;
+use arcforge_platform_fs::archive_folders::{MountOutcome, mounted_archives};
 use rustix::process::{Pid, Signal, kill_process};
 
 const INVALID: &str = "The archive helper did not return a valid read-only folder.";
@@ -217,16 +217,72 @@ pub fn open(
     expected: Option<(&str, Option<&str>)>,
     check: &dyn Fn() -> Result<(), String>,
 ) -> Result<u64, String> {
+    match start(path, expected, None, check)? {
+        MountOutcome::Opened { omitted } => Ok(omitted),
+        MountOutcome::WrongPassword => Err(INVALID.into()),
+    }
+}
+
+/// Open one explicitly authorized view. The password and listing identity
+/// go to the installed helper on its own anonymous stdin pipe.
+pub fn open_protected(
+    path: &Path,
+    expected: (&str, Option<&str>),
+    password: &str,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<MountOutcome, String> {
+    start(path, Some(expected), Some(password), check)
+}
+
+fn prepare_mount(command: &mut Command, path: &Path, protected: bool) {
+    command.args(["mount", "--json"]);
+    if protected {
+        command
+            .args([
+                "--include-protected",
+                "--password-stdin",
+                "--workspace-view-stdin",
+            ])
+            .stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
+    }
+    command.arg("--").arg(path);
+}
+
+fn write_request(
+    mut pipe: impl io::Write,
+    expected: (&str, Option<&str>),
+    password: &str,
+) -> Result<(), String> {
+    if password.is_empty() || password.len() > 1024 || password.contains(['\n', '\r']) {
+        return Err("Use a password of up to 1,024 bytes without line breaks.".into());
+    }
+    let view = serde_json::to_vec(&expected).map_err(|_| INVALID)?;
+    if view.len() > 2048 {
+        return Err(INVALID.into());
+    }
+    pipe.write_all(password.as_bytes())
+        .and_then(|()| pipe.write_all(b"\n"))
+        .and_then(|()| pipe.write_all(&view))
+        .map_err(|_| "The archive helper could not receive the folder request.".to_owned())
+}
+
+fn start(
+    path: &Path,
+    expected: Option<(&str, Option<&str>)>,
+    password: Option<&str>,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<MountOutcome, String> {
     check()?;
     let helper = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name("afc");
     let (mut reader, writer) = UnixStream::pair().map_err(|e| e.to_string())?;
     // afc writes the one JSON reply to stdout on success, stderr on failure.
-    let child = Command::new(helper)
-        .args(["mount", "--json", "--"])
-        .arg(path)
-        .stdin(Stdio::null())
+    let mut command = Command::new(helper);
+    prepare_mount(&mut command, path, password.is_some());
+    let mut child = command
         .stdout(OwnedFd::from(
             writer.try_clone().map_err(|e| e.to_string())?,
         ))
@@ -234,8 +290,24 @@ pub fn open(
         .process_group(0)
         .spawn()
         .map_err(|e| format!("Cannot start afc next to ArcForge. {e}"))?;
+    drop(command);
+    let input = child.stdin.take();
     let starting = Starting(Some(child));
+    if let Some(password) = password {
+        check()?;
+        write_request(input.ok_or(INVALID)?, expected.ok_or(INVALID)?, password)?;
+    }
     let reply = read_reply(&mut reader, check)?;
+    if password.is_some() && reply["schema_version"] == 2 && reply["kind"] == "error" {
+        return match reply["data"]["error"]["kind"].as_str() {
+            Some("wrong_password") => Ok(MountOutcome::WrongPassword),
+            Some("source_changed") => Err("The archive changed. Reopen it and try again.".into()),
+            _ => Err(
+                "The protected folder could not be opened. You can still use Extract… in ArcForge."
+                    .into(),
+            ),
+        };
+    }
     let (folder, omitted) = parse_reply(&reply, expected)?;
     // Even a well-formed reply is not authority to open an arbitrary path.
     let mounts = mounted_archives().map_err(|e| e.to_string())?;
@@ -247,7 +319,7 @@ pub fn open(
     mount.key.check().map_err(|e| e.to_string())?;
     show(folder, check)?;
     starting.keep()?;
-    Ok(omitted)
+    Ok(MountOutcome::Opened { omitted })
 }
 
 #[cfg(test)]
@@ -312,6 +384,37 @@ mod tests {
             "metadata_revision": "new listing", "interpretation": "zip@0",
             "path": "/test runtime/arcforge/archive-9ZaQ27", "omitted": 4, "read_only": true
         }})
+    }
+
+    #[test]
+    fn the_mount_request_keeps_credentials_and_private_metadata_out_of_arguments() {
+        let expected = ("listing", Some("zip@0"));
+        let mut command = Command::new("afc");
+        prepare_mount(&mut command, Path::new("-a.zip"), true);
+        let args = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            args,
+            [
+                "mount",
+                "--json",
+                "--include-protected",
+                "--password-stdin",
+                "--workspace-view-stdin",
+                "--",
+                "-a.zip"
+            ]
+        );
+        let mut sent = Vec::new();
+        write_request(&mut sent, expected, "once only").unwrap();
+        assert_eq!(sent, b"once only\n[\"listing\",\"zip@0\"]");
+        for invalid in ["", "two\nlines", "value\r", &"x".repeat(1025)] {
+            let mut pipe = Vec::new();
+            assert!(write_request(&mut pipe, expected, invalid).is_err());
+            assert!(pipe.is_empty());
+        }
     }
 
     #[test]

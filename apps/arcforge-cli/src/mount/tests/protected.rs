@@ -98,3 +98,26 @@ fn an_unlocked_view_does_not_move_its_consent_or_read_stale_bytes() {
     assert_eq!(folder.read(&file, 0, 7, &cancel), Err(Errno::ESTALE));
     assert_eq!(folder.check_source(), Err(Errno::ESTALE));
 }
+
+#[test]
+fn the_desktop_choice_only_applies_to_the_saved_listing_and_format() {
+    let tmp = private();
+    let source = locked(tmp.path(), CreateFormat::Zip, false);
+    let cancel = CancellationToken::new();
+    let volume = Volume::open_protected(&source, &cancel, &secret()).unwrap();
+    let view = serde_json::to_vec(&(volume.revision(), volume.interpretation())).unwrap();
+    check_requested_view(&volume, view.as_slice()).unwrap();
+    let wrong = serde_json::to_vec(&(volume.revision(), Some("zip@9"))).unwrap();
+    for invalid in [
+        wrong.as_slice(),
+        br#"["other","zip@0"]"#,
+        b"",
+        br#"["",null]"#,
+        &[b' '; 2049],
+    ] {
+        assert!(matches!(
+            check_requested_view(&volume, invalid),
+            Err(ArchiveError::SourceChanged)
+        ));
+    }
+}

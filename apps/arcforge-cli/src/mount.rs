@@ -233,6 +233,27 @@ fn utf8(path: &Path) -> io::Result<&str> {
         .ok_or_else(|| io::Error::other("The runtime path must be UTF-8 for --json."))
 }
 
+// ArcForge writes a single password line, then a short JSON pair on
+// the same pipe. Validate the choice *before* attaching any filesystem.
+// The public --password-stdin contract still consumes just one line.
+fn check_requested_view(volume: &Volume, input: impl io::Read) -> Result<(), ArchiveError> {
+    use std::io::Read as _;
+    let mut view = Vec::new();
+    input
+        .take(2049)
+        .read_to_end(&mut view)
+        .map_err(|_| ArchiveError::SourceChanged)?;
+    if view.len() > 2048 {
+        return Err(ArchiveError::SourceChanged);
+    }
+    let (revision, format): (String, Option<String>) =
+        serde_json::from_slice(&view).map_err(|_| ArchiveError::SourceChanged)?;
+    if revision != volume.revision() || format.as_deref() != volume.interpretation() {
+        return Err(ArchiveError::SourceChanged);
+    }
+    Ok(())
+}
+
 // The only prompt is requested explicitly, before there is a mount.
 // FUSE lookup, thumbnailing and reads never ask for credentials.
 fn open_volume(
@@ -245,7 +266,11 @@ fn open_volume(
     }
     if args.password_stdin {
         let given = password::read_stdin().map_err(ArchiveError::Io)?;
-        return Volume::open_protected(archive, cancel, &given);
+        let volume = Volume::open_protected(archive, cancel, &given)?;
+        if args.workspace_view_stdin {
+            check_requested_view(&volume, io::stdin().lock())?;
+        }
+        return Ok(volume);
     }
     if !args.ask_password {
         return Err(ArchiveError::PasswordRequired { entry_id: None });

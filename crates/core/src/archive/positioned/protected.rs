@@ -21,6 +21,20 @@ pub struct ProtectedFolderReads {
 }
 
 impl ArchiveSnapshot {
+    /// Verify the source a desktop will pass to its folder helper, without
+    /// granting read access to any member, even when names are unlocked.
+    pub fn folder_source_check(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<impl Fn() -> Result<(), ArchiveError> + use<>, ArchiveError> {
+        if !self.supports_positioned_reads() || self.is_lent() || self.inside_encrypted_layer() {
+            return Err(ArchiveError::Unsupported("archive folder".into()));
+        }
+        let source = self.checked_positioned_reads(limits, cancel)?;
+        Ok(move || source.check_source())
+    }
+
     /// Check the source for an explicit protected-folder request, including
     /// archives whose name table is itself protected. Keep the underlying
     /// positioned handles private, even for an unencrypted file in that list.

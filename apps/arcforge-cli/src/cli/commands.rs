@@ -247,6 +247,9 @@ pub(crate) struct Mount {
     /// Read one password from a pipe or file on standard input before mounting
     #[arg(long, group = "mount_password", requires = "include_protected")]
     pub password_stdin: bool,
+    /// ArcForge supplies a view identity after the password on the same pipe.
+    #[arg(long, hide = true, requires = "password_stdin")]
+    pub workspace_view_stdin: bool,
     /// Unmount after 1 to 86400 idle seconds. The default is 900
     #[arg(long, value_name = "seconds", default_value_t = 900, value_parser = clap::value_parser!(u64).range(1..=86400))]
     pub idle_seconds: u64,
