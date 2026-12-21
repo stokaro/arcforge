@@ -2,10 +2,28 @@
 # synthetic workspace is replacing its archive. No native desktop required.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+# The real driver imports this exception type for Wait-For. The standalone
+# test also exercises a separate failure that must escape its catch clause.
+if ($IsWindows) {
+    Add-Type -AssemblyName UIAutomationClient
+} else {
+    Add-Type -TypeDefinition 'namespace System.Windows.Automation { public class ElementNotAvailableException : System.Exception {} }'
+}
 Add-Type -TypeDefinition @'
 using System;
 using System.IO;
 public static class ArchiveMenuDesktop {
+    public static string DragStatus;
+    public static int Moves;
+    static int lastX;
+    public static void MoveOverProcess(int id, int x, int y) {
+        if (id != 23 || Math.Abs(x - 100) > 2 || y != 80)
+            throw new Exception("Movement must stay over the fixture label.");
+        // The form is visible, but its label misses the initial move.
+        if (++Moves == 2 && x != lastX)
+            File.AppendAllText(DragStatus, "over-label" + Environment.NewLine);
+        lastX = x;
+    }
     public static string Archive;
     public static bool KeepOriginal;
     public static int Samples;
@@ -44,11 +62,24 @@ function Import-Observer([string]$ScriptName, [string[]]$Names) {
     if ($functions.Count -ne $Names.Count) { throw "Missing observer function in $ScriptName" }
     foreach ($f in $functions) { . ([scriptblock]::Create($f.Extent.Text)) }
 }
-. Import-Observer 'check_windows_archive_pointer.ps1' @('Wait-For', 'Save-ArchiveDrop')
+. Import-Observer 'check_windows_archive_pointer.ps1' @('Wait-For', 'Save-ArchiveDrop', 'Wait-DragLabel')
 . Import-Observer 'run_windows_native_desktop.ps1' @('Complete-CaptureDirectory')
 $root = Join-Path ([IO.Path]::GetTempPath()) "archive-observer-$([guid]::NewGuid().ToString('N'))"
 $null = New-Item -ItemType Directory -Path $root
 try {
+    $status = Join-Path $root 'drag.log'
+    [ArchiveMenuDesktop]::DragStatus = $status
+    [IO.File]::WriteAllText($status, "shown`n")
+    $fixture = [pscustomobject]@{ Id = 23; HasExited = $false }
+    Wait-DragLabel $fixture $status 100 80
+    if ([ArchiveMenuDesktop]::Moves -ne 2) { throw 'Move only until the label confirms input.' }
+    $fixture.HasExited = $true
+    $exited = $false
+    try { Wait-DragLabel $fixture $status 100 80 } catch {
+        if ($_.Exception.Message -cne 'The drag fixture exited before the mouse reached its label.') { throw }
+        $exited = $true
+    }
+    if (-not $exited -or [ArchiveMenuDesktop]::Moves -ne 2) { throw 'Never move over a closed fixture.' }
     $file = Join-Path $root 'Notes.zip'
     [ArchiveMenuDesktop]::Archive = $file
     foreach ($unchanged in @($false, $true)) {
