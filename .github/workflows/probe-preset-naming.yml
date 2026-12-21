@@ -15,10 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-pc-windows-msvc
-            runner: windows-2025
-            run_id: 50862799353
-            source: '7ae5eb12ebf87202ec4b91b1dc447cca8fa953ee'
+          - target: aarch64-apple-darwin
+            runner: macos-26
+            run_id: 50860536683
+            source: 'c2387c55021521a34ffd91274184a9b461170bc3'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     env:
