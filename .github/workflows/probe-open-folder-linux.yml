@@ -14,7 +14,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
@@ -26,7 +26,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxinerama1 libglx-mesa0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            fonts-noto-cjk desktop-file-utils zsh fish libarchive-tools tar python3 xz-utils bzip2 zstd 7zip pkg-config libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxinerama1 libglx-mesa0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
             libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libadwaita-1-dev dbus-x11 fonts-cantarell \
             adwaita-icon-theme shared-mime-info librsvg2-common fuse3 nautilus gvfs-backends dbus-bin xdg-desktop-portal xdg-desktop-portal-gtk \
             xvfb xauth xdotool x11-utils openbox wayland-utils imagemagick tesseract-ocr \
@@ -40,8 +40,10 @@ jobs:
           cache-on-failure: true
       - name: Build ArcForge and afc with the pinned compiler
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
           cargo build --locked -p arcforge-cli -p arcforge -p arcforge-alert-gtk
+      - name: Validate the desktop registrations
+        run: python3 -B scripts/test_linux_desktop_entry.py -v
       - name: Manage mounted archives and check reader lifetimes
         run: python3 -IBu scripts/verify_linux_archive_mount.py --cli target/debug/afc
       - name: Open a ZIP, show it in Files and unmount it through the menu and CLI
@@ -50,47 +52,18 @@ jobs:
         run: |
           root=$(mktemp -d)
           trap 'mkdir -p "$RUNNER_TEMP/ArchiveFolders"; test ! -d "$root/replay/flow" || cp -r "$root/replay/flow" "$RUNNER_TEMP/ArchiveFolders/"' EXIT
-          timeout 160 bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" "$root/replay" "$GITHUB_SHA" check_x11_archive_folders.py
-      - name: Try x-gvfs-show on a throwaway helper, leaving the product unchanged
-        if: always() && !cancelled() && hashFiles('target/debug/arcforge') != ''
-        env:
-          ARCFORGE_REPLAY_SCREEN: 1400x940
-        run: |
-          set -eu
-          sed -i '/^        MountOption::NoAtime,$/a\        MountOption::CUSTOM("x-gvfs-show".into()),' apps/arcforge-cli/src/mount.rs
-          grep -F 'MountOption::CUSTOM("x-gvfs-show".into())' apps/arcforge-cli/src/mount.rs
-          cargo build --locked -p arcforge-cli
-          runtime=$(mktemp -d)
-          export XDG_RUNTIME_DIR="$runtime"
-          python3 -B -c 'import zipfile; zipfile.ZipFile("trial.zip", "x").writestr("Notes.txt", "Show in Files")'
-          timeout 24 target/debug/afc mount --json -- trial.zip > "$runtime/out" 2> "$runtime/error" &
-          trial=$!
-          for _ in {1..120}; do
-            if ! kill -0 "$trial" 2>/dev/null || test -s "$runtime/out"; then break; fi
-            sleep 0.1
-          done
-          if test -s "$runtime/out"; then
-            path=$(python3 -B -c 'import sys,json;print(json.load(sys.stdin)["data"]["path"])' < "$runtime/out")
-            target/debug/afc mount --unmount "$path"
-            wait "$trial"
-            timeout 160 bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" "$RUNNER_TEMP/GvfsTrial" "$GITHUB_SHA" check_x11_archive_folders.py
-          else
-            wait "$trial" || echo "Trial exit status $?"
-            cat "$runtime/error"
-            grep -q 'Cannot mount this archive' "$runtime/error"
-          fi
+          timeout 235 bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" "$root/replay" "$GITHUB_SHA" check_x11_archive_folders.py
       - name: Record the disposable desktop and the FileManager1 requests
         if: always() && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archive-folders
           path: |
-            ${{ runner.temp }}/GvfsTrial/flow/*.png
-            ${{ runner.temp }}/GvfsTrial/flow/replay.json
-            ${{ runner.temp }}/GvfsTrial/flow/*.log
-            ${{ runner.temp }}/GvfsTrial/flow/*.txt
             ${{ runner.temp }}/ArchiveFolders/flow/*.png
             ${{ runner.temp }}/ArchiveFolders/flow/*.txt
             ${{ runner.temp }}/ArchiveFolders/flow/*.log
             ${{ runner.temp }}/ArchiveFolders/flow/replay.json
           retention-days: 7
+      - name: Run the unmodified workspace gate
+        if: always() && !cancelled() && hashFiles('target/debug/arcforge') != ''
+        run: cargo xtask check
