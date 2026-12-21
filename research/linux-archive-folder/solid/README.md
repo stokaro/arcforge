@@ -14,6 +14,10 @@ hint on ARM64. The x86-64 builds keep the compiler's default decision.
 The change leaves the decoding algorithm, checksums, dictionary and
 memory limits alone.
 
+The [next comparison](decisions.md) tests fixed-size forward trees on
+ARM64 and different branches on x86-64, starting with this version of
+the decoder. It includes the raw samples and the remaining time gap.
+
 ## Results
 
 On December 21, 2026, Rust 1.100.1 built the release CLI twice, from
