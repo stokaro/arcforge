@@ -1465,6 +1465,14 @@ archive chain so it agrees with the workspace.
 
 ### Separate Outputs as compressed files — 2026-12-05
 
+**ArcForge decision for #929**
+
+A Zstandard dictionary ID identifies data.
+It gives no path to resolve relative to the source file. Ask for the file
+with that ID directly, including in a sandbox. Keep the level selector
+and dictionary prompt in [native dialogs](../../screenshots/zstandard-dialogs/README.md)
+with the platform's default action and Escape behavior.
+
 **ArcForge decision (#379):** One ZIP per Input… can make each selected file
 a single-file stream (gzip, XZ, Zstandard, bzip2, lzip, Brotli or zlib)
 instead of a ZIP. Finder's Compress and Windows' Send to compressed folder
