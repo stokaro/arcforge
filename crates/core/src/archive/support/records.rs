@@ -10,7 +10,7 @@ use super::{
 };
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
-use crate::archive::helper::PROVIDER as HELPER_PROVIDER;
+use crate::archive::lha::PROVIDER as LHA_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -349,19 +349,17 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         entry_point: "registered: opening a file whose first bytes are the 7z signature",
     },
     ProviderRecord {
-        id: HELPER_PROVIDER,
+        id: LHA_PROVIDER,
         version: env!("CARGO_PKG_VERSION"),
-        route: ProviderRoute::Worker,
-        distribution: Distribution::Optional,
-        // The program itself is libarchive's bsdtar 3.5.2 or later, found
-        // at run time; this crate hashes what it writes.
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
         dependencies: &[Dependency {
-            name: "sha2",
-            version: "0.10.9",
-            features: &[],
+            name: "delharc",
+            version: "0.8.0",
+            features: &["std", "no-unsafe-assertions"],
         }],
         targets: SIX_TARGETS,
-        entry_point: "registered: opening a file whose first bytes are an LHA member header; libarchive's bsdtar 3.5.2 or later, found at run time, writes the members as a PAX TAR",
+        entry_point: "registered: LHA and LZH member headers at the start of the supplied file or archive entry",
     },
 ];
 
@@ -1977,7 +1975,7 @@ const LHA_FEATURES: &[FeatureRecord] = &[
         F::Comments,
         S::Unsupported,
         &[],
-        "libarchive does not report the comments some LHA headers carry.",
+        "Comments in LHA headers are not displayed.",
     ),
     feature(
         F::MetadataPreservation,
@@ -3018,37 +3016,37 @@ pub const RECORDS: &[FormatRecord] = &[
         further_matrix_rows: &[],
         aliases: &[],
         extensions: &["lzh", "lha"],
-        provider: Some(HELPER_PROVIDER),
+        provider: Some(LHA_PROVIDER),
         operations: &[
             offered(
                 O::Detect,
                 S::Partial,
-                HELPER_PROVIDER,
-                "An LHA member header at the start of the file, as libarchive checks it: a method between dashes, header levels 0 to 3, and the header checksum of levels 0 and 1. A self-extracting LHA program is not recognized.",
+                LHA_PROVIDER,
+                "Member headers at the start of the file, levels 0 through 3. Self-extracting programs are not recognized.",
             ),
             offered(
                 O::List,
                 S::Partial,
-                HELPER_PROVIDER,
-                "libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux. On Windows, tar.exe gives names only in the system code page, and an archive with other names does not open.",
+                LHA_PROVIDER,
+                "LHA and LZH, read in process without a temporary copy. MS-DOS and Windows names default to code page 932. Other names use their original bytes.",
             ),
             offered(
                 O::Metadata,
                 S::Partial,
-                HELPER_PROVIDER,
-                "Names, sizes, times, modes, owners and link targets as libarchive reports them. The LHA header's own fields, such as its level and CRC-16, are not shown, and names cannot be read again in another encoding.",
+                LHA_PROVIDER,
+                "Original names and sizes, compression method, header level, CRC-16, timestamps, Unix modes, numeric user and group IDs, and link targets when present.",
             ),
             offered(
                 O::ReadStream,
                 S::Partial,
-                HELPER_PROVIDER,
-                "Preview and hash from the private copy, whose data libarchive checked against each member's CRC-16 when the archive opened.",
+                LHA_PROVIDER,
+                "Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success.",
             ),
             offered(
                 O::RawExtract,
                 S::Partial,
-                HELPER_PROVIDER,
-                "Files, folders and symbolic links from the checked copy, through the shared placement, link and collision policy.",
+                LHA_PROVIDER,
+                "Files, folders and symbolic links through the shared placement, link and collision policy.",
             ),
             not_offered(
                 O::TransformedExport,
@@ -3056,11 +3054,11 @@ pub const RECORDS: &[FormatRecord] = &[
                 &[],
                 "LHA stores each member's bytes; there is no other representation to export.",
             ),
-            not_offered(
+            offered(
                 O::Test,
-                S::Unsupported,
-                &[],
-                "Opening already tests every member: libarchive extracts each one and checks its CRC-16, and the archive opens only when every check passes and the data agrees with the copy.",
+                S::Partial,
+                LHA_PROVIDER,
+                "Read each selected member again and verify its decoded length and CRC-16.",
             ),
             not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
             not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
@@ -3074,12 +3072,12 @@ pub const RECORDS: &[FormatRecord] = &[
         features: LHA_FEATURES,
         codecs: &[
             package_codec("lh0", "Stored."),
-            package_codec("lh5", "LZHUFF with an 8 KiB window, decoded by libarchive."),
-            package_codec("lh6", "LZHUFF with a 32 KiB window, decoded by libarchive."),
-            package_codec("lh7", "LZHUFF with a 64 KiB window, decoded by libarchive."),
+            package_codec("lh5", "LZHUFF with an 8 KiB window, decoded by delharc."),
+            package_codec("lh6", "LZHUFF with a 32 KiB window, decoded by delharc."),
+            package_codec("lh7", "LZHUFF with a 64 KiB window, decoded by delharc."),
         ],
         pending: &[],
-        boundary: "LHA and LZH archives read through libarchive's bsdtar, found at run time; see [archive helpers](decisions/archive-helpers.md). Without the program the format is unavailable; the Mac App Store edition runs only macOS's own /usr/bin/bsdtar. ARJ is a separate pending record. Reading LHA without a helper program is planned; see [old archives](research/legacy-archives.md).",
+        boundary: "LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md). ARJ is a separate pending record.",
     },
     pending(
         "arj",

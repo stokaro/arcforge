@@ -1,0 +1,320 @@
+//! Built-in LHA tests use unmodified archives from libarchive's suite.
+
+use crate::archive::registry::builtin_registry;
+use crate::archive::{
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, FilenamePolicy,
+};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// A temporary folder of its own, removed afterwards.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "arcforge-lha-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/libarchive-lha")
+        .join(name)
+}
+
+fn preview(snapshot: &ArchiveSnapshot, name: &str) -> Vec<u8> {
+    let entry = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.name.shown() == name)
+        .unwrap_or_else(|| panic!("{name} is listed"));
+    crate::archive::registry::preview_entry(
+        snapshot,
+        entry.id,
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+    .bytes
+}
+
+/// The no-spool preview path is shared with the system preview hosts.
+#[test]
+fn direct_lha_preview_uses_the_archive_code_page_without_a_private_copy() {
+    let snapshot = crate::archive::registry::open_archive_for_preview(
+        &fixture("test_read_format_lha_filename_cp932.lzh"),
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(snapshot.capabilities.provider, "lha-rs");
+    let names: Vec<_> = snapshot.entries.iter().map(|e| e.name.shown()).collect();
+    assert_eq!(names, ["漢字.txt", "表.txt"]);
+    let record = crate::archive::support::format_record("lha").unwrap();
+    assert!(crate::archive::support::read_by_preview_hosts(record));
+    let zip = crate::archive::support::format_record("zip").unwrap();
+    assert!(crate::archive::support::read_by_preview_hosts(zip));
+}
+
+#[test]
+fn direct_lha_test_checks_the_member_streams_again() {
+    use crate::archive::{
+        ArchiveCapability, IntegrityMode, StreamLimits, TestOutcome, test_archive,
+    };
+    let snapshot = direct("test_read_format_lha_lh6.lzh");
+    assert!(snapshot.capabilities.supports(ArchiveCapability::Test));
+    let report = test_archive(
+        &snapshot,
+        &Default::default(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(
+        matches!(report.outcome, TestOutcome::Verified),
+        "{report:?}"
+    );
+    assert_eq!(report.bytes_verified, 138);
+    assert_eq!(report.damaged, 0);
+    assert_eq!(report.unverified, 0);
+}
+
+// No external program participates in these checks.
+fn direct(name: &str) -> ArchiveSnapshot {
+    builtin_registry()
+        .open(
+            &fixture(name),
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+#[test]
+fn direct_lha_independent_header_and_method_fixtures() {
+    for name in [
+        "test_read_format_lha_header0.lzh",
+        "test_read_format_lha_header1.lzh",
+        "test_read_format_lha_header2.lzh",
+        "test_read_format_lha_header3.lzh",
+        "test_read_format_lha_lh6.lzh",
+        "test_read_format_lha_lh7.lzh",
+    ] {
+        let snapshot = direct(name);
+        let listed: Vec<_> = snapshot
+            .entries
+            .iter()
+            .map(|e| (e.name.shown(), e.size))
+            .collect();
+        assert_eq!(snapshot.capabilities.provider, "lha-rs");
+        assert_eq!(
+            snapshot.compressed_size,
+            std::fs::metadata(fixture(name)).unwrap().len(),
+            "{name}"
+        );
+        if name.contains("header3") {
+            assert_eq!(
+                listed,
+                [
+                    ("dir/".into(), 0),
+                    ("dir2/".into(), 0),
+                    ("file1".into(), 60),
+                    ("file2".into(), 78)
+                ]
+            );
+        } else {
+            assert_eq!(
+                listed,
+                [
+                    ("dir/".to_owned(), 0),
+                    ("dir2/".to_owned(), 0),
+                    ("dir2/symlink1".to_owned(), 0),
+                    ("dir2/symlink2".to_owned(), 0),
+                    ("file1".to_owned(), 60),
+                    ("file2".to_owned(), 78)
+                ],
+                "{name}"
+            );
+            for (idx, target) in [(2, "../file1"), (3, "../file2")] {
+                assert!(
+                    matches!(&snapshot.entries[idx].link,
+                    Some(crate::archive::EntryLink::Symbolic{target:Some(actual),..}) if actual==target),
+                    "{name}: {:?}",
+                    snapshot.entries[idx].link
+                );
+            }
+        }
+        assert_eq!(
+            preview(&snapshot, "file1"),
+            b"                          file 1 contents\nhello\nhello\nhello\n"
+        );
+        assert_eq!(preview(&snapshot, "file2").len(), 78);
+        let details = snapshot.session.metadata_properties(None).format_details;
+        assert!(details.iter().any(|d| d.label == "Methods"), "{name}");
+        assert!(details.iter().any(|d| d.label == "Header levels"), "{name}");
+        assert!(
+            details
+                .iter()
+                .any(|d| d.label == "Checked" && d.value.contains("CRC-16")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn direct_lha_damage_is_rejected_without_a_second_reader() {
+    let good = std::fs::read(fixture("test_read_format_lha_lh6.lzh")).unwrap();
+    let dir = Folder::new();
+    let mut payload = good.clone();
+    let at = payload.len() - 6;
+    payload[at] ^= 0x10;
+    let mut header = good.clone();
+    header[30] ^= 1;
+    for (i, bytes) in [payload, header, good[..300].to_vec()].iter().enumerate() {
+        let path = dir.path().join(format!("damaged-{i}.lzh"));
+        std::fs::write(&path, bytes).unwrap();
+        let err = builtin_registry()
+            .open(
+                &path,
+                &Default::default(),
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, ArchiveError::InvalidArchive(_)),
+            "{i}: {err:?}"
+        );
+        assert_eq!(std::fs::read(path).unwrap(), *bytes);
+    }
+}
+
+#[test]
+fn direct_lha_limits_and_cancellation_stop_reads_and_poison_the_stream() {
+    use crate::archive::StreamLimits;
+    let path = fixture("test_read_format_lha_header1.lzh");
+    let policy = FilenamePolicy::default();
+    let stop = CancellationToken::new();
+    for limits in [
+        ArchiveLimits {
+            max_entries: 1,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_read_bytes: 24,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_metadata_bytes: 30,
+            ..Default::default()
+        },
+    ] {
+        let error = builtin_registry()
+            .open(&path, &policy, &limits, &stop)
+            .unwrap_err();
+        assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+    }
+    let snapshot = direct("test_read_format_lha_header1.lzh");
+    let id = snapshot
+        .entries
+        .iter()
+        .find(|e| e.name.shown() == "file1")
+        .unwrap()
+        .id;
+    let limits = StreamLimits {
+        max_total_bytes: 59,
+        ..StreamLimits::user_started()
+    };
+    let mut stream = snapshot
+        .session
+        .begin_stream(&policy, &limits, &stop)
+        .unwrap();
+    assert!(matches!(
+        stream.preflight_entries(&mut [id].into_iter()),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+    assert!(stream.finish().is_err());
+    let mut stream = snapshot
+        .session
+        .begin_stream(&policy, &StreamLimits::default(), &stop)
+        .unwrap();
+    let mut out = Vec::new();
+    assert!(
+        stream
+            .copy_entry(id, &mut out, &mut |_| stop.cancel())
+            .is_err()
+    );
+    assert!(stream.finish().is_err());
+}
+
+#[test]
+fn direct_lha_cancellation_between_short_writes_stops_the_sink() {
+    use crate::archive::StreamLimits;
+    use std::io::{self, Write};
+
+    struct Interrupt<'a> {
+        token: &'a CancellationToken,
+        calls: usize,
+        first: io::Result<usize>,
+    }
+    impl Write for Interrupt<'_> {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            self.calls += 1;
+            if self.calls == 1 {
+                self.token.cancel();
+                std::mem::replace(&mut self.first, Ok(0))
+            } else {
+                Ok(data.len())
+            }
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let snapshot = direct("test_read_format_lha_header1.lzh");
+    let id = snapshot
+        .entries
+        .iter()
+        .find(|e| e.name.shown() == "file1")
+        .unwrap()
+        .id;
+    let policy = FilenamePolicy::default();
+    for first in [Ok(1), Err(io::Error::from(io::ErrorKind::Interrupted))] {
+        let stop = CancellationToken::new();
+        let mut stream = snapshot
+            .session
+            .begin_stream(&policy, &StreamLimits::default(), &stop)
+            .unwrap();
+        let mut out = Interrupt {
+            token: &stop,
+            calls: 0,
+            first,
+        };
+        assert!(stream.copy_entry(id, &mut out, &mut |_| {}).is_err());
+        assert_eq!(out.calls, 1, "the sink was called again after cancellation");
+        assert_eq!(stream.totals().entries, 0);
+        assert!(stream.finish().is_err());
+    }
+}

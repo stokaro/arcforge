@@ -1716,6 +1716,9 @@ function Test-CorpusCase([Collections.IDictionary]$Case) {
             }[$expected['state']['reason']['kind']]
         }
         $entry.title = $state.Title
+        if ($file -eq 'Damaged Member.lha') {
+            $entry.capture = Save-Capture 'corpus-damaged-member'
+        }
         if (-not $state.StatusVisible -or $state.Title -cne $title) { $wrong.Add("the pane says '$($state.Title)', not '$title'") }
         $entry.wrong = @($wrong)
         return $entry
@@ -1757,7 +1760,7 @@ function Test-CorpusCase([Collections.IDictionary]$Case) {
     if ($state.Rows -ne $rows.Count -or ($shown -join "`n") -cne ($names -join "`n")) {
         $wrong.Add("the $($state.Rows) rows are $($shown -join ' | '), not $($names -join ' | ')")
     }
-    if ($file -in 'Nested.zip', 'Unicode Names.zip', 'Invalid Names.zip') {
+    if ($file -in 'Nested.zip', 'Unicode Names.zip', 'Invalid Names.zip', 'Japanese Names.lzh') {
         $entry.capture = Save-Capture "corpus-$([IO.Path]::GetFileNameWithoutExtension($file).ToLowerInvariant() -replace ' ', '-')"
     }
     $entry.wrong = @($wrong)

@@ -14,10 +14,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sha2::{Digest, Sha256};
 
 use super::Program;
-use super::lha::{self, crc16, members, probe_archive, recognizes};
+use super::lha::{self, crc16, members, probe_archive};
 use super::program::{Version, check, parse_version, program};
 use super::tar_data::TarData;
-use crate::archive::registry::builtin_registry;
+use crate::archive::lha::recognizes;
+use crate::archive::registry::ProviderRegistry;
 use crate::archive::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, FilenamePolicy, OpenRequest,
     TraversalBudget, TraversalLimits,
@@ -76,7 +77,9 @@ fn open(path: &Path) -> Result<ArchiveSnapshot, ArchiveError> {
     let policy = FilenamePolicy::default();
     let limits = ArchiveLimits::default();
     let request = OpenRequest::new(&policy, &limits, &budget);
-    builtin_registry().open_request(path, &request)
+    let mut registry = ProviderRegistry::default();
+    registry.register(super::HelperProvider)?;
+    registry.open_request(path, &request)
 }
 
 fn preview(snapshot: &ArchiveSnapshot, name: &str) -> Vec<u8> {
@@ -738,29 +741,6 @@ fn a_sandboxed_edition_runs_only_the_system_bsdtar() {
         super::program::chosen_path(Some("bsdtar".into()), true).unwrap(),
         usual
     );
-}
-
-/// A preview writes no private copy and runs no other program: it says
-/// where an LHA archive opens instead, and the preview hosts leave LHA out.
-#[test]
-fn a_preview_refuses_lha_and_names_the_application() {
-    let error = crate::archive::registry::open_archive_for_preview(
-        &fixture("test_read_format_lha_lh6.lzh"),
-        &FilenamePolicy::default(),
-        &ArchiveLimits::default(),
-        &CancellationToken::new(),
-    )
-    .unwrap_err();
-    match error {
-        ArchiveError::Unsupported(reason) => {
-            assert!(reason.contains("open it in ArcForge"), "{reason}");
-        }
-        other => panic!("{other:?}"),
-    }
-    let record = crate::archive::support::format_record("lha").unwrap();
-    assert!(!crate::archive::support::read_by_preview_hosts(record));
-    let zip = crate::archive::support::format_record("zip").unwrap();
-    assert!(crate::archive::support::read_by_preview_hosts(zip));
 }
 
 /// The alert and the CLI say what is missing in sentences, without the

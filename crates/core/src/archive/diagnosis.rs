@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA archives where libarchive's bsdtar is installed, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, Windows images (WIM and ESD), saved mail and mailboxes, DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, disk images, Windows images (WIM and ESD), saved mail and mailboxes, DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -1117,7 +1117,7 @@ mod tests {
                 | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs" | "iso9660" | "udf"
                 | "cue" | "nrg" | "mds" | "isz" => "disk images",
                 "eml" | "mht" | "mbox" | "tnef" => "saved mail and mailboxes",
-                "lha" => "LHA archives where libarchive's bsdtar is installed",
+                "lha" => "LHA and LZH archives",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

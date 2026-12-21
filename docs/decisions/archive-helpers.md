@@ -1,10 +1,48 @@
-# Decision: read LHA through libarchive's bsdtar
+# Reading LHA and LZH in ArcForge
 
-Status: decided and implemented for LHA and LZH, 2026-12-17
-([#76](https://github.com/stokaro/arcforge/issues/76)).
+ArcForge uses the bundled `lha-rs` provider for LHA and LZH. This supersedes
+the external-reader decision of December 17 for
+[#76](https://github.com/stokaro/arcforge/issues/76). The existing helper
+remains available to library callers who explicitly register it for comparison.
+ArcForge never retries a refused file with the helper.
+
 Contracts: [format support](../formats.md),
 [snapshots and background results](../architecture.md#document-generations-and-background-results),
 [large files](../architecture.md#large-files-and-checked-offsets).
+
+## Current reader
+
+The old path converted the whole archive to a temporary TAR. On Windows,
+`tar.exe` could also lose filenames outside the system code page. A preview
+host may have only a stream and no permission to create a copy or run a tool.
+
+- The desktop, CLI and system preview hosts read the supplied file, a bounded
+  window into its parent, or a lent stream. The reader retains the member
+  offsets and headers. It never writes a TAR. The outer archive's usual
+  rules still apply if a compressed parent must first supply a seekable entry.
+- The parser accepts levels 0 through 3. It reads stored files, LH5, LH6 and
+  LH7 with delharc 0.8.0 and handles the LHD marker for directories and
+  symbolic links. An unsupported method stops the open. MacBinary contents
+  stay intact. Self-extracting programs and writing LHA are outside this scope.
+- Decode DOS and Windows names as CP932 by default. Resolve backslashes after
+  decoding so the second byte of 表 stays in the character. Preserve the name
+  bytes for inspection and apply the shared extraction checks to the path.
+- Opening checks every member's size and CRC-16. Test decodes the chosen
+  members again. Each operation has its own read budget and cancellation
+  token. A failed operation cannot finish as a verified stream.
+- Finder can offer ArcForge in Open With for `.lzh` and `.lha`. The app imports
+  the existing type as an alternate viewer. The Quick Look extension and
+  Explorer preview handler use the same reader and
+  [preview cases](../../tests/fixtures/native-preview-corpus.json).
+  ArcForge Unpacker Free leaves this dependency out.
+
+[Reader tests](../../crates/core/src/archive/lha/tests.rs) use the
+[libarchive fixtures](../../tests/fixtures/libarchive-lha/README.md).
+The separate sandboxed Mac App Store installation check remains in
+[#6](https://github.com/stokaro/arcforge/issues/6).
+
+<details>
+<summary>Previous decision and evidence for the optional libarchive reader, December 17, 2026</summary>
 
 ## What a helper is for
 
@@ -190,3 +228,5 @@ acceptance run.
   header checksums, an entry limit and `-lh1-`.
 - CI sets `ARCFORGE_REQUIRE_BSDTAR=1` and runs the helper tests on all six
   release targets with the system's program.
+
+</details>

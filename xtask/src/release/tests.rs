@@ -1688,8 +1688,8 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "write":false,
             "encrypted_content":false,
         }, {
-            "name":"libarchive-helper",
-            "operations":["list","info","preview","extract","hash"],
+            "name":"lha-rs",
+            "operations":["list","info","preview","extract","test","hash"],
             "write":false,
             "encrypted_content":false,
         }],

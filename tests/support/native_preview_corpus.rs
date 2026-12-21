@@ -50,7 +50,7 @@ fn archive(case: &Value) -> Vec<u8> {
     decode(&lines.take_while(is_hex).collect::<String>())
 }
 
-pub fn cases() -> Vec<Case> {
+pub fn cases(unpacker_free: bool) -> Vec<Case> {
     let text = std::fs::read_to_string(fixtures().join("native-preview-corpus.json")).unwrap();
     let corpus: Value = serde_json::from_str(&text).unwrap();
     let cases = corpus["cases"].as_array().unwrap();
@@ -60,7 +60,12 @@ pub fn cases() -> Vec<Case> {
         .map(|case| Case {
             file: case["file"].as_str().unwrap().to_owned(),
             bytes: archive(case),
-            preview: case["preview"].clone(),
+            preview: if unpacker_free {
+                case.get("unpacker_free").unwrap_or(&case["preview"])
+            } else {
+                &case["preview"]
+            }
+            .clone(),
         })
         .collect()
 }

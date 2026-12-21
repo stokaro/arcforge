@@ -194,7 +194,7 @@ mod tests {
         let extensions = extensions();
         for listed in [
             ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".gz", ".bz2", ".xz", ".zst", ".cab",
-            ".iso", ".cue", ".nrg", ".mds", ".isz",
+            ".iso", ".cue", ".nrg", ".mds", ".isz", ".lha", ".lzh",
         ] {
             assert!(
                 extensions.iter().any(|extension| extension == listed),
@@ -204,10 +204,7 @@ mod tests {
         // File types that are ZIP inside but are not offered as archives,
         // and the BIN and MDF files a CUE sheet or MDS descriptor reads,
         // keep the previews their own programs give.
-        // LHA is read through a helper program, which a preview does not run.
-        for absent in [
-            ".bin", ".mdf", ".docx", ".jar", ".rar5", ".txt", ".", ".lzh", ".lha",
-        ] {
+        for absent in [".bin", ".mdf", ".docx", ".jar", ".rar5", ".txt", "."] {
             assert!(
                 !extensions.iter().any(|extension| extension == absent),
                 "{absent}"

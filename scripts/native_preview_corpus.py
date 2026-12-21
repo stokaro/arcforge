@@ -176,7 +176,14 @@ def archives() -> dict:
         ("café.txt", b"composed\n"), ("café.txt", b"decomposed\n"), ("Привет.txt", b"hello\n"),
         ("日本語.txt", b"hello\n"), ("🏖.txt", b"beach\n"),
     ]
+    # libarchive v3.7.4, as pinned in tests/fixtures/libarchive-lha/README.md.
+    # Change one byte of the final stored payload, leaving the CRC untouched.
+    lha = (FIXTURES / "libarchive-lha/test_read_format_lha_filename_cp932.lzh").read_bytes()
+    damaged_lha = bytearray(lha)
+    damaged_lha[-2] ^= 1
     return {
+        "Japanese Names.lzh": lha,
+        "Damaged Member.lha": bytes(damaged_lha),
         "Nested.zip": zipped(nested),
         "Empty.zip": zipped([]),
         "Unknown Times.zip": unknown_times(),

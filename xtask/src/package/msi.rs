@@ -737,6 +737,20 @@ mod tests {
     }
 
     #[test]
+    fn bundled_lha_includes_both_preview_extensions() -> Result<()> {
+        let mut lha = format("lha", "LHA", &["lzh", "lha"], "partial");
+        lha["provider"] = json!("lha-rs");
+        let listed = associations(&json!({"data": {
+            "formats":[lha],
+            "providers":[{"id":"lha-rs","distribution":"bundled"}],
+        }}))?;
+        let source = super::super::explorer_preview::source(&listed);
+        assert!(source.contains("PreviewUser_lzh"), "{source}");
+        assert!(source.contains("PreviewUser_lha"), "{source}");
+        Ok(())
+    }
+
+    #[test]
     fn a_format_read_through_a_helper_is_not_previewed() -> Result<()> {
         let mut zip = format("zip", "ZIP", &["zip"], "verified");
         zip["provider"] = json!("zip-rs");
