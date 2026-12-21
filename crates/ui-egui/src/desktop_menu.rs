@@ -1365,6 +1365,14 @@ impl ArchiveWorkspace {
                 Command::OpenAsFolder,
             ));
             menu.push(self.mounted_archives_menu());
+        } else if self.archive_folders.restriction()
+            == Some(arcforge_platform_fs::archive_folders::MountRestriction::Flatpak)
+        {
+            menu.push(action(
+                "Open as Folder (no mount access in Flatpak)",
+                false,
+                Command::OpenAsFolder,
+            ));
         }
         menu.extend([
             action("Close Archive", state.can_close, Command::CloseArchive),

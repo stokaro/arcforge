@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{ArchiveError, CancellationToken};
 use arcforge_platform_fs::archive_folders::{
-    check_private_directory, label_path, mount_directory, mounted_archives, unavailable_reason,
+    MountRestriction, check_private_directory, label_path, mount_directory, mounted_archives,
 };
 use fuser::{Config, MountOption};
 
@@ -112,8 +112,11 @@ fn options() -> Config {
 }
 
 pub(super) fn run(args: Mount, stdout: &mut dyn Write) -> Output {
-    if let Some(reason) = unavailable_reason() {
-        return crate::archive_error(ArchiveError::Unsupported(reason.into()), args.json.json);
+    if let Some(reason) = MountRestriction::current() {
+        return crate::archive_error(
+            ArchiveError::Unsupported(reason.explanation().into()),
+            args.json.json,
+        );
     }
     let mut warnings = Vec::new();
     let result = if let Some(path) = &args.archive {

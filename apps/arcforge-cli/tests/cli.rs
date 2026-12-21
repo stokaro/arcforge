@@ -37,6 +37,12 @@ fn the_folder_command_explains_unavailable_packages_before_accessing_any_path() 
             let record: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
             assert_eq!(record["data"]["error"]["kind"], "unsupported");
             let detail = record["data"]["error"]["detail"].as_str().unwrap();
+            if name == "Flatpak" {
+                assert!(detail.contains("host helper"), "{record}");
+                for alternative in ["AppImage", "DEB", "RPM"] {
+                    assert!(detail.contains(alternative), "{record}");
+                }
+            }
             assert!(
                 detail.contains(name) && detail.contains("unavailable"),
                 "{record}"

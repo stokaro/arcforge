@@ -15,16 +15,45 @@ use std::time::{Duration, Instant};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::geteuid;
 
-/// These package environments do not provide ArcForge's host mount helper.
-/// This is a feature hint only. The kernel and fusermount3 enforce access.
-pub fn unavailable_reason() -> Option<&'static str> {
-    let present = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    if present("FLATPAK_ID") {
-        Some("Open as Folder is unavailable in Flatpak. You can still extract files.")
-    } else if present("SNAP") && present("SNAP_NAME") {
-        Some("Open as Folder is unavailable in Snap. You can still extract files.")
-    } else {
-        None
+/// A distribution without a way to create a folder visible to the host.
+/// A future host service can supply its own actions independently of the
+/// local helper. Environment hints are never a grant of mount access.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MountRestriction {
+    Flatpak,
+    Snap,
+}
+
+impl MountRestriction {
+    /// Check the running environment, even when the binary was built outside
+    /// the package. The mount namespace is fixed for this process.
+    pub fn current() -> Option<Self> {
+        static RESTRICTION: std::sync::OnceLock<Option<MountRestriction>> =
+            std::sync::OnceLock::new();
+        *RESTRICTION.get_or_init(|| {
+            Self::detect(Path::new("/.flatpak-info").is_file(), |name| {
+                std::env::var_os(name).is_some_and(|value| !value.is_empty())
+            })
+        })
+    }
+
+    fn detect(flatpak_info: bool, present: impl Fn(&str) -> bool) -> Option<Self> {
+        if flatpak_info || present("FLATPAK_ID") {
+            Some(Self::Flatpak)
+        } else if present("SNAP") && present("SNAP_NAME") {
+            Some(Self::Snap)
+        } else {
+            None
+        }
+    }
+
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::Flatpak => {
+                "Open as Folder is unavailable in Flatpak because it has no host helper. To mount archives, use the AppImage, DEB, or RPM. You can still browse, edit, and extract archives in Flatpak."
+            }
+            Self::Snap => "Open as Folder is unavailable in Snap. You can still extract files.",
+        }
     }
 }
 
@@ -254,6 +283,24 @@ fn folders(input: impl BufRead, holder: &Path, uid: u32) -> io::Result<BTreeMap<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognize_the_sandbox_even_when_the_flatpak_id_is_missing() {
+        let restriction =
+            |info, env: &[&str]| MountRestriction::detect(info, |name| env.contains(&name));
+        assert_eq!(restriction(true, &[]), Some(MountRestriction::Flatpak));
+        assert_eq!(
+            restriction(false, &["FLATPAK_ID"]),
+            Some(MountRestriction::Flatpak)
+        );
+        assert_eq!(
+            restriction(false, &["SNAP", "SNAP_NAME"]),
+            Some(MountRestriction::Snap)
+        );
+        for names in [&["SNAP"][..], &["SNAP_NAME"][..], &["APPIMAGE"][..], &[]] {
+            assert_eq!(restriction(false, names), None);
+        }
+    }
 
     const ENTRY: &str = r"43 27 0:46 / /run/a\040b\134c/arcforge/archive-aB123x ro,nosuid,nodev,noexec shared:2 - fuse.arcforge arcforge rw,user_id=71,group_id=72";
 

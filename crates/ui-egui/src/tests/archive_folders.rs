@@ -39,6 +39,67 @@ fn finish_opening(workspace: &mut ArchiveWorkspace) {
 }
 
 #[test]
+fn flatpak_explains_the_disabled_action_and_keeps_zip_commands() {
+    use arcforge_platform_fs::archive_folders::MountRestriction;
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"proof.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_archive_folder_restriction(MountRestriction::Flatpak);
+    let menus = workspace.desktop_menus();
+    let MenuEntry::Submenu { entries, .. } = &menus[0] else {
+        panic!("no File menu")
+    };
+    assert!(entries.iter().any(|entry| matches!(entry, MenuEntry::Item {
+        title, enabled: false, command: MenuCommand::Workspace(WorkspaceCommand::OpenAsFolder), ..
+    } if title == "Open as Folder (no mount access in Flatpak)")));
+    assert!(!entries.iter().any(
+        |entry| matches!(entry, MenuEntry::Submenu { title, .. } if title == "Mounted Archives")
+    ));
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    assert!(!workspace.file_job_active());
+    workspace.file_manager_action_on_owned_archive(
+        &fixture.path,
+        crate::ArchiveFileAction::OpenAsFolder,
+        &context,
+    );
+    let error = workspace
+        .error
+        .take()
+        .expect("explain the package restriction");
+    assert!(
+        error.contains("Flatpak") && error.contains("AppImage"),
+        "{error}"
+    );
+    assert!(!workspace.file_job_active());
+    assert_eq!(
+        workspace.archive_window_paths().next(),
+        Some(fixture.path.as_path())
+    );
+    assert!(workspace.toolbar_state().can_extract_all);
+    assert!(workspace.toolbar_state().can_edit_comment);
+    workspace.edit(EditAction::Comment("Field notes".into()), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    workspace.file_manager_action_on_owned_archive(
+        &fixture.path,
+        crate::ArchiveFileAction::OpenAsFolder,
+        &context,
+    );
+    let error = workspace
+        .error
+        .take()
+        .expect("still unavailable in Flatpak");
+    assert!(
+        error.contains("Flatpak") && !error.contains("discard"),
+        "{error}"
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.archive_comment(),
+        Some("Field notes")
+    );
+}
+
+#[test]
 fn an_archive_folder_uses_the_open_version_and_reports_omitted_entries() {
     let fixture = Fixture::new(b"proof.txt");
     let context = egui::Context::default();

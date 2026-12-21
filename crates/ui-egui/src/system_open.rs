@@ -425,24 +425,26 @@ impl ArchiveWorkspace {
         let state = self.toolbar_state();
         let command = match action {
             #[cfg(target_os = "linux")]
-            ArchiveFileAction::OpenAsFolder if self.has_unsaved_changes() => {
-                self.error = Some(
-                    "Save or discard your staged changes before opening the archive as a folder."
-                        .into(),
-                );
-                return;
-            }
-            #[cfg(target_os = "linux")]
-            ArchiveFileAction::OpenAsFolder if self.can_open_as_folder() => {
-                super::WorkspaceCommand::OpenAsFolder
-            }
-            #[cfg(target_os = "linux")]
             ArchiveFileAction::OpenAsFolder => {
-                let reason = arcforge_platform_fs::archive_folders::unavailable_reason().unwrap_or(
-                    "This archive cannot be opened as a folder right now. You can still browse it in ArcForge.",
-                );
-                self.error = Some(reason.into());
-                return;
+                if let Some(reason) = self.archive_folders.restriction() {
+                    self.error = Some(reason.explanation().into());
+                    return;
+                }
+                if self.has_unsaved_changes() {
+                    self.error = Some(
+                        "Save or discard your staged changes before opening the archive as a folder."
+                            .into(),
+                    );
+                    return;
+                }
+                if !self.can_open_as_folder() {
+                    self.error = Some(
+                        "This archive cannot be opened as a folder right now. You can still browse it in ArcForge."
+                            .into(),
+                    );
+                    return;
+                }
+                super::WorkspaceCommand::OpenAsFolder
             }
             ArchiveFileAction::Extract | ArchiveFileAction::ExtractWith(_)
                 if self.has_unsaved_changes() =>
