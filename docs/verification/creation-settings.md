@@ -1,5 +1,7 @@
 # ZIP and 7z creation settings
 
+[See the 7z preset editor on all three desktops](../../screenshots/writer-settings/README.md).
+
 Use **Settings > Presets** to edit a creation preset. On the **Format** page,
 choose **7z**, then set the level, dictionary limit and compression threads.
 Turn on **Solid** to choose a block size. Use **File > New Archive with Preset**
