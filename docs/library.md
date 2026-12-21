@@ -234,7 +234,8 @@ An archive **entry** ID can be zero. Check the flags before using it.
 - macOS compares canonical Unicode equivalents and preserves case.
   Windows folds case, maps reserved characters to visible alternatives and
   gives device names a suffix, as in `CON_.txt`. Linux compares the original
-  spelling. All three profiles can run on any host.
+  spelling. All three profiles can run on any host. See the [APFS and Windows
+  session checks](../research/archive-folder-core/README.md#name-lookup-and-one-read-session-on-windows).
 - A collision adds a number before the extension. Folders colliding after
   normalization keep separate children. A second explicit record of the
   same directory is reported as a duplicate. The original archive is unchanged.
