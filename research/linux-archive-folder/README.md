@@ -15,8 +15,28 @@ same day in the lab described under [Reproduce](#reproduce).
 uses the shared folder index and checked readers. Run the
 [kernel replay](../../docs/development.md#linux-archive-folders) against
 the CLI. The prototype measurements below still describe the research
-branch. Desktop commands, automatic launch of a file manager and password
-handling remain separate work.
+branch. [Open as Folder](../../screenshots/linux-archive-folder/README.md)
+now opens the mounted folder in the file manager. Password entry for
+mounts remains separate work.
+
+## Desktop and reader verification
+
+On December 21, 2026 the [replay](https://github.com/stokaro/arcforge/blob/a1c2eb890229d0157ce1becd2d30d68d8b73a5d1/.github/workflows/probe-open-folder-linux.yml)
+ran on Ubuntu 24.04.5 [x86_64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659308)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659074). GNOME Files 46.4 opened
+the requested URI under X11. The second Open With command opened the
+other ZIP while the first was still open. The
+[AppImage test](../../docs/release.md#linux-development-appimage) also
+read a file after the launcher exited on both machines.
+
+The [optional stress test](../../scripts/verify_linux_archive_mount.py)
+used a debug CLI. A 100,000-entry ZIP was ready after 2.45 seconds
+on x86_64 and 3.84 seconds on ARM64. These are individual observations.
+Two concurrent walks returned every name and 128 reads matched the fixture.
+A reader killed with an open file and directory did not prevent idle
+unmount. A normal unmount with an open file failed and the file stayed
+readable. The second mount was unaffected. The replay also checked
+replacement, cancellation, names outside the root and links.
 
 ## CLI verification
 
@@ -682,6 +702,32 @@ Other checks in the lab:
 - An encrypted ZIP member is listed with its size, and opening it fails with
   "Permission denied"; the other members read normally.
 - After unmounting, the core's session folder with the decoded copies is gone.
+
+## ArcForge on the desktop
+
+[The product captures](../../screenshots/linux-archive-folder/README.md)
+show **File › Open as Folder** and **File › Mounted Archives** with
+the installed helper interface. The [Linux run on Ubuntu 24.04](https://github.com/stokaro/arcforge/actions/runs/50744701899/job/156587730269)
+observed three mounts and four `ShowFolders` calls. Revisiting a
+mount used its current path. A request from a file manager selected the
+right document out of two windows. The command-line tool can list and
+[unmount](../../docs/automation.md#find-and-close-an-archive-folder)
+a folder after the desktop exits. Neither entry point deletes a folder
+that another program is reading.
+
+The mount appeared in the Files sidebar in a trial with the runtime
+directory inside the home folder. With a separate runtime directory,
+`gio mount -li` did not show it. In a [separate flag trial](https://github.com/stokaro/arcforge/actions/runs/50740062154/job/156572942238)
+`fusermount3` on Ubuntu 24.04 rejected `x-gvfs-show`. ArcForge leaves
+that option out. Its own list works independently of the sidebar.
+
+The DEB and RPM expose the command for one local archive. Three file
+managers use a second Open With handler. Dolphin uses a service action.
+The [Linux adapter](../../crates/platform-linux/README.md#request-a-folder-from-the-file-manager)
+records why there is only one ordinary ArcForge handler on Plasma.
+The [launch tests](../../scripts/test_linux_desktop_entry.py) check
+the defaults in new profiles and the effect of explicitly choosing
+folder mode for ZIP.
 
 ## Follow-up tasks
 

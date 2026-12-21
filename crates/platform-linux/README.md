@@ -74,6 +74,24 @@ second attempt. Revealing an existing file continues to use `ShowItems`.
 See [Archive folders](../../docs/automation.md#read-an-archive-as-a-folder-on-linux)
 for the commands, prerequisites and lifetime.
 
+## Request a folder from the file manager
+
+The [folder entry](../../assets/brand/org.stokaro.arcforge.folder.desktop)
+and the [Dolphin action](../../assets/brand/org.stokaro.arcforge.archive-actions.desktop)
+pass `--open-as-folder -- %f`. The desktop entry point accepts exactly
+one local path. `OpenAsFolder` sends the original path and the activation
+token to a running instance over its session bus. The document window
+checks for pending changes before starting the same operation as
+**File › Open as Folder**.
+
+In [KService 6.29](https://github.com/KDE/kservice/blob/v6.29.0/src/sycoca/kbuildservicefactory.cpp)
+two installed applications can receive equal weight as handlers even
+with `InitialPreference=0`. A clean Dolphin profile could start the
+folder action on a normal double-click. `NotShowIn=KDE;` leaves Dolphin
+its dedicated action and a single general-purpose entry. Other desktops
+can choose **ArcForge (as Folder)** as an explicit default. See the
+[four managers](../../screenshots/linux-archive-folder/README.md#from-the-file-manager).
+
 ## Plasma document alerts
 
 The optional `arcforge-alert-kde` executable runs the dialog in a separate

@@ -91,13 +91,25 @@ program. Install `fuse3` on [Debian](https://packages.debian.org/trixie/amd64/fu
 [Fedora](https://packages.fedoraproject.org/pkgs/fuse3/fuse3/fedora-44.html)
 for this command. The device `/dev/fuse` must be available to your user.
 Listing or extracting an archive with `afc` still works without the
-device. The mount lasts only while that foreground process runs.
-It installs the desktop launcher and icons under `/usr/share`, and the build
-record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
-The DEB and RPM offer ArcForge in **Open With** for ZIP, 7z, TAR, and TAR
-compressed with gzip, bzip2, XZ, or Zstandard. The entry sends all selected
-local paths together. The AppImage carries the same desktop entry for tools
-that integrate AppImages with the desktop.
+device. With `afc mount` the process stays in the foreground. With
+**File › Open as Folder**, the desktop starts its sibling `afc` and
+the folder can stay open after the window closes.
+
+Both packages install the desktop launchers and icons under `/usr/share`,
+and the build record, dependency inventory and documentation under
+`/usr/share/doc/arcforge`. The regular **ArcForge** entry handles ZIP,
+7z, TAR and TAR compressed with gzip, bzip2, XZ or Zstandard. It sends
+all selected local paths together. The AppImage carries this entry for
+desktop integration tools.
+
+The installed packages also provide **ArcForge (as Folder)** under
+**Open With** for one local archive at a time. It stays out of the
+application grid. Plasma uses the **Open as Folder with ArcForge**
+Dolphin action instead, keeping a single ArcForge candidate for the
+default handler there. Neither package chooses a default application.
+[File manager examples](../screenshots/linux-archive-folder/README.md#from-the-file-manager)
+cover both entry points.
+
 The package keeps the notices and the licenses they link to under
 `/usr/share/arcforge` so they remain available on systems that omit optional
 documentation. The desktop session supplies the portal backend
@@ -209,8 +221,7 @@ provides a suitable mount helper and device. The
 option. On both architectures it verifies archive operations without
 programs on PATH, separate extraction directories with mode 0700 for
 concurrent launches, and cleanup after ordinary completion. Both runtime
-kits built byte for byte twice on their native architectures. The FUSE
-mount path remains pending verification.
+kits built byte for byte twice on their native architectures.
 
 The host provides glibc, graphics and display libraries, GTK and libadwaita
 for the bundled helper, and any desktop portal backend. The image contains
@@ -230,8 +241,19 @@ at 2×. ArcForge received the 2× scale over Wayland. With the desktop portal
 absent, the bundled GTK helper handled opening a ZIP, saving a staged
 rename to a new ZIP, and choosing the extraction directory. The saved
 entry and extracted file matched the fixture bytes, and the original ZIP
-was unchanged. Both desktop replays used extract-and-run mode. ARM64
-desktop chooser flows and the AppImage FUSE launch path remain pending.
+was unchanged. Both desktop replays used extract-and-run mode. The ARM64
+desktop chooser flows remain unverified.
+
+Separate [x86_64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659308)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659074)
+runs on Ubuntu 24.04.5 tested ordinary FUSE startup. The
+[replay](https://github.com/stokaro/arcforge/blob/a1c2eb890229d0157ce1becd2d30d68d8b73a5d1/scripts/check_x11_folders_in_appimage.py)
+checked that the running executable was inside a mounted AppDir. It
+opened a ZIP as a folder in GNOME Files, reopened the same folder and
+unmounted it from ArcForge. After mounting again and closing ArcForge,
+the launcher exited with status 0. The archive folder remained readable.
+A separate `afc` verified the mount, unmounted it and checked that it
+disappeared. The source ZIP was unchanged.
 
 ### Free variant
 
