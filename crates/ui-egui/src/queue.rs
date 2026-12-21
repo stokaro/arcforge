@@ -23,11 +23,11 @@ use std::time::{Instant, SystemTime};
 use arcforge_core::access::Access;
 use arcforge_core::archive::{
     ArchiveError, CancellationToken, ConversionProgress, CreatePhase, CreateProgress, EntryId,
-    ExtractionPhase,
+    ExtractionPhase, ReviewAnswer,
 };
 use arcforge_core::jobs::{
-    Claims, JobEvent, JobId, JobKind, JobLimits, JobOutcome, JobState, ProgressMeter,
-    ProgressSample, ProgressView, QueueFull, ScheduledJob, Scheduler,
+    Claims, JobConcurrency, JobEvent, JobId, JobKind, JobLimits, JobOutcome, JobState,
+    ProgressMeter, ProgressSample, ProgressView, QueueFull, ScheduledJob, Scheduler,
 };
 
 use super::jobs::{self, JobProgress, PreparedDocument, ProgressReply, Reply, Request, Task};
@@ -53,6 +53,9 @@ pub(super) struct Job {
     /// that waits for its place has none, nor has one whose run ended with
     /// a question: canceling either replies for it.
     thread: bool,
+    /// Kept only until a worker slot is free. The held decoder still
+    /// belongs to the original thread, including cancellation and cleanup.
+    answer: Option<Box<(mpsc::SyncSender<ReviewAnswer>, ReviewAnswer)>>,
     /// What it reads, to name the entry it works on.
     document: Option<Arc<PreparedDocument>>,
     /// The request, until the job starts.
@@ -139,6 +142,7 @@ impl JobQueue {
                 kind,
                 ticket: request.ticket,
                 thread: false,
+                answer: None,
                 document,
                 cancel: request.cancel.clone(),
                 request: Some(request),
@@ -155,6 +159,11 @@ impl JobQueue {
         Ok(id)
     }
 
+    pub fn set_concurrency(&mut self, choice: JobConcurrency) {
+        self.scheduler.set_concurrency(choice);
+        self.start_ready();
+    }
+
     fn start_ready(&mut self) {
         for id in self.scheduler.start_ready() {
             self.start_job(id);
@@ -166,6 +175,13 @@ impl JobQueue {
         let Some(job) = self.jobs.get_mut(&id) else {
             return;
         };
+        if let Some(answer) = job.answer.take() {
+            let (send, response) = *answer;
+            // A disconnected receiver already left the wait and will
+            // report its own result, as it does on cancellation.
+            let _ = send.send(response);
+            return;
+        }
         let Some(request) = job.request.take() else {
             return;
         };
@@ -275,16 +291,37 @@ impl JobQueue {
         self.jobs.get_mut(&id)?.report.take()
     }
 
-    /// Job `id` has the answer it waited for and goes on.
-    pub fn answered(&mut self, id: JobId) {
-        if self.state(id) == Some(JobState::WaitingForInput) {
-            let _ = self.scheduler.apply(id, JobEvent::Answered);
+    /// A review parks a live decoder. Hold the answer until this job can
+    /// run again, without occupying the window or starting a second thread.
+    pub fn answer_review(
+        &mut self,
+        id: JobId,
+        send: mpsc::SyncSender<ReviewAnswer>,
+        response: ReviewAnswer,
+    ) -> bool {
+        if self.state(id) != Some(JobState::WaitingForInput) {
+            return false;
+        }
+        let Some(job) = self.jobs.get_mut(&id).filter(|job| job.thread) else {
+            return false;
+        };
+        match self
+            .scheduler
+            .apply(id, JobEvent::Answered)
+            .map(|applied| applied.state)
+        {
+            Ok(JobState::Running) => send.send(response).is_ok(),
+            Ok(JobState::Resuming) => {
+                job.answer = Some(Box::new((send, response)));
+                true
+            }
+            _ => false,
         }
     }
 
     /// Run job `id` again with `request`, after the user answered the
-    /// question that ended its last run. It starts at once: it kept its
-    /// place while it waited.
+    /// question that ended its last run. Under a fixed limit it may need
+    /// to wait for an available slot.
     pub fn rerun(&mut self, id: JobId, request: Request) {
         if self.state(id) != Some(JobState::WaitingForInput) {
             return;
@@ -294,7 +331,11 @@ impl JobQueue {
         };
         job.cancel = request.cancel.clone();
         job.request = Some(request);
-        if self.scheduler.apply(id, JobEvent::Answered).is_ok() {
+        if self
+            .scheduler
+            .apply(id, JobEvent::Answered)
+            .is_ok_and(|applied| applied.state == JobState::Running)
+        {
             self.start_job(id);
         }
     }
@@ -337,13 +378,14 @@ impl JobQueue {
     /// ends at once: its reply, a cancel, comes with the next poll. A job
     /// with a thread replies when the thread stops.
     pub fn cancel(&mut self, id: JobId) {
-        if self.scheduler.cancel(id).is_none() {
+        if self.state(id) == Some(JobState::Cancelling) || self.scheduler.cancel(id).is_none() {
             return;
         }
         let Some(job) = self.jobs.get_mut(&id) else {
             return;
         };
         job.cancel.cancel();
+        job.answer = None;
         if !job.thread {
             job.request = None;
             let _ = self.finished.0.send((

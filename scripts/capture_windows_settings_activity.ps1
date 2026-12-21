@@ -4,6 +4,10 @@
 # event. The report names the control that has the focus after each step.
 # ARCFORGE_CAPTURE_RUNNING_ACTIVITY points to the ZIP from check_running_activity.py
 # for a separate run which uses Stop on the selected test.
+# Set ARCFORGE_CAPTURE_CONCURRENCY=1 to choose one worker, restart and choose three.
+# Set ARCFORGE_CAPTURE_WRITER to the path of tests/fixtures/7z-writer-settings.json
+# to edit a saved 7z preset and verify the saved thread count.
+#
 # ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 captures only the newer-schema notice.
 param(
     [Parameter(Mandatory)][string]$Application,
@@ -352,6 +356,79 @@ function Capture-RunningTest([string]$Archive) {
 try {
     if ($env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY) {
         Capture-RunningTest $env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY
+        return
+    }
+    if ($env:ARCFORGE_CAPTURE_WRITER) {
+        $report.stage = 'edit a 7z preset'
+        Copy-Item -LiteralPath $env:ARCFORGE_CAPTURE_WRITER -Destination $settingsFile -Force
+        Start-Workspace $good
+        Press 'Ctrl+Comma'
+        $window = Wait-Window 'ArcForge Settings'
+        $null = Open-Page $window 'Presets'
+        $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Presets' }
+        Press 'Home'
+        Start-Sleep -Milliseconds 400
+        $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Edit*' }
+        Save-Frame $window '01-presets'
+        Press 'Space'
+        $preset = Wait-Window ("Preset " + [char]0x201c + 'Weekly' + [char]0x201d)
+        $null = Open-Page $preset 'Format'
+        Save-Frame $preset '02-writer'
+        $focus = Move-NativeFocus $preset 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Compression threads*' }
+        Add-Step 'reach compression threads' @('Tab') $focus
+        Save-Frame $preset '03-focused'
+        Press 'Alt+Down'
+        Start-Sleep -Milliseconds 400
+        Press 'Down'
+        Press 'Enter'
+        $report.writer = Wait-For 'three compression threads' {
+            $saved = (Get-Content -Raw -LiteralPath $settingsFile | ConvertFrom-Json).presets[0].value
+            if ($saved.threads -eq 3) { $saved }
+        }
+        Start-Sleep -Milliseconds 500
+        Save-Frame $preset '04-chosen'
+        Press 'Escape'
+        $window = Wait-Window 'ArcForge Settings'
+        Add-Step 'close the preset' @('Escape') (Get-NativeFocus $window)
+        Press 'Escape'
+        Wait-Workspace 'Settings closed'
+        Press 'Alt+F4'
+        if (-not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit normally.' }
+        $report.status = 'captured'
+        return
+    }
+    if ($env:ARCFORGE_CAPTURE_CONCURRENCY -eq '1') {
+        $report.stage = 'concurrent operations'
+        $report.concurrency = @()
+        $number = 0
+        foreach ($wanted in 1,3) {
+            $number++
+            Start-Workspace $good
+            Press 'Ctrl+Comma'
+            $window = Wait-Window 'ArcForge Settings'
+            $focus = Open-Page $window 'Advanced'
+            Add-Step 'open Advanced' @('Ctrl+Comma', 'Shift+Tab to Pages', 'Home', 'Down to Advanced') $focus
+            Save-Frame $window "0$number-advanced"
+            $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Concurrent operations*' }
+            Add-Step 'reach the operation limit' @('Tab') $focus
+            Save-Frame $window "0$number-focused"
+            Press 'Alt+Down'
+            Start-Sleep -Milliseconds 400
+            Press 'Home'
+            foreach ($step in 1..$wanted) { Press 'Down' }
+            Press 'Enter'
+            $null = Wait-For 'the saved operation count' {
+                (Get-Content -Raw -LiteralPath $settingsFile | ConvertFrom-Json).job_concurrency -eq $wanted
+            }
+            $report.concurrency += $wanted
+            Add-Step "choose $wanted" @('Alt+Down', 'Home', "Down x$wanted", 'Enter') (Get-NativeFocus $window)
+            Save-Frame $window "0$number-chosen"
+            Press 'Escape'
+            Wait-Workspace 'Settings closed'
+            Press 'Alt+F4'
+            if (-not $app.WaitForExit(10000)) { throw 'The archive window did not quit.' }
+        }
+        $report.status = 'captured'
         return
     }
     if ($futureSettings) {

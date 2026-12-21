@@ -1264,6 +1264,12 @@ impl NewArchive {
                     },
                 );
                 detail.truncate(detail.trim_end().len());
+                if let Some(options) = self.sevenz()
+                    && (options.dictionary_size.is_some() || options.threads.is_some() || options.solid_block_size.is_some())
+                    && let Some(plan) = self.options.compression_plan()
+                {
+                    let _ = write!(detail, "\n{}", plan.description());
+                }
                 if let Some(preset) = self.preset_lines() {
                     let _ = write!(detail, "\n\n{preset}");
                 }
@@ -1512,7 +1518,7 @@ impl NewArchive {
                 (question, stream_level_detail(format), actions)
             }
             Step::SevenZipCompression(self_extracting) => {
-                let mut detail = "LZMA2 compresses each file separately. Store copies files at their original size.".to_owned();
+                let mut detail = "LZMA2 compresses the files. Store keeps their original sizes. Set the dictionary, threads and solid blocks in a creation preset. ArcForge writes a single 7z volume.".to_owned();
                 if self_extracting {
                     detail.push_str(" The archive is a program for Windows: run, it extracts its files into a new folder beside itself, and it has no password.");
                 }
@@ -2515,13 +2521,15 @@ impl ArchiveWorkspace {
                 creation.step = Step::Review;
             }
             Choice::SevenZipLevel(level, self_extracting) => {
-                // A preset's solid blocks stay.
-                let solid = creation.sevenz().is_some_and(|sevenz| sevenz.solid);
-                creation.options.format = CreateFormat::SevenZip(SevenZipWriteOptions {
-                    level,
-                    solid,
-                    self_extracting,
-                });
+                // The grouping of whole files is independent of the codec.
+                let mut options = creation.sevenz().unwrap_or_default();
+                options.level = level;
+                options.self_extracting = self_extracting;
+                if level == 0 {
+                    options.dictionary_size = None;
+                    options.threads = None;
+                }
+                creation.options.format = CreateFormat::SevenZip(options);
                 creation.problem = None;
                 creation.step = Step::Review;
             }

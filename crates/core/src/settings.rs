@@ -25,6 +25,7 @@ pub use recent::RecentArchiveChange;
 
 use crate::activity::{ActivityRetention, Lock};
 use crate::archive::{AppleDoubleChoice, StreamLimits};
+use crate::jobs::JobConcurrency;
 use crate::{BuildVariant, EditionFeature};
 
 /// Most bytes read from a settings file: a handful of keys, and the filters
@@ -69,6 +70,7 @@ const PREFERRED_EDITORS: &str = "preferred_editors";
 const SIZE_UNITS: &str = "size_units";
 const RELATIVE_DATES: &str = "relative_dates";
 const LEAVE_OUT_DOWNLOAD_MARK: &str = "leave_out_download_mark";
+const JOB_CONCURRENCY: &str = "job_concurrency";
 const ACTIVITY_RETENTION: &str = "activity_retention";
 const NOT_ARCHIVES: &str = "not_archives";
 const LIST_EVERY_VOLUME: &str = "list_every_volume";
@@ -904,6 +906,22 @@ impl Settings {
             .insert(LEAVE_OUT_DOWNLOAD_MARK.into(), leave_out.into());
     }
 
+    pub fn job_concurrency(&self) -> JobConcurrency {
+        let saved = self.values.get(JOB_CONCURRENCY).and_then(Value::as_u64);
+        JobConcurrency::ALL
+            .into_iter()
+            .find(|choice| choice.fixed().map(|limit| limit as u64) == saved)
+            .unwrap_or_default()
+    }
+
+    pub fn set_job_concurrency(&mut self, choice: JobConcurrency) {
+        if let Some(limit) = choice.fixed() {
+            self.values.insert(JOB_CONCURRENCY.into(), limit.into());
+        } else {
+            self.values.remove(JOB_CONCURRENCY);
+        }
+    }
+
     pub fn activity_retention(&self) -> ActivityRetention {
         let key = self.values.get(ACTIVITY_RETENTION).and_then(Value::as_str);
         ActivityRetention::ALL
@@ -991,6 +1009,7 @@ impl Settings {
             SIZE_UNITS,
             RELATIVE_DATES,
             LEAVE_OUT_DOWNLOAD_MARK,
+            JOB_CONCURRENCY,
             ACTIVITY_RETENTION,
             NOT_ARCHIVES,
             LIST_EVERY_VOLUME,
@@ -1881,6 +1900,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state(&Settings::load(&path).unwrap()), defaults);
+    }
+
+    #[test]
+    fn concurrency_is_bounded_across_restart_and_reset() {
+        let folder = Folder::new();
+        let path = folder.0.join("settings.json");
+        for choice in JobConcurrency::ALL.into_iter().rev() {
+            update(&path, |settings| settings.set_job_concurrency(choice)).unwrap();
+            assert_eq!(Settings::load(&path).unwrap().job_concurrency(), choice);
+        }
+        update(&path, |settings| {
+            settings.set_job_concurrency(JobConcurrency::Two)
+        })
+        .unwrap();
+        update(&path, Settings::reset_owned).unwrap();
+        assert_eq!(
+            Settings::load(&path).unwrap().job_concurrency(),
+            JobConcurrency::Automatic
+        );
+        for bad in ["-1", "0", "5", "257", "1.5", "true", r#""2""#, "null"] {
+            fs::write(&path, format!(r#"{{"job_concurrency":{bad}}}"#)).unwrap();
+            assert_eq!(
+                Settings::load(&path).unwrap().job_concurrency(),
+                JobConcurrency::Automatic,
+                "{bad}"
+            );
+        }
     }
 
     #[test]

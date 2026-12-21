@@ -77,7 +77,21 @@ planned encryption, entries and checksums before publishing.
 
 ## Create a standalone 7z archive
 
-Use File > New Archive, review the inputs and choose **7z archive** in the save panel's file types (#502). Then choose LZMA2 or Store and review the 7z archive before saving it; **Options…** in the review asks for the method again, and **Password…** for a password, with the choice to encrypt the names. The CLI accepts `afc create Example.7z InputFolder`, with `--solid`, and `--ask-password` or `--password-stdin` with `--encrypt-names`. A preset can set the level, solid blocks and the password. Level 0 stores files. Levels 1 through 9 compress with LZMA2, each nonempty file in a block of its own, or with `--solid` in solid blocks of up to 256 MiB, a new one started before a file that would pass that size. The default is level 5, not solid.
+Choose **File > New Archive**, review the inputs and select **7z archive**
+in the save panel (#502). Choose LZMA2 or Store. **Options…** in the review
+lets you change the method. **Password…** offers content encryption and
+the option to encrypt names too.
+
+The CLI accepts `afc create Example.7z InputFolder`. Use `--ask-password`
+or `--password-stdin` and optionally `--encrypt-names`. Level 0 stores
+files. Levels 1 through 9 compress with LZMA2. The default is level 5,
+one worker and a separate block for each nonempty file.
+
+Set `--dictionary-size` and `--threads` for LZMA2. With `--solid`, use
+`--solid-block-size` to group whole files up to a target of at most
+256 MiB. A larger file gets its own block. The same choices are available
+in [creation presets](presets.md#use-one-in-the-window). See the
+[limits, memory estimates and independent checks](verification/creation-settings.md).
 
 With a password, every block is encrypted with AES-256 under one random salt for the archive and a random IV for each block, with 2^19 rounds of SHA-256 for the key, as 7-Zip does. With encrypted names the header is encrypted too, and the archive does not list without the password. The staged archive is opened again with the password before it is published, and every entry must read as encrypted. KArchive 6.24, which Dolphin and Ark read 7z with, does not open an encrypted 7z from ArcForge: it reads a coder property byte 0xFF as the end of the header, and the AES properties ArcForge writes always hold one, the sizes of a 16-byte salt and a 16-byte IV. 7-Zip's own encrypted archives fail in it the same way when their random IV holds that byte.
 

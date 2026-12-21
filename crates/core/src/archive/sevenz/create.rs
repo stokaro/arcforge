@@ -1,7 +1,7 @@
 //! Create and verify standalone 7z archives in a private destination stage.
 //!
 //! Files go one to a block, or into solid blocks of up to
-//! [`SOLID_BLOCK_BYTES`] each. With a password, every block is encrypted
+//! [`super::SOLID_BLOCK_BYTES`] each by default. With a password, every block is encrypted
 //! with AES-256, the key derived as 7-Zip derives it, with 2^19 rounds of
 //! SHA-256, one random salt for the archive and a random IV for each block;
 //! the header is encrypted too when the names are to be hidden.
@@ -34,9 +34,7 @@ use super::super::{
     CreateReport, CreatedArchive, InputAction, NewArchiveEncryption, NewArchiveInputs,
     OpenProgressSink, StagedInput, StreamLimits,
 };
-use super::options::{
-    SEVENZ_CREATE_POLICY, SEVENZ_LEVELS, SOLID_BLOCK_BYTES, SevenZipWriteOptions,
-};
+use super::options::{SEVENZ_CREATE_POLICY, SevenZipWriteOptions};
 use super::sfx;
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
@@ -47,18 +45,29 @@ use super::{
 const AES_CYCLES_POWER: u8 = 19;
 
 impl SevenZipWriteOptions {
-    pub(super) fn encoder(self, size: u64) -> EncoderConfiguration {
+    /// Whole files share a block until the next one would cross the limit.
+    /// A larger member occupies a block of its own.
+    fn starts_block(self, pending: u64, next: u64) -> bool {
+        pending > 0 && (!self.solid || pending.saturating_add(next) > self.block_bytes())
+    }
+
+    pub(super) fn encoder(self, size: u64, cancel: &CancellationToken) -> EncoderConfiguration {
         if self.level == 0 {
             return EncoderConfiguration::new(EncoderMethod::COPY);
         }
-        let mut options = Lzma2Options::from_level(u32::from(self.level));
-        // Bound encoder memory and avoid allocating a large dictionary when
-        // the member cannot fill it. Higher levels retain their search tuning.
-        // Use an exactly representable LZMA2 dictionary size so the header
-        // does not round down below the encoder's match distance.
-        let maximum = 1_u64 << (u32::from(self.level) + 15);
-        let dictionary = size.clamp(4096, maximum).next_power_of_two() as u32;
-        options.set_dictionary_size(dictionary);
+        let level = u32::from(self.level);
+        // Keep small streams on one worker. Splitting a short input cannot
+        // produce more work and would reserve a whole unused chunk.
+        let mut options = match self.chunk_bytes() {
+            Some(bytes) if size > bytes => {
+                let mut options =
+                    Lzma2Options::from_level_mt(level, self.worker_count().into(), bytes);
+                options.set_cancellation(cancel.shared_flag());
+                options
+            }
+            _ => Lzma2Options::from_level(level),
+        };
+        options.set_dictionary_size(self.dictionary_bytes(size));
         options.into()
     }
 }
@@ -158,10 +167,8 @@ pub(in crate::archive) fn check_creation(
     cancel: &CancellationToken,
 ) -> Result<(), ArchiveError> {
     cancel.check()?;
-    if !SEVENZ_LEVELS.contains(&options.level) {
-        return Err(ArchiveError::Unsupported(
-            "7z level must be 0 through 9".into(),
-        ));
+    if let Some((_, reason)) = options.tuning_problems().next() {
+        return Err(ArchiveError::Unsupported(reason.into()));
     }
     if options.self_extracting {
         sfx::program()?;
@@ -197,16 +204,35 @@ pub(in crate::archive) fn check_creation(
     // conservatively account for its entry, block, dates and checksums:
     // the header takes that much memory to write and to read back.
     let mut header_bytes = 128_u64;
+    let mut pending = 0_u64;
+    let mut largest = 0_u64;
     for (name, input) in inputs.staged() {
         cancel.check()?;
         header_bytes = header_bytes.saturating_add(128 + name.encode_utf16().count() as u64 * 2);
+        if !input.directory && input.size > 0 {
+            if options.starts_block(pending, input.size) {
+                pending = 0;
+            }
+            pending = pending.saturating_add(input.size);
+            largest = largest.max(pending);
+        }
         if input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "7z creation metadata or entry size".into(),
             ));
         }
     }
-    limits.decoder_memory.check(header_bytes)
+    // Verification decodes the blocks one at a time. Both its window and
+    // the chosen dictionary grow monotonically with the uncompressed size.
+    let verify_bytes = if largest == 0 || options.level == 0 {
+        0
+    } else {
+        super::Method::Lzma2 {
+            dictionary: options.dictionary_bytes(largest),
+        }
+        .memory(largest)
+    };
+    limits.decoder_memory.check(header_bytes.max(verify_bytes))
 }
 
 #[allow(clippy::too_many_arguments)] // The creation's call, with the password apart from the options.
@@ -342,7 +368,7 @@ pub(in crate::archive) fn create_guarded(
         if !options.solid {
             writer.set_content_methods(BlockEncryption::methods(
                 blocks.as_ref(),
-                options.encoder(input.size),
+                options.encoder(input.size, cancel),
                 None,
             )?);
             let mut file = VerifiedFile::open(input)?;
@@ -362,13 +388,14 @@ pub(in crate::archive) fn create_guarded(
             entry_done();
             continue;
         }
-        if pending.bytes > 0 && pending.bytes.saturating_add(input.size) > SOLID_BLOCK_BYTES {
+        if options.starts_block(pending.bytes, input.size) {
             pending.push(
                 &mut writer,
                 options,
                 blocks.as_ref(),
                 &mut written,
                 Feedback {
+                    cancel,
                     control: &control,
                     report_bytes: &report_bytes,
                     entry_done: &entry_done,
@@ -384,6 +411,7 @@ pub(in crate::archive) fn create_guarded(
         blocks.as_ref(),
         &mut written,
         Feedback {
+            cancel,
             control: &control,
             report_bytes: &report_bytes,
             entry_done: &entry_done,
@@ -557,6 +585,7 @@ fn new_entry(name: &str, input: &StagedInput) -> ArchiveEntry {
 /// What a write reports to and checks between reads.
 #[derive(Clone, Copy)]
 struct Feedback<'a> {
+    cancel: &'a CancellationToken,
     control: &'a dyn Fn() -> Result<(), ArchiveError>,
     report_bytes: &'a dyn Fn(usize),
     entry_done: &'a dyn Fn(),
@@ -584,7 +613,7 @@ impl<'i> Solid<'i> {
         }
         writer.set_content_methods(BlockEncryption::methods(
             encryption,
-            options.encoder(self.bytes),
+            options.encoder(self.bytes, feedback.cancel),
             None,
         )?);
         let files = std::mem::take(&mut self.files);
@@ -680,5 +709,44 @@ impl Read for InputReader<'_> {
             .map_err(io::Error::other)?;
         (self.report_bytes)(count);
         Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No more reads after cancellation. Only the encoder can refuse the
+    /// last partially filled chunk when the writer drains its workers.
+    #[test]
+    fn compression_controls_stop_while_the_parallel_encoder_drains() {
+        use std::io::Read;
+        let cancel = CancellationToken::new();
+        let options = SevenZipWriteOptions {
+            threads: Some(2),
+            ..SevenZipWriteOptions::level(1)
+        };
+        let size = options.chunk_bytes().unwrap() + 17;
+        let mut writer = ArchiveWriter::new(io::Cursor::new(Vec::new())).unwrap();
+        writer.set_content_methods(vec![options.encoder(size, &cancel)]);
+        let mut input = io::repeat(37).take(size);
+        struct StopAtEof<'a>(&'a mut dyn Read, &'a CancellationToken);
+        impl Read for StopAtEof<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                let n = self.0.read(buf)?;
+                if n == 0 {
+                    self.1.cancel();
+                }
+                Ok(n)
+            }
+        }
+        let result = writer
+            .push_archive_entry(
+                ArchiveEntry::new_file("payload.bin"),
+                Some(StopAtEof(&mut input, &cancel)),
+            )
+            .map_err(header_error);
+        assert!(cancel.is_cancelled());
+        assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
     }
 }

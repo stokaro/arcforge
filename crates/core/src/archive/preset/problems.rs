@@ -60,6 +60,9 @@ pub(super) fn format(chosen: &CreatePreset) -> Vec<PresetProblem> {
         (S::Zip64, chosen.zip64.is_some(), "ZIP"),
         (S::TarFormat, chosen.tar_format.is_some(), "TAR"),
         (S::Solid, chosen.solid == Some(true), "RAR or 7z"),
+        (S::DictionarySize, chosen.dictionary_size.is_some(), "7z"),
+        (S::Threads, chosen.threads.is_some(), "7z"),
+        (S::SolidBlockSize, chosen.solid_block_size.is_some(), "7z"),
         (S::VolumeSize, chosen.volume_size.is_some(), "RAR"),
         (S::RecoveryRecord, chosen.recovery_record.is_some(), "RAR"),
         (
@@ -76,6 +79,15 @@ pub(super) fn format(chosen: &CreatePreset) -> Vec<PresetProblem> {
                     format.label()
                 ),
             ));
+        }
+    }
+    if format == PresetFormat::SevenZip
+        && let CreateFormat::SevenZip(options) = super::resolve::create_options(chosen).format
+    {
+        for (setting, reason) in options.tuning_problems() {
+            if setting != S::Level {
+                problems.push(PresetProblem::new(setting, reason));
+            }
         }
     }
     if chosen.volume_size == Some(0) {

@@ -310,8 +310,9 @@ A staged edit uses original entry IDs and rebuilds the active view off-thread. A
 
 Work that a user starts and that can take long runs as an operation of the window's `queue::JobQueue` (#46): Test Archive, every extraction with its destination check and its review, the writing of a reviewed conversion, and the writing of a new archive. The reviews before a conversion or a new archive, saves, edits and opens stay on the worker. Each operation is a job with a thread of its own, so the window, its worker and its previews keep answering while it runs, and two unrelated operations run at once. The core's `jobs::Scheduler` decides when a job starts. It knows nothing of the UI: a job has a stable `JobId`, a kind, the paths it reads and writes (`Claims`) and a state (`Queued`, `Running`, `WaitingForInput`, `Cancelling` or one of the terminal outcomes). A terminal state is final, so a Stop that arrives after the result changes nothing.
 
-- At most `running` jobs run at once: half the processor cores, from 1 to 4. A full queue of 64 refuses the next job with a message, and nothing is started for it.
-- A job waiting for a memory limit, conflict choice, metadata review, or background extraction password keeps its claims but frees a worker slot. A foreground action can ask for its password before a job starts. An answered job goes on at once, so for a while up to twice `running` may run. A job whose run ended with a question has no thread while it waits. Stopping it ends it with the next poll, and the queue sends its canceled reply. Memory alerts come one at a time. Later questions wait in `memory_questions` for their turn. A job asks about memory while its archive is open in the window, otherwise it ends failed with the reason.
+- A window defaults to half of the available processor threads, rounded down and clamped to 1–4. A fixed `job_concurrency` setting accepts the integers 1–4. Missing, invalid and reset values select Automatic. The 64-place queue is independent of the worker limit. This setting counts operations. A 7z writer can use several [compression threads](verification/creation-settings.md#predict-resource-use) within one operation.
+- A setting change runs the scheduler immediately. Lowering the limit never interrupts a job that already started. The combined budget for running and waiting jobs normally equals twice the limit. Until previously admitted jobs finish, it also accommodates their existing count. A destination recheck can reuse its place even when other questions fill the new budget. If a wider claim puts the recheck behind older queued writers, those writers may use its retained place in order. Other new jobs wait for the lower budget. A changed claim still has to pass the path checks.
+- A job waiting for a memory limit, conflict choice, metadata review or background extraction password keeps its claims but frees a worker slot. A foreground action can ask for its password before a job starts. Automatic lets an answered job resume at once. A fixed limit holds the answer in `Resuming` (shown as Queued) if all slots are occupied. The queue either wakes the same decoder or restarts its request with the same job ID. A stop drops a held answer, signals a live worker or supplies one cancellation reply for a threadless retry. Memory alerts come one at a time. Later questions wait in `memory_questions` for their turn. A job asks about memory while its archive is open in the window, otherwise it ends failed with the reason.
 - A presented extraction waiting for decoder memory stays in `WaitingForInput` on its original job and ticket. Its progress cannot be sent to the background while it asks. A held review copies the answered stage and options into the queued request before the user can detach it. Continue reruns that request with the document’s allowance. Cancel ends the job as canceled. If the alert cannot open, Activity records the decoder refusal as a failure. Only an extraction with no retained output can ask.
 - Two jobs conflict when one writes a path that the other reads or writes, or a folder that holds it. Paths are compared as written, made absolute and with `.` and `..` resolved, without case on macOS and Windows. Links are not followed: two names of one folder through a symbolic link do not conflict. The later job waits until the earlier one has ended, in submission order; a job without a conflict may start before it. An extraction claims the archive for reading and its outputs for writing: the new folder, or the single item and `__MACOSX` it puts into an existing one under its own name. A flattened extraction, or one that keeps both on a conflict, claims the existing folder. A Keep Both chosen later in the review that holds the job's decoder keeps the narrower claim; Keep Both creates each new name exclusively, so another job's file under that name is never replaced. A conversion claims its archive and the new file, and a new archive its inputs and its destination. Save stays on the worker and refuses while an operation reads the archive.
 
@@ -728,13 +729,18 @@ Reading a hard link only requests its target file. The core checks that
 the mounted item belongs to the compact listing. A provider must confirm
 that consecutive entries share one bounded stream. This covers solid
 7z files in the same block and adjacent, nonsparse files in a compressed
-TAR. Stop at a gap, a different parent, a link, a locked, omitted, empty
-or oversized file, or an existing hit. Try later entries first, then
-the prefix the decoder must traverse to reach the original request.
+TAR. Stop at a different parent, a link, a locked, omitted or empty
+file, or a stream boundary. For a request of up to 512 KiB, try later
+members first. A larger member, an existing hit or insufficient space
+ends that forward scan.
 
-The batch includes at most 16 files, each at most 512 KiB, and at most
-4 MiB of payload combined. Reading ahead can replace
-unused neighbors. It cannot evict an extra client hit to make room.
+The decoder already traverses the prefix on the way to the request.
+Look back at most 64 entries in that stream. Skip files that are
+already cached or too large to keep. This allows a [return across a
+large member](../research/linux-archive-folder/cache.md) without
+repeating the decode. The batch includes at most 16 files and 4 MiB
+of payload combined, including the requested file. Reading ahead can
+replace unused neighbors. It cannot evict an extra client hit to make room.
 Unread neighbors are the first candidates for eviction. A range read
 promotes one to a normal client hit. The SDK's explicit batches keep
 their existing order and membership.
@@ -748,6 +754,25 @@ requested file alone. Charge the group's full read and decode budgets
 and elapsed time against the original request first. This limits work
 independently of which process asked for the file. Large streams and
 cache misses in different groups can still require repeated decoding.
+
+A Linux mount can follow a local rename without changing how other
+clients check their sources. The helper holds the original regular file
+and watches that inode before opening the provider. A move requires an
+unambiguous move event, a single link, the same device, inode, owner,
+group, mode, size and modification time, and an empty previous name.
+A write, attribute event, lost watch or queue overflow disqualifies the
+move. Check the descriptor and both names again after reopening. Keep
+the initial name reserved so a replacement at that name stops the mount.
+
+The new provider must still have one source file, the same interpretation,
+metadata revision and complete folder index (including omissions, names,
+ordinal mapping, attributes and directory cookies). The mount serializes
+a rebuild and retries an interrupted request at most once. Retire the
+previous decoded copies and the table of direct readers together. Open
+handles keep their ordinals and take a fresh reader on the next request.
+Even a handle left idle across several moves cannot keep old generations
+alive. An unverified change permanently invalidates the session. See the
+[limits and native checks](../research/linux-archive-folder/README.md#when-the-archive-changes-or-moves).
 
 The controller checks for cancellation, a changed source or an idle
 session every 250 ms. Source changes invalidate metadata as well as file

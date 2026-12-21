@@ -5,8 +5,9 @@
 //! - At most `running` jobs run at once. A job that waits for the user does
 //!   not count, so a question never holds up the others, but at most
 //!   `running` more may wait, so waiting jobs cannot hold without bound the
-//!   threads and decoders they keep. An answered job goes on at once: it
-//!   kept its place, so for a while up to twice `running` may run.
+//!   threads and decoders they keep. Automatic lets answered jobs resume
+//!   immediately (briefly up to twice the limit). A fixed limit also
+//!   applies to resumes. Lowering a limit never interrupts existing work.
 //! - At most `queued` jobs wait for a place; one more is refused.
 //! - Two jobs conflict when one writes a path that the other reads or
 //!   writes, or a folder that holds it. A job never starts while it
@@ -15,6 +16,7 @@
 //!   other in the order the user started them. Jobs that do not conflict
 //!   overtake each other.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -22,6 +24,37 @@ use super::{InvalidTransition, JobEvent, JobId, JobKind, JobState};
 
 /// Most characters of a job's title.
 const MAX_TITLE_CHARS: usize = 300;
+
+/// User preference for the number of concurrent operations in one window.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum JobConcurrency {
+    #[default]
+    Automatic,
+    One,
+    Two,
+    Three,
+    Four,
+}
+
+impl JobConcurrency {
+    pub const ALL: [Self; 5] = [
+        Self::Automatic,
+        Self::One,
+        Self::Two,
+        Self::Three,
+        Self::Four,
+    ];
+
+    pub fn fixed(self) -> Option<usize> {
+        match self {
+            Self::Automatic => None,
+            Self::One => Some(1),
+            Self::Two => Some(2),
+            Self::Three => Some(3),
+            Self::Four => Some(4),
+        }
+    }
+}
 
 /// How many jobs run and wait.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -144,7 +177,10 @@ impl ScheduledJob {
     fn holds(&self) -> bool {
         matches!(
             self.state,
-            JobState::Running | JobState::WaitingForInput | JobState::Cancelling
+            JobState::Running
+                | JobState::WaitingForInput
+                | JobState::Resuming
+                | JobState::Cancelling
         )
     }
 
@@ -184,6 +220,12 @@ pub struct Applied {
 #[derive(Debug)]
 pub struct Scheduler {
     limits: JobLimits,
+    concurrency: JobConcurrency,
+    /// Lowering the running limit can leave more jobs already admitted
+    /// than the new budget. A recheck must be able to reuse its place even
+    /// if its new destination claim first has to pass conflict checks.
+    admitted: BTreeSet<JobId>,
+    held_limit: usize,
     jobs: Vec<ScheduledJob>,
 }
 
@@ -195,12 +237,30 @@ impl Scheduler {
         };
         Self {
             limits,
+            concurrency: JobConcurrency::Automatic,
+            admitted: BTreeSet::new(),
+            held_limit: limits.running.saturating_mul(2),
             jobs: Vec::new(),
         }
     }
 
     pub fn limits(&self) -> JobLimits {
         self.limits
+    }
+
+    /// Keep the queue capacity and all claims. Call start_ready after a
+    /// change so newly available places can be used without another event.
+    pub fn set_concurrency(&mut self, choice: JobConcurrency) {
+        self.concurrency = choice;
+        self.limits.running = choice.fixed().unwrap_or_else(JobLimits::default_running);
+        self.refresh_held_limit();
+    }
+
+    fn refresh_held_limit(&mut self) {
+        // Count pending rechecks too, but never expand the old allowance
+        // just because another job joined the queue ahead of a recheck.
+        let retained = self.held_limit.min(self.admitted.len());
+        self.held_limit = self.limits.running.saturating_mul(2).max(retained);
     }
 
     /// A new job, queued after the others.
@@ -231,18 +291,65 @@ impl Scheduler {
         Ok(id)
     }
 
+    /// A retry can widen its claim and end up behind an older queued
+    /// writer. While the limit is shrinking, its retained place must also
+    /// let that writer run. Walk backward once to include chains of such
+    /// predecessors. Running jobs still have to pass the normal path checks.
+    fn recheck_order(&self) -> BTreeSet<JobId> {
+        let mut order = BTreeSet::new();
+        for job in self
+            .jobs
+            .iter()
+            .rev()
+            .filter(|job| job.state == JobState::Queued)
+        {
+            if self.admitted.contains(&job.id)
+                || self
+                    .jobs
+                    .iter()
+                    .any(|later| order.contains(&later.id) && later.claims.conflicts(&job.claims))
+            {
+                order.insert(job.id);
+            }
+        }
+        order
+    }
+
     /// Start the queued jobs that may run now, in their order, and return
     /// them.
     pub fn start_ready(&mut self) -> Vec<JobId> {
         let mut running = self.jobs.iter().filter(|job| job.runs()).count();
-        let mut started = self.jobs.iter().filter(|job| job.holds()).count();
+        let budget = self.limits.running.saturating_mul(2);
+        let mut held = self.jobs.iter().filter(|job| job.holds()).count();
         let mut ready = Vec::new();
+        // An answer never surrendered its claims. Resume these jobs first,
+        // even if lowering the limit left more held decoders than usual.
+        for job in &mut self.jobs {
+            if running >= self.limits.running {
+                break;
+            }
+            if job.state == JobState::Resuming {
+                job.state = JobState::Running;
+                running += 1;
+                ready.push(job.id);
+            }
+        }
+        let mut rechecks = None;
         for index in 0..self.jobs.len() {
             if self.jobs[index].state != JobState::Queued {
                 continue;
             }
-            if running >= self.limits.running || started >= 2 * self.limits.running {
+            if running >= self.limits.running || held >= self.held_limit {
                 break;
+            }
+            let id = self.jobs[index].id;
+            // Extra places are for rechecks and their prerequisites only.
+            if held >= budget
+                && !rechecks
+                    .get_or_insert_with(|| self.recheck_order())
+                    .contains(&id)
+            {
+                continue;
             }
             let claims = &self.jobs[index].claims;
             // A started job, or one queued before this one, that uses the
@@ -250,35 +357,51 @@ impl Scheduler {
             let blocked = self.jobs[..index]
                 .iter()
                 .chain(&self.jobs[index + 1..])
-                .filter(|other| {
-                    other.holds()
-                        || (other.state == JobState::Queued && other.id < self.jobs[index].id)
-                })
+                .filter(|other| other.holds() || (other.state == JobState::Queued && other.id < id))
                 .any(|other| other.claims.conflicts(claims));
             if blocked {
                 continue;
             }
             self.jobs[index].state = JobState::Running;
             running += 1;
-            started += 1;
-            ready.push(self.jobs[index].id);
+            held += 1;
+            self.admitted.insert(id);
+            ready.push(id);
         }
         ready
     }
 
-    /// Apply `event` to job `id`.
+    /// Apply `event` to job `id`. Only `start_ready` can start queued jobs:
+    /// direct starts would bypass both path conflicts and the worker limit.
     pub fn apply(&mut self, id: JobId, event: JobEvent) -> Result<Applied, ScheduleError> {
         let index = self
             .jobs
             .iter()
             .position(|job| job.id == id)
             .ok_or(ScheduleError::Unknown(id))?;
-        let state = self.jobs[index]
+        if event == JobEvent::Start {
+            return Err(ScheduleError::Invalid(InvalidTransition {
+                from: self.jobs[index].state,
+                event,
+            }));
+        }
+        let mut state = self.jobs[index]
             .state
             .after(event)
             .map_err(ScheduleError::Invalid)?;
+        if event == JobEvent::Answered
+            && state == JobState::Running
+            && self.concurrency != JobConcurrency::Automatic
+            && self.jobs.iter().filter(|job| job.runs()).count() >= self.limits.running
+        {
+            state = JobState::Resuming;
+        }
         self.jobs[index].state = state;
         let finished = state.is_finished().then(|| self.jobs.remove(index));
+        if finished.is_some() {
+            self.admitted.remove(&id);
+            self.refresh_held_limit();
+        }
         Ok(Applied { state, finished })
     }
 

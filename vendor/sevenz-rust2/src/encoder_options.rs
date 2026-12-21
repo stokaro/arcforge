@@ -56,6 +56,7 @@ impl LzmaOptions {
 pub struct Lzma2Options {
     pub(crate) options: lzma_rust2::Lzma2Options,
     pub(crate) threads: u32,
+    pub(crate) cancellation: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl Default for Lzma2Options {
@@ -63,6 +64,7 @@ impl Default for Lzma2Options {
         Self {
             options: lzma_rust2::Lzma2Options::with_preset(6),
             threads: 1,
+            cancellation: None,
         }
     }
 }
@@ -78,6 +80,7 @@ impl Lzma2Options {
         Self {
             options: lzma_rust2::Lzma2Options::with_preset(level),
             threads: 1,
+            cancellation: None,
         }
     }
 
@@ -96,7 +99,17 @@ impl Lzma2Options {
         options.set_chunk_size(NonZeroU64::new(
             chunk_size.max(options.lzma_options.dict_size as u64),
         ));
-        Self { options, threads }
+        Self {
+            options,
+            threads,
+            cancellation: None,
+        }
+    }
+
+    /// Stop parallel encoding on request, including the final drain after
+    /// the last input read. Single-threaded encoding ignores this flag.
+    pub fn set_cancellation(&mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.cancellation = Some(flag);
     }
 
     /// Sets the dictionary size used when encoding.

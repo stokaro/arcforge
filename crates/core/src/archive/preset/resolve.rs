@@ -198,9 +198,19 @@ fn fitting(explicit: &CreatePreset, preset: &CreatePreset) -> CreatePreset {
         preset.zip64 = None;
         preset.tar_format = None;
         preset.solid = None;
+        preset.dictionary_size = None;
+        preset.threads = None;
+        preset.solid_block_size = None;
         preset.volume_size = None;
         preset.recovery_record = None;
         preset.recovery_volumes = None;
+    }
+    if explicit.solid == Some(false) {
+        preset.solid_block_size = None;
+    }
+    if explicit.level == Some(PresetLevel::Number(0)) {
+        preset.dictionary_size = None;
+        preset.threads = None;
     }
     // Stored files have no level. The choice for this operation wins.
     if explicit.compression == Some(ZipCompression::Stored) {
@@ -232,6 +242,9 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
     let zip64 = layers.pick(|layer| &layer.zip64);
     let tar_format = layers.pick(|layer| &layer.tar_format);
     let solid = layers.pick(|layer| &layer.solid);
+    let dictionary_size = layers.pick(|layer| &layer.dictionary_size);
+    let threads = layers.pick(|layer| &layer.threads);
+    let solid_block_size = layers.pick(|layer| &layer.solid_block_size);
     let volume_size = layers.pick(|layer| &layer.volume_size);
     let recovery_record = layers.pick(|layer| &layer.recovery_record);
     let recovery_volumes = layers.pick(|layer| &layer.recovery_volumes);
@@ -246,6 +259,9 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         zip64: zip64.as_ref().map(|picked| picked.value),
         tar_format: tar_format.as_ref().map(|picked| picked.value),
         solid: solid.as_ref().map(|picked| picked.value),
+        dictionary_size: dictionary_size.as_ref().map(|picked| picked.value),
+        threads: threads.as_ref().map(|picked| picked.value),
+        solid_block_size: solid_block_size.as_ref().map(|picked| picked.value),
         volume_size: volume_size.as_ref().map(|picked| picked.value),
         recovery_record: recovery_record.as_ref().map(|picked| picked.value),
         recovery_volumes: recovery_volumes.as_ref().map(|picked| picked.value),
@@ -365,6 +381,30 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
     }
     if let CreateFormat::SevenZip(sevenz) = options.format {
         values.flag(PresetSetting::Solid, sevenz.solid, origin(&solid));
+        if sevenz.level != 0 && sevenz.tuning_problems().next().is_none() {
+            let bytes = sevenz.dictionary_bytes(u64::MAX);
+            values.add(
+                PresetSetting::DictionarySize,
+                json!(bytes),
+                format!("{bytes} bytes"),
+                origin(&dictionary_size),
+            );
+            values.add(
+                PresetSetting::Threads,
+                json!(sevenz.worker_count()),
+                sevenz.worker_count().to_string(),
+                origin(&threads),
+            );
+        }
+        if sevenz.solid {
+            let bytes = sevenz.block_bytes();
+            values.add(
+                PresetSetting::SolidBlockSize,
+                json!(bytes),
+                format!("{bytes} bytes"),
+                origin(&solid_block_size),
+            );
+        }
     }
     if let CreateFormat::Rar(rar) = options.format {
         values.flag(PresetSetting::Solid, rar.solid, origin(&solid));
@@ -788,7 +828,7 @@ fn unapproved(after: &Picked<PostActionPlan>, approved: bool) -> Vec<ProgramActi
 
 /// The options the core writes with. A value out of range stays out of
 /// range, and the problems name it.
-fn create_options(resolved: &CreatePreset) -> CreateOptions {
+pub(super) fn create_options(resolved: &CreatePreset) -> CreateOptions {
     let format = resolved.format.unwrap_or_default();
     let level = resolved.level.or(format.default_level());
     let wide = match level {
@@ -810,6 +850,9 @@ fn create_options(resolved: &CreatePreset) -> CreateOptions {
             PresetFormat::SevenZip => CreateFormat::SevenZip(SevenZipWriteOptions {
                 level: narrow,
                 solid: resolved.solid.unwrap_or(false),
+                dictionary_size: resolved.dictionary_size,
+                threads: resolved.threads,
+                solid_block_size: resolved.solid_block_size,
                 self_extracting: false,
             }),
             PresetFormat::Rar(version) => CreateFormat::Rar(RarWriteOptions {

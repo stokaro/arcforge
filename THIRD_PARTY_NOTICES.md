@@ -116,8 +116,12 @@ substreams info, as 7-Zip writes it, through the added
 `write_with_block_crcs` in
 [`src/writer/unpack_info.rs`](vendor/sevenz-rust2/src/writer/unpack_info.rs)
 (2026-12-19): the reader checks a packed header only against a CRC there,
-and KArchive 6.24 counts a substreams info there among the files' sizes. The
-[upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
+and KArchive 6.24 counts a substreams info there among the files' sizes.
+[`encoder_options.rs`](vendor/sevenz-rust2/src/encoder_options.rs) carries
+an optional cancellation flag for parallel LZMA2. The
+[encoder](vendor/sevenz-rust2/src/encoder.rs) passes it to the worker pool
+before writing any input so Stop still works while the final chunks drain.
+The [upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
 the [dependency source notices](licenses/dependency-source-notices.md)
 include its full text for binary distribution.
 
@@ -133,6 +137,18 @@ the retained window. Block checks and index verification still use the
 original stream. In [`src/decoder.rs`](vendor/lzma-rust2/src/decoder.rs),
 ArcForge requests inlining for `LengthCoder::decode` on ARM64 in the
 [LZMA and LZMA2 decoding loop](research/linux-archive-folder/solid/README.md).
+For Linux and macOS on ARM64, ArcForge also specializes forward bit trees
+by array size in [`src/range_dec.rs`](vendor/lzma-rust2/src/range_dec.rs).
+[The comparison](research/linux-archive-folder/solid/decisions.md) includes
+the experimental x86-64 variant as a patch for research only.
+When the LZMA2 dictionary is smaller than a raw chunk,
+[`lzma2_writer.rs`](vendor/lzma-rust2/src/enc/lzma2_writer.rs) requests the
+same extra history that the memory estimate includes. This applies at
+startup and each reset. [`encoder.rs`](vendor/lzma-rust2/src/enc/encoder.rs)
+retains that history across window moves. The
+[LZMA](vendor/lzma-rust2/src/enc/lzma_writer.rs) and
+[MicroLZMA](vendor/lzma-rust2/src/enc/microlzma.rs) callers request no
+additional history.
 The fork omits upstream examples, benchmarks, and tests.
 The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
 

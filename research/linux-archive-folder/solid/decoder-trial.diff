@@ -1,0 +1,165 @@
+diff --git a/vendor/lzma-rust2/src/decoder.rs b/vendor/lzma-rust2/src/decoder.rs
+index 2fa35034e..08694fad1 100644
+--- a/vendor/lzma-rust2/src/decoder.rs
++++ b/vendor/lzma-rust2/src/decoder.rs
+@@ -71 +71 @@ impl LzmaDecoder {
+-            let bit = rc.decode_bit(&mut probs[pos_state as usize]);
++            let bit = rc.decode_choice(&mut probs[pos_state as usize]);
+@@ -76 +76 @@ impl LzmaDecoder {
+-                let len = if rc.decode_bit(&mut self.coder.is_rep[index]) == 0 {
++                let len = if rc.decode_choice(&mut self.coder.is_rep[index]) == 0 {
+@@ -131 +131 @@ impl LzmaDecoder {
+-        if rc.decode_bit(&mut self.coder.is_rep0[index]) == 0 {
++        if rc.decode_choice(&mut self.coder.is_rep0[index]) == 0 {
+@@ -133 +133 @@ impl LzmaDecoder {
+-            if rc.decode_bit(&mut self.coder.is_rep0_long[index][pos_state as usize]) == 0 {
++            if rc.decode_choice(&mut self.coder.is_rep0_long[index][pos_state as usize]) == 0 {
+@@ -140 +140 @@ impl LzmaDecoder {
+-            if rc.decode_bit(&mut self.coder.is_rep1[s]) == 0 {
++            if rc.decode_choice(&mut self.coder.is_rep1[s]) == 0 {
+@@ -143 +143 @@ impl LzmaDecoder {
+-                if rc.decode_bit(&mut self.coder.is_rep2[s]) == 0 {
++                if rc.decode_choice(&mut self.coder.is_rep2[s]) == 0 {
+@@ -266 +266 @@ impl LengthCoder {
+-        if rc.decode_bit(&mut self.choice[0]) == 0 {
++        if rc.decode_choice(&mut self.choice[0]) == 0 {
+@@ -268 +268 @@ impl LengthCoder {
+-                .decode_bit_tree(&mut self.low[pos_state])
++                .decode_short_length(&mut self.low[pos_state])
+@@ -272 +272 @@ impl LengthCoder {
+-        if rc.decode_bit(&mut self.choice[1]) == 0 {
++        if rc.decode_choice(&mut self.choice[1]) == 0 {
+@@ -274 +274 @@ impl LengthCoder {
+-                .decode_bit_tree(&mut self.mid[pos_state])
++                .decode_short_length(&mut self.mid[pos_state])
+diff --git a/vendor/lzma-rust2/src/range_dec.rs b/vendor/lzma-rust2/src/range_dec.rs
+index 2623eaf6b..2f7649ee8 100644
+--- a/vendor/lzma-rust2/src/range_dec.rs
++++ b/vendor/lzma-rust2/src/range_dec.rs
+@@ -157,0 +158,55 @@ impl<R: RangeReader> RangeDecoder<R> {
++    // In the LZMA state machine the very next operation branches on
++    // this bit. On x86-64 use that branch to update the model, too.
++    // Literal bits still use the branchless update above.
++    #[inline(always)]
++    pub(crate) fn decode_choice(&mut self, prob: &mut u16) -> i32 {
++        if !cfg!(all(
++            target_arch = "x86_64",
++            any(target_os = "linux", target_os = "macos")
++        )) {
++            return self.decode_bit(prob);
++        }
++        self.normalize();
++        let p = *prob as u32;
++        let bound = (self.range >> BIT_MODEL_TOTAL_BITS) * p;
++        if self.code < bound {
++            self.range = bound;
++            *prob = (p + ((crate::BIT_MODEL_TOTAL - p) >> MOVE_BITS)) as u16;
++            0
++        } else {
++            self.range -= bound;
++            self.code -= bound;
++            *prob = (p - (p >> MOVE_BITS)) as u16;
++            1
++        }
++    }
++
++    // The low and middle length models have exactly three decisions.
++    #[inline(always)]
++    pub(crate) fn decode_short_length(&mut self, probs: &mut [u16; 8]) -> i32 {
++        if !cfg!(all(
++            target_arch = "x86_64",
++            any(target_os = "linux", target_os = "macos")
++        )) {
++            return self.decode_bit_tree(probs);
++        }
++        let first = self.decode_bit(&mut probs[1]) as usize;
++        let second = self.decode_bit(&mut probs[2 + first]) as usize;
++        let prefix = first * 2 + second;
++        (prefix * 2) as i32 + self.decode_bit(&mut probs[4 + prefix])
++    }
++
++    // A fixed depth helps the ARM64 backend. Keep the original loop on
++    // other platforms where unrolling the whole tree can slow extraction.
++    #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
++    #[inline(always)]
++    pub(crate) fn decode_bit_tree<const N: usize>(&mut self, probs: &mut [u16; N]) -> i32 {
++        const { assert!(N.is_power_of_two() && N >= 2 && N <= 256) };
++        let mut symbol = 1u32;
++        for _ in 0..N.ilog2() {
++            symbol = (symbol << 1) | self.decode_bit(&mut probs[symbol as usize]) as u32;
++        }
++        symbol as i32 - N as i32
++    }
++
++    #[cfg(not(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos"))))]
+@@ -715,0 +771,3 @@ impl RangeReader for RangeDecoderBuffer {
++
++#[cfg(test)]
++mod trees;
+diff --git a/vendor/lzma-rust2/src/range_dec/trees.rs b/vendor/lzma-rust2/src/range_dec/trees.rs
+new file mode 100644
+index 000000000..7855fa07d
+--- /dev/null
++++ b/vendor/lzma-rust2/src/range_dec/trees.rs
+@@ -0,0 +1,61 @@
++//! Compare the optimized choices and lengths with repeated scalar bits,
++//! including the complete model, decoder registers and input position.
++
++use super::{RangeDecoder, SliceRangeReader, TOP_VALUE};
++use crate::{BIT_MODEL_TOTAL, BIT_MODEL_TOTAL_BITS, PROB_INIT};
++
++fn state(range: u32, code: u32) -> RangeDecoder<SliceRangeReader<'static>> {
++    const DATA: [u8; 20] = [0x6d; 20];
++    RangeDecoder {
++        inner: SliceRangeReader::new(&DATA, DATA.len(), 1),
++        code,
++        range,
++    }
++}
++
++fn registers(decoder: &RangeDecoder<SliceRangeReader<'_>>) -> (u32, u32, usize) {
++    (decoder.range, decoder.code, decoder.inner.pos())
++}
++
++#[test]
++fn choice_matches_the_scalar_bit_on_both_sides_of_every_model_boundary() {
++    for range in [TOP_VALUE, 0x7fff_ffff, u32::MAX] {
++        for p in 1..BIT_MODEL_TOTAL {
++            let bound = (range >> BIT_MODEL_TOTAL_BITS) * p;
++            for code in [0, bound - 1, bound, range - 1] {
++                let (mut original, mut changed) = (state(range, code), state(range, code));
++                let (mut a, mut b) = (p as u16, p as u16);
++                assert_eq!(original.decode_bit(&mut a), changed.decode_choice(&mut b));
++                assert_eq!((a, registers(&original)), (b, registers(&changed)));
++            }
++        }
++    }
++}
++
++fn compare_tree<const N: usize>(
++    read: impl Fn(&mut RangeDecoder<SliceRangeReader<'_>>, &mut [u16; N]) -> i32,
++) {
++    let (mut a, mut b) = ([PROB_INIT; N], [PROB_INIT; N]);
++    for i in 0..2048u32 {
++        // Alternate normalization and an already full range. Keep adapting
++        // both models so later samples also cover uneven branch weights.
++        let range = if i % 2 == 0 { TOP_VALUE - 1 } else { u32::MAX };
++        let code = i.wrapping_mul(0x9e37_79b9) % range;
++        let (mut original, mut changed) = (state(range, code), state(range, code));
++        let mut symbol = 1;
++        while symbol < N {
++            symbol = symbol * 2 + original.decode_bit(&mut a[symbol]) as usize;
++        }
++        assert_eq!((symbol - N) as i32, read(&mut changed, &mut b));
++        assert_eq!(a, b);
++        assert_eq!(registers(&original), registers(&changed));
++    }
++}
++
++#[test]
++fn all_forward_trees_consume_exactly_the_scalar_input() {
++    compare_tree::<8>(|rc, model| rc.decode_short_length(model));
++    compare_tree::<8>(|rc, model| rc.decode_bit_tree(model));
++    compare_tree::<64>(|rc, model| rc.decode_bit_tree(model));
++    compare_tree::<256>(|rc, model| rc.decode_bit_tree(model));
++}

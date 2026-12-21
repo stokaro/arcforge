@@ -104,6 +104,24 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     choose(&mut workspace, "macOS metadata in archives", 1, &context);
     choose(&mut workspace, "ZIP write limits", 2, &context);
     choose(&mut workspace, "Keep the activity log", 1, &context);
+    let concurrency = "Concurrent operations";
+    assert_eq!(
+        row(&mut workspace, concurrency, &context).control,
+        Control::Choice {
+            options: ["Automatic", "1", "2", "3", "4"]
+                .map(str::to_owned)
+                .to_vec(),
+            selected: 0,
+        }
+    );
+    choose(&mut workspace, concurrency, 1, &context);
+    choose(&mut workspace, concurrency, usize::MAX, &context);
+    assert_eq!(
+        workspace.operations.concurrency,
+        arcforge_core::jobs::JobConcurrency::One
+    );
+    choose(&mut workspace, concurrency, 3, &context);
+
     let list = row(&mut workspace, "Not archives", &context).key;
     workspace.apply_form_event(
         SETTINGS,
@@ -113,6 +131,9 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
         },
         &context,
     );
+    // The full form includes optional providers. Compare two completed
+    // reports even on a desktop where a helper is missing.
+    settled_formats(&mut workspace, &context);
     let shown = Form {
         edits: 0,
         ..form(&mut workspace, SETTINGS, &context)
@@ -129,11 +150,16 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     assert_eq!(settings.apple_double(), AppleDoubleChoice::AVAILABLE[1]);
     assert_eq!(settings.zip_write_profile(), ZipWriteProfile::ALL[2]);
     assert_eq!(settings.activity_retention(), ActivityRetention::Last100);
+    assert_eq!(
+        settings.job_concurrency(),
+        arcforge_core::jobs::JobConcurrency::Three
+    );
     assert_eq!(settings.not_archives(), ["docx", "cbz"]);
 
     let mut workspace = hosted(FormHost::Modeless);
     workspace.load_settings(path, &context);
     workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    settled_formats(&mut workspace, &context);
     assert_eq!(form(&mut workspace, SETTINGS, &context), shown);
     crate::display::choose(SizeUnits::default(), false);
 }
@@ -841,7 +867,7 @@ impl Applications for FakeApplications {
     }
 }
 
-/// Ask for the Formats page until the applications have answered.
+/// Ask for the Formats page until providers and applications have answered.
 fn settled_formats(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> Row {
     let started = std::time::Instant::now();
     loop {
@@ -853,7 +879,7 @@ fn settled_formats(workspace: &mut ArchiveWorkspace, context: &egui::Context) ->
             .open_with
             .as_ref()
             .is_some_and(crate::open_with::OpenWith::looks_up);
-        if !waits && !workspace.default_change_runs() {
+        if !waits && !workspace.checking_format_providers() && !workspace.default_change_runs() {
             return formats;
         }
         assert!(started.elapsed() < std::time::Duration::from_secs(60));

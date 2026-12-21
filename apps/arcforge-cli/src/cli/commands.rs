@@ -285,6 +285,22 @@ pub(crate) struct Create {
     /// Variant of a TAR
     #[arg(long, value_name = "variant", value_parser = values::tar_variant())]
     pub tar_format: Option<TarVariant>,
+    /// Limit the 7z LZMA2 dictionary to a power of two from 4 KiB to 16 MiB
+    ///
+    /// Small blocks use less. By default the level sets this limit.
+    #[arg(long, value_name = "size", value_parser = values::size())]
+    pub dictionary_size: Option<u64>,
+    /// Choose 1 through 4 compression threads for a 7z LZMA2 stream
+    ///
+    /// The default is one. Additional workers need memory for independent
+    /// chunks and may make the result larger. Use --dry-run to see the cost.
+    #[arg(long, value_name = "count")]
+    pub threads: Option<u8>,
+    /// Group whole 7z files up to this size with --solid
+    ///
+    /// From 1 byte to 256 MiB. One larger file gets its own block.
+    #[arg(long, value_name = "size", value_parser = values::size())]
+    pub solid_block_size: Option<u64>,
     /// Compress files together: RAR as one stream, 7z in blocks up to 256 MiB
     #[arg(long)]
     pub solid: bool,

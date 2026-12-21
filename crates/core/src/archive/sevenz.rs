@@ -10,7 +10,8 @@ mod stream;
 
 pub(super) use create::{check_creation, create_archive, create_guarded, new_destination};
 pub use options::{
-    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_DICTIONARIES, SEVENZ_LEVELS, SEVENZ_THREADS,
+    SOLID_BLOCK_BYTES, SevenZipWriteOptions,
 };
 #[cfg(test)]
 pub(in crate::archive) use rewrite::before_next_publish;
@@ -747,6 +748,13 @@ fn header_memory_error(error: sevenz_rust2::Error, memory: DecoderMemory) -> Arc
 fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
     use sevenz_rust2::Error;
     match error {
+        Error::Io(error, _)
+            if error
+                .get_ref()
+                .is_some_and(|cause| cause.is::<lzma_rust2::EncoderCancelled>()) =>
+        {
+            ArchiveError::Cancelled
+        }
         Error::Io(error, _) => decoder_error(error),
         Error::MaxMemLimited { .. } => ArchiveError::LimitExceeded("7z header memory".into()),
         Error::PasswordRequired => ArchiveError::PasswordRequired { entry_id: None },

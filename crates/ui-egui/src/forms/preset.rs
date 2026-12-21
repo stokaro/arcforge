@@ -14,11 +14,12 @@ use arcforge_core::archive::post_action::{
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, DestinationPolicy, ExtractPreset, ExtractRequest,
     PasswordPolicy, Preset, PresetFormat, PresetKind, PresetLevel, PresetProblem, PresetSetting,
-    UsedPreset, ZipCompression, resolve_create, resolve_extract,
+    ResolvedValue, UsedPreset, ZipCompression, resolve_create, resolve_extract,
 };
 use arcforge_core::archive::rar::{
     RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RAR_VOLUME_SIZES, RarRecoveryVolumes, RarVersion,
 };
+use arcforge_core::archive::sevenz::{SEVENZ_DICTIONARIES, SEVENZ_THREADS, SOLID_BLOCK_BYTES};
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
     AppleDoubleChoice, FilterRules, Placement, escape_display, password_formats,
@@ -61,6 +62,9 @@ mod key {
     pub const METADATA: u16 = 24;
     pub const MAC_METADATA: u16 = 25;
     pub const DOWNLOAD_MARK: u16 = 26;
+    pub const DICTIONARY: u16 = 27;
+    pub const THREADS: u16 = 28;
+    pub const SOLID_BLOCK: u16 = 29;
     pub const PASSWORD: u16 = 30;
     pub const ENCRYPT_NAMES: u16 = 31;
     pub const PROGRAMS: u16 = 40;
@@ -310,6 +314,15 @@ fn set_format(values: &mut CreatePreset, format: Option<PresetFormat>) {
     }
     if !takes(PresetSetting::Solid) {
         values.solid = None;
+    }
+    if !takes(PresetSetting::DictionarySize) {
+        values.dictionary_size = None;
+    }
+    if !takes(PresetSetting::Threads) {
+        values.threads = None;
+    }
+    if !takes(PresetSetting::SolidBlockSize) {
+        values.solid_block_size = None;
     }
     if !takes(PresetSetting::VolumeSize) {
         values.volume_size = None;
@@ -690,7 +703,7 @@ impl ArchiveWorkspace {
                 key::ENCRYPT_NAMES,
                 PresetSetting::EncryptNames,
                 if takes && !hides {
-                    "A ZIP archive cannot hide the names of its files. Choose RAR on the Format page for that."
+                    "ZIP cannot hide file names. Choose 7z or RAR on the Format page to encrypt names."
                 } else {
                     "Without the password nobody can list the files."
                 },
@@ -1079,7 +1092,7 @@ impl ArchiveWorkspace {
             self.preset_sections(state, item)?
                 .into_iter()
                 .flat_map(|section| section.lines)
-                .find(|line| line.row.key == row)?
+                .find(|line| line.row.key == row && line.row.enabled)?
                 .acts
                 .into_iter()
                 .nth(option)
@@ -1091,6 +1104,24 @@ impl ArchiveWorkspace {
                         (Preset::Create(mut values), key::FORMAT) => {
                             let format = values.format;
                             set_format(&mut values, format);
+                            Preset::Create(values)
+                        }
+                        (Preset::Create(mut values), key::LEVEL)
+                            if values.format == Some(PresetFormat::SevenZip)
+                                && values.level == Some(PresetLevel::Number(0)) =>
+                        {
+                            values.dictionary_size = None;
+                            values.threads = None;
+                            Preset::Create(values)
+                        }
+                        (Preset::Create(mut values), key::SOLID) if values.solid != Some(true) => {
+                            values.solid_block_size = None;
+                            Preset::Create(values)
+                        }
+                        (Preset::Create(mut values), key::COMPRESSION)
+                            if values.compression == Some(ZipCompression::Stored) =>
+                        {
+                            values.level = None;
                             Preset::Create(values)
                         }
                         (preset, _) => preset,
@@ -1325,7 +1356,85 @@ fn extraction_lines(values: &Values<'_, ExtractPreset>) -> Vec<Line> {
     ]
 }
 
-/// The format, and the options it has.
+/// Binary choices must stay exact even with decimal display units. Keep any
+/// byte count from an imported profile unrounded.
+fn binary_size(bytes: u64) -> String {
+    if bytes.is_multiple_of(1 << 20) {
+        format!("{} MiB", bytes >> 20)
+    } else if bytes.is_multiple_of(1 << 10) {
+        format!("{} KiB", bytes >> 10)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// The Sets column has no labels of its own. Distinguish the three
+/// numerical limits even when the preset omits one or two of them.
+pub(super) fn summary_label(preset: &Preset, value: ResolvedValue) -> Option<String> {
+    use PresetSetting as S;
+    let Preset::Create(options) = preset else {
+        return Some(value.text);
+    };
+    if options.format != Some(PresetFormat::SevenZip) {
+        return Some(value.text);
+    }
+    Some(match value.setting {
+        S::Solid if options.solid == Some(true) && options.solid_block_size.is_some() => {
+            return None;
+        }
+        S::Solid if options.solid == Some(true) => "Solid".into(),
+        S::Solid => "Non-solid".into(),
+        S::DictionarySize => format!("{} dictionary", binary_size(options.dictionary_size?)),
+        S::Threads => crate::counted(u64::from(options.threads?), "thread", "threads"),
+        S::SolidBlockSize => format!("{} blocks", binary_size(options.solid_block_size?)),
+        _ => value.text,
+    })
+}
+
+fn seven_zip_lines(values: &Values<'_, CreatePreset>) -> [Line; 3] {
+    use PresetSetting as S;
+    let chosen = values.values;
+    let lzma = chosen.level != Some(PresetLevel::Number(0));
+    let grouped = chosen.solid == Some(true);
+    let mut dictionary = values
+        .choice(
+            key::DICTIONARY,
+            S::DictionarySize,
+            if lzma {
+                "The level sets the default LZMA2 dictionary. Small blocks use less memory."
+            } else {
+                "Store has no dictionary. Choose a level from 1 through 9 for LZMA2."
+            },
+            |values| &mut values.dictionary_size,
+            (SEVENZ_DICTIONARIES.start().ilog2()..=SEVENZ_DICTIONARIES.end().ilog2())
+                .map(|bits| (1 << bits, binary_size(1 << bits)))
+                .collect(),
+            |bytes| binary_size(*bytes),
+        )
+        .words(&["7z", "LZMA2", "memory"]);
+    let mut threads = values.choice(
+        key::THREADS,
+        S::Threads,
+        if lzma { "One per stream by default. More threads use more memory and can make archives larger." } else { "Store has no compression threads. Choose a level from 1 through 9 for LZMA2." },
+        |values| &mut values.threads,
+        SEVENZ_THREADS.map(|count| (count, count.to_string())).collect(),
+        u8::to_string,
+    ).words(&["7z", "LZMA2", "workers"]);
+    let mut block = values.choice(
+        key::SOLID_BLOCK,
+        S::SolidBlockSize,
+        if grouped { "Group whole files up to this limit. A larger file gets its own block. The archive stays in one volume." } else { "Turn on Solid to group files. ArcForge writes one 7z volume." },
+        |values| &mut values.solid_block_size,
+        (20..=SOLID_BLOCK_BYTES.ilog2()).map(|bits| (1 << bits, binary_size(1 << bits))).collect(),
+        |bytes| binary_size(*bytes),
+    ).words(&["7z", "groups", "volume"]);
+    // A conflicting value imported from a file must still be removable.
+    dictionary.row.enabled = lzma || chosen.dictionary_size.is_some();
+    threads.row.enabled = lzma || chosen.threads.is_some();
+    block.row.enabled = grouped || chosen.solid_block_size.is_some();
+    [dictionary, threads, block]
+}
+
 fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
     use PresetSetting as S;
     let chosen = values.values;
@@ -1352,7 +1461,7 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
         lines.push(values.choice(
             key::COMPRESSION,
             S::Compression,
-            "Store keeps the files as they are, without making them smaller.",
+            "Deflate uses a 32 KiB window and one thread per file. Files can compress in parallel. Store skips compression. ZIP uses one volume.",
             |values| &mut values.compression,
             vec![
                 (ZipCompression::Deflate, "Deflate".into()),
@@ -1371,8 +1480,9 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
         if format == PresetFormat::Rar(RarVersion::Rar5) {
             levels.push(PresetLevel::Smallest);
         }
-        lines.push(
-            values
+        let stored =
+            format == PresetFormat::Zip && chosen.compression == Some(ZipCompression::Stored);
+        let mut level = values
                 .choice(
                     key::LEVEL,
                     S::Level,
@@ -1390,8 +1500,12 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
                         .collect(),
                     |level| format.level_label(*level),
                 )
-                .words(&["compression", "smaller", "faster"]),
-        );
+                .words(&["compression", "smaller", "faster"]);
+        if stored && chosen.level.is_none() {
+            level.row.enabled = false;
+            level.row.detail = "Store skips compression. Choose Deflate to select a level.".into();
+        }
+        lines.push(level);
     }
     if shown(S::Zip64, chosen.zip64.is_some()) {
         lines.push(
@@ -1424,6 +1538,13 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
             "Packs similar files smaller. Extracting one file then reads those before it.",
             |values| &mut values.solid,
         ));
+    }
+    if format == PresetFormat::SevenZip
+        || chosen.dictionary_size.is_some()
+        || chosen.threads.is_some()
+        || chosen.solid_block_size.is_some()
+    {
+        lines.extend(seven_zip_lines(values));
     }
     if shown(S::VolumeSize, chosen.volume_size.is_some()) {
         lines.push(

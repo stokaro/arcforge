@@ -252,6 +252,14 @@ fn details(edition: BuildVariant, format: &FormatReport, report: &SupportReport)
 }
 
 impl ArchiveWorkspace {
+    #[cfg(test)]
+    pub(crate) fn checking_format_providers(&self) -> bool {
+        self.forms
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.formats.checked.is_some())
+    }
+
     /// The default application for files with this extension, and whether it
     /// is ArcForge.
     fn default_application(

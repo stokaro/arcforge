@@ -1,0 +1,23 @@
+{
+  "appearance": "light",
+  "window": {
+    "width": 1180,
+    "height": 740
+  },
+  "presets": [
+    {
+      "id": "0123456789abcdef0123456789abcdef",
+      "name": "Weekly",
+      "value": {
+        "version": 1,
+        "kind": "create",
+        "format": "7z",
+        "level": 4,
+        "dictionary_size": 65536,
+        "threads": 2,
+        "solid": true,
+        "solid_block_size": 8388608
+      }
+    }
+  ]
+}

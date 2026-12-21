@@ -31,6 +31,10 @@
 // app-store-nested, app-store-denied-save, app-store-listing-paid, app-store-listing-free.
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
+// Set ARCFORGE_CAPTURE_CONCURRENCY=1 to choose one worker, restart and choose three.
+// Set ARCFORGE_CAPTURE_WRITER to the path of tests/fixtures/7z-writer-settings.json
+// to edit a saved 7z preset and verify the saved thread count.
+//
 // Set ARCFORGE_CAPTURE_RUNNING_ACTIVITY to the ZIP from check_running_activity.py
 // for a separate run which uses Stop on the selected test.
 // Set ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 to capture only the newer-schema notice.
@@ -4913,6 +4917,100 @@ if let path = environment["ARCFORGE_CAPTURE_RUNNING_ACTIVITY"] {
 }
 stage("system appearance") { try setDark(false) }
 stage("archives") { try makeArchives() }
+if let fixture = environment["ARCFORGE_CAPTURE_WRITER"] {
+    try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "Use a disposable desktop")
+    defaults("write", "-g", "AppleKeyboardUIMode", "-int", "2")
+    stage("change the thread count of a saved 7z preset") {
+        try Data(contentsOf: URL(fileURLWithPath: fixture)).write(to: settingsFile)
+        try start(photos)
+        pause(1)
+        func reach(_ identifier: String) throws {
+            for _ in 0..<32 {
+                if focused().flatMap({ text($0, "AXIdentifier") }) == identifier { return }
+                try press(Key.tab)
+            }
+            throw Failure("Tab did not reach \(identifier)")
+        }
+        let window = try openSettings()
+        _ = try select("Presets", in: window, table: "pages")
+        pause(0.6)
+        try reach("row.100")
+        _ = try select("Weekly", in: window, table: "row.100")
+        try reach("row.100.button.2")
+        try shoot("01-presets", window: window)
+        try press(Key.space)
+        let preset = try awaitState("Edit did not show the preset") { formWindow("ArcForgePreset") }
+        pause(1)
+        try reach("pages")
+        _ = try select("Format", in: preset, table: "pages")
+        pause(0.6)
+        audits["02-writer"] = audit(preset)
+        try shoot("02-writer", window: preset)
+        try reach("row.28")
+        try shoot("03-focused", window: preset)
+        try press(Key.space)
+        pause(0.5)
+        try press(Key.down)
+        try press(Key.enter)
+        let saved = try awaitState("The thread count did not change") { () -> [String: Any]? in
+            guard let data = try? Data(contentsOf: settingsFile),
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let presets = dict["presets"] as? [[String: Any]],
+                  let value = presets.first?["value"] as? [String: Any],
+                  value["threads"] as? Int == 3 else { return nil }
+            return value
+        }
+        report["writer"] = saved
+        record("choose 3 compression threads", keys: "Tab, Space, Down, Return")
+        try shoot("04-chosen", window: preset)
+        try press(Key.w, .maskCommand)
+    }
+    quit()
+    defaults("delete", "-g", "AppleKeyboardUIMode")
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
+if environment["ARCFORGE_CAPTURE_CONCURRENCY"] == "1" {
+    try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "Use a disposable desktop")
+    defaults("write", "-g", "AppleKeyboardUIMode", "-int", "2")
+    var choices: [Int] = []
+    for (number, wanted) in [1, 3].enumerated() where failures.isEmpty {
+        stage("choose \(wanted) concurrent operations") {
+            try start(photos)
+            pause(1)
+            let window = try openSettings()
+            _ = try select("Advanced", in: window, table: "pages")
+            pause(0.5)
+            let prefix = "0\(number + 1)"
+            try shoot("\(prefix)-advanced", window: window)
+            func onLimit() -> Bool { focused().flatMap { text($0, "AXIdentifier") } == "row.83" }
+            for _ in 0..<12 where !onLimit() { try press(Key.tab) }
+            try require(onLimit(), "Tab did not reach Concurrent operations")
+            audits["\(prefix)-advanced"] = audit(window)
+            record("operation limit", keys: "Command-Comma, Down to Advanced, Tab")
+            try shoot("\(prefix)-focused", window: window)
+            try press(Key.space)
+            pause(0.5)
+            for _ in 0..<(number + 1) { try press(Key.down) }
+            try press(Key.enter)
+            _ = try awaitState("operation count was not saved") { () -> Int? in
+                guard let data = try? Data(contentsOf: settingsFile),
+                      let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let count = dict["job_concurrency"] as? Int, count == wanted else { return nil }
+                return count
+            }
+            choices.append(wanted)
+            record("choose \(wanted)", keys: "Space, Down ×\(number + 1), Return")
+            try shoot("\(prefix)-chosen", window: window)
+            try press(Key.w, .maskCommand)
+        }
+        quit()
+    }
+    defaults("delete", "-g", "AppleKeyboardUIMode")
+    report["concurrency"] = choices
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
 if futureSettings {
     let notice = "A newer ArcForge wrote these settings. Changes last until you quit."
     stage("settings from a newer version") {

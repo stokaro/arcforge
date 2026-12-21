@@ -159,10 +159,10 @@ is no password prompt. The command never writes changes back.
 Opening the folder does not unpack the whole archive. An application
 that reads a compressed member, including a thumbnail generator, can
 cause `afc` to decode that file to private temporary storage. For solid
-7z and compressed TAR, `afc` can keep adjacent small files in that
-directory from the same pass. [Read-ahead](architecture.md#read-only-archive-folders-on-linux)
-covers up to 16 files of at most 512 KiB each, totaling at most 4 MiB
-including the requested file. The cache holds at most 64 files and
+7z and compressed TAR, `afc` can keep earlier files in the same
+directory and stream, even across a large file. It can also read
+ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#read-only-archive-folders-on-linux)
+holds up to 16 files and 4 MiB in total, including the requested file. The cache holds at most 64 files and
 1 GiB of payload in total. A single file
 requiring more than that to decode fails with `EFBIG`. Stored ZIP and
 ordinary uncompressed TAR files can be read in ranges. Use `afc test`
@@ -212,8 +212,16 @@ You can also run `fusermount3 -u "$path"` or press Ctrl+C in the original
 terminal. Idle
 folders close after 900 seconds by default. `--idle-seconds` accepts
 1 through 86400. An open file or directory keeps the folder alive.
-A change to the source archive stops the session. Start a new mount
-to read the new version. A successful ready line guarantees neither a
+A local archive in a single regular file can be renamed or moved on
+the same file system while the folder stays open. The folder path stays
+the same. The label in `--list` follows a verified move. The first read
+may wait for ArcForge to check the listing again. Keep the original name
+free while the archive is mounted.
+
+A write, deletion, replacement or a move ArcForge cannot verify stops
+the session with `source_changed`. This includes moves without access
+to inotify or `/proc/self/fd` and moves of volume sets. Start a new
+mount to read the new version. A successful ready line guarantees neither a
 successful read nor a clean exit. Keep checking stderr and the process
 status. The signal exit rules below apply after startup as well.
 

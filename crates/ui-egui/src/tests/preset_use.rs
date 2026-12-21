@@ -1242,3 +1242,31 @@ fn the_password_of_a_preset_comes_after_the_one_of_the_archive_and_before_the_pr
     assert_eq!(preset_reads(&store), 1);
     assert!(store.holds(b"other"));
 }
+
+#[test]
+fn compression_controls_in_the_7z_review_use_the_writer_estimate() {
+    let mut stage = Stage::new(|settings, _| {
+        add(
+            settings,
+            "Group",
+            Preset::Create(CreatePreset {
+                format: Some(PresetFormat::SevenZip),
+                dictionary_size: Some(65536),
+                threads: Some(2),
+                solid: Some(true),
+                solid_block_size: Some(1234567),
+                ..Default::default()
+            }),
+        );
+    });
+    stage.review(LISTED);
+    let detail = stage.detail();
+    for phrase in [
+        "64 KiB",
+        "up to 2 threads",
+        "1234567 bytes",
+        "encoder workspaces",
+    ] {
+        assert!(detail.contains(phrase), "missing {phrase} in {detail}");
+    }
+}

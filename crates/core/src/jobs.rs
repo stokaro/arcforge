@@ -20,7 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use progress::{ProgressMeter, ProgressSample, ProgressView};
 pub use schedule::{
-    Applied, Claims, JobLimits, QueueFull, Resource, ScheduleError, ScheduledJob, Scheduler,
+    Applied, Claims, JobConcurrency, JobLimits, QueueFull, Resource, ScheduleError, ScheduledJob,
+    Scheduler,
 };
 
 /// A job's number, unique in the process and never reused.
@@ -93,6 +94,8 @@ pub enum JobState {
     /// Waiting for the user to answer its question: a password, a conflict
     /// or a review. Only this job waits.
     WaitingForInput,
+    /// Answered and waiting for a worker slot, still holding its paths.
+    Resuming,
     /// Asked to stop, and not ended yet.
     Cancelling,
     Finished(JobOutcome),
@@ -101,7 +104,7 @@ pub enum JobState {
 impl JobState {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Queued => "Queued",
+            Self::Queued | Self::Resuming => "Queued",
             Self::Running => "Running",
             Self::WaitingForInput => "Waiting for you",
             Self::Cancelling => "Stopping",
@@ -124,17 +127,21 @@ impl JobState {
         use JobEvent::{Answered, AskInput, Cancel, Finish, Start};
         let next = match (self, event) {
             (Self::Finished(_), Cancel) => self,
-            (Self::Queued, Start) => Self::Running,
+            (Self::Queued | Self::Resuming, Start) => Self::Running,
             (Self::Queued, Cancel) => Self::Finished(JobOutcome::Canceled),
             (Self::Running, AskInput) => Self::WaitingForInput,
             (Self::WaitingForInput, Answered) => Self::Running,
             (Self::WaitingForInput, JobEvent::Requeue) => Self::Queued,
-            (Self::Running | Self::WaitingForInput, Cancel) => Self::Cancelling,
+            (Self::Running | Self::WaitingForInput | Self::Resuming, Cancel) => Self::Cancelling,
             // A job that stops may still have sent a question or an answer
             // before it saw the request.
             (Self::Cancelling, Cancel | AskInput | Answered) => Self::Cancelling,
             (
-                Self::Queued | Self::Running | Self::WaitingForInput | Self::Cancelling,
+                Self::Queued
+                | Self::Running
+                | Self::WaitingForInput
+                | Self::Resuming
+                | Self::Cancelling,
                 Finish(outcome),
             ) => Self::Finished(outcome),
             (from, event) => return Err(InvalidTransition { from, event }),

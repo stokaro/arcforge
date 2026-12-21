@@ -196,6 +196,12 @@ struct StoredCreate {
     #[serde(skip_serializing_if = "Option::is_none")]
     solid: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    dictionary_size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    threads: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    solid_block_size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     volume_size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_record: Option<u8>,
@@ -313,6 +319,9 @@ impl From<&CreatePreset> for StoredCreate {
             zip64: preset.zip64,
             tar_format: preset.tar_format.map(|value| word(TAR_FORMATS, &value)),
             solid: preset.solid,
+            dictionary_size: preset.dictionary_size,
+            threads: preset.threads,
+            solid_block_size: preset.solid_block_size,
             volume_size: preset.volume_size,
             recovery_record: preset.recovery_record,
             recovery_volumes: preset.recovery_volumes.map(|volumes| match volumes {
@@ -368,6 +377,9 @@ impl TryFrom<StoredCreate> for CreatePreset {
             zip64: stored.zip64,
             tar_format: value(TAR_FORMATS, S::TarFormat, stored.tar_format)?,
             solid: stored.solid,
+            dictionary_size: stored.dictionary_size,
+            threads: stored.threads,
+            solid_block_size: stored.solid_block_size,
             volume_size: stored.volume_size,
             recovery_record: stored.recovery_record,
             recovery_volumes: stored.recovery_volumes.map(|volumes| match volumes {
