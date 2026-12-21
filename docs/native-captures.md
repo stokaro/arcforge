@@ -54,6 +54,15 @@ The session retains its service logs, portal configuration, observed
 FileChooser version and installed package versions under `linux-session/`
 in the evidence directory.
 
+In this session scenes 01, 159, 61, 62, 63 and 41 also have a
+`-native-window.png` showing the Openbox title bar and frame. The X11
+observer requires the same top-level window throughout, checks its PID,
+title, focus and visibility, then reads the unobscured frame. The frame
+must contain exactly the reported client area plus the observed window
+manager borders on all four sides. The regular client PNGs remain
+available separately. A run outside this isolated desktop cannot supply
+this check.
+
 In the isolated X11 session, the Linux ZIP association check starts the actual
 ArcForge executable through the shipped desktop entry and `gio open`. It sets
 ArcForge as the ZIP handler in a temporary XDG profile with a competing default,

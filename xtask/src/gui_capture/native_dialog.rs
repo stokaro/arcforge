@@ -1219,6 +1219,7 @@ mod tests {
             ),
             ("direct_mode_heading", Value::Null),
             ("button_labels", json!(["Cancel", "Turn On"])),
+            ("button_labels", json!(["Turn On", "Help", "Cancel"])),
             ("button_ids", json!([101, 0])),
             ("button_automation_ids", json!(["CommandButton_100", ""])),
             ("button_automation_ids", json!(["", "CommandButton_1"])),

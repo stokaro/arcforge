@@ -1091,6 +1091,7 @@ fn capture(
     evidence["status"] = json!("capturing");
     write_json(&directory.join("capture-run.json"), evidence)?;
     let mut captured = Vec::new();
+    let mut linux_workspace = None;
     let mut opened_copies = Vec::new();
     let started = Instant::now();
     let mut last_acknowledged = started;
@@ -1596,6 +1597,15 @@ fn capture(
                         .and_then(|id| u32::try_from(id).ok());
                     recorded["native_window"] = if native_workspace::windows_scene(scene) {
                         native_workspace::capture(root, directory, scene, child.0.id(), &observed)
+                    } else if native_workspace::linux_scene(scene) {
+                        native_workspace::capture_linux(
+                            root,
+                            directory,
+                            scene,
+                            child.0.id(),
+                            &observed,
+                            &mut linux_workspace,
+                        )?
                     } else {
                         capture_mac_window(
                             &mac_helper,
