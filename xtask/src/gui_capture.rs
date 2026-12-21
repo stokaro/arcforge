@@ -31,6 +31,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // from it.
     ("00-fresh-start", None),
     ("01-text-preview", Some("Documents/Guide.txt")),
+    ("159-filtered-workspace", Some("Documents/Guide.txt")),
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
     ("62-zoomed-workspace", Some("Documents/Guide.txt")),
     #[cfg(target_os = "macos")]
@@ -1286,7 +1287,9 @@ fn capture(
                 }
                 if cfg!(target_os = "macos")
                     && let Some((outer_width, zoom)) = match *scene {
-                        "01-text-preview" | "63-pane-motion" => Some((1280.0, 1.0)),
+                        "01-text-preview" | "159-filtered-workspace" | "63-pane-motion" => {
+                            Some((1280.0, 1.0))
+                        }
                         "61-compact-toolbar" => Some((900.0, 1.0)),
                         "62-zoomed-workspace" => Some((900.0, 2.0)),
                         _ => None,
@@ -1307,7 +1310,8 @@ fn capture(
                 }
                 if matches!(
                     *scene,
-                    "61-compact-toolbar"
+                    "159-filtered-workspace"
+                        | "61-compact-toolbar"
                         | "62-zoomed-workspace"
                         | "63-pane-motion"
                         | "63-restored-workspace"
@@ -3267,6 +3271,13 @@ fn validate_scene(
         || !value["selected_entry_name"].is_null()
     {
         return Err("empty scene retained archive, selection, or picker state".into());
+    }
+    if scene == "159-filtered-workspace"
+        && (value["archive_query"] != "guide"
+            || value["visible_files"] != json!(["Documents/Guide.txt"])
+            || value["preview_bytes"].as_u64().is_none_or(|size| size == 0))
+    {
+        return Err("archive search did not leave only Guide.txt and its preview".into());
     }
     if scene == "02-image-preview" && value["preview_image_size"] != json!([960, 640]) {
         return Err("image scene did not show the fixture's decoded 960×640 PNG".into());
@@ -7533,6 +7544,31 @@ mod tests {
     }
 
     #[test]
+    fn filtered_workspace_requires_the_applied_query_and_only_the_matching_file() {
+        let mut observed = scene();
+        let name = "159-filtered-workspace";
+        let entry = "Documents/Guide.txt";
+        observed["scene"] = json!(name);
+        observed["selected_entry_name"] = json!(entry);
+        observed["preview_image_size"] = Value::Null;
+        observed["preview_bytes"] = json!(168);
+        observed["archive_query"] = json!("guide");
+        observed["visible_files"] = json!([entry]);
+        let validate = |state: &Value| validate_scene(state, name, Some(entry), [1280, 800]);
+        validate(&observed).unwrap();
+        for (field, invalid) in [
+            ("archive_query", json!("")),
+            ("visible_files", json!([])),
+            ("visible_files", json!([entry, "README.txt"])),
+            ("preview_bytes", json!(0)),
+        ] {
+            let mut changed = observed.clone();
+            changed[field] = invalid;
+            assert!(validate(&changed).is_err(), "{field}");
+        }
+    }
+
+    #[test]
     fn restored_preview_rows_detect_a_pixel_change_and_a_shift_on_a_retina_frame() {
         let state = json!({
             "pixels_per_point": 2.0,
@@ -7553,6 +7589,11 @@ mod tests {
         );
         after.rgba[(10 + 2) * 4] = 254;
         assert!(verify_restored_preview_rows(&state, &state, &before, &after).is_err());
+        for bounds in [json!([1.0, 0.5, 6.0, 2.5]), json!([1.0, 1.0, 4.0, 1.0])] {
+            let mut clipped = state.clone();
+            clipped["preview_rows_points"] = bounds;
+            assert!(verify_restored_preview_rows(&clipped, &clipped, &before, &before).is_err());
+        }
         let mut shifted = state.clone();
         shifted["preview_rows_points"][1] = json!(1.0);
         assert!(verify_restored_preview_rows(&state, &shifted, &before, &before).is_err());

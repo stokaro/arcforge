@@ -452,7 +452,7 @@ impl Session {
         shell: &NativeShell,
     ) -> Result<(), String> {
         let size = match finished {
-            Scene::Text => {
+            Scene::FilteredWorkspace => {
                 let wide = context
                     .input(|input| input.viewport().inner_rect.map(|rect| rect.size()))
                     .ok_or("the wide workspace capture has no window size")?;
@@ -495,6 +495,7 @@ impl Session {
                 scene,
                 Scene::FreshStart
                     | Scene::Text
+                    | Scene::FilteredWorkspace
                     | Scene::SourceChanged
                     | Scene::CompactToolbar
                     | Scene::ZoomedWorkspace
@@ -1391,7 +1392,15 @@ impl Session {
                     metadata["linux_extraction_progress_pid"] = json!(pid);
                 }
                 metadata["pane_widths_points"] = json!(workspace.capture_pane_widths());
-                if matches!(scene, Scene::Text | Scene::RestoredWorkspace) {
+                if scene == Scene::FilteredWorkspace {
+                    let (applied, files) = workspace.capture_archive_filter();
+                    metadata["archive_query"] = json!(applied);
+                    metadata["visible_files"] = json!(files);
+                }
+                if matches!(
+                    scene,
+                    Scene::Text | Scene::FilteredWorkspace | Scene::RestoredWorkspace
+                ) {
                     metadata["preview_rows_points"] = json!(
                         workspace
                             .capture_preview_rows()

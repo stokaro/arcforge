@@ -121,6 +121,92 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
     exercise_filename_capture_sequence(false);
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn filtered_workspace_capture_restores_the_outline_before_compacting() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let _memory = hold_capture_memory();
+    let fixture = Fixture::new(b"unused.txt");
+    let bytes = stored_zip_entries(&[
+        (b"Documents/", b""),
+        (b"Documents/Guide.txt", b"Archive guide\n"),
+        (b"Documents/Notes.txt", b"Another entry\n"),
+        (b"README.txt", b"Other file\n"),
+    ]);
+    fs::write(&fixture.path, &bytes).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.filesystem =
+        Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
+    workspace.filesystem_initialized = true;
+    let snapshot = workspace.document.as_ref().unwrap().snapshot.id.clone();
+    let scenes = Scene::ALL
+        .windows(3)
+        .find(|scenes| {
+            scenes[0] == Scene::Text
+                && scenes[1].name() == "159-filtered-workspace"
+                && scenes[2] == Scene::CompactToolbar
+        })
+        .expect("filter between the wide and compact views");
+    let mut frame = 0;
+    for &scene in scenes {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let width = if scene == Scene::CompactToolbar {
+            900.0
+        } else {
+            1280.0
+        };
+        loop {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{scene:?}: {}",
+                workspace.status
+            );
+            finish_job(&mut workspace);
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                egui::vec2(width, 800.0),
+                frame,
+                vec![],
+            );
+            frame += 1;
+            let Some(ready) = workspace
+                .prepare_native_capture(scene, &context, &fixture.path)
+                .unwrap()
+            else {
+                continue;
+            };
+            let ReadyScene::Preview(preview) = ready else {
+                panic!("expected preview")
+            };
+            assert_eq!(preview.snapshot_id, snapshot);
+            assert_eq!(preview.entry_name, "Documents/Guide.txt");
+            let filtered = scene == scenes[1];
+            assert_eq!(workspace.applied_query, if filtered { "guide" } else { "" });
+            assert_eq!(
+                workspace.toolbar_state().search_query,
+                workspace.applied_query
+            );
+            assert!(
+                workspace
+                    .capture_row_center("Documents/Guide.txt")
+                    .is_some()
+            );
+            for other in ["Documents/Notes.txt", "README.txt"] {
+                assert_eq!(
+                    workspace.capture_row_center(other).is_some(),
+                    !filtered,
+                    "{scene:?}: {other}"
+                );
+            }
+            break;
+        }
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
 #[cfg(all(feature = "native-capture", target_os = "macos"))]
 #[test]
 fn native_filename_capture_sequence_uses_worker_gates_and_preserves_input() {

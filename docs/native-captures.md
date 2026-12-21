@@ -258,7 +258,8 @@ macOS-specific.
 | --- | --- | --- |
 | `client/00-fresh-start.png` (all OSes) | None | The window of the new process before anything is opened: Files with its places scanned, the drop target, Open Archive… and New Archive… enabled (AppKit buttons on macOS), and the empty Inspector. No archive was opened in the process. Scene 01 then opens `workspace-demo.zip` from this window; only the separate macOS outline scroll launch starts with its archive open |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
-| `01-text-preview-native-window.png`, `02-image-preview-native-window.png`, and `41-dark-staged-changes-native-window.png` (Windows) | Synthetic text, image, and staged entries | The observer verifies the foreground window, its owning process, the Win32 menu bar, and the Common Controls toolbar before recording the composited window. Client PNGs remain available for the rendered Inspector. |
+| `client/159-filtered-workspace.png` | `Documents/Guide.txt` | In the same window, dispatch the archive search command with `guide`, wait for the filtered rows to paint and select the guide again. The applied query, only visible file, verified preview, window, snapshot, selected ID, size and pane widths are checked. Clear the query before scene 61. This is a command replay. The packaged keyboard tests exercise the actual search field separately. |
+| `01-text-preview-native-window.png`, `159-filtered-workspace-native-window.png`, `02-image-preview-native-window.png`, and `41-dark-staged-changes-native-window.png` (Windows) | Synthetic text, image, and staged entries | The observer verifies the foreground window, its owning process, the Win32 menu bar, and the Common Controls toolbar before recording the composited window. Client PNGs remain available for the rendered Inspector. |
 | `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
 | `62-zoomed-workspace-native-window.png` (macOS) | `Documents/Guide.txt` | The 900-point window at 2x ArcForge UI zoom, with both panes still visible and the archive viewport at least 280 UI points wide (within one point for rounding). The controller restores the original zoom, window width, and pane widths before opening the row menu. |
 | `63-pane-motion-native-window.png` (macOS) | `Documents/Guide.txt` | The visible Sidebar toolbar item closes and reopens Files twice. The installed View menu starts closing Files, and the AppKit Command-B equivalent reverses it in motion. The visible Inspector toolbar item closes and reopens the inspector. Client metadata records pane fractions, timestamps, reserved layout space, the AppKit motion preference, the original text selection, and the restored sizes. With Reduce Motion off, each full transition must retain at least eight intermediate rendered frames and last 0.18–0.40 seconds around the 0.25-second target. With Reduce Motion on, intermediate frames fail. The full window frame shows the settled state. |
@@ -644,7 +645,8 @@ calls `/usr/sbin/screencapture -x -o -l <actual-window-id>`. It does not treat a
 eframe or winit identifier as a CoreGraphics window number. The application holds
 the same scene until this bounded attempt finishes.
 
-Successful workspace files are `01-text-preview-native-window.png`,
+Successful workspace files include `01-text-preview-native-window.png`,
+`159-filtered-workspace-native-window.png`,
 `02-image-preview-native-window.png`, and `03-empty-window-native-window.png`,
 beside `capture-run.json`. Their metadata
 says `capture_kind: native-window`, includes native chrome, and records that the

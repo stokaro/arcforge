@@ -14,6 +14,7 @@ pub(super) fn windows_scene(scene: &str) -> bool {
             scene,
             "00-fresh-start"
                 | "01-text-preview"
+                | "159-filtered-workspace"
                 | "02-image-preview"
                 | "03-empty-window"
                 | "41-dark-staged-changes"

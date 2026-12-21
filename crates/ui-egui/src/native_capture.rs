@@ -86,6 +86,7 @@ pub enum Scene {
     /// Inspector. Scene 01 then opens the demo archive from this window.
     FreshStart,
     Text,
+    FilteredWorkspace,
     CompactToolbar,
     ZoomedWorkspace,
     RestoredWorkspace,
@@ -389,6 +390,7 @@ impl Scene {
     pub const ALL: &'static [Self] = &[
         Self::FreshStart,
         Self::Text,
+        Self::FilteredWorkspace,
         Self::CompactToolbar,
         Self::ZoomedWorkspace,
         Self::RestoredWorkspace,
@@ -566,6 +568,7 @@ impl Scene {
         match self {
             Self::FreshStart => "00-fresh-start",
             Self::Text => "01-text-preview",
+            Self::FilteredWorkspace => "159-filtered-workspace",
             Self::CompactToolbar => "61-compact-toolbar",
             Self::ZoomedWorkspace => "62-zoomed-workspace",
             Self::RestoredWorkspace if cfg!(target_os = "macos") => "63-pane-motion",
@@ -733,6 +736,7 @@ impl Scene {
     pub fn entry_name(self) -> &'static str {
         match self {
             Self::Text
+            | Self::FilteredWorkspace
             | Self::CompactToolbar
             | Self::ZoomedWorkspace
             | Self::RestoredWorkspace
@@ -1527,6 +1531,17 @@ impl ArchiveWorkspace {
     /// Widths of the rendered Favorites, archive, and inspector in egui points.
     pub fn capture_pane_widths(&self) -> [f32; 3] {
         self.capture_pane_widths
+    }
+
+    /// Scene 159 records what the filter produced and what reached the screen.
+    pub fn capture_archive_filter(&self) -> (&str, Vec<&str>) {
+        let files = self
+            .capture_rows
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .filter(|path| !path.ends_with('/'))
+            .collect();
+        (&self.applied_query, files)
     }
 
     /// Bounds of the visible outline through the demo text selection,
@@ -2459,8 +2474,37 @@ impl ArchiveWorkspace {
             return Err("capture preview requires a file".into());
         }
 
-        if self.view_mode != ViewMode::Outline || !self.query.is_empty() || self.folder.is_some() {
-            return Err("capture requires the ordinary unfiltered Outline workspace".into());
+        // Use the ordinary search command in the same window and document.
+        // Clearing it for the compact view must bring back the other rows.
+        let query = if scene == Scene::FilteredWorkspace {
+            "guide"
+        } else {
+            ""
+        };
+        if self.view_mode != ViewMode::Outline || self.folder.is_some() {
+            return Err("capture requires Outline at the archive root".into());
+        }
+        if self.query != query {
+            if !matches!(scene, Scene::FilteredWorkspace | Scene::CompactToolbar)
+                || !self.toolbar_state().can_search
+            {
+                return Err("capture cannot apply the expected archive search".into());
+            }
+            self.dispatch_command(WorkspaceCommand::SearchQuery(query.to_owned()), context);
+            return Ok(None);
+        }
+        if self.applied_query != query {
+            return Err("archive search did not finish with the requested query".into());
+        }
+        if scene == Scene::FilteredWorkspace
+            && (self.capture_rows.len() != self.rows.len()
+                || self
+                    .capture_rows
+                    .iter()
+                    .zip(&self.rows)
+                    .any(|((drawn, _), row)| *drawn != super::row_full_path(&document, *row)))
+        {
+            return Ok(None);
         }
         let mut changed = false;
         for (offset, character) in scene.entry_name().char_indices() {
@@ -2495,13 +2539,16 @@ impl ArchiveWorkspace {
         if preview.preview.entry_id != entry.id || !preview.preview.crc32_verified {
             return Err("capture preview does not match the CRC-checked selection".into());
         }
-        if matches!(scene, Scene::Text | Scene::RestoredWorkspace)
-            && self.capture_preview_rows().is_none()
+        if matches!(
+            scene,
+            Scene::Text | Scene::FilteredWorkspace | Scene::RestoredWorkspace
+        ) && self.capture_preview_rows().is_none()
         {
             return Ok(None);
         }
         let image_size = match scene {
             Scene::Text
+            | Scene::FilteredWorkspace
             | Scene::CompactToolbar
             | Scene::ZoomedWorkspace
             | Scene::RestoredWorkspace
@@ -2515,6 +2562,7 @@ impl ArchiveWorkspace {
                 None
             }
             Scene::Text
+            | Scene::FilteredWorkspace
             | Scene::CompactToolbar
             | Scene::ZoomedWorkspace
             | Scene::RestoredWorkspace
