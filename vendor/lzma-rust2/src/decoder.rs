@@ -260,6 +260,8 @@ impl LiteralSubDecoder {
 }
 
 impl LengthCoder {
+    // ArcForge: Inlining length decoding helped on ARM64 only.
+    #[cfg_attr(target_arch = "aarch64", inline(always))]
     fn decode<R: RangeReader>(&mut self, pos_state: usize, rc: &mut RangeDecoder<R>) -> i32 {
         if rc.decode_bit(&mut self.choice[0]) == 0 {
             return rc

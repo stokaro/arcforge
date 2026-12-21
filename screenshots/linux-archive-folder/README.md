@@ -129,6 +129,29 @@ Launch the installed app on Field Notes.zip and press Alt+F.
 The [package check](../../research/linux-archive-folder/flatpak.md#confined-test-installation)
 also compares extracted bytes and checks the original archive.
 
+## Thumbnails in a mounted solid archive
+
+| GNOME Files 46.4 | Dolphin 23.08.5 |
+| --- | --- |
+| [![Eight PNG previews in the Files grid](20-files-solid.png)](20-files-solid.png) | [![The same eight PNG previews in the Dolphin list](21-dolphin-solid.png)](21-dolphin-solid.png) |
+
+These are complete 1280 × 820 Xvfb displays on Ubuntu 24.04 x86-64 at
+1× in the light appearance, with Openbox and separate D-Bus sessions.
+Files draws its own window controls. Dolphin uses the window manager's
+title bar. The documents and the pangolin are the contents of the PNGs.
+These frames do not test file associations. Files scales seven 64 px
+images up in its grid, so their edges look softer than the 512 px mark.
+
+The [replay](https://github.com/stokaro/arcforge/blob/17b1f81e195734c30bf7b7308917cb8be26edf71/scripts/check_solid_thumbnails.py)
+in the [Ubuntu job](https://github.com/stokaro/arcforge/actions/runs/50776187291/job/156690795437)
+used a release build of `afc` from `bab18b3e9` with diagnostic counters.
+For each manager, start with a fresh profile. Create `Designs.7z` with
+a 128 MiB member followed by the eight PNGs in one solid block.
+Mount it with `afc mount` and open **Pictures**. Enable thumbnails in
+Files and permit remote previews up to 50 MiB in Dolphin. Wait for
+all eight thumbnail cache keys, then compare the mounted files with
+the originals. See the [measurements](../../research/linux-archive-folder/README.md#thumbnails-in-a-solid-block).
+
 ## Prototype in Files and Dolphin
 
 [Study and recommendation](../../research/linux-archive-folder/README.md) ·
@@ -171,5 +194,6 @@ instead of the GVfs UDisks2 monitor; both show a FUSE mount below the home
 folder. The Dolphin Places panel shows the container's root file system as an
 unnamed device.
 
-Not covered: thumbnails (see above), Wayland sessions, a real Plasma or GNOME
-Shell session, HiDPI scales and dark themes.
+The prototype did not exercise thumbnails, Wayland sessions, a real Plasma
+or GNOME Shell session, HiDPI scales or dark themes. See the [later thumbnail
+run](#thumbnails-in-a-mounted-solid-archive) for the installed file managers.

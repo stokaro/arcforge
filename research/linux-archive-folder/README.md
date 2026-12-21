@@ -535,8 +535,8 @@ disk while the mount stays.
   member: 0.1 MiB on disk for the TAR.GZ, against 200 MiB for fuse-archive's
   default cache. A second read comes from the kernel's page cache.
 - The probe's 7z read (0.9 s) is 40% slower than libarchive's (0.64 s); the
-  same holds for `afc extract`, so the cost is in the core's LZMA2 path, not in
-  the mount.
+  [follow-up](solid/README.md) isolated that gap in the raw LZMA2 reader
+  on x86-64. Inlining length decoding reduced the cost on ARM64.
 - Every open of a compressed member of the 100,000-entry ZIP took about
   0.5 s, whichever member it was, against 4 ms in the 103-entry ZIP. The core
   starts a stream over the whole archive for each private copy
@@ -599,8 +599,8 @@ folders and opened files in the mount
   Showing the root of the 100,000-entry ZIP made Files list all 1,000
   subfolders to print "100 items" next to each; showing a folder of two
   images made it open both, which decoded the compressed one. The
-  thumbnailer itself could not run in the lab (it needs bubblewrap); on a
-  desktop it reads every image of the visible folder.
+  prototype container could not launch bubblewrap. The [later trial](#thumbnails-in-a-solid-block)
+  exercised the thumbnailer on an Ubuntu runner.
 - **Dolphin** treats every `fuse.*` mount whose source is not a `/dev` path as
   remote storage
   ([kmountpoint.cpp](https://invent.kde.org/frameworks/kio/-/blob/v6.33.0/src/core/kmountpoint.cpp#L943-952)),
@@ -620,11 +620,72 @@ folders and opened files in the mount
   extractor had opened 297 files, each costing a decode of about 0.5 s.
   Left running, it would decode the whole archive one member at a time.
 
-A mount under `$XDG_RUNTIME_DIR` avoids both indexers: neither looks there by
-default. Files' item counts and thumbnails remain for folders the user opens,
-which is wanted, but in a solid archive each thumbnail decodes the block up to
-its image. The block cache (task 4) and a limit for thumbnailer reads (task 11)
-address that.
+ArcForge mounts below `$XDG_RUNTIME_DIR`, outside the default locations
+both indexers monitor. Explicitly opening a folder can still trigger
+directory counts and thumbnail requests. In a solid archive, reaching
+the last picture can mean decoding a long prefix.
+
+### Indexing under the runtime directory
+
+Neither LocalSearch 3.11.2 nor Baloo 6.24.0 listed a directory or
+read a file on the mount in 90 seconds of observation per indexer.
+Each indexed two ordinary files in **Documents**, one present at startup
+and one added later. Searching for a third name present only inside
+the mounted ZIP returned no match.
+
+The [Ubuntu 26.04 x86-64 run](https://github.com/stokaro/arcforge/actions/runs/50782142310/job/156710936367)
+used `32e8abdb6` with counters in the FUSE callbacks and FUSE 3.18.2.
+Each [disposable session](https://github.com/stokaro/arcforge/blob/6cba1ee9b7b3b3b43575e2e5e1144b969a29f567/scripts/check_runtime_index.sh)
+kept its home and runtime directories separate. The [observer](https://github.com/stokaro/arcforge/blob/6cba1ee9b7b3b3b43575e2e5e1144b969a29f567/scripts/check_runtime_index.py)
+mounted a ZIP with 1,537 files before starting the indexer. Lookup,
+directory open, both directory read operations, file open and file read
+all stayed at zero. After stopping each indexer, reading the third file
+by its path produced one lookup, one open and two reads. The file matched
+the expected contents. Both helpers unmounted and left the ZIP unchanged.
+
+This checks the default search locations on those profiles. A user can
+still point a search tool directly at the folder.
+
+### Thumbnails in a solid block
+
+Opening **Pictures** in either manager produced all eight previews.
+The helper decoded the 128 MiB prefix once instead of eight times.
+The [full displays](../../screenshots/linux-archive-folder/README.md#thumbnails-in-a-mounted-solid-archive)
+show the result. The savings are in helper work. They do not predict
+how fast a particular file manager will show the images.
+
+| File manager | Cold fills | Helper CPU time | Bytes read by the helper | First poll with all eight thumbnails |
+| --- | ---: | ---: | ---: | ---: |
+| Files 46.4, before | 8 | 0.33 s | 1,282,902 | 2.50 s |
+| Files 46.4, after | 1 | 0.04 s | 301,747 | 2.00 s |
+| Dolphin 23.08.5, before | 8 | 0.32 s | 1,283,144 | 1.25 s |
+| Dolphin 23.08.5, after | 1 | 0.03 s | 302,671 | 1.55 s |
+
+These are single observations on separate Ubuntu 24.04 x86-64 runners.
+The [baseline](https://github.com/stokaro/arcforge/actions/runs/50753899963/job/156616863701)
+used the sources at `3efbd42d8`. The [second run](https://github.com/stokaro/arcforge/actions/runs/50776187291/job/156690795437)
+used `bab18b3e9`. Both ran the release CLI with temporary counters.
+The CPU column uses process ticks from `/proc`, sampled over the same
+roughly seven seconds as `rchar`. The byte count includes cached and
+non-disk reads. The replay polled the thumbnail cache every 250 ms.
+It did not time display refreshes. With the same images in a regular
+folder, all eight cache keys appeared at 0.50 s in Files and 0.75 s
+in Dolphin in both runs.
+
+The [fixture and observer](https://github.com/stokaro/arcforge/blob/17b1f81e195734c30bf7b7308917cb8be26edf71/scripts/check_solid_thumbnails.py)
+use one solid 7z block. Its first member repeats the bytes 0 through
+255 to fill 128 MiB. The next eight members are unmodified application
+artwork. Files launched bubblewrap 0.9.0 eight times. Dolphin had
+remote previews explicitly enabled. After the change, each session
+recorded one decoder pass for eight files, eight different thumbnail
+keys, eight byte matches on reread and a clean unmount.
+
+[Read-ahead](../../docs/architecture.md#read-only-archive-folders-on-linux)
+applies to any reader. It can include up to 16 adjacent small files
+in one directory with at most 4 MiB of payload, including the requested
+file. It skips unrelated members and leaves room for files in use.
+A later request outside that group can still need another pass.
+A full solid block cache remains separate work.
 
 ### Names and safety
 
@@ -769,7 +830,7 @@ Short titles for the epic. None of them is filed as an issue.
 11. **Thumbnailers and indexers against a mount.** Measure Files thumbnails
     (real bubblewrap) and Dolphin with previews of remote files turned on
     against a large solid archive, and limit what a thumbnailer can make the
-    helper decode.
+    helper decode. See the [measurements](#thumbnails-in-a-solid-block).
 12. **Packages for the helper.** DEB and RPM depend on fuse3, the tarball
     names it as a prerequisite, the AppImage runs the helper so that it
     outlives the window, and Flatpak and Snap builds report the command as
@@ -789,8 +850,9 @@ Short titles for the epic. None of them is filed as an issue.
 17. **7z from afc in KIO.** Find out why KArchive's 7z reader returns another
     member's bytes for a solid 7z written by `afc`, and fix the writer or
     report the reader bug.
-18. **LZMA2 decoding speed.** The core decoded the solid 7z 40% slower than
-    libarchive; measure where the time goes, as a separate speed task.
+18. **LZMA2 decoding speed.** The [paired measurements](solid/README.md)
+    separate the raw stream, archive reader and file-manager costs. The
+    x86-64 gap remains in the raw decoder.
 19. **Optional KIO worker for Dolphin.** Only if the mount is not enough: a
     separate LGPL C++ worker that asks the helper over D-Bus, for users who
     turn on "Browse compressed files as folders".
