@@ -19,11 +19,15 @@ using System.Text;
 public static class FolderVerb {
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int AssocQueryStringW(int flags, int kind, string association, string extra, StringBuilder value, ref uint size);
-    public static string DefaultCommand(string extension) {
-        uint size = 2048;
+    public static string Association(string extension, bool program) {
+        const int AssocStrCommand = 1, AssocStrProgId = 20;
+        uint size = 32768;
         var value = new StringBuilder((int)size);
-        int result = AssocQueryStringW(0, 1, extension, null, value, ref size);
-        return result == 0 ? value.ToString() : string.Format("<0x{0:x8}>", result);
+        int result = AssocQueryStringW(0, program ? AssocStrProgId : AssocStrCommand,
+            extension, null, value, ref size);
+        if (result == 0 && value.Length != 0) return value.ToString();
+        // Delegated Shell verbs can have a ProgID without a command line.
+        return string.Format("<0x{0:x8}>", result);
     }
     [ComImport, Guid("a08ce4d0-fa25-44ab-b57c-c7b1c323e0b9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ICommand {
@@ -77,17 +81,31 @@ public static class FolderVerb {
 }
 '@
 
+function Read-Association([string]$Extension) {
+    $program = [FolderVerb]::Association($Extension, $true)
+    $command = [FolderVerb]::Association($Extension, $false)
+    $hasProgram = $program -notlike '<0x*>'
+    $hasCommand = $command -notlike '<0x*>'
+    Write-Host "$Extension has a ProgID: $hasProgram, a command line: $hasCommand"
+    if (-not ($hasProgram -or $hasCommand)) {
+        throw "Cannot verify the default app for $Extension (ProgID $program, command $command)."
+    }
+    return @{ Program = $program; Command = $command }
+}
+
 function Assert-DefaultCommands($Expected) {
     foreach ($extension in $Expected.Keys) {
-        if ([FolderVerb]::DefaultCommand($extension) -cne $Expected[$extension]) {
-            throw "The default command for $extension changed."
+        $current = Read-Association $extension
+        if ($current.Program -cne $Expected[$extension].Program -or
+            $current.Command -cne $Expected[$extension].Command) {
+            throw "The default app for $extension changed."
         }
     }
 }
 
 $defaults = @{}
 foreach ($extension in @('.zip', '.7z', '.tar')) {
-    $defaults[$extension] = [FolderVerb]::DefaultCommand($extension)
+    $defaults[$extension] = Read-Association $extension
 }
 $nonce = [guid]::NewGuid().ToString('N')
 $work = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP "ArcForge-shell-$nonce")).FullName
