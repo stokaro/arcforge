@@ -7,57 +7,14 @@ if ($identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 
     throw 'The shell checks require a standard user.'
 }
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 public static class FolderPhoto {
-    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IItem {
-        void BindToHandler(IntPtr context, ref Guid handler, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object result);
-        void GetParent(out IItem item);
-        void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name);
-    }
     [ComImport, Guid("e357fccd-a995-4576-b01f-234630154e96"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IProvider {
         void GetThumbnail(uint edge, out IntPtr bitmap, out uint alpha);
-    }
-    [ComImport, Guid("dfd3b6b5-c10c-4be9-85f6-a66969f402f6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IBrowser {
-        void Initialize(IntPtr parent, ref Bounds rect, IntPtr settings);
-        void Destroy();
-        void SetRect();
-        void SetPropertyBag();
-        void SetEmptyText();
-        void SetFolderSettings();
-        void Advise();
-        void Unadvise();
-        void SetOptions(uint options);
-        void GetOptions();
-        void BrowseToIDList();
-        void BrowseToObject([MarshalAs(UnmanagedType.IUnknown)] object target, uint flags);
-        void FillFromObject();
-        void RemoveAll();
-        void GetCurrentView(ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IView view);
-    }
-    [StructLayout(LayoutKind.Sequential)] struct Bounds { public int left, top, right, bottom; }
-    [ComImport, Guid("cde725b0-ccc9-4519-917e-325d72fab4ce"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IView {
-        void GetCurrentViewMode();
-        void SetCurrentViewMode();
-        void GetFolder();
-        void Item();
-        void ItemCount(uint flags, out int count);
-        void Items(uint flags, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out ISelection items);
-    }
-    [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ISelection {
-        void BindToHandler();
-        void GetPropertyStore();
-        void GetPropertyDescriptionList();
-        void GetAttributes();
-        void GetCount(out uint count);
-        void GetItemAt(uint index, out IItem item);
     }
     [ComImport, Guid("b824b49d-22ac-4161-ac8a-9916e8fa3f7f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IInitializeWithStream {
@@ -67,110 +24,7 @@ public static class FolderPhoto {
     static extern void SHCreateStreamOnFileW(string path, uint flags, out System.Runtime.InteropServices.ComTypes.IStream stream);
     [DllImport("shlwapi.dll", CharSet=CharSet.Unicode, PreserveSig=false)]
     static extern void AssocQueryStringW(uint flags, uint kind, string suffix, string extra, System.Text.StringBuilder clsid, ref uint count);
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig=false)]
-    static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid,
-        [MarshalAs(UnmanagedType.Interface)] out IItem item);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr bitmap);
-    static IItem Parse(string path) {
-        IItem item;
-        Guid id = typeof(IItem).GUID;
-        SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out item);
-        return item;
-    }
-    static bool Matches(IView view, string expected) {
-        const uint all = 2; // SVGIO_ALLVIEW
-        int total;
-        view.ItemCount(all, out total);
-        if (total <= 0) return false;
-        Guid iid = typeof(ISelection).GUID;
-        ISelection items;
-        view.Items(all, ref iid, out items);
-        try {
-            uint count;
-            items.GetCount(out count);
-            for (uint i = 0; i < count; ++i) {
-                IItem item;
-                items.GetItemAt(i, out item);
-                try {
-                    string name;
-                    item.GetDisplayName(0x80058000, out name);
-                    if (String.Equals(name, expected, StringComparison.OrdinalIgnoreCase)) return true;
-                } finally { Marshal.ReleaseComObject(item); }
-            }
-            return false;
-        } finally { Marshal.ReleaseComObject(items); }
-    }
-    public static bool Search(string url, string expected) {
-        // A search folder only starts enumerating when a Shell view hosts it.
-        // Use the standard user's own view, never the runner's Explorer process.
-        System.Windows.Forms.Application.SetUnhandledExceptionMode(
-            System.Windows.Forms.UnhandledExceptionMode.ThrowException);
-        using (var form = new System.Windows.Forms.Form()) {
-            form.Text = "Archive folder search";
-            form.ClientSize = new Size(720, 440);
-            Console.WriteLine("Showing the Shell browser window.");
-            form.Show();
-            var rect = new Bounds { right = 720, bottom = 440 };
-            var browser = (IBrowser)Activator.CreateInstance(Type.GetTypeFromCLSID(
-                new Guid("71f96385-ddd6-48d3-a0c1-ae06e8b055fb")));
-            Console.WriteLine("Created the Shell browser, parsing the query.");
-            IItem folder = Parse(url);
-            // Start one level up. The sought file must not be in the first
-            // view. Only the second, asynchronous navigation runs a query.
-            string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(expected));
-            IItem parent = Parse(root);
-            IView view = null;
-            bool initialized = false;
-            try {
-                Console.WriteLine("Initializing the Shell browser.");
-                browser.Initialize(form.Handle, ref rect, IntPtr.Zero);
-                initialized = true;
-                browser.SetOptions(0x80);
-                Console.WriteLine("Opening the standard account's Explorer window.");
-                browser.BrowseToObject(parent, 0);
-                Guid id = typeof(IView).GUID;
-                var wait = System.Diagnostics.Stopwatch.StartNew();
-                bool searching = false;
-                int nextReport = 0;
-                while (wait.ElapsedMilliseconds < 30000) {
-                    System.Windows.Forms.Application.DoEvents();
-                    browser.GetCurrentView(ref id, out view);
-                    if (searching) {
-                        if (wait.ElapsedMilliseconds >= nextReport) {
-                            int count;
-                            view.ItemCount(2, out count);
-                            Console.WriteLine("Windows Search view contains " + count + " items.");
-                            nextReport += 5000;
-                        }
-                        if (Matches(view, expected)) return true;
-                    }
-                    if (!searching && Matches(view, System.IO.Path.Combine(root, "Pangolin.png"))) {
-                        if (Matches(view, expected)) throw new InvalidOperationException("The file was visible before Search.");
-                        Console.WriteLine("Saw the image in Explorer. Starting the scoped Windows search.");
-                        // Release the first view before asking the browser to replace it.
-                        Marshal.ReleaseComObject(view);
-                        view = null;
-                        browser.BrowseToObject(folder, 0);
-                        Console.WriteLine("Windows Search navigation returned.");
-                        searching = true;
-                        continue;
-                    }
-                    Marshal.ReleaseComObject(view);
-                    view = null;
-                    System.Threading.Thread.Sleep(125);
-                }
-                return false;
-            } finally {
-                if (view != null) Marshal.ReleaseComObject(view);
-                Console.WriteLine("Closing the Shell browser.");
-                if (initialized) browser.Destroy();
-                Console.WriteLine("Shell browser closed.");
-                Marshal.ReleaseComObject(browser);
-                Marshal.ReleaseComObject(parent);
-                Marshal.ReleaseComObject(folder);
-            }
-        }
-    }
     public static int Thumbnail(string path) {
         System.Runtime.InteropServices.ComTypes.IStream stream = null;
         IProvider provider = null;
@@ -219,11 +73,39 @@ try {
     Write-Host "Photo thumbnail request failed: $_"
 }
 
-# A scoped shell search can run without adding the directory to the
-# permanent index. A successful result must be the projected path.
-$scope = $Path
-$expected = Join-Path $scope 'Notes\Welcome.txt'
-$url = 'search-ms:query=Welcome&crumb=location:' + [Uri]::EscapeDataString($scope)
-if (-not [FolderPhoto]::Search($url, $expected)) { throw 'Windows Search did not return the projected member.' }
+# Explorer's interactive query runs in the separate desktop replay.
+# Search this exact folder from the standard account with Windows Search
+# AQS as well. Do not opt a private archive into persistent indexing.
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$folderType = [Windows.Storage.StorageFolder,Windows.Storage,ContentType=WindowsRuntime]
+$fileType = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$filesType = [type]::GetType('System.Collections.Generic.IReadOnlyList`1').MakeGenericType($fileType)
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Length -eq 1 -and
+    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+} | Select-Object -First 1
+function Read-SearchOperation($Operation, [type]$ResultType) {
+    $task = $asTask.MakeGenericMethod($ResultType).Invoke($null, @($Operation))
+    if (-not $task.Wait(15000)) { throw 'Windows Storage Search timed out.' }
+    return ,$task.GetAwaiter().GetResult()
+}
+$folder = Read-SearchOperation ($folderType::GetFolderFromPathAsync($Path)) $folderType
+foreach ($query in 'Welcome.txt', 'Absent.txt') {
+    $options = [Windows.Storage.Search.QueryOptions,Windows.Storage.Search,ContentType=WindowsRuntime]::new()
+    $options.FolderDepth = [Windows.Storage.Search.FolderDepth,Windows.Storage.Search,ContentType=WindowsRuntime]::Deep
+    $options.IndexerOption = [Windows.Storage.Search.IndexerOption,Windows.Storage.Search,ContentType=WindowsRuntime]::UseIndexerWhenAvailable
+    $options.ApplicationSearchFilter = 'System.FileName:="' + $query + '"'
+    $result = $folder.CreateFileQueryWithOptions($options)
+    $found = Read-SearchOperation ($result.GetFilesAsync()) $filesType
+    Write-Host "Windows Search AQS for $query found $($found.Count) files."
+    if ($query -eq 'Absent.txt') {
+        if ($found.Count -ne 0) { throw 'The negative query returned files.' }
+    } else {
+        $expected = Join-Path $Path 'Notes\Welcome.txt'
+        if ($found.Count -ne 1 -or $found[0].Path -ne $expected) {
+            throw 'Windows Search did not return the projected member.'
+        }
+    }
+}
 Write-Host 'Windows Search found the expected path as a standard user.'
 if ($photoError) { throw $photoError }

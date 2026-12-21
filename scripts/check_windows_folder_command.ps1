@@ -101,38 +101,43 @@ try {
     $package = Get-AppxPackage -Name $build.Name
     if ($package.Publisher -ne $subject) { throw 'Unexpected package publisher.' }
     Write-Host "Registered the Windows command on $((Get-CimInstance Win32_OperatingSystem).Caption)."
-    # Exercise the helper from the same package identity and inspect its
-    # actual path before handing the item to the out-of-process command.
-    $startInfo = New-Object Diagnostics.ProcessStartInfo($exe, '--archive-folder-helper')
-    $startInfo.UseShellExecute = $false
-    $startInfo.RedirectStandardInput = $true
-    $startInfo.RedirectStandardOutput = $true
-    $startInfo.RedirectStandardError = $true
-    $staged = [Diagnostics.Process]::Start($startInfo)
-    $diagnostic = $staged.StandardError.ReadToEndAsync()
-    try {
-        # Use the same UTF-8 bytes and newline as the desktop client,
-        # independent of the current PowerShell console encoding.
-        $message = [Text.Encoding]::UTF8.GetBytes((@{open=$archive} | ConvertTo-Json -Compress) + [char]10)
-        $staged.StandardInput.BaseStream.Write($message, 0, $message.Length)
-        $staged.StandardInput.BaseStream.Flush()
-        $answer = $staged.StandardOutput.ReadLineAsync()
-        if (-not $answer.Wait(20000)) { throw 'The packaged helper did not reply.' }
-        $reply = if ($answer.Result) { $answer.Result | ConvertFrom-Json }
-        if (-not $reply) {
-            Write-Host 'The staged helper closed its output before replying.'
-        } elseif ($reply.PSObject.Properties['error']) {
-            Write-Host "Packaged folder helper error: $($reply.error)"
-        } else {
-            Write-Host "Packaged helper view matches the expected LocalAppData path: $($reply.path -eq $view)"
-            if ($reply.path -ne $view) { Write-Host "Helper folder: $($reply.path)" }
-        }
-    } finally {
-        if (-not $staged.HasExited) { $staged.StandardInput.Close() }
-        if (-not $staged.WaitForExit(20000)) { throw 'The packaged helper did not close.' }
-        Write-Host ("Packaged helper exit code 0x{0:X8}." -f $staged.ExitCode)
-        if ($diagnostic.Wait(2000) -and $diagnostic.Result) { Write-Host $diagnostic.Result }
-    }
+    # Use the same binary pipe as the desktop. Windows PowerShell can
+    # prepend a BOM to the stream when it initializes a StreamWriter.
+    $client = Join-Path $work 'helper.py'
+    @'
+import json
+import subprocess
+import sys
+import threading
+
+def inspect(executable, label):
+    proc = subprocess.Popen([executable, "--archive-folder-helper"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    timer = threading.Timer(25, proc.kill)
+    timer.start()
+    try:
+        for record in ({"list": True}, {"open": sys.argv[3]}):
+            proc.stdin.write(json.dumps(record).encode("utf-8") + b"\n")
+            proc.stdin.flush()
+            reply = proc.stdout.readline()
+            if not reply:
+                print(label, "no reply")
+                break
+            print(label, "helper reply", reply.decode("utf-8").strip())
+        proc.stdin.close()
+        proc.wait(timeout=30)
+        print(label, "helper exit code", proc.returncode, proc.stderr.read().decode("utf-8", "replace"))
+    finally:
+        timer.cancel()
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+
+inspect(sys.argv[1], "Plain")
+inspect(sys.argv[2], "Packaged")
+'@ | Set-Content -LiteralPath $client -Encoding UTF8
+    & python.exe -IBu $client (Resolve-Path -LiteralPath $Application).Path $exe $archive
+    if ($LASTEXITCODE) { throw 'The packaged helper check failed.' }
     [FolderVerb]::Check("$sample\Read me.txt", $false)
     [FolderVerb]::Check($archive, $true)
     $shell = New-Object -ComObject Shell.Application
@@ -162,18 +167,37 @@ try {
         foreach ($candidate in @($shell.Windows())) {
             try { Write-Host "Shell window: $($candidate.LocationName)" } catch { continue }
         }
-        Add-Type -AssemblyName System.Drawing
-        Add-Type -AssemblyName System.Windows.Forms
-        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $bitmap = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
-        try {
-            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-            try {
-                $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-                $null = [IO.Directory]::CreateDirectory("$env:RUNNER_TEMP\folder-ui")
-                $bitmap.Save("$env:RUNNER_TEMP\folder-ui\command-failed.png", [Drawing.Imaging.ImageFormat]::Png)
-            } finally { $graphics.Dispose() }
-        } finally { $bitmap.Dispose() }
+        $arc = Get-Process -Name arcforge -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne [IntPtr]::Zero } |
+            Select-Object -First 1
+        if ($arc) {
+            Add-Type -AssemblyName System.Drawing
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FolderFrame {
+    [StructLayout(LayoutKind.Sequential)] public struct Bounds { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr bitmap, uint flags);
+}
+'@
+            $bounds = New-Object FolderFrame+Bounds
+            if ([FolderFrame]::GetWindowRect($arc.MainWindowHandle,[ref]$bounds)) {
+                $bitmap = New-Object System.Drawing.Bitmap(($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top))
+                try {
+                    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+                    try {
+                        $hdc = $graphics.GetHdc()
+                        try { $saved = [FolderFrame]::PrintWindow($arc.MainWindowHandle,$hdc,2) }
+                        finally { $graphics.ReleaseHdc($hdc) }
+                    } finally { $graphics.Dispose() }
+                    if ($saved) {
+                        $null = [IO.Directory]::CreateDirectory("$env:RUNNER_TEMP\folder-ui")
+                        $bitmap.Save("$env:RUNNER_TEMP\folder-ui\command-failed.png", [Drawing.Imaging.ImageFormat]::Png)
+                    }
+                } finally { $bitmap.Dispose() }
+            }
+        }
         Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start.AddSeconds(-5)} -ErrorAction SilentlyContinue |
             Where-Object { $_.Id -in 1000,1001 -and $_.Message -match 'arcforge.exe' } |
             ForEach-Object { Write-Host ($_.Message.Split([char]10)[0..5] -join ' ') }
