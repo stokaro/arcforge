@@ -28,7 +28,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxinerama1 libglx-mesa0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
             libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libadwaita-1-dev dbus-x11 fonts-cantarell \
-            fuse3 nautilus gvfs-backends dbus-bin xdg-desktop-portal xdg-desktop-portal-gtk \
+            adwaita-icon-theme shared-mime-info librsvg2-common fuse3 nautilus gvfs-backends dbus-bin xdg-desktop-portal xdg-desktop-portal-gtk \
             xvfb xauth xdotool x11-utils openbox wayland-utils imagemagick tesseract-ocr \
             python3-gi gir1.2-gtk-4.0 python3-pyatspi python3-xlib at-spi2-core
           dpkg-query -W nautilus gvfs-backends fuse3
@@ -36,6 +36,8 @@ jobs:
           uname -r
           test "$(id -u)" != 0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
       - name: Build ArcForge and afc with the pinned compiler
         run: |
           rustup toolchain install 1.100.1 --profile minimal
@@ -46,7 +48,9 @@ jobs:
         env:
           ARCFORGE_REPLAY_SCREEN: 1400x940
         run: |
-          timeout 160 bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" "$RUNNER_TEMP/ArchiveFolders" "$GITHUB_SHA" check_x11_archive_folders.py
+          root=$(mktemp -d)
+          trap 'mkdir -p "$RUNNER_TEMP/ArchiveFolders"; test ! -d "$root/replay/flow" || cp -r "$root/replay/flow" "$RUNNER_TEMP/ArchiveFolders/"' EXIT
+          timeout 160 bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" "$root/replay" "$GITHUB_SHA" check_x11_archive_folders.py
       - name: Try x-gvfs-show on a throwaway helper, leaving the product unchanged
         if: always() && !cancelled() && hashFiles('target/debug/arcforge') != ''
         env:

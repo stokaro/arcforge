@@ -84,13 +84,36 @@ def run(program, output, source):
             if (path / "Notes.txt").is_file():
                 return path
 
-    def files_window():
-        for app in desktop:
-            if "nautilus" in (app.name or "").lower() or app.name == "Files":
-                labels = set(item.name for item in walk(app))
-                if all(any(label and name in label for label in labels)
-                       for name in ("Budget.csv", "Notes.txt")):
-                    return True
+    def files_window(folder):
+        # The launcher owns a separate top-level window. It can recycle
+        # one already showing the folder after another ShowFolders call.
+        found = subprocess.run(
+            ["xdotool", "search", "--onlyvisible", "--name", "^" + folder.name + "$"],
+            text=True, capture_output=True, timeout=7)
+        if found.returncode == 0:
+            return found.stdout.splitlines()[-1]
+        assert found.returncode == 1, found.stderr
+
+    def close_files(folder):
+        window = files_window(folder)
+        if window:
+            xdotool("windowactivate", "--sync", window)
+            keys("ctrl+w")
+            wait("leaving the open directory", lambda: not files_window(folder))
+
+    def verify_names(folder):
+        # GTK's grid items are deeper than the ArcForge table and some
+        # GTK versions expose only the frame to AT-SPI. Read the actual
+        # visible window, never the ArcForge listing in the background.
+        frame = output / "files.png"
+        subprocess.run(["import", "-window", files_window(folder), str(frame)],
+                       check=True, timeout=8)
+        text = subprocess.check_output([
+            "tesseract", str(frame), "stdout", "--psm", "11"
+        ], text=True, timeout=10)
+        (output / "files.txt").write_text(text)
+        folded = "".join(text.lower().split())
+        return "notes.txt" in folded and "budget.csv" in folded
 
     def activate():
         xdotool("windowactivate", "--sync", window)
@@ -107,7 +130,8 @@ def run(program, output, source):
         assert (folder / "Research/Guide.md").read_text() == "Field Notes — Research/Guide.md\n"
         wait("ShowFolders on the session bus",
              lambda: (output / "show.log").read_text().count(folder.as_uri()) >= requests)
-        wait("GNOME Files showing the archive", files_window)
+        wait("GNOME Files showing the archive", lambda: files_window(folder))
+        wait("the names in Files", lambda: verify_names(folder))
         print("Verified the exact ShowFolders URI and two visible names in Files.", flush=True)
 
     def check_live():
@@ -123,6 +147,7 @@ def run(program, output, source):
         xdotool("click", "1")
         inspect(folder, 2)
         assert opened() == folder
+        close_files(folder)
         visit_menu("Unmount")
         step("04-unmount")
         xdotool("click", "1")
@@ -139,6 +164,7 @@ def run(program, output, source):
         assert proc.wait(timeout=12) == 0
         assert opened() == other
         assert (other / "Notes.txt").read_text() == "Field Notes — Notes.txt\n"
+        close_files(other)
         assert manage("--unmount", other)["unmounted"] == str(other)
         wait("the last folder to leave", lambda: not folders() and not other.exists())
         (output / "replay.json").write_text(json.dumps({
@@ -186,6 +212,8 @@ def run(program, output, source):
             else:
                 check_live()
         except Exception:
+            import traceback
+            traceback.print_exc()
             diagnostics()
             with (output / "windows.txt").open("w") as stream:
                 for app in desktop:
@@ -204,7 +232,8 @@ def run(program, output, source):
                 monitor.wait(timeout=5)
                 for item in folders():
                     if item["archive"] == archive.name:
-                        manage("--unmount", item["path"])
+                        close_files(Path(item["path"]))
+                        subprocess.run([cli, "mount", "--unmount", item["path"]], env=env, timeout=16)
     assert archive.read_bytes() == before
 
 
