@@ -9,6 +9,15 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'This replay needs a disposable GitHub-hosted desktop.'
 }
 
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WorkshopFrame {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
+}
+'@
+
 $folder = (Resolve-Path -LiteralPath $Stage).Path
 $answers = Join-Path $folder 'answers.jsonl'
 $app = Start-Process -FilePath "$folder/arcforge.exe" -WorkingDirectory $folder -PassThru `
@@ -40,8 +49,13 @@ try {
         }
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window
     }
-    [ArcForgeDesktop]::MoveIntoView($window)
-    Start-Sleep -Milliseconds 1600
+    $area = [System.Windows.Forms.Screen]::FromHandle($window).WorkingArea
+    if (-not [WorkshopFrame]::MoveWindow($window, $area.Left + 8, $area.Top + 8,
+        [Math]::Min(1280, $area.Width - 16), [Math]::Min(800, $area.Height - 16), $true)) {
+        throw 'Cannot fit the workspace above the taskbar.'
+    }
+    # Allow the hosted desktop's AutoPlay notification to leave the window.
+    Start-Sleep -Seconds 9
     $bounds = [ArcForgeDesktop]::FrameBounds($window)
     Write-Host ([ArcForgeDesktop]::Describe($app.Id) -join ', ')
     $scale = [ArcForgeDesktop]::GetDpiForWindow($window) / 96.0
@@ -64,7 +78,13 @@ try {
             Send-Chord $app.Id $key
             $count++
             $null = Wait-For 'the chosen action' {
-                (Test-Path -LiteralPath $answers) -and ([IO.File]::ReadAllLines($answers).Length -eq $count)
+                # The presenter keeps the file open for writing between dialogs.
+                $source = [IO.File]::Open($answers, 'Open', 'Read', 'ReadWrite')
+                try {
+                    $reader = [IO.StreamReader]::new($source)
+                    try { ([regex]::Matches($reader.ReadToEnd(), "\n").Count -eq $count) }
+                    finally { $reader.Dispose() }
+                } finally { $source.Dispose() }
             }
         }
     }
