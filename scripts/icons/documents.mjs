@@ -18,7 +18,7 @@ const alphabet = {
     4: 'M5.5 10V0L0 7H7', 7: 'M0 0H7L2 10', '+': 'M0 5H7M3.5 1.5V8.5',
 };
 
-function lettering(text) {
+export function letterPaths(text) {
     const gap = 4;
     let x = 0;
     const paths = [...text].map(letter => {
@@ -27,10 +27,14 @@ function lettering(text) {
         x += ({I: 0, M: 8, W: 10, L: 6}[letter] ?? 7) + gap;
         return item;
     });
-    const width = x - gap;
+    return {paths: paths.join(''), width: x - gap};
+}
+
+function lettering(text) {
+    const {paths, width} = letterPaths(text);
     const scale = Math.min(2.04, 78 / (width + 2));
     return `<g transform="translate(64 100.5) scale(${scale.toFixed(3)}) translate(${-width / 2} -5)"
-        fill="none" stroke="#fff" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round">${paths.join('')}</g>`;
+        fill="none" stroke="#fff" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round">${paths}</g>`;
 }
 
 const tar = {

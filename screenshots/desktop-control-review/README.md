@@ -1,8 +1,8 @@
 # Desktop controls in an archive workflow
 
-[Review #680](https://github.com/stokaro/arcforge/issues/680) · December 20, 2026 · [Earlier workspace states](../workspace-native-states/README.md) · [Keyboard checks](../../docs/verification/native-controls.md)
+[Review #680](https://github.com/stokaro/arcforge/issues/680) · December 20–21, 2026 · [Earlier workspace states](../workspace-native-states/README.md) · [Keyboard checks](../../docs/verification/native-controls.md)
 
-The same two files exercise the Inspector, filename controls and extraction dialogs on four desktops. Open any link at the original resolution to compare text, focus, selection and spacing. Each frame includes the real window frame and desktop. A dash means that the review did not ask for a separate frame on that system.
+The same two files exercise the Inspector, filename controls and extraction dialogs on four desktops. Open any link at the original resolution to compare text, focus, selection and spacing. Unless noted, each capture includes the native window frame and desktop. A dash means that the review did not ask for a separate frame on that system.
 
 ## Quick comparison
 
@@ -31,6 +31,34 @@ The 150% and 200% frames show the second display at 2560 × 1440. Each run selec
 
 ### Scan results after the change
 
+These frames show a successful scan of the same damaged ZIP on three
+systems. The red line names the damage. The next line reports 14 recovered
+entries and read-only access. The Info tab explains why saving is unavailable
+and what has been verified so far. A completed scan does not establish that
+every entry's payload is intact.
+
+| macOS 26.7.3 | Windows 11 | Ubuntu 24.04 |
+| --- | --- | --- |
+| [![Archive warning on macOS](macos/26-damage-warning.png)](macos/26-damage-warning.png) | [![Archive warning on Windows](windows/34-damage-warning.png)](windows/34-damage-warning.png) | [![Archive warning on Linux](linux-x11/01-damage-warning.png)](linux-x11/01-damage-warning.png) |
+
+[Run 50696125769](https://github.com/stokaro/arcforge/actions/runs/50696125769)
+built the clean GitHub test merge `3185e8e65` for PR head `707d5a635`.
+To reproduce on a native desktop, run [the capture command](../../docs/native-captures.md#run-and-inspect)
+and inspect scene 65. The harness cuts `workspace-demo.zip` at its central
+directory (byte 3,134), opens the result as `Download.zip`, scans the
+local headers and selects Info. The readiness record checks that the
+workspace has a damage warning and no pending command error.
+
+All three debug builds used `native-capture` on ARM64, a light
+appearance and 1× scale. The 1280 × 800 Mac capture includes the native
+window and uses Metal. Windows shows the 960 × 640 client area on an isolated Win32 desktop (build 26200.10251). Linux shows the 1280 × 800 client area
+under Xvfb with Openbox and Mesa software OpenGL. The file list and both
+status lines fit on each platform. These frames do not test high DPI.
+
+### Scan results before owner review
+
+On December 20, 2026 the owner chose to retain the red warning that the archive directory is missing or damaged. Show it alongside the count and read-only status. Keep the early stop visible too. The frames below document the earlier version with the count alone.
+
 | State | macOS | Windows | GNOME | Plasma |
 | --- | --- | --- | --- | --- |
 | All complete headers | [Complete scan](macos/20-success.png) · [Details](macos/21-scan-info.png) | [Complete scan](windows/28-success.png) · [Details](windows/29-scan-info.png) | [Complete scan](linux-gnome/33-success.png) · [Details](linux-gnome/34-scan-info.png) | [Complete scan](linux-kde/33-success.png) · [Details](linux-kde/34-scan-info.png) |
@@ -41,6 +69,8 @@ At `457f8d1e9`, the status row shows two recovered entries and the read-only sta
 The Mac frames use an ad hoc Free release in a fresh macOS 26.6.2 VM. The Linux frames use the two Ubuntu sessions and build command below. Repeat with `Recovery.zip` and `Partial.zip`. The Windows frames come from the [installed ARM64 package](https://github.com/stokaro/arcforge/actions/runs/50640841638) at `7ff2c2b50` on Windows 11 Enterprise 25H2, build 26200.10251. The [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50645700330) used the light appearance at 1024 × 768 and 96 dpi. It checked the status row through UI Automation and verified both inputs after closing.
 
 ### Two existing files after the wording change
+
+On December 20, 2026 the owner approved “Choose an action” and “1 of 2 chosen” on Windows and macOS with each system’s own control sizes and layout.
 
 | State | macOS | Windows |
 | --- | --- | --- |
@@ -58,7 +88,7 @@ The Mac screenshots show the system sheet in the Full build at `275fecfd4` on ma
 - **Windows settings and commands.** In General and Toolbar, captions and controls use the page background in both standard and contrast appearances. Ctrl+Shift+P opens Find a Command, which replaced Command Availability. Tab to the list, press End to reach the final command, then press Escape. The last row remains visible above the action buttons.
 - **Empty workspace.** Open and New have equal button outlines. Compare the sentence case on Windows with the capitalization used by the Linux desktop.
 - **Inspector.** At narrow widths the Mac previously put “bytes)” on its own line. The compact layout now keeps the number and unit together. The Info and File captures show the selected tab and the corresponding contents after the click. A static image cannot establish frame timing.
-- **Recovery.** In these baseline captures a successful scan repeats the explanatory text from the Inspector in a red band. Both files were recovered. This looks like a failure even though the recovered listing is usable.
+- **Recovery.** The current status names the damage in red and gives the recovered count and read-only state on a separate line. The older two-file and partial scans above show the earlier presentation.
 
 ## Reproduce the review
 

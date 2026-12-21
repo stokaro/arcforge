@@ -4,6 +4,8 @@
 //! crate README for the audited Win32 boundary.
 
 #[cfg(any(windows, test))]
+mod archive_icons;
+#[cfg(any(windows, test))]
 mod form_sync;
 #[cfg(any(windows, test))]
 mod password_dialog;
@@ -12,6 +14,16 @@ mod save_name;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod windows;
+
+#[cfg(windows)]
+pub use archive_icons::Style as ArchiveIconStyle;
+
+/// Read or change this per-user installation's icon family. Returns None
+/// for mixed styles. Call on a worker thread.
+#[cfg(windows)]
+pub fn archive_icons(choice: Option<ArchiveIconStyle>) -> Result<Option<ArchiveIconStyle>, String> {
+    windows::archive_icons::archive_icons(choice)
+}
 
 #[cfg(windows)]
 pub use windows::desktop_open;

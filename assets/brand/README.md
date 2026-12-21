@@ -4,7 +4,7 @@
 
 ![ArcForge](guide/logos/horizontal-color.svg)
 
-The project owner approved this first edition on December 20, 2026. The mark is **15, Curl**. A sleeping orange pangolin curls into a compact ball and a gold pull closes the archive. Keep the nose on the left, the pull at the top and the spaces between the plates clear. The guide covers the companion, document system, lettering and website language. Check product claims against the actual release before publication. The previous Thaw, Crystal Clear and Monolith designs remain historical studies.
+The project owner approved this first edition on December 20, 2026. The mark is **15, Curl**. A sleeping orange pangolin curls into a compact ball and a gold pull closes the archive. Keep the nose on the left, the pull at the top and the spaces between the plates clear. The owner also selected the teal pangolin for Unpacker Free and document icons by format on December 20, 2026. Keep square Breeze documents as an optional KDE theme. The guide covers the companion, document system, lettering and website language. Check product claims against the actual release before publication. The previous Thaw, Crystal Clear and Monolith designs remain historical studies.
 
 ## Read and use the guide
 
@@ -40,6 +40,25 @@ node scripts/generate_app_icons.mjs --llvm-rc /path/to/llvm-rc
 ```
 
 The first command creates a searchable offline gallery, masters and per-size exports. The second regenerates the shipping files. The kit includes a 17-size Windows ICO from 16 to 256 px, the standard macOS 1× and 2× iconset representations, scalable Linux artwork, favicons, and four SVG drawings for every suffix. Open `index.html` in the kit to inspect the results. The gallery selects the drawing by its width in CSS pixels (small below 32, compact at 32, medium at 48 and full at 96). The browser renders the vector at the display’s pixel density. The PNG files retain their exact pixel dimensions for export. The browser-tab ICO intentionally contains only the small sizes.
+
+## Windows File Explorer
+
+Zipped folders are the Windows default. To switch to the paper artwork on a
+per-user installation, choose **Settings → Formats → File Explorer icons →
+Documents**. The orange Curl above the zipper identifies the app.
+The format label keeps the document palette. Small sizes use a larger Curl
+and a simpler zipper.
+
+```sh
+node scripts/generate_app_icons.mjs --windows-folders /path/to/ArcForge-Windows-Folders
+node --test scripts/icons/windows-folders.test.mjs
+```
+
+Open `index.html` in the output directory or `Windows/index.html` in the full
+kit. Each extension has its own exports. **Installed in Windows** groups
+aliases under the primary extension of the registered file type. For example,
+the individual TGZ drawing is available for design work, while Windows shares
+the TAR icon across this family. Changing an icon never chooses a default app.
 
 ## Optional Linux icon themes
 

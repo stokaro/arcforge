@@ -2191,6 +2191,7 @@ fn scene_metadata(
             value["implementation"] = json!(info.implementation);
             value["unavailable_reasons"] = json!(info.reasons);
             value["document_dirty"] = json!(info.dirty);
+            value["damage_warning"] = json!(info.damage_warning);
             value["workspace_status"] = json!(info.status);
             value["workspace_error"] = json!(info.error);
         }

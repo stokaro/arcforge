@@ -90,6 +90,7 @@ pub enum FormUpdate {
 pub(super) struct Forms {
     host: FormHost,
     settings: Option<settings::State>,
+    icons: settings::icons::State,
     activity: Option<activity::State>,
     commands: Option<commands::State>,
     filter: Option<filter::State>,
@@ -246,6 +247,14 @@ impl ArchiveWorkspace {
         true
     }
 
+    pub(super) fn poll_closed_icon_change(&mut self, context: &egui::Context) {
+        if self.forms.settings.is_none()
+            && let Some(message) = self.forms.icons.after_close(context)
+        {
+            self.error.get_or_insert(message);
+        }
+    }
+
     /// Open Settings, or bring it to the front, on `page` when one is named.
     pub(super) fn open_settings(&mut self, page: Option<SettingsPage>) {
         self.forms.return_to = None;
@@ -255,6 +264,7 @@ impl ArchiveWorkspace {
             }
             self.forms.activate[FormWindow::Settings as usize] = true;
         } else {
+            self.forms.icons.reopen();
             self.forms.settings = Some(settings::State::new(page.unwrap_or_default()));
             // The user may have changed a default application since.
             if let Some(open_with) = &mut self.open_with {

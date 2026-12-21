@@ -2334,12 +2334,13 @@ fn validate_scanned_info_state(value: &Value) -> Result<()> {
             })
         })
         && value["document_dirty"] == false
+        && value["damage_warning"] == "The archive's directory is missing or damaged."
         && value.get("workspace_error") == Some(&Value::Null)
     {
         Ok(())
     } else {
         Err(format!(
-            "expected the scanned Info tab, its saving reason and a read-only status without an error: {value}"
+            "expected the scanned Info tab, its saving reason, the damage warning and read-only status without a scan failure: {value}"
         )
         .into())
     }
@@ -8837,6 +8838,7 @@ mod tests {
         info["workspace_status"] =
             json!("3 entries recovered from local headers · Read-only · “Download.zip”");
         info["workspace_error"] = json!(null);
+        info["damage_warning"] = json!("The archive's directory is missing or damaged.");
         assert!(validate_scene(&info, "65-scanned-archive-info", None, [1280, 800]).is_ok());
         let mut missing = info.clone();
         missing.as_object_mut().unwrap().remove("workspace_error");
@@ -8846,6 +8848,8 @@ mod tests {
             ("inspector_tab", json!(0)),
             ("implementation", json!(null)),
             ("unavailable_reasons", json!([])),
+            ("damage_warning", json!(null)),
+            ("damage_warning", json!("The scan succeeded.")),
             ("workspace_error", json!("refused")),
             (
                 "workspace_error",

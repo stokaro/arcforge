@@ -59,6 +59,23 @@
     <Property Id="ARPHELPLINK" Value="https://github.com/stokaro/arcforge/issues" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="UseKeptFolder" />
 
+    <!-- Older packages had only document icons. Treat those upgrades as
+         a first install. Where the user could choose, follow the ZIP
+         registration across repair or upgrade, even if the EXE moves. -->
+    <Property Id="IconSeries" Value="2" />
+    <Property Id="ARCFORGE_ICON_STYLES">
+      <RegistrySearch Id="PreviousIconStyles" Root="HKCU" Key="Software\Stokaro\ArcForge"
+                      Name="ArchiveIconStyles" Type="raw" />
+    </Property>
+    <Property Id="ARCFORGE_ZIP_ICON">
+      <RegistrySearch Id="PreviousZipIcon" Root="HKCU" Key="Software\Classes\ArcForge.zip\DefaultIcon"
+                      Type="raw" />
+    </Property>
+    <SetProperty Id="PriorDocumentIcon" Action="SetPriorDocumentIcon" Value="&quot;[ARCFORGE_SAVED_USER_FOLDER]arcforge.exe&quot;,-101"
+                 After="AppSearch" Sequence="execute" Condition="NOT ALLUSERS AND ARCFORGE_SAVED_USER_FOLDER" />
+    <SetProperty Id="IconSeries" Value="1" After="SetPriorDocumentIcon" Sequence="execute"
+                 Condition="NOT ALLUSERS AND ARCFORGE_SAVED_USER_FOLDER AND ARCFORGE_ICON_STYLES = &quot;v1&quot; AND ARCFORGE_ZIP_ICON ~= PriorDocumentIcon" />
+
     <!-- ADD_CLI_TO_PATH=1 adds the installation folder to the user's PATH,
          or the system PATH for ALLUSERS=1. An upgrade keeps the earlier
          choice unless the command line sets the property again. -->
@@ -188,6 +205,8 @@
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="StartMenuShortcut"
                        Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge"
+                       Name="ArchiveIconStyles" Type="string" Value="v1" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="InstallFolder"
                        Type="string" Value="[INSTALLFOLDER]" />
       </Component>

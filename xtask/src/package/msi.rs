@@ -197,10 +197,14 @@ pub(crate) fn associations_source(associations: &[Association]) -> Result<String
         let prog_id = &association.prog_id;
         let resource = super::icons::windows_resource(prog_id)
             .ok_or_else(|| format!("no document icon for {prog_id}"))?;
+        let suffix = resource
+            .checked_sub(100)
+            .filter(|v| (1..=99).contains(v))
+            .ok_or_else(|| format!("invalid icon series for {prog_id}"))?;
         prog_ids.push_str(&format!(
             r#"        <RegistryKey Root="HKMU" Key="Software\Classes\{prog_id}" ForceDeleteOnUninstall="yes">
           <RegistryValue Type="string" Value="{}" />
-          <RegistryValue Key="DefaultIcon" Type="string" Value="{EXECUTABLE},-{resource}" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="{EXECUTABLE},-[IconSeries]{suffix:02}" />
           <RegistryValue Key="shell\open\command" Type="string" Value="{open}" />
         </RegistryKey>
 "#,
@@ -889,8 +893,8 @@ mod tests {
             r#"Key="Software\Classes\ArcForge.zip" ForceDeleteOnUninstall="yes""#,
             r#"<RegistryValue Type="string" Value="TAR (USTAR) archive" />"#,
             r#"Value="&quot;[INSTALLFOLDER]arcforge.exe&quot; -- &quot;%1&quot;""#,
-            r#"Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]arcforge.exe&quot;,-101""#,
-            r#"Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]arcforge.exe&quot;,-103""#,
+            r#"Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]arcforge.exe&quot;,-[IconSeries]01""#,
+            r#"Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]arcforge.exe&quot;,-[IconSeries]03""#,
             r#"Key="SupportedTypes" Name=".tar""#,
             r#"Key="FileAssociations" Name=".tgz" Type="string" Value="ArcForge.tarustar""#,
             r#"Key="Software\RegisteredApplications" Name="ArcForge""#,
@@ -1115,6 +1119,16 @@ mod tests {
             )
         );
         assert!(template.contains("MSIINSTALLPERUSER=&quot;&quot;"));
+    }
+
+    #[test]
+    fn folders_are_the_default_and_only_a_previous_explicit_choice_keeps_documents() {
+        let template = include_str!("../../../release/windows/ArcForge.wxs");
+        assert!(template.contains(r#"<Property Id="IconSeries" Value="2" />"#));
+        assert!(template.contains(r#"&quot;[ARCFORGE_SAVED_USER_FOLDER]arcforge.exe&quot;,-101"#));
+        assert!(template.contains(r#"Name="ArchiveIconStyles" Type="string" Value="v1""#));
+        assert!(template.contains(r#"Id="IconSeries" Value="1""#));
+        assert!(template.contains(r#"NOT ALLUSERS AND ARCFORGE_SAVED_USER_FOLDER AND ARCFORGE_ICON_STYLES = &quot;v1&quot; AND ARCFORGE_ZIP_ICON ~= PriorDocumentIcon"#));
     }
 
     #[test]
