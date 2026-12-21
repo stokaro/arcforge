@@ -142,13 +142,20 @@ inspect(sys.argv[2], "Packaged")
     [FolderVerb]::Check($archive, $true)
     $shell = New-Object -ComObject Shell.Application
     $seen = @{}
+    $rootSeen = $false
     $start = Get-Date
     $deadline = (Get-Date).AddSeconds(50)
     while (-not $browser -and (Get-Date) -lt $deadline) {
+        if (-not $rootSeen -and (Test-Path -LiteralPath $root)) {
+            $rootSeen = $true
+            Write-Host 'The desktop registered its folder root.'
+        }
         foreach ($proc in @(Get-Process -Name arcforge -ErrorAction SilentlyContinue)) {
             $key = "$($proc.Id) $($proc.MainWindowTitle)"
             if (-not $seen.ContainsKey($key)) {
                 $seen[$key] = $true
+                $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)"
+                Write-Host "Explorer verb passed: $($process.CommandLine -match '--open-as-folder --'). Helper: $($process.CommandLine -match '--archive-folder-helper')."
                 Write-Host "Staged process $key, session $($proc.SessionId), staged path $($proc.Path -eq $exe)."
             }
         }
@@ -178,9 +185,12 @@ using System.Runtime.InteropServices;
 public static class FolderFrame {
     [StructLayout(LayoutKind.Sequential)] public struct Bounds { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr bitmap, uint flags);
 }
 '@
+            $null = [FolderFrame]::MoveWindow($arc.MainWindowHandle,10,10,1460,900,$true)
+            Start-Sleep -Seconds 2
             $bounds = New-Object FolderFrame+Bounds
             if ([FolderFrame]::GetWindowRect($arc.MainWindowHandle,[ref]$bounds)) {
                 $bitmap = New-Object System.Drawing.Bitmap(($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top))

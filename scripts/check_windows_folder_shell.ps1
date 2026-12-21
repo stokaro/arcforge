@@ -80,6 +80,7 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $folderType = [Windows.Storage.StorageFolder,Windows.Storage,ContentType=WindowsRuntime]
 $fileType = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
 $filesType = [type]::GetType('System.Collections.Generic.IReadOnlyList`1').MakeGenericType($fileType)
+$collectionType = [type]::GetType('System.Collections.Generic.IReadOnlyCollection`1').MakeGenericType($fileType)
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Length -eq 1 -and
     $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
@@ -96,13 +97,18 @@ foreach ($query in 'Welcome.txt', 'Absent.txt') {
     $options.IndexerOption = [Windows.Storage.Search.IndexerOption,Windows.Storage.Search,ContentType=WindowsRuntime]::UseIndexerWhenAvailable
     $options.ApplicationSearchFilter = 'System.FileName:="' + $query + '"'
     $result = $folder.CreateFileQueryWithOptions($options)
-    $found = Read-SearchOperation ($result.GetFilesAsync()) $filesType
-    Write-Host "Windows Search AQS for $query found $($found.Count) files."
+    # Windows PowerShell projects a WinRT vector as a COM object. Read its
+    # typed collection interfaces even for zero and one search result.
+    $task = $asTask.MakeGenericMethod($filesType).Invoke($null, @($result.GetFilesAsync()))
+    if (-not $task.Wait(15000)) { throw 'Windows Storage Search timed out.' }
+    $found = $task.GetAwaiter().GetResult()
+    $count = $collectionType.GetProperty('Count').GetValue($found, $null)
+    Write-Host "Windows Search AQS for $query found $count files."
     if ($query -eq 'Absent.txt') {
-        if ($found.Count -ne 0) { throw 'The negative query returned files.' }
+        if ($count -ne 0) { throw 'The negative query returned files.' }
     } else {
         $expected = Join-Path $Path 'Notes\Welcome.txt'
-        if ($found.Count -ne 1 -or $found[0].Path -ne $expected) {
+        if ($count -ne 1 -or $filesType.GetProperty('Item').GetValue($found, [object[]]@(0)).Path -ne $expected) {
             throw 'Windows Search did not return the projected member.'
         }
     }
