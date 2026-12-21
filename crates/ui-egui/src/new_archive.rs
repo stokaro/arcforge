@@ -854,6 +854,11 @@ impl NewArchive {
             plan.filter.as_ref(),
             plan.gitignore,
         ));
+        if self.separate
+            && let Some(pattern) = &plan.name_pattern
+        {
+            lines.push(format!("Name pattern: “{}”.", pattern.as_str()));
+        }
         if let Some(path) = self.preset_destination() {
             let folder = |path: &Path| native_path::bounded(path);
             lines.push(if self.separate {
@@ -866,6 +871,13 @@ impl NewArchive {
                     path.parent().map_or_else(String::new, folder)
                 )
             });
+        } else if self.panel_destination.is_none()
+            && let Some(name) = &plan.suggested_name
+        {
+            lines.push(format!(
+                "Suggested name: “{}”.",
+                native_path::bounded(Path::new(name))
+            ));
         }
         if self.lacks_password() {
             lines.push("The preset asks for a password before anything is written.".into());
@@ -1147,13 +1159,17 @@ impl NewArchive {
             // The suffix is added, so Notes.tar keeps its .tar in
             // Notes.tar.gz.
             None => (
-                format!(
-                    "{}.{}",
-                    self.single_file()
-                        .and_then(Path::file_name)
-                        .map_or_else(|| "Untitled".into(), |name| name.to_string_lossy()),
-                    current.extension()
-                ),
+                self.preset_plan()
+                    .and_then(|plan| plan.suggested_name)
+                    .unwrap_or_else(|| {
+                        format!(
+                            "{}.{}",
+                            self.single_file()
+                                .and_then(Path::file_name)
+                                .map_or_else(|| "Untitled".into(), |name| name.to_string_lossy()),
+                            current.extension()
+                        )
+                    }),
                 None,
             ),
         };

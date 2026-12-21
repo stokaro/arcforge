@@ -11,6 +11,7 @@ use super::check_encryption;
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::portable_collision_key;
 use crate::archive::inputs::plan_archive_roots;
+use crate::archive::preset::NamePattern;
 use crate::archive::provider::{check_zip_destination, create_zip_at};
 use crate::archive::stream::{STREAM_CREATE_POLICY, StreamFormat, create_stream_at};
 use crate::archive::zip_metadata::policy::CREATE_POLICY;
@@ -120,6 +121,20 @@ pub fn plan_create_batch(
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<CreateBatchPlan, ArchiveError> {
+    plan_create_batch_with_names(sources, output, None, filter, limits, cancel)
+}
+
+/// Plan separate outputs without changing a preset's generated names.
+/// A collision or an unusable leaf invalidates the whole plan before any
+/// writer starts. Without a rule the usual shortening and numbering apply.
+pub fn plan_create_batch_with_names(
+    sources: &[PathBuf],
+    output: BatchOutput,
+    pattern: Option<&NamePattern>,
+    filter: Option<&InputFilter>,
+    limits: &InputLimits,
+    cancel: &CancellationToken,
+) -> Result<CreateBatchPlan, ArchiveError> {
     super::super::capabilities::require_creating()?;
     let files_only = matches!(output, BatchOutput::Stream(_));
     let plans = plan_archive_roots(sources, filter, files_only, limits, cancel)?;
@@ -129,15 +144,26 @@ pub fn plan_create_batch(
     for inputs in plans {
         cancel.check()?;
         let summary = inputs.preview().summary();
-        let filename = inputs.staged().next().map(|(name, _)| {
+        let filename = if let Some((name, _)) = inputs.staged().next() {
             let root = name.trim_end_matches('/');
-            let name = format!(
-                "{}{suffix}",
-                &root[..root.floor_char_boundary(255 - suffix.len())]
-            );
-            reserved.insert(portable_collision_key(&name));
-            name
-        });
+            let leaf = if let Some(rule) = pattern {
+                rule.filename(root, output.extension())
+                    .map_err(|why| ArchiveError::InvalidDestination(why.into()))?
+            } else {
+                format!(
+                    "{}{suffix}",
+                    &root[..root.floor_char_boundary(255 - suffix.len())]
+                )
+            };
+            if !reserved.insert(portable_collision_key(&leaf)) && pattern.is_some() {
+                return Err(ArchiveError::InvalidDestination(
+                    "The preset gives two inputs the same output name. Choose different inputs or a different preset.".into()
+                ));
+            }
+            Some(leaf)
+        } else {
+            None
+        };
         archives.push(PlannedOutput {
             filename,
             inputs,

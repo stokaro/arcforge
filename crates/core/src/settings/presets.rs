@@ -399,7 +399,7 @@ mod tests {
 
         // A preset this version cannot read is not shown, and stays chosen.
         let mut newer = super::tests::settings(json!({
-            "presets": [{"id": "n", "name": "Newer", "value": {"version": 2, "kind": "create"}}],
+            "presets": [{"id": "n", "name": "Newer", "value": {"version": 3, "kind": "create"}}],
             "drop_bar_presets": {"n": true},
         }));
         assert!(newer.drop_bar_presets().is_empty());
@@ -412,7 +412,7 @@ mod tests {
     /// and changes nothing in them.
     #[test]
     fn a_newer_preset_survives_every_change_and_the_export() {
-        let newer = json!({"version": 2, "kind": "create", "swarm": {"nodes": 3}});
+        let newer = json!({"version": 3, "kind": "create", "swarm": {"nodes": 3}});
         let damaged = json!({"version": 1, "kind": "create", "password": "letmein"});
         let mut settings = settings(json!({
             "presets": [

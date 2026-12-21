@@ -115,6 +115,10 @@ pub struct ResolvedCreate {
     pub options: CreateOptions,
     pub zip_limits: ZipWriteProfile,
     pub outputs: CreateOutputs,
+    /// Applied per root for a batch. For one archive an explicit path wins.
+    pub name_pattern: Option<super::NamePattern>,
+    /// The panel suggestion for a named combined archive, including its suffix.
+    pub suggested_name: Option<String>,
     pub destination: Destination,
     pub filter: Option<FilterRules>,
     pub gitignore: bool,
@@ -289,16 +293,45 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         },
     };
     let outputs = layers.pick_or(|layer| &layer.outputs, CreateOutputs::default());
+    let pattern = (outputs.value == CreateOutputs::Each || request.path.is_none())
+        .then(|| layers.pick(|layer| &layer.name_pattern))
+        .flatten();
+    let mut suggested_name = None;
+    if outputs.value == CreateOutputs::One
+        && let Some(rule) = &pattern
+    {
+        let stem = archive_stem(request.inputs);
+        match stem
+            .to_str()
+            .ok_or("the source name is not Unicode")
+            .and_then(|name| rule.value.filename(name, &format.value.extension()))
+        {
+            Ok(name) => suggested_name = Some(name),
+            Err(reason) => static_problems.push(PresetProblem {
+                setting: PresetSetting::NamePattern,
+                reason: reason.into(),
+            }),
+        }
+    }
     let policy = layers.pick_or(|layer| &layer.destination, DestinationPolicy::default());
     let (destination, folder, destination_from) = place(
         request.path.as_deref(),
         &policy,
         request.inputs.first().map(PathBuf::as_path),
         |folder| match outputs.value {
-            CreateOutputs::One => folder.join(proposed_archive_name(request.inputs, format.value)),
+            CreateOutputs::One => match &suggested_name {
+                Some(name) => folder.join(name),
+                None => folder.join(proposed_archive_name(request.inputs, format.value)),
+            },
             CreateOutputs::Each => folder.to_path_buf(),
         },
     );
+    let destination =
+        if outputs.value == CreateOutputs::One && pattern.is_some() && suggested_name.is_none() {
+            Destination::Ask
+        } else {
+            destination
+        };
     let filter = layers.pick(|layer| &layer.filter);
     let password = picked_password(
         layers.pick_or(|layer| &layer.password, PasswordPolicy::default()),
@@ -449,6 +482,10 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         },
         outputs.from,
     );
+    if let Some(rule) = &pattern {
+        let text = rule.value.as_str();
+        values.add(PresetSetting::NamePattern, json!(text), text, rule.from);
+    }
     values.destination(&destination, destination_from);
     values.filter(filter.as_ref());
     values.flag(PresetSetting::Gitignore, gitignore.value, gitignore.from);
@@ -466,6 +503,8 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         options,
         zip_limits: zip_limits.value,
         outputs: outputs.value,
+        name_pattern: pattern.map(|rule| rule.value),
+        suggested_name,
         destination,
         filter: filter.map(|picked| picked.value),
         gitignore: gitignore.value,
@@ -747,6 +786,13 @@ fn plan_json(
 /// the archive its name, suffix and all, as the desktop proposes it; several
 /// from one folder the name of that folder.
 pub fn proposed_archive_name(inputs: &[PathBuf], format: PresetFormat) -> OsString {
+    let mut name = archive_stem(inputs);
+    name.push(".");
+    name.push(format.extension());
+    name
+}
+
+fn archive_stem(inputs: &[PathBuf]) -> OsString {
     let whole = |path: &PathBuf| std::path::absolute(path).unwrap_or_else(|_| path.clone());
     let name = match inputs {
         [one] => whole(one).file_name().map(OsStr::to_owned),
@@ -761,10 +807,7 @@ pub fn proposed_archive_name(inputs: &[PathBuf], format: PresetFormat) -> OsStri
                 .and_then(|folder| folder.file_name().map(OsStr::to_owned))
         }
     };
-    let mut name = name.unwrap_or_else(|| "Archive".into());
-    name.push(".");
-    name.push(format.extension());
-    name
+    name.unwrap_or_else(|| "Archive".into())
 }
 
 /// The name of the new folder for an archive, as the desktop proposes it:
