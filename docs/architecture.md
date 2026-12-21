@@ -944,9 +944,22 @@ has its phrases.
 
 ### Platform boundaries
 
-OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. [FreeBSD core and CLI portability](freebsd.md) is secondary. Browser and WebAssembly support are future work.
+Keep OS integrations in their platform adapters. The [desktop targets](release.md#desktop-requirements)
+are Windows, macOS, and Linux on x86-64 and ARM64. [FreeBSD core and CLI
+portability](freebsd.md) is secondary.
 
-The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.
+On Windows, [`arcforge.exe`](../apps/arcforge/src/main.rs) uses the GUI
+subsystem. `afc.exe` and `arcforge-sfx.exe` use the console subsystem so
+terminal users and scripts can read their output and exit status. The
+[package verifier](../xtask/src/package.rs) checks the PE subsystem of
+each executable.
+
+Browser and WebAssembly support are future work. A browser adapter would
+need a separate capability contract for reading user-selected files,
+seeking, writing a chosen destination, and retaining or losing access
+across sessions. It must report each capability independently. Desktop
+file associations, external editors, and mounted folders require their
+own integrations. A working decoder alone establishes none of them.
 
 ## ArtCraft influence
 
