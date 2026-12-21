@@ -15,8 +15,28 @@ same day in the lab described under [Reproduce](#reproduce).
 uses the shared folder index and checked readers. Run the
 [kernel replay](../../docs/development.md#linux-archive-folders) against
 the CLI. The prototype measurements below still describe the research
-branch. Desktop commands, automatic launch of a file manager and password
-handling remain separate work.
+branch. [Open as Folder](../../screenshots/linux-archive-folder/README.md)
+now opens the mounted folder in the file manager. Password entry for
+mounts remains separate work.
+
+## Desktop and reader verification
+
+On December 21, 2026 the [replay](https://github.com/stokaro/arcforge/blob/a1c2eb890229d0157ce1becd2d30d68d8b73a5d1/.github/workflows/probe-open-folder-linux.yml)
+ran on Ubuntu 24.04.5 [x86_64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659308)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659074). GNOME Files 46.4 opened
+the requested URI under X11. The second Open With command opened the
+other ZIP while the first was still open. The
+[AppImage test](../../docs/release.md#linux-development-appimage) also
+read a file after the launcher exited on both machines.
+
+The [optional stress test](../../scripts/verify_linux_archive_mount.py)
+used a debug CLI. A 100,000-entry ZIP was ready after 2.45 seconds
+on x86_64 and 3.84 seconds on ARM64. These are individual observations.
+Two concurrent walks returned every name and 128 reads matched the fixture.
+A reader killed with an open file and directory did not prevent idle
+unmount. A normal unmount with an open file failed and the file stayed
+readable. The second mount was unaffected. The replay also checked
+replacement, cancellation, names outside the root and links.
 
 ## CLI verification
 
@@ -515,8 +535,8 @@ disk while the mount stays.
   member: 0.1 MiB on disk for the TAR.GZ, against 200 MiB for fuse-archive's
   default cache. A second read comes from the kernel's page cache.
 - The probe's 7z read (0.9 s) is 40% slower than libarchive's (0.64 s); the
-  same holds for `afc extract`, so the cost is in the core's LZMA2 path, not in
-  the mount.
+  [follow-up](solid/README.md) isolated that gap in the raw LZMA2 reader
+  on x86-64. Inlining length decoding reduced the cost on ARM64.
 - Every open of a compressed member of the 100,000-entry ZIP took about
   0.5 s, whichever member it was, against 4 ms in the 103-entry ZIP. The core
   starts a stream over the whole archive for each private copy
@@ -579,8 +599,8 @@ folders and opened files in the mount
   Showing the root of the 100,000-entry ZIP made Files list all 1,000
   subfolders to print "100 items" next to each; showing a folder of two
   images made it open both, which decoded the compressed one. The
-  thumbnailer itself could not run in the lab (it needs bubblewrap); on a
-  desktop it reads every image of the visible folder.
+  prototype container could not launch bubblewrap. The [later trial](#thumbnails-in-a-solid-block)
+  exercised the thumbnailer on an Ubuntu runner.
 - **Dolphin** treats every `fuse.*` mount whose source is not a `/dev` path as
   remote storage
   ([kmountpoint.cpp](https://invent.kde.org/frameworks/kio/-/blob/v6.33.0/src/core/kmountpoint.cpp#L943-952)),
@@ -600,11 +620,72 @@ folders and opened files in the mount
   extractor had opened 297 files, each costing a decode of about 0.5 s.
   Left running, it would decode the whole archive one member at a time.
 
-A mount under `$XDG_RUNTIME_DIR` avoids both indexers: neither looks there by
-default. Files' item counts and thumbnails remain for folders the user opens,
-which is wanted, but in a solid archive each thumbnail decodes the block up to
-its image. The block cache (task 4) and a limit for thumbnailer reads (task 11)
-address that.
+ArcForge mounts below `$XDG_RUNTIME_DIR`, outside the default locations
+both indexers monitor. Explicitly opening a folder can still trigger
+directory counts and thumbnail requests. In a solid archive, reaching
+the last picture can mean decoding a long prefix.
+
+### Indexing under the runtime directory
+
+Neither LocalSearch 3.11.2 nor Baloo 6.24.0 listed a directory or
+read a file on the mount in 90 seconds of observation per indexer.
+Each indexed two ordinary files in **Documents**, one present at startup
+and one added later. Searching for a third name present only inside
+the mounted ZIP returned no match.
+
+The [Ubuntu 26.04 x86-64 run](https://github.com/stokaro/arcforge/actions/runs/50782142310/job/156710936367)
+used `32e8abdb6` with counters in the FUSE callbacks and FUSE 3.18.2.
+Each [disposable session](https://github.com/stokaro/arcforge/blob/6cba1ee9b7b3b3b43575e2e5e1144b969a29f567/scripts/check_runtime_index.sh)
+kept its home and runtime directories separate. The [observer](https://github.com/stokaro/arcforge/blob/6cba1ee9b7b3b3b43575e2e5e1144b969a29f567/scripts/check_runtime_index.py)
+mounted a ZIP with 1,537 files before starting the indexer. Lookup,
+directory open, both directory read operations, file open and file read
+all stayed at zero. After stopping each indexer, reading the third file
+by its path produced one lookup, one open and two reads. The file matched
+the expected contents. Both helpers unmounted and left the ZIP unchanged.
+
+This checks the default search locations on those profiles. A user can
+still point a search tool directly at the folder.
+
+### Thumbnails in a solid block
+
+Opening **Pictures** in either manager produced all eight previews.
+The helper decoded the 128 MiB prefix once instead of eight times.
+The [full displays](../../screenshots/linux-archive-folder/README.md#thumbnails-in-a-mounted-solid-archive)
+show the result. The savings are in helper work. They do not predict
+how fast a particular file manager will show the images.
+
+| File manager | Cold fills | Helper CPU time | Bytes read by the helper | First poll with all eight thumbnails |
+| --- | ---: | ---: | ---: | ---: |
+| Files 46.4, before | 8 | 0.33 s | 1,282,902 | 2.50 s |
+| Files 46.4, after | 1 | 0.04 s | 301,747 | 2.00 s |
+| Dolphin 23.08.5, before | 8 | 0.32 s | 1,283,144 | 1.25 s |
+| Dolphin 23.08.5, after | 1 | 0.03 s | 302,671 | 1.55 s |
+
+These are single observations on separate Ubuntu 24.04 x86-64 runners.
+The [baseline](https://github.com/stokaro/arcforge/actions/runs/50753899963/job/156616863701)
+used the sources at `3efbd42d8`. The [second run](https://github.com/stokaro/arcforge/actions/runs/50776187291/job/156690795437)
+used `bab18b3e9`. Both ran the release CLI with temporary counters.
+The CPU column uses process ticks from `/proc`, sampled over the same
+roughly seven seconds as `rchar`. The byte count includes cached and
+non-disk reads. The replay polled the thumbnail cache every 250 ms.
+It did not time display refreshes. With the same images in a regular
+folder, all eight cache keys appeared at 0.50 s in Files and 0.75 s
+in Dolphin in both runs.
+
+The [fixture and observer](https://github.com/stokaro/arcforge/blob/17b1f81e195734c30bf7b7308917cb8be26edf71/scripts/check_solid_thumbnails.py)
+use one solid 7z block. Its first member repeats the bytes 0 through
+255 to fill 128 MiB. The next eight members are unmodified application
+artwork. Files launched bubblewrap 0.9.0 eight times. Dolphin had
+remote previews explicitly enabled. After the change, each session
+recorded one decoder pass for eight files, eight different thumbnail
+keys, eight byte matches on reread and a clean unmount.
+
+[Read-ahead](../../docs/architecture.md#read-only-archive-folders-on-linux)
+applies to any reader. It can include up to 16 adjacent small files
+in one directory with at most 4 MiB of payload, including the requested
+file. It skips unrelated members and leaves room for files in use.
+A later request outside that group can still need another pass.
+A full solid block cache remains separate work.
 
 ### Names and safety
 
@@ -683,9 +764,45 @@ Other checks in the lab:
   "Permission denied"; the other members read normally.
 - After unmounting, the core's session folder with the decoded copies is gone.
 
+## ArcForge on the desktop
+
+[The product captures](../../screenshots/linux-archive-folder/README.md)
+show **File › Open as Folder** and **File › Mounted Archives** with
+the installed helper interface. The [Linux run on Ubuntu 24.04](https://github.com/stokaro/arcforge/actions/runs/50744701899/job/156587730269)
+observed three mounts and four `ShowFolders` calls. Revisiting a
+mount used its current path. A request from a file manager selected the
+right document out of two windows. The command-line tool can list and
+[unmount](../../docs/automation.md#find-and-close-an-archive-folder)
+a folder after the desktop exits. Neither entry point deletes a folder
+that another program is reading.
+
+The mount appeared in the Files sidebar in a trial with the runtime
+directory inside the home folder. With a separate runtime directory,
+`gio mount -li` did not show it. In a [separate flag trial](https://github.com/stokaro/arcforge/actions/runs/50740062154/job/156572942238)
+`fusermount3` on Ubuntu 24.04 rejected `x-gvfs-show`. ArcForge leaves
+that option out. Its own list works independently of the sidebar.
+
+The DEB and RPM expose the command for one local archive. Three file
+managers use a second Open With handler. Dolphin uses a service action.
+The [Linux adapter](../../crates/platform-linux/README.md#request-a-folder-from-the-file-manager)
+records why there is only one ordinary ArcForge handler on Plasma.
+The [launch tests](../../scripts/test_linux_desktop_entry.py) check
+the defaults in new profiles and the effect of explicitly choosing
+folder mode for ZIP.
+
 ## Follow-up tasks
 
-Short titles for the epic. None of them is filed as an issue.
+The original list from [#1](https://github.com/stokaro/arcforge/issues/1)
+is preserved below. Track desktop integration in
+[#893](https://github.com/stokaro/arcforge/issues/893) and
+[#894](https://github.com/stokaro/arcforge/issues/894), thumbnails in
+[#895](https://github.com/stokaro/arcforge/issues/895), packages in
+[#896](https://github.com/stokaro/arcforge/issues/896) and stress tests in
+[#897](https://github.com/stokaro/arcforge/issues/897).
+The [remaining work](https://github.com/stokaro/arcforge/issues/1)
+includes separate tasks for the optional host service
+([#902](https://github.com/stokaro/arcforge/issues/902)) and Dolphin worker
+([#903](https://github.com/stokaro/arcforge/issues/903)).
 
 1. **Mount helper in the Linux platform crate.** A small program, or an `afc
    mount` command, that owns the FUSE sessions, mounts under
@@ -723,14 +840,15 @@ Short titles for the epic. None of them is filed as an issue.
 11. **Thumbnailers and indexers against a mount.** Measure Files thumbnails
     (real bubblewrap) and Dolphin with previews of remote files turned on
     against a large solid archive, and limit what a thumbnailer can make the
-    helper decode.
+    helper decode. See the [measurements](#thumbnails-in-a-solid-block).
 12. **Packages for the helper.** DEB and RPM depend on fuse3, the tarball
     names it as a prerequisite, the AppImage runs the helper so that it
     outlives the window, and Flatpak and Snap builds report the command as
     unavailable.
-13. **Flatpak decision.** The owner decides whether the Flatpak build may use
-    `--device=all` and a host `fusermount3` wrapper, which Flathub's linter
-    flags, or ships without the folder view.
+13. **Flatpak decision.** Keep the sandbox intact. Without a supported
+    mount channel, disable **Open as Folder** with a reason. Keep browsing,
+    editing and extraction available. The [optional host service study](flatpak.md)
+    is a separate task for a future release.
 14. **Nested archives in a mounted folder.** Show an archive inside the mount
     as a folder when it is opened, following the same-window decision for
     nested archives.
@@ -742,8 +860,9 @@ Short titles for the epic. None of them is filed as an issue.
 17. **7z from afc in KIO.** Find out why KArchive's 7z reader returns another
     member's bytes for a solid 7z written by `afc`, and fix the writer or
     report the reader bug.
-18. **LZMA2 decoding speed.** The core decoded the solid 7z 40% slower than
-    libarchive; measure where the time goes, as a separate speed task.
+18. **LZMA2 decoding speed.** The [paired measurements](solid/README.md)
+    separate the raw stream, archive reader and file-manager costs. The
+    x86-64 gap remains in the raw decoder.
 19. **Optional KIO worker for Dolphin.** Only if the mount is not enough: a
     separate LGPL C++ worker that asks the helper over D-Bus, for users who
     turn on "Browse compressed files as folders".

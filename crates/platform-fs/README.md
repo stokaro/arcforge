@@ -27,3 +27,16 @@ Decoders of work the user starts take the memory their data needs while it is av
 A post-action plan (#64) can run a program and must be able to end it with everything it started. `src/windows/job.rs` creates the program suspended with `CREATE_SUSPENDED`, puts it into a job object made with `CreateJobObjectW` and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and lets its one thread go on, which it finds with `CreateToolhelp32Snapshot` by the process ID, so nothing the program starts can be outside the job. `TerminateJobObject` ends them all. Each handle the calls return has one `OwnedHandle`, and the structures passed live on the caller's stack with the size the call is given. `src/macos/processes.rs` lists the processes with `proc_listallpids` into a buffer whose length in bytes is passed, and reads each one's parent, group and start time with `proc_pidinfo` into a `proc_bsdinfo` whose size is checked at compile time and against the returned count. It only reads; the core sends the signals with rustix and compares the start time first, because an ID can be used again. Linux reads `/proc` in the core with `std`. [Job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) · [Nested jobs](https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs)
 
 `move_to_trash` moves a file or a folder to the Trash without an interface, for the command line and for actions after the work, which nobody confirms again. It never deletes for good. `src/windows/recycle_bin.rs` runs one `IFileOperation` on a thread with its own single-threaded apartment, with no window and no question, and gives it an `IFileOperationProgressSink` written with the `implement` macro of `windows-core`. Windows sets `TSF_DELETE_RECYCLE_IF_POSSIBLE` in `PreDeleteItem` only for an item the Recycle Bin takes. For any other the sink returns `E_ABORT`, which ends the operation before the item is touched. `PostDeleteItem` names the item in the bin; the path `GetDisplayName` allocates is copied and freed once with `CoTaskMemFree`. `src/macos/trash.rs` calls `trashItemAtURL:resultingItemURL:error:` inside an autorelease pool, which fails on a volume without a Trash. `src/linux/trash.rs` runs `gio trash` and has no unsafe code. [IFileOperationProgressSink](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperationprogresssink-predeleteitem) · [trashItem(at:resultingItemURL:)](https://developer.apple.com/documentation/foundation/filemanager/trashitem(at:resultingitemurl:))
+
+## Linux archive folders
+
+`archive_folders` lists active read-only ArcForge mounts from
+`/proc/self/mountinfo` under the current user's private runtime directory.
+It does not walk into any mounted folder. A label beside the mount point
+holds only the archive's filename. Missing or invalid labels fall back to
+the directory name. The label is for display only.
+
+A command checks the kernel mount ID and exact path again before acting.
+Removing a folder invokes `fusermount3 -u` on that mount point. Busy
+mounts stay mounted. The CLI that created the mount owns its cleanup.
+See [Archive folders](../../docs/architecture.md#read-only-archive-folders-on-linux).

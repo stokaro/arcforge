@@ -1,6 +1,7 @@
 //! Private, checked copies of explicitly requested files in one archive.
 
 mod listing;
+mod neighbors;
 
 use self::listing::{Listing, Member};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +35,7 @@ struct Slot {
 pub struct DecodedCache {
     listing: Listing,
     permits_spooling: bool,
+    read_ahead: bool,
     reads: PositionedReads,
     limits: CacheLimits,
     slots: BTreeMap<EntryId, Slot>,
@@ -101,6 +103,7 @@ impl DecodedCache {
         Self {
             listing,
             permits_spooling,
+            read_ahead: true,
             reads,
             limits,
             slots: BTreeMap::new(),
@@ -180,6 +183,17 @@ impl DecodedCache {
         cancel: &CancellationToken,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamTotals, ArchiveError> {
+        self.prepare_group(entries, None, limits, cancel, progress)
+    }
+
+    fn prepare_group(
+        &mut self,
+        entries: &[EntryId],
+        requested_file: Option<EntryId>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamTotals, ArchiveError> {
         let deadline = limits.deadline(Instant::now());
         check(cancel, deadline)?;
         self.reads.origin.source.check_unchanged()?;
@@ -225,7 +239,14 @@ impl DecodedCache {
         // Refresh in the order requested by the caller, independent of
         // the order in which the provider had to decode the entries.
         for &id in entries {
-            self.touch(id)?;
+            if requested_file.is_some_and(|file| file != id) {
+                // A new neighbor has no client access yet. Evict it before
+                // any file the user has read, until its first real hit.
+                debug_assert_eq!(self.slots[&id].last_use, 0);
+                self.order.insert((0, id));
+            } else {
+                self.touch(id)?;
+            }
         }
         Ok(totals)
     }

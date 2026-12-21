@@ -49,6 +49,11 @@ impl Member {
 }
 
 impl Listing {
+    pub(super) fn matches_folder(&self, index: &crate::archive::folder_index::FolderIndex) -> bool {
+        matches!(self, Self::Folder(folder)
+            if folder.snapshot == index.snapshot_id() && folder.revision == index.revision())
+    }
+
     pub(super) fn compact(
         snapshot: ArchiveSnapshot,
         cancel: &CancellationToken,

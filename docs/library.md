@@ -203,6 +203,8 @@ Build a folder index to enumerate `photos`, then `2026`, then `map.png`.
 The index owns its names. It can outlive the archive. Building the index
 reads the open listing, with no reads of member data and no output files.
 This API alone does not mount a volume or grant access to encrypted data.
+On Linux, use [Open as Folder or `afc mount`](automation.md#read-an-archive-as-a-folder-on-linux)
+to browse a saved archive in a file manager.
 
 ```rust
 use arcforge_sdk::{Archive, FolderId, FolderPlatform, Job, OpenOptions};

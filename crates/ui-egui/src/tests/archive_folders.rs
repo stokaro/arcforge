@@ -1,0 +1,347 @@
+//! The desktop must receive the saved archive, never the temporary copy of a
+//! nested file or the unedited source of a staged document.
+
+use super::*;
+
+fn no_show(_: &Path, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+    panic!("an unexpected request to reopen a mounted folder")
+}
+
+fn file_command(workspace: &ArchiveWorkspace) -> Option<bool> {
+    let menus = workspace.desktop_menus();
+    let MenuEntry::Submenu { entries, .. } = menus.first().unwrap() else {
+        panic!("no File menu")
+    };
+    entries.iter().find_map(|item| match item {
+        MenuEntry::Item {
+            title,
+            enabled,
+            command: MenuCommand::Workspace(WorkspaceCommand::OpenAsFolder),
+            ..
+        } => {
+            assert_eq!(title, "Open as Folder");
+            Some(*enabled)
+        }
+        _ => None,
+    })
+}
+
+fn finish_opening(workspace: &mut ArchiveWorkspace) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while workspace.file_job_active() {
+        workspace.poll();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "archive folder worker"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn flatpak_explains_the_disabled_action_and_keeps_zip_commands() {
+    use arcforge_platform_fs::archive_folders::MountRestriction;
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"proof.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_archive_folder_restriction(MountRestriction::Flatpak);
+    let menus = workspace.desktop_menus();
+    let MenuEntry::Submenu { entries, .. } = &menus[0] else {
+        panic!("no File menu")
+    };
+    assert!(entries.iter().any(|entry| matches!(entry, MenuEntry::Item {
+        title, enabled: false, command: MenuCommand::Workspace(WorkspaceCommand::OpenAsFolder), ..
+    } if title == "Open as Folder (no mount access in Flatpak)")));
+    assert!(!entries.iter().any(
+        |entry| matches!(entry, MenuEntry::Submenu { title, .. } if title == "Mounted Archives")
+    ));
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    assert!(!workspace.file_job_active());
+    workspace.file_manager_action_on_owned_archive(
+        &fixture.path,
+        crate::ArchiveFileAction::OpenAsFolder,
+        &context,
+    );
+    let error = workspace
+        .error
+        .take()
+        .expect("explain the package restriction");
+    assert!(
+        error.contains("Flatpak") && error.contains("AppImage"),
+        "{error}"
+    );
+    assert!(!workspace.file_job_active());
+    assert_eq!(
+        workspace.archive_window_paths().next(),
+        Some(fixture.path.as_path())
+    );
+    assert!(workspace.toolbar_state().can_extract_all);
+    assert!(workspace.toolbar_state().can_edit_comment);
+    workspace.edit(EditAction::Comment("Field notes".into()), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.has_staged_edits());
+    workspace.file_manager_action_on_owned_archive(
+        &fixture.path,
+        crate::ArchiveFileAction::OpenAsFolder,
+        &context,
+    );
+    let error = workspace
+        .error
+        .take()
+        .expect("still unavailable in Flatpak");
+    assert!(
+        error.contains("Flatpak") && !error.contains("discard"),
+        "{error}"
+    );
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.archive_comment(),
+        Some("Field notes")
+    );
+}
+
+#[test]
+fn an_archive_folder_uses_the_open_version_and_reports_omitted_entries() {
+    let fixture = Fixture::new(b"proof.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(file_command(&workspace), None);
+    workspace.set_archive_folders(
+        |path, expected, check| {
+            let (revision, interpretation) = expected.unwrap();
+            assert!(path.is_file());
+            assert_eq!(interpretation, Some("zip@0"));
+            assert!(!revision.is_empty());
+            check()?;
+            Ok(2)
+        },
+        no_show,
+    );
+    assert_eq!(file_command(&workspace), Some(true));
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    assert!(workspace.file_job_active());
+    assert_eq!(file_command(&workspace), Some(false));
+    finish_opening(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert!(
+        workspace.status.contains("read-only"),
+        "{}",
+        workspace.status
+    );
+    assert!(workspace.status.contains("2 entries omitted"));
+}
+
+#[test]
+fn archive_folder_commands_refuse_staged_unavailable_or_stale_documents() {
+    let fixture = Fixture::new(b"proof.txt");
+    let context = egui::Context::default();
+    for mut workspace in [
+        ArchiveWorkspace::default(),
+        workspace_with_staged_deletion(&fixture, &context),
+    ] {
+        workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+        assert_eq!(file_command(&workspace), Some(false));
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        assert!(!workspace.file_job_active());
+    }
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.source_changed = true;
+    assert_eq!(file_command(&workspace), Some(false));
+    workspace.source_changed = false;
+    fs::write(&fixture.path, stored_zip(b"another.txt", b"new")).unwrap();
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    finish_opening(&mut workspace);
+    assert!(workspace.error.is_some());
+    assert!(!workspace.status.contains("opened as a folder"));
+}
+
+#[test]
+fn a_long_folder_start_is_cancelable_and_does_not_close_the_archive() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"proof.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_archive_folders(
+        |_, _, check| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+            while std::time::Instant::now() < deadline {
+                check()?;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("no cancellation received")
+        },
+        no_show,
+    );
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    assert!(workspace.toolbar_state().can_cancel);
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    finish_opening(&mut workspace);
+    assert!(
+        workspace.status.contains("canceled"),
+        "{}",
+        workspace.status
+    );
+    assert!(workspace.error.is_none());
+    assert_eq!(file_command(&workspace), Some(true));
+}
+
+#[test]
+fn the_menu_uses_prepared_properties_and_the_actual_provider_capability() {
+    use std::io::Write;
+    let fixture = Fixture::new(b"proof.txt");
+    let mut doc = fixture.document();
+    Arc::get_mut(&mut doc).unwrap().properties.header_encrypted = Some(true);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.document = Some(doc);
+    assert_eq!(
+        file_command(&workspace),
+        Some(false),
+        "use the prepared properties"
+    );
+
+    let context = egui::Context::default();
+    let path = fixture.directory.join("Budget.csv.gz");
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(b"year,total\n2026,1\n").unwrap();
+    encoder.finish().unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .capabilities()
+            .supports(ArchiveCapability::Extract)
+    );
+    assert_eq!(
+        file_command(&workspace),
+        Some(false),
+        "a standalone stream has no folder reader"
+    );
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    assert!(!workspace.file_job_active());
+}
+
+#[test]
+fn a_refresh_never_retargets_a_menu_item_or_a_command_search_result() {
+    use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    let mounted = |id| MountedArchive {
+        key: MountKey {
+            id,
+            path: "/test/archive-AB12cd".into(),
+        },
+        label: "Notes.zip".into(),
+    };
+    let unmount = |workspace: &ArchiveWorkspace| {
+        crate::forms::find_commands(&workspace.desktop_menus())
+            .into_iter()
+            .find(|found| {
+                matches!(
+                    found.command,
+                    MenuCommand::Workspace(WorkspaceCommand::UnmountArchive(_))
+                ) && found.enabled
+            })
+            .map(|found| found.key)
+    };
+    workspace.archive_folders.mounts = vec![mounted(1)];
+    let original = unmount(&workspace).unwrap();
+    workspace
+        .archive_folders
+        .menu(true, &egui::Context::default());
+    assert_eq!(
+        unmount(&workspace),
+        None,
+        "a cached choice cannot move under the pointer"
+    );
+    workspace.archive_folders = Default::default();
+    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.archive_folders.mounts = vec![mounted(2)];
+    assert_ne!(unmount(&workspace).unwrap(), original);
+    workspace.blocks_selection = true;
+    assert_eq!(unmount(&workspace), None);
+}
+
+#[test]
+fn a_routed_archive_open_cannot_race_a_pending_folder_request() {
+    let fixture = Fixture::new(b"proof.txt");
+    let second = Fixture::new(b"replacement.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_archive_folders(|_, _, _| Ok(0), no_show);
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    let generation = workspace.generation;
+    workspace.open_routed_archive(second.path.clone(), &context);
+    assert_eq!(generation, workspace.generation);
+    finish_opening(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().source.path(),
+        fixture.path
+    );
+}
+
+#[test]
+fn the_folder_action_runs_for_a_new_window_and_an_existing_document() {
+    let fixture = Fixture::new(b"proof.txt");
+    let context = egui::Context::default();
+    let action = crate::ArchiveFileAction::OpenAsFolder;
+    for warm in [false, true] {
+        let mut workspace = if warm {
+            opened_workspace(&fixture, &context)
+        } else {
+            ArchiveWorkspace::default()
+        };
+        workspace.set_archive_folders(
+            |path, expected, check| {
+                assert!(path.is_file());
+                assert_eq!(expected.unwrap().1, Some("zip@0"));
+                check()?;
+                Ok(0)
+            },
+            no_show,
+        );
+        if warm {
+            workspace.file_manager_action_on_owned_archive(&fixture.path, action, &context);
+        } else {
+            workspace.open_for_file_manager(fixture.path.clone(), action, &context);
+            finish_job(&mut workspace);
+            workspace.poll_background(&context);
+        }
+        finish_opening(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(
+            workspace.status.contains("read-only"),
+            "{}",
+            workspace.status
+        );
+        assert!(workspace.file_manager_action.is_none());
+        assert_eq!(
+            workspace.archive_window_paths().next(),
+            Some(fixture.path.as_path())
+        );
+    }
+}
+
+#[test]
+fn opening_as_a_folder_from_a_file_manager_preserves_staged_edits() {
+    let fixture = Fixture::new(b"proof.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.file_manager_action_on_owned_archive(
+        &fixture.path,
+        crate::ArchiveFileAction::OpenAsFolder,
+        &context,
+    );
+    assert!(workspace.has_unsaved_changes());
+    assert!(workspace.error.as_deref().unwrap().contains("staged"));
+    assert!(!workspace.file_job_active());
+}

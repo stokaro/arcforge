@@ -57,6 +57,41 @@ The crate uses `zbus` with its `async-io` runtime, so it starts no Tokio
 runtime; `zbus` and its dependencies were already in the lockfile through
 `rfd`'s portal support.
 
+## Open an archive as a folder
+
+`archive_folders` runs on a worker. It starts the installed `afc` beside
+the desktop executable and reads a single bounded ready line. It checks
+the requested archive revision, interpretation and live mount before
+handing off to the file manager. Startup remains cancelable. The helper
+continues serving the folder after ArcForge exits.
+
+[FileManager1](https://www.freedesktop.org/wiki/Specifications/file-manager-interface/)
+defines separate calls for opening a folder and revealing an item in
+its parent. Use `ShowFolders` with the mount URI to enter the archive.
+If the service is absent or rejects the call, pass the same folder to
+`gio open`. A stalled request times out after eight seconds without a
+second attempt. Revealing an existing file continues to use `ShowItems`.
+See [Archive folders](../../docs/automation.md#read-an-archive-as-a-folder-on-linux)
+for the commands, prerequisites and lifetime.
+
+## Request a folder from the file manager
+
+The [folder entry](../../assets/brand/org.stokaro.arcforge.folder.desktop)
+and the [Dolphin action](../../assets/brand/org.stokaro.arcforge.archive-actions.desktop)
+pass `--open-as-folder -- %f`. The desktop entry point accepts exactly
+one local path. `OpenAsFolder` sends the original path and the activation
+token to a running instance over its session bus. The document window
+checks for pending changes before starting the same operation as
+**File › Open as Folder**.
+
+In [KService 6.29](https://github.com/KDE/kservice/blob/v6.29.0/src/sycoca/kbuildservicefactory.cpp)
+two installed applications can receive equal weight as handlers even
+with `InitialPreference=0`. A clean Dolphin profile could start the
+folder action on a normal double-click. `NotShowIn=KDE;` leaves Dolphin
+its dedicated action and a single general-purpose entry. Other desktops
+can choose **ArcForge (as Folder)** as an explicit default. See the
+[four managers](../../screenshots/linux-archive-folder/README.md#from-the-file-manager).
+
 ## Plasma document alerts
 
 The optional `arcforge-alert-kde` executable runs the dialog in a separate

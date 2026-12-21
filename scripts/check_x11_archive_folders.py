@@ -1,0 +1,291 @@
+"""Open a saved ZIP through the File menu in a disposable X11 session."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import zipfile
+
+import pyatspi
+
+from check_wayland_archive_go import keys, wait, walk
+from check_wayland_window_captions import capture
+from check_x11_archive_open_scroll import xdotool
+from check_x11_document_windows import visible_windows
+
+
+def run(program, output, source):
+    if (os.getenv("ARCFORGE_REPLAY_SESSION") != "x11"
+            or Path(os.environ["XDG_RUNTIME_DIR"]) != output.parent / "runtime"
+            or Path(os.environ["XDG_DATA_HOME"]) != output.parent / "data"):
+        raise RuntimeError("Run through run_linux_desktop_replay.sh in a disposable X11 session")
+    output.mkdir()
+    settings = output / "settings"
+    settings.mkdir()
+    (settings / "settings.json").write_text(json.dumps({
+        "appearance": "light", "favorites_visible": False, "inspector_visible": False,
+        "window": {"width": 980, "height": 720},
+    }) + "\n")
+    archive = output / "Field Notes.zip"
+    with zipfile.ZipFile(archive, "x") as fixture:
+        for name in ["Budget.csv", "Notes.txt", "Schedule.txt", "Research/Guide.md"]:
+            fixture.writestr(zipfile.ZipInfo(name, (2026, 8, 24, 10, 30, 0)),
+                             f"Field Notes — {name}\n")
+    before = archive.read_bytes()
+    env = dict(os.environ, ARCFORGE_PORTABLE_HOME=str(settings), WINIT_UNIX_BACKEND="x11")
+    env["PATH"] = str(program.parent) + os.pathsep + env["PATH"]
+    desktop = pyatspi.Registry.getDesktop(0)
+
+    def nodes():
+        for app in desktop:
+            if app.name == "arcforge":
+                yield from walk(app)
+
+    def find(name, role=None):
+        for item in nodes():
+            if role and item.getRoleName() != role:
+                continue
+            if (item.name or "").split(",")[0] == name:
+                return item
+
+    def point(name, role=None):
+        item = find(name, role)
+        if item is not None:
+            box = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+            if box.width > 0 and box.height > 0:
+                return str(box.x + box.width // 2), str(box.y + box.height // 2)
+
+    def hover(name, role=None):
+        xdotool("mousemove", *wait("menu item " + name, lambda: point(name, role)))
+
+    def step(name):
+        time.sleep(0.35)
+        capture(output, name)
+        print(name, flush=True)
+
+    def diagnostics():
+        (output / "controls.txt").write_text("\n".join(
+            f"{item.getRoleName()} {item.name}" for item in nodes()))
+
+    def manage(*args):
+        data = subprocess.check_output([cli, "mount", "--json", *args],
+                                       env=env, timeout=16, text=True)
+        record = json.loads(data)
+        assert record["kind"] == "mount" and record["schema_version"] == 2, record
+        return record["data"]
+
+    def folders():
+        return manage("--list")["folders"]
+
+    def opened(selected=archive):
+        items = folders()
+        if items:
+            assert len(items) == 1, items
+            first, = items
+            assert first["read_only"] is True and first["archive"] == selected.name, items
+            path = Path(first["path"])
+            assert path.parent == Path(env["XDG_RUNTIME_DIR"]) / "arcforge"
+            if (path / "Notes.txt").is_file():
+                return path
+
+    def files_window(folder):
+        # The launcher owns a separate top-level window. It can recycle
+        # one already showing the folder after another ShowFolders call.
+        found = subprocess.run(
+            ["xdotool", "search", "--onlyvisible", "--name", "^" + folder.name + "$"],
+            text=True, capture_output=True, timeout=7)
+        if found.returncode == 0:
+            return found.stdout.splitlines()[-1]
+        assert found.returncode == 1, found.stderr
+
+    def close_files(folder):
+        window = files_window(folder)
+        if window:
+            xdotool("windowactivate", "--sync", window)
+            keys("ctrl+w")
+            wait("leaving the open directory", lambda: not files_window(folder))
+
+    def verify_names(folder):
+        # GTK's grid items are deeper than the ArcForge table and some
+        # GTK versions expose only the frame to AT-SPI. Read the actual
+        # visible window, never the ArcForge listing in the background.
+        frame = output / "files.png"
+        subprocess.run(["import", "-window", files_window(folder), str(frame)],
+                       check=True, timeout=8)
+        text = subprocess.check_output([
+            "tesseract", str(frame), "stdout", "--psm", "11"
+        ], text=True, timeout=10)
+        (output / "files.txt").write_text(text)
+        folded = "".join(text.lower().split())
+        return "notes.txt" in folded and "budget.csv" in folded
+
+    def activate():
+        xdotool("windowactivate", "--sync", window)
+        wait("ArcForge focus", lambda: xdotool("getactivewindow") == window)
+
+    def visit_menu(action):
+        activate()
+        keys("alt+f")
+        hover("Mounted Archives")
+        hover("Field Notes.zip", "menu item")
+        hover(action)
+
+    def inspect(folder, requests):
+        assert (folder / "Research/Guide.md").read_text() == "Field Notes — Research/Guide.md\n"
+        wait("ShowFolders on the session bus",
+             lambda: (output / "show.log").read_text().count(folder.as_uri()) >= requests)
+        wait("GNOME Files showing the archive", lambda: files_window(folder))
+        wait("the names in Files", lambda: verify_names(folder))
+        print("Verified the exact ShowFolders URI and two visible names in Files.", flush=True)
+
+    def check_launcher():
+        # Dispatch through GIO with a real desktop entry. The existing
+        # document must receive the request via its own session bus.
+        source_dir = Path(__file__).resolve().parents[1] / "assets/brand"
+        launcher = source_dir / "org.stokaro.arcforge.folder.desktop"
+        report = output / "show.log"
+        child = output / "-Second 日本語.zip"
+        with zipfile.ZipFile(child, "x") as archive_file:
+            archive_file.writestr("Notes.txt", "Second document")
+            archive_file.writestr("Budget.csv", "Total,5")
+        original = child.read_bytes()
+
+        def existing():
+            return next((key for key, title in visible_windows(proc.pid).items()
+                         if title == f"{child.name} — ArcForge"), None)
+
+        # The second window must receive the command, even when the first
+        # window has focus and already displays a different archive.
+        subprocess.run([program, "--", child], env=env, timeout=16, check=True)
+        second = wait("opening the second archive", existing)
+        activate()
+        previous = report.read_text().count("member=OpenAsFolder")
+        subprocess.run(["gio", "launch", launcher, child], env=env, timeout=16, check=True)
+        folder = wait("Open With in the existing window", lambda: opened(child))
+        wait("a second launch routed to the original instance",
+             lambda: report.read_text().count("member=OpenAsFolder") > previous)
+        assert proc.poll() is None
+        assert (folder / "Notes.txt").read_text() == "Second document"
+        assert not (folder / "Schedule.txt").exists()
+        wait("ShowFolders on the child", lambda: folder.as_uri() in report.read_text())
+        wait("GNOME Files showing the child", lambda: files_window(folder))
+        wait("files from the child", lambda: verify_names(folder))
+        assert visible_windows(proc.pid)[window] == f"{archive.name} — ArcForge"
+        assert existing() == second
+        step("05-open-with-second-window")
+        close_files(folder)
+        assert manage("--unmount", folder)["unmounted"] == str(folder)
+        wait("leaving the launched folder", lambda: not folders() and not folder.exists())
+        xdotool("windowactivate", "--sync", second)
+        keys("alt+F4")
+        wait("the second archive to close", lambda: not existing())
+        assert child.read_bytes() == original
+
+    def check_live():
+        folder = wait("the read-only mount", opened)
+        inspect(folder, 1)
+        time.sleep(0.8)
+        step("02-archive-in-files")
+        gio = subprocess.check_output(["gio", "mount", "-li"], text=True, timeout=10)
+        advertised = str(folder) in gio or folder.as_uri() in gio
+        print("Mount reported by gio mount:", advertised, flush=True)
+        visit_menu("Open Folder")
+        step("03-mounted-archives")
+        xdotool("click", "1")
+        inspect(folder, 2)
+        assert opened() == folder
+        close_files(folder)
+        visit_menu("Unmount")
+        step("04-unmount")
+        xdotool("click", "1")
+        wait("only the chosen mount to leave", lambda: not folders() and not folder.exists())
+        check_launcher()
+        activate()
+        keys("alt+f")
+        hover("Open as Folder")
+        xdotool("click", "1")
+        other = wait("the second mount", opened)
+        inspect(other, 1)
+        assert other != folder
+        activate()
+        keys("alt+F4")
+        assert proc.wait(timeout=12) == 0
+        assert opened() == other
+        assert (other / "Notes.txt").read_text() == "Field Notes — Notes.txt\n"
+        close_files(other)
+        assert manage("--unmount", other)["unmounted"] == str(other)
+        wait("the last folder to leave", lambda: not folders() and not other.exists())
+        (output / "replay.json").write_text(json.dumps({
+            "source": source, "file_manager": "GNOME Files", "show_folders_calls": 4,
+            "mounted": 3, "open_with_running": True, "opened_existing": 1, "unmounted_by_menu": 1,
+            "survived_window_close": True, "unmounted_by_cli": 2,
+            "reported_by_gio": advertised,
+        }, indent=2) + "\n")
+
+    cli = program.with_name("afc")
+    live = Path("/dev/fuse").is_char_device()
+    if live:
+        assert not folders()
+    with (output / "app.log").open("wb") as log, (output / "show.log").open("wb") as calls:
+        monitor = None
+        if live:
+            monitor = subprocess.Popen([
+                "dbus-monitor", "--session", "type='method_call',"
+                "interface='org.freedesktop.FileManager1',member='ShowFolders'",
+                "type='method_call',member='OpenAsFolder'",
+            ], stdout=calls, stderr=log)
+
+        proc = subprocess.Popen([program, "--", archive], env=env, stdout=log, stderr=log)
+        try:
+            def loaded():
+                if proc.poll() is not None:
+                    raise RuntimeError("The application stopped. " + (output / "app.log").read_text()[-500:])
+                return find("Notes.txt", "table row")
+
+            wait("the saved ZIP", loaded)
+            window = xdotool("getactivewindow")
+            keys("alt+f")
+            hover("Open as Folder")
+            step("01-open-as-folder")
+            xdotool("click", "1")
+            if not live:
+                time.sleep(1.5)
+                step("02-missing-fuse")
+                diagnostics()
+                failure = subprocess.run([cli, "mount", "--json", "--", archive], env=env,
+                                         capture_output=True, timeout=16)
+                print(failure.returncode, failure.stdout, failure.stderr, flush=True)
+                assert failure.returncode != 0
+                why = json.loads(failure.stderr)["data"]["error"]["detail"]
+                assert "/dev/fuse" in why and why in (output / "controls.txt").read_text()
+            else:
+                check_live()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            diagnostics()
+            with (output / "windows.txt").open("w") as stream:
+                for app in desktop:
+                    print("application", app.name, file=stream)
+                    for item in walk(app):
+                        if item.name:
+                            print(item.getRoleName(), item.name, file=stream)
+            capture(output, "failed")
+            raise
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=10)
+            if monitor is not None:
+                monitor.terminate()
+                monitor.wait(timeout=5)
+                for item in folders():
+                    if item["archive"] in (archive.name, "-Second 日本語.zip"):
+                        close_files(Path(item["path"]))
+                        subprocess.run([cli, "mount", "--unmount", item["path"]], env=env, timeout=16)
+    assert archive.read_bytes() == before
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])

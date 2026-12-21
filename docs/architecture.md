@@ -689,6 +689,24 @@ The [script contract](automation.md#read-an-archive-as-a-folder-on-linux)
 covers startup, limits and exit. This command is separate from
 [opening a selected file in another app](decisions/open-related-files.md).
 
+The desktop reads the provider's fixed positioned-read capability and the
+prepared document properties to build **File › Open as Folder**. Building a
+menu must never scan an archive. A worker validates the saved top-level
+source, starts the sibling `afc mount --json` without a shell and compares
+the ready line's listing revision and format interpretation against the
+workspace. It rechecks the mount and source before asking the file manager
+to show the folder. Canceling during startup stops this child. Close and
+Quit leave a folder that was handed off in place. Completion from an older
+document generation cannot replace the current status.
+
+The File menu and Find a Command request a fresh list on a worker.
+The CLI and desktop use the same session discovery in
+[platform-fs](../crates/platform-fs/README.md#linux-archive-folders).
+Each command carries both the mount ID and its path. Refreshing a menu
+discards old entries. A new mount with the same label does not inherit
+the old search result. Showing a mounted folder uses the existing
+mount. Unmount requests a normal, non-forced unmount.
+
 The command creates a new mount point in the user's private runtime
 directory. The connection restricts the session to its owner, requests
 kernel permission checks and mounts read-only with `nodev`, `nosuid` and
@@ -704,9 +722,32 @@ Four FUSE dispatch threads serve metadata and direct reads. A separate
 worker serializes reads that need the decoded cache, with at most 128
 queued jobs. Interrupting a pending request replies without waiting for
 the current decode. The worker checks cancellation for an active job.
-A decoder prepares one requested member at a time. Two reads of different
-members in a solid archive can traverse the same block twice. The budget
-covers cached payloads, not the cost of traversing a block.
+A cache miss on an ordinary mounted file may request a short run of
+neighbors in the same directory. Listing and opening do no read-ahead.
+Reading a hard link only requests its target file. The core checks that
+the mounted item belongs to the compact listing. A provider must confirm
+that consecutive entries share one bounded stream. This covers solid
+7z files in the same block and adjacent, nonsparse files in a compressed
+TAR. Stop at a gap, a different parent, a link, a locked, omitted, empty
+or oversized file, or an existing hit. Try later entries first, then
+the prefix the decoder must traverse to reach the original request.
+
+The batch includes at most 16 files, each at most 512 KiB, and at most
+4 MiB of payload combined. Reading ahead can replace
+unused neighbors. It cannot evict an extra client hit to make room.
+Unread neighbors are the first candidates for eviction. A range read
+promotes one to a normal client hit. The SDK's explicit batches keep
+their existing order and membership.
+
+A group can spend up to one eighth of the default stream byte budgets
+and 30 seconds. Publishing all members still requires a successful
+stream finish, source comparison and cancellation check. Cancellation
+and source replacement end the request. After another batch error,
+drop all new copies, disable read-ahead for this mount and try the
+requested file alone. Charge the group's full read and decode budgets
+and elapsed time against the original request first. This limits work
+independently of which process asked for the file. Large streams and
+cache misses in different groups can still require repeated decoding.
 
 The controller checks for cancellation, a changed source or an idle
 session every 250 ms. Source changes invalidate metadata as well as file

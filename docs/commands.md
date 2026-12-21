@@ -303,6 +303,12 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 
 ## Linux
 
+**File › Open as Folder** opens the saved archive read-only in the file
+manager. **File › Mounted Archives** lists folders opened from the desktop
+or with `afc mount`. Each has **Open Folder** and **Unmount**. Close files
+in a folder before unmounting it. See [Archive folders](automation.md#read-an-archive-as-a-folder-on-linux)
+for the requirements and limits.
+
 <!-- commands: linux -->
 
 | Menu | Command | Shortcut |
@@ -313,6 +319,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File | Open Archive… | Ctrl+O |
 | File | Open by Path… |  |
 | File | Open As… |  |
+| File | Open as Folder |  |
 | File | Close Archive | Ctrl+W |
 | File | Revert to Saved |  |
 | File | Rename Archive… |  |

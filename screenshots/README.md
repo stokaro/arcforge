@@ -64,7 +64,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Settings on Linux](linux-settings-menu/README.md) | Configure ArcForge on Plasma in both Breeze themes, and Edit > Preferences on X11 |
 | [Linux archive preview study](linux-archive-preview/README.md) | Sushi's GTK hierarchy inside Files, handler order, limits and stock Dolphin folder navigation on Ubuntu 26.10 |
-| [Archives as folders on Linux](linux-archive-folder/README.md) | A read-only FUSE probe of a ZIP in Files and Dolphin on Ubuntu 26.04: decoded and duplicate names, missing escaping links, sidebar Unmount, and a 100,000-entry archive |
+| [Archive folders on Linux](linux-archive-folder/README.md) | Open and unmount read-only archive folders, choose the action in Files, Dolphin, Thunar and Nemo, and compare the earlier FUSE prototype. |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, the former Settings location, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
 | [Pop-up buttons and their menus](native-pickers/README.md) | Inspector filename encoding with the AppKit and Win32 menus, and the drawn Linux menus of the encoding and Extract policy buttons |

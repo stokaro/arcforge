@@ -1568,6 +1568,10 @@ impl ArchiveSession for SourceState {
         preview_zip_entry(self, self.record(entry)?, entry, policy, limits, cancel)
     }
 
+    fn supports_positioned_reads(&self) -> bool {
+        true
+    }
+
     fn start_positioned(
         &self,
         limits: &ArchiveLimits,
