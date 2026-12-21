@@ -683,6 +683,32 @@ Other checks in the lab:
   "Permission denied"; the other members read normally.
 - After unmounting, the core's session folder with the decoded copies is gone.
 
+## ArcForge on the desktop
+
+[The product captures](../../screenshots/linux-archive-folder/README.md)
+show **File › Open as Folder** and **File › Mounted Archives** with
+the installed helper interface. The [Linux run on Ubuntu 24.04](https://github.com/stokaro/arcforge/actions/runs/50744701899/job/156587730269)
+observed three mounts and four `ShowFolders` calls. Revisiting a
+mount used its current path. A request from a file manager selected the
+right document out of two windows. The command-line tool can list and
+[unmount](../../docs/automation.md#find-and-close-an-archive-folder)
+a folder after the desktop exits. Neither entry point deletes a folder
+that another program is reading.
+
+The mount appeared in the Files sidebar in a trial with the runtime
+directory inside the home folder. With a separate runtime directory,
+`gio mount -li` did not show it. In a [separate flag trial](https://github.com/stokaro/arcforge/actions/runs/50740062154/job/156572942238)
+`fusermount3` on Ubuntu 24.04 rejected `x-gvfs-show`. ArcForge leaves
+that option out. Its own list works independently of the sidebar.
+
+The DEB and RPM expose the command for one local archive. Three file
+managers use a second Open With handler. Dolphin uses a service action.
+The [Linux adapter](../../crates/platform-linux/README.md#request-a-folder-from-the-file-manager)
+records why there is only one ordinary ArcForge handler on Plasma.
+The [launch tests](../../scripts/test_linux_desktop_entry.py) check
+the defaults in new profiles and the effect of explicitly choosing
+folder mode for ZIP.
+
 ## Follow-up tasks
 
 Short titles for the epic. None of them is filed as an issue.

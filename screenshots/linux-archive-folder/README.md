@@ -1,4 +1,94 @@
-# Archives as folders in Files and Dolphin
+# Archive folders on Linux
+
+[Commands and lifetime](../../docs/automation.md#read-an-archive-as-a-folder-on-linux)
+· [Linux study](../../research/linux-archive-folder/README.md)
+· [Earlier prototype](#prototype-in-files-and-dolphin)
+
+## From the ArcForge File menu
+
+![ArcForge and GNOME Files show the same three files and Research folder](09-archive-in-files.png)
+
+Choose **File › Open as Folder** for a saved archive. Compare the four
+names in the archive and in Files. The output is read-only. You can
+close the ArcForge window and keep reading.
+
+![Mounted Archives lists Field Notes.zip with Open Folder and Unmount](10-mounted-archives.png)
+
+**Open Folder** returns to the same folder. After closing files and leaving
+the folder in the file manager, choose **Unmount**. If the manager does
+not list the mount in its sidebar, these commands still work.
+
+![A request for the second ZIP opens its two files in GNOME Files](11-open-with-second-window.png)
+
+The second archive has the same two names but different contents. The
+test brought the first window forward, requested the second archive via
+GIO and checked the bytes of its `Notes.txt`. Both documents kept their
+windows. The final mount stayed readable after ArcForge quit and was
+released with `afc mount --unmount`.
+
+### Reproduce the File menu and the running application
+
+The [native run](https://github.com/stokaro/arcforge/actions/runs/50744701899/job/156587730269)
+used [these product sources](https://github.com/stokaro/arcforge/tree/e2749201136554bdf285e3b5ace9e12a2977cc83)
+and the [capture driver](https://github.com/stokaro/arcforge/blob/43a2b05d4719f863289143595732568350b33950/scripts/check_x11_archive_folders.py).
+Ubuntu 24.04 x86_64, GNOME Files 46.4, FUSE 3.14.0, GTK light theme,
+Xvfb with Openbox at 1400 × 940 and 1×. The complete desktop includes
+the ArcForge window frame and the Files header bar. The 980 × 720
+workspace has Files and the inspector hidden.
+
+On a disposable Linux desktop with a working `/dev/fuse`, use the
+[runner dependencies](https://github.com/stokaro/arcforge/blob/43a2b05d4719f863289143595732568350b33950/.github/workflows/probe-open-folder-linux.yml)
+and run as a regular user from the repository root.
+
+```sh
+cargo build --locked -p arcforge -p arcforge-cli -p arcforge-alert-gtk
+root=$(mktemp -d)
+ARCFORGE_REPLAY_SCREEN=1400x940 bash scripts/run_linux_desktop_replay.sh \
+  x11 "$PWD/target/debug/arcforge" "$root/replay" "$(git rev-parse HEAD)" \
+  check_x11_archive_folders.py
+```
+
+The [driver](../../scripts/check_x11_archive_folders.py) creates both ZIPs,
+observes `FileManager1.ShowFolders` and checks the names visible in the
+Files window. Look in `$root/replay/flow` for frames 02, 03 and 05. On
+a machine without the device, the driver checks the unavailable message
+instead. macOS and Windows do not offer this Linux command.
+
+## From the file manager
+
+| GNOME Files 51.0.1 | Dolphin 26.08.1 |
+| --- | --- |
+| ![Open With includes ArcForge as Folder in Files](12-nautilus-action.png) | ![Dolphin shows Open as Folder with ArcForge](13-dolphin-action.png) |
+
+| Thunar 4.20.9 | Nemo 6.6.4 |
+| --- | --- |
+| ![Thunar Open With offers ArcForge as Folder](14-thunar-action.png) | ![Nemo offers ArcForge as Folder](15-nemo-action.png) |
+
+These four desktops used Ubuntu 26.10 ARM64, separate D-Bus sessions
+and fresh XDG profiles, light themes, Openbox and Xvfb at 1400 × 940
+and 1×. Each PNG includes the whole display. Each manager ran under its
+own desktop identifier. These scenes check registration and launch.
+They do not exercise a full GNOME, Plasma, Xfce or Cinnamon session.
+
+1. Put the three built executables together on `PATH`. Use both desktop
+   files from [the same build](../../assets/brand/) under
+   `$XDG_DATA_HOME/applications` and run `update-desktop-database` there.
+   Install `org.stokaro.arcforge.archive-actions.desktop` under
+   `$XDG_DATA_HOME/kio/servicemenus` with mode 0755 for Dolphin.
+2. Put `Notes.txt` containing `Folder test` and a newline in
+   `Archive Samples/Field Notes.zip`. With ArcForge closed, select the ZIP.
+3. On Files, Thunar and Nemo, open **Open With** and select
+   **ArcForge (as Folder)**. On Dolphin, use **Open as Folder with
+   ArcForge** in the actions menu. Check the name of the document that opens.
+4. These sessions lacked `/dev/fuse`. All four showed the member and
+   explained that FUSE was unavailable. The scenes above with GNOME
+   Files 46.4 check access to the actual mount.
+
+[Registration tests](../../scripts/test_linux_desktop_entry.py) also
+exercise the standard application, a user-selected ZIP handler and
+paths with spaces, leading hyphens and non-UTF-8 bytes.
+
+## Prototype in Files and Dolphin
 
 [Study and recommendation](../../research/linux-archive-folder/README.md) ·
 [Probe source](https://github.com/stokaro/arcforge/tree/probe/linux-archive-folder/research/linux-archive-folder/mount)

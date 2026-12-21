@@ -91,13 +91,25 @@ program. Install `fuse3` on [Debian](https://packages.debian.org/trixie/amd64/fu
 [Fedora](https://packages.fedoraproject.org/pkgs/fuse3/fuse3/fedora-44.html)
 for this command. The device `/dev/fuse` must be available to your user.
 Listing or extracting an archive with `afc` still works without the
-device. The mount lasts only while that foreground process runs.
-It installs the desktop launcher and icons under `/usr/share`, and the build
-record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
-The DEB and RPM offer ArcForge in **Open With** for ZIP, 7z, TAR, and TAR
-compressed with gzip, bzip2, XZ, or Zstandard. The entry sends all selected
-local paths together. The AppImage carries the same desktop entry for tools
-that integrate AppImages with the desktop.
+device. With `afc mount` the process stays in the foreground. With
+**File › Open as Folder**, the desktop starts its sibling `afc` and
+the folder can stay open after the window closes.
+
+Both packages install the desktop launchers and icons under `/usr/share`,
+and the build record, dependency inventory and documentation under
+`/usr/share/doc/arcforge`. The regular **ArcForge** entry handles ZIP,
+7z, TAR and TAR compressed with gzip, bzip2, XZ or Zstandard. It sends
+all selected local paths together. The AppImage carries this entry for
+desktop integration tools.
+
+The installed packages also provide **ArcForge (as Folder)** under
+**Open With** for one local archive at a time. It stays out of the
+application grid. Plasma uses the **Open as Folder with ArcForge**
+Dolphin action instead, keeping a single ArcForge candidate for the
+default handler there. Neither package chooses a default application.
+[File manager examples](../screenshots/linux-archive-folder/README.md#from-the-file-manager)
+cover both entry points.
+
 The package keeps the notices and the licenses they link to under
 `/usr/share/arcforge` so they remain available on systems that omit optional
 documentation. The desktop session supplies the portal backend

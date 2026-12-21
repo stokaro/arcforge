@@ -157,6 +157,20 @@ requiring more than that to decode fails with `EFBIG`. Stored ZIP and
 ordinary uncompressed TAR files can be read in ranges. Use `afc test`
 for an integrity check.
 
+#### Open from a file manager
+
+With the DEB or RPM installed, select one local archive. In GNOME Files,
+Thunar or Nemo, choose **Open With › ArcForge (as Folder)**. If you want
+the folder view on every double-click for this type, choose that handler
+as your default. In Dolphin, use **Open as Folder with ArcForge** in
+the actions menu. A normal double-click keeps using the default application.
+[See the four file managers](../screenshots/linux-archive-folder/README.md#from-the-file-manager).
+
+These entry points open the document in ArcForge first. If it is already
+open, the command goes to its window. Save or discard staged changes
+before mounting. The ordinary **ArcForge** entry still opens archives
+for browsing and editing.
+
 #### Find and close an archive folder
 
 **File › Mounted Archives** shows mounts from ArcForge and the CLI in
