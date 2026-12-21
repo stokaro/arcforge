@@ -162,7 +162,12 @@ def run(program, output, source):
 
         proc = subprocess.Popen([program, "--", archive], env=env, stdout=log, stderr=log)
         try:
-            wait("the saved ZIP", lambda: find("Notes.txt", "table row"))
+            def loaded():
+                if proc.poll() is not None:
+                    raise RuntimeError("The application stopped. " + (output / "app.log").read_text()[-500:])
+                return find("Notes.txt", "table row")
+
+            wait("the saved ZIP", loaded)
             window = xdotool("getactivewindow")
             keys("alt+f")
             hover("Open as Folder")
