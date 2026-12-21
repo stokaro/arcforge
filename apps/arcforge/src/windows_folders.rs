@@ -2,7 +2,15 @@
 //! helper owns the Cloud Files connection and exits when its parent closes
 //! the pipe, including on an unexpected desktop exit.
 
+mod client;
 mod source;
+
+pub(crate) use client::shutdown;
+
+pub(crate) fn install(workspace: &mut arcforge_ui_egui::ArchiveWorkspace) {
+    workspace.set_archive_folders(client::open, client::show);
+    workspace.set_windows_folder_session(client::snapshot, client::check, client::close);
+}
 
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
@@ -33,6 +41,13 @@ fn execute(
             .map(|folder| describe(&folder))
             .collect();
         return Ok(json!({ "folders": folders }));
+    }
+    if let Some(id) = request["show"].as_u64() {
+        let root = root
+            .as_ref()
+            .ok_or_else(|| io::Error::other("No open archive folders."))?;
+        root.show(id)?;
+        return Ok(json!({ "shown": id }));
     }
     if let Some(id) = request["close"].as_u64() {
         let registered = root
@@ -109,6 +124,8 @@ fn run() -> io::Result<()> {
         .spawn(|| listen(tx))?;
     let mut root: Option<Root> = None;
     let mut output = io::stdout().lock();
+    let mut watch = false;
+    let mut previous = Vec::new();
     loop {
         if root.as_ref().is_some_and(|r| r.count() == 0)
             && let Some(last) = root.take()
@@ -116,19 +133,37 @@ fn run() -> io::Result<()> {
         {
             eprintln!("ArcForge could not close the archive folder. {error}");
         }
-        match rx.recv_timeout(Duration::from_millis(250)) {
+        let reply = match rx.recv_timeout(Duration::from_millis(250)) {
             Ok((request, token)) => {
-                let reply = execute(&mut root, &request, &token)
-                    .unwrap_or_else(|e| json!({"error": e.to_string()}));
-                if writeln!(output, "{reply}")
+                watch |= request["watch"] == true;
+                Some(
+                    execute(&mut root, &request, &token)
+                        .unwrap_or_else(|e| json!({"error": e.to_string()})),
+                )
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+        };
+        if watch {
+            let folders = root.as_ref().map(Root::folders).unwrap_or_default();
+            if folders != previous {
+                let snapshot: Vec<_> = folders.iter().map(describe).collect();
+                let update = json!({"snapshot": snapshot});
+                if writeln!(output, "{update}")
                     .and_then(|()| output.flush())
                     .is_err()
                 {
                     break;
                 }
+                previous = folders;
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => (),
+        }
+        if let Some(reply) = reply
+            && writeln!(output, "{reply}")
+                .and_then(|()| output.flush())
+                .is_err()
+        {
+            break;
         }
     }
     if let Some(registration) = root {

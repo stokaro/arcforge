@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn no_show(_: &Path, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+fn no_show<T: ?Sized>(_: &T, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     panic!("an unexpected request to reopen a mounted folder")
 }
 

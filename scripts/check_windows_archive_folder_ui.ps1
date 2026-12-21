@@ -1,0 +1,204 @@
+param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or -not [Environment]::UserInteractive) {
+    throw 'This replay needs a dedicated interactive GitHub-hosted desktop.'
+}
+Add-Type -AssemblyName System.Drawing.Common
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class FolderDesktop {
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    delegate bool Visit(IntPtr hwnd, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit visitor, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder name, int capacity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int show);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+
+    public static IntPtr Find(int process, string title, string windowClass) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, ignored) => {
+            if (!IsWindowVisible(window)) return true;
+            GetWindowThreadProcessId(window, out uint pid);
+            if (process != 0 && pid != process) return true;
+            var text = new StringBuilder(240);
+            GetWindowText(window, text, text.Capacity);
+            if (text.ToString().IndexOf(title, StringComparison.Ordinal) < 0) return true;
+            var type = new StringBuilder(60);
+            GetClassName(window, type, type.Capacity);
+            if (windowClass != "" && type.ToString() != windowClass) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
+
+function Wait-For([string]$Description, [scriptblock]$Probe) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 25) {
+        $result = & $Probe
+        if ($result) { return $result }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Timed out waiting for $Description."
+}
+
+function Save-View([IntPtr]$Window, [string]$Name) {
+    $null = [FolderDesktop]::SetForegroundWindow($Window)
+    Start-Sleep -Milliseconds 800
+    $bounds = [FolderDesktop+Rect]::new()
+    if (-not [FolderDesktop]::GetWindowRect($Window, [ref]$bounds)) { throw "No frame for $Name" }
+    $left = [Math]::Max(0, $bounds.Left)
+    $top = [Math]::Max(0, $bounds.Top)
+    $size = [Drawing.Size]::new(([Math]::Min($width, $bounds.Right) - $left), ([Math]::Min($height, $bounds.Bottom) - $top))
+    $bitmap = [Drawing.Bitmap]::new($size.Width, $size.Height)
+    try {
+        $draw = [Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $draw.CopyFromScreen($left, $top, 0, 0, $size)
+            $bitmap.Save((Join-Path $Output "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $draw.Dispose() }
+    } finally { $bitmap.Dispose() }
+}
+
+function Set-Frame([IntPtr]$Window) {
+    $null = [FolderDesktop]::ShowWindow($Window, 9)
+    $null = [FolderDesktop]::SetWindowPos($Window, [IntPtr]::Zero, 12, 12, [Math]::Min(1220, ($width - 24)), [Math]::Min(840, ($height - 24)), 64)
+    Start-Sleep -Seconds 1
+}
+
+function Find-View([string]$Path) {
+    foreach ($candidate in @($shell.Windows())) {
+        try {
+            if ($candidate.Document.Folder.Self.Path -eq $Path) { return $candidate }
+        } catch { continue }
+    }
+}
+
+$null = [FolderDesktop]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$width = [FolderDesktop]::GetSystemMetrics(0)
+$height = [FolderDesktop]::GetSystemMetrics(1)
+$Output = [IO.Directory]::CreateDirectory($Output).FullName
+$shell = New-Object -ComObject Shell.Application
+$work = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ('AF-Folders-' + [guid]::NewGuid().ToString('N')))).FullName
+$leaf = 'Field Guide.zip'
+$archive = Join-Path $work $leaf
+$files = [IO.Directory]::CreateDirectory((Join-Path $work 'contents')).FullName
+$photo = Resolve-Path -LiteralPath 'assets/brand/hicolor/512.png'
+Copy-Item -LiteralPath $photo -Destination (Join-Path $files 'Pangolin.png')
+[IO.File]::WriteAllText((Join-Path $files 'Checklist.txt'), 'ArcForge folder acceptance')
+$null = New-Item -ItemType Directory -Path (Join-Path $files 'Maps')
+[IO.Compression.ZipFile]::CreateFromDirectory($files, $archive)
+$hash = (Get-FileHash -LiteralPath $archive).Hash
+$root = Join-Path $env:LOCALAPPDATA 'ArcForge\Archive folders'
+$path = Join-Path $root $leaf
+if (Test-Path -LiteralPath $root) { throw 'Expected a fresh profile.' }
+$start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Application).Path)
+$start.UseShellExecute = $false
+$start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
+$start.Environment['ARCFORGE_PORTABLE_HOME'] = [IO.Directory]::CreateDirectory((Join-Path $work 'profile')).FullName
+foreach ($value in '--open-as-folder', '--', $archive) { $start.ArgumentList.Add($value) }
+$app = [Diagnostics.Process]::Start($start)
+$logs = @($app.StandardOutput.ReadToEndAsync(), $app.StandardError.ReadToEndAsync())
+$main = [IntPtr]::Zero
+$opened = $null
+$dialog = $null
+$report = [ordered]@{
+    source = $env:GITHUB_SHA
+    platform = (Get-CimInstance Win32_OperatingSystem).Caption
+    version = [Environment]::OSVersion.Version.ToString()
+    target = $env:TARGET
+    display = "$width x $height"
+    administrator = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+try {
+    $main = Wait-For 'archive window' {
+        if ($app.HasExited) { throw "ArcForge exited with $($app.ExitCode)" }
+        $candidate = [FolderDesktop]::Find($app.Id, $leaf, '')
+        if ($candidate -ne [IntPtr]::Zero) { $candidate }
+    }
+    $opened = Wait-For 'Explorer to open the registered directory' { Find-View $path }
+    $explorer = [IntPtr]([long]$opened.HWND)
+    Set-Frame $explorer
+    $opened.Document.CurrentViewMode = 1
+    $opened.Document.IconSize = 128
+    Start-Sleep -Seconds 3
+    Save-View $explorer '01-explorer'
+    $report.explorer = @($opened.Document.Folder.Items() | ForEach-Object { $_.Name })
+    if ($report.explorer.Count -ne 3) { throw 'Unexpected Explorer listing.' }
+    if ((Get-FileHash -LiteralPath (Join-Path $path 'Pangolin.png')).Hash -ne (Get-FileHash -LiteralPath $photo).Hash) {
+        throw 'Image contents changed through Explorer.'
+    }
+
+    Set-Frame $main
+    Save-View $main '02-arcforge'
+
+    $script = Join-Path $work 'choose.py'
+    @'
+from pathlib import Path
+import tkinter
+from tkinter import filedialog
+import sys
+
+root = tkinter.Tk()
+root.withdraw()
+path = filedialog.askopenfilename(parent=root, title="Choose a checklist",
+                                  initialdir=sys.argv[1], initialfile="Checklist.txt")
+if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
+    raise ValueError("The file dialog could not read the file")
+'@ | Set-Content -LiteralPath $script -Encoding utf8
+    $dialog = Start-Process python.exe -ArgumentList "-IB ""$script"" ""$path""" -PassThru
+    $picker = Wait-For 'Python file dialog' {
+        if ($dialog.HasExited) { throw "The file dialog exited with $($dialog.ExitCode)" }
+        $candidate = [FolderDesktop]::Find($dialog.Id, 'Choose a checklist', '')
+        if ($candidate -ne [IntPtr]::Zero) { $candidate }
+    }
+    Save-View $picker '03-file-dialog'
+    $null = [FolderDesktop]::PostMessage($picker, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+    if (-not $dialog.WaitForExit(20000) -or $dialog.ExitCode -ne 0) { throw 'The file dialog did not return the checked contents.' }
+    $report.dialog = 'Python/Tk native open dialog read the exact checklist bytes.'
+    $query = 'search-ms:query=Checklist&crumb=location:' + [Uri]::EscapeDataString($path)
+    $opened.Navigate2($query)
+    $null = Wait-For 'Explorer search results' {
+        foreach ($item in @($opened.Document.Folder.Items())) {
+            if ($item.Path -eq (Join-Path $path 'Checklist.txt') -and $opened.Document.Folder.Self.Path -ne $path) { return $true }
+        }
+    }
+    Save-View $explorer '04-search'
+    $report.search = 'Windows Search found the exact document path.'
+    $opened.Quit()
+    $opened = $null
+    $null = [FolderDesktop]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    if (-not $app.WaitForExit(25000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not close normally.' }
+    $null = Wait-For 'the helper to unregister and remove the root' { -not (Test-Path -LiteralPath $root) }
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $hash) { throw 'The archive changed.' }
+    $report.closed = $true
+} finally {
+    $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'desktop.json')
+    if (-not $app.HasExited) {
+        if ($main -ne [IntPtr]::Zero) { Save-View $main 'failure-workspace' }
+        if ($null -ne $opened) { try { $opened.Quit() } catch { Write-Host $_ } }
+        if ($dialog -and -not $dialog.HasExited) { $dialog.Kill() }
+        $null = $app.CloseMainWindow()
+        if (-not $app.WaitForExit(15000)) { $app.Kill() }
+    }
+    foreach ($log in $logs) {
+        if ($log.Wait(1000)) { $log.Result | Write-Host }
+    }
+}

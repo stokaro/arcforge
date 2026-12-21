@@ -40,7 +40,7 @@ pub trait Source: Send + Sync + 'static {
     ) -> io::Result<Vec<u8>>;
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Folder {
     pub id: u64,
     pub label: String,
@@ -244,6 +244,21 @@ impl Root {
             },
         );
         Ok(folder)
+    }
+
+    /// Open only the live placeholder, never an arbitrary path passed
+    /// through a shell invocation. Check the source again after queueing.
+    pub fn show(&self, id: u64) -> io::Result<()> {
+        let (folder, source) = self
+            .views
+            .active()
+            .get(&id)
+            .map(|view| (view.folder.clone(), view.source.clone()))
+            .ok_or_else(|| io::Error::other("The archive folder is no longer open."))?;
+        if !source.current() {
+            return Err(io::Error::other("The archive changed. Open it again."));
+        }
+        members::show(&folder)
     }
 
     pub fn close(&self, id: u64) -> io::Result<()> {

@@ -206,6 +206,36 @@ fn key(file: &File) -> io::Result<(u64, u64)> {
     }
 }
 
+pub(super) fn show(folder: &Folder) -> io::Result<()> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let guard = access::inspect(&folder.path)?;
+    if key(&guard)? != (folder.id, FIRST) || !guard.metadata()?.is_dir() {
+        return Err(io::Error::other("The archive folder was replaced."));
+    }
+    let path = wide(&folder.path);
+    let verb = wide(Path::new("open"));
+    // SAFETY: pin the checked directory until the shell accepts the
+    // request. No command line or working directory comes from the archive.
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            path.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    } as usize;
+    if result <= 32 {
+        return Err(io::Error::other(format!(
+            "File Explorer could not open the archive folder ({result})."
+        )));
+    }
+    Ok(())
+}
+
 /// Recovery only considers our top-level folder markers. A normal file,
 /// a junction, or a marker from another view cannot authorize removal.
 pub(super) fn recover(root: &Path) -> io::Result<()> {

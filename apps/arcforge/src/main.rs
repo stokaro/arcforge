@@ -234,7 +234,7 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let restored = None;
     let options = platform::native_options(restored);
-    match eframe::run_native(
+    let result = eframe::run_native(
         "ArcForge",
         options,
         Box::new(move |creation| {
@@ -252,7 +252,10 @@ fn main() -> ExitCode {
                 startup_request,
             )))
         }),
-    ) {
+    );
+    #[cfg(windows)]
+    windows_folders::shutdown();
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("arcforge: could not start the desktop application: {error}");

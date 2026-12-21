@@ -34,7 +34,12 @@ pub type MountProtectedArchive = fn(
 ) -> Result<MountOutcome, String>;
 
 /// Open an existing mount while observing cancellation.
+#[cfg(target_os = "linux")]
 pub type ShowFolder = fn(&Path, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
+
+/// Windows also rechecks the helper's ID at the instant Explorer opens.
+#[cfg(windows)]
+pub type ShowFolder = fn(&MountKey, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
 
 #[cfg(windows)]
 #[derive(Clone, Copy)]
@@ -316,7 +321,10 @@ impl ArchiveWorkspace {
                             folder.check().map_err(|e| e.to_string())?;
                             #[cfg(windows)]
                             (actions.session.ok_or("No archive folder session.")?.check)(&folder)?;
+                            #[cfg(target_os = "linux")]
                             (actions.show)(&folder.path, &check)?;
+                            #[cfg(windows)]
+                            (actions.show)(&folder, &check)?;
                             Ok(Outcome::Message("Opened the read-only folder.".into()))
                         }
                         WorkspaceCommand::UnmountArchive(folder) => {
@@ -404,6 +412,11 @@ impl ArchiveWorkspace {
         }) = state.integration
         {
             state.mounts = (session.snapshot)();
+            if !state.mounts.is_empty()
+                && let Some(context) = &self.repaint
+            {
+                context.request_repaint_after(std::time::Duration::from_secs(1));
+            }
         }
         if let Some(listing) = &state.listing {
             match listing.try_recv() {
