@@ -674,6 +674,9 @@ fn document_icons_follow_the_linux_launcher_and_include_fixed_sizes() {
         .unwrap();
     let files = application_icon_files("linux", Variant::Full);
     let exists = |suffix: &str| files.iter().any(|(_, path)| path.ends_with(suffix));
+    assert!(exists(
+        "share/applications/org.stokaro.arcforge.folder.desktop"
+    ));
     for mime in types.split_terminator(';') {
         let name = mime.replace('/', "-");
         assert!(exists(&format!("/scalable/mimetypes/{name}.svg")), "{mime}");

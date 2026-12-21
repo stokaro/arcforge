@@ -55,7 +55,36 @@ enum Startup {
     AlertReplay(alert_replay::Options),
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+fn file_manager_intent(flag: &std::ffi::OsStr) -> Option<open_requests::Intent> {
+    use open_requests::Intent;
+    match flag.to_str()? {
+        "--compress" => Some(Intent::Compress),
+        "--extract-archive" => Some(Intent::Extract),
+        "--test-archive" => Some(Intent::Test),
+        #[cfg(target_os = "linux")]
+        "--open-as-folder" => Some(Intent::OpenAsFolder),
+        _ => None,
+    }
+}
+
 fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
+    #[cfg(any(windows, target_os = "linux"))]
+    if let [flag, args @ ..] = args.as_slice()
+        && let Some(intent) = file_manager_intent(flag)
+    {
+        let [separator, paths @ ..] = args else {
+            return Err("file manager actions require -- before the selected paths");
+        };
+        if separator != "--" || paths.iter().any(|path| path.is_empty()) {
+            return Err("file manager actions require -- before nonempty selected paths");
+        }
+        intent.validate_count(paths.len())?;
+        return Ok(Startup::FileManager(
+            intent,
+            paths.iter().map(PathBuf::from).collect(),
+        ));
+    }
     match args.as_slice() {
         #[cfg(feature = "native-capture")]
         [flag, directory, separator, archive]
@@ -94,32 +123,6 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
                 answers: answers.into(),
                 archive: archive.into(),
             }))
-        }
-        #[cfg(any(windows, target_os = "linux"))]
-        [flag, args @ ..]
-            if ["--compress", "--extract-archive", "--test-archive"]
-                .iter()
-                .any(|option| flag == *option) =>
-        {
-            use open_requests::Intent;
-            let intent = if flag == "--compress" {
-                Intent::Compress
-            } else if flag == "--extract-archive" {
-                Intent::Extract
-            } else {
-                Intent::Test
-            };
-            let [separator, paths @ ..] = args else {
-                return Err("file manager actions require -- before the selected paths");
-            };
-            if separator != "--" || paths.iter().any(|path| path.is_empty()) {
-                return Err("file manager actions require -- before nonempty selected paths");
-            }
-            intent.validate_count(paths.len())?;
-            Ok(Startup::FileManager(
-                intent,
-                paths.iter().map(PathBuf::from).collect(),
-            ))
         }
         [arg] if arg == "--help" || arg == "-h" => Ok(Startup::Help),
         [arg] if arg == "--version" || arg == "-V" => Ok(Startup::Version),
@@ -174,6 +177,8 @@ fn main() -> ExitCode {
             println!(
                 "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive.\nUse arcforge --extract-archive -- ARCHIVE to choose an extraction destination\nor arcforge --test-archive -- ARCHIVE to check the archive."
             );
+            #[cfg(target_os = "linux")]
+            println!("Use arcforge --open-as-folder -- ARCHIVE to browse a read-only folder.");
             return ExitCode::SUCCESS;
         }
         Startup::Desktop(paths) => open_requests::SystemRequest {
@@ -609,6 +614,8 @@ mod tests {
         for (flag, intent) in [
             ("--extract-archive", Intent::Extract),
             ("--test-archive", Intent::Test),
+            #[cfg(target_os = "linux")]
+            ("--open-as-folder", Intent::OpenAsFolder),
         ] {
             assert_eq!(
                 parse_args(arguments(&[flag, "--", "-Archive 日本語.zip"])),

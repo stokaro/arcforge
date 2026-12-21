@@ -88,6 +88,10 @@ pub(crate) fn application_icon_files(target: &str, variant: Variant) -> Vec<(Str
             "share/applications/org.stokaro.arcforge.desktop",
         );
         add(
+            "org.stokaro.arcforge.folder.desktop",
+            "share/applications/org.stokaro.arcforge.folder.desktop",
+        );
+        add(
             "org.stokaro.arcforge.compress.desktop",
             DOLPHIN_SERVICE_MENU,
         );

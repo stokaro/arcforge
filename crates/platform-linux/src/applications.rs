@@ -656,6 +656,11 @@ pub fn arcforge_setup(environment: &Environment) -> Vec<String> {
                 "org.stokaro.arcforge.archive-actions.desktop",
                 "testWithArcForge",
             ),
+            (
+                "Open as Folder",
+                "org.stokaro.arcforge.archive-actions.desktop",
+                "openAsFolderWithArcForge",
+            ),
         ] {
             let item = format!("Dolphin {label}");
             let menu = environment
@@ -834,6 +839,7 @@ mod tests {
         environment.desktops = vec!["kde".into()];
         let setup = || arcforge_setup(&environment).join("\n");
         assert!(setup().contains("Dolphin Compress is missing."));
+        assert!(setup().contains("Dolphin Open as Folder is missing."));
         assert!(setup().contains("ArcForge's desktop entry is missing."));
         system.write("mime/globs2", "50:application/zip:*.zip\n");
         let entry = "applications/org.stokaro.arcforge.desktop";

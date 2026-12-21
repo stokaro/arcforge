@@ -30,13 +30,16 @@ pub enum Intent {
     Compress,
     Extract,
     Test,
+    OpenAsFolder,
 }
 
 impl Intent {
     pub fn validate_count(self, count: usize) -> Result<(), &'static str> {
         match self {
             Self::Compress if count == 0 => Err("Select files or folders to compress"),
-            Self::Extract | Self::Test if count != 1 => Err("Select exactly one archive"),
+            Self::Extract | Self::Test | Self::OpenAsFolder if count != 1 => {
+                Err("Select exactly one archive")
+            }
             _ => Ok(()),
         }
     }
@@ -47,6 +50,7 @@ impl Intent {
             Self::Compress => Some("Compress"),
             Self::Extract => Some("ExtractArchive"),
             Self::Test => Some("TestArchive"),
+            Self::OpenAsFolder => Some("OpenAsFolder"),
         }
     }
 }
@@ -283,6 +287,10 @@ impl Inbox {
     fn test_archive(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
         self.file_action(Intent::Test, arguments, token)
     }
+
+    fn open_as_folder(&self, arguments: Vec<Vec<u8>>, token: String) -> fdo::Result<()> {
+        self.file_action(Intent::OpenAsFolder, arguments, token)
+    }
 }
 
 impl Inbox {
@@ -438,6 +446,19 @@ mod tests {
         assert_eq!(test.intent, Intent::Test);
         assert_eq!(test.paths, extract.paths);
         assert!(test.startup_token.is_none());
+        assert!(inbox.open_as_folder(vec![], String::new()).is_err());
+        assert!(
+            inbox
+                .open_as_folder(vec![path.clone(), path.clone()], String::new())
+                .is_err()
+        );
+        assert!(incoming.try_recv().is_err());
+        inbox.open_as_folder(vec![path], "folder".into()).unwrap();
+        let folder = incoming.try_recv().unwrap();
+        assert_eq!(folder.intent, Intent::OpenAsFolder);
+        assert_eq!(folder.intent.action_method(), Some("OpenAsFolder"));
+        assert_eq!(folder.paths, extract.paths);
+        assert_eq!(folder.startup_token.as_deref(), Some("folder"));
     }
 
     #[test]

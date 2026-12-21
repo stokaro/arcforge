@@ -549,7 +549,7 @@ impl DocumentDesktop {
         let request = {
             use crate::open_requests::Intent;
             match request.intent {
-                Intent::Compress | Intent::Extract | Intent::Test if request.unresolved != 0 => {
+                intent if intent != Intent::OpenArchives && request.unresolved != 0 => {
                     // Report the missing selection through the existing open error.
                     SystemRequest {
                         paths: Vec::new(),
@@ -567,6 +567,16 @@ impl DocumentDesktop {
                         ArchiveFileAction::Test
                     };
                     self.archive_action_request(request, action, resolved, context);
+                    return;
+                }
+                #[cfg(target_os = "linux")]
+                Intent::OpenAsFolder => {
+                    self.archive_action_request(
+                        request,
+                        ArchiveFileAction::OpenAsFolder,
+                        resolved,
+                        context,
+                    );
                     return;
                 }
                 Intent::OpenArchives => request,

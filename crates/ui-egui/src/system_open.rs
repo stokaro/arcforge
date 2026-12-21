@@ -42,6 +42,8 @@ pub(super) struct SystemOpen {
 /// Work the user explicitly requested for an archive in a file manager.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArchiveFileAction {
+    #[cfg(target_os = "linux")]
+    OpenAsFolder,
     Extract,
     Test,
     /// Extract everything with a preset: an archive dropped on a preset in
@@ -422,6 +424,23 @@ impl ArchiveWorkspace {
     fn run_file_manager_action(&mut self, action: ArchiveFileAction, context: &egui::Context) {
         let state = self.toolbar_state();
         let command = match action {
+            #[cfg(target_os = "linux")]
+            ArchiveFileAction::OpenAsFolder if self.has_unsaved_changes() => {
+                self.error = Some(
+                    "Save or discard your staged changes before opening the archive as a folder."
+                        .into(),
+                );
+                return;
+            }
+            #[cfg(target_os = "linux")]
+            ArchiveFileAction::OpenAsFolder if self.can_open_as_folder() => {
+                super::WorkspaceCommand::OpenAsFolder
+            }
+            #[cfg(target_os = "linux")]
+            ArchiveFileAction::OpenAsFolder => {
+                self.error=Some("This archive cannot be opened as a folder right now. You can still browse it in ArcForge.".into());
+                return;
+            }
             ArchiveFileAction::Extract | ArchiveFileAction::ExtractWith(_)
                 if self.has_unsaved_changes() =>
             {
