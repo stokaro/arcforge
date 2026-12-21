@@ -15,6 +15,19 @@ use std::time::{Duration, Instant};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::geteuid;
 
+/// These package environments do not provide ArcForge's host mount helper.
+/// This is a feature hint only. The kernel and fusermount3 enforce access.
+pub fn unavailable_reason() -> Option<&'static str> {
+    let present = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    if present("FLATPAK_ID") {
+        Some("Open as Folder is unavailable in Flatpak. You can still extract files.")
+    } else if present("SNAP") && present("SNAP_NAME") {
+        Some("Open as Folder is unavailable in Snap. You can still extract files.")
+    } else {
+        None
+    }
+}
+
 /// The Linux mount ID and its directory. A menu selection can be stale.
 /// Always look up both in the current namespace before acting.
 #[derive(Clone, Debug, PartialEq, Eq)]

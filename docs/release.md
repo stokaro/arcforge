@@ -95,6 +95,13 @@ device. With `afc mount` the process stays in the foreground. With
 **File › Open as Folder**, the desktop starts its sibling `afc` and
 the folder can stay open after the window closes.
 
+ArcForge does not ship a Flatpak or Snap. For [Flatpak](https://docs.flatpak.org/en/latest/flatpak-command-reference.html)
+(`FLATPAK_ID`) and [Snap](https://snapcraft.io/docs/reference/development/environment-variables/)
+(`SNAP` and `SNAP_NAME` together), the desktop omits the folder commands.
+The CLI checks these environment hints before opening a file or looking up a
+mount. The [CLI test](../apps/arcforge-cli/tests/cli.rs) sets them in child
+processes. Running a packaged build under confinement remains unverified.
+
 Both packages install the desktop launchers and icons under `/usr/share`,
 and the build record, dependency inventory and documentation under
 `/usr/share/doc/arcforge`. The regular **ArcForge** entry handles ZIP,

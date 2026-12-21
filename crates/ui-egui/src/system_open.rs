@@ -438,7 +438,10 @@ impl ArchiveWorkspace {
             }
             #[cfg(target_os = "linux")]
             ArchiveFileAction::OpenAsFolder => {
-                self.error=Some("This archive cannot be opened as a folder right now. You can still browse it in ArcForge.".into());
+                let reason = arcforge_platform_fs::archive_folders::unavailable_reason().unwrap_or(
+                    "This archive cannot be opened as a folder right now. You can still browse it in ArcForge.",
+                );
+                self.error = Some(reason.into());
                 return;
             }
             ArchiveFileAction::Extract | ArchiveFileAction::ExtractWith(_)
