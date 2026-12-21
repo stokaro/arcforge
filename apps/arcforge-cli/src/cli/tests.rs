@@ -311,12 +311,22 @@ fn mounting_a_read_only_folder_is_a_linux_command() {
         "mount example.zip",
         "mount --idle-seconds 1 a.tar",
         "mount --json photos.zip",
+        "mount --list",
+        "mount --list --json",
+        "mount --unmount /private/archive-AbC123",
+        "mount --json --unmount /private/archive-AbC123",
     ] {
         assert!(read(&words(line), System::Linux).is_ok(), "{line}");
     }
     for line in [
         "mount",
         "mount one.zip two.zip",
+        "mount example.zip --list",
+        "mount example.zip --unmount /tmp/archive-AbC123",
+        "mount --unmount /tmp/archive-AbC123 --list",
+        "mount --unmount",
+        "mount --list --idle-seconds 10",
+        "mount --unmount /tmp/archive-AbC123 --idle-seconds 10",
         "mount example.zip --idle-seconds 0",
         "mount example.zip --idle-seconds 86401",
         "mount example.zip --output /somewhere",
@@ -325,7 +335,14 @@ fn mounting_a_read_only_folder_is_a_linux_command() {
         assert!(read(&words(line), System::Linux).is_err(), "{line}");
     }
     let help = shown("mount --help", System::Linux);
-    for phrase in ["read-only", "Ctrl+C", "FUSE", "--idle-seconds"] {
+    for phrase in [
+        "read-only",
+        "Ctrl+C",
+        "FUSE",
+        "--idle-seconds",
+        "--list",
+        "--unmount",
+    ] {
         assert!(help.contains(phrase), "missing {phrase} in {help}");
     }
 }

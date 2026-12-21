@@ -1,5 +1,8 @@
 //! Native filesystem operations, independent of ArcForge's archive model and UI.
 
+#[cfg(target_os = "linux")]
+pub mod archive_folders;
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
 #[path = "windows/filesystem.rs"]

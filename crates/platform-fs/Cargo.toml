@@ -29,6 +29,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
 [target.'cfg(target_os = "linux")'.dependencies]
 async-io.workspace = true
 futures-lite.workspace = true
+rustix = { workspace = true, features = ["process"] }
 zbus.workspace = true
 
 [target.'cfg(target_os = "freebsd")'.dependencies]
