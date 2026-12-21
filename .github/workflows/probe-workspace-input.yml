@@ -10,59 +10,120 @@ env:
   PACKAGE_RUN_ID: "50803109132"
 
 jobs:
-  windows:
-    name: Check keyboard navigation on Windows Server 2025
-    runs-on: windows-2025
-    timeout-minutes: 18
+  cli:
+    name: Decoder allowance in the installed command (${{ matrix.target }})
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { host: macos-26, target: aarch64-apple-darwin }
+          - { host: windows-2025, target: x86_64-pc-windows-msvc }
+          - { host: windows-11-arm, target: aarch64-pc-windows-msvc }
+          - { host: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { host: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
     env:
-      TARGET: x86_64-pc-windows-msvc
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.PRODUCT_COMMIT }}
           persist-credentials: false
+          sparse-checkout: tests/fixtures
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: arcforge-${{ env.TARGET }}
-          path: ${{ runner.temp }}/published-arcforge
+          name: ${{ runner.os == 'macOS' && 'macos-full-for-replay' || format('arcforge-{0}',matrix.target) }}
+          path: ${{ runner.temp }}/package
           github-token: ${{ github.token }}
-          run-id: ${{ env.PACKAGE_RUN_ID }}
-      - name: Check and unpack the packaged application
+          run-id: ${{ runner.os == 'macOS' && '50810158161' || env.PACKAGE_RUN_ID }}
+      - name: Verify the full package and find its afc executable
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          $download = Join-Path $env:RUNNER_TEMP 'published-arcforge'
-          $archive = Join-Path $download "arcforge-0.2.0-dev-$env:TARGET.zip"
-          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'The artifact does not contain the package.' }
-          $hash = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
-          if (-not (Test-Path -LiteralPath "$archive.sha256")) { throw 'The Windows package needs its checksum.' }
-          if (Test-Path -LiteralPath "$archive.sha256") {
-            $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
-            if ($hash -ine $expected) { throw 'The package does not match its SHA-256 file.' }
-          }
-          $unpacked = Join-Path $download 'unpacked'
-          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
-          $bundle = Join-Path $unpacked "arcforge-0.2.0-dev-$env:TARGET"
-          $build = Get-Content -LiteralPath (Join-Path $bundle 'BUILD-INFO.json') -Raw | ConvertFrom-Json
-          if ($build.source_commit -cne $env:PRODUCT_COMMIT -or $build.source_dirty -ne $false -or $build.target -cne $env:TARGET) {
-            throw "The package must come from the clean $env:PRODUCT_COMMIT build for $env:TARGET."
-          }
-          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
-          New-Item -ItemType Directory -Path $target | Out-Null
-          Move-Item -LiteralPath $bundle -Destination (Join-Path $target 'debug')
-          Copy-Item -LiteralPath (Join-Path $target 'debug/BUILD-INFO.json') -Destination "$env:RUNNER_TEMP/package-build-info.json"
-          "$hash  arcforge-0.2.0-dev-$env:TARGET.zip" | Set-Content -LiteralPath "$env:RUNNER_TEMP/package.sha256"
-      - name: Prepare the disposable desktop renderer
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Replay archive operations using only the keyboard
-        timeout-minutes: 14
-        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/keyboard"
+          set -euo pipefail
+          bundle="arcforge-0.2.0-dev-$TARGET"
+          cd "$RUNNER_TEMP/package"
+          case "$RUNNER_OS" in
+            macOS)
+              shasum -a 256 -c "$bundle.zip.sha256"
+              ditto -x -k "$bundle.zip" .
+              cli=ArcForge.app/Contents/MacOS/afc
+              ;;
+            Windows)
+              sha256sum -c "$bundle.zip.sha256"
+              unzip -q "$bundle.zip"
+              cli=afc.exe
+              ;;
+            Linux)
+              sha256sum -c "$bundle.tar.gz.sha256"
+              tar -xzf "$bundle.tar.gz"
+              cli=afc
+              ;;
+          esac
+          jq -e --arg sha "$PRODUCT_COMMIT" --arg target "$TARGET" \
+            '.source_commit == $sha and .target == $target and .source_dirty == false' "$bundle/BUILD-INFO.json"
+          cp "$bundle/BUILD-INFO.json" "$GITHUB_WORKSPACE/build.json"
+          echo "CLI=$bundle/$cli" >> "$GITHUB_ENV"
+      - name: Check refusal, exact approval and fresh refusal in three invocations
+        shell: bash
+        run: |
+          set -euo pipefail
+          python=python3
+          if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          "$python" -IB - "$RUNNER_TEMP/package/$CLI" <<'PY' | tee extraction.json
+          """Confirm the memory threshold and final bytes in an unpacked ArcForge release."""
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def verify(binary, fixture):
+              original = bytes.fromhex(fixture.read_text(encoding="ascii"))
+              assert digest(original) == 'fecd8b2fa150a0ceed8ad23ed212aedd445f18a5a27e4b9573ad5ed9427c388d'
+              needed = 514 * 1024 * 1024 + 256 * 1024 + 1
+              result = {"source_sha256": digest(original), "binary_sha256": digest(binary.read_bytes()), "actions": []}
+              with tempfile.TemporaryDirectory() as work:
+                  source = Path(work) / "Long Window.zst"
+                  source.write_bytes(original)
+                  for label, budget in (("before", needed - 1), ("approved", needed), ("after", needed - 1)):
+                      dest = Path(work) / label
+                      child = subprocess.run([binary, "extract", "--json", "--max-memory-bytes", str(budget),
+                                              "--output", dest, "--", source], capture_output=True, timeout=60)
+                      step = {"budget": budget, "exit": child.returncode}
+                      if label == "approved":
+                          assert child.returncode == 0 and not child.stderr, child.stderr[:220]
+                          json.loads(child.stdout)
+                          assert list(dest.iterdir()) == [dest / "Long Window"]
+                          output = dest / "Long Window"
+                          assert not output.is_symlink() and output.is_file()
+                          data = output.read_bytes()
+                          assert data == b"Field notes, kept in a frame with a 512 MiB window.\n"
+                          step.update(written=len(data), output_sha256=digest(data))
+                      else:
+                          assert child.returncode == 4 and not child.stdout, child.stderr[:220]
+                          error = json.loads(child.stderr)["data"]["error"]
+                          assert error["kind"] == "memory_needed" and error["detail"]["needed"] == needed
+                          assert not dest.exists() and not dest.is_symlink()
+                          step.update(written=0, error=error["kind"], needed=needed)
+                      assert source.read_bytes() == original
+                      result["actions"].append(step)
+              return result
+
+          if __name__ == "__main__":
+              if not __debug__:
+                  sys.exit("Run the verifier with Python assertions enabled")
+              print(json.dumps(verify(Path(sys.argv[1]).resolve(), Path("tests/fixtures/long-window-zstd.hex")), indent=2))
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
         with:
-          name: keyboard-windows
+          name: memory-${{ matrix.target }}
           path: |
-            ${{ runner.temp }}/keyboard/
-            ${{ runner.temp }}/package-build-info.json
-            ${{ runner.temp }}/package.sha256
+            build.json
+            extraction.json
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
