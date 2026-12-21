@@ -356,6 +356,44 @@ try {
         Capture-RunningTest $env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY
         return
     }
+    if ($env:ARCFORGE_CAPTURE_WRITER) {
+        $report.stage = 'edit a 7z preset'
+        Copy-Item -LiteralPath $env:ARCFORGE_CAPTURE_WRITER -Destination $settingsFile -Force
+        Start-Workspace $good
+        Press 'Ctrl+Comma'
+        $window = Wait-Window 'ArcForge Settings'
+        $null = Open-Page $window 'Presets'
+        $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Presets' }
+        Press 'Home'
+        Start-Sleep -Milliseconds 400
+        $null = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Edit*' }
+        Save-Frame $window '01-presets'
+        Press 'Space'
+        $preset = Wait-Window ("Preset " + [char]0x201c + 'Weekly' + [char]0x201d)
+        $null = Open-Page $preset 'Format'
+        Save-Frame $preset '02-writer'
+        $focus = Move-NativeFocus $preset 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Compression threads*' }
+        Add-Step 'reach compression threads' @('Tab') $focus
+        Save-Frame $preset '03-focused'
+        Press 'Alt+Down'
+        Start-Sleep -Milliseconds 400
+        Press 'Down'
+        Press 'Enter'
+        $report.writer = Wait-For 'three compression threads' {
+            $saved = (Get-Content -Raw -LiteralPath $settingsFile | ConvertFrom-Json).presets[0].value
+            if ($saved.threads -eq 3) { $saved }
+        }
+        Start-Sleep -Milliseconds 500
+        Save-Frame $preset '04-chosen'
+        Press 'Escape'
+        Start-Sleep -Milliseconds 700
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $window) { Press 'Escape' }
+        Wait-Workspace 'preset closed'
+        Press 'Alt+F4'
+        if (-not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit normally.' }
+        $report.status = 'captured'
+        return
+    }
     if ($env:ARCFORGE_CAPTURE_CONCURRENCY -eq '1') {
         $report.stage = 'concurrent operations'
         $report.concurrency = @()

@@ -1,4 +1,4 @@
-name: Build the three desktops for the writer checks
+name: Edit a 7z preset with the keyboard on each desktop
 
 on:
   push:
@@ -6,69 +6,98 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   desktops:
-    name: Prepare ${{ matrix.target }}
+    name: Choose three 7z workers on ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            runner: macos-26
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
+            run_id: 50851133951
+            source: '3bfae9adb7a5291bd2d7fb7bcf6d640eee46554d'
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
+            run_id: 50851133951
+            source: '3bfae9adb7a5291bd2d7fb7bcf6d640eee46554d'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 50
     env:
       TARGET: ${{ matrix.target }}
-      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
-      CARGO_PROFILE_DEV_DEBUG: "0"
+      ARCFORGE_CAPTURE_WRITER: ${{ github.workspace }}/tests/fixtures/7z-writer-settings.json
+      ARCFORGE_CAPTURE_APPEARANCE: light
+      SOURCE: ${{ matrix.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-          save-if: false
-      - name: Install Linux build prerequisites
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
-      - name: Build desktop packages and verify compression choices
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir stage
-          git rev-parse HEAD > stage/commit
-          cargo test --locked --target "$TARGET" -p arcforge-core --lib -- archive::preset::tests::compression_controls jobs::
-          cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib -- tests::operations::queue tests::extraction_sheet::memory:: tests::preset_use::compression_controls tests::presets::compression_controls
-          case "$RUNNER_OS" in
-            macOS)
-              cargo xtask package --target "$TARGET"
-              cp dist/arcforge-0.2.0-dev-"$TARGET".zip stage/mac.zip
-              ;;
-            Windows)
-              cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-              cp target/"$TARGET"/debug/arcforge.exe stage/
-              ;;
-            Linux)
-              cargo build --locked --target "$TARGET" -p arcforge -p arcforge-alert-gtk
-              tar cf stage/linux.tar -C "target/$TARGET/debug" arcforge arcforge-alert-gtk
-              ;;
-          esac
-          git diff --exit-code
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: compression-input-${{ matrix.target }}
-          path: stage/
+          path: stage
+          run-id: ${{ matrix.run_id }}
+          github-token: ${{ github.token }}
+      - name: Check the package commit
+        shell: bash
+        run: |
+          test "$(cat stage/commit)" = "$SOURCE"
+          mkdir "$RUNNER_TEMP/activity"
+          cp stage/commit "$RUNNER_TEMP/activity/source"
+      - name: Install the Linux desktop prerequisites
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity libarchive-tools x11-utils libgl1-mesa-dri python3-pil libglib2.0-bin desktop-file-utils shared-mime-info
+      - name: Change the 7z thread count on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          tar xf stage/linux.tar -C stage
+          output="$RUNNER_TEMP/activity/light"
+          bash scripts/run_linux_desktop_replay.sh x11 "$PWD/stage/arcforge" "$output" "$SOURCE" capture_linux_settings_activity.py
+          jq -e '.status == "passed" and .writer.threads == 3 and .writer.dictionary_size == 65536 and .writer.solid_block_size == 8388608' "$output/flow/replay.json"
+      - name: Change the 7z thread count on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Resolve-Path 'stage').Path
+          $output = "$env:RUNNER_TEMP/activity/light"
+          ./scripts/capture_windows_settings_activity.ps1 -Application "stage/arcforge.exe" -Output $output -Appearance light
+          $record = Get-Content -Raw (Join-Path $output 'replay.json') | ConvertFrom-Json
+          if ($record.status -ne 'captured' -or $record.writer.threads -ne 3 -or $record.writer.dictionary_size -ne 65536 -or $record.writer.solid_block_size -ne 8388608) {
+            throw "The 7z preset did not persist on Windows."
+          }
+      - name: Change the 7z thread count on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          ditto -x -k stage/mac.zip "$RUNNER_TEMP/unpacked"
+          bundle=$(find "$RUNNER_TEMP/unpacked" -type d -name ArcForge.app -print -quit)
+          test -d "$bundle"
+          swiftc scripts/capture_macos_settings_activity.swift -o "$RUNNER_TEMP/observe-activity"
+          output="$RUNNER_TEMP/activity/light"
+          "$RUNNER_TEMP/observe-activity" "$bundle" "$output"
+          jq -e '.writer.threads == 3 and .writer.dictionary_size == 65536 and .writer.solid_block_size == 8388608 and (.failures | length == 0)' "$output/report.json"
+      - name: Record the two states and the accessibility observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compression-results-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/activity/source
+            ${{ runner.temp }}/activity/**/*.png
+            ${{ runner.temp }}/activity/**/replay.json
+            ${{ runner.temp }}/activity/**/report.json
+            ${{ runner.temp }}/activity/**/versions.txt
+          if-no-files-found: warn
           retention-days: 7
-          if-no-files-found: error
+      - name: Remove the Windows capture driver
+        if: always() && runner.os == 'Windows' && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup

@@ -272,6 +272,55 @@ def run(application, output, source):
         with trace.open("xb") as log:
             if running := os.environ.get("ARCFORGE_CAPTURE_RUNNING_ACTIVITY"):
                 return running_activity(Path(running).resolve(), log)
+            if fixture := os.environ.get("ARCFORGE_CAPTURE_WRITER"):
+                settings_file.write_bytes(Path(fixture).read_bytes())
+                start(ARCHIVE, log)
+                title = "Preset “Weekly”"
+
+                def reach(name, window_title, key="Tab"):
+                    for _ in range(24):
+                        seen = controls(window_title)
+                        if any((node.get("focused") or key == "Down" and node.get("selected"))
+                               and node["name"].startswith(name) for node in seen):
+                            return
+                        keys(key)
+                        time.sleep(0.2)
+                    raise AssertionError(f"Could not reach {name} via {key} in {seen}")
+
+                keys("ctrl+comma")
+                focused(SETTINGS)
+                time.sleep(0.6)
+                reach("Presets", SETTINGS, "Down")
+                frame("01-presets", SETTINGS)
+                keys("Tab")
+                time.sleep(0.4)
+                keys("Home")
+                time.sleep(0.4)
+                reach("Edit", SETTINGS)
+                keys("space")
+                focused(title)
+                time.sleep(0.6)
+                reach("Format", title, "Down")
+                frame("02-writer", title)
+                reach("Compression threads", title)
+                keys("Return")
+                time.sleep(0.4)
+                frame("03-thread-menu")
+                if not menu_item("3"):
+                    raise AssertionError("The menu did not offer three compression threads")
+                keys("Return")
+                expect("the saved thread count",
+                       lambda: json.loads(settings_file.read_text())["presets"][0]["value"]["threads"] == 3)
+                frame("04-chosen", title)
+                report["writer"] = json.loads(settings_file.read_text())["presets"][0]["value"]
+                keys("Escape")
+                if expect("return from the preset", lambda: titles().get(SETTINGS) or
+                          titles().get(f"{ARCHIVE} — ArcForge")) and titles().get(SETTINGS):
+                    keys("Escape")
+                focused(f"{ARCHIVE} — ArcForge")
+                stop()
+                report["status"] = "failed" if findings else "passed"
+                return 1 if findings else 0
             start(ARCHIVE, log)
             if os.environ.get("ARCFORGE_CAPTURE_CONCURRENCY") == "1":
                 values = []
