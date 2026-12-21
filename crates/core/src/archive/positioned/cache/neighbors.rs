@@ -8,14 +8,18 @@ use crate::archive::folder_index::{FolderIndex, ItemId};
 use crate::archive::{ArchiveError, CancellationToken, EntryId, EntryKind, StreamLimits};
 
 const MAX_FILES: usize = 16;
-const MAX_MEMBER: u64 = 512 * 1024;
+const MAX_FORWARD_MEMBER: u64 = 512 * 1024;
+// Reaching the request already requires decoding the prefix. Bound
+// the number of listing lookups even on streams with millions of entries.
+const PREFIX_LOOKUPS: usize = 64;
 const MAX_BATCH: u64 = 4 * 1024 * 1024;
 
 impl DecodedCache {
-    /// Prepare one mounted file on a cache miss. Opt in to retaining nearby
-    /// small files in the same folder and compressed stream. A refused batch
-    /// publishes no partial copy. Retry the requested file on its own
-    /// within the remaining budget unless canceled or the source changed.
+    /// Prepare one mounted file on a cache miss. Keep a short run of small
+    /// files ahead and reuse the prefix of this same compressed stream.
+    /// A refused batch publishes no partial copy. Retry the requested file
+    /// on its own within the remaining budget unless canceled or the
+    /// source changed.
     pub fn prepare_folder_read(
         &mut self,
         index: &FolderIndex,
@@ -52,7 +56,7 @@ impl DecodedCache {
         }
         let mut batch = StreamLimits {
             max_entries: MAX_FILES as u64,
-            max_entry_bytes: MAX_MEMBER,
+            max_entry_bytes: MAX_BATCH,
             max_total_bytes: single.max_total_bytes / 8,
             max_read_bytes: single.max_read_bytes / 8,
             operation_timeout: Duration::from_secs(30).min(single.operation_timeout),
@@ -92,13 +96,23 @@ impl DecodedCache {
         let Some((parent, mut total)) = self.sibling(index, entry) else {
             return Ok(Vec::new());
         };
+        if total >= MAX_BATCH {
+            return Ok(Vec::new());
+        }
         let (files, bytes) = self.read_ahead_room(total, cancel)?;
         let mut entries = Vec::new();
-        // Look forward first for sequential copies, then reuse the prefix
-        // the decoder traverses anyway. Stop at the first gap in either direction.
-        for step in [1, -1] {
+        // Do not extend the decode past a large file. In the prefix we
+        // already have to decode, walk past a cache hit or a file that
+        // won't fit, but never across a change of folder or stream.
+        for (step, lookups) in [(1, MAX_FILES - 1), (-1, PREFIX_LOOKUPS)] {
+            if step == 1 && total > MAX_FORWARD_MEMBER {
+                continue;
+            }
             let mut last = entry;
-            while entries.len() + 1 < files {
+            for _ in 0..lookups {
+                if entries.len() + 1 >= files || total >= bytes {
+                    break;
+                }
                 cancel.check()?;
                 let Some(next) = last.checked_add_signed(step) else {
                     break;
@@ -107,8 +121,6 @@ impl DecodedCache {
                     break;
                 };
                 if folder != parent
-                    || total + size > bytes
-                    || self.slots.contains_key(&next)
                     || !self.reads.session.share_folder_decode(
                         last.min(next),
                         last.max(next),
@@ -117,9 +129,18 @@ impl DecodedCache {
                 {
                     break;
                 }
+                last = next;
+                if size > bytes - total || self.slots.contains_key(&next) {
+                    if step == 1 {
+                        break;
+                    }
+                    continue;
+                }
+                if step == 1 && size > MAX_FORWARD_MEMBER {
+                    break;
+                }
                 total += size;
                 entries.push(next);
-                last = next;
             }
         }
         // The stream reads in source order. The caller's file is most recent.
@@ -156,7 +177,7 @@ impl DecodedCache {
             || item.source != Some(entry)
             || item.data_entry != Some(entry)
             || item.encrypted
-            || !(1..=MAX_MEMBER).contains(&size)
+            || size == 0
         {
             return None;
         }

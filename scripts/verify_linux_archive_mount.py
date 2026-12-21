@@ -250,6 +250,57 @@ def viewer_across_detach(path, child):
             print("Viewer close after afc exited: ENOTCONN", flush=True)
 
 
+def check_rename(cli, root, source):
+    before = digest(source)
+    renamed = root / "Renamed guide.zip"
+    with mounted(cli, root, source, omitted=0) as (point, child):
+        direct = point / "Guide café.txt"
+        decoded = point / "docs/deflated.txt"
+        with direct.open("rb", buffering=0) as first, decoded.open("rb", buffering=0) as other:
+            directory = os.open(point / "docs", os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                require(first.read(7) == other.read(7) == PAYLOAD[:7], "pre-move reads")
+                source.rename(renamed)
+                require(first.read(512) == other.read(512) == PAYLOAD[7:519], "held handles")
+                require(os.listdir(directory) == ["deflated.txt"], "held directory")
+                require(direct.read_bytes() == decoded.read_bytes() == PAYLOAD, "new handles")
+                busy = subprocess.run([cli, "mount", "--json", "--unmount", point],
+                                      env=mount_environment(root), capture_output=True, timeout=15)
+                require(busy.returncode > 0 and point.is_mount(), "busy after a move")
+                renamed.rename(source)
+                require(first.read() == other.read() == PAYLOAD[519:], "return to old name")
+            finally:
+                os.close(directory)
+        subprocess.run(["fusermount3", "-u", point], check=True, timeout=15)
+        require_exit(child, {0})
+    require(digest(source) == before, "rename changed the archive")
+    print("Renamed ZIP: held directory, stored and compressed handles, fresh lookup, busy unmount",
+          flush=True)
+
+    for event in ("removed", "modified", "old name reused"):
+        current = root / f"{event}.zip"
+        shutil.copyfile(source, current)
+        with mounted(cli, root, current) as (point, child):
+            with viewer_across_detach(point / "docs/deflated.txt", child) as held:
+                require(held.read(7) == PAYLOAD[:7], "cached before change")
+                if event == "removed":
+                    current.unlink()
+                elif event == "modified":
+                    stamp = current.stat()
+                    with current.open("r+b") as output:
+                        output.seek(1024)
+                        output.write(b"altered")
+                    os.utime(current, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                else:
+                    current.rename(renamed)
+                    require(held.read(7) == PAYLOAD[7:14], "reopened source")
+                    shutil.copyfile(renamed, current)
+                data = json.loads(require_exit(child, {4}))["data"]
+                require(data["error"]["kind"] == "source_changed", (event, data))
+    print("Deletion, in-place write with restored time and reuse of the initial name detach",
+          flush=True)
+
+
 def check_lifetime(cli, root, source):
     before = digest(source)
     with mounted(cli, root, source, idle=2) as (point, child):
@@ -364,10 +415,21 @@ def check_wide_folder(cli, root):
             list(pool.map(read, entries[:16] + entries[-16:] + rng.sample(entries, 96)))
             for task in walks:
                 task.result()
+        renamed = root / "wide renamed.zip"
+        name = entries[count // 2]
+        with (folder / name).open("rb", buffering=0) as held:
+            require(held.read(1) == name.encode()[:1], "held before rename")
+            start = time.monotonic()
+            source.rename(renamed)
+            require(held.read() == name.encode()[1:], "wide held handle after rename")
+            read(name)
+            moved = time.monotonic() - start
+        walk()
         subprocess.run(["fusermount3", "-u", point], check=True, timeout=15)
         require_exit(child, {0})
-    require(digest(source) == before, "wide archive changed")
-    print(f"ZIP: {count:,} names, two full walks, 128 reads, ready after {elapsed:.2f} s", flush=True)
+    require(digest(renamed) == before, "wide archive changed")
+    print(f"ZIP: {count:,} names, three full walks, ready after {elapsed:.3f} s, "
+          f"rename plus held and fresh reads {moved:.3f} s", flush=True)
 
 
 def check_locked(cli, root):
@@ -399,6 +461,7 @@ def verify(cli, *, stress):
             tar_fixture(path)
             check_tar(cli, root, path)
         check_locked(cli, root)
+        check_rename(cli, root, source)
         check_lifetime(cli, root, source)
         check_abandoned_reader(cli, root, source)
         if stress:

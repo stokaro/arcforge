@@ -50,7 +50,7 @@ impl ItemId {
 }
 
 /// A directory item. The original archive name and entry remain unchanged.
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct FolderItem {
     pub parent: Option<ItemId>,
     /// None for the root and implicit parents.
@@ -130,6 +130,18 @@ impl FolderIndex {
 
     pub fn revision(&self) -> &str {
         &self.revision
+    }
+
+    /// Compare the published tree, its entry mapping and metadata revision
+    /// across two opens. This says nothing about payload identity. The
+    /// caller must verify the source independently before keeping handles.
+    pub fn same_listing(&self, other: &Self) -> bool {
+        self.platform == other.platform
+            && self.revision == other.revision
+            && self.items == other.items
+            && self.by_entry == other.by_entry
+            && self.children == other.children
+            && self.omissions == other.omissions
     }
 
     pub fn item(&self, id: ItemId) -> Option<&FolderItem> {
