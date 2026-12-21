@@ -291,6 +291,30 @@ impl Scheduler {
         Ok(id)
     }
 
+    /// A retry can widen its claim and end up behind an older queued
+    /// writer. While the limit is shrinking, its retained place must also
+    /// let that writer run. Walk backward once to include chains of such
+    /// predecessors. Running jobs still have to pass the normal path checks.
+    fn recheck_order(&self) -> BTreeSet<JobId> {
+        let mut order = BTreeSet::new();
+        for job in self
+            .jobs
+            .iter()
+            .rev()
+            .filter(|job| job.state == JobState::Queued)
+        {
+            if self.admitted.contains(&job.id)
+                || self
+                    .jobs
+                    .iter()
+                    .any(|later| order.contains(&later.id) && later.claims.conflicts(&job.claims))
+            {
+                order.insert(job.id);
+            }
+        }
+        order
+    }
+
     /// Start the queued jobs that may run now, in their order, and return
     /// them.
     pub fn start_ready(&mut self) -> Vec<JobId> {
@@ -310,6 +334,7 @@ impl Scheduler {
                 ready.push(job.id);
             }
         }
+        let mut rechecks = None;
         for index in 0..self.jobs.len() {
             if self.jobs[index].state != JobState::Queued {
                 continue;
@@ -318,10 +343,12 @@ impl Scheduler {
                 break;
             }
             let id = self.jobs[index].id;
-            // A recheck has no worker or paths until it starts again. An
-            // older conflicting writer can use a regular place in the
-            // meantime. Only admitted jobs may use the extra places.
-            if held >= budget && !self.admitted.contains(&id) {
+            // Extra places are for rechecks and their prerequisites only.
+            if held >= budget
+                && !rechecks
+                    .get_or_insert_with(|| self.recheck_order())
+                    .contains(&id)
+            {
                 continue;
             }
             let claims = &self.jobs[index].claims;
