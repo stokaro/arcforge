@@ -1,9 +1,5 @@
 //! Windows file icon preferences for the existing installer-owned ProgIDs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Style {
-    ZippedFolders,
-    Documents,
-}
+pub use arcforge_form::ArchiveIconStyle as Style;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Registration {
@@ -49,6 +45,23 @@ fn resources() -> impl Iterator<Item = (String, u16)> {
         })
 }
 
+fn resource_id(style: Style, document: u16) -> u16 {
+    match style {
+        Style::Documents => document,
+        Style::ZippedFolders => document + 100,
+    }
+}
+
+/// Same groups as the three installed ProgIDs, in display order.
+pub(crate) fn preview_ids(style: Style) -> [u16; 3] {
+    ["ArcForge.zip", "ArcForge.7z", "ArcForge.tarustar"].map(|class| {
+        let (_, document) = resources()
+            .find(|(name, _)| name == class)
+            .expect("required archive icon in the build manifest");
+        resource_id(style, document)
+    })
+}
+
 pub(crate) fn update(
     registry: &mut impl UserClasses,
     exe: &str,
@@ -71,7 +84,7 @@ pub(crate) fn update(
         }
         has_zip |= class == "ArcForge.zip";
         let document = format!(r#""{exe}",-{id}"#);
-        let folder = format!(r#""{exe}",-{}"#, id + 100);
+        let folder = format!(r#""{exe}",-{}"#, resource_id(Style::ZippedFolders, id));
         let current = if before.icon.eq_ignore_ascii_case(&folder) {
             folders = true;
             Style::ZippedFolders
@@ -140,6 +153,12 @@ mod tests {
     use std::collections::BTreeMap;
 
     const EXE: &str = r"C:\Users\Local\Приложения 文件\ArcForge\arcforge.exe";
+
+    #[test]
+    fn previews_use_the_installed_zip_7z_and_tar_groups_in_both_styles() {
+        assert_eq!(preview_ids(Style::Documents), [101, 102, 103]);
+        assert_eq!(preview_ids(Style::ZippedFolders), [201, 202, 203]);
+    }
 
     #[derive(Default)]
     struct Desktop {

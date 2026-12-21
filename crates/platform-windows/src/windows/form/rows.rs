@@ -10,6 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::controls::{BUTTON, Builder, COMBO, Control, EDIT, Ruler, STATIC};
+use super::icon_previews::Previews;
 use super::table::{TableControls, widest};
 use super::{SS_EDITCONTROL, SS_NOPREFIX};
 use crate::form_sync::Echo;
@@ -21,6 +22,7 @@ pub(super) struct Shape {
     key: u16,
     kind: std::mem::Discriminant<Value>,
     has_label: bool,
+    has_previews: bool,
     table: Option<TableShape>,
 }
 
@@ -40,6 +42,7 @@ pub(super) fn shape(page: &Page, accept: Option<u16>) -> Vec<Shape> {
             key: row.key,
             kind: std::mem::discriminant(&row.control),
             has_label: !row.label.is_empty(),
+            has_previews: row.icon_choices.is_some(),
             table: match &row.control {
                 Value::Table(table) => Some(TableShape {
                     columns: table.columns.clone(),
@@ -157,6 +160,7 @@ pub(super) enum Kind {
     Choice {
         options: RefCell<Vec<String>>,
         selected: RefCell<Echo<usize>>,
+        previews: Option<Box<Previews>>,
     },
     Button,
     /// The text that the workspace knows. The field holds another one while
@@ -204,6 +208,7 @@ impl RowControls {
                 Kind::Choice {
                     options: RefCell::default(),
                     selected: RefCell::new(Echo::new(*selected)),
+                    previews: row.icon_choices.map(|_| Box::new(Previews::build(pane))),
                 }
             }
             Value::Button { .. } => {
@@ -271,7 +276,11 @@ impl RowControls {
                 self.control.set_checked(*echo.borrow().latest());
             }
             (
-                Kind::Choice { options, selected },
+                Kind::Choice {
+                    options,
+                    selected,
+                    previews,
+                },
                 Value::Choice {
                     options: new,
                     selected: at,
@@ -290,6 +299,9 @@ impl RowControls {
                 // the value again when it closes.
                 if changed || self.control.send(CB_GETDROPPEDSTATE, 0, 0) == 0 {
                     self.control.choose(*selected.borrow().latest());
+                }
+                if let Some(samples) = previews {
+                    samples.sync(self.control, row.icon_choices.unwrap_or_default());
                 }
             }
             (Kind::Button, Value::Button { .. }) => {

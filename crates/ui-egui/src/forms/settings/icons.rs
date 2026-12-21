@@ -197,7 +197,9 @@ impl State {
             ),
         };
         let mut item = row(key::EXPLORER_ICONS, "File Explorer icons", detail, control);
-        item.enabled = !self.pending && matches!(self.last, Some(Ok(_)));
+        let installed = matches!(self.last, Some(Ok(_)));
+        item.icon_choices = Some(if installed { &STYLES } else { &[] });
+        item.enabled = !self.pending && installed;
         item.keywords = &["Windows", "archive", "documents", "zipped folders"];
         item
     }

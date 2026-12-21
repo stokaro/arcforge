@@ -557,6 +557,7 @@ fn row(key: u16, label: &str, detail: &str, control: Value) -> Row {
         label: label.into(),
         detail: detail.into(),
         keywords: &[],
+        icon_choices: None,
         enabled: true,
         control,
     }
