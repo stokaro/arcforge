@@ -505,3 +505,79 @@ fn fixed_concurrency_gives_the_slot_back_without_releasing_paths() {
         .unwrap();
     assert_eq!(scheduler.start_ready(), [later]);
 }
+
+#[test]
+fn shrinking_keeps_a_recheck_eligible_while_other_questions_are_open() {
+    let mut scheduler = Scheduler::new(limits(3, 10));
+    scheduler.set_concurrency(JobConcurrency::Three);
+    let paths = ["/out/one", "/out/two", "/out/three"];
+    let ids = paths.map(|path| {
+        scheduler
+            .enqueue(JobKind::Extract, path, extraction("/data.zip", path))
+            .unwrap()
+    });
+    assert_eq!(scheduler.start_ready(), ids);
+    for id in ids {
+        scheduler.apply(id, JobEvent::AskInput).unwrap();
+    }
+    scheduler.set_concurrency(JobConcurrency::One);
+    scheduler
+        .requeue(ids[0], extraction("/data.zip", paths[0]))
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [ids[0]]);
+    for id in &ids[1..] {
+        assert_eq!(scheduler.get(*id).unwrap().state, JobState::WaitingForInput);
+    }
+}
+
+#[test]
+fn a_direct_start_cannot_bypass_admission_or_revive_a_waiting_worker() {
+    let mut scheduler = Scheduler::new(limits(1, 10));
+    scheduler.set_concurrency(JobConcurrency::One);
+    let first = scheduler
+        .enqueue(JobKind::Extract, "first", Claims::default())
+        .unwrap();
+    let next = scheduler
+        .enqueue(JobKind::Create, "next", Claims::default())
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [first]);
+    assert!(scheduler.apply(next, JobEvent::Start).is_err());
+    scheduler.apply(first, JobEvent::AskInput).unwrap();
+    assert_eq!(scheduler.start_ready(), [next]);
+    scheduler.apply(first, JobEvent::Answered).unwrap();
+    assert!(scheduler.apply(first, JobEvent::Start).is_err());
+    assert_eq!(scheduler.get(first).unwrap().state, JobState::Resuming);
+}
+
+#[test]
+fn a_wider_recheck_after_shrinking_can_still_take_its_old_place() {
+    let mut scheduler = Scheduler::new(limits(3, 10));
+    let ids = ["/out/one", "/b", "/c"].map(|path| {
+        scheduler
+            .enqueue(JobKind::Extract, path, extraction("/data.zip", path))
+            .unwrap()
+    });
+    assert_eq!(scheduler.start_ready(), ids);
+    for id in ids {
+        scheduler.apply(id, JobEvent::AskInput).unwrap();
+    }
+    scheduler.set_concurrency(JobConcurrency::One);
+    scheduler
+        .requeue(ids[0], extraction("/data.zip", "/out"))
+        .unwrap();
+    let extra = scheduler
+        .enqueue(JobKind::Test, "another", Claims::default())
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [ids[0]]);
+    scheduler
+        .apply(ids[0], JobEvent::Finish(JobOutcome::Completed))
+        .unwrap();
+    assert!(
+        scheduler.start_ready().is_empty(),
+        "the extra place ended with the old job"
+    );
+    scheduler
+        .apply(ids[1], JobEvent::Finish(JobOutcome::Canceled))
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [extra]);
+}

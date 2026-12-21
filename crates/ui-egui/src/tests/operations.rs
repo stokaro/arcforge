@@ -551,6 +551,40 @@ mod queue {
     use arcforge_core::jobs::JobConcurrency;
 
     #[test]
+    fn closing_after_stop_replies_once_for_a_deferred_retry() {
+        let document = Fixture::new(b"a.txt").document();
+        let (mut queue, started, _) = JobQueue::for_test(JobLimits::default());
+        queue.set_concurrency(JobConcurrency::One);
+        let first = queue
+            .submit(
+                JobKind::Test,
+                "first",
+                reads("/a.zip"),
+                request(&document, 1),
+            )
+            .unwrap();
+        let second = queue
+            .submit(
+                JobKind::Test,
+                "second",
+                reads("/b.zip"),
+                request(&document, 2),
+            )
+            .unwrap();
+        assert_eq!(started.try_recv().unwrap().0, first);
+        queue.waits(first);
+        assert_eq!(started.try_recv().unwrap().0, second);
+        queue.rerun(first, request(&document, 1));
+        queue.cancel(first);
+        queue.cancel_all();
+        let ended = queue.poll();
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].0, first);
+        assert!(matches!(ended[0].1.result, Err(ArchiveError::Cancelled)));
+        assert!(started.try_recv().is_err());
+    }
+
+    #[test]
     fn fixed_concurrency_preserves_a_retry_over_a_change_of_limit() {
         let document = Fixture::new(b"a.txt").document();
         let (mut queue, started, _) = JobQueue::for_test(JobLimits::default());

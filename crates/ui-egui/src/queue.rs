@@ -378,7 +378,7 @@ impl JobQueue {
     /// ends at once: its reply, a cancel, comes with the next poll. A job
     /// with a thread replies when the thread stops.
     pub fn cancel(&mut self, id: JobId) {
-        if self.scheduler.cancel(id).is_none() {
+        if self.state(id) == Some(JobState::Cancelling) || self.scheduler.cancel(id).is_none() {
             return;
         }
         let Some(job) = self.jobs.get_mut(&id) else {

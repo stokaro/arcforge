@@ -915,7 +915,7 @@ Settings has one page per task. On macOS and Linux it stays open beside the arch
 | Filters | The saved [filters](filters.md): make, edit, rename, duplicate, remove and copy as JSON |
 | Presets | The saved [presets](presets.md) for new archives and for extractions: make, edit, duplicate, remove, import and export, and choose the defaults |
 | Passwords | Forget every remembered password, where the system has a password store |
-| Advanced | How long the activity log is kept, Show Activity, Reset Settings |
+| Advanced | Concurrent operations, how long to keep the activity log, Show Activity, Reset Settings |
 
 The search field finds a setting by its name, its explanation or a synonym, such as "quarantine" for the download mark, and shows the page with the result marked. Each setting says in one line what it does. Settings lists only what ArcForge can do now.
 
@@ -944,7 +944,20 @@ File > Open does not ask, because you chose the file there. Separate the extensi
 
 Testing an archive, extracting, converting and writing a new archive run beside the window. While a test or a conversion runs, and while an extraction runs in the background, browsing, previews and other operations go on. Once an extraction starts writing, choose **Continue in Background** in its progress sheet to free the archive window. On Linux this control is in the owned GTK progress window when the helper and window owner are available. The same operation keeps its progress and **Stop** in Activity. The status bar shows a running operation with its progress and **Stop**, or **N Operations…** when there are several, which opens Activity. Progress shows the bytes done and the current file, the percentage only when the total is known, and the speed once a second has been measured. It shows the time left only when the total is known, the archive is not read as one solid stream, and the speed has held steady for 5 seconds.
 
-Half as many operations as the computer has processor threads run at once, from one to four; more wait in turn, up to 64. An operation that asks about memory, the items already in the folder or macOS metadata waits for the answer alone and lets the next one start; the others go on meanwhile. Memory alerts come one at a time: a second operation's question waits until the first is answered. An operation asks about memory only while its archive is open in the window; otherwise it ends with the reason and writes nothing. **Stop** ends an operation that waits for an answer at once; on the extraction the sheet shows, or the archive New Archive writes, it acts as their own Stop. A password is asked before an operation starts, or, when the archive turns out to need one, before it starts again. Operations that write the same folder, or the archive that another one reads, run one after the other. Save waits for no operation: it refuses while one still reads the archive. Extracting again while an extraction writes moves the first one to the background, and its result appears in the status bar and Activity. Closing the window stops the operations and waits until they have ended. Operations are not kept across a restart; Activity keeps the result of each one that ended.
+Use **Settings > Advanced > Concurrent operations** to choose how many
+archives each window can create, extract, test or convert at once. **Automatic**
+starts one operation for every two processor threads, with a minimum of one
+and a maximum of four. Choose **1** to run one at a time, or **2**, **3** or
+**4** for a fixed limit. A higher limit can start queued work immediately.
+Lowering it lets running operations finish. The choice survives a restart.
+Up to 64 more operations can wait in the queue.
+
+A question about memory, conflicts, a password or macOS metadata frees a
+slot for unrelated work. With a fixed limit, an answered operation may show
+**Queued** until a slot opens. In **Automatic**, an interrupted decoder can
+resume immediately, even while another operation uses its slot.
+
+Memory alerts come one at a time: a second operation's question waits until the first is answered. An operation asks about memory only while its archive is open in the window; otherwise it ends with the reason and writes nothing. **Stop** ends an operation that waits for an answer at once; on the extraction the sheet shows, or the archive New Archive writes, it acts as their own Stop. A password is asked before an operation starts, or, when the archive turns out to need one, before it starts again. Operations that write the same folder, or the archive that another one reads, run one after the other. Save waits for no operation: it refuses while one still reads the archive. Extracting again while an extraction writes moves the first one to the background, and its result appears in the status bar and Activity. Closing the window stops the operations and waits until they have ended. Operations are not kept across a restart; Activity keeps the result of each one that ended.
 
 ### Activity
 

@@ -220,6 +220,10 @@ pub struct Applied {
 pub struct Scheduler {
     limits: JobLimits,
     concurrency: JobConcurrency,
+    /// Lowering the running limit can leave more jobs already admitted
+    /// than the new budget. A recheck must be able to reuse its place even
+    /// if its new destination claim first has to pass conflict checks.
+    held_limit: usize,
     jobs: Vec<ScheduledJob>,
 }
 
@@ -232,6 +236,7 @@ impl Scheduler {
         Self {
             limits,
             concurrency: JobConcurrency::Automatic,
+            held_limit: limits.running.saturating_mul(2),
             jobs: Vec::new(),
         }
     }
@@ -245,6 +250,12 @@ impl Scheduler {
     pub fn set_concurrency(&mut self, choice: JobConcurrency) {
         self.concurrency = choice;
         self.limits.running = choice.fixed().unwrap_or_else(JobLimits::default_running);
+        self.refresh_held_limit();
+    }
+
+    fn refresh_held_limit(&mut self) {
+        let held = self.jobs.iter().filter(|job| job.holds()).count();
+        self.held_limit = self.limits.running.saturating_mul(2).max(held);
     }
 
     /// A new job, queued after the others.
@@ -284,7 +295,7 @@ impl Scheduler {
         // An answer never surrendered its claims. Resume these jobs first,
         // even if lowering the limit left more held decoders than usual.
         for job in &mut self.jobs {
-            if running >= self.limits.running && self.concurrency != JobConcurrency::Automatic {
+            if running >= self.limits.running {
                 break;
             }
             if job.state == JobState::Resuming {
@@ -297,7 +308,7 @@ impl Scheduler {
             if self.jobs[index].state != JobState::Queued {
                 continue;
             }
-            if running >= self.limits.running || started >= self.limits.running.saturating_mul(2) {
+            if running >= self.limits.running || started >= self.held_limit {
                 break;
             }
             let claims = &self.jobs[index].claims;
@@ -322,13 +333,20 @@ impl Scheduler {
         ready
     }
 
-    /// Apply `event` to job `id`.
+    /// Apply `event` to job `id`. Only `start_ready` can start queued jobs:
+    /// direct starts would bypass both path conflicts and the worker limit.
     pub fn apply(&mut self, id: JobId, event: JobEvent) -> Result<Applied, ScheduleError> {
         let index = self
             .jobs
             .iter()
             .position(|job| job.id == id)
             .ok_or(ScheduleError::Unknown(id))?;
+        if event == JobEvent::Start {
+            return Err(ScheduleError::Invalid(InvalidTransition {
+                from: self.jobs[index].state,
+                event,
+            }));
+        }
         let mut state = self.jobs[index]
             .state
             .after(event)
@@ -342,6 +360,9 @@ impl Scheduler {
         }
         self.jobs[index].state = state;
         let finished = state.is_finished().then(|| self.jobs.remove(index));
+        if finished.is_some() && self.held_limit > self.limits.running.saturating_mul(2) {
+            self.refresh_held_limit();
+        }
         Ok(Applied { state, finished })
     }
 
