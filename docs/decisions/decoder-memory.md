@@ -74,7 +74,8 @@ checked before anything is allocated for it:
   needs the separate confirmation. Cancel leaves the destination alone.
   If the operating system cannot present the question, Activity reports
   the failure. The [native replay](../native-captures.md) checks both
-  answers against the bytes in the destination (#921).
+  answers against the bytes in the destination. The [desktop and CLI results](../../screenshots/workspace-acceptance/replays.md)
+  record the same stream on five packaged targets (#921).
 - Where a part's need could not be read before the work, as in a stream
   whose structure the walk cannot follow, that part is checked when it
   starts. If the work has written something by then, the desktop does
