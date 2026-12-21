@@ -76,6 +76,37 @@ existing default app to display the new icons. The style control applies
 to a per-user installation. Portable and machine-wide installations explain
 why the control is unavailable.
 
+### Live previews in Windows Settings
+
+| Folders on first open | Documents highlighted | Escape restores folders |
+| --- | --- | --- |
+| [![ZIP, 7z, and TAR folders](windows/16-folder-samples.png)](windows/16-folder-samples.png) | [![Documents in the open list](windows/17-document-preview.png)](windows/17-document-preview.png) | [![After Escape](windows/18-preview-canceled.png)](windows/18-preview-canceled.png) |
+| **After restarting** | **Folders highlighted** | **After Enter** |
+| [![Documents after restart](windows/19-document-samples.png)](windows/19-document-samples.png) | [![Folders in the open list](windows/20-folder-preview.png)](windows/20-folder-preview.png) | [![Folders after Enter](windows/21-folder-confirmed.png)](windows/21-folder-confirmed.png) |
+
+1. Install the per-user MSI on a clean Windows desktop. Open the synthetic
+   `Studio Pack.zip`, open Settings with Ctrl+, and select Formats.
+2. Tab to **File Explorer icons**. Press Alt+Down, then Home. The ZIP, 7z,
+   and TAR samples should change without changing Explorer. Press Escape.
+   Reopen the list, press Home, then Enter. Quit and relaunch.
+3. Return to Formats. Use End in the open list to preview folders, cancel,
+   then repeat and confirm. Narrow the window. The [compact
+   layout](windows/22-compact.png) puts the samples below the explanation.
+
+The [build and first replay](https://github.com/stokaro/arcforge/actions/runs/50708277657)
+used the app at [`312dd6369`](https://github.com/stokaro/arcforge/commit/312dd63699fa17b9e6359fd93dbc6cb5ad802dc1).
+The [second replay](https://github.com/stokaro/arcforge/actions/runs/50710400968)
+verified the same MSI by SHA-256. Its [driver](https://github.com/stokaro/arcforge/blob/ee68ce03a4fc366bc7283460580f343b6f683f50/scripts/probe_archive_previews.ps1)
+captured the composited Settings frame directly, including native chrome.
+These unedited images come from Windows 11 25H2 ARM64 build 26200.10251
+at 96 dpi in light mode. The normal window measured 755 × 538 pixels and
+the narrower one 522 × 611. Each sample measured 48 × 48. Across 11 frames
+all 45,813 opaque pixels matched the corresponding 48 px exports exactly.
+The replay checked both directions, including each canceled change,
+all 56 icon groups and opening commands, and all 78 associations.
+This setting is specific to Windows. The macOS and Linux surfaces above
+and below are unchanged.
+
 ### Windows document icons and system surfaces
 
 Scenes 01–09 predate the style choice. They show the Documents design,
