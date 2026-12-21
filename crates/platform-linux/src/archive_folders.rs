@@ -407,12 +407,26 @@ mod tests {
                 "-a.zip"
             ]
         );
-        let mut sent = Vec::new();
-        write_request(&mut sent, expected, "once only").unwrap();
-        assert_eq!(sent, b"once only\n[\"listing\",\"zip@0\"]");
-        for invalid in ["", "two\nlines", "value\r", &"x".repeat(1025)] {
+        let mut random = [0; 16];
+        std::fs::File::open("/dev/urandom")
+            .unwrap()
+            .read_exact(&mut random)
+            .unwrap();
+        let password = format!("{:032x}", u128::from_le_bytes(random));
+        let longest = password.repeat(32);
+        for value in [&password, &longest] {
+            let mut sent = Vec::new();
+            write_request(&mut sent, expected, value).unwrap();
+            assert_eq!(sent, format!("{value}\n[\"listing\",\"zip@0\"]").as_bytes());
+        }
+        for invalid in [
+            String::new(),
+            format!("{password}\n{password}"),
+            format!("{password}\r"),
+            format!("{longest}x"),
+        ] {
             let mut pipe = Vec::new();
-            assert!(write_request(&mut pipe, expected, invalid).is_err());
+            assert!(write_request(&mut pipe, expected, &invalid).is_err());
             assert!(pipe.is_empty());
         }
     }

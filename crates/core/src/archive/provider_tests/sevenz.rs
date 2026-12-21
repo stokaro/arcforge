@@ -1101,7 +1101,7 @@ fn a_mounted_read_leaves_room_for_the_volume_reserve_before_a_speculative_copy()
 
 // Exercise a common solid layout. The folder has a checksum over both
 // substreams and the individual substreams have no checksums of their own.
-fn protected_block(checksum: Option<u32>) -> TempArchive {
+fn protected_block(password: &str, checksum: Option<u32>) -> TempArchive {
     use sevenz_rust2::{
         ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, SourceReader,
         encoder_options::AesEncoderOptions,
@@ -1109,7 +1109,7 @@ fn protected_block(checksum: Option<u32>) -> TempArchive {
     let mut writer = ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
     writer.set_encrypt_header(false);
     writer.set_content_methods(vec![
-        AesEncoderOptions::new("folder example".into()).into(),
+        AesEncoderOptions::new(password.into()).into(),
         EncoderConfiguration::new(EncoderMethod::COPY),
     ]);
     writer
@@ -1149,26 +1149,28 @@ fn protected_block(checksum: Option<u32>) -> TempArchive {
 #[test]
 fn protected_folder_checks_the_whole_block_before_returning_its_first_file() {
     let crc = crc32fast::hash(b"ABC");
-    let archive = protected_block(Some(crc));
+    let phrase = crate::archive::passphrase::suggest().unwrap();
+    let password = phrase.as_str();
+    let archive = protected_block(password, Some(crc));
     let limits = ArchiveLimits::default();
     let cancel = CancellationToken::new();
     let mount = |input: &TempArchive, pass: &str| {
         let snapshot = super::methods::open_with(&input.path, pass)?;
         snapshot.protected_folder_reads(&limits, &cancel)
     };
-    let folder = mount(&archive, "folder example").unwrap();
+    let folder = mount(&archive, password).unwrap();
     assert_eq!(folder.read_at(0, 1, 0, 1, &cancel).unwrap(), b"A");
     assert_eq!(folder.read_at(1, 2, 1, 1, &cancel).unwrap(), b"C");
     assert!(matches!(
-        mount(&archive, "typo"),
+        mount(&archive, &format!("{password}!")),
         Err(ArchiveError::WrongPassword { .. })
     ));
     assert!(matches!(
-        mount(&protected_block(Some(crc ^ 1)), "folder example"),
+        mount(&protected_block(password, Some(crc ^ 1)), password),
         Err(ArchiveError::WrongPassword { .. })
     ));
     assert!(matches!(
-        mount(&protected_block(None), "folder example"),
+        mount(&protected_block(password, None), password),
         Err(ArchiveError::Unsupported(_))
     ));
 }
