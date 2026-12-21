@@ -644,3 +644,36 @@ fn older_writer_can_run_when_both_rechecks_need_its_path() {
             .unwrap();
     }
 }
+
+#[test]
+fn a_recheck_can_yield_its_place_to_an_older_writer_above_the_reduced_budget() {
+    let mut scheduler = Scheduler::new(limits(4, 10));
+    let [first, writer, a, b, c, unrelated] =
+        ["/out/one/x", "/out/one", "/out/two", "/b", "/c", "/other"].map(|path| {
+            scheduler
+                .enqueue(JobKind::Extract, path, extraction("/data.zip", path))
+                .unwrap()
+        });
+    assert_eq!(scheduler.start_ready(), [first, a, b, c]);
+    for id in [a, b, c] {
+        scheduler.apply(id, JobEvent::AskInput).unwrap();
+    }
+    scheduler.set_concurrency(JobConcurrency::One);
+    scheduler
+        .requeue(a, extraction("/data.zip", "/out"))
+        .unwrap();
+    for (done, next) in [(first, writer), (writer, a)] {
+        scheduler
+            .apply(done, JobEvent::Finish(JobOutcome::Completed))
+            .unwrap();
+        assert_eq!(scheduler.start_ready(), [next]);
+    }
+    scheduler
+        .apply(a, JobEvent::Finish(JobOutcome::Completed))
+        .unwrap();
+    assert!(scheduler.start_ready().is_empty());
+    scheduler
+        .apply(b, JobEvent::Finish(JobOutcome::Canceled))
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [unrelated]);
+}

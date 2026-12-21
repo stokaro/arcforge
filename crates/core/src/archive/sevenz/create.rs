@@ -45,6 +45,12 @@ use super::{
 const AES_CYCLES_POWER: u8 = 19;
 
 impl SevenZipWriteOptions {
+    /// Whole files share a block until the next one would cross the limit.
+    /// A larger member occupies a block of its own.
+    fn starts_block(self, pending: u64, next: u64) -> bool {
+        pending > 0 && (!self.solid || pending.saturating_add(next) > self.block_bytes())
+    }
+
     pub(super) fn encoder(self, size: u64) -> EncoderConfiguration {
         if self.level == 0 {
             return EncoderConfiguration::new(EncoderMethod::COPY);
@@ -195,16 +201,35 @@ pub(in crate::archive) fn check_creation(
     // conservatively account for its entry, block, dates and checksums:
     // the header takes that much memory to write and to read back.
     let mut header_bytes = 128_u64;
+    let mut pending = 0_u64;
+    let mut largest = 0_u64;
     for (name, input) in inputs.staged() {
         cancel.check()?;
         header_bytes = header_bytes.saturating_add(128 + name.encode_utf16().count() as u64 * 2);
+        if !input.directory && input.size > 0 {
+            if options.starts_block(pending, input.size) {
+                pending = 0;
+            }
+            pending = pending.saturating_add(input.size);
+            largest = largest.max(pending);
+        }
         if input.size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "7z creation metadata or entry size".into(),
             ));
         }
     }
-    limits.decoder_memory.check(header_bytes)
+    // Verification decodes the blocks one at a time. Both its window and
+    // the chosen dictionary grow monotonically with the uncompressed size.
+    let verify_bytes = if largest == 0 || options.level == 0 {
+        0
+    } else {
+        super::Method::Lzma2 {
+            dictionary: options.dictionary_bytes(largest),
+        }
+        .memory(largest)
+    };
+    limits.decoder_memory.check(header_bytes.max(verify_bytes))
 }
 
 #[allow(clippy::too_many_arguments)] // The creation's call, with the password apart from the options.
@@ -360,7 +385,7 @@ pub(in crate::archive) fn create_guarded(
             entry_done();
             continue;
         }
-        if pending.bytes > 0 && pending.bytes.saturating_add(input.size) > options.block_bytes() {
+        if options.starts_block(pending.bytes, input.size) {
             pending.push(
                 &mut writer,
                 options,

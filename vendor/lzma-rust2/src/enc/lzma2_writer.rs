@@ -229,6 +229,7 @@ impl<W: Write> Lzma2Writer<W> {
             lzma_options.depth_limit,
             lzma_options.dict_size,
             lzma_options.nice_len as usize,
+            get_extra_size_before(lzma_options.dict_size),
         );
 
         let mut dict_reset_needed = true;
@@ -289,6 +290,7 @@ impl<W: Write> Lzma2Writer<W> {
             lzma_options.depth_limit,
             lzma_options.dict_size,
             lzma_options.nice_len as usize,
+            get_extra_size_before(lzma_options.dict_size),
         );
 
         self.lzma = new_lzma;

@@ -119,7 +119,7 @@ impl ArchiveWorkspace {
         self.extraction.job.is_some_and(|(id, _)| {
             matches!(
                 self.operations.state(id),
-                Some(JobState::Queued | JobState::Running)
+                Some(JobState::Queued | JobState::Resuming | JobState::Running)
             )
         }) && matches!(
             self.extraction.state,

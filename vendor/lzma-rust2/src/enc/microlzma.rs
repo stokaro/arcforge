@@ -73,6 +73,7 @@ impl MicroLzmaEncoder {
             options.depth_limit,
             options.dict_size,
             options.nice_len as usize,
+            0,
         );
         Ok(Self {
             lzma,

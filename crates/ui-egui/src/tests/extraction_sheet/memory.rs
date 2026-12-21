@@ -190,7 +190,18 @@ fn unavailable_memory_alert_fails_without_recording_a_user_cancellation() {
 /// memory refusal after its answer and after the sheet was detached.
 #[test]
 fn memory_retry_of_a_detached_write_keeps_the_held_review_answer() {
+    retry_detached(false);
+}
+
+#[test]
+fn a_write_can_detach_while_waiting_for_a_slot_after_approval() {
+    retry_detached(true);
+}
+
+fn retry_detached(occupy_slot: bool) {
+    use crate::operations::Operation;
     use arcforge_core::archive::ReviewAnswer;
+    use arcforge_core::jobs::{Claims, JobConcurrency, JobState};
     let fixture = Fixture::new(b"guide.txt");
     let out = folder(&fixture);
     let context = egui::Context::default();
@@ -210,16 +221,61 @@ fn memory_retry_of_a_detached_write_keeps_the_held_review_answer() {
             send.send(progress).unwrap()
         })
     });
-    let jobs::JobProgress::ExtractionReview(review) = receive.recv().unwrap() else {
-        panic!("expected a held review")
-    };
-    workspace.receive_extraction_review(first.ticket, *review);
+    // Deliver the decoder's question through the real scheduler. It must
+    // release its slot before the window can submit an answer.
+    let job = workspace.extraction.job.unwrap().0;
+    let review = receive.recv().unwrap();
+    assert!(matches!(review, jobs::JobProgress::ExtractionReview(_)));
+    workspace
+        .operations
+        .queue
+        .as_ref()
+        .unwrap()
+        .report(job, review);
+    workspace.poll();
+    assert_eq!(
+        workspace.operations.state(job),
+        Some(arcforge_core::jobs::JobState::WaitingForInput)
+    );
+    let other = occupy_slot.then(|| {
+        workspace
+            .operations
+            .queue
+            .as_mut()
+            .unwrap()
+            .set_concurrency(JobConcurrency::One);
+        let document = workspace.document.clone().unwrap();
+        let claims = Claims::default().read(document.snapshot.path());
+        workspace
+            .submit_operation(
+                Operation::Test {
+                    document,
+                    label: "Test".into(),
+                },
+                "Test",
+                claims,
+                &context,
+            )
+            .unwrap();
+        tasks
+            .try_recv()
+            .expect("another job can use the released slot")
+    });
     workspace.extraction.request.as_mut().unwrap().options.files = ConflictChoice::KeepBoth;
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    if let Some(other) = other {
+        assert_eq!(workspace.operations.state(job), Some(JobState::Resuming));
+        assert!(workspace.detach_extraction());
+        tasks.run(&other, &context);
+        workspace.poll();
+        assert_eq!(workspace.operations.state(job), Some(JobState::Running));
+    }
     let ReviewAnswer::Extract(approved) = worker.join().unwrap().unwrap() else {
         panic!("expected an approved write")
     };
-    assert!(workspace.detach_extraction());
+    if !occupy_slot {
+        assert!(workspace.detach_extraction());
+    }
     tasks.send(Reply {
         ticket: first.ticket,
         result: Err(ArchiveError::MemoryNeeded {

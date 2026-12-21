@@ -24,6 +24,8 @@ pub struct CompressionPlan {
     pub dictionary_bytes: WriterControl<u64>,
     /// Maximum workers for one stream, independent of concurrent operations.
     pub threads: WriterControl<u8>,
+    /// For ZIP the per-stream count applies independently to each file.
+    pub thread_scope: &'static str,
     /// A limit on grouping whole files. An oversized member gets its own block.
     pub solid_block_bytes: WriterControl<u64>,
     pub volume_bytes: WriterControl<u64>,
@@ -51,6 +53,7 @@ impl CreateOptions {
             level: Unavailable(STORED),
             dictionary_bytes: Unavailable(STORED),
             threads: Fixed(1),
+            thread_scope: "file",
             solid_block_bytes: Unavailable("ZIP stores each file independently."),
             volume_bytes: NO_VOLUMES,
             can_encrypt_names: false,
@@ -69,6 +72,7 @@ impl CreateOptions {
                 if options.tuning_problems().next().is_some() {
                     return None;
                 }
+                plan.thread_scope = "block";
                 plan.can_encrypt_names = !options.self_extracting;
                 plan.solid_block_bytes = if options.solid {
                     Selectable(options.block_bytes())
@@ -113,7 +117,9 @@ impl CompressionPlan {
             }
             WriterControl::Unavailable(_) => {}
         }
-        if let Fixed(1) | Selectable(1) = self.threads {
+        if self.thread_scope == "file" && matches!(self.dictionary_bytes, Fixed(_)) {
+            text.push_str(", one thread per file. Multiple files can compress in parallel");
+        } else if let Fixed(1) | Selectable(1) = self.threads {
             text.push_str(", one thread");
         } else if let Selectable(count) = self.threads {
             let _ = write!(text, ", up to {count} threads");

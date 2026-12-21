@@ -1238,3 +1238,53 @@ fn compression_controls_show_the_same_zip_cost_when_writing_each_input_separatel
         assert!(!Path::new(&destination).exists());
     }
 }
+
+#[test]
+fn compression_controls_check_the_decoder_for_real_solid_groups_before_writing() {
+    let fixture = Fixture::new();
+    let destination = fixture.text("limited.7z");
+    let left = fixture.text("part-1.bin");
+    let right = fixture.text("part-2.bin");
+    for path in [&left, &right] {
+        fs::File::create(path).unwrap().set_len(512 << 10).unwrap();
+    }
+    let base = [
+        "create",
+        &destination,
+        &left,
+        &right,
+        "--level",
+        "1",
+        "--dictionary-size",
+        "16MiB",
+        "--max-memory-bytes",
+        "1048576",
+    ];
+    let plan = |extra: &[&str]| {
+        fixture.json(&[&base[..], extra, &["--json", "--dry-run"]].concat())["data"]["blocked"]
+            .clone()
+    };
+    assert!(plan(&[]).is_null());
+    assert!(plan(&["--solid", "--solid-block-size", "768KiB"]).is_null());
+    let blocked = plan(&["--solid"]);
+    assert!(!blocked.is_null());
+    assert!(blocked.to_string().contains("1114112"), "{blocked}");
+    let failed = fixture.refused(&[&base[..], &["--solid", "--json"]].concat(), 4);
+    assert!(failed.contains("1114112"), "{failed}");
+    assert!(!Path::new(&destination).exists());
+}
+
+#[test]
+fn compression_controls_explain_parallel_zip_files_and_the_fixed_window() {
+    let fixture = Fixture::new();
+    let text = fixture.ok(&[
+        "create",
+        &fixture.text("files.zip"),
+        &fixture.text("work"),
+        "--dry-run",
+    ]);
+    assert!(
+        text.contains("one thread per file") && text.contains("in parallel"),
+        "{text}"
+    );
+}
