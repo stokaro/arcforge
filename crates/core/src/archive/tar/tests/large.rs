@@ -749,3 +749,197 @@ fn decoded_cache_reuses_compressed_tar_members_without_claiming_a_payload_crc() 
         b"content of file 9\n"
     );
 }
+
+fn mounted_group(
+    path: &std::path::Path,
+    files: usize,
+) -> (
+    crate::archive::folder_index::FolderIndex,
+    crate::archive::DecodedCache,
+) {
+    use crate::archive::folder_index::{FolderIndex, FolderPlatform};
+    use crate::archive::{CacheLimits, DecodedCache};
+
+    let cancel = CancellationToken::new();
+    let snapshot = open(path).unwrap();
+    let index = FolderIndex::build(
+        &snapshot,
+        FolderPlatform::Linux,
+        &ExtractionLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let cache = DecodedCache::for_folder(
+        snapshot,
+        CacheLimits {
+            max_files: files,
+            max_bytes: 4096,
+        },
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    (index, cache)
+}
+
+#[test]
+fn a_full_temporary_volume_can_still_fit_the_requested_file_alone() {
+    use crate::archive::free_space::{FREE_SPACE_RESERVE, test_space};
+
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "a", b"first")
+        .file(Magic::Ustar, "b", &[b'b'; 64])
+        .file(Magic::Ustar, "c", b"third");
+    let path = folder.write("bounded.tar.gz", &gzip(&raw.end()));
+    let (index, mut cache) = mounted_group(&path, 3);
+    let cancel = CancellationToken::new();
+    let space = test_space::set(FREE_SPACE_RESERVE + 10);
+    assert!(matches!(
+        cache.prepare(&[0, 1, 2], &StreamLimits::default(), &cancel, &mut |_| {}),
+        Err(ArchiveError::SpoolSpace { .. })
+    ));
+    assert_eq!((cache.files(), cache.bytes()), (0, 0));
+    cache
+        .prepare_folder_read(&index, index.for_entry(0).unwrap(), &cancel)
+        .unwrap();
+    assert_eq!((cache.files(), cache.bytes()), (1, 5));
+    assert_eq!(
+        cache
+            .read_at(0, 0, 5, &ArchiveLimits::default(), &cancel)
+            .unwrap()
+            .unwrap(),
+        b"first"
+    );
+    // Stop reading ahead on this mount, even after space becomes available.
+    drop(space);
+    cache
+        .prepare_folder_read(&index, index.for_entry(1).unwrap(), &cancel)
+        .unwrap();
+    assert_eq!((cache.files(), cache.bytes()), (2, 69));
+    assert!(cache.member(2, &cancel).unwrap().is_none());
+}
+
+#[test]
+fn an_unread_neighbor_is_evicted_before_a_file_the_client_requested() {
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "first/file", b"keep")
+        .file(Magic::Ustar, "second/a", b"requested")
+        .file(Magic::Ustar, "second/b", b"speculative")
+        .file(Magic::Ustar, "third/file", b"next");
+    let path = folder.write("groups.tar.gz", &gzip(&raw.end()));
+    let (index, mut cache) = mounted_group(&path, 3);
+    let cancel = CancellationToken::new();
+    cache
+        .prepare_folder_read(&index, index.for_entry(0).unwrap(), &cancel)
+        .unwrap();
+    cache
+        .prepare_folder_read(&index, index.for_entry(1).unwrap(), &cancel)
+        .unwrap();
+    assert_eq!(cache.files(), 3);
+    assert!(cache.member(2, &cancel).unwrap().is_some());
+    cache
+        .prepare_folder_read(&index, index.for_entry(3).unwrap(), &cancel)
+        .unwrap();
+    assert_eq!(cache.files(), 3);
+    assert!(cache.member(2, &cancel).unwrap().is_none());
+    for id in [0, 1, 3] {
+        assert!(cache.member(id, &cancel).unwrap().is_some());
+    }
+}
+
+#[test]
+fn a_link_an_unrelated_index_or_cancellation_cannot_expand_a_mounted_read() {
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "a", b"one")
+        .link(b'1', "link", "a")
+        .file(Magic::Ustar, "b", b"two")
+        .file(Magic::Ustar, "c", b"three");
+    let path = folder.write("links.tar.gz", &gzip(&raw.end()));
+    let other = folder.write("unrelated.tar.gz", &gzip(&many_files(10)));
+    let (index, mut cache) = mounted_group(&path, 4);
+    let (elsewhere, _) = mounted_group(&other, 4);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(matches!(
+        cache.prepare_folder_read(&index, index.for_entry(2).unwrap(), &cancel),
+        Err(ArchiveError::Cancelled)
+    ));
+    assert_eq!(cache.files(), 0);
+    let cancel = CancellationToken::new();
+    cache
+        .prepare_folder_read(&index, index.for_entry(0).unwrap(), &cancel)
+        .unwrap();
+    assert_eq!(cache.files(), 1);
+    assert!(matches!(
+        cache.prepare_folder_read(&elsewhere, elsewhere.for_entry(2).unwrap(), &cancel),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert_eq!(cache.files(), 1);
+    assert!(cache.member(3, &cancel).unwrap().is_none());
+}
+
+#[test]
+fn a_mounted_read_cannot_displace_extra_requested_files_to_make_room_for_neighbors() {
+    // Constrain the cache by slot count, then by payload bytes alone.
+    for (slots, previous) in [(3, 5), (8, 1536)] {
+        let folder = Folder::new();
+        let mut raw = Raw::default();
+        raw.file(Magic::Ustar, "first/file", &vec![1; previous])
+            .file(Magic::Ustar, "second/file", &vec![2; previous])
+            .file(Magic::Ustar, "third/a", &[3; 1024])
+            .file(Magic::Ustar, "third/b", &[4; 512])
+            .file(Magic::Ustar, "third/c", &[5; 512]);
+        let path = folder.write("busy.tar.gz", &gzip(&raw.end()));
+        let (index, mut cache) = mounted_group(&path, slots);
+        let cancel = CancellationToken::new();
+        for id in 0..3 {
+            cache
+                .prepare_folder_read(&index, index.for_entry(id).unwrap(), &cancel)
+                .unwrap();
+        }
+        assert_eq!(cache.files(), 3);
+        for id in 0..3 {
+            assert!(
+                cache.member(id, &cancel).unwrap().is_some(),
+                "missing {id} with {slots} slots"
+            );
+        }
+        for id in [3, 4] {
+            assert!(cache.member(id, &cancel).unwrap().is_none());
+        }
+    }
+}
+
+#[test]
+fn reading_a_hard_link_does_not_read_ahead_in_its_targets_directory() {
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "Pictures/a", b"first")
+        .file(Magic::Ustar, "Pictures/b", b"second")
+        .link(b'1', "Other/shortcut", "Pictures/a");
+    let path = folder.write("alias.tar.gz", &gzip(&raw.end()));
+    let (index, mut cache) = mounted_group(&path, 4);
+    let cancel = CancellationToken::new();
+    let alias = index.for_entry(2).unwrap();
+    let target = index.item(alias).unwrap().data_entry.unwrap();
+    assert_eq!(target, 0);
+    cache.prepare_folder_read(&index, alias, &cancel).unwrap();
+    assert_eq!(cache.files(), 1);
+    assert!(cache.member(1, &cancel).unwrap().is_none());
+    assert_eq!(
+        cache
+            .read_at(target, 0, 5, &ArchiveLimits::default(), &cancel)
+            .unwrap()
+            .unwrap(),
+        b"first"
+    );
+    cache.clear();
+    cache
+        .prepare_folder_read(&index, index.for_entry(target).unwrap(), &cancel)
+        .unwrap();
+    assert_eq!(cache.files(), 2);
+    assert!(cache.member(1, &cancel).unwrap().is_some());
+}

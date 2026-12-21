@@ -716,6 +716,22 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((bytes, self.preview_checks_data()))
     }
 
+    /// A fixed capability for presenting direct-read commands without opening a reader.
+    fn supports_positioned_reads(&self) -> bool {
+        false
+    }
+
+    /// May two consecutive, ordinary files share a bounded decoder pass
+    /// for a mounted folder? Only opt in for a known, shared stream.
+    fn share_folder_decode(
+        &self,
+        _first: EntryId,
+        _second: EntryId,
+        _limits: &StreamLimits,
+    ) -> bool {
+        false
+    }
+
     /// Verify the source once for a group of direct member reads.
     fn start_positioned(
         &self,

@@ -328,8 +328,8 @@ fn open_file_response(response: zbus::Result<u32>) -> zbus::Result<super::Applic
     }
 }
 
-/// Ask the file manager to show `uri` selected in its folder.
-pub(super) async fn show_items(uri: &str) -> zbus::Result<()> {
+/// Ask the file manager to select a file or open a folder.
+pub(super) async fn show(method: &'static str, uri: &str) -> zbus::Result<()> {
     let connection = Connection::session().await?;
     let proxy = Proxy::new(
         &connection,
@@ -338,7 +338,7 @@ pub(super) async fn show_items(uri: &str) -> zbus::Result<()> {
         "org.freedesktop.FileManager1",
     )
     .await?;
-    proxy.call::<_, _, ()>("ShowItems", &(vec![uri], "")).await
+    proxy.call::<_, _, ()>(method, &(vec![uri], "")).await
 }
 
 #[derive(Default)]

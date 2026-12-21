@@ -138,6 +138,25 @@ mod tests {
     }
 
     #[test]
+    fn rpm_lists_every_installed_linux_desktop_file() {
+        let desktop_files =
+            crate::package::application_icon_files("linux", crate::variant::Variant::Full)
+                .into_iter()
+                .map(|(_, destination)| destination)
+                .filter(|file| file.ends_with(".desktop"));
+        let (_, manifest) = SPEC.split_once("\n%files\n").unwrap();
+        for path in desktop_files {
+            let installed = format!("/usr/{path}");
+            assert!(
+                manifest
+                    .lines()
+                    .any(|line| line.split_whitespace().last() == Some(installed.as_str())),
+                "RPM omits {installed}"
+            );
+        }
+    }
+
+    #[test]
     fn rpm_must_ship_every_staged_icon_unchanged() -> Result<()> {
         let payload = Directory::new()?;
         let icon = "usr/share/icons/hicolor/16x16/mimetypes/application-zip.png";

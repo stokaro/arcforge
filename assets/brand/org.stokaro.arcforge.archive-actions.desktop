@@ -5,7 +5,7 @@ MimeType=application/zip;application/x-7z-compressed;application/x-tar;applicati
 TryExec=arcforge
 StartupNotify=true
 StartupWMClass=org.stokaro.arcforge
-Actions=extractWithArcForge;testWithArcForge;
+Actions=extractWithArcForge;testWithArcForge;openAsFolderWithArcForge;
 X-KDE-Protocol=file
 X-KDE-RequiredNumberOfUrls=1
 
@@ -18,3 +18,8 @@ Exec=arcforge --extract-archive -- %f
 Name=Test with ArcForge
 Icon=org.stokaro.arcforge
 Exec=arcforge --test-archive -- %f
+
+[Desktop Action openAsFolderWithArcForge]
+Name=Open as Folder with ArcForge
+Icon=org.stokaro.arcforge
+Exec=arcforge --open-as-folder -- %f

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=ArcForge (as Folder)
+Comment=Browse an archive as a read-only folder in your file manager
+Exec=arcforge --open-as-folder -- %f
+TryExec=arcforge
+Icon=org.stokaro.arcforge
+Terminal=false
+NoDisplay=true
+# Dolphin has its own action. A second equally ranked handler can win a double-click.
+NotShowIn=KDE;
+Categories=Utility;Archiving;
+MimeType=application/zip;application/x-7z-compressed;application/x-tar;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;
+StartupWMClass=org.stokaro.arcforge
+StartupNotify=true

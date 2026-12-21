@@ -52,6 +52,12 @@ fn read_deadline(
 }
 
 impl ArchiveSnapshot {
+    /// Whether this provider implements direct member reads. Cheap to query while
+    /// building a menu. Starting the reads still validates the particular source.
+    pub fn supports_positioned_reads(&self) -> bool {
+        self.session.supports_positioned_reads()
+    }
+
     /// Start a group of reads on a worker. For a ZIP this rechecks the
     /// directory and all local metadata against the listing once.
     pub fn positioned_reads(

@@ -1013,6 +1013,9 @@ impl ArchiveWorkspace {
             active = Some(target);
         }
 
+        #[cfg(target_os = "linux")]
+        self.archive_folders
+            .menu(active.is_some_and(|i| headings[i].title == "File"), context);
         let Some(current) = active else {
             if keyboard_available {
                 let responses: Vec<_> = headings.iter().map(|heading| &heading.response).collect();
@@ -1230,6 +1233,58 @@ impl ArchiveWorkspace {
         focus
     }
 
+    #[cfg(target_os = "linux")]
+    fn mounted_archives_menu(&self) -> MenuEntry {
+        let mounts = &self.archive_folders.mounts;
+        let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
+        let entries = mounts
+            .iter()
+            .enumerate()
+            .map(|(index, mount)| {
+                let mut label = arcforge_core::archive::escape_display(&mount.label);
+                // The session list is sorted by label. Use the mount directory
+                // to disambiguate both duplicate names and shortened names.
+                let shortened = label.chars().count() > 44;
+                if shortened {
+                    let end: String = label.chars().rev().take(15).collect();
+                    label = label
+                        .chars()
+                        .take(28)
+                        .chain(['…'])
+                        .chain(end.chars().rev())
+                        .collect();
+                }
+                let duplicate = (index > 0 && mounts[index - 1].label == mount.label)
+                    || mounts
+                        .get(index + 1)
+                        .is_some_and(|next| next.label == mount.label);
+                if (shortened || duplicate)
+                    && let Some(name) = mount.key.path.file_name()
+                {
+                    label.push_str(" — ");
+                    label.push_str(&name.to_string_lossy());
+                }
+                submenu(
+                    &label,
+                    enabled,
+                    vec![
+                        action(
+                            "Open Folder",
+                            enabled,
+                            Command::OpenMountedFolder(mount.key.clone()),
+                        ),
+                        action(
+                            "Unmount",
+                            enabled,
+                            Command::UnmountArchive(mount.key.clone()),
+                        ),
+                    ],
+                )
+            })
+            .collect();
+        submenu("Mounted Archives", enabled, entries)
+    }
+
     fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
         let mut recent: Vec<_> = self
             .recent_archives
@@ -1301,6 +1356,25 @@ impl ArchiveWorkspace {
             ),
             action("Open by Path…", state.can_open_by_path, Command::OpenByPath),
             action("Open As…", state.can_open_as, Command::OpenAs),
+        ];
+        #[cfg(target_os = "linux")]
+        if self.archive_folders.installed() {
+            menu.push(action(
+                "Open as Folder",
+                self.can_open_as_folder(),
+                Command::OpenAsFolder,
+            ));
+            menu.push(self.mounted_archives_menu());
+        } else if self.archive_folders.restriction()
+            == Some(arcforge_platform_fs::archive_folders::MountRestriction::Flatpak)
+        {
+            menu.push(action(
+                "Open as Folder (no mount access in Flatpak)",
+                false,
+                Command::OpenAsFolder,
+            ));
+        }
+        menu.extend([
             action("Close Archive", state.can_close, Command::CloseArchive),
             action("Revert to Saved", state.can_reopen, Command::ReopenArchive),
             action(
@@ -1309,7 +1383,7 @@ impl ArchiveWorkspace {
                 Command::MoveArchive(MoveTarget::Rename),
             ),
             submenu("Move Archive To", true, self.move_menu()),
-        ];
+        ]);
         if self.managed_windows {
             menu.insert(1, action("New Window", true, Command::NewWindow));
         }

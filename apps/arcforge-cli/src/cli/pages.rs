@@ -971,17 +971,23 @@ pub(crate) const PAGES: &[Page] = &[
         group: Group::Integrations,
         about: "Read an archive as a folder on Linux",
         outcome: "Mount a read-only folder, print its path and stay in the foreground.",
-        usage: &["afc mount <archive> [--idle-seconds <seconds>] [--json]"],
+        usage: &[
+            "afc mount <archive> [--idle-seconds <seconds>] [--json]",
+            "afc mount --list [--json]",
+            "afc mount --unmount <folder> [--json]",
+        ],
         examples: &[
             "afc mount photos.zip",
             "afc mount source.tar --idle-seconds 300",
+            "afc mount --list",
         ],
-        short: &["idle-seconds"],
+        short: &["idle-seconds", "list", "unmount"],
         detail: &[
             "This needs FUSE and a private XDG_RUNTIME_DIR. Only your account can browse the folder. ArcForge never starts a file.",
             "Files are read on demand. A compressed file can take up to 1 GiB of private temporary space. Encrypted files cannot be opened.",
             "Press Ctrl+C or unmount the folder to stop. The default idle timeout is 15 minutes. It pauses while a file or folder is open.",
             "With --json the path and the number of omitted entries arrive on one line as soon as the folder is ready.",
+            "Run --list in a second terminal. Close open files before using --unmount with the exact path shown.",
         ],
         ..PAGE
     },

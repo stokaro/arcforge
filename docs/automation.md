@@ -118,22 +118,38 @@ the status: the command finishes its work, and the status is that work's.
 
 ### Read an archive as a folder on Linux
 
-Run `afc mount photos.zip` in one terminal. When the folder is ready,
+Choose **File › Open as Folder** to browse the saved archive in your file
+manager. Changes you have staged are not on disk yet. Save or discard
+them first. The command needs a top-level archive that the installed
+helper can read with the default filename policy. You can close ArcForge
+and keep using the folder.
+
+For scripts, run `afc mount photos.zip` in one terminal. When the folder is ready,
 `afc` prints its absolute path and stays in the foreground. In a second
 terminal, use that path with `ls` or `cp`. No file manager starts.
 You need a working `/dev/fuse`, FUSE 3 tools and an absolute
 `XDG_RUNTIME_DIR` owned by your account with mode 0700. Run as your
-ordinary user. Every invocation creates a separate read-only folder
+ordinary user. Each new mount creates a separate read-only folder
 under `$XDG_RUNTIME_DIR/arcforge`.
+
+In Flatpak, **Open as Folder** stays visible but disabled. The menu
+explains that the package lacks mount access. To mount archives, install
+the AppImage, DEB or RPM. You can still browse archives, edit supported
+formats and extract files in Flatpak. Snap omits the folder commands.
+In both environments, `afc mount`, `--list` and `--unmount` report the
+[package restriction](../research/linux-archive-folder/flatpak.md).
 
 With `--json`, read one line from stdout without waiting for the
 process to exit. For example,
 
 ```json
-{"data":{"omitted":0,"path":"/run/user/1000/arcforge/archive-aB12cd","read_only":true},"kind":"mount","schema_version":2}
+{"data":{"interpretation":"zip@0","metadata_revision":"example","omitted":0,"path":"/run/user/1000/arcforge/archive-aB12cd","read_only":true},"kind":"mount","schema_version":2}
 ```
 
-The example path is illustrative. Use the returned path. `omitted`
+Use the returned path. The path and revision above are examples.
+`metadata_revision` identifies the listing. Treat it as opaque.
+`interpretation` identifies the selected format and offset when available
+and is `null` otherwise. Neither field verifies member contents. `omitted`
 counts entries left out of the [folder index](architecture.md#read-only-archive-folders-on-linux),
 such as a link pointing outside the archive. Without `--json`, a nonzero
 count goes to stderr. An entry can appear but still be unreadable. For
@@ -142,14 +158,58 @@ is no password prompt. The command never writes changes back.
 
 Opening the folder does not unpack the whole archive. An application
 that reads a compressed member, including a thumbnail generator, can
-cause `afc` to decode that file to private temporary storage. The cache
-holds at most 64 files and 1 GiB of payload in total. A single file
+cause `afc` to decode that file to private temporary storage. For solid
+7z and compressed TAR, `afc` can keep adjacent small files in that
+directory from the same pass. [Read-ahead](architecture.md#read-only-archive-folders-on-linux)
+covers up to 16 files of at most 512 KiB each, totaling at most 4 MiB
+including the requested file. The cache holds at most 64 files and
+1 GiB of payload in total. A single file
 requiring more than that to decode fails with `EFBIG`. Stored ZIP and
 ordinary uncompressed TAR files can be read in ranges. Use `afc test`
 for an integrity check.
 
-Close open files and leave the folder before stopping. Unmount with
-`fusermount3 -u "$path"` or press Ctrl+C in the first terminal. Idle
+#### Open from a file manager
+
+With the DEB or RPM installed, select one local archive. In GNOME Files,
+Thunar or Nemo, choose **Open With › ArcForge (as Folder)**. If you want
+the folder view on every double-click for this type, choose that handler
+as your default. In Dolphin, use **Open as Folder with ArcForge** in
+the actions menu. A normal double-click keeps using the default application.
+[See the four file managers](../screenshots/linux-archive-folder/README.md#from-the-file-manager).
+
+These entry points open the document in ArcForge first. If it is already
+open, the command goes to its window. Save or discard staged changes
+before mounting. The ordinary **ArcForge** entry still opens archives
+for browsing and editing.
+
+#### Find and close an archive folder
+
+**File › Mounted Archives** shows mounts from ArcForge and the CLI in
+this Linux session. Choose **Open Folder** to visit an existing mount
+without creating another. Close open files, leave the folder and choose
+**Unmount**. If the folder is busy, the operation fails and existing
+readers keep their files.
+
+In the terminal, `afc mount --list` prints one row per mount, with its path,
+a tab and the archive name. Names can repeat. Pass the exact path to
+`afc mount --unmount "$path"`. Both commands exit after the request.
+With `--json`, they return the same `kind` and schema as mount startup,
+with the following example data.
+
+```json
+{"data":{"folders":[{"archive":"photos.zip","path":"/run/user/1000/arcforge/archive-aB12cd","read_only":true}]},"kind":"mount","schema_version":2}
+```
+
+```json
+{"data":{"unmounted":"/run/user/1000/arcforge/archive-aB12cd"},"kind":"mount","schema_version":2}
+```
+
+An empty list is `"folders":[]`. If the archive name is unavailable,
+the label falls back to the mount directory name. Listing does not
+read archive contents or reset the idle timer.
+
+You can also run `fusermount3 -u "$path"` or press Ctrl+C in the original
+terminal. Idle
 folders close after 900 seconds by default. `--idle-seconds` accepts
 1 through 86400. An open file or directory keeps the folder alive.
 A change to the source archive stops the session. Start a new mount

@@ -69,6 +69,36 @@ fn the_mountpoint_is_unique_private_and_cleanup_never_recurses() {
 }
 
 #[test]
+fn mount_labels_are_private_and_only_our_own_file_is_removed() {
+    let tmp = private();
+    let mut point = MountPoint::new(tmp.path()).unwrap();
+    let label = label_path(&point.path);
+    point.label(Path::new("/private/Guide café.zip")).unwrap();
+    assert!(
+        label
+            .file_name()
+            .unwrap()
+            .as_encoded_bytes()
+            .starts_with(b".")
+    );
+    assert_eq!(fs::read_to_string(&label).unwrap(), "Guide café.zip");
+    assert_eq!(fs::metadata(&label).unwrap().mode() & 0o777, 0o600);
+    drop(point);
+    assert!(!label.exists());
+
+    let mut point = MountPoint::new(tmp.path()).unwrap();
+    let label = label_path(&point.path);
+    point.label(Path::new("one.zip")).unwrap();
+    let moved = tmp.path().join("moved");
+    fs::rename(&label, &moved).unwrap();
+    symlink(&moved, &label).unwrap();
+    assert!(point.label(Path::new("two.zip")).is_err());
+    drop(point);
+    assert!(label.is_symlink());
+    assert_eq!(fs::read_to_string(label).unwrap(), "one.zip");
+}
+
+#[test]
 fn no_shared_runtime_directory_or_link_is_used_for_a_mount() {
     let tmp = private();
     let target = private();
@@ -208,9 +238,38 @@ fn mount_reads_have_no_gaps_across_ranges_and_never_switch_to_a_replacement() {
 }
 
 #[test]
+fn the_mount_reply_identifies_the_opened_revision_and_interpretation() {
+    let dir = private();
+    let path = fixture(dir.path(), CreateCompression::Stored);
+    let cancel = CancellationToken::new();
+    let volume = Volume::open(&path, &cancel).unwrap();
+    let ready = ready_line(
+        Path::new("/mount"),
+        volume.omitted(),
+        volume.revision(),
+        volume.interpretation(),
+        true,
+    )
+    .unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&ready).unwrap();
+    let snapshot = arcforge_core::archive::open_archive(
+        &path,
+        &arcforge_core::archive::FilenamePolicy::default(),
+        &arcforge_core::archive::ArchiveLimits::user_started(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(
+        reply["data"]["metadata_revision"],
+        snapshot.metadata_revision
+    );
+    assert_eq!(reply["data"]["interpretation"], "zip@0");
+}
+
+#[test]
 fn ready_line_preserves_the_path_and_is_a_single_document() {
     let path = Path::new("/run/user/example space/é");
-    let line = ready_line(path, 3, true).unwrap();
+    let line = ready_line(path, 3, "r1", Some("zip@0"), true).unwrap();
     assert_eq!(line.iter().filter(|byte| **byte == b'\n').count(), 1);
     let parsed: serde_json::Value = serde_json::from_slice(&line).unwrap();
     assert_eq!(parsed["kind"], "mount");
@@ -219,7 +278,7 @@ fn ready_line_preserves_the_path_and_is_a_single_document() {
     assert_eq!(parsed["data"]["omitted"], 3);
     assert_eq!(parsed["data"]["path"], path.to_str().unwrap());
     assert_eq!(
-        ready_line(path, 0, false).unwrap(),
+        ready_line(path, 0, "r1", None, false).unwrap(),
         "/run/user/example space/é\n".as_bytes()
     );
 }
@@ -293,4 +352,95 @@ fn a_busy_unmount_does_not_replace_the_reason_for_an_interrupted_mount() {
         Err(ArchiveError::Io(_))
     ));
     assert!(warnings.is_empty());
+}
+
+fn neighbors(root: &Path, format: arcforge_core::archive::CreateFormat, sizes: &[usize]) -> Volume {
+    let source = root.join("Pictures");
+    fs::create_dir(&source).unwrap();
+    for (i, &size) in sizes.iter().enumerate() {
+        fs::write(source.join(format!("{i:02}.png")), vec![i as u8; size]).unwrap();
+    }
+    let note = root.join("Readme.txt");
+    fs::write(&note, b"outside Pictures").unwrap();
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[source, note], &InputLimits::default(), &cancel).unwrap();
+    let destination = root.join("items");
+    create_archive(
+        &plan,
+        &destination,
+        &CreateOptions {
+            format,
+            ..Default::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    Volume::open(&destination, &cancel).unwrap()
+}
+
+fn seven(solid: bool) -> arcforge_core::archive::CreateFormat {
+    use arcforge_core::archive::sevenz::SevenZipWriteOptions;
+    arcforge_core::archive::CreateFormat::SevenZip(SevenZipWriteOptions {
+        level: 1,
+        solid,
+        self_extracting: false,
+    })
+}
+
+#[test]
+fn a_thumbnail_read_shares_one_pass_only_with_small_siblings_in_the_same_stream() {
+    use arcforge_core::archive::{CreateFormat, tar::TarWriteOptions};
+    let tar = TarWriteOptions::default();
+    for (format, expected) in [
+        (seven(true), 8),
+        (CreateFormat::Tar(tar), 8),
+        (seven(false), 1),
+        (CreateFormat::Zip, 1),
+        (
+            CreateFormat::Tar(TarWriteOptions {
+                compression: None,
+                ..tar
+            }),
+            0,
+        ),
+    ] {
+        let tmp = private();
+        let token = CancellationToken::new();
+        let volume = neighbors(tmp.path(), format, &[2048; 8]);
+        let dir = volume.lookup(INodeNo(1), "Pictures".as_ref()).unwrap();
+        for (i, n) in [5, 6, 3, 0, 7, 2, 1, 4].into_iter().enumerate() {
+            let inode = volume.lookup(dir, format!("{n:02}.png").as_ref()).unwrap();
+            let file = volume.open_file(inode, &token).unwrap();
+            if i == 0 {
+                assert_eq!(volume.cached_files(), 0, "opening is not a read");
+            }
+            assert_eq!(volume.read(&file, 1536, 500, &token).unwrap(), [n; 500]);
+            assert_eq!(
+                volume.cached_files(),
+                if expected == 1 { i + 1 } else { expected },
+                "{format:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_thumbnail_batch_caps_files_and_bytes_and_stops_before_a_large_neighbor() {
+    for (sizes, count) in [
+        (vec![256; 22], 16),
+        (vec![512 * 1024; 11], 8),
+        (vec![12, 24, 512 * 1024 + 1, 8], 2),
+        (vec![512 * 1024 + 1, 8], 1),
+    ] {
+        let tmp = private();
+        let volume = neighbors(tmp.path(), seven(true), &sizes);
+        let token = CancellationToken::new();
+        let dir = volume.lookup(INodeNo(1), "Pictures".as_ref()).unwrap();
+        let inode = volume.lookup(dir, "00.png".as_ref()).unwrap();
+        let file = volume.open_file(inode, &token).unwrap();
+        assert_eq!(volume.read(&file, 0, 7, &token).unwrap(), [0; 7]);
+        assert_eq!(volume.cached_files(), count, "{sizes:?}");
+    }
 }

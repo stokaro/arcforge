@@ -196,6 +196,16 @@ impl ArchiveSession for Session {
         file.matches_handle(&self.identity)
     }
 
+    fn share_folder_decode(&self, first: EntryId, second: EntryId, limits: &StreamLimits) -> bool {
+        let Some(block) = self.solid_group(first) else {
+            return false;
+        };
+        let layout = &self.blocks[block as usize];
+        self.solid_group(second) == Some(block)
+            && layout.size <= limits.max_total_bytes
+            && self.opened_read.saturating_add(layout.packed_size) <= limits.max_read_bytes
+    }
+
     fn solid_group(&self, entry: EntryId) -> Option<u64> {
         let (index, record) = self.entry(entry).ok()?;
         let block =
@@ -546,6 +556,10 @@ impl ArchiveSession for Session {
         })?;
         Box::new(entries).finish()?;
         Ok(bytes)
+    }
+
+    fn supports_positioned_reads(&self) -> bool {
+        true
     }
 
     fn start_positioned(

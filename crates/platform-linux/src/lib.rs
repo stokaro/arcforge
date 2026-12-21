@@ -16,6 +16,8 @@
 
 pub mod applications;
 #[cfg(target_os = "linux")]
+pub mod archive_folders;
+#[cfg(target_os = "linux")]
 pub mod desktop_open;
 #[cfg(target_os = "linux")]
 mod file_chooser;
@@ -140,18 +142,34 @@ mod launch_tests {
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub fn reveal(path: &std::path::Path) -> Result<(), String> {
     let uri = file_uri(path)?;
-    if has_session_bus() && async_io::block_on(portal::show_items(&uri)).is_ok() {
+    if has_session_bus() && async_io::block_on(portal::show("ShowItems", &uri)).is_ok() {
         return Ok(());
     }
-    let folder = path.parent().ok_or("The file has no folder")?;
-    let status = std::process::Command::new("gio")
+    gio_open_folder(path.parent().ok_or("The file has no folder")?)
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn gio_open_folder(folder: &std::path::Path) -> Result<(), String> {
+    let status = gio_open_command(folder)
+        .status()
+        .map_err(|error| format!("gio: {error}"))?;
+    gio_result(status)
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn gio_open_command(folder: &std::path::Path) -> std::process::Command {
+    let mut command = std::process::Command::new("gio");
+    command
         .arg("open")
         .arg(folder)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|error| format!("gio: {error}"))?;
+        .stderr(std::process::Stdio::null());
+    command
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn gio_result(status: std::process::ExitStatus) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
