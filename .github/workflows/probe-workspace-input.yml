@@ -1,4 +1,4 @@
-name: Check keyboard input in packaged desktop workspaces
+name: Check package extraction and decoder memory
 on:
   push:
     branches: [probe/p1-workspace-input]
@@ -11,7 +11,7 @@ env:
 
 jobs:
   cli:
-    name: Decoder allowance in the installed command (${{ matrix.target }})
+    name: Decoder allowance in the packaged command (${{ matrix.target }})
     runs-on: ${{ matrix.host }}
     timeout-minutes: 12
     strategy:
@@ -51,7 +51,7 @@ jobs:
               ;;
             Windows)
               sha256sum -c "$bundle.zip.sha256"
-              unzip -q "$bundle.zip"
+              python -IB -m zipfile -e "$bundle.zip" .
               cli=afc.exe
               ;;
             Linux)
