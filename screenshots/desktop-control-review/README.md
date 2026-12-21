@@ -1,8 +1,8 @@
 # Desktop controls in an archive workflow
 
-[Review #680](https://github.com/stokaro/arcforge/issues/680) · December 20, 2026 · [Earlier workspace states](../workspace-native-states/README.md) · [Keyboard checks](../../docs/verification/native-controls.md)
+[Review #680](https://github.com/stokaro/arcforge/issues/680) · December 20–21, 2026 · [Earlier workspace states](../workspace-native-states/README.md) · [Keyboard checks](../../docs/verification/native-controls.md)
 
-The same two files exercise the Inspector, filename controls and extraction dialogs on four desktops. Open any link at the original resolution to compare text, focus, selection and spacing. Each frame includes the real window frame and desktop. A dash means that the review did not ask for a separate frame on that system.
+The same two files exercise the Inspector, filename controls and extraction dialogs on four desktops. Open any link at the original resolution to compare text, focus, selection and spacing. Unless noted, each capture includes the native window frame and desktop. A dash means that the review did not ask for a separate frame on that system.
 
 ## Quick comparison
 
@@ -28,6 +28,32 @@ The same two files exercise the Inspector, filename controls and extraction dial
 | Conflicts | [Review](windows-150/04-confirm.png) · [Existing items](windows-150/05-conflicts.png) | [Review](windows-200/04-confirm.png) · [Existing items](windows-200/05-conflicts.png) |
 
 The 150% and 200% frames show the second display at 2560 × 1440. Each run selected the prepared destination, reached both conflicts, then canceled without replacing either original. All three Windows scales show a vertical scroll bar in **Review notes** even when its text fits. This is the native read-only field. Check the right edge, the bottom action row and the labels at the left of the drop-down lists.
+
+### Scan results after the change
+
+These frames show a successful scan of the same damaged ZIP on three
+systems. The red line names the damage. The next line reports 14 recovered
+entries and read-only access. The Info tab explains why saving is unavailable
+and what has been verified so far. A completed scan does not establish that
+every entry's payload is intact.
+
+| macOS 26.7.3 | Windows 11 | Ubuntu 24.04 |
+| --- | --- | --- |
+| [![Archive warning on macOS](macos/26-damage-warning.png)](macos/26-damage-warning.png) | [![Archive warning on Windows](windows/34-damage-warning.png)](windows/34-damage-warning.png) | [![Archive warning on Linux](linux-x11/01-damage-warning.png)](linux-x11/01-damage-warning.png) |
+
+[Run 50696125769](https://github.com/stokaro/arcforge/actions/runs/50696125769)
+built the clean GitHub test merge `3185e8e65` for PR head `707d5a635`.
+To reproduce on a native desktop, run [the capture command](../../docs/native-captures.md#run-and-inspect)
+and inspect scene 65. The harness cuts `workspace-demo.zip` at its central
+directory (byte 3,134), opens the result as `Download.zip`, scans the
+local headers and selects Info. The readiness record checks that the
+workspace has a damage warning and no pending command error.
+
+All three debug builds used `native-capture` on ARM64, a light
+appearance and 1× scale. The 1280 × 800 Mac capture includes the native
+window and uses Metal. Windows shows the 960 × 640 client area on an isolated Win32 desktop (build 26200.10251). Linux shows the 1280 × 800 client area
+under Xvfb with Openbox and Mesa software OpenGL. The file list and both
+status lines fit on each platform. These frames do not test high DPI.
 
 ### Scan results before owner review
 
@@ -62,7 +88,7 @@ The Mac screenshots show the system sheet in the Full build at `275fecfd4` on ma
 - **Windows settings and commands.** In General and Toolbar, captions and controls use the page background in both standard and contrast appearances. Ctrl+Shift+P opens Find a Command, which replaced Command Availability. Tab to the list, press End to reach the final command, then press Escape. The last row remains visible above the action buttons.
 - **Empty workspace.** Open and New have equal button outlines. Compare the sentence case on Windows with the capitalization used by the Linux desktop.
 - **Inspector.** At narrow widths the Mac previously put “bytes)” on its own line. The compact layout now keeps the number and unit together. The Info and File captures show the selected tab and the corresponding contents after the click. A static image cannot establish frame timing.
-- **Recovery.** In these baseline captures a successful scan repeats the explanatory text from the Inspector in a red band. Both files were recovered. This looks like a failure even though the recovered listing is usable.
+- **Recovery.** The current status names the damage in red and gives the recovered count and read-only state on a separate line. The older two-file and partial scans above show the earlier presentation.
 
 ## Reproduce the review
 

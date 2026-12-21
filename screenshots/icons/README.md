@@ -2,7 +2,7 @@
 
 [macOS](#macos) · [Windows](#windows) · [GNOME](#gnome) · [KDE Plasma](#kde-plasma) · [Browser tabs](#browser-tabs) · [Source art](../../assets/brand/README.md)
 
-December 20, 2026 · [Design brief and research](../../docs/design/icons.md) · [Issue #863](https://github.com/stokaro/arcforge/issues/863)
+December 20–21, 2026 · [Design brief and research](../../docs/design/icons.md) · [Issue #863](https://github.com/stokaro/arcforge/issues/863)
 
 The orange pangolin curls up like an archive. Unpacker Free opens the curl and uses teal. On documents, the small mark identifies ArcForge while the symbol and extension identify the format. Select any scene to inspect the original pixels. These are native desktop captures, including window chrome. No artwork was placed over a screenshot.
 
@@ -47,6 +47,40 @@ File associations are a user choice. The four appearance captures show the insta
 
 ## Windows
 
+### Windows folder and document styles
+
+| Default · Zipped folders | Settings → Formats | Documents |
+| --- | --- | --- |
+| [![Nine archives as zipped folders](windows/10-folders.png)](windows/10-folders.png) | [![File Explorer icons menu](windows/12-choice.png)](windows/12-choice.png) | [![The same archives as documents](windows/13-documents.png)](windows/13-documents.png) |
+
+1. On Windows 11 Enterprise 25H2 ARM64, install the per-user MSI from
+   [the build of `707d5a635`](https://github.com/stokaro/arcforge/actions/runs/50696125769).
+   Use the nine files described below and select ArcForge in Windows
+   Default apps for 7z, BZ2, CAB, GZ, TAR, XZ and ZIP. LZMA and ZZ
+   already use ArcForge on this image.
+2. Open File Explorer. Large icons show the type at the lower right.
+   In [Details](windows/11-folder-list.png), the small icons retain the
+   zipper and the orange mark without the type label.
+3. Open `Studio Pack.zip` and press Ctrl+, for Settings. Select Formats,
+   tab to **File Explorer icons**, press Alt+Down and choose Documents.
+   Switch to Explorer. Close ArcForge and reopen it to check the
+   [saved choice](windows/14-reopened.png). Choose Zipped folders to
+   [restore the default](windows/15-restored.png).
+
+The [installed-app replay](https://github.com/stokaro/arcforge/actions/runs/50699826350)
+at `1bbc8b5f9` checks both changes against all 56 registered icon groups.
+Open commands and all 78 extension associations remained unchanged. The
+1024 × 768 desktop used the light appearance at 96 dpi and Mesa for the
+app. These are unedited desktop frames. The installer does not change an
+existing default app to display the new icons. The style control applies
+to a per-user installation. Portable and machine-wide installations explain
+why the control is unavailable.
+
+### Windows document icons and system surfaces
+
+Scenes 01–09 predate the style choice. They show the Documents design,
+the app's own icon and the original associations on a clean system.
+
 | File Explorer | Taskbar and workspace | Start search |
 | --- | --- | --- |
 | [![File Explorer](windows/01-explorer.png)](windows/01-explorer.png) | [![Taskbar and workspace](windows/04-taskbar.png)](windows/04-taskbar.png) | [![Start search](windows/06-start.png)](windows/06-start.png) |
@@ -63,7 +97,7 @@ File associations are a user choice. The four appearance captures show the insta
 | [08 · Microsoft Edge](windows/08-tab.png) | The real browser tab and the brand guide use the same curled silhouette. |
 | [09 · Before changing defaults](windows/09-defaults.png) | A clean installation leaves the existing handlers in place. The Explorer view still has several system folder icons. |
 
-### How to reproduce the Windows scenes
+### How to reproduce Windows scenes 01–09
 
 Use Windows 11 Enterprise 25H2 ARM64, build 26200.10251, at 1024 × 768 and 96 dpi. Install the per-user MSI from the [packaging run](https://github.com/stokaro/arcforge/actions/runs/50609867022) at `5d87983d1`. The hosted session used Mesa 26.3.1 software rendering for the app. Explorer and Start render the shell resources. The [desktop replay](https://github.com/stokaro/arcforge/actions/runs/50623569528) supplies the Windows scenes except for [Alt+Tab](https://github.com/stokaro/arcforge/actions/runs/50622898676).
 
