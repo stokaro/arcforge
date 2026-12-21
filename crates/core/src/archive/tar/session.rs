@@ -687,6 +687,10 @@ impl ArchiveSession for TarSession {
         self.check_unchanged(&file)
     }
 
+    fn supports_positioned_reads(&self) -> bool {
+        true
+    }
+
     fn start_positioned(
         &self,
         _limits: &ArchiveLimits,

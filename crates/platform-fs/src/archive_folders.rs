@@ -15,29 +15,27 @@ use std::time::{Duration, Instant};
 use rustix::fs::{Mode, OFlags};
 use rustix::process::geteuid;
 
-/// One live mount. Use the complete value when acting on a previous listing.
+/// The Linux mount ID and its directory. A menu selection can be stale.
+/// Always look up both in the current namespace before acting.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MountedArchive {
-    id: u64,
-    path: PathBuf,
-    label: String,
+pub struct MountKey {
+    pub id: u64,
+    pub path: PathBuf,
 }
 
-impl MountedArchive {
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountedArchive {
+    pub key: MountKey,
     /// The archive's filename, or the mount point's name for an older helper.
-    pub fn label(&self) -> &str {
-        &self.label
-    }
+    pub label: String,
+}
 
+impl MountKey {
     /// Check again after a menu or command has been waiting for a user.
     pub fn check(&self) -> io::Result<()> {
         if mounted_archives()?
             .iter()
-            .any(|m| m.id == self.id && m.path == self.path)
+            .any(|m| m.key.id == self.id && m.key.path.as_os_str() == self.path.as_os_str())
         {
             Ok(())
         } else {
@@ -171,8 +169,7 @@ pub fn mounted_archives() -> io::Result<Vec<MountedArchive>> {
         let path = holder.join(&name);
         result.push(MountedArchive {
             label: label(&path).unwrap_or(name),
-            path,
-            id,
+            key: MountKey { id, path },
         });
     }
     result.sort_by(|a, b| a.label.cmp(&b.label));

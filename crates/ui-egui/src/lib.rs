@@ -8,6 +8,10 @@ mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
+#[cfg(target_os = "linux")]
+mod archive_folders;
+#[cfg(target_os = "linux")]
+pub use archive_folders::{MountArchive, ShowFolder};
 mod archive_password;
 mod changes;
 mod collect;
@@ -288,6 +292,12 @@ pub enum WorkspaceCommand {
     OpenAs,
     /// Open the open file again as this interpretation, by its ID.
     OpenAsInterpretation(String),
+    #[cfg(target_os = "linux")]
+    OpenAsFolder,
+    #[cfg(target_os = "linux")]
+    OpenMountedFolder(arcforge_platform_fs::archive_folders::MountKey),
+    #[cfg(target_os = "linux")]
+    UnmountArchive(arcforge_platform_fs::archive_folders::MountKey),
     OpenSettings,
     OpenToolbarSettings,
     OpenPlacesSettings,
@@ -1332,6 +1342,8 @@ pub struct ArchiveWorkspace {
     open_with_chooser: Option<open_with::PendingChooser>,
     /// For Open With lookups to ask for a frame when a list arrives.
     open_with_context: Option<egui::Context>,
+    #[cfg(target_os = "linux")]
+    archive_folders: archive_folders::Folders,
     help: help::Help,
     /// The archive file being moved or trashed.
     relocating: Option<relocation::Relocating>,
@@ -1769,6 +1781,8 @@ impl ArchiveWorkspace {
             activity: activity_log::ActivityLog::default(),
             open_with_chooser: None,
             open_with_context: None,
+            #[cfg(target_os = "linux")]
+            archive_folders: archive_folders::Folders::default(),
             help: help::Help::default(),
             relocating: None,
             post_actions: post_actions::PostActionRuns::default(),
@@ -1891,6 +1905,10 @@ impl ArchiveWorkspace {
         let can_open_preview_window =
             can_preview && self.archive_selection_count() == 1 && self.selected_folder.is_none();
         let dirty = self.has_unsaved_changes();
+        #[cfg(target_os = "linux")]
+        let mounting = self.archive_folders.can_cancel();
+        #[cfg(not(target_os = "linux"))]
+        let mounting = false;
         ToolbarState {
             title: self.document.as_ref().map_or_else(
                 || "Untitled".into(),
@@ -1983,7 +2001,8 @@ impl ArchiveWorkspace {
             can_select_all: has_archive && !self.blocks_selection && idle,
             can_clear_selection: self.selection_count() != 0 && !self.blocks_selection && idle,
             can_select_by_filter: has_archive && self.can_open_settings(),
-            can_cancel: self.can_stop_presented_operation()
+            can_cancel: mounting
+                || self.can_stop_presented_operation()
                 || self.can_stop_archive_drag()
                 || (self.add_review.is_some() && !self.add_confirmation_open())
                 || self
@@ -2930,6 +2949,10 @@ impl ArchiveWorkspace {
                 self.open_path_dialog.fallback = false;
                 self.show_open_path = true;
             }
+            #[cfg(target_os = "linux")]
+            action @ (WorkspaceCommand::OpenAsFolder
+            | WorkspaceCommand::OpenMountedFolder(_)
+            | WorkspaceCommand::UnmountArchive(_)) => self.archive_folder_command(action, context),
             WorkspaceCommand::OpenAs => self.offer_open_as(),
             WorkspaceCommand::OpenAsInterpretation(id) => {
                 if let Some(path) = self
@@ -2951,6 +2974,8 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::ShowActivity => self.open_activity(None),
             WorkspaceCommand::FindCommand if self.can_open_settings() => {
+                #[cfg(target_os = "linux")]
+                self.archive_folders.menu(true, context);
                 self.open_command_search();
             }
             WorkspaceCommand::ReviewSettingsFilenameFallback { generation, choice }
@@ -3263,6 +3288,8 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
+            #[cfg(target_os = "linux")]
+            WorkspaceCommand::CancelOperation if self.archive_folders.cancel() => {}
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             WorkspaceCommand::CancelOperation if self.stop_archive_drag() => {}
             WorkspaceCommand::CancelOperation if self.extraction_active() => {
@@ -4438,6 +4465,8 @@ impl ArchiveWorkspace {
     }
 
     fn poll(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.poll_archive_folders();
         self.poll_operations();
         if let Some(progress) = self.worker.as_ref().and_then(Worker::take_progress) {
             self.apply_progress(progress);
@@ -5459,6 +5488,10 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.archive_folders.cancel() {
+            return;
+        }
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_drag_writing() || self.can_stop_archive_drag() {
             // Closing the window may already have canceled the drag. It
@@ -7008,6 +7041,10 @@ impl ArchiveWorkspace {
     /// Whether the worker runs a file operation. Extractions and tests run
     /// as queued operations beside it (#46).
     fn file_job_active(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.archive_folders.busy() {
+            return true;
+        }
         self.archive_drag_writing()
             || self.conversion.running.is_some()
             || self.saving.is_some()
@@ -7131,6 +7168,11 @@ impl ArchiveWorkspace {
     }
 
     fn reject_during_file_job(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.archive_folders.busy() {
+            self.error = Some("Wait for the archive folder operation to finish.".into());
+            return true;
+        }
         if self.native_alert_pending() {
             true
         } else if let Some(held) = &self.extraction.held {
