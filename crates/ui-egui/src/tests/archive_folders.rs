@@ -345,3 +345,137 @@ fn opening_as_a_folder_from_a_file_manager_preserves_staged_edits() {
     assert!(workspace.error.as_deref().unwrap().contains("staged"));
     assert!(!workspace.file_job_active());
 }
+
+mod protection {
+    use super::super::archive_passwords::{corpus, prompt};
+    use super::super::temporary_copies::script_alerts;
+    use super::*;
+    use crate::lifecycle::NativeAlertAnswer::{Action, Cancel};
+    use arcforge_platform_fs::archive_folders::MountOutcome;
+
+    fn protected_zip() -> Fixture {
+        let fixture = Fixture::new(b"unused.txt");
+        fs::write(&fixture.path, corpus::corpus("7zip-aes256.zip")).unwrap();
+        fixture
+    }
+
+    fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+        loop {
+            workspace.service_native_picker(&NoNativeParent, context);
+            workspace.poll();
+            if !workspace.archive_folders.busy() {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "folder prompt did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    }
+
+    #[test]
+    fn encrypted_contents_stay_locked_by_default_and_cancel_publishes_nothing() {
+        let fixture = protected_zip();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_archive_folders(|_, _, _| Ok(3), no_show);
+        workspace.set_protected_folder_action(|_, _, _, _| panic!("credentials not offered"));
+        let questions = script_alerts(&mut workspace, &[Cancel, Action(0), Action(1)]);
+        let prompts = prompt(&mut workspace, &[None]);
+        for status in ["canceled", "3 entries omitted", "canceled"] {
+            workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+            assert!(workspace.native_alert_pending());
+            assert!(!workspace.can_open_as_folder());
+            settle(&mut workspace, &context);
+            assert!(workspace.error.is_none(), "{:?}", workspace.error);
+            assert!(workspace.status.contains(status), "{}", workspace.status);
+        }
+        let alerts = questions.lock().unwrap();
+        assert_eq!(alerts.len(), 3);
+        assert_eq!(alerts[0].default_label(), "Keep Files Locked");
+        assert_eq!(alerts[0].actions[1].label, "Unlock for This Folder…");
+        assert!(alerts[0].detail.contains("thumbnails"));
+        assert_eq!(prompts.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn mount_retry_requires_another_answer_and_never_remembers_a_password() {
+        let fixture = protected_zip();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_archive_folders(|_, _, _| panic!("opening without consent"), no_show);
+        workspace.set_protected_folder_action(|path, (revision, format), password, check| {
+            assert!(path.is_file());
+            assert!(!revision.is_empty());
+            assert_eq!(format, Some("zip@0"));
+            check()?;
+            match password {
+                "miss" => Ok(MountOutcome::WrongPassword),
+                "for this view" => Ok(MountOutcome::Opened { omitted: 0 }),
+                _ => panic!("unexpected handoff"),
+            }
+        });
+        let alerts = script_alerts(&mut workspace, &[Action(1), Cancel]);
+        let prompts = prompt(
+            &mut workspace,
+            &[Some(("miss", "")), Some(("for this view", ""))],
+        );
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        settle(&mut workspace, &context);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(workspace.status.contains("Unmount"), "{}", workspace.status);
+        assert!(!workspace.status.contains("for this view"));
+        assert_eq!(
+            workspace
+                .document
+                .as_ref()
+                .unwrap()
+                .source
+                .password_status(),
+            arcforge_core::archive::PasswordStatus::Missing
+        );
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        settle(&mut workspace, &context);
+        assert_eq!(alerts.lock().unwrap().len(), 2);
+        let asked = prompts.lock().unwrap();
+        assert_eq!(asked.len(), 2);
+        assert!(!asked[0].retry && asked[1].retry);
+        assert!(
+            asked
+                .iter()
+                .all(|q| q.remember.is_none() && q.confirm.is_none() && q.aids.is_none())
+        );
+    }
+
+    #[test]
+    fn protected_names_default_to_cancel_and_a_stale_question_cannot_unlock_a_new_archive() {
+        let fixture = protected_zip();
+        let context = egui::Context::default();
+        let mut doc = fixture.document();
+        Arc::get_mut(&mut doc).unwrap().properties.header_encrypted = Some(true);
+        let mut workspace = ArchiveWorkspace {
+            document: Some(doc),
+            ..Default::default()
+        };
+        workspace.set_archive_folders(|_, _, _| panic!("name disclosure"), no_show);
+        workspace.set_protected_folder_action(|_, _, _, _| panic!("stale choice"));
+        let alerts = script_alerts(&mut workspace, &[Cancel, Action(0)]);
+        let prompts = prompt(&mut workspace, &[]);
+        assert_eq!(file_command(&workspace), Some(true));
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        settle(&mut workspace, &context);
+        {
+            let asked = alerts.lock().unwrap();
+            assert_eq!(asked[0].default_label(), "Cancel");
+            assert_eq!(asked[0].actions.len(), 1);
+            assert!(asked[0].detail.contains("names"));
+        }
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        workspace.generation += 1;
+        settle(&mut workspace, &context);
+        assert_eq!(alerts.lock().unwrap().len(), 1);
+        assert!(prompts.lock().unwrap().is_empty());
+    }
+}

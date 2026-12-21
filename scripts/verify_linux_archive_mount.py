@@ -473,7 +473,8 @@ def check_protected(cli, root):
             args += ["--include-protected", "--password-stdin"]
         result = subprocess.run(args, input=supplied, capture_output=True, timeout=30, env=env)
         require(result.returncode == code, f"expected {code}, got {result.returncode}")
-        require(json.loads(result.stdout)["data"]["error"]["kind"] == kind, kind)
+        require(not result.stdout, "a refusal returned a mount record")
+        require(json.loads(result.stderr)["data"]["error"]["kind"] == kind, kind)
         for part in (secret, supplied.strip(), name.encode()):
             if part:
                 require(part not in result.stderr + result.stdout, "private data in a refusal")
@@ -500,6 +501,14 @@ def check_protected(cli, root):
 
         keep_private()
         rejected(source, b"declined-value\n", 14, "wrong_password")
+        stale = subprocess.run(
+            [cli, "mount", "--json", "--include-protected", "--password-stdin",
+             "--workspace-view-stdin", source],
+            env=env, input=secret + b'\n["old",null]', timeout=30, capture_output=True)
+        require(stale.returncode == 4 and not stale.stdout, "stale view was not refused")
+        require(json.loads(stale.stderr)["data"]["error"]["kind"] == "source_changed",
+                "view mismatch was not reported")
+        require(secret not in stale.stderr, "password in the mismatch diagnostic")
         with mounted(cli, root, source, password=secret) as (point, child):
             proc = Path("/proc") / str(child.pid)
             for path in ["cmdline", "environ", "mountinfo"]:

@@ -294,6 +294,8 @@ pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
             arcforge_platform_linux::archive_folders::open,
             arcforge_platform_linux::archive_folders::show,
         );
+        workspace
+            .set_protected_folder_action(arcforge_platform_linux::archive_folders::open_protected);
     }
     #[cfg(any(
         target_os = "macos",

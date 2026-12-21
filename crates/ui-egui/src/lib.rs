@@ -11,7 +11,7 @@ mod apple_double_view;
 #[cfg(target_os = "linux")]
 mod archive_folders;
 #[cfg(target_os = "linux")]
-pub use archive_folders::{MountArchive, ShowFolder};
+pub use archive_folders::{MountArchive, MountProtectedArchive, ShowFolder};
 mod archive_password;
 mod changes;
 mod collect;
@@ -3384,6 +3384,8 @@ impl ArchiveWorkspace {
         self.service_store_jobs();
         self.service_forget_all(parent, context);
         self.service_archive_password(parent, context);
+        #[cfg(target_os = "linux")]
+        self.service_folder_consent(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
         self.service_desktop_setup(parent, context);
@@ -7103,6 +7105,10 @@ impl ArchiveWorkspace {
     /// file opened from outside withdraws, it keeps the document and the
     /// window as they are.
     fn native_alert_pending(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.archive_folders.asking() {
+            return true;
+        }
         #[cfg(target_os = "macos")]
         if self.finder_drop_alert_open() {
             return true;
