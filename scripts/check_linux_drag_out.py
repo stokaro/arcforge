@@ -1,5 +1,8 @@
 """Drag entries out of ArcForge to Thunar and Mousepad with real input in
-the Openbox X11 session of run_linux_desktop_replay.sh (#540).
+the Openbox X11 session of run_linux_desktop_replay.sh (#540, #917).
+
+ARCFORGE_X11_RECEIVER selects the destination. Use the same archive with
+Files, Dolphin, Thunar and the Flatpak edition of GNOME Text Editor.
 
 Run it as `DRIVER APP OUTPUT SOURCE` through run_linux_desktop_replay.sh x11.
 
@@ -111,8 +114,10 @@ def thunar_conflict_button(name):
 
 
 class DragOut(base.Replay):
-    def __init__(self, application, output, source):
+    def __init__(self, application, output, source, receiver):
         super().__init__(application, output, source)
+        self.receiver = receiver
+        self.report["receiver"] = receiver
         self.width, self.height = 1600, 1000
         self.top = 0
         self.archive = self.zip("Drag.zip", {
@@ -135,11 +140,18 @@ class DragOut(base.Replay):
         return int(values["X"]), int(values["Y"]), int(values["WIDTH"]), int(values["HEIGHT"])
 
     def open_windows(self):
-        """Thunar with Inbox on the left half, Drag.zip on the right."""
-        log = (self.output / "thunar.log").open("wb")
-        self.thunar = subprocess.Popen(["thunar", str(self.inbox)], stdout=log, stderr=subprocess.STDOUT)
-        self.processes.append(self.thunar)
-        self.files_window = wait("the Thunar window of Inbox", lambda: self.window("Inbox"), 40)
+        """The destination on the left half, Drag.zip on the right."""
+        command = {
+            "nautilus": ["nautilus", "--new-window", str(self.inbox)],
+            "dolphin": ["dolphin", str(self.inbox)],
+            "thunar": ["thunar", str(self.inbox)],
+            "flatpak": ["flatpak", "run", "--user", "org.gnome.TextEditor"],
+        }[self.receiver]
+        log = (self.output / f"{self.receiver}.log").open("wb")
+        self.destination = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+        self.processes.append(self.destination)
+        title = "Text Editor|New Document|Draft" if self.receiver == "flatpak" else "Inbox"
+        self.files_window = wait(f"the {self.receiver} window", lambda: self.window(title), 40)
         self.place(self.files_window, 0, 0, 660, 960)
         self.app = self.start(self.archive)
         self.app_window = self.archive_window(self.archive)
@@ -153,7 +165,7 @@ class DragOut(base.Replay):
         }
         x, y, width, height = self.geometry(self.files_window)
         self.drop_point = (x + width // 2, y + height * 2 // 3)
-        self.report["points"] = {"rows": self.rows, "thunar": self.drop_point}
+        self.report["points"] = {"rows": self.rows, self.receiver: self.drop_point}
         self.frame("x11-windows")
         return {}
 
@@ -163,6 +175,100 @@ class DragOut(base.Replay):
         if release:
             pointer.release(self.rest())
         return pointer
+
+    def reject_at_desktop(self):
+        original = sha256(self.archive)
+        before = copy_folders()
+        self.activate(self.app_window)
+        x, y, width, height = self.geometry(self.app_window)
+        assert y + height < self.height - 30, "the release must be outside ArcForge"
+        pointer = self.drag("Notes", self.drop_point, release=False)
+        pointer.move((x + width // 2, self.height - 30))
+        cursor = cursor_name()
+        self.frame("x11-no-receiver")
+        held = copy_folders()
+        pointer.release(self.rest())
+        time.sleep(1.0)
+        assert before == held == copy_folders(), "a rejected drop created a private copy"
+        assert not (self.inbox / "Notes.txt").exists()
+        assert sha256(self.archive) == original
+        return {"cursor": cursor}
+
+    def release_file(self):
+        original = sha256(self.archive)
+        before = copy_folders()
+        self.activate(self.app_window)
+        pointer = self.drag("Guide", self.drop_point, release=False)
+        time.sleep(0.8)
+        cursor = cursor_name()
+        self.frame("x11-drag-over-" + self.receiver)
+        held = copy_folders()
+        pointer.release(self.rest())
+        assert held == before, "the held drag wrote a copy before release"
+        received = self.inbox / "Guide café.txt"
+        if self.receiver == "dolphin":
+            # The normal Dolphin drop offers a choice of actions.
+            wait("Dolphin's Copy Here menu", lambda: self.locate("Copy", (0, 0, 690, 990)), 12)
+            self.frame("x11-dolphin-actions")
+            keys("c")
+        wait("the copy in Inbox", lambda: received.is_file() and received.read_bytes() == b"guide\n")
+        assert sha256(self.archive) == original
+        self.frame("x11-file-in-" + self.receiver)
+        return {"cursor": cursor, "bytes": received.read_text()}
+
+    def paste_folder(self):
+        original = sha256(self.archive)
+        self.activate(self.app_window)
+        Pointer().click(self.rows["Docs"])
+        keys("ctrl+c")
+        time.sleep(1)
+        assert not self.clipboard_files(), "files were offered while ArcForge was in front"
+        self.focus_view(self.files_window)
+        offered = wait("a file list on the clipboard", self.clipboard_files)
+        assert len(offered) == 1 and offered[0].endswith("/Docs"), offered
+        keys("ctrl+v")
+        folder = self.inbox / "Docs"
+        logo = folder / "Images" / "logo.png"
+        wait("the nested clipboard copy", lambda: logo.is_file() and logo.read_bytes() == b"logo\n")
+        assert (folder / "Plan.txt").read_bytes() == b"plan\n"
+        assert sha256(self.archive) == original
+        self.frame("x11-pasted-in-" + self.receiver)
+        self.quit(self.app, self.app_window)
+        assert not self.clipboard_files(), "ArcForge left files on the clipboard after quitting"
+        assert logo.read_bytes() == b"logo\n" and (folder / "Plan.txt").read_bytes() == b"plan\n"
+        return {"offered_one_folder": True, "cleared_at_quit": True}
+
+    def release_to_editor(self):
+        """A syntactically valid file URI cannot grant access to the host's /tmp."""
+        self.activate(self.app_window)
+        original = sha256(self.archive)
+        before = set(copy_folders())
+        pointer = self.drag("Notes", self.drop_point, release=False)
+        time.sleep(0.8)
+        self.frame("x11-over-editor")
+        held = set(copy_folders())
+        cursor = cursor_name()
+        pointer.release(self.rest())
+        assert before == held, "the held drag wrote a copy before release"
+        time.sleep(3)
+        self.frame("x11-after-editor-drop")
+        new = set(copy_folders()) - before
+        # The receiver can also reject XDND outright. It must never receive
+        # bytes by way of a host path that the sandbox cannot see.
+        assert len(new) <= 1
+        if new:
+            directory = new.pop()
+            assert directory in copy_records()
+            copy = payload(directory, "Notes.txt")
+            assert copy is not None and copy.read_bytes() == b"first line\n"
+            subprocess.run(["flatpak", "run", "--user", "--command=sh", "org.gnome.TextEditor",
+                            "-c", 'test -f /.flatpak-info && test ! -e "$1"', "sh", str(copy)],
+                           check=True, timeout=30)
+        assert not self.locate("first", (0, 0, 655, 995)), "the sandbox displayed the private file"
+        assert sha256(self.archive) == original
+        self.quit(self.app, self.app_window)
+        return {"cursor": cursor, "host_copy": bool(held != set(copy_folders())),
+                "displayed_contents": False}
 
     def copy_file_to_thunar(self):
         original = sha256(self.archive)
@@ -234,7 +340,7 @@ class DragOut(base.Replay):
         before = copy_folders()
         pointer = self.drag("Notes", self.drop_point, release=False)
         self.frame("x11-drag-before-escape")
-        # Thunar has the planned paths by now; nothing may exist yet.
+        # A receiver may already have the planned paths but no files.
         held = copy_folders()
         if held != before:
             pointer.release(self.rest())
@@ -250,6 +356,7 @@ class DragOut(base.Replay):
 
     def own_window_refuses(self):
         original = sha256(self.archive)
+        folders = copy_folders()
         before = sorted(path.name for path in self.inbox.iterdir())
         pointer = self.drag("Guide", self.drop_point, release=False)
         x, y, width, height = self.geometry(self.app_window)
@@ -263,6 +370,7 @@ class DragOut(base.Replay):
         assert sha256(self.archive) == original, "Drag.zip changed"
         after = sorted(path.name for path in self.inbox.iterdir())
         assert after == before, f"Inbox changed to {after}"
+        assert copy_folders() == folders, "the self-drop wrote a private copy"
         return {}
 
     def helper_question(self):
@@ -278,7 +386,7 @@ class DragOut(base.Replay):
         return ""
 
     def edit_in_mousepad(self):
-        self.stop(self.thunar)
+        self.stop(self.destination)
         log = (self.output / "mousepad.log").open("wb")
         mousepad = subprocess.Popen(["mousepad"], stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(mousepad)
@@ -395,14 +503,21 @@ class DragOut(base.Replay):
 
     def run(self):
         try:
-            self.step("Thunar and ArcForge side by side", self.open_windows)
+            self.step(f"{self.receiver} and ArcForge side by side", self.open_windows)
             if not self.report["problems"]:
-                self.step("A file dragged to Thunar is copied there", self.copy_file_to_thunar)
-                self.step("Thunar resolves a same-name drop", self.resolve_thunar_name_conflict)
-                self.step("A folder dragged to Thunar arrives whole", self.copy_folder_to_thunar)
                 self.step("Escape during the drag writes nothing", self.escape_writes_nothing)
                 self.step("A drop back on ArcForge adds nothing", self.own_window_refuses)
-                self.step("Mousepad edits update the archive on Save", self.edit_in_mousepad)
+                self.step("A release over the desktop writes nothing", self.reject_at_desktop)
+                if self.receiver == "thunar":
+                    self.step("A file dragged to Thunar is copied there", self.copy_file_to_thunar)
+                    self.step("Thunar resolves a same-name drop", self.resolve_thunar_name_conflict)
+                    self.step("A folder dragged to Thunar arrives whole", self.copy_folder_to_thunar)
+                    self.step("Mousepad edits update the archive on Save", self.edit_in_mousepad)
+                elif self.receiver == "flatpak":
+                    self.step("Check the sandbox boundary after release", self.release_to_editor)
+                else:
+                    self.step("Copy by dragging", self.release_file)
+                    self.step("Copy a nested folder with the clipboard", self.paste_folder)
         finally:
             self.finish()
         return not self.report["problems"]
@@ -415,12 +530,15 @@ def main():
         sys.exit("Run this only on a disposable GitHub-hosted runner")
     if os.environ.get("ARCFORGE_REPLAY_SESSION") != "x11":
         sys.exit("Run this in the x11 session")
-    for tool in ("xdotool", "thunar", "mousepad", "import", "tesseract"):
+    receiver = os.environ.get("ARCFORGE_X11_RECEIVER", "thunar")
+    if receiver not in ("thunar", "nautilus", "dolphin", "flatpak"):
+        sys.exit(f"Unknown X11 receiver: {receiver}")
+    for tool in ("xdotool", receiver, "import", "tesseract", "xclip"):
         if not shutil.which(tool):
             sys.exit(f"{tool} is required")
     output = Path(sys.argv[2]).resolve()
     output.mkdir(parents=True)
-    replay = DragOut(Path(sys.argv[1]).resolve(), output, sys.argv[3])
+    replay = DragOut(Path(sys.argv[1]).resolve(), output, sys.argv[3], receiver)
     sys.exit(0 if replay.run() else 1)
 
 
