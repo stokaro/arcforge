@@ -39,6 +39,8 @@ mod window_size;
 mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
+#[cfg(windows)]
+mod windows_folders;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -147,6 +149,13 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("--archive-folder-helper")])
+    {
+        return windows_folders::serve();
+    }
     let startup = match parse_args(std::env::args_os().skip(1).collect()) {
         Ok(startup) => startup,
         Err(error) => {

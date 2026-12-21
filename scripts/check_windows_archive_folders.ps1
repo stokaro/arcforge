@@ -30,7 +30,10 @@ try {
     try {
         if (-not $child.WaitForExit(240000)) { throw 'The provider test exceeded four minutes.' }
         $child.WaitForExit()
-        if ($child.ExitCode -ne 0) { throw "Folder test failed ($($child.ExitCode))" }
+        $completed = Select-String -LiteralPath $out -Pattern '^Clean exit and unrelated file preserved$' -Quiet
+        if (-not $completed -or ($null -ne $child.ExitCode -and $child.ExitCode -ne 0)) {
+            throw 'Folder test did not reach clean shutdown.'
+        }
     }
     finally {
         foreach ($log in $out, $err) {

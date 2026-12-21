@@ -1,0 +1,145 @@
+//! The desktop starts a copy of itself with private standard streams. The
+//! helper owns the Cloud Files connection and exits when its parent closes
+//! the pipe, including on an unexpected desktop exit.
+
+mod source;
+
+use std::io::{self, BufRead, Read, Write};
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use arcforge_core::archive::CancellationToken;
+use arcforge_platform_windows::archive_folders::{Folder, Root};
+use serde_json::{Value, json};
+
+const MAX_REQUEST: u64 = 512 * 1024;
+const MAX_FOLDERS: usize = 32;
+
+fn describe(folder: &Folder) -> Value {
+    json!({ "id": folder.id, "label": folder.label, "path": folder.path })
+}
+
+fn execute(
+    root: &mut Option<Root>,
+    request: &Value,
+    token: &CancellationToken,
+) -> io::Result<Value> {
+    if request["list"] == true {
+        let folders: Vec<_> = root
+            .iter()
+            .flat_map(|r| r.folders())
+            .map(describe)
+            .collect();
+        return Ok(json!({ "folders": folders }));
+    }
+    if let Some(id) = request["close"].as_u64() {
+        let registered = root
+            .as_mut()
+            .ok_or_else(|| io::Error::other("No open archive folders."))?;
+        registered.close(id)?;
+        if registered.folders().next().is_none()
+            && let Some(last) = root.take()
+        {
+            last.stop()?;
+        }
+        return Ok(json!({ "closed": id }));
+    }
+    let path = request["open"]
+        .as_str()
+        .map(Path::new)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| io::Error::other("Select a local archive."))?;
+    let label = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| io::Error::other("Invalid archive name."))?;
+    if root.iter().flat_map(|r| r.folders()).count() >= MAX_FOLDERS {
+        return Err(io::Error::other(
+            "Close another archive folder before opening one more.",
+        ));
+    }
+    let expected = request["revision"]
+        .as_str()
+        .map(|revision| (revision, request["interpretation"].as_str()));
+    let archive = Arc::new(source::Archive::load(path, expected, token)?);
+    let registered = match root {
+        Some(registered) => registered,
+        None => root.insert(Root::start()?),
+    };
+    let folder = registered.open(label, archive.clone(), &|| token.is_cancelled())?;
+    let mut reply = describe(&folder);
+    reply["omitted"] = archive.omitted().into();
+    Ok(reply)
+}
+
+fn listen(tx: mpsc::SyncSender<(Value, CancellationToken)>) {
+    let mut input = io::stdin().lock();
+    let mut current = CancellationToken::new();
+    loop {
+        let mut line = Vec::new();
+        if (&mut input)
+            .take(MAX_REQUEST)
+            .read_until(b'\n', &mut line)
+            .is_err()
+            || !line.ends_with(b"\n")
+        {
+            break;
+        }
+        let Ok(value) = serde_json::from_slice::<Value>(&line) else {
+            break;
+        };
+        if value["cancel"] == true {
+            current.cancel();
+            continue;
+        }
+        current = CancellationToken::new();
+        if tx.send((value, current.clone())).is_err() {
+            break;
+        }
+    }
+    current.cancel();
+}
+
+fn run() -> io::Result<()> {
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("archive-folder-input".into())
+        .spawn(|| listen(tx))?;
+    let mut root: Option<Root> = None;
+    let mut output = io::stdout().lock();
+    loop {
+        if let Some(registration) = root.as_mut() {
+            registration.check_sources();
+        }
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok((request, token)) => {
+                let reply = execute(&mut root, &request, &token)
+                    .unwrap_or_else(|e| json!({"error": e.to_string()}));
+                if writeln!(output, "{reply}")
+                    .and_then(|()| output.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => (),
+        }
+    }
+    if let Some(registration) = root {
+        registration.stop()?;
+    }
+    Ok(())
+}
+
+pub(super) fn serve() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("ArcForge archive folder helper. {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
