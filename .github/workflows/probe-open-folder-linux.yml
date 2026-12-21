@@ -26,52 +26,31 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            dolphin kio-extras desktop-file-utils bubblewrap breeze-icon-theme libgdk-pixbuf2.0-bin fonts-noto-cjk desktop-file-utils zsh fish libarchive-tools tar python3 xz-utils bzip2 zstd 7zip pkg-config libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxinerama1 libglx-mesa0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            flatpak squashfs-tools fonts-noto-cjk desktop-file-utils zsh fish libarchive-tools tar python3 xz-utils bzip2 zstd 7zip pkg-config libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxinerama1 libglx-mesa0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
             libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libadwaita-1-dev dbus-x11 fonts-cantarell \
             adwaita-icon-theme shared-mime-info librsvg2-common fuse3 nautilus gvfs-backends dbus-bin xdg-desktop-portal xdg-desktop-portal-gtk \
             xvfb xauth xdotool x11-utils openbox wayland-utils imagemagick tesseract-ocr \
             python3-gi gir1.2-gtk-4.0 python3-pyatspi python3-xlib at-spi2-core
-          dpkg-query -W nautilus dolphin libkf5kiowidgets5 bubblewrap fuse3
+          dpkg-query -W nautilus gvfs-backends fuse3
           ls -l /dev/fuse
           uname -r
           test "$(id -u)" != 0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-      - name: Count reads and preparation requests in a disposable CLI
+      - name: Build ArcForge and afc with the pinned compiler
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
-          sed -i '/^        cache$/ {N; /\n            \.prepare(/i\        eprintln!("cold path");
-            P;D;}' apps/arcforge-cli/src/mount/volume.rs
-          grep -B2 -A3 'cold path' apps/arcforge-cli/src/mount/volume.rs
-          sed -i '/^    fn read($/,/^        let request = /{ /^        let request = /i\        eprintln!("read {} offset {offset} size {size}", req.pid());
-          }' apps/arcforge-cli/src/mount/filesystem.rs
-          cargo build --release --locked -p arcforge-cli
-      - name: Compare one solid block with loose images in the file managers
-        timeout-minutes: 12
+          cargo build --locked -p arcforge-cli -p arcforge -p arcforge-alert-gtk
+      - name: Exercise ZIP operations and the File menu in a local Flatpak
         run: |
-          failed=0
-          for name in nautilus dolphin; do
-            (
-              base=$(mktemp -d)
-              export HOME="$base/profile" XDG_RUNTIME_DIR="$base/run" XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data" XDG_CACHE_HOME="$base/cache"
-              export QT_QPA_PLATFORM=xcb GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
-              export XDG_CURRENT_DESKTOP=GNOME
-              if [ "$name" = dolphin ]; then export XDG_CURRENT_DESKTOP=KDE; fi
-              mkdir -m700 "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
-              out="$RUNNER_TEMP/Thumbs/$name"
-              mkdir -p "$out"
-              timeout 320 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x820x24' bash scripts/watch_thumbnail_frame.sh "$name" "$out" >"$out/run.log" 2>&1
-            ) || failed=1
-            tail -15 "$RUNNER_TEMP/Thumbs/$name/run.log" | cut -c1-253
-            grep -c 'cold path' "$RUNNER_TEMP/Thumbs/$name/afc.log" || true
-            grep -i -m2 'bwrap' "$RUNNER_TEMP/Thumbs/$name/solid-manager.log" | cut -c1-213 || true
-          done
-          exit "$failed"
+          export XDG_RUNTIME_DIR
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          timeout 20m xvfb-run -a -s '-screen 0 1400x940x24 -nolisten tcp' dbus-run-session -- bash scripts/check_flatpak_trial.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: thumbnails-ubuntu
-          path: ${{ runner.temp }}/Thumbs/
+          name: flatpak-trial
+          path: ${{ runner.temp }}/FlatpakTrial/
           retention-days: 7
           if-no-files-found: warn
