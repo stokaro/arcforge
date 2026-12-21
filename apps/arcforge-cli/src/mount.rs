@@ -28,7 +28,7 @@ use self::activity::Activity;
 use self::filesystem::Folder;
 use self::volume::Volume;
 use crate::cli::commands::Mount;
-use crate::{Output, archive_error_with_warnings, interrupt};
+use crate::{Output, archive_error_with_warnings, interrupt, password};
 
 struct MountPoint {
     path: PathBuf,
@@ -233,6 +233,44 @@ fn utf8(path: &Path) -> io::Result<&str> {
         .ok_or_else(|| io::Error::other("The runtime path must be UTF-8 for --json."))
 }
 
+// The only prompt is requested explicitly, before there is a mount.
+// FUSE lookup, thumbnailing and reads never ask for credentials.
+fn open_volume(
+    archive: &Path,
+    args: &Mount,
+    cancel: &CancellationToken,
+) -> Result<Volume, ArchiveError> {
+    if !args.include_protected {
+        return Volume::open(archive, cancel);
+    }
+    if args.password_stdin {
+        let given = password::read_stdin().map_err(ArchiveError::Io)?;
+        return Volume::open_protected(archive, cancel, &given);
+    }
+    if !args.ask_password {
+        return Err(ArchiveError::PasswordRequired { entry_id: None });
+    }
+    let mut remaining = password::TERMINAL_ATTEMPTS;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(ArchiveError::Cancelled);
+        }
+        let password::Typed::Password(given) =
+            password::ask("Archive password for this folder: ").map_err(ArchiveError::Io)?
+        else {
+            return Err(ArchiveError::Cancelled);
+        };
+        remaining -= 1;
+        match Volume::open_protected(archive, cancel, &given) {
+            Err(ArchiveError::WrongPassword { .. }) if remaining > 0 => {
+                password::say("That password did not unlock the archive. Try again.")
+                    .map_err(ArchiveError::Io)?;
+            }
+            result => return result,
+        }
+    }
+}
+
 fn serve(
     archive: &Path,
     args: &Mount,
@@ -240,7 +278,7 @@ fn serve(
     cancel: &CancellationToken,
     warnings: &mut Vec<String>,
 ) -> Result<(), ArchiveError> {
-    let source = Arc::new(Volume::open(archive, cancel)?);
+    let source = Arc::new(open_volume(archive, args, cancel)?);
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| {
         ArchiveError::Io("Set XDG_RUNTIME_DIR to your private session directory.".into())
     })?;

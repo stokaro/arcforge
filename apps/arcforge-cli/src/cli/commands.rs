@@ -238,6 +238,15 @@ pub(crate) struct Mount {
     /// Unmount a folder shown by --list
     #[arg(long, value_name = "folder", value_hint = ValueHint::DirPath, value_parser = values::path(), conflicts_with_all = ["archive", "idle_seconds"])]
     pub unmount: Option<PathBuf>,
+    /// Allow other apps on this account to read decrypted names and files for this mount only
+    #[arg(long, requires = "mount_password", conflicts_with_all = ["list", "unmount"])]
+    pub include_protected: bool,
+    /// Ask for the archive password in this terminal before mounting
+    #[arg(long, group = "mount_password", requires = "include_protected")]
+    pub ask_password: bool,
+    /// Read one password from a pipe or file on standard input before mounting
+    #[arg(long, group = "mount_password", requires = "include_protected")]
+    pub password_stdin: bool,
     /// Unmount after 1 to 86400 idle seconds. The default is 900
     #[arg(long, value_name = "seconds", default_value_t = 900, value_parser = clap::value_parser!(u64).range(1..=86400))]
     pub idle_seconds: u64,
