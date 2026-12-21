@@ -4,7 +4,7 @@
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
-use delharc::header::{LhaHeader, TimestampResult};
+use delharc::header::{LhaHeader, OsType, TimestampResult};
 use sha2::{Digest, Sha256};
 
 use super::{Member, Session, invalid, stream};
@@ -98,7 +98,7 @@ pub(super) fn open(
             mode: entry.unix_mode,
             owner: header.parse_unix_uid_gid(),
         };
-        limits.decoder_memory.check(member.window())?;
+        limits.decoder_memory.check(member.decoder_window())?;
         size = size
             .checked_add(member.size)
             .ok_or_else(|| invalid("decoded size overflow"))?;
@@ -169,20 +169,59 @@ pub(super) fn open(
     })
 }
 
-fn raw_path(header: &LhaHeader) -> Vec<u8> {
-    let mut name = &*header.filename;
-    let mut path: &[u8] = &[];
+struct MemberName<'a> {
+    path: Vec<u8>,
+    directory_len: usize,
+    comment: &'a [u8],
+}
+
+fn raw_path(header: &LhaHeader) -> MemberName<'_> {
+    let mut extended: &[u8] = &[];
+    let mut directory: &[u8] = &[];
+    let mut comment: &[u8] = &[];
     for ext in header.iter_extra() {
         match ext {
-            [1, value @ ..] => name = value,
-            [2, value @ ..] => path = value,
+            [1, value @ ..] => extended = value,
+            [2, value @ ..] => directory = value,
+            [0x3f | 0x71, value @ ..] if comment.is_empty() => comment = value,
             _ => {}
         }
     }
-    let mut raw = Vec::with_capacity(path.len() + name.len());
-    raw.extend(path.iter().map(|&b| if b == 0xff { b'/' } else { b }));
-    raw.extend_from_slice(name);
-    raw
+    // Only the Amiga and generic level-0 forms allow an inline comment.
+    // Other embedded NULs still reach the shared invalid-name policy.
+    let os = header.parse_os_type();
+    let amiga = os == Ok(OsType::Amiga);
+    let fallback = extended.is_empty() || (amiga && extended.starts_with(&[0]));
+    let mut name = if fallback {
+        &*header.filename
+    } else {
+        extended
+    };
+    if (amiga || (header.level == 0 && os == Ok(OsType::Generic)))
+        && let Some(nul) = name.iter().position(|&b| b == 0)
+    {
+        if comment.is_empty() {
+            comment = &name[nul + 1..];
+        }
+        name = &name[..nul];
+    }
+    let mut path = Vec::with_capacity(directory.len() + name.len());
+    path.extend_from_slice(directory);
+    path.extend_from_slice(name);
+    MemberName {
+        path,
+        directory_len: directory.len(),
+        comment,
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(out, "{byte:02x}").expect("writing to a string");
+    }
+    out
 }
 
 fn entry(
@@ -213,7 +252,25 @@ fn entry(
         return Err(invalid("symbolic link contains data"));
     }
     let mode = permissions.map(|p| u32::from(p.bits()));
-    let raw = raw_path(header);
+    let mut raw_name = raw_path(header);
+    let raw = &mut raw_name.path;
+    let separator = if symlink {
+        Some(
+            raw.iter()
+                .position(|&b| b == b'|')
+                .ok_or_else(|| invalid("missing link target"))?,
+        )
+    } else {
+        None
+    };
+    let original = hex(&raw[..separator.unwrap_or(raw.len())]);
+    // The directory extension can contain both the link and its target.
+    // Normalize separators only after preserving the original name.
+    for byte in &mut raw[..raw_name.directory_len] {
+        if *byte == 0xff {
+            *byte = b'/';
+        }
+    }
     let mut choice = policy.choice_for(id);
     let cp932 = choice.encoding.is_none() && matches!(header.os_type, b'M' | b'W' | b'w');
     if cp932 {
@@ -230,10 +287,7 @@ fn entry(
         }
         name
     };
-    let (path, link) = if symlink {
-        let Some(sep) = raw.iter().position(|&b| b == b'|') else {
-            return Err(invalid("missing link target"));
-        };
+    let (path, link) = if let Some(sep) = separator {
         let target = &raw[sep + 1..];
         let resolved = resolve(target);
         if target.is_empty() || resolved.provenance == NameProvenance::EscapedBytes {
@@ -270,17 +324,16 @@ fn entry(
         TimestampResult::None => (None, None),
     };
     let modified = utc_seconds.or(dos_seconds).and_then(part::utc_text);
-    let hex: String = path.iter().map(|b| format!("{b:02x}")).collect();
     let size = header.original_size;
     let packed = header.compressed_size;
     Ok(ArchiveEntry {
         id,
         name,
-        raw_name_hex: hex.clone(),
-        raw_local_name_hex: hex,
+        raw_name_hex: original.clone(),
+        raw_local_name_hex: original,
         raw_extra_hex: String::new(),
         raw_local_extra_hex: String::new(),
-        raw_comment_hex: String::new(),
+        raw_comment_hex: hex(raw_name.comment),
         flags: 0,
         local_flags: 0,
         compressed_size: packed,

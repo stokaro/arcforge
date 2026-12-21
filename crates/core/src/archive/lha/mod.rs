@@ -205,11 +205,12 @@ struct Member {
 }
 
 impl Member {
-    fn window(&self) -> u64 {
+    fn decoder_window(&self) -> u64 {
         match &self.compression {
             b"-lh5-" => 8 * 1024,
-            b"-lh6-" => 32 * 1024,
-            b"-lh7-" => 64 * 1024,
+            // LH6 uses 32 KiB distances, but delharc 0.8.0 implements
+            // both methods with Lh7Decoder and its 64 KiB ring.
+            b"-lh6-" | b"-lh7-" => 64 * 1024,
             _ => 0,
         }
     }

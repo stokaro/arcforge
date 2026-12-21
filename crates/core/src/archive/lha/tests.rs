@@ -318,3 +318,128 @@ fn direct_lha_cancellation_between_short_writes_stops_the_sink() {
         assert!(stream.finish().is_err());
     }
 }
+
+#[test]
+fn direct_lha_memory_accounts_for_the_decoder_actually_used_for_lh6() {
+    use crate::archive::{DecoderMemory, StreamLimits};
+    const RING: u64 = 64 * 1024;
+    let policy = FilenamePolicy::default();
+    let stop = CancellationToken::new();
+    let memory = DecoderMemory::Background(32 * 1024);
+    let limits = ArchiveLimits {
+        decoder_memory: memory,
+        ..ArchiveLimits::default()
+    };
+    let name = "test_read_format_lha_lh6.lzh";
+    let snapshot = direct(name);
+    let item = snapshot
+        .entries
+        .iter()
+        .find(|e| e.container.codec.as_deref() == Some("lh6"))
+        .unwrap();
+    assert!(matches!(
+        builtin_registry().open(&fixture(name), &policy, &limits, &stop),
+        Err(ArchiveError::MemoryNeeded { needed: RING, .. })
+    ));
+    assert!(matches!(
+        snapshot.session.preview(item.id, &policy, &limits, &stop),
+        Err(ArchiveError::MemoryNeeded { needed: RING, .. })
+    ));
+    let mut stream = snapshot
+        .session
+        .begin_stream(
+            &policy,
+            &StreamLimits {
+                decoder_memory: memory,
+                ..Default::default()
+            },
+            &stop,
+        )
+        .unwrap();
+    assert!(matches!(
+        stream.preflight_entries(&mut [item.id].into_iter()),
+        Err(ArchiveError::MemoryNeeded { needed: RING, .. })
+    ));
+    assert!(snapshot.session.copy_workspace(item.id).unwrap() >= RING + 64 * 1024 + 8192);
+}
+
+#[test]
+fn direct_lha_preserves_directory_separator_bytes_for_inspection() {
+    let snapshot = direct("test_read_format_lha_header2.lzh");
+    let dir = &snapshot.entries[0];
+    assert_eq!(dir.name.shown(), "dir/");
+    assert_eq!(dir.raw_name_hex, "646972ff");
+    assert_eq!(dir.raw_local_name_hex, "646972ff");
+    let names = direct("test_read_format_lha_filename_cp932.lzh");
+    assert_eq!(names.entries[1].raw_name_hex, "955c2e747874");
+    assert_eq!(names.entries[1].name.shown(), "表.txt");
+}
+
+// Stored data "123456789" has the standard CRC-16/ARC check value 0xbb3d.
+// Level 1 includes the extended header chain in the packed length.
+fn stored(level: u8, os: u8, name: &[u8], extra: &[u8]) -> Vec<u8> {
+    let mut header = b"-lh0-".to_vec();
+    let extra_len = u16::try_from(extra.len()).unwrap();
+    header.extend_from_slice(&(9 + u32::from(extra_len)).to_le_bytes());
+    header.extend_from_slice(&9u32.to_le_bytes());
+    header.extend_from_slice(&[0, 0, 33, 40, 0x20, level, u8::try_from(name.len()).unwrap()]);
+    header.extend_from_slice(name);
+    header.extend_from_slice(&0xbb3du16.to_le_bytes());
+    if level == 1 {
+        header.push(os);
+        header.extend_from_slice(&extra_len.to_le_bytes());
+    }
+    let sum = header.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte));
+    let mut bytes = vec![u8::try_from(header.len()).unwrap(), sum];
+    bytes.extend(header);
+    bytes.extend_from_slice(extra);
+    bytes.extend_from_slice(b"123456789\0");
+    bytes
+}
+
+#[test]
+fn direct_lha_inline_comments_stay_out_of_names() {
+    for bytes in [
+        stored(0, 0, b"notes.txt\0draft", &[]),
+        stored(1, b'A', b"notes.txt\0draft", &[]),
+        stored(
+            1,
+            b'A',
+            b"old",
+            &[b"\x01notes.txt\0draft".as_slice(), &[0, 0]].concat(),
+        ),
+    ] {
+        let file = Folder::new();
+        let path = file.path().join("comment.lzh");
+        std::fs::write(&path, &bytes).unwrap();
+        let snapshot = builtin_registry()
+            .open(
+                &path,
+                &FilenamePolicy::default(),
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_eq!(snapshot.entries[0].name.shown(), "notes.txt");
+        assert_eq!(snapshot.entries[0].raw_comment_hex, "6472616674");
+        assert_eq!(preview(&snapshot, "notes.txt"), b"123456789");
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn direct_lha_empty_name_extension_keeps_the_base_name() {
+    let file = Folder::new();
+    let path = file.path().join("empty-name.lzh");
+    std::fs::write(&path, stored(1, b'U', b"notes.txt", &[1, 0, 0])).unwrap();
+    let snapshot = builtin_registry()
+        .open(
+            &path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    assert_eq!(snapshot.entries[0].name.shown(), "notes.txt");
+    assert_eq!(preview(&snapshot, "notes.txt"), b"123456789");
+}

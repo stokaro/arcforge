@@ -125,7 +125,7 @@ impl ArchiveSession for Session {
     }
 
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
-        Ok(self.member(id)?.window() + CHUNK as u64 + 8192)
+        Ok(self.member(id)?.decoder_window() + CHUNK as u64 + 8192)
     }
 
     fn preview(
@@ -152,7 +152,7 @@ impl ArchiveSession for Session {
             return Err(ArchiveError::LimitExceeded("LHA preview bytes".into()));
         }
         self.verify_metadata(limits, cancel)?;
-        limits.decoder_memory.check(m.window())?;
+        limits.decoder_memory.check(m.decoder_window())?;
         let mut reader = BudgetReader::over_source(Arc::clone(&self.source), None, limits, cancel);
         let mut bytes = Vec::new();
         decode(&mut reader, m, |_, part| {
@@ -221,7 +221,7 @@ impl Entries<'_> {
 
     fn allow(&self, m: &Member, count: u64, total: u64) -> Result<u64, ArchiveError> {
         self.reader.check()?;
-        self.limits.decoder_memory.check(m.window())?;
+        self.limits.decoder_memory.check(m.decoder_window())?;
         if count >= self.limits.max_entries || m.size > self.limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "LHA stream entries or member size".into(),
