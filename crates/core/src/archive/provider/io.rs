@@ -503,6 +503,12 @@ impl BudgetReader {
         self.check()
     }
 
+    pub(super) fn prefetched(&self, offset: u64, len: u64) -> Option<&[u8]> {
+        let len = usize::try_from(len).ok()?;
+        let start = usize::try_from(offset.checked_sub(self.held_at)?).ok()?;
+        self.held.get(start..start.checked_add(len)?)
+    }
+
     /// Drop the bytes [`Self::prefetch`] kept: the reads after this come
     /// from the file.
     pub fn forget_prefetched(&mut self) {
