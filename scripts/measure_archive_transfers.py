@@ -1,6 +1,6 @@
 """Time large ZIP extraction and a late solid read in fresh release processes.
 
-Run at the repository root with Python 3.11+ and GNU or macOS time.
+Run at the repository root with Python 3.11+ and GNU time, macOS time or Windows PowerShell.
 The output records no paths. Preparation and independent byte checks run
 outside the measured process.
 """
@@ -44,8 +44,12 @@ def run(executable, root, job):
         flags, pattern, scale = ["-l"], r"^\s*(\d+)\s+maximum resident set size$", 1
     else:
         flags, pattern, scale = ["-v"], r"Maximum resident set size \(kbytes\):\s+(\d+)", 1024
-    command = ["/usr/bin/time", *flags, executable, "--ignored", "--exact", TEST,
-               "--nocapture", "--test-threads=1"]
+    windows = platform.system() == "Windows"
+    command = [executable, "--ignored", "--exact", TEST, "--nocapture", "--test-threads=1"]
+    if windows:
+        pattern, scale = r"^PEAK-WORKING-SET \| (\d+)$", 1
+    else:
+        command = ["/usr/bin/time", *flags, *command]
     proc = subprocess.run(command, cwd=root, text=True, capture_output=True, timeout=180, env={
         **os.environ, "LC_ALL": "C", "ARCFORGE_TRANSFER_JOB": job,
         "ARCFORGE_TRANSFER_ROOT": str(root),
@@ -54,9 +58,9 @@ def run(executable, root, job):
         raise RuntimeError(f"{job} did not complete\n{proc.stdout}\n{proc.stderr}")
     if job == "prepare":
         return None
-    peak = re.search(pattern, proc.stderr, re.MULTILINE)
-    if not peak or not int(peak.group(1)):
-        raise ValueError(f"no RSS measurement: {proc.stderr}")
+    peaks = re.findall(pattern, proc.stdout if windows else proc.stderr, re.MULTILINE)
+    if len(peaks) != 1 or not int(peaks[0]):
+        raise ValueError(f"expected a single peak resident size for {job}: {peaks}")
     rows = [json.loads(row) for row in re.findall(r"TRANSFER \| (.+)", proc.stdout)]
     expected = ["stop"] if job.startswith("stop-") else ["first", "repeat"]
     if [row["pass"] for row in rows] != expected:
@@ -72,7 +76,7 @@ def run(executable, root, job):
             raise ValueError(f"incomplete read: {row}")
         if job.endswith("extract"):
             verify_output(root / row["pass"], row["bytes"])
-    return {"peak_rss_bytes": int(peak.group(1)) * scale, "passes": rows}
+    return {"peak_rss_bytes": int(peaks[0]) * scale, "passes": rows}
 
 
 def leaf(index):
@@ -152,8 +156,8 @@ def main():
     args = parser.parse_args()
     if args.report.exists():
         parser.error("choose a new report name")
-    if platform.system() not in ("Linux", "Darwin"):
-        parser.error("requires GNU or macOS /usr/bin/time")
+    if platform.system() not in ("Linux", "Darwin", "Windows"):
+        parser.error("requires GNU time, macOS time or Windows PowerShell")
     result = measure()
     with args.report.open("x", encoding="utf-8") as output:
         json.dump(result, output, indent=2)

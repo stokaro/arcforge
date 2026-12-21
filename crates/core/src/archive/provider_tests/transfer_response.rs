@@ -137,4 +137,25 @@ fn measure_transfer_response() {
             })
         );
     }
+
+    // On Windows, ask about this process after the timed work, while its
+    // peak working set is still available. The observer has its own PID.
+    #[cfg(windows)]
+    {
+        let query = format!(
+            "(Get-Process -Id {} -ErrorAction Stop).PeakWorkingSet64",
+            std::process::id()
+        );
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &query])
+            .output()
+            .expect("start the Windows working set observer");
+        assert!(output.status.success(), "{output:?}");
+        let bytes: u64 = std::str::from_utf8(&output.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        println!("PEAK-WORKING-SET | {bytes}");
+    }
 }
