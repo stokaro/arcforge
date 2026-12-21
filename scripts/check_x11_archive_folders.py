@@ -16,6 +16,10 @@ from check_x11_document_windows import visible_windows
 
 
 def run(program, output, source):
+    if (os.getenv("ARCFORGE_REPLAY_SESSION") != "x11"
+            or Path(os.environ["XDG_RUNTIME_DIR"]) != output.parent / "runtime"
+            or Path(os.environ["XDG_DATA_HOME"]) != output.parent / "data"):
+        raise RuntimeError("Run through run_linux_desktop_replay.sh in a disposable X11 session")
     output.mkdir()
     settings = output / "settings"
     settings.mkdir()
