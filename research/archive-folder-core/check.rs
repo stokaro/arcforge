@@ -56,12 +56,10 @@ fn main() {
         for id in children {
             let item = tree.item(*id).unwrap();
             assert_eq!(tree.lookup(*parent, item.name()), Some(*id));
-            if platform == FolderPlatform::Windows {
-                assert_eq!(
-                    tree.lookup(*parent, &item.name().to_ascii_uppercase()),
-                    Some(*id)
-                );
-            }
+            assert_eq!(
+                tree.lookup(*parent, &item.name().to_ascii_uppercase()),
+                (platform == FolderPlatform::Windows).then_some(*id)
+            );
             assert_eq!(tree.for_entry(item.data_entry.unwrap()), Some(*id));
             checked += 1;
         }

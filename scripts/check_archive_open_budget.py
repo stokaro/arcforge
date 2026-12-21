@@ -30,7 +30,7 @@ LIMITS = {
     "index.first_rows_ms": 3000,
     "index.indexed_ms": 4000,
     "index.page_ms": 250,
-    "index.stop_ms": 250,
+    "index.stop_to_next_row_ms": 250,
     "index.filter_ms": 350,
     "index.select_ms": 250,
     "index.frame_p95_ms": 50,
@@ -74,7 +74,7 @@ def read_workspace(path):
     if not read_ms(record.get("frames")):
         raise ValueError(f"{path.name}: no frames observed")
     sample = {}
-    for key in ("first_rows_ms", "indexed_ms", "page_ms", "stop_ms", "frame_p95_ms", "frame_max_ms"):
+    for key in ("first_rows_ms", "indexed_ms", "page_ms", "stop_to_next_row_ms", "frame_p95_ms", "frame_max_ms"):
         sample[key] = read_ms(record.get(key))
     for key in ("filter_ms", "select_ms"):
         values = record.get(key)

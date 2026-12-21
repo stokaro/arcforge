@@ -16,7 +16,7 @@ def report(total):
         "first_rows_ms": 360,
         "indexed_ms": total,
         "page_ms": 8,
-        "stop_ms": 21,
+        "stop_to_next_row_ms": 21,
         "frame_p95_ms": 12,
         "frame_max_ms": 26,
         "filter_ms": [40, 30, 70],
@@ -59,7 +59,7 @@ class WorkspaceBudget(unittest.TestCase):
             ("partial_rows", None), ("partial_rows", "true"), ("partial_rows", False),
             ("entries", 1_000), ("frames", 0), ("filter_ms", [2, 1]),
             ("select_ms", [1, -3, 5]), ("first_rows_ms", 1001),
-            ("frame_p95_ms", 27), ("page_ms", True), ("stop_ms", None),
+            ("frame_p95_ms", 27), ("page_ms", True), ("stop_to_next_row_ms", None),
         ]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 budget.read_workspace(self.replay({**report(1000), key: value}))

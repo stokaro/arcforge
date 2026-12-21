@@ -168,15 +168,22 @@ impl Replay {
     fn interrupt(&mut self, archive: &Path, next: &Path) -> (Duration, Duration) {
         let hold = jobs::open_hold::arm_preparation(archive);
         self.workspace.open(archive.to_owned(), &self.context);
-        loop {
+        let row_visible = |frame: &egui::FullOutput, index: usize| {
+            visible(frame, &format!("item-{index:06}.txt")).is_some()
+        };
+        let last = loop {
             let output = self.next();
             if let Some(sample) = hold.held()
                 && visible(&output, FIRST).is_some()
             {
                 assert!((1..ENTRIES as u64).contains(&sample.entries));
-                break;
+                break (1..64).rev().find(|&i| row_visible(&output, i)).unwrap();
             }
-        }
+        };
+        assert!(
+            (5..63).contains(&last),
+            "unexpected last visible row {last}"
+        );
         assert!(self.workspace.document.is_none());
         let pane = crate::pane_focus::Pane::Archive.id();
         self.context.memory_mut(|memory| memory.request_focus(pane));
@@ -192,7 +199,8 @@ impl Replay {
         let mut scrolled = self.frame(vec![page(false)]);
         loop {
             if visible(&scrolled, FIRST).is_none()
-                && (1..64).any(|i| visible(&scrolled, &format!("item-{i:06}.txt")).is_some())
+                && !row_visible(&scrolled, last - 2)
+                && row_visible(&scrolled, last + 3)
             {
                 break;
             }
@@ -201,7 +209,12 @@ impl Replay {
         let paged = start.elapsed();
         assert!(self.context.memory(|memory| memory.has_focus(pane)));
         let start = Instant::now();
-        self.workspace.cancel_worker();
+        self.workspace
+            .dispatch_command(WorkspaceCommand::CancelOperation, &self.context);
+        // Opening another archive also cancels this job. Require Stop to work on its own.
+        assert!(self.workspace.current.is_none());
+        assert!(self.workspace.opening_rows.is_none());
+        assert!(self.workspace.document.is_none());
         self.workspace.open(next.to_owned(), &self.context);
         while visible(&self.next(), "next.txt").is_none() {}
         let stopped = start.elapsed();
@@ -245,7 +258,7 @@ fn measure_workspace_response() {
             "entries": ENTRIES, "frames": frames.len(), "partial_rows": partial,
             "first_rows_ms": ms(first), "indexed_ms": ms(indexed),
             "filter_ms": timings.map(|(time, _)| time), "select_ms": timings.map(|(_, time)| time),
-            "page_ms": ms(page), "stop_ms": ms(stop),
+            "page_ms": ms(page), "stop_to_next_row_ms": ms(stop),
             "frame_p95_ms": ms(frames[(frames.len() * 95).div_ceil(100) - 1]),
             "frame_max_ms": ms(*frames.last().unwrap()),
         })
