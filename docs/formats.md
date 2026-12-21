@@ -31,7 +31,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `wim-rs` | 0.2.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, Intel HEX lines and UEFI file or volume headers |
-| `mail-rs` | 0.2.0-dev | native Rust | bundled | `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
+| `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `arcforge-sevenz-rust2 0.27.0+arcforge` (compress), `arcforge-lzma-rust2 0.26.0+arcforge` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
@@ -2252,7 +2252,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mb
 
 ### TNEF winmail.dat (`tnef`)
 
-Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums, and the attachment MAPI properties for names, types and IDs. The compressed RTF body is not decoded. See [Mail](mail.md).
+Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums. Read the plain text and RTF bodies separately and use attachment properties for names, types and IDs. See [Mail](mail.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2278,7 +2278,8 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | Attachment data, attached Outlook messages as TNEF streams, and the plain text body. |
+| stored | partial | unsupported |  | Attachments, attached Outlook messages as TNEF streams, plain text and stored RTF bodies. |
+| LZFu | partial | unsupported |  | Compressed RTF message bodies with checked lengths, end reference and CRC. |
 
 ## Pending formats
 

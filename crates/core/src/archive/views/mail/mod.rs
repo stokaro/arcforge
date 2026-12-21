@@ -7,9 +7,11 @@
 
 mod header;
 mod mime;
+mod rtf;
 mod tnef;
 mod transfer;
 
+pub(in crate::archive::views) use rtf::RichText;
 pub(in crate::archive::views) use transfer::Transfer;
 
 use super::index::{Index, Piece, Span, bad};
@@ -76,7 +78,7 @@ impl MailProvider {
                 variant(EML, "Email message", &mime),
                 variant(MHT, "MHTML web archive", &mime),
                 variant(MBOX, "Mailbox", &mime),
-                variant(TNEF, "TNEF winmail.dat", &["stored"]),
+                variant(TNEF, "TNEF winmail.dat", &["stored", "LZFu"]),
             ],
         }
     }

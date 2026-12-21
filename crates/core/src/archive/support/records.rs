@@ -292,6 +292,11 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: &[
             Dependency {
+                name: "crc32fast",
+                version: "1.5.6",
+                features: &[],
+            },
+            Dependency {
                 name: "encoding_rs",
                 version: "0.8.44",
                 features: &[],
@@ -4054,12 +4059,18 @@ pub const RECORDS: &[FormatRecord] = &[
         provider: Some(MAIL_PROVIDER),
         operations: MAIL_OPERATIONS,
         features: MAIL_FEATURES,
-        codecs: &[package_codec(
-            "stored",
-            "Attachment data, attached Outlook messages as TNEF streams, and the plain text body.",
-        )],
+        codecs: &[
+            package_codec(
+                "stored",
+                "Attachments, attached Outlook messages as TNEF streams, plain text and stored RTF bodies.",
+            ),
+            package_codec(
+                "LZFu",
+                "Compressed RTF message bodies with checked lengths, end reference and CRC.",
+            ),
+        ],
         pending: &[],
-        boundary: "Message and attachment attributes with their checksums, and the attachment MAPI properties for names, types and IDs. The compressed RTF body is not decoded. See [Mail](mail.md).",
+        boundary: "Message and attachment attributes with their checksums. Read the plain text and RTF bodies separately and use attachment properties for names, types and IDs. See [Mail](mail.md).",
     },
     pending(
         "pdf",
