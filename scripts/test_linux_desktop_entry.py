@@ -143,9 +143,7 @@ class DesktopEntryTests(unittest.TestCase):
         self.executable.unlink()
         self.executable.symlink_to(application)
         root = self.archive.parent
-        system_data = Path(self.environment["XDG_DATA_DIRS"])
-        system_data.mkdir()
-        (system_data / "mime").symlink_to("/usr/share/mime", target_is_directory=True)
+        self.use_system_mime_types()
         self.environment.update(LC_ALL="C.UTF-8", WINIT_UNIX_BACKEND="x11")
         seven_zip = root / "-Field Notes 日本語.7z"
         seven_zip.write_bytes(bytes.fromhex((ROOT / "tests/fixtures/7zip-26.06-stored.hex").read_text()))
@@ -245,11 +243,22 @@ class DesktopEntryTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"GIO did not open {archive.name!r} in the expected ArcForge window")
 
-    def test_folder_launcher_keeps_one_native_path_and_requests_the_folder_action(self):
-        original = self.defaults.read_bytes()
-        archive = self.archive.parent / os.fsdecode(b"-Field Notes \xfe.zip")
-        archive.write_bytes(self.archive.read_bytes())
-        self.command("gio", "launch", self.folder_launcher, archive)
+    def use_system_mime_types(self):
+        system_data = Path(self.environment["XDG_DATA_DIRS"])
+        system_data.mkdir()
+        (system_data / "mime").symlink_to("/usr/share/mime", target_is_directory=True)
+
+    def test_selecting_the_folder_handler_as_the_zip_default_affects_only_zip(self):
+        self.use_system_mime_types()
+        self.environment["LC_ALL"] = "C.UTF-8"
+        self.command("gio", "mime", "application/zip", FOLDER_LAUNCHER.name)
+        for mime in ARCHIVE_TYPES:
+            expected = FOLDER_LAUNCHER.name if mime == "application/zip" else DEFAULT_NAME
+            self.assertTrue(self.command("gio", "mime", mime).splitlines()[0].endswith(expected))
+        self.command("gio", "open", self.archive)
+        self.assert_folder_action(self.archive)
+
+    def assert_folder_action(self, archive):
         deadline = time.monotonic() + 5
         while not self.record.is_file() and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -257,6 +266,13 @@ class DesktopEntryTests(unittest.TestCase):
             self.record.read_bytes().split(b"\0"),
             [b"--open-as-folder", b"--", os.fsencode(archive), b""],
         )
+
+    def test_folder_launcher_keeps_one_native_path_and_requests_the_folder_action(self):
+        original = self.defaults.read_bytes()
+        archive = self.archive.parent / os.fsdecode(b"-Field Notes \xfe.zip")
+        archive.write_bytes(self.archive.read_bytes())
+        self.command("gio", "launch", self.folder_launcher, archive)
+        self.assert_folder_action(archive)
         self.assertEqual(self.defaults.read_bytes(), original)
 
     def test_open_with_keeps_multiple_native_paths_and_ends_options(self):
