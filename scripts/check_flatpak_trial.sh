@@ -95,9 +95,9 @@ sleep .5
 xdotool key alt+F4
 wait "$window"
 cmp "$src" original.zip
-for s in 02-archive 03-file-menu;do
-    tesseract "$screens/$s.png" stdout --psm 11 | tee "$screens/$s.txt"
-done
+tesseract "$screens/02-archive.png" stdout --psm 11 | tee "$screens/02-archive.txt"
+# Adaptive Otsu also reads the disabled menu text on the original light background.
+tesseract "$screens/03-file-menu.png" stdout --psm 11 -c thresholding_method=1 | tee "$screens/03-file-menu.txt"
 grep -Eiq 'Notes[.]txt|Budget[.]csv|Schedule[.]txt' "$screens/02-archive.txt"
-grep -Eiq 'mount access in Flatpak' "$screens/03-file-menu.txt"
+grep -Fq 'Open as Folder (no mount access in Flatpak)' "$screens/03-file-menu.txt"
 echo 'Verified the archive and the disabled command in a confined test build.'
