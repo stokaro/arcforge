@@ -32,6 +32,13 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo xtask package --target $env:TARGET --variant full
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Keep the exact installer for a desktop replay
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-installer
+          path: dist/arcforge-0.2.0-dev-${{ env.TARGET }}.msi
+          if-no-files-found: error
+          retention-days: 2
       - name: Install for the disposable user
         shell: pwsh
         run: |
