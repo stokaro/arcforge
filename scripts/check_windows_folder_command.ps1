@@ -173,6 +173,16 @@ inspect(sys.argv[2], "Packaged")
         if (Test-Path -LiteralPath "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)") {
             $paths = @(Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)" -Recurse -Filter 'ArcForge' -Directory)
             Write-Host "Package-specific application folders: $($paths.Count)."
+            foreach ($path in $paths) {
+                Write-Host "Package-local folder: $($path.FullName)"
+                Get-ChildItem -LiteralPath $path.FullName -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "Package relative: $($_.FullName.Substring($path.FullName.Length))" }
+            }
+        }
+        $parent = Split-Path -Parent $root
+        if (Test-Path -LiteralPath $parent) {
+            Get-ChildItem -LiteralPath $parent -Depth 2 -Recurse -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -like '*Archive folders*' } |
+                ForEach-Object { Write-Host "Desktop relative: $($_.FullName.Substring($parent.Length))" }
         }
         Write-Host "Root exists $(Test-Path -LiteralPath $root), view exists $(Test-Path -LiteralPath $view)."
         foreach ($candidate in @($shell.Windows())) {

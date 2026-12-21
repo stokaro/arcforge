@@ -116,7 +116,7 @@ foreach ($query in 'Welcome.txt', 'Absent.txt') {
         if ($actual -ne $expected) {
             throw 'Windows Search did not return the projected member.'
         }
-        if ((Get-FileHash -LiteralPath $actual).Hash -ne (Get-FileHash -LiteralPath $expected).Hash) {
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($actual)) -cne [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("unmodified`n"))) {
             throw 'The projected file returned by Search has unexpected bytes.'
         }
     }
