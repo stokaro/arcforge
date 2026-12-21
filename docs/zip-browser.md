@@ -2698,6 +2698,12 @@ Classic-ZIP, encryption, method, extra-field and size limits are the same as Sav
 
 `extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports files in the [methods ArcForge reads](#methods), encrypted ones with their password, empty directory records and symbolic links in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
 
+When extracting many files to a new folder, ArcForge can start inflating
+some ZIP entries on a second thread while it writes earlier files.
+[Read-ahead](architecture.md#zip-extraction-read-ahead) preserves the
+order of conflict decisions and the same checks on each file. It does
+not apply to encrypted entries or to extraction into an existing folder.
+
 ### Preflight and destination
 
 In the desktop, Extract All/Selected opens a native folder panel to choose a folder. The extraction sheet then shows the scope, the chosen folder and where the items go: **Directly in** that folder, or **In a new folder** inside it. The sheet proposes Directly in when everything to extract is inside one top-level item, as Archive Utility does, and a new folder when there are several. With **Leave out the archive's folders**, a single folder's files would land loose, so only a single file is proposed Directly in. Changing the scope, the selection or that option proposes again until the user picks a placement; choosing another folder keeps the user's choice. Changing the folder preserves an unchanged default name; a new folder name accepts exactly one child component. Cancelling either panel starts no extraction.

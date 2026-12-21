@@ -1778,6 +1778,34 @@ classic count limit on both hosts. Both writers produced the same
 10,531,309 bytes, the ZIP64 count fields agreed, and classic mode refused to
 publish the file. [How the writer bounds the queue](../architecture.md#zip-compression-in-input-order).
 
+## Extracting with read-ahead
+
+A second thread can now inflate a ZIP entry while the extraction loop
+writes an earlier one. The [reader](../architecture.md#zip-extraction-read-ahead)
+only uses the result after matching the complete compressed payload from
+the current read. This costs a second read of eligible compressed data.
+Small files stay on the serial path.
+
+On Linux x86_64 the [six-case run](ouch-comparison/linux-x86_64/ordered/README.md)
+at `83224c202` used 399 hyperfine samples. Times below are means in
+milliseconds, including startup. All three preserving runs kept the
+supported modification times and modes of every file and directory.
+The ratio compares that afc run to the regular ouch command.
+
+| Format | afc default | afc with metadata | ouch | Ratio | Calls with metadata |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TAR | 2,205.0 | 2,577.5 | 2,852.3 | 0.904 | 427,699 |
+| TAR.GZ | 142.8 | 177.8 | 212.3 | 0.838 | 32,241 |
+| ZIP | 207.9 | 278.0 | 269.5 | 1.031 | 67,412 |
+
+For a closer look at ZIP, we ran the same bytes in
+[72 groups](ouch-comparison/linux-x86_64/ordered/README.md#isolating-the-zip-worker)
+balanced across every command order. The preserving run fell from
+289.1 to 268.9 ms, a 7.0% improvement. Ouch took 268.2 ms. The ratio
+was 1.003 with a paired 95% interval of 0.987–1.019. That comparison
+does not establish which command is faster. Ouch retained the modes
+but differed on 2,487 timestamps in this ZIP.
+
 ## Reproduce
 
 Use the unpacked package's archive with its SHA-256 sidecar beside it,

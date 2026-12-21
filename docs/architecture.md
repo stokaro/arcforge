@@ -833,6 +833,31 @@ A preflight failure returns an error without creating a destination. Once the ne
 
 Extraction commits each output as it completes. Requested metadata restoration uses the held handles of verified files and the directories this operation created. On Unix a stage is made, used and removed only under a parent that protects its entries, so a shared destination never holds one; the stage goes in a protected folder on the same mount, and when none exists only the entries that need a stage are skipped. A stage's lock lets a later run remove what a crashed run left. An extraction that reads the `._` members of a solid archive first keeps the files it decodes on the way in a stage on the destination's volume (`.arcforge-spool-…`): on Unix such a protected stage, on Windows a hidden folder beside the destination's files whose handle no other program can rename or delete it through, with files open for exclusive writing and renaming. It moves them into place by rename where that gives the file what one created in its folder gets (the group, default ACL, fscrypt policy and project quota inheritance on Unix, the access entries and integrity label a folder passes to files and its encryption and compression on Windows). Where a folder would not take a rename, the read lets go of its stage before the free-space check, and the extraction decodes from the start, so that no staged file needs room twice; only a folder that changes after that check, or a rename the system refuses, gets a checked copy. The read-only review and execution both validate the source's bounded download mark. Keep Both renames only on request. See [extraction contracts](zip-browser.md#extraction) for limits and failure outcomes.
 
+### ZIP extraction read-ahead
+
+When extracting at least 128 entries to a new directory, the placement
+loop may tell the stream which file it will need 12 positions later.
+Providers can ignore the hint. Only file-backed ZIP streams with no read,
+entry, output or time limit and the default available-memory policy act
+on it. The stream needs two logical processors and checks for 8 MiB of
+available decoder memory before starting one worker.
+
+Only unencrypted Deflate files with 4–128 KiB of output and a local
+record that fits the 64 KiB prefetch window qualify. The foreground
+reader charges the extra compressed read to its budget. It skips work
+when the queue is full. There are at most 12 outstanding tasks and
+13 result slots. The worker has no file handle. It inflates into a fixed
+buffer and checks the end of the stream, decoded length and CRC.
+
+At the normal position the foreground reader rechecks the source and
+the local record. It can reuse a ready result only if the entire current
+compressed payload matches the bytes the worker decoded. A missing,
+late or invalid result falls back to the usual decoder. Placement,
+descriptor checks, cancellation and progress follow the plan.
+Dropping the stream cancels outstanding work and joins the worker.
+[The extraction measurements](verification/ouch-comparison.md#extracting-with-read-ahead)
+include the cost of the additional reads.
+
 ## UI and platform decisions
 
 The desktop uses egui/eframe as the initial Rust UI implementation and follows the [BetterZip 6 design contract](reference/betterzip-6.md), with OpenZip as the approved fallback for unresolved details. It accepts one startup path, a path entered in the Open window, a native file drop, or, on macOS, the files of an open-documents event. File panels, menus, accessibility, input methods and HiDPI behavior are checked on the desktops themselves, with native Wayland and X11 apart. [The desktop feasibility record](verification/desktop-feasibility.md) lists what is verified on each system and what is still open. The [native capture gates](native-captures.md#zip-editing-acceptance-gates) exercise outbound archive drops to Finder, File Explorer and Nautilus on Wayland.
