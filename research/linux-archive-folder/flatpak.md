@@ -29,6 +29,26 @@ actions separately from archive operations. The
 [CLI](../../apps/arcforge-cli/src/mount.rs) rejects mount, list and
 unmount requests before looking up the archive or any mount.
 
+## Confined test installation
+
+A [temporary package](https://github.com/stokaro/arcforge/actions/runs/50774059873/job/156683605914) opened
+a ZIP in the desktop app and displayed the
+[disabled command](../../screenshots/linux-archive-folder/README.md#confined-build).
+The installed CLI listed the archive, renamed a folder in a new ZIP and
+extracted all four files with the expected paths and bytes. The source
+remained identical. Both a mount with `FLATPAK_ID` and a list request
+with only `/.flatpak-info` returned exit code 4 and explained the
+alternatives. The package had no `/dev/fuse` and no extra host file,
+device, network or bus permissions.
+
+The [replay](https://github.com/stokaro/arcforge/blob/e511f4b212dab0f5a57576f2ada92b64353353e6/scripts/check_flatpak_trial.sh)
+used the app ID `com.stokaro.ArcForge` to match the prefix of the
+desktop's per-profile D-Bus name. A [trial with an unrelated ID](https://github.com/stokaro/arcforge/actions/runs/50762072172/job/156643675733)
+passed the CLI checks but failed to deliver the desktop open request.
+Keep the name within the package's namespace. The test only uses X11
+on a disposable display and files in the package's own data directory.
+It does not cover the document portal, Wayland or a published package.
+
 ## Why this boundary matters
 
 The [current desktop portals](https://flatpak.github.io/xdg-desktop-portal/docs/) let the user

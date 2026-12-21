@@ -105,6 +105,9 @@ The [CLI test](../apps/arcforge-cli/tests/cli.rs) checks that neither
 environment starts a mount or reads the mount table. The
 [Flatpak decision and future host service study](../research/linux-archive-folder/flatpak.md)
 keep browsing, editing and extraction independent of mount support.
+A [confined test installation](../research/linux-archive-folder/flatpak.md#confined-test-installation)
+verified those operations in a disposable Flatpak without host device
+access. Snap coverage uses simulated package flags.
 
 Both packages install the desktop launchers and icons under `/usr/share`,
 and the build record, dependency inventory and documentation under
