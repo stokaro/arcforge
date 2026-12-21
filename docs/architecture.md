@@ -700,6 +700,28 @@ to show the folder. Canceling during startup stops this child. Close and
 Quit leave a folder that was handed off in place. Completion from an older
 document generation cannot replace the current status.
 
+For a protected folder, an [explicit choice](automation.md#choose-whether-to-share-protected-files)
+belongs to the current document generation and exactly one mount.
+Only the unlock action opens the password field. The worker sends a
+single line and the expected revision and interpretation to the child
+through its private stdin pipe. The child checks the expected view
+before mounting. The normal CLI password input reads only one line.
+No secret goes into a command argument, environment variable or saved
+setting. Wrong credentials can return to the foreground prompt. FUSE
+requests can never open a prompt. A protected mount cannot rebind on a move.
+
+`ProtectedFolderReads` keeps the positioned handles private. Before
+publishing it, check a supported protected member when available.
+ZIP checks each stream with its normal CRC or authentication code.
+A solid 7z member without a file CRC requires a covering block CRC.
+Continue to the last member on the same decoder, charging the same
+budget, or refuse the read. A cache miss checks the complete stream
+before exposing bytes. The one 16 MiB window per mount is cleared on
+replacement and teardown. Hits still check cancellation and the source.
+Never spool or prefetch these members. Apply the same rule to every
+member if the names are encrypted. The operating system and other apps
+can keep copies, including thumbnails, after unmounting.
+
 The File menu and Find a Command request a fresh list on a worker.
 The CLI and desktop use the same session discovery in
 [platform-fs](../crates/platform-fs/README.md#linux-archive-folders).
@@ -755,7 +777,7 @@ and elapsed time against the original request first. This limits work
 independently of which process asked for the file. Large streams and
 cache misses in different groups can still require repeated decoding.
 
-A Linux mount can follow a local rename without changing how other
+A locked or ordinary Linux mount can follow a local rename without changing how other
 clients check their sources. The helper holds the original regular file
 and watches that inode before opening the provider. A move requires an
 unambiguous move event, a single link, the same device, inode, owner,

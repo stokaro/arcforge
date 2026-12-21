@@ -153,8 +153,38 @@ and is `null` otherwise. Neither field verifies member contents. `omitted`
 counts entries left out of the [folder index](architecture.md#read-only-archive-folders-on-linux),
 such as a link pointing outside the archive. Without `--json`, a nonzero
 count goes to stderr. An entry can appear but still be unreadable. For
-example, opening a password-protected file fails with `EACCES`. There
-is no password prompt. The command never writes changes back.
+example, opening a locked file fails with `EACCES`. The command never
+writes changes back.
+
+#### Choose whether to share protected files
+
+Opening an archive in ArcForge grants no other app access. When you
+choose **Open as Folder** for a protected archive, **Keep Files Locked**
+lists public names, lets you read ordinary files and refuses protected
+content. If the names themselves are encrypted, the default is to cancel.
+
+Choose **Unlock for This Folder…** and enter the password to share the
+contents with other programs running under your account. This is a new
+choice for each folder, even if ArcForge already knows the password.
+Background reads never ask for one. Unmounting ends access through this
+folder. It cannot remove a thumbnail or copy another program already made.
+[See what Files kept after unmounting](../screenshots/protected-folders/README.md).
+
+For the same choice at a terminal, run
+`afc mount notes.7z --include-protected --ask-password`. For automation,
+replace `--ask-password` with `--password-stdin` and supply one password
+line on standard input. Neither flag works without `--include-protected`.
+The ordinary `afc mount` shows only the locked view and refuses an archive
+with hidden names. A wrong password stops startup or allows another
+terminal attempt. A file with a different password stays unreadable.
+
+Unlocked reads use a separate memory window of up to 16 MiB. A miss can
+require decoding the entire member and checking the rest of a solid block.
+The helper refuses a protected file over the default 1 GiB member limit.
+Moving an archive with an unlocked mount ends that session. Open it again
+to authorize the new location.
+
+#### Read ordinary files
 
 Opening the folder does not unpack the whole archive. An application
 that reads a compressed member, including a thumbnail generator, can
@@ -212,7 +242,7 @@ You can also run `fusermount3 -u "$path"` or press Ctrl+C in the original
 terminal. Idle
 folders close after 900 seconds by default. `--idle-seconds` accepts
 1 through 86400. An open file or directory keeps the folder alive.
-A local archive in a single regular file can be renamed or moved on
+Without `--include-protected`, a single local file can move on
 the same file system while the folder stays open. The folder path stays
 the same. The label in `--list` follows a verified move. The first read
 may wait for ArcForge to check the listing again. Keep the original name

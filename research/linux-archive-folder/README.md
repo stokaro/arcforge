@@ -849,9 +849,9 @@ includes separate tasks for the optional host service
 7. **Follow a changed or moved archive.** The helper now
    [follows verified moves](#when-the-archive-changes-or-moves) and
    unmounts with a reason when the file changes.
-8. **Passwords for mounts.** Ask for the password in ArcForge before the
-   mount, or let the helper ask the running app over D-Bus; until then an
-   encrypted member returns EACCES.
+8. **Passwords for mounts.** The [desktop and CLI](../../screenshots/protected-folders/README.md)
+   now ask for explicit permission before mounting a decrypted view.
+   A locked view returns `EACCES` on protected files.
 9. **Open as Folder in ArcForge.** A command that mounts the open archive and
    shows it with `org.freedesktop.FileManager1.ShowFolders`, a list of
    mounted archives with Unmount in the app and the CLI, and a check whether

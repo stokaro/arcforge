@@ -300,7 +300,8 @@ python3 -B scripts/verify_linux_archive_mount.py --cli target/debug/afc
 
 The verifier creates its own runtime directory and synthetic archives.
 It checks actual reads and directory traversal, permission flags, links,
-a protected member, cancellation, external unmount, idle expiry, source
+locked files, explicit unlock, wrong passwords, encrypted names,
+cancellation, external unmount, idle expiry, source
 changes and cleanup. Unit tests can run without a device. They cannot
 verify the kernel path. See the [command contract](automation.md#read-an-archive-as-a-folder-on-linux)
 and the [Linux file manager research](../research/linux-archive-folder/README.md).

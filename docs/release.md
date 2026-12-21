@@ -119,7 +119,10 @@ for this command. The device `/dev/fuse` must be available to your user.
 Listing or extracting an archive with `afc` still works without the
 device. With `afc mount` the process stays in the foreground. With
 **File › Open as Folder**, the desktop starts its sibling `afc` and
-the folder can stay open after the window closes.
+the folder can stay open after the window closes. [Unlocking a folder](automation.md#choose-whether-to-share-protected-files)
+needs an explicit choice and a fresh password for that mount. Keep the
+desktop and its CLI together so the helper can check the requested view
+before exposing names or data.
 
 ArcForge does not ship a Flatpak or Snap. At runtime the desktop and CLI
 recognize [Flatpak](https://docs.flatpak.org/en/latest/flatpak-command-reference.html)

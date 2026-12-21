@@ -1624,6 +1624,11 @@ This table records intended behavior and the boundaries of the current extractio
 | Linux archive preview / folder browsing | The owner's Quick Look hierarchy, Files with Sushi and Dolphin's own archive folders | The [Linux study](../decisions/linux-archive-preview.md) tested GTK disclosure rows, duplicate identity and a hidden-item toggle in the native service. Dolphin already supplies navigation. | [Native frames](../../screenshots/linux-archive-preview/README.md) show a handler conflict and an archive refused by KIO. Keep Open With and leave the research module out of packages. |
 | Scripting / automation | Owner's Script Editor source image | API examples only; [#15](https://github.com/stokaro/arcforge/issues/15) investigates a typed shared-operation contract, portable scripting options and an optional AppleScript adapter | Engine choice, execution semantics, job/cancellation behavior and platform adapters are research scope; source displayed in an editor is not execution proof |
 
+[Protected folder choices](../../screenshots/protected-folders/README.md)
+separate unlocking the listing in ArcForge from granting access to
+other apps. Files created a thumbnail that survived unmounting. Keep the
+default private and mention that consequence before unlocking.
+
 Native ArcForge evidence is indexed in [screenshots](../../screenshots/README.md). Build/CLI smoke results cover their stated targets only; they cannot establish native desktop behavior on other operating systems.
 
 The [native archive workflow](../../screenshots/native-archive-workflow/README.md) verifies

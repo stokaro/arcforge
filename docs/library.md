@@ -202,7 +202,10 @@ An archive can list `photos/2026/map.png` without listing either directory.
 Build a folder index to enumerate `photos`, then `2026`, then `map.png`.
 The index owns its names. It can outlive the archive. Building the index
 reads the open listing, with no reads of member data and no output files.
-This API alone does not mount a volume or grant access to encrypted data.
+An index grants no access to encrypted data. For an explicitly authorized
+mount, `ArchiveSnapshot::protected_folder_reads` creates a separate
+[checked reader](architecture.md#read-only-archive-folders-on-linux).
+Use a fresh snapshot with the supplied password for this session only.
 On Linux, use [Open as Folder or `afc mount`](automation.md#read-an-archive-as-a-folder-on-linux)
 to browse a saved archive in a file manager.
 
