@@ -386,9 +386,10 @@ try {
         Start-Sleep -Milliseconds 500
         Save-Frame $preset '04-chosen'
         Press 'Escape'
-        Start-Sleep -Milliseconds 700
-        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $window) { Press 'Escape' }
-        Wait-Workspace 'preset closed'
+        $window = Wait-Window 'ArcForge Settings'
+        Add-Step 'close the preset' @('Escape') (Get-NativeFocus $window)
+        Press 'Escape'
+        Wait-Workspace 'Settings closed'
         Press 'Alt+F4'
         if (-not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not exit normally.' }
         $report.status = 'captured'

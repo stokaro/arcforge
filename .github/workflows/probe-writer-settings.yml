@@ -15,6 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: aarch64-apple-darwin
+            runner: macos-26
+            run_id: 50851133951
+            source: '3bfae9adb7a5291bd2d7fb7bcf6d640eee46554d'
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
             run_id: 50851133951
