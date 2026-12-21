@@ -31,8 +31,7 @@ jobs:
             fuse3 nautilus gvfs-backends dbus-bin xdg-desktop-portal xdg-desktop-portal-gtk \
             xvfb xauth xdotool x11-utils openbox wayland-utils imagemagick tesseract-ocr \
             python3-gi gir1.2-gtk-4.0 python3-pyatspi python3-xlib at-spi2-core
-          nautilus --version
-          fusermount3 --version
+          dpkg-query -W nautilus gvfs-backends fuse3
           ls -l /dev/fuse
           uname -r
           test "$(id -u)" != 0
