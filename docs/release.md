@@ -63,6 +63,32 @@ Linux desktop integration retains `org.stokaro.arcforge`; stored-password
 service names and internal native-control identifiers are independent of the
 macOS bundle ID.
 
+### Desktop requirements
+
+| Platform | Starting point for the published builds |
+| --- | --- |
+| macOS | [macOS 11](decisions/macos-dmg.md#minimum-macos) on Intel or Apple silicon. The [Shortcuts extension](#shortcuts-actions) requires macOS 15. |
+| Windows | [Windows 10 version 1809](#windows-installer) or later on x64 or ARM64. The desktop needs OpenGL 2.0. |
+| Linux | Use glibc 2.39 or later and libgcc on x86-64 or ARM64 for the portable builds. The desktop also needs X11 or Wayland, a graphics driver, GTK 4 and libadwaita for the helper. See [file panels](development.md#linux-native-file-panels-at-runtime) and [tested desktop sessions](verification/desktop-feasibility.md) for GNOME, Plasma and Openbox. |
+
+The oldest glibc tested without loader warnings on **both** architectures
+was 2.39. On Debian 12 (2.36), the ARM64 loader refused both executables.
+The x86-64 build ran with a weak version warning. Inspect the version
+requirements with `readelf --version-info` on `afc` and `arcforge`.
+The `GLIBC_2.39` requirement is weak only on x86-64.
+
+On Ubuntu 24.04.5 (2.39) and Debian 13 (2.41), both
+[portable packages](https://github.com/stokaro/arcforge/actions/runs/50700574917)
+from build `289a377c2` passed `arcforge --version` and `afc --version`
+in clean containers as an unprivileged user without network access.
+For ZIP, 7z, TAR and TAR.GZ, `afc` created and listed an archive, tested it
+and extracted it with `--preserve-metadata`. The extracted file matched the
+input byte for byte. The CLI reported restoring the two modification
+times in all four formats and restoring the two POSIX modes in ZIP,
+TAR and TAR.GZ only. Plain TAR reported exit 11 because the entries
+had no data checksums. These runs exercised the loader and CLI.
+See the linked desktop replays for window behavior.
+
 ### Linux development DEB
 
 On a native Ubuntu 24.04 build machine with `dpkg-dev` and the Linux
@@ -134,8 +160,8 @@ These are observed runtime versions. On Fedora x86_64, the installed RPM
 opened a ZIP with spaces, Unicode, and a leading hyphen in its name through
 the desktop launcher under Xvfb. It also presented a window for the archive
 and submitted a surface buffer to headless Weston 15.0.2 through Wayland.
-Minimum runtime requirements, additional distributions, file panels, and
-installed HiDPI workflows still need their own evidence.
+The [desktop requirements](#desktop-requirements) above include separate
+checks of the portable binaries on older distributions.
 [Portable build evidence](https://github.com/stokaro/arcforge/actions/runs/49161609078)
 
 ### Linux development RPM

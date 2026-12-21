@@ -24,7 +24,7 @@ use super::crypt::Encryption;
 use super::crypt::{DecryptError, Decryptor};
 use super::io::BudgetReader;
 
-const CHUNK: usize = 16 * 1024;
+pub(super) const CHUNK: usize = 16 * 1024;
 const BUFFER: usize = 64 * 1024;
 /// What PPMd keeps besides the memory its header names.
 #[cfg(not(arcforge_variant = "unpacker-free"))]

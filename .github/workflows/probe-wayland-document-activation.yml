@@ -13,7 +13,9 @@ on:
       - assets/brand/org.stokaro.arcforge.desktop
       - crates/platform-linux/src/desktop_open.rs
       - scripts/check_wayland_document_activation.py
+      - scripts/check_x11_archive_open_scroll.py
       - scripts/check_x11_document_windows.py
+      - scripts/test_check_x11_archive_open_scroll.py
       - scripts/run_linux_desktop_replay.sh
 
 permissions:
@@ -30,6 +32,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Test X11 focus and dialog ownership checks
+        run: python3 -B -m unittest discover -s scripts -p test_check_x11_archive_open_scroll.py -v
       - name: Install build and replay packages
         run: |
           sudo apt-get update

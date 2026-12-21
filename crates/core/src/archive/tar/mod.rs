@@ -39,7 +39,7 @@ use crate::{BuildVariant, EditionFeature};
 mod entries;
 mod header;
 mod index;
-pub(in crate::archive) use index::spill_file;
+pub(in crate::archive) use index::{SPACE_CHECK, spill_file};
 pub(in crate::archive) mod input;
 mod parse;
 pub(in crate::archive) mod part;
@@ -55,7 +55,7 @@ mod write;
 
 pub use write::{
     GNU_CREATE_POLICY, PAX_CREATE_POLICY, TarWriteOptions, USTAR_CREATE_POLICY, check_tar_creation,
-    create_tar,
+    create_tar, create_tar_report,
 };
 pub(super) use write::{create_guarded, new_tar_destination};
 
@@ -419,23 +419,15 @@ pub(super) fn open(
 }
 
 /// [`open`], showing `presented` as a [`TarCopy`] does when it is given.
-fn open_presented(
-    source: ProviderSource,
-    policy: &FilenamePolicy,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
-    progress: &OpenProgressSink,
-    presented: Option<Vec<super::FormatDetail>>,
-) -> Result<OpenedArchive, ArchiveError> {
-    let ProviderSource {
-        path,
-        mut file,
-        meter,
-    } = source;
-    let identity = Handle::from_file(file.try_clone()?)?;
-    let stamp = Stamp::of(&file)?;
+/// Use the same recognition and stream facts for document opens and the
+/// read-back of a new TAR. The latter does not need a browser index.
+fn container(
+    file: &mut File,
+    path: &std::path::Path,
+    meter: &ReadMeter,
+) -> Result<(Vec<u8>, Option<StreamFormat>), ArchiveError> {
     let mut head = Vec::new();
-    (&mut file).take(HEAD_BYTES).read_to_end(&mut head)?;
+    (&mut *file).take(HEAD_BYTES).read_to_end(&mut head)?;
     meter.add(head.len() as u64);
     file.rewind()?;
     let raw = header::looks_like_header(&head);
@@ -455,6 +447,69 @@ fn open_presented(
                 .ok_or_else(|| ArchiveError::InvalidArchive("not a TAR archive".into()))?,
         )
     };
+    Ok((head, outer_format))
+}
+
+fn outer_facts(
+    file: &mut File,
+    format: StreamFormat,
+    meter: &ReadMeter,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    report: &mut dyn FnMut(parse::Listed),
+) -> Result<(super::stream::StreamFacts, u64), ArchiveError> {
+    let mut counted = Counted {
+        file,
+        count: 0,
+        meter,
+    };
+    let header_budget = DecodeBudget {
+        max_output: 0,
+        output_limit: "stream header output bytes",
+        max_input: limits.max_read_bytes,
+        input_limit: "stream header input bytes",
+        deadline: Instant::now().checked_add(limits.operation_timeout),
+        time_limit: "stream header time",
+        cancel,
+        memory: limits.decoder_memory,
+        recorded_size: None,
+    };
+    // A gzip header has no set length: a long one reports as it is
+    // read, before any member is found.
+    let facts = read_facts_with_xz_windows(
+        format,
+        &mut counted,
+        &header_budget,
+        &mut |bytes| {
+            report(parse::Listed {
+                source: bytes,
+                tar: 0,
+                members: 0,
+            });
+        },
+        Some(XzWindows::Bounded),
+    )?;
+    let facts_read = counted.count;
+    file.rewind()?;
+    Ok((facts, facts_read))
+}
+
+fn open_presented(
+    source: ProviderSource,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+    presented: Option<Vec<super::FormatDetail>>,
+) -> Result<OpenedArchive, ArchiveError> {
+    let ProviderSource {
+        path,
+        mut file,
+        meter,
+    } = source;
+    let identity = Handle::from_file(file.try_clone()?)?;
+    let stamp = Stamp::of(&file)?;
+    let (head, outer_format) = container(&mut file, &path, &meter)?;
     let walk = WalkBudget {
         max_metadata: limits.max_metadata_bytes,
         max_members: limits.max_entries,
@@ -507,39 +562,8 @@ fn open_presented(
             (listing, None, input.bytes_read(), 0, (reached, reached))
         }
         Some(format) => {
-            let mut counted = Counted {
-                file: &mut file,
-                count: 0,
-                meter: &meter,
-            };
-            let header_budget = DecodeBudget {
-                max_output: 0,
-                output_limit: "stream header output bytes",
-                max_input: limits.max_read_bytes,
-                input_limit: "stream header input bytes",
-                deadline: Instant::now().checked_add(limits.operation_timeout),
-                time_limit: "stream header time",
-                cancel,
-                memory: limits.decoder_memory,
-                recorded_size: None,
-            };
-            // A gzip header has no set length: a long one reports as it is
-            // read, before any member is found.
-            let facts = read_facts_with_xz_windows(
-                format,
-                &mut counted,
-                &header_budget,
-                &mut |bytes| {
-                    report(parse::Listed {
-                        source: bytes,
-                        tar: 0,
-                        members: 0,
-                    });
-                },
-                Some(XzWindows::Bounded),
-            )?;
-            let facts_read = counted.count;
-            file.rewind()?;
+            let (facts, facts_read) =
+                outer_facts(&mut file, format, &meter, limits, cancel, &mut report)?;
             // Listing a compressed TAR decodes all of it.
             let mut input = PipeInput::spawn_metered(
                 file.try_clone()?,

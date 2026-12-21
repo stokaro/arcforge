@@ -35,6 +35,10 @@ use std::path::Path;
 #[cfg(feature = "deflate-miniz-oxide")]
 mod miniz_deflate;
 pub(crate) mod options;
+#[cfg(feature = "deflate-miniz-oxide")]
+mod prepared;
+#[cfg(feature = "deflate-miniz-oxide")]
+pub use self::prepared::{DeflatedEntry, EntryDeflater};
 
 #[cfg(feature = "deflate-miniz-oxide")]
 pub use self::miniz_deflate::miniz_oxide_level;

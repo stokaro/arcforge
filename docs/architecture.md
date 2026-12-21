@@ -751,6 +751,80 @@ and revalidate the private file and the original source. Direct windows
 carry a partial integrity state, and a prepared view reports the complete
 entry's provider verification result.
 
+## Creating ZIP and TAR archives
+
+### Plan once and verify the stage
+
+The desktop and the CLI share the core's input checks, writers and verification
+rules. The desktop needs a document it can keep browsing after creation. So do
+callers that ask for one. The ordinary text command for a new TAR needs only a
+report. `afc create` calls `create_tar_report` for one combined TAR when there
+is no dry run, JSON, filter, preset, follow-up action or password option. The
+report keeps counts and warnings. It never needs a second index of the new
+document.
+
+The report path starts its deadline before walking the inputs. The scanner
+records the original native spelling, link targets, file identities, change
+and modification times, sizes and permissions. When a directory is wide,
+sorted runs group conflicting names by the archive collision key. A second
+sort restores input order with every participant in a collision marked.
+A large link set uses a sorted join with the set of archive names. The
+writer rechecks each planned input through its parent directory and records
+the member and its expected checksum in order. Consuming a plan releases its
+records. Verification consumes the second sequence, in the same order.
+
+Each sequence keeps short runs in memory and can spill pages to a private
+file. A page targets 1 MiB of records and allows at most 8 MiB serialized.
+A page's seal stays in memory. It holds a length and SHA-256 digest that
+must match before any record from disk is used. Each tape limits its seal
+table to 8 MiB. The merge keeps at most one run at each level and reads two
+runs at a time. A storage error, failed limit check or bad page aborts the
+operation before publication. The free-space reserve also applies to scratch
+storage.
+
+The working set depends on nesting depth, retained warnings, merge levels,
+codecs and the number of page seals. The page limits apply to these
+sequences individually. When a scratch root could be inside a selected
+directory or its location cannot be established, the plan stays in memory
+to avoid changing an input. An unusually deep tree, many warnings or this
+fallback can still grow with the input. [Measurements up to one million
+entries](verification/ouch-comparison.md#tar-creation-memory) include the
+temporary storage cost.
+
+The TAR report verifies the container and outer stream on the read-back
+pass. It checks every header, member and end marker, including the checksum
+of each file's data against the input read. It enforces read limits and the
+cooperative deadline. The document path additionally opens the result as a
+document. Both paths flush the stage, retain the final identity checks and
+publish without replacing an existing destination.
+
+### ZIP compression in input order
+
+Only unencrypted ZIP creation with Deflate can dispatch work. The core
+requires at least two nonempty eligible files and 128 KiB of eligible data.
+It chooses the smallest of the eligible count, available parallelism, eight
+and an optional lower `ARCFORGE_ZIP_THREADS` cap. Fewer than two workers, a
+failed pool start or an insufficient memory allowance selects serial
+compression. The shared memory check allows 4 MiB per worker for its stack,
+compressor and overhead in addition to the 16 MiB buffer budget.
+
+The writer alone owns input and output handles. Workers accept verified
+bytes of one regular file of at most 2 MiB. A job reserves its input and the
+full bounded output capacity until the writer consumes the result. The
+window holds at most three rows per worker and at most 16 MiB of these
+reservations in total. The writer drains the oldest row to make room. It
+drains preceding rows before streaming a larger file directly. No worker
+writes temporary files. This bounds compression buffers separately from the
+ZIP inventory, central directory and verification records.
+
+The vendored writer's prepared entry owns the compressed bytes, compression
+level, checksum and uncompressed length. The writer checks the options and
+uses its ordinary header, descriptor, offset and ZIP64 handling. Only the
+writer advances the archive or reports progress. It checks cancellation and
+the deadline while waiting and again after draining. On exit it stops the
+workers, closes the queue and joins them. Entry verification, storage
+flushes and publication use the same path for both modes.
+
 ## Extraction placement and partial outcomes
 
 The core validates the entire selected set before creating output. Portable path checks and Unicode case/canonical-normalization collision keys use the resolved names from the snapshot, including explicit representation choices and staged renames. Before returning a public extraction plan or creating the destination directory, it verifies source identity, rehashes the original central and local metadata extents, and validates each selected entry's local structure and descriptor. Changed local names or Unicode fields invalidate the source even if its central directory, length and timestamp are unchanged. These reads share operation byte/time/cancellation budgets. The selected parent is opened as an explicit ambient capability; all new-root and child operations use capability-relative `cap-std`/`cap-fs-ext` handles, no-follow directory opens, and exclusive file creation. Source/session identity is checked before writes, per entry, and at finalization.
@@ -758,6 +832,31 @@ The core validates the entire selected set before creating output. Portable path
 A preflight failure returns an error without creating a destination. Once the new directory exists, or once writing into an existing folder begins, the operation returns a report for completion, failure, or cancellation, including completed entry IDs, written bytes, replaced, kept-both and skipped outputs, and any current incomplete file. It retains output and never recursively deletes paths after a failure. Existing files are never truncated or written through: a replacement is a complete temporary copy renamed over the old name, links are replaced rather than followed, and folders are never replaced. An entry's `link` says what a link refers to: a symbolic link's target, or the earlier entry a hard link or file copy names. The generic extraction creates links after the files, or before the metadata of the folder holding them, never writes an entry below a link, and refuses targets that leave the destination ([link rules](zip-browser.md#links)). Every existing path is decided again as it is written. Parent/root identity checks detect observed replacement; handles and no-follow opens do not establish exclusive ownership against a process with the same filesystem permissions.
 
 Extraction commits each output as it completes. Requested metadata restoration uses the held handles of verified files and the directories this operation created. On Unix a stage is made, used and removed only under a parent that protects its entries, so a shared destination never holds one; the stage goes in a protected folder on the same mount, and when none exists only the entries that need a stage are skipped. A stage's lock lets a later run remove what a crashed run left. An extraction that reads the `._` members of a solid archive first keeps the files it decodes on the way in a stage on the destination's volume (`.arcforge-spool-…`): on Unix such a protected stage, on Windows a hidden folder beside the destination's files whose handle no other program can rename or delete it through, with files open for exclusive writing and renaming. It moves them into place by rename where that gives the file what one created in its folder gets (the group, default ACL, fscrypt policy and project quota inheritance on Unix, the access entries and integrity label a folder passes to files and its encryption and compression on Windows). Where a folder would not take a rename, the read lets go of its stage before the free-space check, and the extraction decodes from the start, so that no staged file needs room twice; only a folder that changes after that check, or a rename the system refuses, gets a checked copy. The read-only review and execution both validate the source's bounded download mark. Keep Both renames only on request. See [extraction contracts](zip-browser.md#extraction) for limits and failure outcomes.
+
+### ZIP extraction read-ahead
+
+When extracting at least 128 entries to a new directory, the placement
+loop may tell the stream which file it will need 12 positions later.
+Providers can ignore the hint. Only file-backed ZIP streams with no read,
+entry, output or time limit and the default available-memory policy act
+on it. The stream needs two logical processors and checks for 8 MiB of
+available decoder memory before starting one worker.
+
+Only unencrypted Deflate files with 4–128 KiB of output and a local
+record that fits the 64 KiB prefetch window qualify. The foreground
+reader charges the extra compressed read to its budget. It skips work
+when the queue is full. There are at most 12 outstanding tasks and
+13 result slots. The worker has no file handle. It inflates into a fixed
+buffer and checks the end of the stream, decoded length and CRC.
+
+At the normal position the foreground reader rechecks the source and
+the local record. It can reuse a ready result only if the entire current
+compressed payload matches the bytes the worker decoded. A missing,
+late or invalid result falls back to the usual decoder. Placement,
+descriptor checks, cancellation and progress follow the plan.
+Dropping the stream cancels outstanding work and joins the worker.
+[The extraction measurements](verification/ouch-comparison.md#extracting-with-read-ahead)
+include the cost of the additional reads.
 
 ## UI and platform decisions
 
@@ -845,9 +944,22 @@ has its phrases.
 
 ### Platform boundaries
 
-OS integrations and any narrowly required native glue must be isolated. The primary targets are Windows, macOS, and Linux on x86-64 and ARM64. [FreeBSD core and CLI portability](freebsd.md) is secondary. Browser and WebAssembly support are future work.
+Keep OS integrations in their platform adapters. The [desktop targets](release.md#desktop-requirements)
+are Windows, macOS, and Linux on x86-64 and ARM64. [FreeBSD core and CLI
+portability](freebsd.md) is secondary.
 
-The current Windows desktop executable uses the console subsystem, so launching it may also open a console window. A production GUI-subsystem entry point and its diagnostics behavior remain platform integration work; the standalone CLI must retain normal console output and exit codes.
+On Windows, [`arcforge.exe`](../apps/arcforge/src/main.rs) uses the GUI
+subsystem. `afc.exe` and `arcforge-sfx.exe` use the console subsystem so
+terminal users and scripts can read their output and exit status. The
+[package verifier](../xtask/src/package.rs) checks the PE subsystem of
+each executable.
+
+Browser and WebAssembly support are future work. A browser adapter would
+need a separate capability contract for reading user-selected files,
+seeking, writing a chosen destination, and retaining or losing access
+across sessions. It must report each capability independently. Desktop
+file associations, external editors, and mounted folders require their
+own integrations. A working decoder alone establishes none of them.
 
 ## ArtCraft influence
 

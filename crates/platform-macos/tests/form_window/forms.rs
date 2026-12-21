@@ -24,6 +24,7 @@ pub(crate) fn row(key: u16, label: &str, detail: &str, control: Control) -> Row 
         label: label.into(),
         detail: detail.into(),
         keywords: &[],
+        icon_choices: None,
         enabled: true,
         control,
     }

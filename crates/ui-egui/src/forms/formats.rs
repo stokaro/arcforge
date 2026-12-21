@@ -429,6 +429,7 @@ impl ArchiveWorkspace {
                 }
                 .into()
             }),
+            icon_choices: None,
             keywords: &["type", "extension", "default application", "association", "helper"],
             enabled: true,
             control: Control::Table(Table {
