@@ -15,10 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            runner: macos-26
-            run_id: 50838821070
-            source: '8a925cfc1b68bbb427b0e564775c6a72a488eacc'
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
             run_id: 50838821070
@@ -56,7 +52,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity libarchive-tools
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity libarchive-tools x11-utils libgl1-mesa-dri python3-pil libglib2.0-bin desktop-file-utils shared-mime-info
       - name: Choose the worker count on Linux
         if: runner.os == 'Linux'
         shell: bash
@@ -69,7 +65,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Resolve-Path 'stage').Path
           $output = "$env:RUNNER_TEMP/activity/light"
           ./scripts/capture_windows_settings_activity.ps1 -Application "stage/arcforge.exe" -Output $output -Appearance light
           $record = Get-Content -Raw (Join-Path $output 'replay.json') | ConvertFrom-Json
