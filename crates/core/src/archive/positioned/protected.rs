@@ -1,8 +1,7 @@
 //! An opt-in mount can serve a protected file after the provider checks
 //! the whole stream. Never give its callers a direct range or a disk spool.
 use super::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryAccess, EntryId,
-    PositionedReads,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, PositionedReads,
 };
 use crate::archive::{EntryKind, StreamLimits};
 use std::io::{self, Write};
@@ -82,14 +81,18 @@ impl ProtectedFolderReads {
                 && let Some(size) = entry.recorded_size()
                 && sample.is_none_or(|(_, smallest)| size < smallest)
             {
-                sample = Some((entry.id, size));
+                match self.source.session.protected_folder_tail(entry.id) {
+                    Ok(_) => sample = Some((entry.id, size)),
+                    Err(ArchiveError::Unsupported(_)) => continue,
+                    Err(error) => return Err(error),
+                }
             }
         }
         if let Some((id, size)) = sample {
             self.copy_checked(id, size, &mut io::sink(), cancel)?;
         } else if !snapshot.names_encrypted() {
             return Err(ArchiveError::Unsupported(
-                "no protected files to mount".into(),
+                "no readable protected files to mount".into(),
             ));
         }
         self.check_source()
@@ -113,13 +116,18 @@ impl ProtectedFolderReads {
                 "protected folder member".into(),
             ));
         }
-        self.source.session.check_entry(EntryAccess::Extract, id)?;
+        let tail = self.source.session.protected_folder_tail(id)?;
         let mut stream =
             self.source
                 .session
                 .begin_positioned_stream(&self.source, &limits, cancel)?;
-        stream.preflight_entries(&mut std::iter::once(id))?;
+        stream.preflight_entries(&mut std::iter::once(id).chain(tail))?;
         let checked = stream.copy_entry(id, sink, &mut |_| {})?;
+        if let Some(last) = tail {
+            // Keep the same decoder and budget. The provider checks the
+            // entire block before the private window can be returned.
+            stream.copy_entry(last, &mut io::sink(), &mut |_| {})?;
+        }
         stream.finish()?;
         if checked.entry_id != id || checked.bytes_written != size {
             return Err(ArchiveError::InvalidArchive(

@@ -1098,3 +1098,77 @@ fn a_mounted_read_leaves_room_for_the_volume_reserve_before_a_speculative_copy()
         b"first"
     );
 }
+
+// Exercise a common solid layout. The folder has a checksum over both
+// substreams and the individual substreams have no checksums of their own.
+fn protected_block(checksum: Option<u32>) -> TempArchive {
+    use sevenz_rust2::{
+        ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, SourceReader,
+        encoder_options::AesEncoderOptions,
+    };
+    let mut writer = ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_encrypt_header(false);
+    writer.set_content_methods(vec![
+        AesEncoderOptions::new("folder example".into()).into(),
+        EncoderConfiguration::new(EncoderMethod::COPY),
+    ]);
+    writer
+        .push_archive_entries(
+            vec![ArchiveEntry::new_file("a"), ArchiveEntry::new_file("b")],
+            vec![SourceReader::new(&b"A"[..]), SourceReader::new(&b"BC"[..])],
+        )
+        .unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    let offset = next_header(&bytes);
+    // Replace two member CRCs in SubStreamsInfo with one in UnpackInfo.
+    // Leave the size table and the encrypted stream unchanged.
+    let streams = [0x00, 0x08, 0x0d, 2, 0x09, 1];
+    let at = offset
+        + bytes[offset..]
+            .windows(streams.len())
+            .position(|part| part == streams)
+            .expect("two substreams");
+    let mut old = streams.to_vec();
+    old.extend([0x0a, 1]);
+    for file in [b"A".as_slice(), b"BC"] {
+        old.extend(crc32fast::hash(file).to_le_bytes());
+    }
+    assert_eq!(&bytes[at..at + old.len()], &old);
+    let mut replacement = Vec::new();
+    if let Some(crc) = checksum {
+        replacement.extend([0x0a, 1]);
+        replacement.extend(crc.to_le_bytes());
+    }
+    replacement.extend(streams);
+    bytes.splice(at..at + old.len(), replacement);
+    let size = (bytes.len() - offset) as u64;
+    bytes[20..28].copy_from_slice(&size.to_le_bytes());
+    TempArchive::new(&with_start_header_crcs(bytes))
+}
+
+#[test]
+fn protected_folder_checks_the_whole_block_before_returning_its_first_file() {
+    let crc = crc32fast::hash(b"ABC");
+    let archive = protected_block(Some(crc));
+    let limits = ArchiveLimits::default();
+    let cancel = CancellationToken::new();
+    let mount = |input: &TempArchive, pass: &str| {
+        let snapshot = super::methods::open_with(&input.path, pass)?;
+        snapshot.protected_folder_reads(&limits, &cancel)
+    };
+    let folder = mount(&archive, "folder example").unwrap();
+    assert_eq!(folder.read_at(0, 1, 0, 1, &cancel).unwrap(), b"A");
+    assert_eq!(folder.read_at(1, 2, 1, 1, &cancel).unwrap(), b"C");
+    assert!(matches!(
+        mount(&archive, "typo"),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    assert!(matches!(
+        mount(&protected_block(Some(crc ^ 1)), "folder example"),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    assert!(matches!(
+        mount(&protected_block(None), "folder example"),
+        Err(ArchiveError::Unsupported(_))
+    ));
+}

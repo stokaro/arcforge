@@ -426,6 +426,28 @@ impl ArchiveSession for Session {
         self.check_entry_with_key(access, id, || self.password().is_some())
     }
 
+    fn protected_folder_tail(&self, id: EntryId) -> Result<Option<EntryId>, ArchiveError> {
+        self.check_entry(EntryAccess::Extract, id)?;
+        let (index, entry) = self.entry(id)?;
+        if !entry.has_stream || entry.has_crc {
+            return Ok(None);
+        }
+        let block = self.archive.stream_map.file_block_index[index]
+            .ok_or_else(|| invalid("entry has no compression block"))?;
+        let layout = &self.blocks[block];
+        // A CRC for another member can establish a password, but does
+        // not cover this member. Only reaching the block end checks it.
+        let last = layout.end_entry - 1;
+        if layout.crc.is_none() || !self.archive.files[last].has_stream {
+            return Err(unsupported(
+                "the protected member has no file or block checksum",
+            ));
+        }
+        let last_id = last as EntryId;
+        self.check_entry(EntryAccess::Extract, last_id)?;
+        Ok((last != index).then_some(last_id))
+    }
+
     fn verify_metadata(
         &self,
         limits: &ArchiveLimits,

@@ -792,6 +792,14 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         true
     }
 
+    /// Validate a protected folder read before exposing any bytes. If
+    /// checking this member requires decoding through a later member of
+    /// the same stream, return that last member. Only providers with a
+    /// complete integrity check can opt in.
+    fn protected_folder_tail(&self, _entry: EntryId) -> Result<Option<EntryId>, ArchiveError> {
+        Err(ArchiveError::Unsupported("protected folder reads".into()))
+    }
+
     /// A cache fill after the group has verified the listing. Providers
     /// retain their normal stream checks unless they can validate a local
     /// member against the checked listing.
