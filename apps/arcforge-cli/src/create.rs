@@ -847,7 +847,8 @@ fn check_options(create: &Create, format: PresetFormat, each: bool) -> Result<()
         )
         .about("--level"));
     }
-    if create.solid && level == PresetLevel::Number(0) {
+    // A 7z Copy block can group whole files without compressing them.
+    if format != PresetFormat::SevenZip && create.solid && level == PresetLevel::Number(0) {
         return Err(Usage::conflict(
             "'--solid' needs a level above 0. Level 0 stores each file as it is",
         )

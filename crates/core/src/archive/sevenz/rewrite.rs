@@ -1265,7 +1265,7 @@ fn write(
                 if !entries.is_empty() {
                     let method = match spec.method {
                         Method::Stored => EncoderConfiguration::new(EncoderMethod::COPY),
-                        _ => SevenZipWriteOptions::default().encoder(size),
+                        _ => SevenZipWriteOptions::default().encoder(size, cancel),
                     };
                     writer.set_content_methods(BlockEncryption::methods(
                         if plan.password_change.is_some() {
@@ -1407,7 +1407,7 @@ fn push_disk<W: io::Write + io::Seek>(
     }
     writer.set_content_methods(BlockEncryption::methods(
         encryption,
-        SevenZipWriteOptions::default().encoder(staged.size),
+        SevenZipWriteOptions::default().encoder(staged.size, cancel),
         None,
     )?);
     let checksum = Rc::new(Cell::new(None));

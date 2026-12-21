@@ -748,6 +748,13 @@ fn header_memory_error(error: sevenz_rust2::Error, memory: DecoderMemory) -> Arc
 fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
     use sevenz_rust2::Error;
     match error {
+        Error::Io(error, _)
+            if error
+                .get_ref()
+                .is_some_and(|cause| cause.is::<lzma_rust2::EncoderCancelled>()) =>
+        {
+            ArchiveError::Cancelled
+        }
         Error::Io(error, _) => decoder_error(error),
         Error::MaxMemLimited { .. } => ArchiveError::LimitExceeded("7z header memory".into()),
         Error::PasswordRequired => ArchiveError::PasswordRequired { entry_id: None },

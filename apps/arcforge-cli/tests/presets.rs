@@ -1288,3 +1288,27 @@ fn compression_controls_explain_parallel_zip_files_and_the_fixed_window() {
         "{text}"
     );
 }
+
+#[test]
+fn compression_controls_allow_grouping_whole_stored_7z_files() {
+    let fixture = Fixture::new();
+    let destination = fixture.text("stored.7z");
+    let source = fixture.text("work");
+    let args = [
+        "create",
+        &destination,
+        &source,
+        "--level",
+        "0",
+        "--solid",
+        "--solid-block-size",
+        "128",
+    ];
+    let result = fixture.json(&[&args[..], &["--json", "--dry-run"]].concat());
+    let plan = &result["data"]["compression_plan"];
+    assert_eq!(plan["method"], "Store");
+    assert_eq!(plan["solid_block_bytes"]["value"], 128);
+    assert_eq!(plan["dictionary_bytes"]["availability"], "unavailable");
+    fixture.ok(&args);
+    assert!(!fixture.listed(&destination).is_empty());
+}

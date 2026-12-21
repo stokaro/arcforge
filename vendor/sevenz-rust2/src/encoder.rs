@@ -244,11 +244,11 @@ pub(crate) fn add_encoder<W: Write>(
                 0 | 1 => Encoder::Lzma2(Some(Lzma2Writer::new(input, lzma2_options.options))),
                 _ => {
                     let threads = lzma2_options.threads;
-                    Encoder::Lzma2Mt(Some(Lzma2WriterMt::new(
-                        input,
-                        lzma2_options.options,
-                        threads,
-                    )?))
+                    let mut writer = Lzma2WriterMt::new(input, lzma2_options.options, threads)?;
+                    if let Some(flag) = lzma2_options.cancellation {
+                        writer.set_cancellation(flag)?;
+                    }
+                    Encoder::Lzma2Mt(Some(writer))
                 }
             };
 

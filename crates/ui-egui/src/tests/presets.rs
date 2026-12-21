@@ -979,6 +979,10 @@ fn compression_controls_follow_the_writer_and_survive_reopening_the_settings() {
     assert_eq!(values.threads, Some(2));
     assert_eq!(values.solid_block_size, Some(8 << 20));
     let row = desk.row(SETTINGS, "Presets");
+    assert_eq!(
+        table(&row).rows[0].cells[3],
+        "7z, 64 KiB dictionary, 2 threads, 8 MiB blocks"
+    );
     desk.send(
         SETTINGS,
         FormEvent::Select {

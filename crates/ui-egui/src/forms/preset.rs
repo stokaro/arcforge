@@ -14,7 +14,7 @@ use arcforge_core::archive::post_action::{
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, CreateRequest, DestinationPolicy, ExtractPreset, ExtractRequest,
     PasswordPolicy, Preset, PresetFormat, PresetKind, PresetLevel, PresetProblem, PresetSetting,
-    UsedPreset, ZipCompression, resolve_create, resolve_extract,
+    ResolvedValue, UsedPreset, ZipCompression, resolve_create, resolve_extract,
 };
 use arcforge_core::archive::rar::{
     RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES, RAR_VOLUME_SIZES, RarRecoveryVolumes, RarVersion,
@@ -1356,7 +1356,6 @@ fn extraction_lines(values: &Values<'_, ExtractPreset>) -> Vec<Line> {
     ]
 }
 
-/// The format, and the options it has.
 /// Binary choices must stay exact even with decimal display units. Keep any
 /// byte count from an imported profile unrounded.
 fn binary_size(bytes: u64) -> String {
@@ -1367,6 +1366,29 @@ fn binary_size(bytes: u64) -> String {
     } else {
         format!("{bytes} B")
     }
+}
+
+/// The Sets column has no labels of its own. Distinguish the three
+/// numerical limits even when the preset omits one or two of them.
+pub(super) fn summary_label(preset: &Preset, value: ResolvedValue) -> Option<String> {
+    use PresetSetting as S;
+    let Preset::Create(options) = preset else {
+        return Some(value.text);
+    };
+    if options.format != Some(PresetFormat::SevenZip) {
+        return Some(value.text);
+    }
+    Some(match value.setting {
+        S::Solid if options.solid == Some(true) && options.solid_block_size.is_some() => {
+            return None;
+        }
+        S::Solid if options.solid == Some(true) => "Solid".into(),
+        S::Solid => "Non-solid".into(),
+        S::DictionarySize => format!("{} dictionary", binary_size(options.dictionary_size?)),
+        S::Threads => crate::counted(u64::from(options.threads?), "thread", "threads"),
+        S::SolidBlockSize => format!("{} blocks", binary_size(options.solid_block_size?)),
+        _ => value.text,
+    })
 }
 
 fn seven_zip_lines(values: &Values<'_, CreatePreset>) -> [Line; 3] {

@@ -51,7 +51,7 @@ impl SevenZipWriteOptions {
         pending > 0 && (!self.solid || pending.saturating_add(next) > self.block_bytes())
     }
 
-    pub(super) fn encoder(self, size: u64) -> EncoderConfiguration {
+    pub(super) fn encoder(self, size: u64, cancel: &CancellationToken) -> EncoderConfiguration {
         if self.level == 0 {
             return EncoderConfiguration::new(EncoderMethod::COPY);
         }
@@ -60,7 +60,10 @@ impl SevenZipWriteOptions {
         // produce more work and would reserve a whole unused chunk.
         let mut options = match self.chunk_bytes() {
             Some(bytes) if size > bytes => {
-                Lzma2Options::from_level_mt(level, self.worker_count().into(), bytes)
+                let mut options =
+                    Lzma2Options::from_level_mt(level, self.worker_count().into(), bytes);
+                options.set_cancellation(cancel.shared_flag());
+                options
             }
             _ => Lzma2Options::from_level(level),
         };
@@ -365,7 +368,7 @@ pub(in crate::archive) fn create_guarded(
         if !options.solid {
             writer.set_content_methods(BlockEncryption::methods(
                 blocks.as_ref(),
-                options.encoder(input.size),
+                options.encoder(input.size, cancel),
                 None,
             )?);
             let mut file = VerifiedFile::open(input)?;
@@ -392,6 +395,7 @@ pub(in crate::archive) fn create_guarded(
                 blocks.as_ref(),
                 &mut written,
                 Feedback {
+                    cancel,
                     control: &control,
                     report_bytes: &report_bytes,
                     entry_done: &entry_done,
@@ -407,6 +411,7 @@ pub(in crate::archive) fn create_guarded(
         blocks.as_ref(),
         &mut written,
         Feedback {
+            cancel,
             control: &control,
             report_bytes: &report_bytes,
             entry_done: &entry_done,
@@ -580,6 +585,7 @@ fn new_entry(name: &str, input: &StagedInput) -> ArchiveEntry {
 /// What a write reports to and checks between reads.
 #[derive(Clone, Copy)]
 struct Feedback<'a> {
+    cancel: &'a CancellationToken,
     control: &'a dyn Fn() -> Result<(), ArchiveError>,
     report_bytes: &'a dyn Fn(usize),
     entry_done: &'a dyn Fn(),
@@ -607,7 +613,7 @@ impl<'i> Solid<'i> {
         }
         writer.set_content_methods(BlockEncryption::methods(
             encryption,
-            options.encoder(self.bytes),
+            options.encoder(self.bytes, feedback.cancel),
             None,
         )?);
         let files = std::mem::take(&mut self.files);
@@ -703,5 +709,44 @@ impl Read for InputReader<'_> {
             .map_err(io::Error::other)?;
         (self.report_bytes)(count);
         Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No more reads after cancellation. Only the encoder can refuse the
+    /// last partially filled chunk when the writer drains its workers.
+    #[test]
+    fn compression_controls_stop_while_the_parallel_encoder_drains() {
+        use std::io::Read;
+        let cancel = CancellationToken::new();
+        let options = SevenZipWriteOptions {
+            threads: Some(2),
+            ..SevenZipWriteOptions::level(1)
+        };
+        let size = options.chunk_bytes().unwrap() + 17;
+        let mut writer = ArchiveWriter::new(io::Cursor::new(Vec::new())).unwrap();
+        writer.set_content_methods(vec![options.encoder(size, &cancel)]);
+        let mut input = io::repeat(37).take(size);
+        struct StopAtEof<'a>(&'a mut dyn Read, &'a CancellationToken);
+        impl Read for StopAtEof<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                let n = self.0.read(buf)?;
+                if n == 0 {
+                    self.1.cancel();
+                }
+                Ok(n)
+            }
+        }
+        let result = writer
+            .push_archive_entry(
+                ArchiveEntry::new_file("payload.bin"),
+                Some(StopAtEof(&mut input, &cancel)),
+            )
+            .map_err(header_error);
+        assert!(cancel.is_cancelled());
+        assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
     }
 }
