@@ -106,25 +106,41 @@ public static class FolderPhoto {
         using (var form = new System.Windows.Forms.Form()) {
             form.Text = "Archive folder search";
             form.ClientSize = new Size(720, 440);
+            Console.WriteLine("Showing the Shell browser window.");
             form.Show();
             var rect = new Bounds { right = 720, bottom = 440 };
             var browser = (IBrowser)Activator.CreateInstance(Type.GetTypeFromCLSID(
                 new Guid("71f96385-ddd6-48d3-a0c1-ae06e8b055fb")));
+            Console.WriteLine("Created the Shell browser, parsing the query.");
             IItem folder = Parse(url);
+            // Start one level up. The sought file must not be in the first
+            // view. Only the second, asynchronous navigation runs a query.
+            string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(expected));
+            IItem parent = Parse(root);
             IView view = null;
             bool initialized = false;
             try {
+                Console.WriteLine("Initializing the Shell browser.");
                 browser.Initialize(form.Handle, ref rect, IntPtr.Zero);
                 initialized = true;
-                browser.SetOptions(0x80); // EBO_NOPERSISTVIEWSTATE
-                browser.BrowseToObject(folder, 0);
+                browser.SetOptions(0x80);
+                Console.WriteLine("Opening the standard account's Explorer window.");
+                browser.BrowseToObject(parent, 0);
                 Guid id = typeof(IView).GUID;
-                browser.GetCurrentView(ref id, out view);
-                Console.WriteLine("Opened the standard account's Windows Search view.");
                 var wait = System.Diagnostics.Stopwatch.StartNew();
+                bool searching = false;
                 while (wait.ElapsedMilliseconds < 30000) {
                     System.Windows.Forms.Application.DoEvents();
-                    if (Matches(view, expected)) return true;
+                    browser.GetCurrentView(ref id, out view);
+                    if (searching && Matches(view, expected)) return true;
+                    if (!searching && Matches(view, System.IO.Path.Combine(root, "Pangolin.png"))) {
+                        if (Matches(view, expected)) throw new InvalidOperationException("The file was visible before Search.");
+                        Console.WriteLine("Saw the image in Explorer. Starting the scoped Windows search.");
+                        browser.BrowseToObject(folder, 0);
+                        searching = true;
+                    }
+                    Marshal.ReleaseComObject(view);
+                    view = null;
                     System.Threading.Thread.Sleep(125);
                 }
                 return false;
@@ -132,6 +148,7 @@ public static class FolderPhoto {
                 if (view != null) Marshal.ReleaseComObject(view);
                 if (initialized) browser.Destroy();
                 Marshal.ReleaseComObject(browser);
+                Marshal.ReleaseComObject(parent);
                 Marshal.ReleaseComObject(folder);
             }
         }

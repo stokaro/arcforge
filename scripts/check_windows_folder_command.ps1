@@ -101,6 +101,28 @@ try {
     $package = Get-AppxPackage -Name $build.Name
     if ($package.Publisher -ne $subject) { throw 'Unexpected package publisher.' }
     Write-Host "Registered the Windows command on $((Get-CimInstance Win32_OperatingSystem).Caption)."
+    # Exercise the helper from the same package identity and inspect its
+    # actual path before handing the item to the out-of-process command.
+    $startInfo = New-Object Diagnostics.ProcessStartInfo($exe, '--archive-folder-helper')
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $staged = [Diagnostics.Process]::Start($startInfo)
+    try {
+        $staged.StandardInput.WriteLine((@{open=$archive} | ConvertTo-Json -Compress))
+        $answer = $staged.StandardOutput.ReadLineAsync()
+        if (-not $answer.Wait(20000)) { throw 'The packaged helper did not reply.' }
+        $reply = $answer.Result | ConvertFrom-Json
+        if ($reply.PSObject.Properties['error']) {
+            Write-Host "Packaged folder helper error: $($reply.error)"
+        } else {
+            Write-Host "Packaged helper view matches the expected LocalAppData path: $($reply.path -eq $view)"
+            if ($reply.path -ne $view) { Write-Host "Helper folder: $($reply.path)" }
+        }
+    } finally {
+        $staged.StandardInput.Close()
+        if (-not $staged.WaitForExit(20000)) { throw 'The packaged helper did not close.' }
+    }
     [FolderVerb]::Check("$sample\Read me.txt", $false)
     [FolderVerb]::Check($archive, $true)
     $shell = New-Object -ComObject Shell.Application
@@ -130,6 +152,18 @@ try {
         foreach ($candidate in @($shell.Windows())) {
             try { Write-Host "Shell window: $($candidate.LocationName)" } catch { continue }
         }
+        Add-Type -AssemblyName System.Drawing
+        Add-Type -AssemblyName System.Windows.Forms
+        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bitmap = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+        try {
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            try {
+                $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+                $null = [IO.Directory]::CreateDirectory("$env:RUNNER_TEMP\folder-ui")
+                $bitmap.Save("$env:RUNNER_TEMP\folder-ui\command-failed.png", [Drawing.Imaging.ImageFormat]::Png)
+            } finally { $graphics.Dispose() }
+        } finally { $bitmap.Dispose() }
         Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start.AddSeconds(-5)} -ErrorAction SilentlyContinue |
             Where-Object { $_.Id -in 1000,1001 -and $_.Message -match 'arcforge.exe' } |
             ForEach-Object { Write-Host ($_.Message.Split([char]10)[0..5] -join ' ') }

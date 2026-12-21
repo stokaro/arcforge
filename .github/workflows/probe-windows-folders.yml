@@ -57,24 +57,26 @@ jobs:
       - name: Prepare the CI-only native GUI renderer
         if: ${{ !cancelled() }}
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Choose a desktop size that fits the full folder menu
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP\folder-size.json"
       - name: Open through ArcForge, Explorer and a third-party file dialog
         if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: |
           ./scripts/check_windows_archive_folder_ui.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Output "$env:RUNNER_TEMP\folder-ui"
+      - name: Restore the hosted desktop size
+        if: always()
+        shell: powershell
+        run: |
+          $report = "$env:RUNNER_TEMP\folder-size.json"
+          if (Test-Path -LiteralPath $report) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report }
       - name: Restore the hosted search service
         if: always() && env.SEARCH_START != ''
         run: |
           Stop-Service WSearch
           if ($env:SEARCH_START -eq 'Disabled') { Set-Service WSearch -StartupType Disabled }
-      - name: Save actual desktop observations
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: explorer-folders-${{ matrix.target }}
-          path: ${{ runner.temp }}/folder-ui
-          retention-days: 10
-          if-no-files-found: warn
       - name: Build and verify the optional packaged Explorer command
         if: ${{ !cancelled() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != '' }}
         timeout-minutes: 8
@@ -83,6 +85,14 @@ jobs:
           cargo rustc --locked --target $env:TARGET -p arcforge-platform-windows --lib --crate-type cdylib -- --cfg arcforge_explorer_dll -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/check_windows_folder_command.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Library "target\$env:TARGET\debug\arcforge_platform_windows.dll"
+      - name: Save actual desktop observations
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: explorer-folders-${{ matrix.target }}
+          path: ${{ runner.temp }}/folder-ui
+          retention-days: 10
+          if-no-files-found: warn
       - name: Remove the CI-only renderer
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup

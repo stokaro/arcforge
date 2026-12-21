@@ -24,6 +24,7 @@ public static class FolderDesktop {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int show);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
@@ -31,7 +32,7 @@ public static class FolderDesktop {
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr handle, uint mode);
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     public static bool Click(IntPtr window, int offsetX, int offsetY) {
         Rect rect;
@@ -72,6 +73,25 @@ public static class FolderDesktop {
         System.Threading.Thread.Sleep(65);
     }
 
+    // Native menus may extend past the frame on a short desktop.
+    public static Rect IncludeMenus(int process, Rect frame) {
+        EnumWindows((window, ignored) => {
+            if (!IsWindowVisible(window)) return true;
+            GetWindowThreadProcessId(window, out uint pid);
+            if (pid != process) return true;
+            var type = new StringBuilder(60);
+            GetClassName(window, type, type.Capacity);
+            if (type.ToString() == "#32768" && GetWindowRect(window, out Rect menu)) {
+                frame.Left = Math.Min(frame.Left, menu.Left);
+                frame.Top = Math.Min(frame.Top, menu.Top);
+                frame.Right = Math.Max(frame.Right, menu.Right);
+                frame.Bottom = Math.Max(frame.Bottom, menu.Bottom);
+            }
+            return true;
+        }, IntPtr.Zero);
+        return frame;
+    }
+
     public static IntPtr Find(int process, string title, string windowClass) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((window, ignored) => {
@@ -103,6 +123,7 @@ function Save-View([IntPtr]$Window, [string]$Name) {
     Start-Sleep -Milliseconds 800
     $bounds = [FolderDesktop+Rect]::new()
     if (-not [FolderDesktop]::GetWindowRect($Window, [ref]$bounds)) { throw "No frame for $Name" }
+    if ($Name -eq '05-folder-menu') { $bounds = [FolderDesktop]::IncludeMenus($app.Id, $bounds) }
     $left = [Math]::Max(0, $bounds.Left)
     $top = [Math]::Max(0, $bounds.Top)
     $size = [Drawing.Size]::new(([Math]::Min($width, $bounds.Right) - $left), ([Math]::Min($height, $bounds.Bottom) - $top))
@@ -118,7 +139,7 @@ function Save-View([IntPtr]$Window, [string]$Name) {
 
 function Set-Frame([IntPtr]$Window) {
     $null = [FolderDesktop]::ShowWindow($Window, 9)
-    $null = [FolderDesktop]::SetWindowPos($Window, [IntPtr]::Zero, 20, 20, [Math]::Min(1220, ($width - 40)), [Math]::Min(840, ($height - 84)), 64)
+    $null = [FolderDesktop]::SetWindowPos($Window, [IntPtr]::Zero, 20, 20, [Math]::Min(1380, ($width - 40)), [Math]::Min(960, ($height - 84)), 64)
     Start-Sleep -Seconds 1
 }
 
@@ -165,6 +186,7 @@ $report = [ordered]@{
     version = [Environment]::OSVersion.Version.ToString()
     target = $env:TARGET
     display = "$width x $height"
+    dpi = [FolderDesktop]::GetDpiForSystem()
     administrator = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 try {
@@ -222,6 +244,7 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
         $candidate = [FolderDesktop]::Find($dialog.Id, 'Choose a checklist', '')
         if ($candidate -ne [IntPtr]::Zero) { $candidate }
     }
+    $null = [FolderDesktop]::SetWindowPos($picker, [IntPtr]::Zero, 32, 32, [Math]::Min(940, ($width - 72)), [Math]::Min(640, ($height - 110)), 64)
     Save-View $picker '03-file-dialog'
     $null = [FolderDesktop]::PostMessage($picker, 0x0111, [IntPtr]1, [IntPtr]::Zero)
     if (-not $dialog.WaitForExit(20000) -or $dialog.ExitCode -ne 0) { throw 'The file dialog did not return the checked contents.' }
@@ -264,6 +287,8 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
         [FolderDesktop]::Focus($main)
         [FolderDesktop]::GetForegroundWindow() -eq $main
     }
+    # The search box was over ArcForge's toolbar on the small desktop.
+    $null = [FolderDesktop]::SetCursorPos(4, 4)
     Send-Chord $app.Id 'Alt+F'
     foreach ($label in 'Archive folders', $leaf, 'Close folder') {
         $null = Wait-For "the $label menu item" { [ArcForgeDesktop]::PopupContains($app.Id, $label) }
