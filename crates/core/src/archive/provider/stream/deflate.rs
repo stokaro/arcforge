@@ -18,6 +18,9 @@ use crate::archive::registry::STREAM_LOOKAHEAD as DEPTH;
 // At most DEPTH + 1 pairs of input/output buffers, one active decoder
 // and a bounded input queue. Leave room for its workspace and stack.
 const ALLOWANCE: u64 = 8 * 1024 * 1024;
+// Below a page, a second read and waking a worker usually cost more
+// than inflating the entry inline. Keep small files on the direct path.
+const MIN_OUTPUT: u64 = 4 * 1024;
 const MAX_OUTPUT: u64 = 128 * 1024;
 
 #[derive(Debug)]
@@ -97,7 +100,7 @@ impl Ahead {
         raw.method() == 8
             && record.encryption == Encryption::None
             && entry_kind(record) == EntryKind::File
-            && (512..=MAX_OUTPUT).contains(&raw.size)
+            && (MIN_OUTPUT..=MAX_OUTPUT).contains(&raw.size)
             && record
                 .local
                 .data_end
