@@ -1,4 +1,4 @@
-name: Check archive folder sessions and workspace timing
+name: Check peak memory and Stop in a desktop archive worker
 on:
   push:
     branches: [probe/p1-folder-profiles]
@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   profile:
-    name: ZIP reads and frames (${{ matrix.target }})
+    name: ZIP extraction and solid preview (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -34,40 +34,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc "+1.100.1-$env:TARGET" -vV
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture
-          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors | Format-List
+          Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory | Format-List
           python -V
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: folder-profile-${{ matrix.target }}
           save-if: false
-      - name: Check both 100,000-entry ZIP64 layouts with 4096 bytes per read
+      - name: Measure and verify the transfer in a fresh test process
         run: |
-          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/results"
-          Copy-Item research/archive-folder-core/check.rs crates/core/examples/check_folder_profile.rs
-          cargo "+1.100.1-$env:TARGET" build --locked --release --target $env:TARGET -p arcforge-core --example check_folder_profile
+          $env:RUSTUP_TOOLCHAIN = "1.100.1-$env:TARGET"
+          $env:CARGO_BUILD_TARGET = $env:TARGET
+          python -B scripts/test_measure_archive_transfers.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B research/archive-folder-core/measure_profiles.py "target/$env:TARGET/release/examples/check_folder_profile.exe" windows > "$env:RUNNER_TEMP/results/profiles.json"
+          python -B scripts/measure_archive_transfers.py --report "$env:RUNNER_TEMP/transfers.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-Content "$env:RUNNER_TEMP/results/profiles.json"
-      - name: Time the live controller in a separate test process
-        run: |
-          $env:ARCFORGE_INDEX_FIXTURE = "$env:RUNNER_TEMP/Index 100000.zip"
-          python -B scripts/generate_archive_index_fixture.py $env:ARCFORGE_INDEX_FIXTURE
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $original = (Get-FileHash $env:ARCFORGE_INDEX_FIXTURE).Hash
-          Write-Host "Workspace archive $original"
-          $report = "$env:RUNNER_TEMP/results"
-          1..3 | ForEach-Object {
-            cargo "+1.100.1-$env:TARGET" test --locked --release --target $env:TARGET -p arcforge-ui-egui --lib measure_workspace_response -- --ignored --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath "$report/index-$_.log"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          if ($original -ne (Get-FileHash $env:ARCFORGE_INDEX_FIXTURE).Hash) { throw "fixture changed" }
-          python -B scripts/check_archive_open_budget.py --workspace --report "$report/workspace-budgets.json" "$report/index-1.log" "$report/index-2.log" "$report/index-3.log"
+          Get-Content "$env:RUNNER_TEMP/transfers.json"
       - name: Keep the raw observations
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: folder-measurements-${{ matrix.target }}
-          path: ${{ runner.temp }}/results/
+          name: transfers-${{ matrix.target }}
+          path: ${{ runner.temp }}/transfers.json
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error

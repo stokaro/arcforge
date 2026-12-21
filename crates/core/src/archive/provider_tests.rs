@@ -71,6 +71,7 @@ mod sevenz_edits;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod sevenz_sfx;
 mod split_zip;
+mod transfer_response;
 pub(super) mod user_started;
 mod user_started_work;
 #[cfg(windows)]
