@@ -63,6 +63,9 @@ pub(super) struct OpenFailed {
     /// The App Sandbox refuses the file, or the folder with a file the
     /// archive needs: what to ask for before the archive opens again.
     pub refused: Option<Need>,
+    /// A previous choice for this reference was rejected. Show the
+    /// specific reason when asking again.
+    pub rejected_choice: bool,
 }
 
 /// The entry a nested open was for, and the level it was opened from.
@@ -118,6 +121,7 @@ impl OpenFailed {
             password_source: None,
             nested: None,
             refused: None,
+            rejected_choice: false,
         }
     }
 
@@ -130,6 +134,7 @@ impl OpenFailed {
         self.refused = if !access.allows(&self.path, Use::Read) {
             Some(Need::read_file(&self.path))
         } else if self.sidecar().is_some()
+            && self.diagnosis.failure.requested_dictionary().is_none()
             && let Some(folder) = self.path.parent()
             && !access.allows(folder, Use::Read)
         {
@@ -191,6 +196,7 @@ impl OpenFailed {
                 from_copy,
             }),
             refused: None,
+            rejected_choice: false,
         }
     }
 
@@ -221,6 +227,7 @@ impl OpenFailed {
             password_source: None,
             nested: None,
             refused: None,
+            rejected_choice: false,
         })
     }
 
@@ -406,12 +413,30 @@ impl OpenFailed {
         )
     }
 
+    fn dictionary_prompt(&self) -> Option<(String, &str)> {
+        if self.nested.is_some() || self.rejected_choice {
+            return None;
+        }
+        let reference = self.diagnosis.failure.requested_dictionary()?;
+        Some((
+            format!("“{}” needs a Zstandard dictionary.", self.name()),
+            reference,
+        ))
+    }
+
     pub(super) fn native_alert(
         &self,
         actions: &[FailureAction],
         appearance: arcforge_core::settings::Appearance,
     ) -> NativeAlert {
-        let (question, detail, details) = if self.reopen {
+        let dictionary = self.dictionary_prompt();
+        let (question, detail, details) = if let Some((question, reference)) = &dictionary {
+            (
+                question.clone(),
+                format!("Choose the file for {reference}. ArcForge uses only the file you select."),
+                None,
+            )
+        } else if self.reopen {
             let others = match &self.diagnosis.failure {
                 OpenFailure::InterpretationRequired {
                     interpretations, ..
@@ -440,10 +465,11 @@ impl OpenFailed {
         // failed, so the alert asks a question rather than reporting an
         // error, and Windows shows it without the error icon. So does a
         // file that needs more memory than is available.
-        let kind = if matches!(
-            self.diagnosis.failure,
-            OpenFailure::InterpretationRequired { .. }
-        ) {
+        let kind = if dictionary.is_some()
+            || matches!(
+                self.diagnosis.failure,
+                OpenFailure::InterpretationRequired { .. }
+            ) {
             AlertKind::Question
         } else if self.memory_needed().is_some() {
             AlertKind::Warning
@@ -767,9 +793,13 @@ impl ArchiveWorkspace {
             && let Some((path, files)) = &mut self.sidecar_files
             && *path == failed.path
         {
+            let previous = files.len();
             files.retain(|(chosen, _)| chosen != native);
+            failed.rejected_choice = files.len() != previous;
         }
-        self.status = failure.summary(&failed.name());
+        self.status = failed
+            .dictionary_prompt()
+            .map_or_else(|| failure.summary(&failed.name()), |(question, _)| question);
         let asks = !self.failure_actions(&failed).is_empty();
         // The alert shows the explanation, and the technical reason under
         // Details: the error bar would repeat it behind the alert (#504).

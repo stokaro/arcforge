@@ -123,6 +123,23 @@ pub struct OpenDiagnosis {
 }
 
 impl OpenFailure {
+    /// A frame supplies a dictionary ID, never a path that ArcForge can
+    /// look up beside the archive. Only the selected file can satisfy it.
+    pub fn requested_dictionary(&self) -> Option<&str> {
+        match self {
+            Self::SidecarDenied {
+                kind,
+                reference,
+                selectable: true,
+                native,
+                ..
+            } if kind == super::source::SidecarKind::DICTIONARY && !native.is_empty() => {
+                Some(reference)
+            }
+            _ => None,
+        }
+    }
+
     /// The alert's question or the CLI's first line, for the file `name`.
     pub fn summary(&self, name: &str) -> String {
         match self {

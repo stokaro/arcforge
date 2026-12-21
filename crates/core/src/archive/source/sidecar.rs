@@ -60,6 +60,8 @@ pub enum SidecarKind {
 }
 
 impl SidecarKind {
+    pub(crate) const DICTIONARY: &'static str = "Zstandard dictionary";
+
     pub fn label(self) -> String {
         match self {
             Self::Volume { index } => format!("volume {}", index.saturating_add(1)),
@@ -67,7 +69,7 @@ impl SidecarKind {
             Self::Cabinet => "cabinet".into(),
             Self::Extent => "image extent".into(),
             Self::BackingFile => "backing file".into(),
-            Self::Dictionary { .. } => "Zstandard dictionary".into(),
+            Self::Dictionary { .. } => Self::DICTIONARY.into(),
         }
     }
 

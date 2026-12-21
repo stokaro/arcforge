@@ -4312,6 +4312,41 @@ mod tests {
     }
 
     #[test]
+    fn zstd_native_level_defaults_to_one_and_cancel_returns_to_review() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Meeting notes.txt");
+        let destination = source.with_extension("txt.zst");
+        let original = b"Coffee at nine.\n";
+        std::fs::write(&source, original).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source.clone()]);
+        panel_type(
+            &mut workspace,
+            &context,
+            destination.clone(),
+            PanelFormat::Stream(StreamFormat::Zstd),
+        );
+        let (alert, _) = workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .offer(workspace.appearance, false)
+            .unwrap();
+        assert_eq!(alert.question, platform_case("Zstandard Level"));
+        assert_eq!(alert.default_label(), "Level 1");
+        assert_eq!(names(&workspace), cased(&["Level 1", "Level 2", "Level 3"]));
+        workspace.answer_creation_alert(NativeAlertAnswer::Cancel, None, &context);
+        assert!(matches!(
+            workspace.new_archive.as_ref().unwrap().step,
+            Step::Review
+        ));
+        assert!(!workspace.file_job_active());
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read(source).unwrap(), original);
+    }
+
+    #[test]
     fn one_file_can_become_a_verified_stream_and_more_inputs_return_to_zip() {
         let folder = tempfile::tempdir().unwrap();
         let source = folder.path().join("notes.txt");
