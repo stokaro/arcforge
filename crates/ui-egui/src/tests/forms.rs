@@ -131,6 +131,9 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
         },
         &context,
     );
+    // The full form includes optional providers. Compare two completed
+    // reports even on a desktop where a helper is missing.
+    settled_formats(&mut workspace, &context);
     let shown = Form {
         edits: 0,
         ..form(&mut workspace, SETTINGS, &context)
@@ -156,6 +159,7 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     let mut workspace = hosted(FormHost::Modeless);
     workspace.load_settings(path, &context);
     workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    settled_formats(&mut workspace, &context);
     assert_eq!(form(&mut workspace, SETTINGS, &context), shown);
     crate::display::choose(SizeUnits::default(), false);
 }
@@ -863,7 +867,7 @@ impl Applications for FakeApplications {
     }
 }
 
-/// Ask for the Formats page until the applications have answered.
+/// Ask for the Formats page until providers and applications have answered.
 fn settled_formats(workspace: &mut ArchiveWorkspace, context: &egui::Context) -> Row {
     let started = std::time::Instant::now();
     loop {
@@ -875,7 +879,7 @@ fn settled_formats(workspace: &mut ArchiveWorkspace, context: &egui::Context) ->
             .open_with
             .as_ref()
             .is_some_and(crate::open_with::OpenWith::looks_up);
-        if !waits && !workspace.default_change_runs() {
+        if !waits && !workspace.checking_format_providers() && !workspace.default_change_runs() {
             return formats;
         }
         assert!(started.elapsed() < std::time::Duration::from_secs(60));
