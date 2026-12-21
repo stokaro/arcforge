@@ -57,6 +57,23 @@ The crate uses `zbus` with its `async-io` runtime, so it starts no Tokio
 runtime; `zbus` and its dependencies were already in the lockfile through
 `rfd`'s portal support.
 
+## Open an archive as a folder
+
+`archive_folders` runs on a worker. It starts the installed `afc` beside
+the desktop executable and reads a single bounded ready line. It checks
+the requested archive revision, interpretation and live mount before
+handing off to the file manager. Startup remains cancelable. The helper
+continues serving the folder after ArcForge exits.
+
+[FileManager1](https://www.freedesktop.org/wiki/Specifications/file-manager-interface/)
+defines separate calls for opening a folder and revealing an item in
+its parent. Use `ShowFolders` with the mount URI to enter the archive.
+If the service is absent or rejects the call, pass the same folder to
+`gio open`. A stalled request times out after eight seconds without a
+second attempt. Revealing an existing file continues to use `ShowItems`.
+See [Archive folders](../../docs/automation.md#read-an-archive-as-a-folder-on-linux)
+for the commands, prerequisites and lifetime.
+
 ## Plasma document alerts
 
 The optional `arcforge-alert-kde` executable runs the dialog in a separate
