@@ -57,6 +57,28 @@ impl Fixture {
         self.path(name).to_str().unwrap().to_owned()
     }
 
+    fn protected_create(&self, args: &[&str]) -> Value {
+        let mut command = self.command(args);
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        writeln!(child.stdin.take().unwrap(), "{SECRET}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{said}");
+        assert!(!said.contains(SECRET), "{said}");
+
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
     fn settings(&self) -> PathBuf {
         self.path("home/settings.json")
     }
@@ -547,7 +569,7 @@ fn a_password_comes_with_the_command_or_is_asked_for() {
         assert_eq!(plan["data"]["names_encrypted"], true);
     }
 
-    let mut command = fixture.command(&[
+    let done = fixture.protected_create(&[
         "create",
         "work",
         "--preset",
@@ -556,23 +578,6 @@ fn a_password_comes_with_the_command_or_is_asked_for() {
         "--password-stdin",
         "--json",
     ]);
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    use std::io::Write as _;
-    writeln!(child.stdin.take().unwrap(), "{SECRET}").unwrap();
-    let output = child.wait_with_output().unwrap();
-    let said = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.status.success(), "{said}");
-    assert!(!said.contains(SECRET), "{said}");
-    let done: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(done["data"]["names_encrypted"], true);
     let password = done["data"]["preset"]["settings"]
         .as_array()
@@ -1400,4 +1405,48 @@ fn name_pattern_refuses_two_portable_aliases_before_publishing_either() {
         "{why}"
     );
     assert_eq!(fs::read_dir(fixture.path("folder")).unwrap().count(), 0);
+}
+
+#[test]
+fn switching_to_7z_keeps_the_password_choice_and_can_protect_the_listing() {
+    let fixture = Fixture::new();
+    for hide in [true, false] {
+        let profile = if hide { "Private" } else { "Listed" };
+        fixture.save(
+            profile,
+            Preset::Create(CreatePreset {
+                format: Some(PresetFormat::Rar(RarVersion::Rar5)),
+                password: Some(PasswordPolicy::Ask),
+                encrypt_names: Some(hide),
+                ..Default::default()
+            }),
+        );
+        let target = format!("{profile}.7z");
+        let args = [
+            "create", &target, "work", "--preset", profile, "--format", "7z", "--json",
+        ];
+        let plan = fixture.json(&[&args[..], &["--dry-run"]].concat());
+        assert_eq!(plan["data"]["encrypted"], true);
+        assert_eq!(plan["data"]["names_encrypted"], hide);
+        let done = fixture.protected_create(&[&args[..], &["--password-stdin"]].concat());
+        assert_eq!(done["data"]["encrypted"], true);
+        assert_eq!(done["data"]["names_encrypted"], hide);
+        assert!(fixture.path(&target).exists());
+        if hide {
+            fixture.refused(
+                &[
+                    "create",
+                    "wrong.zip",
+                    "work",
+                    "--preset",
+                    profile,
+                    "--format",
+                    "zip",
+                    "--dry-run",
+                ],
+                2,
+            );
+            assert!(!fixture.path("wrong.zip").exists());
+        }
+    }
 }

@@ -17,7 +17,7 @@ The plan shows each value with its origin before the work starts: `option`, `pre
 
 Three rules follow from that:
 
-- The options of a format belong to the preset's format. `--format 7z` beside a preset for RAR drops the preset's level, volume size and recovery data, because they were chosen for RAR. It does not drop the preset's password: 7z archives are written without one, so the create is refused. With `--format zip` the password stays and encrypts the files, but a preset that also encrypts the names is refused, because a ZIP archive cannot hide them.
+- Switching formats drops the old format’s level, volume size and recovery settings. The password choice still applies. For example, `--format 7z` with a RAR preset can protect the files and hide their names. With `--format zip`, the files can use a password, but a request to hide their names is refused.
 - A filter is one value. A filter given for the operation replaces the preset's. The same goes for the actions afterward. `--entry` beside a preset with a filter is refused, as it is beside `--include`.
 - A path given for the operation replaces the preset's destination, and whether one archive is made or one for each item.
 
@@ -136,7 +136,7 @@ An exported file is JSON with one or more presets:
 }
 ```
 
-**An export has the paths of folders and the programs with all their arguments in it.** Read it before you give it to someone, and do not put a secret into an argument. IDs, approvals and the choice of default presets belong to one computer and are not exported.
+**An export has the paths of folders and the programs with all their arguments in it.** Read it before you give it to someone, and do not put a secret into an argument. Preset IDs, approvals and default choices stay on this computer. A saved password contributes only its credential ID to the export. If the destination store has no matching item, ArcForge asks before writing.
 
 An import adds every preset of the file or none:
 
@@ -150,7 +150,7 @@ A newer ArcForge on the same computer may have saved presets this one cannot rea
 
 ## The JSON of a preset
 
-`version` (1) and `kind` (`create` or `extract`) are required. Every other member can be left out.
+`version` and `kind` (`create` or `extract`) are required. ArcForge reads versions 1 and 2. A creation preset with a name pattern needs version 2. Clearing the pattern returns it to version 1. The transfer file around the presets stays at version 1. An older reader that understands only version 1 refuses to import a version 2 preset and preserves an existing one in Settings without using it.
 
 For both kinds:
 
@@ -180,6 +180,7 @@ For `create`:
 | `recovery_record` | RAR: percent of the archive |
 | `recovery_volumes` | RAR 5 volume sets: `{"count": N}` or `{"percent": N}` |
 | `outputs` | `one` archive, or one for `each` selected item |
+| `name_pattern` | One `{name}` with optional text on either side. Creation presets only, version 2. |
 | `gitignore` | Leave out `.git` and what `.gitignore` files name |
 | `encrypt_names` | Encrypt the listing with a password for 7z or RAR. ZIP keeps names visible. |
 
@@ -201,11 +202,49 @@ For `extract`:
 
 ### Names in a folder the preset chose
 
-A new archive from one item takes the item's name and the suffix of the format, such as `Reports.zip` or `notes.txt.zip`. Several items of one folder take the name of that folder, and other selections `Archive`. One archive for each item is named as without a preset. An extraction into a new folder uses the archive's name and `-extracted`. Nothing is replaced and no number is added: if the new archive or folder exists, the operation stops before it writes.
+On the **General** page of a creation preset, leave **Name pattern** blank to keep the usual names. To add a prefix or suffix, include `{name}` exactly once. ArcForge appends the extension for the chosen format. In the review, check the proposed name or the list of separate outputs. A filename entered in the Save panel or supplied to `afc create` takes precedence. For separate outputs, an explicit path chooses the destination folder and the pattern still names each file.
+
+For example, save this transfer file as `weekly.json`.
+
+```json
+{
+  "version": 1,
+  "presets": [{
+    "name": "Weekly",
+    "preset": {
+      "version": 2,
+      "kind": "create",
+      "format": "7z",
+      "destination": { "place": "beside" },
+      "name_pattern": "Weekly-{name}-final",
+      "password": { "use": "ask" },
+      "encrypt_names": true
+    }
+  }]
+}
+```
+
+Run these commands from a folder with the two source files. A dry run asks for no password and writes nothing. Remove `--dry-run` to create the archive. With this preset, creation asks for a password and protects the listing as well as the contents.
+
+```sh
+afc create --preset-file weekly.json --preset-destination Reports/notes.txt --dry-run
+afc create --preset-file weekly.json --preset-destination Reports/notes.txt Reports/summary.txt --dry-run
+```
+
+| Selection | Result in the destination folder |
+| --- | --- |
+| `Reports/notes.txt` | `Weekly-notes.txt-final.7z` |
+| Two files in `Reports` | `Weekly-Reports-final.7z` |
+| Files in different folders | `Weekly-Archive-final.7z` |
+| One ZIP per item for the same two reports | `Weekly-notes.txt-final.zip` and `Weekly-summary.txt-final.zip` |
+
+For the last row, choose ZIP, turn off name encryption and choose one archive for each item. With no rule, ArcForge keeps the existing numbering for duplicate input names. With a rule, two generated names that would collide on a case-insensitive system stop the plan. A pattern cannot include folders, extra braces or reserved filename characters. Each result must fit a single portable filename of at most 255 bytes including its extension. An existing output stops the operation before writing. Choose another destination or name to proceed.
+
+Extraction into a new folder uses the archive's name and `-extracted`. An existing folder still stops that operation.
 
 ## Not in a preset yet
 
-- Rules that rename files. ArcForge renames one item at a time, so there is nothing for a preset to repeat.
+- Bulk renaming of members inside an archive. A creation pattern names the output file only.
 - Password protection for TAR archives.
 - The compression methods of ZIP beyond Stored and Deflate, which ArcForge reads but does not write.
 - Choices for one path of one extraction, skipping inputs with problems, the limits of a single command and the encoding of names. They depend on the archive or the inputs at hand.
