@@ -1,4 +1,4 @@
-name: Verify extraction choices on Windows 11
+name: Verify file icon styles on Windows 11
 on:
   push:
     branches: [probe/884-icon-desktop-views]
@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - script: probe_884_windows_existing.ps1
-            evidence: windows-11-choices
+          - script: probe_884_windows_folders.ps1
+            evidence: windows-11-folders
     runs-on: windows-11-arm
     timeout-minutes: 14
     env:
@@ -26,16 +26,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $source = gh run view 50647268433 -R stokaro/arcforge --json headSha --jq '.headSha'
-          if ($LASTEXITCODE -or $source -cne 'c8c55d0c7fd27762a0d845813ea90905e1941015') { throw 'Wrong product revision.' }
-          gh run download 50647268433 -R stokaro/arcforge -n "arcforge-$env:TARGET" -D "$env:RUNNER_TEMP/kit"
+          $source = gh run view 50696125769 -R stokaro/arcforge --json headSha --jq '.headSha'
+          if ($LASTEXITCODE -or $source -cne '707d5a6357fc023b70ee2cc158ae2465a41f21b3') { throw 'Wrong product revision.' }
+          gh run download 50696125769 -R stokaro/arcforge -n "arcforge-$env:TARGET" -D "$env:RUNNER_TEMP/kit"
           if ($LASTEXITCODE) { throw "Cannot fetch the package." }
       - name: Install for the disposable user
         shell: pwsh
         run: |
           if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner only' }
           $file = "$env:RUNNER_TEMP\kit\arcforge-0.2.0-dev-$env:TARGET.msi"
-          if ((Get-FileHash $file).Hash -ne '63a76e526984ecd668647ef0966168465eec5a80185f2363e5dde04da581241e') { throw 'MSI mismatch' }
+          if ((Get-FileHash $file).Hash -ne '2e2149da4889c677f8b149a6b4bbc9193abcc014d122fccb2c30145ec6e93355') { throw 'MSI mismatch' }
           $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -PassThru -Wait
           if ($install.ExitCode) { throw "Install failed: $($install.ExitCode)" }
           ./scripts/prepare_windows_capture_driver.ps1 -ApplicationDirectory "$env:LOCALAPPDATA\Programs\ArcForge" -Target $env:TARGET
