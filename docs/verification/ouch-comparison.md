@@ -22,7 +22,9 @@ fixes it in the pull request that adds this page; with that build the same extra
 to 0.25 s of user time on both hosts. The tables keep the efa0c12f numbers;
 [after the speed work](#after-the-speed-work) has the extraction rows again
 after follow-up tasks 2 and 3, and [after all the speed work](#after-all-the-speed-work)
-all six cases with follow-up tasks 1 to 8 done.
+all six cases with follow-up tasks 1 to 8 done. The [two builds on one
+Mac](#macos-on-one-apple-silicon-runner) include the follow-up comparison
+of extraction with metadata.
 
 zstd is not part of this comparison. ouch's results also list zstd cases;
 they are left out here.
@@ -1484,16 +1486,17 @@ it. The Mac split ran at a load of 47 to 93.
 
 ### What is still open
 
-- Each create reads its archive back and flushes it before it gets its
-  name, as the contract says; ouch does neither. On the laptop that is
-  the whole gap of the ZIP create to ouch and 180 of the TAR.GZ create's
-  234 ms. The read-back of a TAR.GZ decodes on one thread, and the TAR
-  read-back of `rust` takes 331 ms.
+- The original laptop test charged verification and storage flushes
+  with the full ZIP gap and 180 of the 234 ms TAR.GZ gap. See
+  [the phase measurements](#time-spent-on-the-staged-archive) for the
+  revised TAR reader and the cost of each step.
 - The original `--preserve-metadata` path made 20.7 system calls per TAR
   entry against 8.8 without it. See [the follow-up](#restoring-modification-times-and-permissions)
   for the change to staging and handle use.
-- The TAR create keeps 121 to 132 MiB at its peak and makes 4.1 `statx`
-  per entry, and on the laptop takes 2.85 times GNU tar's time.
+- The original TAR create peaked at 121 to 132 MiB, made 4.1 `statx`
+  calls per entry and took 2.85 times GNU tar's time on the laptop.
+  [The new paging results](#tar-creation-memory) measure the ordinary
+  text command.
 - An extraction that the streamed path does not take still lists the
   archive first, so a TAR.GZ is decoded twice there: the desktop's Extract
   All and Extract Selected, `--entry`, filters, `--into`, `--flat`,
@@ -1503,7 +1506,8 @@ it. The Mac split ran at a load of 47 to 93.
 - The Deflate level table rests on two hosts and two inputs. ZIP levels 2
   and 3 were close calls on the Mac
   ([each level's encoder](#each-levels-encoder)).
-- ZIP create compresses one entry after another on one thread.
+- The original ZIP writer used one thread. See the [worker comparison](#zip-worker-counts)
+  for the files that still use that path.
 
 ### macOS arm64 with a low starting load
 
@@ -1604,6 +1608,252 @@ Checks of every output file, directory and link found no content or
 metadata discrepancies in the preserving afc extractions. Some tools
 apply a different timestamp policy, so wall time alone does not measure
 the same work. See the [runs, error cases and raw samples](ouch-comparison/linux-x86_64/preserved/README.md).
+
+## Creating archives with verification
+
+On the same Rust input tree, an ordinary TAR creation no longer builds a
+document index after verifying the output. On the smaller compiler tree,
+the CLI now creates a ZIP 45–47% faster by compressing independent members
+in parallel. Both changes keep the read-back and the flushes before
+publication. The following comparisons separate the changes to the serial
+writers from the later worker measurements. [Source revisions, commands,
+fixtures and raw samples](../../research/creation-costs/README.md).
+
+### Time spent on the staged archive
+
+These measurements compare the original release with the new TAR report
+path, buffered TAR writes and right-sized input buffers. ZIP still uses
+one thread here. Each cell shows the old and new results for ten alternating
+trials after two warm-ups. Wall and process CPU times are medians. RSS is
+the largest peak in the series. All `afc` outputs matched the independently
+checked reference bytes.
+
+| Host | Format | Wall ms | Change | CPU ms | Peak MiB | Archive bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x64 | TAR | 1568.1 → 1442.4 | -8.0% | 1420.4 → 1309.7 | 121.3 → 22.1 | 120,248,320 |
+| Linux x64 | TAR.GZ | 274.6 → 245.0 | -10.8% | 521.1 → 476.2 | 31.4 → 26.7 | 5,267,127 |
+| Linux x64 | ZIP | 486.3 → 460.9 | -5.2% | 475.5 → 453.7 | 20.9 → 21.2 | 6,307,906 |
+| macOS ARM64 | TAR | 1375.3 → 1352.9 | -1.6% | 1336.6 → 1316.2 | 132.7 → 28.7 | 120,248,320 |
+| macOS ARM64 | TAR.GZ | 159.2 → 132.9 | -16.5% | 433.5 → 403.5 | 31.5 → 29.3 | 5,266,352 |
+| macOS ARM64 | ZIP | 349.3 → 341.5 | -2.2% | 335.1 → 327.8 | 20.3 → 20.7 | 6,307,906 |
+
+A second set of builds measures the work between phase boundaries. Each
+number is a median of six trials in milliseconds, except the sync counts.
+Write includes opening the planned inputs and finishing the encoder.
+Verify reads the stage back. Open builds a browsable document. A zero in
+the TAR Open column is the time to return the report, rounded to the nearest
+tenth of a millisecond. Sync time sums all instrumented storage flushes in a
+trial, including calls within other phases. Publication gives the verified
+archive its final name. These columns overlap and omit planning and startup,
+so adding them does not give the total.
+
+| Host | Format | Write | Verify | Open | Sync calls | Sync ms | Publish |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux x64 | TAR | 820.0 → 900.0 | 50.7 → 74.0 | 142.2 → 0.0 | 3 → 5 | 171.5 → 158.7 | 0.3 → 0.2 |
+| Linux x64 | TAR.GZ | 91.1 → 84.8 | 30.1 → 29.5 | 33.1 → 0.0 | 3 → 3 | 6.9 → 7.1 | 0.3 → 0.3 |
+| Linux x64 | ZIP | 333.1 → 330.4 | 78.1 → 75.9 | 22.3 → 16.6 | 3 → 3 | 8.3 → 7.8 | 0.3 → 0.3 |
+| macOS ARM64 | TAR | 977.9 → 955.4 | 29.3 → 45.0 | 53.4 → 0.0 | 3 → 5 | 18.3 → 30.7 | 0.7 → 0.7 |
+| macOS ARM64 | TAR.GZ | 75.0 → 67.8 | 24.4 → 24.4 | 26.6 → 0.0 | 3 → 3 | 10.5 → 11.2 | 0.7 → 0.8 |
+| macOS ARM64 | ZIP | 265.6 → 266.7 | 47.4 → 45.3 | 11.8 → 8.8 | 3 → 3 | 11.5 → 10.6 | 0.7 → 0.7 |
+
+Reading back a TAR.GZ used to be followed by a second pass to open a
+document the command discarded. Removing that pass saves about 27–33 ms on
+these inputs. For large TAR files, paging the plan costs extra writes and
+two more syncs for private storage. Omitting the document recovers that time
+on both hosts. Flushing a large stage is still a significant cost on Linux.
+The writer keeps file synchronization and the same no-replace publication
+path. A partial write, changed input, failed flush, verification failure or
+competing destination must stop publication.
+
+Here is a separate comparison with ouch 0.8.3. We used two warm-ups per
+command and all six orders twice, with the same source folders and output
+volume. Values are median wall times in milliseconds. Each run checked
+contents outside the timer. These are paired development tests on busy
+hosts. They should be compared within a row, separately from the low-load
+Mac run.
+
+| Host | Format | Previous afc | New serial afc | ouch | New / ouch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Linux x64 | TAR | 1531.5 | 1434.8 | 1469.0 | 0.98× |
+| Linux x64 | TAR.GZ | 193.1 | 161.8 | 115.7 | 1.40× |
+| Linux x64 | ZIP | 467.2 | 458.1 | 386.2 | 1.19× |
+| macOS ARM64 | TAR | 1524.4 | 1494.9 | 1643.6 | 0.91× |
+| macOS ARM64 | TAR.GZ | 201.2 | 167.3 | 128.1 | 1.31× |
+| macOS ARM64 | ZIP | 441.0 | 440.6 | 408.8 | 1.08× |
+
+### TAR creation memory
+
+The largest increase used to come after verification. The CLI retained
+the original inventory while building the new document. Here is median
+resident memory in MiB at successive checkpoints for the 39,522-entry
+Rust tree, plus the largest live byte count across the report's private
+files in MiB.
+
+| Host | Old inventory | Old plan ready | Old verified | Old opened | New scan | New verified | New scratch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux x64 | 40.6 | 44.9 | 49.2 | 112.2 | 16.7 | 18.6 | 17.6 |
+| macOS ARM64 | 51.5 | 55.4 | 61.6 | 131.7 | 21.0 | 26.8 | 19.6 |
+
+The next experiment uses a deterministic synthetic tree at three sizes.
+For a million entries it has 997,999 files, 1,001 directories and 1,000
+links. Each row is a single old/new pair, including verification and
+publication. The two outputs were byte-identical. Python, GNU tar and
+bsdtar each checked the complete tree. The Linux scratch column samples
+open private files and is a lower bound. It excludes the archive being
+built beside the destination. macOS has no corresponding descriptor
+sample here. No run left temporary payloads or sessions behind.
+
+| Host | Entries | Wall s | CPU s | Peak MiB | TAR bytes | Scratch MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux x64 | 3,214 | 0.135 → 0.114 | 0.120 → 0.104 | 24.1 → 16.9 | 4,608,000 | 0.0 → 0.0 |
+| Linux x64 | 100,000 | 4.028 → 3.582 | 3.878 → 3.475 | 283.8 → 20.9 | 143,267,840 | 0.0 → 46.9 |
+| Linux x64 | 1,000,000 | 141.717 → 133.781 | 83.029 → 77.126 | 2255.9 → 17.3 | 1,432,586,240 | 722.0 → 473.2 |
+| macOS ARM64 | 3,214 | 0.108 → 0.120 | 0.084 → 0.104 | 23.8 → 17.1 | 4,608,000 | — |
+| macOS ARM64 | 100,000 | 3.041 → 3.218 | 3.004 → 3.169 | 305.8 → 20.2 | 143,267,840 | — |
+| macOS ARM64 | 1,000,000 | 138.539 → 137.836 | 58.467 → 56.036 | 2582.2 → 20.8 | 1,432,586,240 | — |
+
+Peak memory at one million entries fell from more than 2 GiB to 17–21 MiB.
+The trade-off is temporary disk space. The writer streams plan and
+verification records through private pages. It retains page seals, active
+directory state and warnings. Selecting a source that could contain
+scratch storage disables spilling. [Memory bounds and exceptional
+cases](../architecture.md#plan-once-and-verify-the-stage) explain why these
+measurements are not a process-wide memory cap. The desktop, JSON, filters,
+presets and post-creation commands still use the full plan.
+
+### ZIP worker counts
+
+The serial baseline here includes the earlier buffer changes. Values are
+median wall times in milliseconds. Each row used two warm-ups and ten
+measured orders, shuffled with a fixed seed. We repeated the tiny case
+with 100 measured orders because startup noise dominated the short Linux
+runs. Both samples are in the raw results. Max is six workers on Linux and
+eight on the Mac. The setting is an upper bound. Single and tiny jobs
+always use the serial path. Change compares Max with the previous serial
+writer.
+
+| Host | Input | Old | 1 | 2 | 4 | Max | ouch | Change | Max / ouch |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux x64 | compiler | 468.34 | 471.40 | 333.45 | 272.85 | 259.34 | 390.88 | -44.6% | 0.66× |
+| Linux x64 | mixed | 197.44 | 193.14 | 181.45 | 150.47 | 175.65 | 169.13 | -11.0% | 1.04× |
+| Linux x64 | noise | 366.40 | 370.53 | 205.45 | 128.88 | 110.73 | 325.48 | -69.8% | 0.34× |
+| Linux x64 | single | 293.60 | 289.69 | 285.69 | 289.60 | 298.19 | 270.87 | +1.6% | 1.10× |
+| Linux x64 | tiny | 9.49 | 9.55 | 9.47 | 9.46 | 9.45 | 3.11 | -0.4% | 3.04× |
+| macOS ARM64 | compiler | 352.77 | 355.63 | 239.15 | 204.78 | 187.32 | 319.99 | -46.9% | 0.59× |
+| macOS ARM64 | mixed | 113.83 | 112.95 | 93.10 | 84.37 | 79.85 | 101.79 | -29.9% | 0.78× |
+| macOS ARM64 | noise | 245.09 | 240.97 | 133.55 | 87.89 | 68.52 | 236.76 | -72.0% | 0.29× |
+| macOS ARM64 | single | 199.65 | 200.28 | 196.86 | 192.46 | 199.66 | 181.18 | +0.0% | 1.10× |
+| macOS ARM64 | tiny | 17.35 | 17.29 | 17.26 | 17.12 | 17.41 | 6.98 | +0.4% | 2.49× |
+
+| Host | Input | CPU ms, old → Max | Peak MiB, old → Max | ZIP bytes | Private bytes, Max | Stage + private bytes, Max |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x64 | compiler | 456.7 → 528.8 | 25.3 → 25.3 | 6,307,906 | 509 | 6,308,415 |
+| Linux x64 | mixed | 178.4 → 190.5 | 31.5 → 31.5 | 6,777,204 | 823 | 6,778,027 |
+| Linux x64 | noise | 348.6 → 441.6 | 31.5 → 31.5 | 16,791,176 | 823 | 16,791,709 |
+| Linux x64 | single | 278.8 → 278.6 | 52.6 → 52.6 | 12,587,025 | 533 | 12,587,558 |
+| Linux x64 | tiny | 7.2 → 7.2 | 21.1 → 21.1 | 812 | 823 | 1,635 |
+| macOS ARM64 | compiler | 340.5 → 427.4 | 20.7 → 25.6 | 6,307,906 | 1,395 | 6,308,827 |
+| macOS ARM64 | mixed | 100.5 → 115.9 | 15.1 → 23.4 | 6,777,204 | 654 | 6,777,858 |
+| macOS ARM64 | noise | 231.9 → 311.5 | 14.9 → 31.1 | 16,791,176 | 654 | 16,792,121 |
+| macOS ARM64 | single | 185.3 → 183.8 | 15.0 → 14.9 | 12,587,025 | 945 | 12,587,970 |
+| macOS ARM64 | tiny | 9.4 → 9.3 | 14.7 → 14.5 | 812 | 945 | 1,757 |
+
+CPU is the median of user plus system time. RSS is the largest measured
+peak. The last two columns come from a separate 2 ms sampling pass over
+named files. They show logical sizes, including the final ZIP in the last
+column. Short-lived files can fall between samples. Workers hold their
+payloads in memory.
+
+The compiler tree scales on both hosts. Independent incompressible files
+benefit too. The mixed tree contains two files over the 2 MiB worker
+limit. They drain the queue and stream through the writer. Four workers
+beat six here on Linux. At the maximum the mixed case took 4% longer than
+ouch on Linux. One large member has no independent work, and process
+startup and verification still make very small archives slower than ouch.
+The writer does not change compression levels or omit verification to
+close those gaps.
+
+All `afc` worker counts produced the same bytes as the serial release for
+each input. Python checked the inventory, supported metadata and contents,
+and Info-ZIP tested the archives. A separate 65,537-entry ZIP crossed the
+classic count limit on both hosts. Both writers produced the same
+10,531,309 bytes, the ZIP64 count fields agreed, and classic mode refused to
+publish the file. [How the writer bounds the queue](../architecture.md#zip-compression-in-input-order).
+
+## Extracting with read-ahead
+
+A second thread can now inflate a ZIP entry while the extraction loop
+writes an earlier one. The [reader](../architecture.md#zip-extraction-read-ahead)
+only uses the result after matching the complete compressed payload from
+the current read. This costs a second read of eligible compressed data.
+Small files stay on the serial path.
+
+On Linux x86_64 the [six-case run](ouch-comparison/linux-x86_64/ordered/README.md)
+at `83224c202` used 399 hyperfine samples. Times below are means in
+milliseconds, including startup. All three preserving runs kept the
+supported modification times and modes of every file and directory.
+The ratio compares that afc run to the regular ouch command.
+
+| Format | afc default | afc with metadata | ouch | Ratio | Calls with metadata |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TAR | 2,205.0 | 2,577.5 | 2,852.3 | 0.904 | 427,699 |
+| TAR.GZ | 142.8 | 177.8 | 212.3 | 0.838 | 32,241 |
+| ZIP | 207.9 | 278.0 | 269.5 | 1.031 | 67,412 |
+
+For a closer look at ZIP, we ran the same bytes in
+[72 groups](ouch-comparison/linux-x86_64/ordered/README.md#isolating-the-zip-worker)
+balanced across every command order. The preserving run fell from
+289.1 to 268.9 ms, a 7.0% improvement. Ouch took 268.2 ms. The ratio
+was 1.003 with a paired 95% interval of 0.987–1.019. That comparison
+does not establish which command is faster. Ouch retained the modes
+but differed on 2,487 timestamps in this ZIP.
+
+## macOS on one Apple silicon runner
+
+We measured the [two builds on a single Mac](ouch-comparison/macos-arm64/ordered/README.md)
+for [#887](https://github.com/stokaro/arcforge/issues/887). The original
+M3 Pro was busy, so the baseline and the update both ran on a virtual M1
+with three CPUs, 7 GiB of RAM and macOS 26.7.3. APFS enforced ownership.
+The Rust 1.65.0 input inventories, ouch 0.8.3 and hyperfine 2.0.0 matched
+the physical machine. All 23 case starts had a one-minute load below 3.
+No build process appeared in the CPU samples.
+
+These are wall medians in milliseconds from the
+[first updated pass](ouch-comparison/macos-arm64/ordered/ordered/README.md).
+The metadata column restores the supported modification times and modes.
+For each format all readers used one archive. The system columns use
+bsdtar, Zip and UnZip, with the regular command first.
+
+| Workload | afc | With metadata | ouch | ouch quiet | System | System quiet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Create TAR | 1,438.2 | — | 1,955.3 | 1,595.9 | 1,540.8 | 2,071.2 |
+| Extract TAR | 6,288.4 | 8,307.4 | 9,030.7 | 9,179.7 | 7,432.7 | 7,282.7 |
+| Create TAR.GZ | 219.2 | — | 173.7 | 161.7 | 644.8 | 628.8 |
+| Extract TAR.GZ | 395.7 | 611.9 | 679.6 | 577.4 | 485.2 | 480.1 |
+| Create ZIP | 402.8 | — | 482.4 | 406.7 | 633.0 | 648.4 |
+| Extract ZIP | 480.1 | 752.1 | 595.0 | 639.2 | 784.3 | 597.0 |
+
+ZIP creation improved in both passes. TAR.GZ creation still took 1.26×
+and 1.16× as long as ordinary ouch. For TAR and TAR.GZ, bsdtar restored
+metadata faster than afc on both passes. Preserving ZIP extraction took
+1.26× and 1.08× as long as ordinary ouch. Only afc with metadata and
+UnZip reproduced every checked ZIP time and mode. Ouch differed on 2,487
+times. All commands reproduced the contents and link targets.
+
+[Repeated measurements](ouch-comparison/macos-arm64/ordered/README.md#variability)
+show considerable variation even on this otherwise idle runner. The same
+ouch binary took 132.8 to 201.0 ms to create TAR.GZ across the passes.
+A second job [alternated commands on a single Mac](ouch-comparison/macos-arm64/ordered/alternating.md)
+for 258 more timings. Both builds and ouch matched the first job
+byte for byte. Each extraction used one fixed archive per format.
+The update created ZIP faster in 12 of 12 rounds and restored metadata
+faster in 29 of 30 rounds. TAR.GZ creation still took 1.21 times as
+long as ouch. For default TAR.GZ extraction the paired median ratio
+was 1.033, with four wins in ten rounds. The 40% increase in the first
+passes did not repeat. Ouch matched ZIP file times in this job but
+differed on all 324 directory times. See the
+[four-file check](ouch-comparison/macos-arm64/ordered/alternating.md#a-four-file-timestamp-check)
+for the effect of ZIP timestamps.
 
 ## Reproduce
 

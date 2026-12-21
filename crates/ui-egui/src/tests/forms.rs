@@ -1200,6 +1200,8 @@ fn explorer_archive_icons_switch_back_without_changing_the_default_app() {
                     panic!("expected a menu")
                 };
                 assert_eq!(options, ["Documents", "Zipped folders"]);
+                use crate::ArchiveIconStyle::{Documents, ZippedFolders};
+                assert_eq!(item.icon_choices.unwrap(), [Documents, ZippedFolders]);
                 return selected;
             }
             assert!(Instant::now() < until, "{}", item.detail);

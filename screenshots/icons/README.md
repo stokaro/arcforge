@@ -76,6 +76,70 @@ existing default app to display the new icons. The style control applies
 to a per-user installation. Portable and machine-wide installations explain
 why the control is unavailable.
 
+### Live previews in Windows Settings
+
+| Folders on first open | Documents highlighted | Escape restores folders |
+| --- | --- | --- |
+| [![ZIP, 7z, and TAR folders](windows/16-folder-samples.png)](windows/16-folder-samples.png) | [![Documents in the open list](windows/17-document-preview.png)](windows/17-document-preview.png) | [![After Escape](windows/18-preview-canceled.png)](windows/18-preview-canceled.png) |
+| **After restarting** | **Folders highlighted** | **After Enter** |
+| [![Documents after restart](windows/19-document-samples.png)](windows/19-document-samples.png) | [![Folders in the open list](windows/20-folder-preview.png)](windows/20-folder-preview.png) | [![Folders after Enter](windows/21-folder-confirmed.png)](windows/21-folder-confirmed.png) |
+
+1. Install the per-user MSI on a clean Windows desktop. Open the synthetic
+   `Studio Pack.zip`, open Settings with Ctrl+, and select Formats.
+2. Tab to **File Explorer icons**. Press Alt+Down, then Home. The ZIP, 7z,
+   and TAR samples should change without changing Explorer. Press Escape.
+   Reopen the list, press Home, then Enter. Quit and relaunch.
+3. Return to Formats. Use End in the open list to preview folders, cancel,
+   then repeat and confirm. Narrow the window. The [compact
+   layout](windows/22-compact.png) puts the samples below the explanation.
+
+The [build and first replay](https://github.com/stokaro/arcforge/actions/runs/50708277657)
+used the app at [`312dd6369`](https://github.com/stokaro/arcforge/commit/312dd63699fa17b9e6359fd93dbc6cb5ad802dc1).
+The [second replay](https://github.com/stokaro/arcforge/actions/runs/50710400968)
+verified the same MSI by SHA-256. Its [driver](https://github.com/stokaro/arcforge/blob/ee68ce03a4fc366bc7283460580f343b6f683f50/scripts/probe_archive_previews.ps1)
+captured the composited Settings frame directly, including native chrome.
+These unedited images come from Windows 11 25H2 ARM64 build 26200.10251
+at 96 dpi in light mode. The normal window measured 755 × 538 pixels and
+the narrower one 522 × 611. Each sample measured 48 × 48. Across 11 frames
+all 45,813 opaque pixels matched the corresponding 48 px exports exactly.
+The replay checked both directions, including each canceled change,
+all 56 icon groups and opening commands, and all 78 associations.
+This setting is specific to Windows. The macOS and Linux surfaces above
+and below are unchanged.
+
+### Mouse previews at three display scales
+
+| Point at Documents, 125% | Point at Zipped folders, 125% | Compact window, 150% |
+| --- | --- | --- |
+| [![Document samples while folders are saved](windows/23-hover-documents.png)](windows/23-hover-documents.png) | [![Folder samples while documents are saved](windows/24-hover-folders.png)](windows/24-hover-folders.png) | [![Three samples below the description](windows/25-compact-150.png)](windows/25-compact-150.png) |
+
+Open the list as above and move the pointer to the other row without clicking.
+The highlighted row drives all three samples. The field above it still shows
+the saved style. Press Escape to return to the saved set. Repeat from the
+other style, then narrow the window. The desktop capture includes the native
+window frame and open list. The system pointer itself is absent.
+
+These are unedited light-mode captures from Windows 11 25H2 ARM64 build
+26200.10251. The [installer build](https://github.com/stokaro/arcforge/actions/runs/50725451525)
+at [`c053d1953`](https://github.com/stokaro/arcforge/commit/c053d195316f5d2d52e5e9043cdf50b1364a32a8)
+uses the same Windows form, icon resources and MSI rules as
+[`2406808b3`](https://github.com/stokaro/arcforge/commit/2406808b3a8f7ec235a8ea07119a3367cd108751).
+The first replay stopped at a focus query after building the installer.
+The [updated driver](https://github.com/stokaro/arcforge/blob/18aa0236577e4a8488e38690e888a03deac39f38/scripts/probe_archive_previews.ps1)
+used the MSI with SHA-256 `7534843dd0f687b1b3576d164d6c250ade89a68911c5a92df961888cc71014b2`.
+
+| Scale | Normal window (px) | Compact window (px) | Icon (px) | Opaque pixels matched |
+| --- | --- | --- | --- | --- |
+| [100%](https://github.com/stokaro/arcforge/actions/runs/50727637338/job/156534005123) | 755 × 538 | 522 × 571 | 48 | 62,559 / 62,559 |
+| [125%](https://github.com/stokaro/arcforge/actions/runs/50728060790) | 862 × 714 | 654 × 714 | 60 | 99,738 / 99,738 |
+| [150%](https://github.com/stokaro/arcforge/actions/runs/50728060790) | 1,079 × 891 | 786 × 858 | 72 | 142,344 / 142,344 |
+
+At each scale, compare the three native icon rectangles in each of 15 frames
+with the ZIP, 7z, and TAR exports at the same size. Check the installed icon
+groups during hover and after Escape, then verify both committed styles and
+the original opening commands and associations. An earlier 125% run lost
+focus to Windows setup. The table uses the clean rerun.
+
 ### Windows document icons and system surfaces
 
 Scenes 01–09 predate the style choice. They show the Documents design,

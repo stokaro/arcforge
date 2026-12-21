@@ -417,6 +417,22 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// The native list moves its highlight on hover without notifying the
+    /// combo's parent. Read the new index after the list handles the move.
+    /// Only a choice notification can commit a setting.
+    pub(super) fn follow_pointer(&self) {
+        for row in &self.rows().controls {
+            if let Kind::Choice {
+                previews: Some(samples),
+                ..
+            } = &row.kind
+                && row.control.send(CB_GETDROPPEDSTATE, 0, 0) != 0
+            {
+                samples.follow(row.control);
+            }
+        }
+    }
+
     /// Give a control the keyboard, as the Tab key does.
     pub(super) fn focus(&self, control: Control) {
         let dialog = Control(self.dialog.get());
@@ -680,8 +696,17 @@ impl<'a> Session<'a> {
                     item: table.selected(),
                 });
             }
-            (Kind::Choice { selected, .. }, ..) => {
-                if let Some(option) = self.chosen(control, code, selected) {
+            (
+                Kind::Choice {
+                    selected, previews, ..
+                },
+                ..,
+            ) => {
+                let chosen = self.chosen(control, code, selected);
+                if let Some(samples) = previews {
+                    samples.follow(control);
+                }
+                if let Some(option) = chosen {
                     self.tell(FormEvent::Choose { row: key, option });
                 }
             }

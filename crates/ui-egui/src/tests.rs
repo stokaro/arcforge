@@ -4614,6 +4614,7 @@ fn retry_stalled_paged_preview(path: PathBuf, content: &[u8]) {
     assert!(workspace.worker.as_ref().unwrap().preview_waits());
     assert!(workspace.stop_preview_read());
     let page_size = arcforge_core::archive::PREVIEW_WINDOW_BYTES;
+    let latest = jobs::open_hold::arm_first(document.source.path());
     workspace.load_range_page(document, 0, None, page_size as u64, &context);
     assert!(workspace.worker.as_ref().unwrap().preview_waits());
 
@@ -4621,16 +4622,21 @@ fn retry_stalled_paged_preview(path: PathBuf, content: &[u8]) {
     // first canceled worker is still at its checkpoint.
     second.release();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while workspace.current.is_some() && Instant::now() < deadline {
+    while latest.held().is_none() && Instant::now() < deadline {
         workspace.poll();
         std::thread::sleep(Duration::from_millis(2));
     }
-    let finished = workspace.current.is_none();
+    let started = latest.held().is_some();
+    latest.release();
+    if !started {
+        first.release();
+        panic!("the latest preview did not start when one slot opened");
+    }
+    // The slot deadline measures scheduling. Verifying a page of the
+    // 64 MiB deflated file requires reading the whole entry in a debug
+    // build. Keep the first worker held until that work finishes too.
+    finish_job(&mut workspace);
     first.release();
-    assert!(
-        finished,
-        "the latest preview did not start when one slot opened"
-    );
     let page = workspace
         .range_preview
         .as_ref()

@@ -30,6 +30,11 @@ use super::{
     ZipInputPermissions, ZipReplacementMetadata,
 };
 
+pub(super) mod record;
+mod sorted;
+pub(super) mod tape;
+mod wide;
+
 /// The largest file a classic ZIP entry holds.
 pub const MAX_CLASSIC_FILE_BYTES: u64 = u32::MAX as u64 - 1;
 
@@ -90,7 +95,7 @@ impl PartialEq for InputFolder {
 impl Eq for InputFolder {}
 
 #[cfg(windows)]
-type InputIdentity = arcforge_platform_fs::FileIdentity;
+type InputIdentity = (u64, [u8; 16]);
 #[cfg(not(windows))]
 type InputIdentity = (u64, u64);
 
@@ -143,7 +148,7 @@ impl InputStamp {
         #[cfg(windows)]
         return Ok(Self::new(
             metadata,
-            arcforge_platform_fs::input_file_identity(file)?,
+            arcforge_platform_fs::input_file_identity(file)?.parts(),
             arcforge_platform_fs::file_change_time(file)
                 .ok()
                 .map(|time| (time, 0)),
@@ -186,7 +191,7 @@ impl InputStamp {
 
     pub(super) fn review_identity(self) -> (u64, [u8; 16]) {
         #[cfg(windows)]
-        return self.identity.parts();
+        return self.identity;
         #[cfg(not(windows))]
         (self.identity.0, u128::from(self.identity.1).to_le_bytes())
     }
@@ -820,29 +825,7 @@ impl PlannedInput {
     /// sentence, or `None`.
     pub fn link_warning(&self) -> Option<String> {
         let link = self.link.as_ref()?;
-        let (path, target) = (&self.path, &link.target);
-        Some(match link.warning? {
-            LinkWarning::Absolute => format!(
-                "{path:?} is a link to the absolute path {target:?}. It is stored as it is, as tar \
-                 stores it, so the archive shows a path of this computer. ArcForge's extraction \
-                 does not create it as a link; other tools may, and it then points to that path \
-                 on their system."
-            ),
-            LinkWarning::Outside => format!(
-                "{path:?} is a link to {target:?}, which leads out of the archive. It is stored as \
-                 it is, as tar stores it. ArcForge's extraction does not create it as a link; \
-                 other tools may, and it then points outside the folder they extract into."
-            ),
-            LinkWarning::AfterName => format!(
-                "{path:?} is a link to {target:?}, which has `..` after a folder name. It is \
-                 stored as it is, as tar stores it. ArcForge's extraction does not create it as \
-                 a link, since another link in that folder's place could lead it elsewhere; \
-                 other tools may."
-            ),
-            LinkWarning::NotInArchive => {
-                format!("{path:?} is a link to {target:?}, which is not in the archive.")
-            }
-        })
+        link.message(&self.path)
     }
 
     /// Whether a format that does not store links leaves this link out
@@ -900,6 +883,34 @@ pub struct PlannedLink {
     pub target: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<LinkWarning>,
+}
+
+impl PlannedLink {
+    fn message(&self, path: &str) -> Option<String> {
+        let target = &self.target;
+        Some(match self.warning? {
+            LinkWarning::Absolute => format!(
+                "{path:?} is a link to the absolute path {target:?}. It is stored as it is, as tar \
+                 stores it, so the archive shows a path of this computer. ArcForge's extraction \
+                 does not create it as a link; other tools may, and it then points to that path \
+                 on their system."
+            ),
+            LinkWarning::Outside => format!(
+                "{path:?} is a link to {target:?}, which leads out of the archive. It is stored as \
+                 it is, as tar stores it. ArcForge's extraction does not create it as a link; \
+                 other tools may, and it then points outside the folder they extract into."
+            ),
+            LinkWarning::AfterName => format!(
+                "{path:?} is a link to {target:?}, which has `..` after a folder name. It is \
+                 stored as it is, as tar stores it. ArcForge's extraction does not create it as \
+                 a link, since another link in that folder's place could lead it elsewhere; \
+                 other tools may."
+            ),
+            LinkWarning::NotInArchive => {
+                format!("{path:?} is a link to {target:?}, which is not in the archive.")
+            }
+        })
+    }
 }
 
 /// Why a stored link needs the user's attention. The first three are links
@@ -1248,6 +1259,34 @@ pub fn plan_filtered_archive_inputs(
     ))
 }
 
+/// Use the same portable names, collision decisions and no-follow
+/// inspection as an interactive plan. No filtering, edits or selection
+/// review can change the set once this scan has completed.
+pub(super) fn scan_new_disk(
+    sources: &[PathBuf],
+    limits: &InputLimits,
+    cancel: &CancellationToken,
+    spill: bool,
+    accept: &mut dyn FnMut(PlannedInput) -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    super::capabilities::require_creating()?;
+    cancel.check()?;
+    let children = creation_roots(sources, limits.max_items)?;
+    let zone = TimeZone::system();
+    let mut planner = Planner::new(
+        Index::default(),
+        UpdateMode::AddReplace,
+        &zone,
+        limits,
+        cancel,
+    );
+    planner.store_links = true;
+    planner.accept = Some(accept);
+    planner.spill_children = spill;
+    planner.visit("", children, None)?;
+    planner.emit()
+}
+
 /// Plan each selected root in its own archive namespace, with one shared
 /// scan budget. The native paths remain tied to the displayed plans. With
 /// `files_only`, for one single-file stream per root, a selected folder is
@@ -1368,7 +1407,7 @@ pub(super) fn plan_inputs_in(
         let folder = planner.read_children(&source, location, &metadata)?;
         planner.read.insert(portable_collision_key(&destination));
         planner.roots = vec![source.clone()];
-        planner.visit(&destination, folder.children, Some(&folder.directory))?;
+        planner.visit_children(&destination, &source, folder.children, &folder.directory)?;
         verify_disk_folder_path(&source, location, &metadata, folder.stamp)?;
         planner.delete_missing(snapshot, edits, &destination)?;
     } else {
@@ -1587,7 +1626,7 @@ pub(super) fn read_disk_link(
         };
         Ok(DiskLink::Symbolic(
             target,
-            InputStamp::new(metadata, identity, None),
+            InputStamp::new(metadata, identity.parts(), None),
         ))
     }
     #[cfg(not(windows))]
@@ -1745,7 +1784,7 @@ fn verify_disk_folder_path(
 
 struct DiskFolder {
     directory: Dir,
-    children: Vec<(OsString, PathBuf)>,
+    children: wide::Children,
     stamp: InputStamp,
 }
 
@@ -1798,21 +1837,22 @@ fn collect_children(
     mut entries: impl Iterator<Item = io::Result<(OsString, PathBuf)>>,
     remaining: usize,
     cancel: &CancellationToken,
-) -> Result<Vec<(OsString, PathBuf)>, ArchiveError> {
-    let mut children = Vec::new();
+    spill: bool,
+) -> Result<wide::Children, ArchiveError> {
+    let mut children = wide::Collector::new(spill);
+    let mut left = remaining;
     loop {
         cancel.check()?;
         let entry = entries.next();
         cancel.check()?;
         let Some(entry) = entry else { break };
-        if children.len() == remaining {
-            return Err(input_item_limit());
-        }
-        children.push(entry.map_err(|error| directory_read_error(folder, error))?);
+        left = left.checked_sub(1).ok_or_else(input_item_limit)?;
+        children.push(
+            entry.map_err(|error| directory_read_error(folder, error))?,
+            cancel,
+        )?;
     }
-    children.sort();
-    cancel.check()?;
-    Ok(children)
+    children.finish(cancel)
 }
 
 fn join(parent: &str, name: &str) -> String {
@@ -2030,6 +2070,8 @@ struct Planner<'a> {
     path_limits: ExtractionLimits,
     cancel: &'a CancellationToken,
     visited: usize,
+    spill_children: bool,
+    accept: Option<&'a mut dyn FnMut(PlannedInput) -> Result<(), ArchiveError>>,
     items: Vec<PlannedInput>,
     /// Portable keys of every disk item the scan found, planned or skipped.
     found: BTreeSet<String>,
@@ -2061,6 +2103,8 @@ impl<'a> Planner<'a> {
             path_limits: ExtractionLimits::default(),
             cancel,
             visited: 0,
+            spill_children: false,
+            accept: None,
             items: Vec::new(),
             found: BTreeSet::new(),
             read: BTreeSet::new(),
@@ -2147,6 +2191,7 @@ impl<'a> Planner<'a> {
             entries,
             self.limits.max_items - self.visited,
             self.cancel,
+            self.spill_children,
         )?;
         verify_disk_folder_path(folder, location, expected, stamp)?;
         Ok(DiskFolder {
@@ -2223,6 +2268,50 @@ impl<'a> Planner<'a> {
         Ok(resolved)
     }
 
+    fn emit(&mut self) -> Result<(), ArchiveError> {
+        if let Some(accept) = &mut self.accept {
+            for item in self.items.drain(..) {
+                accept(item)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit_children(
+        &mut self,
+        parent: &str,
+        folder: &Path,
+        children: wide::Children,
+        directory: &Dir,
+    ) -> Result<(), ArchiveError> {
+        match children {
+            wide::Children::Listed(children) => self.visit(parent, children, Some(directory)),
+            wide::Children::Wide(rows, count) => {
+                // read_children limited the entire sibling set to the
+                // remaining item budget before we enter any subfolder.
+                self.visited += count;
+                for child in rows.rows()? {
+                    self.cancel.check()?;
+                    let child = child?;
+                    let source = folder.join(&child.name);
+                    let location = DiskLocation::at(Some(directory), &child.name);
+                    let (path, skip) = match child.name.to_str() {
+                        Some(name) => (
+                            join(parent, &name.nfc().collect::<String>()),
+                            child.duplicate.then_some(InputSkip::Duplicate),
+                        ),
+                        None => (
+                            join(parent, &child.name.to_string_lossy()),
+                            Some(InputSkip::NameNotUnicode),
+                        ),
+                    };
+                    self.visit_named(path, source, location, skip)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// Plan the disk items `children` as the contents of the archive folder
     /// `parent`, which is empty for the root.
     fn visit(
@@ -2248,6 +2337,7 @@ impl<'a> Planner<'a> {
                         .metadata(&source)
                         .is_ok_and(|metadata| metadata.is_dir());
                     self.skip(path, source, is_folder, InputSkip::NameNotUnicode);
+                    self.emit()?;
                 }
             }
         }
@@ -2261,17 +2351,35 @@ impl<'a> Planner<'a> {
             let location = DiskLocation::at(directory, &name);
             let key = portable_collision_key(&path);
             let duplicate = uses[&key] > 1;
-            self.found.insert(key);
-            if duplicate {
-                let is_folder = location
-                    .metadata(&source)
-                    .is_ok_and(|metadata| metadata.is_dir());
-                self.skip(path, source, is_folder, InputSkip::Duplicate);
-            } else {
-                self.visit_one(path, source, location)?;
+            if self.mode == UpdateMode::Synchronize {
+                self.found.insert(key);
             }
+            self.visit_named(
+                path,
+                source,
+                location,
+                duplicate.then_some(InputSkip::Duplicate),
+            )?;
         }
         Ok(())
+    }
+
+    fn visit_named(
+        &mut self,
+        path: String,
+        source: PathBuf,
+        location: DiskLocation<'_>,
+        skip: Option<InputSkip>,
+    ) -> Result<(), ArchiveError> {
+        if let Some(reason) = skip {
+            let is_folder = location
+                .metadata(&source)
+                .is_ok_and(|metadata| metadata.is_dir());
+            self.skip(path, source, is_folder, reason);
+        } else {
+            self.visit_one(path, source, location)?;
+        }
+        self.emit()
     }
 
     fn visit_one(
@@ -2364,7 +2472,9 @@ impl<'a> Planner<'a> {
             }
             Err(error) => return Err(error),
         };
-        self.read.insert(portable_collision_key(&path));
+        if self.mode == UpdateMode::Synchronize {
+            self.read.insert(portable_collision_key(&path));
+        }
         let staged = (action == InputAction::Add)
             .then(|| StagedInput::new(source.clone(), metadata, self.zone, folder.stamp));
         self.items.push(PlannedInput {
@@ -2379,7 +2489,8 @@ impl<'a> Planner<'a> {
             staged,
             modified: staged_time(modified_time(metadata)),
         });
-        self.visit(&path, folder.children, Some(&folder.directory))?;
+        self.emit()?;
+        self.visit_children(&path, &source, folder.children, &folder.directory)?;
         verify_disk_folder_path(&source, location, metadata, folder.stamp)
     }
 
@@ -2787,7 +2898,7 @@ mod child_scan_tests {
             reads.set(next);
             Some(Ok((OsString::from("item"), PathBuf::from("item"))))
         });
-        let result = collect_children(Path::new("."), entries, 2, &CancellationToken::new());
+        let result = collect_children(Path::new("."), entries, 2, &CancellationToken::new(), true);
         assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
         assert_eq!(reads.get(), 3);
     }
@@ -2837,8 +2948,10 @@ mod child_scan_tests {
         let projected = scratch.0.join("absent");
 
         assert!(!projected.exists());
-        let children = folder
-            .children
+        let super::wide::Children::Listed(listed) = folder.children else {
+            panic!("a reviewed directory spilled")
+        };
+        let children = listed
             .into_iter()
             .map(|(name, _)| {
                 let path = projected.join(&name);
@@ -2873,8 +2986,8 @@ mod child_scan_tests {
         let cancel = CancellationToken::new();
         cancel.cancel();
         let entries = std::iter::from_fn(|| panic!("a canceled scan read its input"));
-        let result = collect_children(Path::new("."), entries, 2, &cancel);
-        assert_eq!(result, Err(ArchiveError::Cancelled));
+        let result = collect_children(Path::new("."), entries, 2, &cancel, true);
+        assert!(matches!(result, Err(ArchiveError::Cancelled)));
     }
 
     #[test]
@@ -2886,8 +2999,8 @@ mod child_scan_tests {
                 cancel.cancel();
                 None
             }));
-        let result = collect_children(Path::new("."), entries, 1, &cancel);
-        assert_eq!(result, Err(ArchiveError::Cancelled));
+        let result = collect_children(Path::new("."), entries, 1, &cancel, true);
+        assert!(matches!(result, Err(ArchiveError::Cancelled)));
     }
 }
 

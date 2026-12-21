@@ -29,7 +29,7 @@ use super::parse::{Member, Role};
 const SPILL_AT: u64 = 64 * 1024 * 1024;
 
 /// Written bytes between two checks of the volume's free space.
-pub(super) const SPACE_CHECK: u64 = 32 * 1024 * 1024;
+pub(in crate::archive) const SPACE_CHECK: u64 = 32 * 1024 * 1024;
 
 #[cfg(test)]
 thread_local! {

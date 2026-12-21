@@ -176,7 +176,20 @@ impl<F: Write + OnVolume> Write for SpaceChecked<F> {
                 return Err(io::Error::other(space.shortage(None)));
             }
         }
+        #[cfg(test)]
+        let bytes = match test_space::WRITE_LEFT.get() {
+            Some(0) if !bytes.is_empty() => {
+                test_space::WRITE_LEFT.set(None);
+                return Err(io::Error::other("test failure after a partial write"));
+            }
+            Some(left) => &bytes[..bytes.len().min(left)],
+            None => bytes,
+        };
         let written = self.file.write(bytes)?;
+        #[cfg(test)]
+        if let Some(left) = test_space::WRITE_LEFT.get() {
+            test_space::WRITE_LEFT.set(Some(left - written));
+        }
         self.unchecked = self.unchecked.saturating_add(written as u64);
         Ok(written)
     }
@@ -330,6 +343,7 @@ pub(crate) mod test_space {
 
     thread_local! {
         static SPACE: Cell<Option<u64>> = const { Cell::new(None) };
+        pub(crate) static WRITE_LEFT: Cell<Option<usize>> = const { Cell::new(None) };
     }
 
     pub(crate) fn get() -> Option<Space> {

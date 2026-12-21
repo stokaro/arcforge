@@ -155,6 +155,8 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p test_benchmark_ouch_comparison.py -v
       - name: Test the Shortcuts VM check's case table, shortcuts and report
         run: python3 -B -m unittest discover -s scripts -p test_check_shortcuts_vm.py -v
+      - name: Test the pinned Linux CLI interruption runtime
+        run: python3 -B -m unittest discover -s scripts -p test_verify_linux_cli_interruption.py -v
       - name: Test the independent ZIP editor acceptance checks
         run: python3 -B -m unittest discover -s xtask/src/gui_capture -p test_verify_editor_extraction.py -v
       - name: Generate native matrix

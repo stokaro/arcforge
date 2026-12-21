@@ -1748,6 +1748,19 @@ inputs, `--max-read-bytes` bounds output verification reads and
 `--time-limit-seconds` sets the cooperative write and verification
 deadline; each changes one value of the chosen profile.
 
+When creating a ZIP, ArcForge can compress several files at a time. Files
+still appear in the same order. Only unencrypted Deflate can use multiple
+workers. It uses up to eight, subject to the available CPUs and memory. Set
+`ARCFORGE_ZIP_THREADS=1` for one writer with no compression workers. A
+higher value sets a ceiling. Large individual files stream through the
+writer. Very small jobs also run on one thread.
+
+When creating a TAR, the ordinary text command can move parts of a large
+input list to temporary storage. Leave room both there and beside the
+destination. The command still reads the new archive back before giving it
+the requested name. The [creation design](architecture.md#creating-zip-and-tar-archives)
+describes which options require a full plan and how the writer limits memory.
+
 Each file is reopened and checked against the planned identity, size and
 modification time. A ZIP or TAR create opens each planned folder once, in the
 folder that holds it and without following a link, checks that it is the
@@ -2684,6 +2697,12 @@ Classic-ZIP, encryption, method, extra-field and size limits are the same as Sav
 ## Extraction
 
 `extract_archive` and `extract_archive_with` are shared by the GUI and CLI. It supports files in the [methods ArcForge reads](#methods), encrypted ones with their password, empty directory records and symbolic links in the currently supported single-disk ZIP/ZIP64 layout. The source remains read-only. All entries are selected by default; repeated CLI `--entry ID` values select explicit ordinals, and a selected directory includes its interpreted descendants. The core deduplicates overlapping selections by ID; duplicate explicit CLI `--entry` options are rejected as usage errors. Archive-relative paths are preserved. The desktop expands synthetic outline folders on the worker, including their real descendant IDs.
+
+When extracting many files to a new folder, ArcForge can start inflating
+some ZIP entries on a second thread while it writes earlier files.
+[Read-ahead](architecture.md#zip-extraction-read-ahead) preserves the
+order of conflict decisions and the same checks on each file. It does
+not apply to encrypted entries or to extraction into an existing folder.
 
 ### Preflight and destination
 

@@ -179,6 +179,7 @@ impl ArchiveWorkspace {
                     label: "Commands".into(),
                     detail: String::new(),
                     keywords: &[],
+                    icon_choices: None,
                     enabled: true,
                     control: Control::Table(Table {
                         columns: vec![

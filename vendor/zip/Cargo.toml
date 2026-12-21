@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.89"
 name = "arcforge-zip"
-version = "9.8.2+arcforge"
+version = "9.8.3+arcforge"
 authors = [
     "Mathijs van de Nes <git@mathijs.vd-nes.nl>",
     "Marli Frost <marli@frost.red>",

@@ -89,7 +89,7 @@ pub const MATRIX_ROWS: &[&str] = &[
 const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "arcforge-zip",
-        version: "9.8.2+arcforge",
+        version: "9.8.3+arcforge",
         features: &[
             "aes-crypto",
             "deflate-flate2-zlib-rs",
