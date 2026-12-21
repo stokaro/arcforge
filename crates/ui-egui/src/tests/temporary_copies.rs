@@ -2638,7 +2638,10 @@ fn the_file_manager_controls_the_copy_after_handoff() {
     assert!(!workspace.archive_drag_writing());
     (request.complete)(Ok(true));
     workspace.update_archive_drag();
-    assert_eq!(workspace.status, "Extracted to the drop destination");
+    assert_eq!(
+        workspace.status,
+        "Sent file paths. If a file opens empty, use Extract…"
+    );
     assert_eq!(workspace.temporary.copies().len(), 1);
 }
 

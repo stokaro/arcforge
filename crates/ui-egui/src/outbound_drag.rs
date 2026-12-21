@@ -1152,6 +1152,10 @@ impl ArchiveWorkspace {
                 } else {
                     if cfg!(windows) {
                         "Copied to File Explorer"
+                    } else if cfg!(target_os = "linux") {
+                        // A URI list cannot tell us whether the receiver could
+                        // read the files inside its own sandbox.
+                        "Sent file paths. If a file opens empty, use Extract…"
                     } else {
                         "Extracted to the drop destination"
                     }
