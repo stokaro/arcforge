@@ -957,3 +957,55 @@ fn a_sandboxed_edition_offers_no_programs() {
     let after = desk.preset("New archive").after().cloned().unwrap();
     assert!(after.programs.is_empty() && after.notify);
 }
+
+/// A profile stays valid when the user changes method, grouping or writer.
+#[test]
+fn compression_controls_follow_the_writer_and_survive_reopening_the_settings() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.choose("Format", "7z");
+    assert!(!desk.row(PRESET, "Solid block size").enabled);
+    desk.choose("Solid", "On");
+    assert!(desk.row(PRESET, "Solid block size").enabled);
+    desk.choose("Solid block size", "8 MiB");
+    desk.choose("Dictionary limit", "64 KiB");
+    desk.choose("Compression threads", "2");
+    let written = desk.written();
+    let mut desk = Desk::with(FormHost::Modeless, &written);
+    let Preset::Create(values) = desk.preset("New archive") else {
+        panic!("creation preset")
+    };
+    assert_eq!(values.dictionary_size, Some(65536));
+    assert_eq!(values.threads, Some(2));
+    assert_eq!(values.solid_block_size, Some(8 << 20));
+    let row = desk.row(SETTINGS, "Presets");
+    desk.send(
+        SETTINGS,
+        FormEvent::Select {
+            row: row.key,
+            item: Some(table(&row).rows[0].key),
+        },
+    );
+    desk.press(SETTINGS, "Presets", "Edit…");
+    desk.choose("Level", "Store");
+    for label in ["Compression threads", "Dictionary limit"] {
+        let row = desk.row(PRESET, label);
+        assert!(!row.enabled);
+        assert_eq!(selected(&row), "Not set");
+        assert!(row.detail.contains("Store"));
+    }
+    assert_eq!(selected(&desk.row(PRESET, "Solid block size")), "8 MiB");
+    desk.choose("Solid", "Off");
+    assert_eq!(selected(&desk.row(PRESET, "Solid block size")), "Not set");
+    desk.choose("Level", "Level 4");
+    desk.choose("Compression threads", "4");
+    desk.choose("Dictionary limit", "16 MiB");
+    desk.choose("Format", "ZIP");
+    let Preset::Create(values) = desk.preset("New archive") else {
+        panic!("creation preset")
+    };
+    assert_eq!(values.dictionary_size, None);
+    assert_eq!(values.threads, None);
+    assert_eq!(values.solid_block_size, None);
+    assert!(desk.row(PRESET, "Compression").detail.contains("32 KiB"));
+}
