@@ -15,7 +15,16 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class FolderVerb {
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryStringW(int flags, int kind, string association, string extra, StringBuilder value, ref uint size);
+    public static string DefaultCommand(string extension) {
+        uint size = 2048;
+        var value = new StringBuilder((int)size);
+        int result = AssocQueryStringW(0, 1, extension, null, value, ref size);
+        return result == 0 ? value.ToString() : string.Format("<0x{0:x8}>", result);
+    }
     [ComImport, Guid("a08ce4d0-fa25-44ab-b57c-c7b1c323e0b9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ICommand {
         void GetTitle(IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] out string title);
@@ -68,6 +77,18 @@ public static class FolderVerb {
 }
 '@
 
+function Assert-DefaultCommands($Expected) {
+    foreach ($extension in $Expected.Keys) {
+        if ([FolderVerb]::DefaultCommand($extension) -cne $Expected[$extension]) {
+            throw "The default command for $extension changed."
+        }
+    }
+}
+
+$defaults = @{}
+foreach ($extension in @('.zip', '.7z', '.tar')) {
+    $defaults[$extension] = [FolderVerb]::DefaultCommand($extension)
+}
 $nonce = [guid]::NewGuid().ToString('N')
 $work = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP "ArcForge-shell-$nonce")).FullName
 $subject = "CN=ArcForge Folder Test $nonce"
@@ -101,64 +122,12 @@ try {
     $package = Get-AppxPackage -Name $build.Name
     if ($package.Publisher -ne $subject) { throw 'Unexpected package publisher.' }
     Write-Host "Registered the Windows command on $((Get-CimInstance Win32_OperatingSystem).Caption)."
-    # Use the same binary pipe as the desktop. Windows PowerShell can
-    # prepend a BOM to the stream when it initializes a StreamWriter.
-    $client = Join-Path $work 'helper.py'
-    @'
-import json
-import subprocess
-import sys
-import threading
-
-def inspect(executable, label):
-    proc = subprocess.Popen([executable, "--archive-folder-helper"],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    timer = threading.Timer(25, proc.kill)
-    timer.start()
-    try:
-        for record in ({"list": True}, {"open": sys.argv[3]}):
-            proc.stdin.write(json.dumps(record).encode("utf-8") + b"\n")
-            proc.stdin.flush()
-            reply = proc.stdout.readline()
-            if not reply:
-                print(label, "no reply")
-                break
-            print(label, "helper reply", reply.decode("utf-8").strip())
-        proc.stdin.close()
-        proc.wait(timeout=30)
-        print(label, "helper exit code", proc.returncode, proc.stderr.read().decode("utf-8", "replace"))
-    finally:
-        timer.cancel()
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-
-inspect(sys.argv[1], "Plain")
-inspect(sys.argv[2], "Packaged")
-'@ | Set-Content -LiteralPath $client -Encoding UTF8
-    & python.exe -IBu $client (Resolve-Path -LiteralPath $Application).Path $exe $archive
-    if ($LASTEXITCODE) { throw 'The packaged helper check failed.' }
+    Assert-DefaultCommands $defaults
     [FolderVerb]::Check("$sample\Read me.txt", $false)
     [FolderVerb]::Check($archive, $true)
     $shell = New-Object -ComObject Shell.Application
-    $seen = @{}
-    $rootSeen = $false
-    $start = Get-Date
     $deadline = (Get-Date).AddSeconds(50)
     while (-not $browser -and (Get-Date) -lt $deadline) {
-        if (-not $rootSeen -and (Test-Path -LiteralPath $root)) {
-            $rootSeen = $true
-            Write-Host 'The desktop registered its folder root.'
-        }
-        foreach ($proc in @(Get-Process -Name arcforge -ErrorAction SilentlyContinue)) {
-            $key = "$($proc.Id) $($proc.MainWindowTitle)"
-            if (-not $seen.ContainsKey($key)) {
-                $seen[$key] = $true
-                $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)"
-                Write-Host "Explorer verb passed: $($process.CommandLine -match '--open-as-folder --'). Helper: $($process.CommandLine -match '--archive-folder-helper')."
-                Write-Host "Staged process $key, session $($proc.SessionId), staged path $($proc.Path -eq $exe)."
-            }
-        }
         foreach ($candidate in @($shell.Windows())) {
             try {
                 if ($candidate.Document.Folder.Self.Path -eq $view) {
@@ -170,61 +139,6 @@ inspect(sys.argv[2], "Packaged")
         Start-Sleep -Milliseconds 250
     }
     if (-not $browser) {
-        if (Test-Path -LiteralPath "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)") {
-            $paths = @(Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)" -Recurse -Filter 'ArcForge' -Directory)
-            Write-Host "Package-specific application folders: $($paths.Count)."
-            foreach ($path in $paths) {
-                Write-Host "Package-local folder: $($path.FullName)"
-                Get-ChildItem -LiteralPath $path.FullName -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "Package relative: $($_.FullName.Substring($path.FullName.Length))" }
-            }
-        }
-        $parent = Split-Path -Parent $root
-        if (Test-Path -LiteralPath $parent) {
-            Get-ChildItem -LiteralPath $parent -Depth 2 -Recurse -Force -ErrorAction SilentlyContinue |
-                Where-Object { $_.FullName -like '*Archive folders*' } |
-                ForEach-Object { Write-Host "Desktop relative: $($_.FullName.Substring($parent.Length))" }
-        }
-        Write-Host "Root exists $(Test-Path -LiteralPath $root), view exists $(Test-Path -LiteralPath $view)."
-        foreach ($candidate in @($shell.Windows())) {
-            try { Write-Host "Shell window: $($candidate.LocationName)" } catch { continue }
-        }
-        $arc = Get-Process -Name arcforge -ErrorAction SilentlyContinue |
-            Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne [IntPtr]::Zero } |
-            Select-Object -First 1
-        if ($arc) {
-            Add-Type -AssemblyName System.Drawing
-            Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class FolderFrame {
-    [StructLayout(LayoutKind.Sequential)] public struct Bounds { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
-    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
-    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr bitmap, uint flags);
-}
-'@
-            $null = [FolderFrame]::MoveWindow($arc.MainWindowHandle,10,10,1460,900,$true)
-            Start-Sleep -Seconds 2
-            $bounds = New-Object FolderFrame+Bounds
-            if ([FolderFrame]::GetWindowRect($arc.MainWindowHandle,[ref]$bounds)) {
-                $bitmap = New-Object System.Drawing.Bitmap(($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top))
-                try {
-                    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-                    try {
-                        $hdc = $graphics.GetHdc()
-                        try { $saved = [FolderFrame]::PrintWindow($arc.MainWindowHandle,$hdc,2) }
-                        finally { $graphics.ReleaseHdc($hdc) }
-                    } finally { $graphics.Dispose() }
-                    if ($saved) {
-                        $null = [IO.Directory]::CreateDirectory("$env:RUNNER_TEMP\folder-ui")
-                        $bitmap.Save("$env:RUNNER_TEMP\folder-ui\command-failed.png", [Drawing.Imaging.ImageFormat]::Png)
-                    }
-                } finally { $bitmap.Dispose() }
-            }
-        }
-        Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start.AddSeconds(-5)} -ErrorAction SilentlyContinue |
-            Where-Object { $_.Id -in 1000,1001 -and $_.Message -match 'arcforge.exe' } |
-            ForEach-Object { Write-Host ($_.Message.Split([char]10)[0..5] -join ' ') }
         throw 'No Explorer window opened on the selected folder.'
     }
     if ([IO.File]::ReadAllText("$view\Read me.txt") -cne 'Read-only content.') { throw 'The projected file differs.' }
@@ -253,4 +167,5 @@ public static class FolderFrame {
 if (Get-AppxPackage -Name $build.Name) { throw 'The optional command was not removed.' }
 if (Test-Path -LiteralPath "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)") { throw 'The test certificate remains.' }
 if (Test-Path -LiteralPath $root) { throw 'The folder was not removed.' }
-Write-Host 'Command, temporary identity, trust and registration removed.'
+Assert-DefaultCommands $defaults
+Write-Host 'Command, temporary identity, trust and registration removed. Default commands unchanged.'
