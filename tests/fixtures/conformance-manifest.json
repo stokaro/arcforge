@@ -3407,11 +3407,7 @@
     {"provider": "disk-images-rs", "category": "wrong_password", "reason": "Partition maps and the whole disk view have no password operation."},
     {"provider": "mail-rs", "category": "wrong_password", "reason": "Mail has no password. S/MIME and PGP parts are listed as they are stored."},
     {"provider": "lha-rs", "category": "wrong_password", "reason": "LHA has no encryption."},
-    {
-      "provider": "lha-rs",
-      "category": "missing_volume",
-      "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."
-    }
+    {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
