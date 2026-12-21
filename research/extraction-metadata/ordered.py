@@ -3,6 +3,7 @@
 
 Run each permutation once per block. Time only the process. Inspect the
 output in the first and last groups, then remove each private trial tree.
+If needed, apply a timeout to the whole command, outside the measurements.
 """
 
 import argparse
@@ -103,10 +104,12 @@ def measure(args):
     for index, order in enumerate(orders[:4] + orders, -4):
         for key in order:
             with tempfile.TemporaryDirectory(dir=args.work) as folder:
+                # A subprocess timeout makes CPython 3.13 poll for exit on Linux.
+                # Its 50 ms polling interval can dominate the measured difference.
                 begin = time.perf_counter_ns()
                 subprocess.run(commands[key], cwd=folder, env=env, check=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               stdin=subprocess.DEVNULL, timeout=600)
+                               stdin=subprocess.DEVNULL)
                 elapsed = (time.perf_counter_ns() - begin) / 1e6
                 if index >= 0:
                     times[key].append(elapsed)
