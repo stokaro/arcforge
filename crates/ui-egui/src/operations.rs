@@ -12,7 +12,9 @@ use std::sync::Arc;
 use arcforge_core::archive::{
     ArchiveError, ArchivePassword, CancellationToken, EntryId, ExtractionPreview,
 };
-use arcforge_core::jobs::{Claims, JobId, JobKind, JobOutcome, JobState, ProgressView};
+use arcforge_core::jobs::{
+    Claims, JobConcurrency, JobId, JobKind, JobOutcome, JobState, ProgressView,
+};
 
 use super::jobs::{Completed, PreparedDocument, Reply, Request, Task, Ticket};
 use super::password_prompt::{Purpose, Retry};
@@ -189,11 +191,19 @@ pub(super) struct OperationRow {
 #[derive(Default)]
 pub(super) struct Operations {
     pub queue: Option<JobQueue>,
+    pub concurrency: JobConcurrency,
     started: HashMap<JobId, (Ticket, Operation)>,
     extraction_questions: HashMap<JobId, ExtractionQuestion>,
 }
 
 impl Operations {
+    pub fn set_concurrency(&mut self, choice: JobConcurrency) {
+        self.concurrency = choice;
+        if let Some(queue) = &mut self.queue {
+            queue.set_concurrency(choice);
+        }
+    }
+
     pub fn is_idle(&self) -> bool {
         self.queue.as_ref().is_none_or(JobQueue::is_idle)
     }
@@ -324,7 +334,9 @@ impl ArchiveWorkspace {
         let running = super::activity_log::Running::new(ticket, &task);
         let request = self.operation_request(ticket, task);
         let queue = self.operations.queue.get_or_insert_with(|| {
-            JobQueue::new(context.clone(), Default::default(), self.access.clone())
+            let mut queue = JobQueue::new(context.clone(), Default::default(), self.access.clone());
+            queue.set_concurrency(self.operations.concurrency);
+            queue
         });
         let id = queue
             .submit(operation.kind(), title, claims, request)
@@ -764,13 +776,6 @@ impl ArchiveWorkspace {
         }
         for (id, reply) in replies {
             self.apply_operation(id, reply);
-        }
-    }
-
-    /// The presented extraction's review was answered: its job goes on.
-    pub(super) fn extraction_answered(&mut self) {
-        if let (Some((id, _)), Some(queue)) = (self.extraction.job, &mut self.operations.queue) {
-            queue.answered(id);
         }
     }
 

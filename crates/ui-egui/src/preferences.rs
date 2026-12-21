@@ -18,6 +18,7 @@ use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::credentials::{CredentialId, CredentialKey, RememberedPasswords};
 use arcforge_core::archive::preset::{PasswordPolicy, Preset, PresetKind};
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
+use arcforge_core::jobs::JobConcurrency;
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, DesktopToolbar, FavoritePlace, PaneSizes, Settings,
     SizeUnits, WindowSize, ZipWriteProfile,
@@ -82,6 +83,7 @@ pub(super) enum Change {
     SizeUnits(SizeUnits),
     RelativeDates(bool),
     LeaveOutDownloadMark(bool),
+    JobConcurrency(JobConcurrency),
     ActivityRetention(ActivityRetention),
     NotArchives(Arc<Vec<String>>),
     ListEveryVolume(bool),
@@ -252,6 +254,7 @@ impl Change {
             Self::LeaveOutDownloadMark(leave_out) => {
                 settings.set_leave_out_download_mark(*leave_out);
             }
+            Self::JobConcurrency(choice) => settings.set_job_concurrency(*choice),
             Self::ActivityRetention(retention) => settings.set_activity_retention(*retention),
             Self::NotArchives(list) => settings.set_not_archives(list),
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
@@ -293,6 +296,7 @@ impl Change {
             Self::SizeUnits(_) => "size units",
             Self::RelativeDates(_) => "date format",
             Self::LeaveOutDownloadMark(_) => "choice for the download mark",
+            Self::JobConcurrency(_) => "number of concurrent operations",
             Self::ActivityRetention(_) => "size of the activity log",
             Self::NotArchives(_) => "list of files that are not archives",
             Self::ListEveryVolume(_) => "choice for volumes in Files",
@@ -993,6 +997,7 @@ impl ArchiveWorkspace {
         if self.has(EditionFeature::Automation) {
             self.saved_filters = Settings::default().saved();
         }
+        self.operations.set_concurrency(JobConcurrency::Automatic);
         self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
         self.show_sidebar = true;
@@ -1159,6 +1164,7 @@ impl ArchiveWorkspace {
                 self.leave_out_download_mark = settings.leave_out_download_mark();
                 self.set_not_archives(Arc::new(settings.not_archives()));
                 self.set_every_volume_listed(settings.list_every_volume());
+                self.operations.set_concurrency(settings.job_concurrency());
                 retention = settings.activity_retention();
                 self.set_hidden_files_shown(settings.show_hidden_files());
                 self.show_sidebar = settings.favorites_visible();

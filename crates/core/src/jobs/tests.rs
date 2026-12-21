@@ -417,3 +417,91 @@ fn a_long_entry_name_is_cut() {
     let entry = meter.view(start).entry.unwrap();
     assert_eq!(entry.chars().count(), 513);
 }
+
+#[test]
+fn changing_concurrency_keeps_ids_claims_and_running_work() {
+    let mut scheduler = Scheduler::new(limits(1, 24));
+    scheduler.set_concurrency(JobConcurrency::One);
+    let output = Path::new("/out/report.zip");
+    let create = scheduler
+        .enqueue(JobKind::Create, "pack", Claims::default().write(output))
+        .unwrap();
+    let test = scheduler
+        .enqueue(JobKind::Test, "inspect", Claims::default().read(output))
+        .unwrap();
+    let extract = scheduler
+        .enqueue(
+            JobKind::Extract,
+            "unpack",
+            extraction("/in/b.zip", "/out/b"),
+        )
+        .unwrap();
+    let convert = scheduler
+        .enqueue(JobKind::Convert, "convert", Claims::default())
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [create]);
+    scheduler.set_concurrency(JobConcurrency::Three);
+    assert_eq!(scheduler.start_ready(), [extract, convert]);
+    assert_eq!(scheduler.get(test).unwrap().state, JobState::Queued);
+    scheduler.set_concurrency(JobConcurrency::One);
+    assert_eq!(scheduler.limits(), limits(1, 24));
+    assert_eq!(
+        scheduler
+            .apply(create, JobEvent::Finish(JobOutcome::Completed))
+            .unwrap()
+            .finished
+            .unwrap()
+            .id,
+        create
+    );
+    assert!(scheduler.start_ready().is_empty());
+    assert_eq!(
+        scheduler.cancel(convert).unwrap().state,
+        JobState::Cancelling
+    );
+    scheduler
+        .apply(extract, JobEvent::Finish(JobOutcome::Completed))
+        .unwrap();
+    assert!(scheduler.start_ready().is_empty());
+    scheduler
+        .apply(convert, JobEvent::Finish(JobOutcome::Canceled))
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [test]);
+    scheduler.set_concurrency(JobConcurrency::Automatic);
+    assert_eq!(scheduler.limits(), limits(JobLimits::default_running(), 24));
+}
+
+#[test]
+fn fixed_concurrency_gives_the_slot_back_without_releasing_paths() {
+    let mut scheduler = Scheduler::new(limits(3, 10));
+    let out = Path::new("/out");
+    let first = scheduler
+        .enqueue(JobKind::Extract, "one", Claims::default().write(out))
+        .unwrap();
+    let second = scheduler
+        .enqueue(JobKind::Test, "two", Claims::default())
+        .unwrap();
+    let later = scheduler
+        .enqueue(JobKind::Create, "three", Claims::default().read(out))
+        .unwrap();
+    scheduler.set_concurrency(JobConcurrency::One);
+    assert_eq!(scheduler.start_ready(), [first]);
+    scheduler.apply(first, JobEvent::AskInput).unwrap();
+    assert_eq!(scheduler.start_ready(), [second]);
+    assert_eq!(
+        scheduler.apply(first, JobEvent::Answered).unwrap().state,
+        JobState::Resuming
+    );
+    assert_eq!(scheduler.get(first).unwrap().state.label(), "Queued");
+    assert!(scheduler.start_ready().is_empty());
+    scheduler
+        .apply(second, JobEvent::Finish(JobOutcome::Completed))
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [first]);
+    scheduler.set_concurrency(JobConcurrency::Four);
+    assert!(scheduler.start_ready().is_empty());
+    scheduler
+        .apply(first, JobEvent::Finish(JobOutcome::Completed))
+        .unwrap();
+    assert_eq!(scheduler.start_ready(), [later]);
+}

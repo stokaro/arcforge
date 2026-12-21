@@ -10,6 +10,7 @@ use std::sync::Arc;
 use arcforge_core::EditionFeature;
 use arcforge_core::activity::ActivityRetention;
 use arcforge_core::archive::{AppleDoubleChoice, FilenameChoice, FilenameEncoding};
+use arcforge_core::jobs::JobConcurrency;
 use arcforge_core::settings::{
     self as stored, Appearance, DesktopToolbar, FavoritePlace, MAX_FAVORITE_PLACES, SizeUnits,
     ToolbarItem, ToolbarLabels, ZipWriteProfile,
@@ -97,6 +98,7 @@ mod key {
     pub const RETENTION: u16 = 80;
     pub const SHOW_ACTIVITY: u16 = 81;
     pub const RESET: u16 = 82;
+    pub const CONCURRENCY: u16 = 83;
     // 90 and 91 are on the Filters page, 100 and 101 on the Presets page.
 }
 
@@ -803,6 +805,23 @@ impl ArchiveWorkspace {
     fn advanced_rows(&self) -> Vec<Row> {
         vec![
             Row {
+                keywords: &["workers", "queue", "parallel", "jobs", "limit"],
+                ..row(
+                    key::CONCURRENCY,
+                    "Concurrent operations",
+                    "Per window. A lower limit lets running operations finish.",
+                    choice(
+                        &JobConcurrency::ALL,
+                        &self.operations.concurrency,
+                        |value| {
+                            value
+                                .fixed()
+                                .map_or_else(|| "Automatic".into(), |limit| limit.to_string())
+                        },
+                    ),
+                )
+            },
+            Row {
                 keywords: &["log", "history", "transcript"],
                 ..row(
                     key::RETENTION,
@@ -969,6 +988,12 @@ impl ArchiveWorkspace {
                     self.draft_encoding(|choice| {
                         *choice = crate::filename_encoding_choice(*choice, encoding);
                     });
+                }
+            }
+            key::CONCURRENCY => {
+                if let Some(&choice) = JobConcurrency::ALL.get(option) {
+                    self.operations.set_concurrency(choice);
+                    self.save_setting(Change::JobConcurrency(choice), context);
                 }
             }
             key::RETENTION => {

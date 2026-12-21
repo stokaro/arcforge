@@ -548,6 +548,113 @@ mod queue {
         Claims::default().read(std::path::Path::new(path))
     }
 
+    use arcforge_core::jobs::JobConcurrency;
+
+    #[test]
+    fn fixed_concurrency_preserves_a_retry_over_a_change_of_limit() {
+        let document = Fixture::new(b"a.txt").document();
+        let (mut queue, started, _) = JobQueue::for_test(JobLimits::default());
+        queue.set_concurrency(JobConcurrency::One);
+        let first = queue
+            .submit(
+                JobKind::Test,
+                "first",
+                reads("/a.zip"),
+                request(&document, 1),
+            )
+            .unwrap();
+        let second = queue
+            .submit(
+                JobKind::Test,
+                "next",
+                reads("/b.zip"),
+                request(&document, 2),
+            )
+            .unwrap();
+        assert_eq!(started.try_recv().unwrap().0, first);
+        queue.waits(first);
+        assert_eq!(started.try_recv().unwrap().0, second);
+        queue.rerun(first, request(&document, 1));
+        assert_eq!(queue.state(first), Some(JobState::Resuming));
+        assert!(started.try_recv().is_err());
+        queue.set_concurrency(JobConcurrency::Two);
+        assert_eq!(started.try_recv().unwrap().0, first);
+        assert_eq!(queue.state(second), Some(JobState::Running));
+        assert!(started.try_recv().is_err());
+    }
+
+    #[test]
+    fn fixed_concurrency_holds_a_review_answer_until_a_slot_opens_or_stop() {
+        use arcforge_core::archive::{
+            ExtractionLimits, ExtractionOptions, ExtractionSelection, ReviewAnswer,
+            preview_extraction,
+        };
+        let fixture = Fixture::new(b"a.txt");
+        let document = fixture.document();
+        for stop in [false, true] {
+            let (mut queue, started, _) = JobQueue::for_test(JobLimits::default());
+            queue.set_concurrency(JobConcurrency::One);
+            let first = queue
+                .submit(
+                    JobKind::Extract,
+                    "first",
+                    reads("/a.zip"),
+                    request(&document, 1),
+                )
+                .unwrap();
+            let cancel = started.try_recv().unwrap().1.cancel;
+            let second = queue
+                .submit(
+                    JobKind::Test,
+                    "next",
+                    reads("/b.zip"),
+                    request(&document, 2),
+                )
+                .unwrap();
+            let (send, receive) = std::sync::mpsc::sync_channel(1);
+            let preview = preview_extraction(
+                &document.snapshot,
+                &ExtractionSelection::All,
+                &fixture.directory.join("extracted"),
+                &ExtractionOptions::default(),
+                &ExtractionLimits::default(),
+                &cancel,
+            )
+            .unwrap();
+            queue.report(
+                first,
+                crate::held_extraction::pending_review(preview, send.clone()),
+            );
+            assert!(queue.poll().is_empty());
+            drop(queue.take_report(first));
+            assert_eq!(started.try_recv().unwrap().0, second);
+            let answer = ReviewAnswer::Extract(ExtractionOptions::default());
+            assert!(queue.answer_review(
+                first,
+                send,
+                ReviewAnswer::Extract(ExtractionOptions::default())
+            ));
+            assert_eq!(queue.state(first), Some(JobState::Resuming));
+            assert!(receive.try_recv().is_err());
+            if stop {
+                queue.cancel(first);
+                assert!(cancel.is_cancelled());
+            }
+            queue.end(second, JobOutcome::Completed);
+            if stop {
+                assert!(matches!(
+                    receive.try_recv(),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected)
+                ));
+                assert_eq!(queue.state(first), Some(JobState::Cancelling));
+            } else {
+                assert_eq!(receive.try_recv().unwrap(), answer);
+                assert_eq!(queue.state(first), Some(JobState::Running));
+                assert!(started.try_recv().is_err(), "resume the original worker");
+            }
+        }
+    }
+
     #[test]
     fn a_job_that_waits_for_the_user_gives_its_place_to_the_next() {
         let document = Fixture::new(b"a.txt").document();

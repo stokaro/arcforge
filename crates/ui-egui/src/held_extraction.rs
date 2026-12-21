@@ -47,11 +47,15 @@ pub(super) fn review(
 ) -> Result<ReviewAnswer, ArchiveError> {
     check_cancel(cancel)?;
     let (answer, incoming) = mpsc::sync_channel(1);
-    progress(JobProgress::ExtractionReview(Box::new(Request {
-        preview,
-        answer,
-    })));
+    progress(pending_review(preview, answer));
     wait(&incoming, cancel)
+}
+
+pub(super) fn pending_review(
+    preview: ExtractionPreview,
+    answer: SyncSender<ReviewAnswer>,
+) -> JobProgress {
+    JobProgress::ExtractionReview(Box::new(Request { preview, answer }))
 }
 
 fn wait(
@@ -118,18 +122,24 @@ impl ArchiveWorkspace {
         }
         let options = request.options.clone();
         let checking_metadata = check && options.preserve_metadata;
-        let answer = answer.send(if check {
+        let response = if check {
             ReviewAnswer::Review(options)
         } else {
             ReviewAnswer::Extract(options)
-        });
-        if answer.is_err() {
+        };
+        let accepted = match self.extraction.job {
+            Some((id, _)) => self
+                .operations
+                .queue
+                .as_mut()
+                .is_some_and(|queue| queue.answer_review(id, answer.clone(), response)),
+            None => answer.send(response).is_ok(),
+        };
+        if !accepted {
             self.release_held_extraction();
             return false;
         }
-        // The job is an ordinary running extraction again.
         self.extraction.held = None;
-        self.extraction_answered();
         self.status = if checking_metadata {
             "Preparing the extraction review…"
         } else if check {
