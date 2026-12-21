@@ -22,7 +22,9 @@ fixes it in the pull request that adds this page; with that build the same extra
 to 0.25 s of user time on both hosts. The tables keep the efa0c12f numbers;
 [after the speed work](#after-the-speed-work) has the extraction rows again
 after follow-up tasks 2 and 3, and [after all the speed work](#after-all-the-speed-work)
-all six cases with follow-up tasks 1 to 8 done.
+all six cases with follow-up tasks 1 to 8 done. The [two builds on one
+Mac](#macos-on-one-apple-silicon-runner) include the follow-up comparison
+of extraction with metadata.
 
 zstd is not part of this comparison. ouch's results also list zstd cases;
 they are left out here.
@@ -1805,6 +1807,45 @@ balanced across every command order. The preserving run fell from
 was 1.003 with a paired 95% interval of 0.987–1.019. That comparison
 does not establish which command is faster. Ouch retained the modes
 but differed on 2,487 timestamps in this ZIP.
+
+## macOS on one Apple silicon runner
+
+We measured the [two builds on a single Mac](ouch-comparison/macos-arm64/ordered/README.md)
+for [#887](https://github.com/stokaro/arcforge/issues/887). The original
+M3 Pro was busy, so the baseline and the update both ran on a virtual M1
+with three CPUs, 7 GiB of RAM and macOS 26.7.3. APFS enforced ownership.
+The Rust 1.65.0 input inventories, ouch 0.8.3 and hyperfine 2.0.0 matched
+the physical machine. All 23 case starts had a one-minute load below 3.
+No build process appeared in the CPU samples.
+
+These are wall medians in milliseconds from the
+[first updated pass](ouch-comparison/macos-arm64/ordered/ordered/README.md).
+The metadata column restores the supported modification times and modes.
+For each format all readers used one archive. The system columns use
+bsdtar, Zip and UnZip, with the regular command first.
+
+| Workload | afc | With metadata | ouch | ouch quiet | System | System quiet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Create TAR | 1,438.2 | — | 1,955.3 | 1,595.9 | 1,540.8 | 2,071.2 |
+| Extract TAR | 6,288.4 | 8,307.4 | 9,030.7 | 9,179.7 | 7,432.7 | 7,282.7 |
+| Create TAR.GZ | 219.2 | — | 173.7 | 161.7 | 644.8 | 628.8 |
+| Extract TAR.GZ | 395.7 | 611.9 | 679.6 | 577.4 | 485.2 | 480.1 |
+| Create ZIP | 402.8 | — | 482.4 | 406.7 | 633.0 | 648.4 |
+| Extract ZIP | 480.1 | 752.1 | 595.0 | 639.2 | 784.3 | 597.0 |
+
+ZIP creation improved in both passes. TAR.GZ creation still took 1.26×
+and 1.16× as long as ordinary ouch. For TAR and TAR.GZ, bsdtar restored
+metadata faster than afc on both passes. Preserving ZIP extraction took
+1.26× and 1.08× as long as ordinary ouch. Only afc with metadata and
+UnZip reproduced every checked ZIP time and mode. Ouch differed on 2,487
+times. All commands reproduced the contents and link targets.
+
+[Repeated measurements](ouch-comparison/macos-arm64/ordered/README.md#variability)
+show considerable variation even on this otherwise idle runner. The same
+ouch binary took 132.8 to 201.0 ms to create TAR.GZ across the passes.
+The apparent slowdown in default TAR.GZ extraction from 282.1 to 395.7 ms
+needs a comparison that alternates builds. The evidence includes every
+sample, the raw load readings and quartiles for the variable commands.
 
 ## Reproduce
 
