@@ -55,10 +55,18 @@ function Save-View([string]$name, [int]$ms = 750) {
     $obs.pages[$name] = [ordered]@{ title=[ArcForgeDesktop]::Title($hwnd); class=[ArcForgeDesktop]::ClassOf($hwnd); dpi=[IconView]::GetDpiForWindow($hwnd) }
     [ArcForgeDesktop]::MovePointer(3,3)
     Start-Sleep -Milliseconds 180
-    $bmp = [Drawing.Bitmap]::new($display[0], $display[1])
+    $x=0; $y=0; $w=$display[0]; $h=$display[1]
+    if ($name -match '^(26|27|29|30)-') {
+        if ($hwnd -ne $script:window) { throw "Window not active" }
+        $b=[ArcForgeDesktop]::FrameBounds($hwnd)
+        $x=$b[0]; $y=$b[1]; $w=$b[2]-$x; $h=$b[3]-$y
+        if ($x -lt 0 -or $y -lt 0 -or $b[2] -gt $display[0] -or $b[3] -gt $display[1]) { throw "Frame out of bounds" }
+    }
+    $obs.pages[$name].capture=@($x,$y,$w,$h)
+    $bmp = [Drawing.Bitmap]::new($w,$h)
     try {
         $draw = [Drawing.Graphics]::FromImage($bmp)
-        try { $draw.CopyFromScreen(0,0,0,0,$bmp.Size) } finally { $draw.Dispose() }
+        try { $draw.CopyFromScreen($x,$y,0,0,$bmp.Size) } finally { $draw.Dispose() }
         $bmp.Save("$out\$name.png",[Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Recorded $name"
     } finally { $bmp.Dispose() }
@@ -253,6 +261,10 @@ function Open-Icons([string]$name) {
 }
 function Test-Samples([string]$name,[int]$expected) {
     $areas=[IconView]::Samples($window)
+    foreach ($r in $areas) {
+        $r[0] -= $obs.pages[$name].capture[0]
+        $r[1] -= $obs.pages[$name].capture[1]
+    }
     $obs.pages[$name].samples=$areas
     $obs.pages[$name].sample_series=$expected
     Write-Host "Samples $name $($areas|ConvertTo-Json -Compress)"
@@ -284,6 +296,11 @@ function Pick-Style([string]$name,[int]$offset) {
     Save-View $name 1300
     Test-Samples $name $offset
     View-Controls $window $name
+    if ($offset -eq 100) {
+        if (![IconView]::MoveWindow($window,48,42,536,618,$true)) {throw "Cannot resize the settings window"}
+        Save-View '30-compact' 950
+        Test-Samples '30-compact' 100
+    }
     $obs.pages[$name].classes=$classes.Count
     $obs.pages[$name].defaults_checked=$initial.Count
     Press 'Escape'
