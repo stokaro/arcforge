@@ -76,15 +76,18 @@ def require_exit(child, expected, timeout=15):
     return diagnostics
 
 
+def mount_environment(root):
+    return dict(os.environ, XDG_RUNTIME_DIR=str(root / "runtime"), TMPDIR=str(root / "private"),
+                ARCFORGE_PORTABLE_HOME=str(root / "settings"))
+
+
 @contextlib.contextmanager
 def mounted(cli, root, source, *, idle=30, omitted=0, plain=False):
     runtime, temp = root / "runtime", root / "private"
-    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), TMPDIR=str(temp),
-               ARCFORGE_PORTABLE_HOME=str(root / "settings"))
     args = [cli, "mount", source, "--idle-seconds", str(idle)]
     if not plain:
         args.append("--json")
-    child = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL,
+    child = subprocess.Popen(args, env=mount_environment(root), stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              start_new_session=True)
     point = None
@@ -151,6 +154,55 @@ def check_zip(cli, root, path):
         require_exit(child, {-signal.SIGINT, 130})
     require(digest(path) == before, "source changed")
     print("ZIP: 1,200 children, Unicode, parallel range reads, writes refused, SIGINT", flush=True)
+
+
+def check_management(cli, root, source):
+    """List two independent mounts of one archive and unmount one by path."""
+    before = digest(source)
+
+    def manage(*args, refuse=False):
+        result = subprocess.run(
+            [cli, "mount", "--json", *args], env=mount_environment(root),
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        if refuse:
+            require(result.returncode > 0, f"expected refusal: {result!r}")
+            return
+        require(result.returncode == 0, result.stderr)
+        reply = json.loads(result.stdout)
+        require(reply["kind"] == "mount" and reply["schema_version"] == 2, reply)
+        return reply["data"]
+
+    def listed(*points):
+        actual = manage("--list")["folders"]
+        expected = [{"path": str(p), "archive": source.name, "read_only": True}
+                    for p in points]
+        if sorted(actual, key=lambda x: x["path"]) != sorted(expected, key=lambda x: x["path"]):
+            table = Path("/proc/self/mountinfo").read_text(errors="replace").splitlines()
+            mounts = [row for row in table if any(p.name in row for p in points)]
+            raise AssertionError(f"listed {actual}, expected {expected}, test mounts {mounts}")
+
+    listed()
+    with mounted(cli, root, source) as (first, proc):
+        with mounted(cli, root, source) as (other, second):
+            require(first != other, "two mounts share a folder")
+            listed(first, other)
+            manage("--unmount", root, refuse=True)
+            with (first / "Guide café.txt").open("rb", buffering=0) as held:
+                require(held.read(7) == PAYLOAD[:7], "busy file")
+                manage("--unmount", first, refuse=True)
+                listed(first, other)
+                require(held.read() == PAYLOAD[7:], "busy reader was interrupted")
+            require(manage("--unmount", first) == {"unmounted": str(first)}, "first unmount")
+            require_exit(proc, {0})
+            listed(other)
+            manage("--unmount", first, refuse=True)
+            require((other / "docs/deflated.txt").read_bytes() == PAYLOAD, "other reader")
+            manage("--unmount", other)
+            require_exit(second, {0})
+    listed()
+    require(not list((root / "runtime/arcforge").iterdir()), "mount label left after exit")
+    require(digest(source) == before, "mount management changed the archive")
+    print("List and unmount: two mounts, busy reader, stale and unrelated paths", flush=True)
 
 
 def check_tar(cli, root, path):
@@ -258,6 +310,7 @@ def verify(cli):
         source = root / "files.zip"
         zip_fixture(source)
         check_zip(cli, root, source)
+        check_management(cli, root, source)
         for name in ["guide.tar", "guide.tar.gz"]:
             path = root / name
             tar_fixture(path)

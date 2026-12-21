@@ -69,6 +69,36 @@ fn the_mountpoint_is_unique_private_and_cleanup_never_recurses() {
 }
 
 #[test]
+fn mount_labels_are_private_and_only_our_own_file_is_removed() {
+    let tmp = private();
+    let mut point = MountPoint::new(tmp.path()).unwrap();
+    let label = label_path(&point.path);
+    point.label(Path::new("/private/Guide café.zip")).unwrap();
+    assert!(
+        label
+            .file_name()
+            .unwrap()
+            .as_encoded_bytes()
+            .starts_with(b".")
+    );
+    assert_eq!(fs::read_to_string(&label).unwrap(), "Guide café.zip");
+    assert_eq!(fs::metadata(&label).unwrap().mode() & 0o777, 0o600);
+    drop(point);
+    assert!(!label.exists());
+
+    let mut point = MountPoint::new(tmp.path()).unwrap();
+    let label = label_path(&point.path);
+    point.label(Path::new("one.zip")).unwrap();
+    let moved = tmp.path().join("moved");
+    fs::rename(&label, &moved).unwrap();
+    symlink(&moved, &label).unwrap();
+    assert!(point.label(Path::new("two.zip")).is_err());
+    drop(point);
+    assert!(label.is_symlink());
+    assert_eq!(fs::read_to_string(label).unwrap(), "one.zip");
+}
+
+#[test]
 fn no_shared_runtime_directory_or_link_is_used_for_a_mount() {
     let tmp = private();
     let target = private();

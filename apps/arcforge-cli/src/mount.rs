@@ -11,14 +11,18 @@ mod volume;
 
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
+use std::os::unix::fs::{
+    DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arcforge_core::archive::{ArchiveError, CancellationToken};
+use arcforge_platform_fs::archive_folders::{
+    check_private_directory, label_path, mount_directory, mounted_archives,
+};
 use fuser::{Config, MountOption};
-use rustix::process::geteuid;
 
 use self::activity::Activity;
 use self::filesystem::Folder;
@@ -29,44 +33,17 @@ use crate::{Output, archive_error_with_warnings, interrupt};
 struct MountPoint {
     path: PathBuf,
     identity: (u64, u64),
-}
-
-fn private_directory(path: &Path) -> io::Result<()> {
-    let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_dir()
-        || metadata.uid() != geteuid().as_raw()
-        || metadata.mode() & 0o777 != 0o700
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "expected a private directory owned by the current user (mode 0700)",
-        ));
-    }
-    Ok(())
+    label: Option<(u64, u64)>,
 }
 
 impl MountPoint {
     fn new(runtime: &Path) -> io::Result<Self> {
-        if !runtime.is_absolute() {
-            return Err(io::Error::other("XDG_RUNTIME_DIR must be an absolute path"));
-        }
-        private_directory(runtime)?;
-        let holder = runtime.canonicalize()?.join("arcforge");
-        if holder
-            .as_os_str()
-            .as_encoded_bytes()
-            .iter()
-            .any(u8::is_ascii_control)
-        {
-            return Err(io::Error::other(
-                "XDG_RUNTIME_DIR contains a control character",
-            ));
-        }
+        let holder = mount_directory(runtime)?;
         match DirBuilder::new().mode(0o700).create(&holder) {
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
             _ => {}
         }
-        private_directory(&holder)?;
+        check_private_directory(&holder)?;
         let dir = tempfile::Builder::new()
             .prefix("archive-")
             .permissions(Permissions::from_mode(0o700))
@@ -77,12 +54,36 @@ impl MountPoint {
         Ok(Self {
             path: dir.keep(),
             identity: (metadata.dev(), metadata.ino()),
+            label: None,
         })
+    }
+
+    // Never store the full archive path or any member name. A missing
+    // label only affects presentation, so a failed write cannot stop a mount.
+    fn label(&mut self, archive: &Path) -> io::Result<()> {
+        let Some(name) = archive.file_name() else {
+            return Ok(());
+        };
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(label_path(&self.path))?;
+        let metadata = file.metadata()?;
+        self.label = Some((metadata.dev(), metadata.ino()));
+        file.write_all(name.to_string_lossy().as_bytes())
     }
 }
 
 impl Drop for MountPoint {
     fn drop(&mut self) {
+        let label = label_path(&self.path);
+        if let Some(id) = self.label
+            && let Ok(meta) = fs::symlink_metadata(&label)
+            && (meta.dev(), meta.ino()) == id
+        {
+            let _ = fs::remove_file(label);
+        }
         if let Ok(meta) = fs::symlink_metadata(&self.path)
             && meta.is_dir()
             && (meta.dev(), meta.ino()) == self.identity
@@ -112,7 +113,18 @@ fn options() -> Config {
 
 pub(super) fn run(args: Mount, stdout: &mut dyn Write) -> Output {
     let mut warnings = Vec::new();
-    match serve(&args, stdout, &interrupt::cancellation(), &mut warnings) {
+    let result = if let Some(path) = &args.archive {
+        serve(
+            path,
+            &args,
+            stdout,
+            &interrupt::cancellation(),
+            &mut warnings,
+        )
+    } else {
+        manage(&args, stdout).map_err(|error| ArchiveError::Io(error.to_string()))
+    };
+    match result {
         Ok(()) => Output::silent(),
         Err(error) => archive_error_with_warnings(error, args.json.json, &warnings),
     }
@@ -132,17 +144,65 @@ fn ready_line(path: &Path, omitted: usize, json: bool) -> Result<Vec<u8>, Archiv
     }
 }
 
+// Passing a folder to --unmount selects only an active ArcForge mount.
+// Display labels are never used as paths or arguments.
+fn manage(args: &Mount, stdout: &mut dyn Write) -> io::Result<()> {
+    let folders = mounted_archives()?;
+    if let Some(path) = &args.unmount {
+        let folder = folders
+            .iter()
+            .find(|f| f.path().as_os_str() == path.as_os_str())
+            .ok_or_else(|| io::Error::other("Choose a folder shown by afc mount --list."))?;
+        let result = if args.json.json {
+            let path = utf8(folder.path())?;
+            Some(crate::envelope::json_line(
+                "mount",
+                serde_json::json!({"unmounted": path}),
+            ))
+        } else {
+            None
+        };
+        folder.unmount()?;
+        if let Some(result) = result {
+            stdout.write_all(result.as_bytes())?;
+        }
+    } else if args.json.json {
+        let entries = folders
+            .iter()
+            .map(|f| {
+                Ok(serde_json::json!({
+                    "archive":f.label(), "path":utf8(f.path())?, "read_only":true,
+                }))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let line = crate::envelope::json_line("mount", serde_json::json!({"folders":entries}));
+        stdout.write_all(line.as_bytes())?;
+    } else {
+        for folder in folders {
+            stdout.write_all(folder.path().as_os_str().as_encoded_bytes())?;
+            writeln!(stdout, "\t{}", folder.label())?;
+        }
+    }
+    stdout.flush()
+}
+
+fn utf8(path: &Path) -> io::Result<&str> {
+    path.to_str()
+        .ok_or_else(|| io::Error::other("The runtime path must be UTF-8 for --json."))
+}
+
 fn serve(
+    archive: &Path,
     args: &Mount,
     stdout: &mut dyn Write,
     cancel: &CancellationToken,
     warnings: &mut Vec<String>,
 ) -> Result<(), ArchiveError> {
-    let source = Arc::new(Volume::open(&args.archive, cancel)?);
+    let source = Arc::new(Volume::open(archive, cancel)?);
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| {
         ArchiveError::Io("Set XDG_RUNTIME_DIR to your private session directory.".into())
     })?;
-    let point = MountPoint::new(Path::new(&runtime)).map_err(|error| {
+    let mut point = MountPoint::new(Path::new(&runtime)).map_err(|error| {
         ArchiveError::Io(format!(
             "Cannot make a mount point under XDG_RUNTIME_DIR. {error}"
         ))
@@ -154,6 +214,7 @@ fn serve(
         return Err(ArchiveError::Cancelled);
     }
     let ready = ready_line(&point.path, source.omitted(), args.json.json)?;
+    let _ = point.label(archive);
     let session = connection::Connection::start(folder, point).map_err(|error| {
         ArchiveError::Io(format!(
             "Cannot mount this archive. Check that FUSE 3 is installed and /dev/fuse is available. {error}"

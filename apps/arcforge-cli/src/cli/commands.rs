@@ -230,8 +230,14 @@ pub(crate) struct Entries {
 #[derive(Args, Debug)]
 pub(crate) struct Mount {
     /// The archive to read
-    #[arg(value_name = "archive", value_hint = ValueHint::FilePath, value_parser = values::path())]
-    pub archive: PathBuf,
+    #[arg(value_name = "archive", required_unless_present_any = ["list", "unmount"], value_hint = ValueHint::FilePath, value_parser = values::path())]
+    pub archive: Option<PathBuf>,
+    /// List this account's mounted archives
+    #[arg(long, conflicts_with_all = ["archive", "unmount", "idle_seconds"])]
+    pub list: bool,
+    /// Unmount a folder shown by --list
+    #[arg(long, value_name = "folder", value_hint = ValueHint::DirPath, value_parser = values::path(), conflicts_with_all = ["archive", "idle_seconds"])]
+    pub unmount: Option<PathBuf>,
     /// Unmount after 1 to 86400 idle seconds. The default is 900
     #[arg(long, value_name = "seconds", default_value_t = 900, value_parser = clap::value_parser!(u64).range(1..=86400))]
     pub idle_seconds: u64,
