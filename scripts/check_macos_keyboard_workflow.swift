@@ -863,31 +863,68 @@ func checkColumns(in table: AXUIElement) throws -> [String] {
     let count = rows().count
     let original = selected()
     try require(count > 1, "The columns table is empty")
-    var checked: [String] = []
-    for index in 0..<count {
+    struct Column: Equatable {
+        let title: String
+        let on: Bool
+    }
+    func read(_ index: Int) throws -> Column {
         try go(index)
-        guard let check = box(), let title = label(check), let initial = value(check) else {
+        guard let check = box(), let title = label(check), let on = value(check) else {
             throw Failure("No named switch with a value at column \(index)")
         }
         if index == 0 {
-            try require(title == "Name" && initial && text(check, "AXEnabled") == "false",
+            try require(title == "Name" && on && text(check, "AXEnabled") == "false",
                         "Name must be fixed in the first position")
-            continue
+        } else {
+            try require(text(check, "AXEnabled") == "true", "Unavailable column \(title)")
         }
-        try require(text(check, "AXEnabled") == "true" && !checked.contains(title),
-                    "Unavailable or duplicate column \(title)")
-        for target in [!initial, initial] {
-            try key(Key.space, name: "Space (\(title) \(target ? "on" : "off"))")
-            _ = try awaitState("Space did not set \(title) to \(target)", timeout: 3) { () -> Bool? in
-                guard selected() == index, let current = box(), label(current) == title,
-                      value(current) == target else { return nil }
-                return true
-            }
-        }
-        checked.append(title)
+        return Column(title: title, on: on)
     }
-    try go(original ?? 0)
-    return checked
+    func snapshot() throws -> [Column] {
+        try require(rows().count == count, "The column count changed")
+        return try (0..<count).map(read)
+    }
+    func toggle(_ index: Int, _ title: String, to target: Bool) throws {
+        try key(Key.space, name: "Space (\(title) \(target ? "on" : "off"))")
+        _ = try awaitState("Space did not set \(title) to \(target)", timeout: 3) { () -> Bool? in
+            guard selected() == index, let current = box(), label(current) == title,
+                  value(current) == target else { return nil }
+            return true
+        }
+    }
+    // Read every row before changing any preference. Otherwise an earlier
+    // Space could change a later switch and silently establish a new baseline.
+    let before = try snapshot()
+    let titles = before.map(\.title)
+    try require(Set(titles).count == count, "The columns table contains duplicate names")
+    func verifyRestored() throws {
+        try require(try snapshot() == before, "The column switches did not return to their initial values")
+        try go(original ?? 0)
+    }
+    do {
+        for index in 1..<count {
+            let item = before[index]
+            try require(try read(index) == item, "Another column changed \(item.title)")
+            try toggle(index, item.title, to: !item.on)
+            try toggle(index, item.title, to: item.on)
+        }
+        try verifyRestored()
+    } catch {
+        let failure = error
+        do {
+            for index in 1..<count {
+                let current = try read(index)
+                let item = before[index]
+                try require(current.title == item.title, "Column order changed during recovery")
+                if current.on != item.on { try toggle(index, item.title, to: item.on) }
+            }
+            try verifyRestored()
+        } catch {
+            throw Failure("\(failure). Restoring column settings failed: \(error)")
+        }
+        throw failure
+    }
+    return Array(titles.dropFirst())
 }
 
 /// The controls that Tab reaches, from the focused one until it comes back

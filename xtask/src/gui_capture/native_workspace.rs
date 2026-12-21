@@ -186,6 +186,14 @@ fn verify_linux(
     let [left, right, top, bottom]: [u32; 4] =
         serde_json::from_value(report["frame_extents"].clone())?;
     let [width, height]: [u32; 2] = serde_json::from_value(client["pixel_dimensions"].clone())?;
+    let bounds = &report["bounds"];
+    let inner = &report["client_bounds"];
+    let origin = |axis: &str, inset: u32| {
+        bounds[axis]
+            .as_u64()
+            .and_then(|v| v.checked_add(u64::from(inset)))
+            .is_some_and(|v| inner[axis] == v)
+    };
     let outer_width = width.checked_add(left).and_then(|v| v.checked_add(right));
     let outer_height = height.checked_add(top).and_then(|v| v.checked_add(bottom));
     if report["status"] != "captured"
@@ -199,6 +207,12 @@ fn verify_linux(
         || frame == id
         || window.is_some_and(|previous| previous != id)
         || top == 0
+        || !origin("x", left)
+        || !origin("y", top)
+        || inner["width"] != width
+        || inner["height"] != height
+        || bounds["width"] != dimensions[0]
+        || bounds["height"] != dimensions[1]
         || outer_width != Some(dimensions[0])
         || outer_height != Some(dimensions[1])
         || report["pixel_dimensions"] != json!(dimensions)
@@ -226,6 +240,8 @@ mod tests {
             "window_role": "workspace", "capture_kind": "native-window", "status": "captured",
             "native_window_chrome": true, "ownership_verified": true,
             "window_id": 21, "frame_window_id": 22, "decorations": "window-manager",
+            "bounds": {"x": 100, "y": 120, "width": 902, "height": 825},
+            "client_bounds": {"x": 101, "y": 140, "width": 900, "height": 800},
             "frame_extents": [1, 1, 20, 5], "pixel_dimensions": [902, 825],
         });
         let mut window = None;
@@ -239,6 +255,20 @@ mod tests {
             ("window_id", json!(23)),
             ("frame_window_id", json!(21)),
             ("native_window_chrome", json!(false)),
+            ("frame_extents", json!([1, 1, 5, 20])),
+            ("frame_extents", json!([2, 0, 20, 5])),
+            (
+                "client_bounds",
+                json!({"x": 101, "y": 141, "width": 900, "height": 800}),
+            ),
+            (
+                "client_bounds",
+                json!({"x": 101, "y": 140, "width": 900, "height": 799}),
+            ),
+            (
+                "bounds",
+                json!({"x": 100, "y": 120, "width": 901, "height": 825}),
+            ),
             ("frame_extents", json!([1, 1, 20, 4])),
             ("frame_extents", json!([1, 1, 0, 25])),
             ("frame_extents", json!([1, 1, u64::MAX, 5])),

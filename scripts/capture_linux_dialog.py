@@ -341,7 +341,7 @@ class X11Capture:
             raise CaptureError("native dialog has no observed window class")
         return {
             "window_id": window.id, "parent_window_id": parent.id,
-            "frame_window_id": frame.id, "bounds": bounds,
+            "frame_window_id": frame.id, "bounds": bounds, "client_bounds": self.bounds(window),
             "window_class": " / ".join(window_class), "frame_extents": extents,
             "gtk_frame_extents": gtk_extents,
             "decorations": "client-side" if client_side else "window-manager",

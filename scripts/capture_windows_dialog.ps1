@@ -357,6 +357,21 @@ namespace ArcForge.Capture
         private static ulong ExpectedWindow, ExpectedOwner;
         private const long EsPassword = 0x20;
 
+        // Inspect the ancestry instead of guessing that a label such as
+        // Close means the title bar. The dialog body can have its own Close.
+        private static bool InTitleBar(AutomationElement button, AutomationElement root)
+        {
+            AutomationElement parent = button;
+            for (int depth = 0; depth < 32; depth++)
+            {
+                parent = TreeWalker.RawViewWalker.GetParent(parent);
+                if (parent == null) break;
+                if (parent.Equals(root)) return false;
+                if (parent.Current.ControlType == ControlType.TitleBar) return true;
+            }
+            throw new InvalidOperationException("The alert button has no verified dialog ancestry.");
+        }
+
         /// The alert's push buttons as UI Automation reports them, left to
         /// right: the label, the automation ID and the button ID it contains.
         private static void AlertButtons(IntPtr window, uint appProcessId, out string[] labels,
@@ -377,12 +392,17 @@ namespace ArcForge.Capture
                 AutomationElement.AutomationElementInformation info = button.Current;
                 seen.Add(info.Name + "|" + info.AutomationId + "|" + info.ClassName +
                     "|" + (info.IsEnabled ? "enabled" : "disabled"));
-                // Only the alert's own visible choices count: the title bar's
-                // Close button has another label, and an element of another
-                // process, such as a window owned by the alert, is ignored.
-                if (info.IsEnabled && !info.IsOffscreen && info.ProcessId == appProcessId &&
-                    Array.IndexOf(AlertLabels, info.Name) >= 0)
-                    found.Add(new KeyValuePair<double, AutomationElement>(info.BoundingRectangle.X, button));
+                if (info.IsOffscreen || info.ProcessId != appProcessId) continue;
+                if (TurnOnDirectMode)
+                {
+                    if (InTitleBar(button, root)) continue;
+                    // Check the whole dialog body before accepting a name-only
+                    // choice, including unexpected or unavailable actions.
+                    if (!info.IsEnabled)
+                        throw new InvalidOperationException("Disabled Direct Mode action: " + info.Name);
+                }
+                else if (!info.IsEnabled || Array.IndexOf(AlertLabels, info.Name) < 0) continue;
+                found.Add(new KeyValuePair<double, AutomationElement>(info.BoundingRectangle.X, button));
             }
             found.Sort((left, right) => left.Key.CompareTo(right.Key));
             labels = found.ConvertAll(item => item.Value.Current.Name).ToArray();
