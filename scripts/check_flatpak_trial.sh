@@ -5,7 +5,7 @@ test "$GITHUB_ACTIONS" = true
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$(id -u)" != 0
 test "${DISPLAY:0:1}" = :
-app=org.stokaro.ArcForgeTrial
+app=com.stokaro.ArcForge
 arch=$(flatpak --default-arch)
 screens="$RUNNER_TEMP/FlatpakTrial"
 mkdir -p "$screens"
@@ -32,7 +32,7 @@ flatpak info --user --show-permissions "$app" |tee "$screens/permissions.txt"
 if grep -E '^(devices|filesystems|shared)=.+|org.freedesktop.Flatpak=|system-bus|session-bus' "$screens/permissions.txt"; then exit 1;fi
 afc() { flatpak run --user --command=afc "$app" "$@"; }
 afc --version
-flatpak run --user --command=sh "$app" -ec 'test -f /.flatpak-info; test "$FLATPAK_ID" = org.stokaro.ArcForgeTrial; test ! -e /dev/fuse; echo "package and device check passed"'
+flatpak run --user --command=sh "$app" -ec 'test -f /.flatpak-info; test "$FLATPAK_ID" = com.stokaro.ArcForge; test ! -e /dev/fuse; echo "package and device check passed"'
 data="$HOME/.var/app/$app/data"
 test -d "$data"
 src="$data/Field Notes.zip"
