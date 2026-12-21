@@ -46,8 +46,8 @@ setup, process startup, and observation of the completed accessibility tree.
 The input samples include XTEST and accessibility query overhead. The 25 ms
 poll sleep is added after unsuccessful checks. Linux `VmHWM` covers the GUI
 process through startup and all three search and selection cycles. These
-figures characterize a warm-cache desktop interaction baseline. The staged
-indexing and cancellation acceptance remains open.
+figures characterize a warm-cache desktop interaction baseline. The [workspace replay](workspace-response.md)
+measures staged indexing and cancellation independently.
 
 The [native run](https://github.com/stokaro/arcforge/actions/runs/49422460006)
 used the checksum-verified Linux x64 package from the same main revision.
@@ -69,8 +69,9 @@ bash scripts/run_linux_desktop_replay.sh gnome "$ARCFORGE_APP" \
 
 The observed search and selection latencies include the observer and input
 pipeline. Hosted CPU load and per-run sampling can vary, so these runs
-establish baseline observations. Timing regression thresholds and per-frame
-measurements remain open.
+establish baseline observations. The [workspace budgets](workspace-response.md)
+use three trials of the same controller with a fixed screen size. The
+separate transfer trials measure peak memory and cancellation delay.
 
 The [packaged compression comparison](archive-compression.md) records the
 separate creation measurements and independent output checks.
