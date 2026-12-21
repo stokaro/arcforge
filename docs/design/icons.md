@@ -153,7 +153,10 @@ original vector artwork. No Windows artwork is redistributed.
 
 **Settings → Formats → File Explorer icons** lets a user of the per-user MSI
 choose **Zipped folders** or **Documents**. Both use the same extensions
-and open commands. The [installer decision](../decisions/windows-installer.md)
+and open commands. Hover over a style or use the arrow keys to
+[preview ZIP, 7z, and TAR](../../screenshots/icons/README.md#live-previews-in-windows-settings).
+Escape cancels the preview. Enter applies the highlighted style. At a
+narrow width the samples move below the field. The [installer decision](../decisions/windows-installer.md)
 explains upgrade handling and the [brand kit](../../assets/brand/README.md#windows-file-explorer)
 includes an offline comparison with both styles. This is separate from the
 application icon, desktop shortcuts and macOS and Linux document artwork.

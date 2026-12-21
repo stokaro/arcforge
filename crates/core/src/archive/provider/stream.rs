@@ -11,6 +11,8 @@ use super::{
     validate_descriptor, validate_local, validate_policy, verify_source,
 };
 
+mod deflate;
+
 /// One extraction operation's source cursor, cumulative budgets and validation.
 ///
 /// Sinks may contain partial data after an error. The caller owns file creation,
@@ -28,6 +30,7 @@ pub(super) struct ZipStream<'a> {
     entries: u64,
     bytes_written: u64,
     failure: Option<ArchiveError>,
+    ahead: std::cell::OnceCell<Option<deflate::Ahead>>,
     check_source: fn(&mut BudgetReader, &SourceState) -> Result<(), ArchiveError>,
 }
 
@@ -83,6 +86,7 @@ fn begin_with<'a>(
         entries: 0,
         bytes_written: 0,
         failure: None,
+        ahead: std::cell::OnceCell::new(),
         check_source,
     })
 }
@@ -279,6 +283,16 @@ impl ZipStream<'_> {
             source.footer.directory_offset,
             Some(choice),
         )?;
+        let ready = self
+            .ahead
+            .get_mut()
+            .and_then(Option::as_mut)
+            .and_then(|worker| {
+                let current = self
+                    .reader
+                    .prefetched(record.local.data_start, raw.compressed_size);
+                worker.ready(entry_id, current)
+            });
         let mut entry_bytes_written = 0_u64;
         progress(StreamProgress {
             entry_id,
@@ -298,7 +312,7 @@ impl ZipStream<'_> {
         } = self;
         // The declared size fits the limits, and the payload reader passes
         // on no more than it.
-        source.read_entry(reader, record, entry_id, memory, cancel, &mut |chunk| {
+        let mut write = |chunk: &[u8]| {
             let mut pending = chunk;
             while !pending.is_empty() {
                 check_control(cancel, *started, limits.operation_timeout)?;
@@ -341,7 +355,14 @@ impl ZipStream<'_> {
                 });
             }
             check_control(cancel, *started, limits.operation_timeout)
-        })?;
+        };
+        if let Some(bytes) = ready {
+            for part in bytes.chunks(super::payload::CHUNK) {
+                write(part)?;
+            }
+        } else {
+            source.read_entry(reader, record, entry_id, memory, cancel, &mut write)?;
+        }
         if raw.flags() & 8 != 0 {
             validate_descriptor(
                 &mut self.reader,
@@ -372,6 +393,31 @@ impl ZipStream<'_> {
 }
 
 impl EntryStream for ZipStream<'_> {
+    fn prepare_entry(&mut self, id: EntryId) {
+        if self.failure.is_some()
+            || self.check().is_err()
+            || self.limits.max_read_bytes != u64::MAX
+            || self.limits.max_entry_bytes != u64::MAX
+            || self.limits.max_total_bytes != u64::MAX
+            || self.limits.max_entries != u64::MAX
+            || self.limits.operation_timeout != Duration::MAX
+            || self.limits.decoder_memory != super::super::DecoderMemory::Available
+            || self.reader.file().is_none()
+        {
+            return;
+        }
+        let Ok(record) = self.source.record(id) else {
+            return;
+        };
+        if deflate::Ahead::eligible(record) {
+            self.ahead
+                .get_or_init(|| deflate::Ahead::start(&self.cancel));
+            if let Some(Some(worker)) = self.ahead.get_mut() {
+                worker.submit(id, record, &mut self.reader);
+            }
+        }
+    }
+
     fn preflight_entries(
         &mut self,
         entries: &mut dyn Iterator<Item = EntryId>,

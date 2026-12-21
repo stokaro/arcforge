@@ -55,6 +55,13 @@ pub struct Page {
     pub rows: Vec<Row>,
 }
 
+/// Appearance of the installed archive types in the system file manager.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArchiveIconStyle {
+    Documents,
+    ZippedFolders,
+}
+
 /// One setting: its label, its control and one line that says what it does.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Row {
@@ -65,6 +72,9 @@ pub struct Row {
     pub detail: String,
     /// Other words a user may search for.
     pub keywords: &'static [&'static str],
+    /// For an archive icon picker, the styles in menu order. Choices with
+    /// no matching entry (checking, unavailable or mixed) have no sample.
+    pub icon_choices: Option<&'static [ArchiveIconStyle]>,
     pub enabled: bool,
     pub control: Control,
 }
@@ -301,6 +311,7 @@ impl Row {
             label: label.into(),
             detail: String::new(),
             keywords: &[],
+            icon_choices: None,
             enabled: true,
             control: Control::Heading,
         }
@@ -381,6 +392,7 @@ mod tests {
             label: label.into(),
             detail: String::new(),
             keywords: &[],
+            icon_choices: None,
             enabled: true,
             control,
         }

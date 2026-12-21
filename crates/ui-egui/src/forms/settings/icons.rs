@@ -55,12 +55,13 @@ pub(in crate::forms) struct State {
     serial: u64,
     worker: Option<Worker>,
     pending: bool,
-    writing: bool,
+    // Keep a slow commit visible in both the menu and its preview.
+    writing: Option<ArchiveIconStyle>,
 }
 
 impl Drop for State {
     fn drop(&mut self) {
-        if self.writing
+        if self.writing.is_some()
             && let Some(worker) = self.worker.take()
         {
             drop(worker.requests);
@@ -86,13 +87,13 @@ impl State {
             .is_some_and(|worker| worker.requests.send((self.serial, choice)).is_ok())
         {
             self.pending = true;
-            self.writing = choice.is_some();
+            self.writing = choice;
             ctx.request_repaint();
         } else {
             self.last = Some(Err(STOPPED.into()));
             self.revision = picker.revision();
             self.pending = false;
-            self.writing = false;
+            self.writing = None;
         }
     }
 
@@ -114,12 +115,12 @@ impl State {
                 Err(TryRecvError::Disconnected) => self.last = Some(Err(STOPPED.into())),
             }
             self.pending = false;
-            self.writing = false;
+            self.writing = None;
         }
     }
 
     pub(in crate::forms) fn reopen(&mut self) {
-        if !self.writing {
+        if self.writing.is_none() {
             *self = Self::default();
         }
     }
@@ -127,9 +128,9 @@ impl State {
     /// Keep a failed write visible if the originating window is gone.
     pub(in crate::forms) fn after_close(&mut self, ctx: &egui::Context) -> Option<String> {
         self.worker.as_ref()?;
-        let writing = self.writing;
+        let writing = self.writing.is_some();
         self.poll(ctx);
-        if self.writing {
+        if self.writing.is_some() {
             return None;
         }
         let result = if writing {
@@ -166,7 +167,7 @@ impl State {
         let (detail, control) = match &self.last {
             Some(Ok(current)) => {
                 let mut options = vec!["Documents".into(), "Zipped folders".into()];
-                let selected = match current {
+                let selected = match self.writing.or(*current) {
                     Some(ArchiveIconStyle::Documents) => 0,
                     Some(ArchiveIconStyle::ZippedFolders) => 1,
                     None => {
@@ -197,7 +198,9 @@ impl State {
             ),
         };
         let mut item = row(key::EXPLORER_ICONS, "File Explorer icons", detail, control);
-        item.enabled = !self.pending && matches!(self.last, Some(Ok(_)));
+        let installed = matches!(self.last, Some(Ok(_)));
+        item.icon_choices = Some(if installed { &STYLES } else { &[] });
+        item.enabled = !self.pending && installed;
         item.keywords = &["Windows", "archive", "documents", "zipped folders"];
         item
     }
@@ -257,6 +260,35 @@ mod tests {
         b.choose(picker, 0, &ctx);
         assert_eq!(shown(&mut b, picker, &ctx), 0);
         assert_eq!(FOLDERS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn preview_keeps_the_latest_choice_until_the_installer_settings_catch_up() {
+        static HOLD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static PICKER: ArchiveIconPicker = ArchiveIconPicker::new(|request| {
+            if request.is_some() {
+                let _guard = HOLD.lock().unwrap();
+            }
+            Ok(request)
+        });
+        let ctx = egui::Context::default();
+        let mut state = State::default();
+        assert_eq!(shown(&mut state, &PICKER, &ctx), 2); // Mixed
+        for (changes, choice) in [(&[0][..], 0), (&[0, 1][..], 1)] {
+            let hold = HOLD.lock().unwrap();
+            for &index in changes {
+                state.choose(&PICKER, index, &ctx);
+            }
+            let pending = state.row(&PICKER, &ctx);
+            drop(hold);
+            assert!(!pending.enabled);
+            let Control::Choice { selected, .. } = pending.control else {
+                panic!()
+            };
+            assert_eq!(selected, choice);
+            assert_eq!(pending.icon_choices.unwrap()[selected], STYLES[choice]);
+            assert_eq!(shown(&mut state, &PICKER, &ctx), choice);
+        }
     }
 
     #[test]

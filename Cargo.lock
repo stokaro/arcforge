@@ -623,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-zip"
-version = "9.8.2+arcforge"
+version = "9.8.3+arcforge"
 dependencies = [
  "aes",
  "constant_time_eq 0.6.2",

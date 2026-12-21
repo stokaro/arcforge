@@ -227,6 +227,15 @@ and COM interfaces on the same thread.
   popup menu attached with `MF_POPUP`; `DestroyMenu` on the top menu
   destroys it too. Item IDs number every line of the menu in one walk, so
   `TrackPopupMenuEx` returns a nested item's position directly.
+- In Formats, the **File Explorer icons** combo box has three noninteractive
+  native static controls. Load ZIP, 7z, and TAR from the executable's icon
+  groups at 48 logical pixels using the dialog DPI. Replace all three
+  handles before releasing the old set. In the open list, arrow keys and
+  pointer movement change only the samples. Read the highlighted index
+  after Windows handles a mouse move. Hover can change the index without
+  a selection notification. Escape restores the committed choice. Keep the requested
+  samples visible while the worker is writing. No sample represents a mixed
+  or unavailable installation.
 - File Explorer icon styles run on a worker. The private
   `windows/archive_icons.rs` adapter uses `RegOpenKeyExW`, `RegGetValueW`
   and `RegSetValueExW` on existing current-user ArcForge classes. Each

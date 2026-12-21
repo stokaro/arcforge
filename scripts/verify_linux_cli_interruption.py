@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -16,13 +17,32 @@ LABEL = "com.stokaro.arcforge.probe=linux-cli-interruption"
 
 
 def docker(context, *arguments, check=True):
-    return subprocess.run(
-        ["docker", "--context", context, *arguments],
-        check=check,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    try:
+        return subprocess.run(
+            ["docker", "--context", context, *arguments],
+            check=check,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.CalledProcessError as error:
+        print(error.stderr, file=sys.stderr)
+        raise
+
+
+def runtime_image(context):
+    # Both names pin the same Ubuntu manifest. Select it before either
+    # signal so a registry failure cannot be confused with a CLI failure.
+    images = (UBUNTU, f"mirror.gcr.io/library/{UBUNTU}")
+    for image in images:
+        if docker(context, "image", "inspect", image, check=False).returncode == 0:
+            return image
+    for image in images:
+        pull = docker(context, "pull", image, check=False)
+        if pull.returncode == 0:
+            return image
+        print(f"Could not pull {image}: {pull.stderr.strip()}", file=sys.stderr)
+    raise RuntimeError("The pinned Ubuntu image is unavailable")
 
 
 def await_decoded_data(context, container):
@@ -47,12 +67,12 @@ def await_decoded_data(context, container):
     raise RuntimeError("Conversion did not write decoded data in time")
 
 
-def interrupt(context, inputs, evidence, signal, expected):
+def interrupt(context, image, inputs, evidence, signal, expected):
     container = docker(
-        context, "create", "--network", "none", "--cpus", "0.25",
+        context, "create", "--pull", "never", "--network", "none", "--cpus", "0.25",
         "--label", LABEL, "--env", "TMPDIR=/case/temporary",
         "--env", "ARCFORGE_PORTABLE_HOME=/case/settings", "--env", "PATH=",
-        "--workdir", "/case", "--entrypoint", "/case/afc", UBUNTU,
+        "--workdir", "/case", "--entrypoint", "/case/afc", image,
         "convert", "--json", "--output", "/case/output/converted.tar",
         "--", "/case/source.zip",
     ).stdout.strip()
@@ -97,6 +117,8 @@ def main():
     parser.add_argument("--context", required=True, help="Docker context for the Linux container")
     parser.add_argument("--cli", type=Path, required=True, help="Path to the x86-64 Linux CLI")
     args = parser.parse_args()
+    image = runtime_image(args.context)
+    print(f"Interruption test runtime: {image}", flush=True)
     with tempfile.TemporaryDirectory(prefix="arcforge-linux-interruption-") as directory:
         root = Path(directory)
         inputs = root / "inputs"
@@ -112,7 +134,7 @@ def main():
                 for _ in range(512):
                     member.write(chunk)
         for signal, expected in (("INT", 130), ("TERM", 143)):
-            interrupt(args.context, inputs, root / signal, signal, expected)
+            interrupt(args.context, image, inputs, root / signal, signal, expected)
 
 
 if __name__ == "__main__":

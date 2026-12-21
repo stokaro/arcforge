@@ -17,7 +17,7 @@ from gi.repository import GLib
 from check_wayland_archive_go import editor_values, keys, wait, walk
 from check_wayland_window_captions import capture
 from check_wayland_archive_close import active_helper
-from check_x11_archive_open_scroll import await_chooser, xdotool
+from check_x11_archive_open_scroll import active_dialog, active_window, await_chooser, xdotool
 
 
 TITLE = "Collection.zip — ArcForge"
@@ -60,7 +60,7 @@ def native_control(desktop, helper_pid, text, role=None):
         if app is None:
             return None
         return next((node for node in walk(app)
-                     if text in node.name and (role is None or node.getRoleName() == role)
+                     if text in node.name and (role is None or node.getRole() == role)
                      and node.getState().contains(pyatspi.STATE_SHOWING)), None)
     except GLib.Error as error:
         # GTK can replace the confirmation helper with the review helper
@@ -104,7 +104,7 @@ def run(application, output, source):
 
     def activate(window):
         xdotool("windowactivate", "--sync", window)
-        wait("the intended document to gain focus", lambda: xdotool("getactivewindow") == window)
+        wait("the intended document to gain focus", lambda: active_window() == window)
 
     def click_row(name):
         def visible_row_bounds():
@@ -199,7 +199,7 @@ def run(application, output, source):
             entry = Path(__file__).resolve().parents[1] / "assets/brand/org.stokaro.arcforge.desktop"
             subprocess.run(["gio", "launch", entry, alias], env=env,
                            stdout=log, stderr=log, check=True, timeout=10)
-            wait("the original archive window to gain focus", lambda: xdotool("getactivewindow") == first)
+            wait("the original archive window to gain focus", lambda: active_window() == first)
             assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
             assert row(RENAMED) and row(SOUTH) and not row(INDEX)
             capture(output, "01b-reopened-from-desktop")
@@ -215,7 +215,7 @@ def run(application, output, source):
                 property_value = subprocess.check_output(
                     ["xprop", "-id", first, "-notype", "_NET_STARTUP_ID"], text=True
                 )
-                return startup_id in property_value and xdotool("getactivewindow") == first
+                return startup_id in property_value and active_window() == first
 
             wait("the original archive window to complete the startup notification", notified_window)
             assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
@@ -249,7 +249,10 @@ def run(application, output, source):
 
             await_chooser(process, compression_window)
             wait("the two selected inputs in the creation question", lambda: compression_control("2 items selected"))
-            review = wait("the Review Contents action", lambda: compression_control("Review Contents", "push button"))
+            # AT-SPI 2.62 calls the same role "button" instead of "push button".
+            review = wait("the Review Contents action", lambda: compression_control(
+                "Review Contents", pyatspi.ROLE_PUSH_BUTTON,
+            ))
             assert review.queryAction().doAction(0)
             wait("the selected option-like Unicode file", lambda: compression_control(note.name))
             wait("the member of the selected directory", lambda: compression_control(member.name))
@@ -275,7 +278,7 @@ def run(application, output, source):
             assert test_command == ["arcforge", "--test-archive", "--", "%f"], test_command
             subprocess.run([application, *test_command[1:-1], south], env=env,
                            stdout=log, stderr=log, check=True, timeout=10)
-            wait("the existing archive window to gain focus", lambda: xdotool("getactivewindow") == second)
+            wait("the existing archive window to gain focus", lambda: active_window() == second)
 
             def testing_report():
                 app = app_tree()
@@ -297,19 +300,9 @@ def run(application, output, source):
                            stdout=log, stderr=log, check=True, timeout=10)
             extraction_window = wait("the selected archive's new workspace", compression_workspace)
 
-            def extraction_chooser():
-                active = xdotool("getactivewindow")
-                if xdotool("getwindowname", active) != "Choose a folder for extraction":
-                    return None
-                properties = subprocess.check_output(
-                    ["xprop", "-id", active, "WM_TRANSIENT_FOR", "_NET_WM_WINDOW_TYPE"],
-                    text=True, timeout=5,
-                )
-                if hex(int(extraction_window)) in properties and "_NET_WM_WINDOW_TYPE_DIALOG" in properties:
-                    return active
-                return None
-
-            picker = wait("the folder chooser owned by the selected archive", extraction_chooser)
+            picker = wait("the folder chooser owned by the selected archive", lambda: active_dialog(
+                extraction_window, title="Choose a folder for extraction",
+            ))
             capture(output, "01e-file-manager-extraction-destination")
             keys("Escape")
 
@@ -336,23 +329,10 @@ def run(application, output, source):
             activate(first)
             keys("alt+F4")
 
-            def alert():
-                active = xdotool("getactivewindow")
-                if active in (first, second):
-                    return None
-                properties = subprocess.check_output(
-                    ["xprop", "-id", active, "-notype", "WM_TRANSIENT_FOR", "_NET_WM_WINDOW_TYPE"],
-                    text=True,
-                ).splitlines()
-                owner = f"WM_TRANSIENT_FOR: window id # {int(first):#x}"
-                if owner in properties and "_NET_WM_WINDOW_TYPE = _NET_WM_WINDOW_TYPE_DIALOG" in properties:
-                    return active
-                return None
-
-            wait("the active GTK close question", alert)
+            wait("the active GTK close question", lambda: active_dialog(first))
             capture(output, "02-dirty-window-close-question")
             keys("Escape")
-            wait("the first document to remain open", lambda: xdotool("getactivewindow") == first
+            wait("the first document to remain open", lambda: active_window() == first
                  and xdotool("getwindowname", first) == f"*{TITLE}" and row(RENAMED))
             assert row(SOUTH) and not row(INDEX)
             passed()

@@ -41,6 +41,13 @@ pub(in crate::archive) use rewrite::{
 mod stream;
 
 #[cfg(test)]
+thread_local! {
+    /// Tests on the calling thread can request a deterministic result
+    /// from a real worker, even on a runner with just one logical CPU.
+    pub(super) static DEFLATE_HITS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
 pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 #[cfg(test)]
 pub(super) use rewrite::rewrite_for_test as save_with_publish_hook;

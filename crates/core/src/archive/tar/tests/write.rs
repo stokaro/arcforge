@@ -139,6 +139,33 @@ fn new_archives_in_every_variant_and_compression_read_back() {
         let created = create(&folder, source, &name, &options)
             .unwrap_or_else(|_| panic!("{name}: archive creation failed"));
         assert_eq!(created.report.format, variant.id(), "{name}");
+        let report_path = folder.path(&format!("report-{name}"));
+        let CreateFormat::Tar(tar) = &options.format else {
+            unreachable!()
+        };
+        let (report, warnings) = crate::archive::inputs::tape::with_small_pages(|| {
+            super::super::create_tar_report(
+                std::slice::from_ref(source),
+                &report_path,
+                tar,
+                false,
+                &StreamLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+        })
+        .unwrap_or_else(|error| panic!("{name} with a paged plan: {error:?}"));
+        assert_eq!(report.files, created.report.files);
+        assert!(warnings.is_empty());
+        if compression.is_none() {
+            assert_eq!(
+                fs::read(&report_path).unwrap(),
+                fs::read(folder.path(&name)).unwrap()
+            );
+        }
+        let restored = folder.path(&format!("report-{name}-out"));
+        extract_all(&open(&report_path).unwrap(), &restored);
+        assert_eq!(tree(&restored.join("Field Notes")), tree(source), "{name}");
         let snapshot = open(&folder.path(&name)).unwrap();
         assert_eq!(snapshot.capabilities().format.id, variant.id(), "{name}");
         // Brotli records no check of its data, so a save could not tell a
@@ -1164,4 +1191,213 @@ fn positioned_reads_hold_the_published_file_after_creation() {
         reader.read_at(0, 5, &limits, &cancel),
         Err(ArchiveError::SourceChanged)
     );
+}
+
+#[test]
+fn report_only_keeps_the_session_out_of_selected_folders() {
+    use crate::archive::inputs::tape::{Tape, with_small_pages};
+    use crate::archive::temporary::{process_session, use_process_root};
+
+    // Session configuration is process-wide. Do not disturb parallel tests.
+    const CHILD: &str = "ARCFORGE_TEST_TAR_SESSION";
+    if std::env::var_os(CHILD).is_none() {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "archive::tar::tests::write::report_only_keeps_the_session_out_of_selected_folders",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(
+            String::from_utf8_lossy(&run.stdout).contains("1 passed"),
+            "{run:?}"
+        );
+        return;
+    }
+    let dir = Folder::new();
+    let source = dir.path("input");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("a"), b"a").unwrap();
+    fs::write(source.join("b"), b"b").unwrap();
+    let sources = [source];
+    let private = sources[0].join("sessions");
+    use_process_root(private.clone());
+    let path = dir.path("created.tar");
+    with_small_pages(|| {
+        super::super::create_tar_report(
+            &sources,
+            &path,
+            &TarWriteOptions::default(),
+            false,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    })
+    .unwrap();
+    assert!(path.is_file());
+    assert!(!private.exists());
+
+    // A changed setting does not move a live session. Both locations matter.
+    let live = process_session().unwrap();
+    let other = dir.path("other");
+    fs::create_dir(&other).unwrap();
+    use_process_root(other.join("new"));
+    assert!(!Tape::<String>::for_sources(&sources).can_spill());
+    assert!(!Tape::<String>::for_sources(&[other]).can_spill());
+    drop(live);
+    assert!(Tape::<String>::for_sources(&sources).can_spill());
+}
+
+#[test]
+fn report_only_checks_each_tar_byte_once_without_reopening_a_document() {
+    for compression in [None, Some(StreamFormat::Gzip)] {
+        let folder = Folder::new();
+        let source = sample(&folder, true);
+        let options = tar_options(TarVariant::Pax, compression);
+        let CreateFormat::Tar(tar) = &options.format else {
+            unreachable!()
+        };
+        let reference = folder.path("reference.tar");
+        let archive = create(&folder, &source, "reference.tar", &options).unwrap();
+        let written = archive.report.bytes_written;
+        let output = folder.path("report.tar");
+        let run = |read_limit| {
+            super::super::create_tar_report(
+                std::slice::from_ref(&source),
+                &output,
+                tar,
+                false,
+                &StreamLimits {
+                    max_read_bytes: read_limit,
+                    ..StreamLimits::default()
+                },
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+        };
+        assert!(matches!(
+            run(written - 1),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+        assert!(!output.exists());
+        // Recognition reads the first block. The stream header (when
+        // present) is counted independently from payload verification.
+        let header = if let Some(format) = compression {
+            let mut file = fs::File::open(&reference).unwrap();
+            let meter = super::super::ReadMeter::default();
+            super::super::outer_facts(
+                &mut file,
+                format,
+                &meter,
+                &ArchiveLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap()
+            .1
+        } else {
+            0
+        };
+        let (report, warnings) = run(written + 512 + header)
+            .unwrap_or_else(|e| panic!("{compression:?} verification: {e:?}"));
+        assert!(warnings.is_empty());
+        assert_eq!(report.files, archive.report.files);
+        assert_eq!(report.folders, archive.report.folders);
+        assert_eq!(report.bytes_written, written);
+        assert_eq!(fs::read(&output).unwrap(), fs::read(&reference).unwrap());
+    }
+}
+
+#[test]
+fn report_only_respects_destination_and_input_error_order() {
+    let dir = Folder::new();
+    let output = dir.path("out.tar");
+    let missing = dir.path("missing");
+    let name = dir.path(&"a".repeat(110));
+    fs::write(&name, "cannot use a USTAR name this long").unwrap();
+    let run = || {
+        super::super::create_tar_report(
+            &[name.clone(), missing.clone()],
+            &output,
+            &TarWriteOptions {
+                variant: TarVariant::Ustar,
+                compression: None,
+            },
+            false,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    fs::write(&output, "existing").unwrap();
+    assert!(matches!(run(), Err(ArchiveError::DestinationExists(_))));
+    assert_eq!(fs::read(&output).unwrap(), b"existing");
+    fs::remove_file(&output).unwrap();
+    assert!(matches!(run(), Err(ArchiveError::InputUnavailable { .. })));
+    assert!(!output.exists());
+}
+
+#[test]
+fn report_only_time_limit_includes_input_inspection() {
+    let dir = Folder::new();
+    let output = dir.path("out.tar");
+    let error = super::super::create_tar_report(
+        &[dir.path("missing")],
+        &output,
+        &TarWriteOptions::default(),
+        false,
+        &StreamLimits {
+            operation_timeout: Duration::ZERO,
+            ..StreamLimits::default()
+        },
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(error, ArchiveError::LimitExceeded(_)), "{error:?}");
+    assert!(!output.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn report_only_spilled_link_warnings_match_a_review_in_archive_order() {
+    use std::os::unix::fs::symlink;
+    let dir = Folder::new();
+    let source = dir.path("src");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(source.join("dir")).unwrap();
+    for (name, target) in [
+        ("a", "missing-z"),
+        ("b", "last"),
+        ("c", "dir"),
+        ("d", "missing-a"),
+        ("e", "../.."),
+        ("f", "missing-z"),
+        ("g", "last"),
+        ("h", "c"),
+    ] {
+        symlink(target, source.join(name)).unwrap();
+    }
+    fs::write(source.join("last"), "included").unwrap();
+    let sources = [source];
+    let expected = plan(&sources).preview().warnings();
+    assert_eq!(expected.len(), 4);
+    let output = dir.path("links.tar");
+    let (_, actual) = super::super::super::inputs::tape::with_small_pages(|| {
+        super::super::create_tar_report(
+            &sources,
+            &output,
+            &TarWriteOptions::default(),
+            false,
+            &StreamLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    })
+    .unwrap();
+    assert_eq!(actual, expected);
 }

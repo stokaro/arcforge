@@ -184,7 +184,7 @@ accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
 | `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
-| `arcforge-zip` 9.8.2+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide` and `write::miniz_oxide_level` ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
+| `arcforge-zip` 9.8.3+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
 | `arcforge-sevenz-rust2` 0.27.0+arcforge | `vendor/sevenz-rust2` | sevenz-rust2 0.27.0 | Apache-2.0 | Decoder memory bounds, the AES decoder, coder input counts, unread properties ([notices](../THIRD_PARTY_NOTICES.md#7z-parser-source)) | sfx, core, CLI |
 | `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit` ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | sfx (through sevenz-rust2), core, CLI |
 
@@ -193,7 +193,7 @@ still says `rars`, `zip`, `sevenz_rust2` and `lzma_rust2`:
 
 ```toml
 rars = { package = "arcforge-rars", git = "https://github.com/stokaro/rars", rev = "<pinned commit>" }
-zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.2", default-features = false }
+zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.3", default-features = false }
 ```
 
 The workspace builds from the Git commit or the vendored copy; a package
@@ -218,6 +218,11 @@ A fork change made after a version is published needs a new version
 number: crates.io treats two versions that differ only after `+` as one.
 The fork then takes the next patch version with `+arcforge`, and the
 records and `RARS_VERSION` in `crates/core/src/archive/rar/mod.rs` follow.
+
+For ZIP creation, `arcforge-zip` 9.8.3+arcforge adds `EntryDeflater`,
+`DeflatedEntry` and `ZipWriter::write_deflated`. The upstream baseline
+remains zip 9.8.2. Publish the fork before packaging the new core and
+CLI for crates.io. The earlier 9.8.2+arcforge release lacks these APIs.
 
 ### Order, versions and commands
 

@@ -7541,7 +7541,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 199. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0-dev`, `arcforge-zip@9.8.2+arcforge`, `tracing-core@0.1.36`.
+Applies to: `arcforge-core@0.2.0-dev`, `arcforge-zip@9.8.3+arcforge`, `tracing-core@0.1.36`.
 
 ````text
 The MIT License (MIT)

@@ -43,6 +43,31 @@ pub fn use_process_root(root: PathBuf) {
     *PROCESS_ROOT.lock().unwrap_or_else(PoisonError::into_inner) = Some(root);
 }
 
+fn configured_root() -> Option<PathBuf> {
+    PROCESS_ROOT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Where the next private folder could be allocated, without creating it.
+/// The live session may end before the first write, or its root may differ
+/// from the location configured for its successor.
+pub(in crate::archive) fn process_storage() -> io::Result<impl Iterator<Item = PathBuf>> {
+    let current = PROCESS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .upgrade();
+    let live = current
+        .filter(|s| !s.has_ended())
+        .map(|s| s.path().to_path_buf());
+    let root = match configured_root() {
+        Some(root) => root,
+        None => super::session::recovery_root()?,
+    };
+    Ok(std::iter::once(root).chain(live))
+}
+
 /// The session of this process in the user's recovery root, started on
 /// first use and shared by every component that needs a private folder:
 /// the desktop's copies for other apps and core's spool copies alike. It
@@ -52,11 +77,7 @@ pub fn process_session() -> Result<Arc<Session>, SessionError> {
     if let Some(session) = slot.upgrade().filter(|session| !session.has_ended()) {
         return Ok(session);
     }
-    let root = PROCESS_ROOT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    let session = match root {
+    let session = match configured_root() {
         Some(root) => Session::start(&root)?,
         None => Session::start_default()?,
     };
