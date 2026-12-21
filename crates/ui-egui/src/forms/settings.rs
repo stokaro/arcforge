@@ -150,6 +150,7 @@ pub(super) fn row(key: u16, label: &str, detail: impl Into<String>, control: Con
         label: label.into(),
         detail: detail.into(),
         keywords: &[],
+        icon_choices: None,
         enabled: true,
         control,
     }

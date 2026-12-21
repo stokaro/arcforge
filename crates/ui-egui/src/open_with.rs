@@ -69,12 +69,7 @@ impl PendingChooser {
     }
 }
 
-/// Appearance of the installed archive types in the system file manager.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ArchiveIconStyle {
-    Documents,
-    ZippedFolders,
-}
+pub use arcforge_form::ArchiveIconStyle;
 
 /// Shared by the Settings windows in this process. A change to the
 /// installed types invalidates other windows' snapshots, including on

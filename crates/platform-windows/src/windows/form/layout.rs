@@ -96,8 +96,38 @@ impl Room<'_> {
                     };
                     // A text can be longer than any option.
                     let size = [if drops { wanted } else { field }, height];
+                    let top = to.height;
                     self.labeled(&mut to, row, controls, [label, field_x], size, drops);
-                    self.explain(&mut to, row, controls, field_x);
+                    if let Kind::Choice {
+                        previews: Some(samples),
+                        ..
+                    } = &controls.kind
+                    {
+                        let gap = ruler.x(5);
+                        let side = samples.size(controls.control, (field - 2 * gap) / 3);
+                        let left = self.width - (3 * side + 2 * gap);
+                        let beside = field_x + wanted + gap <= left;
+                        // Wrap the explanation before the samples. In a narrow
+                        // pane keep the whole field and move the samples below.
+                        let prose = Room {
+                            width: if beside { left - gap } else { self.width },
+                            ..*self
+                        };
+                        prose.explain(&mut to, row, controls, field_x);
+                        let (x, y) = if beside {
+                            (left, top + (to.height - top - side).max(0) / 2)
+                        } else {
+                            (field_x, to.height + ruler.y(4))
+                        };
+                        let bottom = to.height.max(y + side);
+                        to.height = y;
+                        for (i, &icon) in samples.slots.iter().enumerate() {
+                            self.put(&mut to, icon, x + i as i32 * (side + gap), [side; 2]);
+                        }
+                        to.height = bottom;
+                    } else {
+                        self.explain(&mut to, row, controls, field_x);
+                    }
                 }
                 Kind::Button => {
                     let Value::Button { title } = &row.control else {
