@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use arcforge_core::archive::{ArchiveCapability, ArchiveLimits, CancellationToken, FilenamePolicy};
-use arcforge_platform_fs::archive_folders::{MountedArchive, mounted_archives};
+use arcforge_platform_fs::archive_folders::{MountRestriction, MountedArchive, mounted_archives};
 
 use super::{ArchiveWorkspace, WorkspaceCommand};
 
@@ -21,6 +21,14 @@ pub type ShowFolder = fn(&Path, &dyn Fn() -> Result<(), String>) -> Result<(), S
 struct Actions {
     mount: MountArchive,
     show: ShowFolder,
+}
+
+#[derive(Default)]
+enum Integration {
+    #[default]
+    Unregistered,
+    Unavailable(MountRestriction),
+    Available(Actions),
 }
 
 struct Pending {
@@ -39,7 +47,7 @@ impl Drop for Pending {
 
 #[derive(Default)]
 pub(super) struct Folders {
-    actions: Option<Actions>,
+    integration: Integration,
     in_file_menu: bool,
     listing: Option<Receiver<Vec<MountedArchive>>>,
     pub(super) mounts: Vec<MountedArchive>,
@@ -48,7 +56,14 @@ pub(super) struct Folders {
 
 impl Folders {
     pub(super) fn installed(&self) -> bool {
-        self.actions.is_some()
+        matches!(self.integration, Integration::Available(_))
+    }
+
+    pub(super) fn restriction(&self) -> Option<MountRestriction> {
+        match self.integration {
+            Integration::Unavailable(reason) => Some(reason),
+            _ => None,
+        }
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -100,7 +115,12 @@ impl Folders {
 impl ArchiveWorkspace {
     /// Provide the Linux file manager and its installed archive helper.
     pub fn set_archive_folders(&mut self, mount: MountArchive, show: ShowFolder) {
-        self.archive_folders.actions = Some(Actions { mount, show });
+        self.archive_folders.integration = Integration::Available(Actions { mount, show });
+    }
+
+    /// Keep a package-specific explanation without enabling local mount actions.
+    pub fn set_archive_folder_restriction(&mut self, reason: MountRestriction) {
+        self.archive_folders.integration = Integration::Unavailable(reason);
     }
 
     pub(super) fn can_open_as_folder(&self) -> bool {
@@ -127,7 +147,7 @@ impl ArchiveWorkspace {
         command: WorkspaceCommand,
         context: &egui::Context,
     ) {
-        let Some(actions) = self.archive_folders.actions else {
+        let Integration::Available(actions) = self.archive_folders.integration else {
             return;
         };
         if !self.workspace_idle() || self.blocks_selection {

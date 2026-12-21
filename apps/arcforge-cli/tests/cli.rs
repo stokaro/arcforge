@@ -7,6 +7,50 @@ fn cli(args: &[&str]) -> Output {
         .expect("launch the built CLI")
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn the_folder_command_explains_unavailable_packages_before_accessing_any_path() {
+    for (name, variables) in [
+        ("Flatpak", &[("FLATPAK_ID", "org.stokaro.arcforge")][..]),
+        (
+            "Snap",
+            &[("SNAP", "/snap/arcforge/12"), ("SNAP_NAME", "arcforge")][..],
+        ),
+    ] {
+        for args in [
+            &["missing.zip"][..],
+            &["--list"][..],
+            &["--unmount", "/not-a-mount"][..],
+        ] {
+            let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+                .args(["mount", "--json"])
+                .args(args)
+                .env_remove("XDG_RUNTIME_DIR")
+                .env_remove("FLATPAK_ID")
+                .env_remove("SNAP")
+                .env_remove("SNAP_NAME")
+                .envs(variables.iter().copied())
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+            let record: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+            assert_eq!(record["data"]["error"]["kind"], "unsupported");
+            let detail = record["data"]["error"]["detail"].as_str().unwrap();
+            if name == "Flatpak" {
+                assert!(detail.contains("host helper"), "{record}");
+                for alternative in ["AppImage", "DEB", "RPM"] {
+                    assert!(detail.contains(alternative), "{record}");
+                }
+            }
+            assert!(
+                detail.contains(name) && detail.contains("unavailable"),
+                "{record}"
+            );
+        }
+    }
+}
+
 #[test]
 fn version_does_not_require_a_display() {
     let output = Command::new(env!("CARGO_BIN_EXE_afc"))
