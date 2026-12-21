@@ -155,6 +155,61 @@ impl<R: RangeReader> RangeDecoder<R> {
         (mask & 1) as i32
     }
 
+    // In the LZMA state machine the very next operation branches on
+    // this bit. On x86-64 use that branch to update the model, too.
+    // Literal bits still use the branchless update above.
+    #[inline(always)]
+    pub(crate) fn decode_choice(&mut self, prob: &mut u16) -> i32 {
+        if !cfg!(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "macos")
+        )) {
+            return self.decode_bit(prob);
+        }
+        self.normalize();
+        let p = *prob as u32;
+        let bound = (self.range >> BIT_MODEL_TOTAL_BITS) * p;
+        if self.code < bound {
+            self.range = bound;
+            *prob = (p + ((crate::BIT_MODEL_TOTAL - p) >> MOVE_BITS)) as u16;
+            0
+        } else {
+            self.range -= bound;
+            self.code -= bound;
+            *prob = (p - (p >> MOVE_BITS)) as u16;
+            1
+        }
+    }
+
+    // The low and middle length models have exactly three decisions.
+    #[inline(always)]
+    pub(crate) fn decode_short_length(&mut self, probs: &mut [u16; 8]) -> i32 {
+        if !cfg!(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "macos")
+        )) {
+            return self.decode_bit_tree(probs);
+        }
+        let first = self.decode_bit(&mut probs[1]) as usize;
+        let second = self.decode_bit(&mut probs[2 + first]) as usize;
+        let prefix = first * 2 + second;
+        (prefix * 2) as i32 + self.decode_bit(&mut probs[4 + prefix])
+    }
+
+    // A fixed depth helps the ARM64 backend. Keep the original loop on
+    // other platforms where unrolling the whole tree can slow extraction.
+    #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
+    #[inline(always)]
+    pub(crate) fn decode_bit_tree<const N: usize>(&mut self, probs: &mut [u16; N]) -> i32 {
+        const { assert!(N.is_power_of_two() && N >= 2 && N <= 256) };
+        let mut symbol = 1u32;
+        for _ in 0..N.ilog2() {
+            symbol = (symbol << 1) | self.decode_bit(&mut probs[symbol as usize]) as u32;
+        }
+        symbol as i32 - N as i32
+    }
+
+    #[cfg(not(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos"))))]
     pub(crate) fn decode_bit_tree(&mut self, probs: &mut [u16]) -> i32 {
         let mut symbol = 1;
         loop {
@@ -713,3 +768,6 @@ impl RangeReader for RangeDecoderBuffer {
         self.buf.as_slice()
     }
 }
+
+#[cfg(test)]
+mod trees;

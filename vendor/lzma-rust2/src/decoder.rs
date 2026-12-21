@@ -68,12 +68,12 @@ impl LzmaDecoder {
             let pos_state = lz.get_pos() as u32 & self.coder.pos_mask;
             let i = self.coder.state.get() as usize;
             let probs = &mut self.coder.is_match[i];
-            let bit = rc.decode_bit(&mut probs[pos_state as usize]);
+            let bit = rc.decode_choice(&mut probs[pos_state as usize]);
             if bit == 0 {
                 self.literal_decoder.decode(&mut self.coder, lz, rc)?;
             } else {
                 let index = self.coder.state.get() as usize;
-                let len = if rc.decode_bit(&mut self.coder.is_rep[index]) == 0 {
+                let len = if rc.decode_choice(&mut self.coder.is_rep[index]) == 0 {
                     self.decode_match(pos_state, rc)
                 } else {
                     self.decode_rep_match(pos_state, rc)
@@ -128,19 +128,19 @@ impl LzmaDecoder {
         rc: &mut RangeDecoder<R>,
     ) -> u32 {
         let index = self.coder.state.get() as usize;
-        if rc.decode_bit(&mut self.coder.is_rep0[index]) == 0 {
+        if rc.decode_choice(&mut self.coder.is_rep0[index]) == 0 {
             let index: usize = self.coder.state.get() as usize;
-            if rc.decode_bit(&mut self.coder.is_rep0_long[index][pos_state as usize]) == 0 {
+            if rc.decode_choice(&mut self.coder.is_rep0_long[index][pos_state as usize]) == 0 {
                 self.coder.state.update_short_rep();
                 return 1;
             }
         } else {
             let tmp;
             let s = self.coder.state.get() as usize;
-            if rc.decode_bit(&mut self.coder.is_rep1[s]) == 0 {
+            if rc.decode_choice(&mut self.coder.is_rep1[s]) == 0 {
                 tmp = self.coder.reps[1];
             } else {
-                if rc.decode_bit(&mut self.coder.is_rep2[s]) == 0 {
+                if rc.decode_choice(&mut self.coder.is_rep2[s]) == 0 {
                     tmp = self.coder.reps[2];
                 } else {
                     tmp = self.coder.reps[3];
@@ -263,15 +263,15 @@ impl LengthCoder {
     // ArcForge: Inlining length decoding helped on ARM64 only.
     #[cfg_attr(target_arch = "aarch64", inline(always))]
     fn decode<R: RangeReader>(&mut self, pos_state: usize, rc: &mut RangeDecoder<R>) -> i32 {
-        if rc.decode_bit(&mut self.choice[0]) == 0 {
+        if rc.decode_choice(&mut self.choice[0]) == 0 {
             return rc
-                .decode_bit_tree(&mut self.low[pos_state])
+                .decode_short_length(&mut self.low[pos_state])
                 .wrapping_add(MATCH_LEN_MIN as _);
         }
 
-        if rc.decode_bit(&mut self.choice[1]) == 0 {
+        if rc.decode_choice(&mut self.choice[1]) == 0 {
             return rc
-                .decode_bit_tree(&mut self.mid[pos_state])
+                .decode_short_length(&mut self.mid[pos_state])
                 .wrapping_add(MATCH_LEN_MIN as _)
                 .wrapping_add(LOW_SYMBOLS as _);
         }

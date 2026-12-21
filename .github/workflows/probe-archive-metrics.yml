@@ -1,0 +1,72 @@
+name: Compare verified end-of-block extraction with raw decoding
+on:
+  push:
+    branches: [probe/p2-archive-metrics]
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Record compiler and machine
+        run: |
+          set -euo pipefail
+          if test "$RUNNER_OS" = "Linux"; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libarchive-tools libwayland-dev libxkbcommon-dev xz-utils
+            grep -m1 'model name' /proc/cpuinfo
+          else
+            sw_vers
+            sysctl -n machdep.cpu.brand_string
+          fi
+          uname -rm
+          rustup toolchain install 1.100.1 --profile minimal
+          rustc -Vv
+          python3 -c 'import lzma,sys; print(sys.version)'
+          bsdtar --version
+          xz --version
+      - name: Check state equivalence and compile the two pairs
+        run: |
+          set -euo pipefail
+          src=vendor/lzma-rust2/src
+          study="$PWD/research/linux-archive-folder/solid"
+          rustc --edition 2024 --test --crate-name lzma_rust2 --cfg 'feature="std"' -o "$RUNNER_TEMP/decision-tests" "$src/lib.rs"
+          "$RUNNER_TEMP/decision-tests" range_dec::trees::
+          mkdir "$RUNNER_TEMP/new"
+          cp "$src"/{decoder,range_dec}.rs "$RUNNER_TEMP/new/"
+          for kind in old new; do
+            dst="$RUNNER_TEMP/bin-$kind"
+            mkdir "$dst"
+            for f in decoder.rs range_dec.rs; do
+              if test "$kind" = old; then git show "HEAD^:$src/$f" > "$src/$f"; else cp "$RUNNER_TEMP/new/$f" "$src/$f"; fi
+            done
+            shasum -a 256 "$src"/{decoder,range_dec}.rs
+            cargo build --locked --release -p arcforge-cli
+            cp target/release/afc "$dst/"
+            rustc --edition 2024 --crate-name lzma_rust2 --crate-type rlib -C opt-level=3 -C codegen-units=1 -C embed-bitcode=yes --cfg 'feature="std"' -o "$dst/liblzma_study.rlib" "$src/lib.rs"
+            rustc --edition 2024 -C opt-level=3 -C codegen-units=1 -C lto=thin --extern lzma_rust2="$dst/liblzma_study.rlib" "$study/read_block.rs" -o "$dst/read-block"
+            shasum -a 256 "$dst/afc" "$dst/read-block"
+          done
+          git diff --exit-code -- "$src"
+      - name: Interleave 16 rounds and check every result
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP"
+          python3 -IBu research/linux-archive-folder/solid/measure.py "$out/bin-new/afc" "$out/bin-new/read-block" "$out/paired.json" --rounds 16 --compare "$out/bin-old/afc" "$out/bin-old/read-block"
+          python3 -c 'import json,sys;print("MEASURE",json.dumps(json.load(open(sys.argv[1]))))' "$out/paired.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: measurements-${{ matrix.runner }}
+          path: ${{ runner.temp }}/paired.json
+          retention-days: 7
+          if-no-files-found: error
