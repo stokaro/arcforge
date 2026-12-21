@@ -1498,6 +1498,8 @@ fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
     );
 }
 
+#[path = "extraction_tests/interrupted.rs"]
+mod interrupted;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "extraction_tests/mc_temporary.rs"]
 mod mc_temporary;

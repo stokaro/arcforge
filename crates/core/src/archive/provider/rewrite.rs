@@ -2795,10 +2795,21 @@ impl<'a> StagingZip<'a> {
         if let Some(error) = take_replace_failure() {
             return Err(self.retain(&error));
         }
-        let Err(error) = self
+        let renamed = self
             .directory
-            .rename(STAGED_FILE, &target.parent, &target.leaf)
-        else {
+            .rename(STAGED_FILE, &target.parent, &target.leaf);
+        #[cfg(test)]
+        let renamed = renamed.and_then(|()| {
+            if REPLACE_REPLY_LOST.with(std::cell::Cell::take) {
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "injected lost rename reply",
+                ))
+            } else {
+                Ok(())
+            }
+        });
+        let Err(error) = renamed else {
             #[cfg(test)]
             crash::point(crash::Step::Placed)?;
             return Ok(carry());
@@ -2924,6 +2935,7 @@ thread_local! {
     static REPLACE_FAILURE: std::cell::Cell<Option<io::ErrorKind>> =
         const { std::cell::Cell::new(None) };
     static LINK_REPLY_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static REPLACE_REPLY_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LINK_FAILURE: std::cell::Cell<Option<Option<&'static [u8]>>> =
         const { std::cell::Cell::new(None) };
     static PAUSE_AFTER_STAMP: std::cell::Cell<std::time::Duration> =
@@ -2957,6 +2969,19 @@ pub(in crate::archive) fn lose_next_link_reply() {
 #[cfg(test)]
 pub(in crate::archive) fn fail_next_link(other: Option<&'static [u8]>) {
     LINK_FAILURE.with(|failure| failure.set(Some(other)));
+}
+
+/// Lose the acknowledgment of a successful rename. The caller must
+/// check that the replacement actually took this path.
+#[cfg(test)]
+pub(in crate::archive) fn lose_next_replace_reply() -> impl FnOnce() {
+    REPLACE_REPLY_LOST.with(|pending| pending.set(true));
+    || {
+        assert!(
+            !REPLACE_REPLY_LOST.with(std::cell::Cell::take),
+            "the rename never succeeded"
+        )
+    }
 }
 
 /// Make the next replacement on this thread fail after full verification.
