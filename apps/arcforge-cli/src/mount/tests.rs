@@ -389,7 +389,7 @@ fn seven(solid: bool) -> arcforge_core::archive::CreateFormat {
     arcforge_core::archive::CreateFormat::SevenZip(SevenZipWriteOptions {
         level: 1,
         solid,
-        self_extracting: false,
+        ..SevenZipWriteOptions::default()
     })
 }
 

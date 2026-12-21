@@ -1,8 +1,10 @@
 //! Create new archives from a confirmed disk-input plan.
 
 mod batch;
+mod controls;
 
 pub use batch::*;
+pub use controls::{CompressionPlan, WriterControl};
 
 use std::ops::RangeInclusive;
 use std::path::Path;

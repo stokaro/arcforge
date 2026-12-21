@@ -256,6 +256,7 @@ impl PresetFormat {
             S::VolumeSize | S::RecoveryRecord => rar,
             S::RecoveryVolumes => self == Self::Rar(RarVersion::Rar5),
             S::Solid => rar || self == Self::SevenZip,
+            S::DictionarySize | S::Threads | S::SolidBlockSize => self == Self::SevenZip,
             S::Password => self.written_as(|format| !format.write_encryption.is_empty()),
             S::EncryptNames => self.written_as(|format| {
                 !format.write_encryption.is_empty() && format.encrypted_headers

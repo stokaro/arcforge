@@ -10,7 +10,8 @@ mod stream;
 
 pub(super) use create::{check_creation, create_archive, create_guarded, new_destination};
 pub use options::{
-    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_DICTIONARIES, SEVENZ_LEVELS, SEVENZ_THREADS,
+    SOLID_BLOCK_BYTES, SevenZipWriteOptions,
 };
 #[cfg(test)]
 pub(in crate::archive) use rewrite::before_next_publish;

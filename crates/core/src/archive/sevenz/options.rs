@@ -3,6 +3,7 @@
 
 use std::ops::RangeInclusive;
 
+use crate::archive::preset::PresetSetting;
 use serde::Serialize;
 
 use super::super::metadata_policy::{
@@ -12,6 +13,10 @@ use super::super::metadata_policy::{
 
 pub const SEVENZ_LEVELS: RangeInclusive<u8> = 0..=9;
 pub const SEVENZ_DEFAULT_LEVEL: u8 = 5;
+/// Only powers of two in this range have a selectable dictionary limit.
+pub const SEVENZ_DICTIONARIES: RangeInclusive<u64> = 4096..=16 * 1024 * 1024;
+/// Maximum compression workers for one stream.
+pub const SEVENZ_THREADS: RangeInclusive<u8> = 1..=4;
 /// The most file data a solid block of a new archive holds. Reading a file
 /// decodes the files before it in its block, so a bound keeps one file's
 /// extraction from decoding the whole archive.
@@ -24,6 +29,15 @@ pub struct SevenZipWriteOptions {
     /// Code the files together in solid blocks of up to
     /// [`SOLID_BLOCK_BYTES`], rather than one block for each file.
     pub solid: bool,
+    /// Maximum LZMA2 dictionary in bytes. The level sets the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dictionary_size: Option<u64>,
+    /// Maximum worker count for one LZMA2 stream. The default is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub threads: Option<u8>,
+    /// Group whole files up to this many bytes, or 256 MiB by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solid_block_size: Option<u64>,
     /// Write a self-extracting archive for Windows: the program the Windows
     /// package carries, then the 7z (#120). The new file is a `.exe`.
     pub self_extracting: bool,
@@ -41,8 +55,78 @@ impl SevenZipWriteOptions {
         Self {
             level,
             solid: false,
+            dictionary_size: None,
+            threads: None,
+            solid_block_size: None,
             self_extracting: false,
         }
+    }
+
+    /// One validation path for typed calls, the CLI and saved profiles.
+    pub fn tuning_problems(self) -> impl Iterator<Item = (PresetSetting, &'static str)> {
+        use PresetSetting as S;
+        let stored = self.level == 0;
+        [
+            (!SEVENZ_LEVELS.contains(&self.level)).then_some((S::Level, "7z level must be 0 through 9")),
+            self.dictionary_size.and_then(|size| {
+                if stored {
+                    Some((S::DictionarySize, "Stored files have no dictionary. Choose a 7z level from 1 through 9"))
+                } else if !size.is_power_of_two() || !SEVENZ_DICTIONARIES.contains(&size) {
+                    Some((S::DictionarySize, "Use a power of two from 4 KiB through 16 MiB for the 7z dictionary"))
+                } else {
+                    None
+                }
+            }),
+            self.threads.and_then(|count| {
+                if stored {
+                    Some((S::Threads, "Stored files have no compression threads. Choose a 7z level from 1 through 9"))
+                } else if !SEVENZ_THREADS.contains(&count) {
+                    Some((S::Threads, "Choose 1 through 4 compression threads for 7z"))
+                } else {
+                    None
+                }
+            }),
+            self.solid_block_size.and_then(|size| {
+                if !self.solid {
+                    Some((S::SolidBlockSize, "Turn on solid mode before choosing a 7z block size"))
+                } else if !(1..=SOLID_BLOCK_BYTES).contains(&size) {
+                    Some((S::SolidBlockSize, "Choose a 7z block size from 1 byte through 256 MiB"))
+                } else {
+                    None
+                }
+            }),
+        ].into_iter().flatten()
+    }
+
+    pub(in crate::archive) fn worker_count(self) -> u8 {
+        self.threads.unwrap_or(1)
+    }
+
+    pub(in crate::archive) fn block_bytes(self) -> u64 {
+        self.solid_block_size.unwrap_or(SOLID_BLOCK_BYTES)
+    }
+
+    /// The level-dependent ceiling preserves the original automatic policy.
+    /// Each power of two has an exact LZMA2 property in the archive header.
+    pub(in crate::archive) fn dictionary_bytes(self, bytes: u64) -> u32 {
+        let maximum = self
+            .dictionary_size
+            .unwrap_or_else(|| 1_u64 << (u32::from(self.level) + 15));
+        bytes.clamp(4096, maximum).next_power_of_two() as u32
+    }
+
+    /// The parallel writer sets its minimum chunk size from the level
+    /// before the per-block dictionary adjustment. Account for both here.
+    pub(in crate::archive) fn chunk_bytes(self) -> Option<u64> {
+        (self.worker_count() > 1).then(|| {
+            let preset = lzma_rust2::LzmaOptions::with_preset(self.level.into());
+            u64::from(
+                preset
+                    .dict_size
+                    .max(self.dictionary_bytes(u64::MAX))
+                    .max(1 << 20),
+            )
+        })
     }
 
     pub fn summary(self) -> String {

@@ -1138,3 +1138,103 @@ fn a_settings_place_that_is_no_full_path_is_refused() {
     assert_eq!(output.status.code(), Some(4));
     assert!(String::from_utf8_lossy(&output.stderr).contains("must be an absolute directory"));
 }
+
+#[test]
+fn compression_controls_match_a_saved_preset_and_refuse_incompatible_writes() {
+    let fixture = Fixture::new();
+    let destination = fixture.text("bundle.7z");
+    let source = fixture.text("work");
+    let command = [
+        "create",
+        &destination,
+        &source,
+        "--solid",
+        "--dictionary-size",
+        "64KiB",
+        "--solid-block-size",
+        "123457",
+        "--threads",
+        "2",
+    ];
+    let result = fixture.json(&[&command[..], &["--dry-run", "--json"]].concat());
+    let controls = &result["data"]["compression_plan"];
+    assert_eq!(controls["method"], "LZMA2");
+    assert_eq!(controls["dictionary_bytes"]["value"], 65536);
+    assert_eq!(controls["solid_block_bytes"]["value"], 123457);
+    assert_eq!(controls["threads"]["value"], 2);
+    assert_eq!(controls["can_encrypt_names"], true);
+    assert!(controls["encoder_memory_bytes"].as_u64().unwrap() > 0);
+    fixture.save(
+        "Tuned",
+        Preset::Create(CreatePreset {
+            format: Some(PresetFormat::SevenZip),
+            solid: Some(true),
+            dictionary_size: Some(65536),
+            threads: Some(4),
+            solid_block_size: Some(123457),
+            ..Default::default()
+        }),
+    );
+    let preset = fixture.json(&[
+        "create",
+        &destination,
+        &source,
+        "--preset",
+        "Tuned",
+        "--threads",
+        "2",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(preset["data"]["compression_plan"], *controls);
+
+    for flags in [
+        &["--threads", "0"][..],
+        &["--threads", "5"],
+        &["--dictionary-size", "4097"],
+        &["--level", "0", "--dictionary-size", "4KiB"],
+        &["--solid-block-size", "1MiB"],
+        &["--solid", "--solid-block-size", "257MiB"],
+        &["--volume-size", "1MiB"],
+    ] {
+        let run = fixture.run(&[&["create", &destination, &source][..], flags].concat());
+        assert!(!run.status.success(), "{flags:?}");
+        assert!(!Path::new(&destination).exists());
+    }
+    fixture.ok(&command);
+    assert!(
+        fixture
+            .listed(&destination)
+            .iter()
+            .any(|entry| entry.ends_with("notes.txt"))
+    );
+}
+
+#[test]
+fn compression_controls_show_the_same_zip_cost_when_writing_each_input_separately() {
+    let fixture = Fixture::new();
+    let source = fixture.text("work/notes.txt");
+    let destination = fixture.text("notes.zip");
+    let plan = fixture.json(&["create", &destination, &source, "--dry-run", "--json"]);
+    let batch = fixture.json(&[
+        "create",
+        &source,
+        "--each",
+        &fixture.text("work/log"),
+        "--format",
+        "zip",
+        "--dry-run",
+        "--json",
+    ]);
+    let single = &plan["data"]["compression_plan"];
+    assert_eq!(single["method"], "Deflate");
+    assert_eq!(single["can_encrypt_names"], false);
+    assert_eq!(single["threads"]["availability"], "fixed");
+    assert_eq!(single["volume_bytes"]["availability"], "unavailable");
+    assert_eq!(batch["data"]["compression_plan"], *single);
+    for flag in ["--threads", "--dictionary-size", "--solid-block-size"] {
+        let refused = fixture.run(&["create", &destination, &source, flag, "2"]);
+        assert!(!refused.status.success());
+        assert!(!Path::new(&destination).exists());
+    }
+}

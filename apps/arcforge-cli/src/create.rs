@@ -69,9 +69,14 @@ impl Request {
 
     /// The plan of the preset, for the start of a dry run's text.
     fn plan_text(&self) -> String {
-        self.preset
+        let mut text = self
+            .preset
             .as_ref()
-            .map_or_else(String::new, |plan| plan.text().to_owned())
+            .map_or_else(String::new, |plan| plan.text().to_owned());
+        if let Some(plan) = self.options.compression_plan() {
+            let _ = writeln!(text, "{}", plan.description());
+        }
+        text
     }
 
     /// "Encrypted with a password; the names too.", for an encrypted archive.
@@ -282,6 +287,7 @@ fn combined(request: &Request, output: &Path) -> Output {
                 "data": {
                     "destination": output.to_string_lossy(),
                     "options": request.options,
+                    "compression_plan": request.options.compression_plan(),
                     "encrypted": request.password != PasswordSource::None,
                     "names_encrypted": request.encrypt_names,
                     "blocked": blocked,
@@ -581,6 +587,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
                 "data": {
                     "directory": directory.to_string_lossy(),
                     "options": request.options,
+                    "compression_plan": request.options.compression_plan(),
                     "encrypted": request.password != PasswordSource::None,
                     "blocked": blocked,
                     "plan": plan_json,
@@ -772,6 +779,9 @@ fn check_options(create: &Create, format: PresetFormat, each: bool) -> Result<()
         ("level", create.level.is_some()),
         ("tar-format", create.tar_format.is_some()),
         ("solid", create.solid),
+        ("dictionary-size", create.dictionary_size.is_some()),
+        ("threads", create.threads.is_some()),
+        ("solid-block-size", create.solid_block_size.is_some()),
         ("self-extracting", create.self_extracting),
         ("volume-size", create.volume_size.is_some()),
         ("recovery-record", create.recovery_record.is_some()),
@@ -875,6 +885,9 @@ fn create_format(create: &Create, format: PresetFormat) -> Result<CreateFormat, 
             level: number(SEVENZ_DEFAULT_LEVEL),
             solid: create.solid,
             self_extracting: create.self_extracting,
+            dictionary_size: create.dictionary_size,
+            threads: create.threads,
+            solid_block_size: create.solid_block_size,
         }),
         PresetFormat::Rar(version) => {
             if create.recovery_volumes.is_some() && create.volume_size.is_none() {
@@ -933,6 +946,12 @@ fn request(mut create: Create) -> Result<Request, Usage> {
         skip_problems: create.skip_problems,
         ..CreateOptions::default()
     };
+    if let CreateFormat::SevenZip(seven) = options.format
+        && let Some((setting, reason)) = seven.tuning_problems().next()
+    {
+        return Err(Usage::invalid(reason.to_owned())
+            .about(format!("--{}", setting.key().replace('_', "-"))));
+    }
     if let Some(size) = create.size {
         options.size_mode = size;
     }
@@ -1017,6 +1036,9 @@ fn with_preset(
                 zip64: create.size.map(|size| size == ZipSizeMode::AllowZip64),
                 tar_format: create.tar_format,
                 solid: create.solid.then_some(true),
+                dictionary_size: create.dictionary_size,
+                threads: create.threads,
+                solid_block_size: create.solid_block_size,
                 volume_size: create.volume_size,
                 recovery_record: create.recovery_record,
                 recovery_volumes: create.recovery_volumes,

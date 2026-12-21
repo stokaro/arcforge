@@ -25,6 +25,9 @@ fn every_create_setting() -> CreatePreset {
         zip64: None,
         tar_format: None,
         solid: Some(true),
+        dictionary_size: None,
+        threads: None,
+        solid_block_size: None,
         volume_size: Some(100_000_000),
         recovery_record: Some(5),
         recovery_volumes: Some(RarRecoveryVolumes::Percent(10)),
@@ -1109,4 +1112,163 @@ fn a_suffix_of_another_format_is_noticed_and_one_of_no_format_is_not() {
         let name = format!("reports.{}", format.extension());
         assert_eq!(format.suffix_of_another(Path::new(&name)), None, "{name}");
     }
+}
+
+#[test]
+fn compression_controls_preserve_solid_for_a_saved_creation() {
+    use crate::archive::sevenz::SevenZipWriteOptions;
+    let original = CreateOptions {
+        format: CreateFormat::SevenZip(SevenZipWriteOptions {
+            solid: true,
+            ..SevenZipWriteOptions::default()
+        }),
+        ..Default::default()
+    };
+    let saved = CreatePreset::of(&original);
+    let restored = resolve_create(&create(&saved, &[]), &Settings::default());
+    assert_eq!(restored.options, original);
+}
+
+#[test]
+fn compression_controls_round_trip_and_follow_explicit_choices() {
+    use crate::archive::WriterControl::{Fixed, Selectable, Unavailable};
+    let values = CreatePreset {
+        format: Some(PresetFormat::SevenZip),
+        solid: Some(true),
+        dictionary_size: Some(64 * 1024),
+        threads: Some(2),
+        solid_block_size: Some(1_500_001),
+        ..Default::default()
+    };
+    let preset = Preset::Create(values.clone());
+    assert_eq!(Preset::from_value(&preset.to_value()), Ok(preset));
+    let settings = Settings::default();
+    let mut request = create(&values, &[]);
+    request.explicit.threads = Some(3);
+    let r = resolve_create(&request, &settings);
+    assert_eq!(r.static_problems, []);
+    assert_eq!(
+        from(&r.values, PresetSetting::Threads),
+        (json!(3), Origin::Option)
+    );
+    assert_eq!(
+        from(&r.values, PresetSetting::DictionarySize),
+        (json!(65536), Origin::Preset)
+    );
+    assert_eq!(
+        from(&r.values, PresetSetting::SolidBlockSize),
+        (json!(1500001), Origin::Preset)
+    );
+    let plan = r.options.compression_plan().unwrap();
+    assert_eq!(plan.dictionary_bytes, Selectable(65536));
+    assert_eq!(plan.threads, Selectable(3));
+    assert_eq!(plan.solid_block_bytes, Selectable(1500001));
+    assert!(matches!(plan.volume_bytes, Unavailable(_)));
+    assert!(plan.encoder_memory_bytes.unwrap() > 3 * 65536);
+
+    request.explicit = CreatePreset {
+        format: Some(PresetFormat::Zip),
+        ..Default::default()
+    };
+    let zip = resolve_create(&request, &settings);
+    assert_eq!(zip.static_problems, []);
+    assert_eq!(zip.options, CreateOptions::default());
+    let plan = zip.options.compression_plan().unwrap();
+    assert_eq!(plan.threads, Fixed(1));
+    assert_eq!(plan.dictionary_bytes, Fixed(32 * 1024));
+    assert!(matches!(plan.solid_block_bytes, Unavailable(_)));
+    assert!(matches!(plan.volume_bytes, Unavailable(_)));
+}
+
+#[test]
+fn compression_controls_reject_values_the_writer_cannot_apply() {
+    use PresetSetting as S;
+    let settings = Settings::default();
+    let check = |values: CreatePreset, setting| {
+        let r = resolve_create(&create(&values, &[]), &settings);
+        assert!(!problem_at(&r.static_problems, setting).is_empty());
+    };
+    let seven = CreatePreset {
+        format: Some(PresetFormat::SevenZip),
+        ..Default::default()
+    };
+    for n in [0, 4095, 4097, 32 << 20, u64::MAX] {
+        check(
+            CreatePreset {
+                dictionary_size: Some(n),
+                ..seven.clone()
+            },
+            S::DictionarySize,
+        );
+    }
+    for n in [0, 5, 255] {
+        check(
+            CreatePreset {
+                threads: Some(n),
+                ..seven.clone()
+            },
+            S::Threads,
+        );
+    }
+    for n in [0, (256 << 20) + 1, u64::MAX] {
+        check(
+            CreatePreset {
+                solid: Some(true),
+                solid_block_size: Some(n),
+                ..seven.clone()
+            },
+            S::SolidBlockSize,
+        );
+    }
+    check(
+        CreatePreset {
+            solid_block_size: Some(4096),
+            ..seven.clone()
+        },
+        S::SolidBlockSize,
+    );
+    check(
+        CreatePreset {
+            level: Some(PresetLevel::Number(0)),
+            dictionary_size: Some(4096),
+            ..seven.clone()
+        },
+        S::DictionarySize,
+    );
+    check(
+        CreatePreset {
+            level: Some(PresetLevel::Number(0)),
+            threads: Some(2),
+            ..seven.clone()
+        },
+        S::Threads,
+    );
+    check(
+        CreatePreset {
+            dictionary_size: Some(4096),
+            ..Default::default()
+        },
+        S::DictionarySize,
+    );
+    check(
+        CreatePreset {
+            threads: Some(2),
+            ..Default::default()
+        },
+        S::Threads,
+    );
+    check(
+        CreatePreset {
+            solid_block_size: Some(4096),
+            ..Default::default()
+        },
+        S::SolidBlockSize,
+    );
+    check(
+        CreatePreset {
+            volume_size: Some(1_000_000),
+            ..seven
+        },
+        S::VolumeSize,
+    );
 }

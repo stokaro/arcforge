@@ -124,8 +124,14 @@ pub struct CreatePreset {
     pub zip64: Option<bool>,
     /// TAR: the variant.
     pub tar_format: Option<TarVariant>,
-    /// RAR: compress the files as one stream.
+    /// Group members into solid blocks in 7z or a single stream in RAR.
     pub solid: Option<bool>,
+    /// Maximum LZMA2 dictionary in bytes. The level sets the default.
+    pub dictionary_size: Option<u64>,
+    /// Maximum worker count for one LZMA2 stream. The default is one.
+    pub threads: Option<u8>,
+    /// Group whole files up to this many bytes, or 256 MiB by default.
+    pub solid_block_size: Option<u64>,
     /// RAR: write a volume set of volumes with at most this many bytes.
     pub volume_size: Option<u64>,
     /// RAR: a recovery record of this percent of the archive.
@@ -213,6 +219,9 @@ pub enum PresetSetting {
     Zip64,
     TarFormat,
     Solid,
+    DictionarySize,
+    Threads,
+    SolidBlockSize,
     VolumeSize,
     RecoveryRecord,
     RecoveryVolumes,
@@ -246,6 +255,9 @@ impl PresetSetting {
             Self::Zip64 => "zip64",
             Self::TarFormat => "tar_format",
             Self::Solid => "solid",
+            Self::DictionarySize => "dictionary_size",
+            Self::Threads => "threads",
+            Self::SolidBlockSize => "solid_block_size",
             Self::VolumeSize => "volume_size",
             Self::RecoveryRecord => "recovery_record",
             Self::RecoveryVolumes => "recovery_volumes",
@@ -277,6 +289,9 @@ impl PresetSetting {
             Self::Zip64 => "ZIP64",
             Self::TarFormat => "TAR format",
             Self::Solid => "Solid",
+            Self::DictionarySize => "Dictionary limit",
+            Self::Threads => "Compression threads",
+            Self::SolidBlockSize => "Solid block size",
             Self::VolumeSize => "Volume size",
             Self::RecoveryRecord => "Recovery record",
             Self::RecoveryVolumes => "Recovery volumes",
@@ -332,6 +347,10 @@ impl CreatePreset {
             }
             CreateFormat::SevenZip(sevenz) => {
                 preset.level = Some(PresetLevel::Number(sevenz.level.into()));
+                preset.solid = Some(sevenz.solid);
+                preset.dictionary_size = sevenz.dictionary_size;
+                preset.threads = sevenz.threads;
+                preset.solid_block_size = sevenz.solid_block_size;
             }
             CreateFormat::Tar(tar) => {
                 preset.tar_format = Some(tar.variant);
