@@ -1,5 +1,6 @@
-//! File > Open as Folder and the current Linux session's mounted archives.
-//! Fetch the mount table when File opens. Listing must never keep a mount alive.
+//! File > Open as Folder and the current session's read-only archives.
+//! On Linux, fetch the mount table when File opens. On Windows, read
+//! the helper's in-memory snapshot for the native menu.
 
 mod consent;
 
@@ -7,7 +8,11 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use arcforge_core::archive::{ArchiveCapability, ArchiveLimits, CancellationToken, FilenamePolicy};
-use arcforge_platform_fs::archive_folders::{MountRestriction, MountedArchive, mounted_archives};
+#[cfg(windows)]
+use arcforge_platform_fs::archive_folders::MountKey;
+#[cfg(target_os = "linux")]
+use arcforge_platform_fs::archive_folders::mounted_archives;
+use arcforge_platform_fs::archive_folders::{MountRestriction, MountedArchive};
 
 use self::consent::Consent;
 use super::{ArchiveWorkspace, WorkspaceCommand};
@@ -31,8 +36,18 @@ pub type MountProtectedArchive = fn(
 /// Open an existing mount while observing cancellation.
 pub type ShowFolder = fn(&Path, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
 
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct WindowsSession {
+    snapshot: fn() -> Vec<MountedArchive>,
+    check: fn(&MountKey) -> Result<(), String>,
+    close: fn(&MountKey) -> Result<(), String>,
+}
+
 #[derive(Clone, Copy)]
 struct Actions {
+    #[cfg(windows)]
+    session: Option<WindowsSession>,
     mount: MountArchive,
     protected: Option<MountProtectedArchive>,
     show: ShowFolder,
@@ -110,6 +125,7 @@ impl Folders {
         false
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn menu(&mut self, open: bool, context: &egui::Context) {
         if std::mem::replace(&mut self.in_file_menu, open)
             || !open
@@ -138,13 +154,33 @@ impl Folders {
 }
 
 impl ArchiveWorkspace {
-    /// Provide the Linux file manager and its installed archive helper.
+    /// Provide the file manager and its installed archive helper.
     pub fn set_archive_folders(&mut self, mount: MountArchive, show: ShowFolder) {
         self.archive_folders.integration = Integration::Available(Actions {
             mount,
             show,
+            #[cfg(windows)]
+            session: None,
             protected: None,
         });
+    }
+
+    /// Only snapshot runs on the UI thread. Check and close run in
+    /// the background, using both the helper-issued ID and exact path.
+    #[cfg(windows)]
+    pub fn set_windows_folder_session(
+        &mut self,
+        snapshot: fn() -> Vec<MountedArchive>,
+        check: fn(&MountKey) -> Result<(), String>,
+        close: fn(&MountKey) -> Result<(), String>,
+    ) {
+        if let Integration::Available(actions) = &mut self.archive_folders.integration {
+            actions.session = Some(WindowsSession {
+                snapshot,
+                check,
+                close,
+            });
+        }
     }
 
     /// The ordinary folder action remains available on systems without a
@@ -192,6 +228,13 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         if matches!(command, WorkspaceCommand::OpenAsFolder)
+            && matches!(
+                self.archive_folders.integration,
+                Integration::Available(Actions {
+                    protected: Some(_),
+                    ..
+                })
+            )
             && self.can_open_as_folder()
             && let Some(document) = &self.document
         {
@@ -232,8 +275,22 @@ impl ArchiveWorkspace {
             {
                 return;
             }
-            WorkspaceCommand::OpenMountedFolder(_) => (None, "Opening mounted folder…"),
-            WorkspaceCommand::UnmountArchive(_) => (None, "Unmounting archive…"),
+            WorkspaceCommand::OpenMountedFolder(_) => (
+                None,
+                if cfg!(windows) {
+                    "Opening archive folder…"
+                } else {
+                    "Opening mounted folder…"
+                },
+            ),
+            WorkspaceCommand::UnmountArchive(_) => (
+                None,
+                if cfg!(windows) {
+                    "Closing archive folder…"
+                } else {
+                    "Unmounting archive…"
+                },
+            ),
             _ => return,
         };
         let (sender, reply) = mpsc::channel();
@@ -255,13 +312,27 @@ impl ArchiveWorkspace {
                     check()?;
                     match command {
                         WorkspaceCommand::OpenMountedFolder(folder) => {
+                            #[cfg(target_os = "linux")]
                             folder.check().map_err(|e| e.to_string())?;
+                            #[cfg(windows)]
+                            (actions.session.ok_or("No archive folder session.")?.check)(&folder)?;
                             (actions.show)(&folder.path, &check)?;
                             Ok(Outcome::Message("Opened the read-only folder.".into()))
                         }
                         WorkspaceCommand::UnmountArchive(folder) => {
-                            folder.unmount().map_err(|e| e.to_string())?;
-                            Ok(Outcome::Message("Archive unmounted.".into()))
+                            #[cfg(target_os = "linux")]
+                            {
+                                folder.unmount().map_err(|e| e.to_string())?;
+                                Ok(Outcome::Message("Archive unmounted.".into()))
+                            }
+                            #[cfg(windows)]
+                            {
+                                let session =
+                                    actions.session.ok_or("No archive folder session.")?;
+                                (session.check)(&folder)?;
+                                (session.close)(&folder)?;
+                                Ok(Outcome::Message("Archive folder closed.".into()))
+                            }
                         }
                         _ => {
                             let snapshot = opening.ok_or("No archive is open.")?;
@@ -297,6 +368,9 @@ impl ArchiveWorkspace {
                                 1 => "Opened a read-only folder. 1 entry omitted.".into(),
                                 n => format!("Opened a read-only folder. {n} entries omitted."),
                             };
+                            if cfg!(windows) && omitted > 0 {
+                                message.push_str(" Use Extract for protected or large files.");
+                            }
                             if password.is_some() {
                                 message.push_str(" Unmount to end access to protected files.");
                             }
@@ -323,6 +397,14 @@ impl ArchiveWorkspace {
 
     pub(super) fn poll_archive_folders(&mut self) {
         let state = &mut self.archive_folders;
+        #[cfg(windows)]
+        if let Integration::Available(Actions {
+            session: Some(session),
+            ..
+        }) = state.integration
+        {
+            state.mounts = (session.snapshot)();
+        }
         if let Some(listing) = &state.listing {
             match listing.try_recv() {
                 Ok(mounts) => {
@@ -350,6 +432,7 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled);
         state.pending = None;
+        #[cfg(target_os = "linux")]
         state.mounts.clear();
         state.in_file_menu = false;
         match result {

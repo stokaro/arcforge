@@ -1233,7 +1233,7 @@ impl ArchiveWorkspace {
         focus
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     fn mounted_archives_menu(&self) -> MenuEntry {
         let mounts = &self.archive_folders.mounts;
         let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
@@ -1274,7 +1274,11 @@ impl ArchiveWorkspace {
                             Command::OpenMountedFolder(mount.key.clone()),
                         ),
                         action(
-                            "Unmount",
+                            if cfg!(windows) {
+                                "Close Folder"
+                            } else {
+                                "Unmount"
+                            },
                             enabled,
                             Command::UnmountArchive(mount.key.clone()),
                         ),
@@ -1282,7 +1286,12 @@ impl ArchiveWorkspace {
                 )
             })
             .collect();
-        submenu("Mounted Archives", enabled, entries)
+        let title = if cfg!(windows) {
+            "Archive Folders"
+        } else {
+            "Mounted Archives"
+        };
+        submenu(title, enabled, entries)
     }
 
     fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
@@ -1357,7 +1366,7 @@ impl ArchiveWorkspace {
             action("Open by Path…", state.can_open_by_path, Command::OpenByPath),
             action("Open As…", state.can_open_as, Command::OpenAs),
         ];
-        #[cfg(target_os = "linux")]
+        #[cfg(any(windows, target_os = "linux"))]
         if self.archive_folders.installed() {
             menu.push(action(
                 "Open as Folder",

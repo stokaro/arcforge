@@ -46,3 +46,10 @@ jobs:
         timeout-minutes: 8
         run: |
           ./scripts/check_windows_archive_folders.ps1 -Application "target\$env:TARGET\debug\arcforge.exe"
+      - name: Exercise archive folder actions and second-process handoff
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --target $env:TARGET -p arcforge-platform-windows desktop_open
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib -- archive_folders tests::commands::
+          exit $LASTEXITCODE

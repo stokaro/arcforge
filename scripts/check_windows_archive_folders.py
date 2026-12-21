@@ -200,7 +200,20 @@ def main():
             elif operation == "replace":
                 new = Path("Replacement.zip")
                 make_zip(new, b"wrong")
-                new.replace(source)
+                # MoveFileEx (Path.replace) refuses to overwrite a name
+                # with open readers. Use the Windows editor save operation,
+                # retaining the original bytes under their backup name.
+                backup = Path("Previous.zip")
+                replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+                replace.argtypes = [ctypes.c_wchar_p] * 3 + [
+                    ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p,
+                ]
+                before = source.read_bytes()
+                replacement = new.read_bytes()
+                if not replace(str(source), str(new), str(backup), 0, None, None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                assert backup.read_bytes() == before and source.read_bytes() == replacement
+                assert not new.exists()
             elif operation == "move":
                 source.rename("Moved.zip")
             else:

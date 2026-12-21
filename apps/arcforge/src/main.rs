@@ -64,7 +64,6 @@ fn file_manager_intent(flag: &std::ffi::OsStr) -> Option<open_requests::Intent> 
         "--compress" => Some(Intent::Compress),
         "--extract-archive" => Some(Intent::Extract),
         "--test-archive" => Some(Intent::Test),
-        #[cfg(target_os = "linux")]
         "--open-as-folder" => Some(Intent::OpenAsFolder),
         _ => None,
     }
@@ -186,7 +185,7 @@ fn main() -> ExitCode {
             println!(
                 "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive.\nUse arcforge --extract-archive -- ARCHIVE to choose an extraction destination\nor arcforge --test-archive -- ARCHIVE to check the archive."
             );
-            #[cfg(target_os = "linux")]
+            #[cfg(any(windows, target_os = "linux"))]
             println!("Use arcforge --open-as-folder -- ARCHIVE to browse a read-only folder.");
             return ExitCode::SUCCESS;
         }
@@ -623,7 +622,6 @@ mod tests {
         for (flag, intent) in [
             ("--extract-archive", Intent::Extract),
             ("--test-archive", Intent::Test),
-            #[cfg(target_os = "linux")]
             ("--open-as-folder", Intent::OpenAsFolder),
         ] {
             assert_eq!(

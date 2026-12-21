@@ -19,7 +19,14 @@ fn file_command(workspace: &ArchiveWorkspace) -> Option<bool> {
             command: MenuCommand::Workspace(WorkspaceCommand::OpenAsFolder),
             ..
         } => {
-            assert_eq!(title, "Open as Folder");
+            assert_eq!(
+                title,
+                if cfg!(windows) {
+                    "Open as folder"
+                } else {
+                    "Open as Folder"
+                }
+            );
             Some(*enabled)
         }
         _ => None,
@@ -38,6 +45,7 @@ fn finish_opening(workspace: &mut ArchiveWorkspace) {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn flatpak_explains_the_disabled_action_and_keeps_zip_commands() {
     use arcforge_platform_fs::archive_folders::MountRestriction;
@@ -229,6 +237,7 @@ fn the_menu_uses_prepared_properties_and_the_actual_provider_capability() {
     assert!(!workspace.file_job_active());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_never_retargets_a_menu_item_or_a_command_search_result() {
     use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
@@ -346,6 +355,7 @@ fn opening_as_a_folder_from_a_file_manager_preserves_staged_edits() {
     assert!(!workspace.file_job_active());
 }
 
+#[cfg(target_os = "linux")]
 mod protection {
     use super::super::archive_passwords::{corpus, prompt};
     use super::super::temporary_copies::script_alerts;
@@ -478,4 +488,34 @@ mod protection {
         assert_eq!(alerts.lock().unwrap().len(), 1);
         assert!(prompts.lock().unwrap().is_empty());
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn closing_a_folder_checks_the_chosen_windows_view_again() {
+    use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
+    let mut workspace = ArchiveWorkspace::default();
+    let context = egui::Context::default();
+    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.set_windows_folder_session(
+        || {
+            vec![MountedArchive {
+                key: MountKey {
+                    id: 27,
+                    path: r"C:\Archives\Test.zip".into(),
+                },
+                label: "Test.zip".into(),
+            }]
+        },
+        |_| Err("The archive folder was replaced.".into()),
+        |_| panic!("never close a stale folder"),
+    );
+    workspace.poll();
+    let old = workspace.archive_folders.mounts[0].key.clone();
+    workspace.dispatch_command(WorkspaceCommand::UnmountArchive(old), &context);
+    finish_opening(&mut workspace);
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("The archive folder was replaced.")
+    );
 }

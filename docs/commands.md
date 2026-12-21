@@ -183,6 +183,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File | Open archive… | Ctrl+O |
 | File | Open by path… |  |
 | File | Open as… |  |
+| File | Open as folder |  |
 | File | Close archive | Ctrl+W |
 | File | Revert to saved |  |
 | File | Rename archive… |  |
