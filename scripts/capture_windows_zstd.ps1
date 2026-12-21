@@ -28,7 +28,14 @@ try {
         Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
     $null = Wait-For 'foreground on Workshop.zip' {
         if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
-            Send-Chord 0 'Alt'
+            $ownerId = [ArcForgeDesktop]::ProcessOf([ArcForgeDesktop]::GetForegroundWindow())
+            $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+            if ($owner -and $owner.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
+                Send-Chord $ownerId 'Escape'
+                Start-Sleep -Milliseconds 400
+            } else {
+                Send-Chord 0 'Alt'
+            }
             [void][ArcForgeDesktop]::SetForegroundWindow($window)
         }
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window
