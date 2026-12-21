@@ -11,7 +11,7 @@ env:
 
 jobs:
   mac:
-    name: Keyboard and focus on macOS 26
+    name: Check column switches with the keyboard on macOS 26
     runs-on: macos-26
     timeout-minutes: 65
     env:
