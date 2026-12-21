@@ -103,3 +103,85 @@ fn a_move_with_an_ambiguous_source_cannot_refresh_an_open_file() {
         assert_eq!(volume.lookup(dir, "a.txt".as_ref()), Err(Errno::ESTALE));
     }
 }
+
+#[test]
+fn idle_file_handles_release_previous_providers_immediately_on_each_move() {
+    let tmp = private();
+    let mut path = fixture(tmp.path(), CreateCompression::Stored);
+    let cancel = CancellationToken::new();
+    let volume = Volume::open(&path, &cancel).unwrap();
+    let dir = volume.lookup(INodeNo(1), "docs".as_ref()).unwrap();
+    let node = volume.lookup(dir, "a.txt".as_ref()).unwrap();
+    let mut idle = Vec::new();
+    for index in 0..10 {
+        let handle = volume.open_file(node, &cancel).unwrap();
+        let held = handle.reader_probe();
+        assert!(held.upgrade().is_some());
+        idle.push(handle);
+        let next = tmp.path().join(format!("move-{index}.zip"));
+        fs::rename(&path, &next).unwrap();
+        volume.check_source().unwrap();
+        assert!(held.upgrade().is_none(), "retained generation {index}");
+        path = next;
+    }
+    let mut live = vec![];
+    for handle in &idle {
+        assert_eq!(volume.read(handle, 199_998, 3, &cancel).unwrap(), b"xy");
+        live.push(handle.reader_probe());
+    }
+    assert!(live.iter().all(|member| member.upgrade().is_some()));
+    drop(idle);
+    assert!(live.iter().all(|member| member.upgrade().is_none()));
+}
+
+#[test]
+fn canceling_a_move_retains_the_interrupted_result() {
+    let tmp = private();
+    let path = fixture(tmp.path(), CreateCompression::Stored);
+    let cancel = CancellationToken::new();
+    let volume = Volume::open(&path, &cancel).unwrap();
+    fs::rename(path, tmp.path().join("moved.zip")).unwrap();
+    cancel.cancel();
+    assert_eq!(volume.check_source(), Err(Errno::EINTR));
+    assert!(matches!(volume.check_mount(), Err(ArchiveError::Cancelled)));
+}
+
+#[test]
+fn a_reader_finishing_its_release_cannot_supply_a_stale_provider() {
+    let tmp = private();
+    let path = fixture(tmp.path(), CreateCompression::Stored);
+    let cancel = CancellationToken::new();
+    let volume = Volume::open(&path, &cancel).unwrap();
+    let dir = volume.lookup(INodeNo(1), "docs".as_ref()).unwrap();
+    let node = volume.lookup(dir, "a.txt".as_ref()).unwrap();
+    let file = volume.open_file(node, &cancel).unwrap();
+    // Closing a different file can briefly hold the entire old table.
+    let old = file.reader_probe().upgrade().unwrap();
+    fs::rename(path, tmp.path().join("moved.zip")).unwrap();
+    volume.check_source().unwrap();
+    assert_eq!(volume.read(&file, 0, 3, &cancel).unwrap(), b"xxx");
+    drop(old);
+}
+
+#[test]
+fn the_mount_label_follows_only_confirmed_names() {
+    let tmp = private();
+    let path = fixture(tmp.path(), CreateCompression::Stored);
+    let cancel = CancellationToken::new();
+    let volume = Volume::open(&path, &cancel).unwrap();
+    let mut point = MountPoint::new(tmp.path()).unwrap();
+    let label = label_path(&point.path);
+    volume.attach_label(point.label(&path).unwrap());
+    let next = tmp.path().join("b.zip");
+    fs::rename(&path, &next).unwrap();
+    volume.check_mount().unwrap();
+    assert_eq!(fs::read_to_string(&label).unwrap(), "b.zip");
+    fs::copy(&next, &path).unwrap();
+    assert!(matches!(
+        volume.check_mount(),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert_eq!(fs::read_to_string(&label).unwrap(), "b.zip");
+    drop(point);
+    assert!(!label.exists());
+}

@@ -263,6 +263,10 @@ def check_rename(cli, root, source):
                 source.rename(renamed)
                 require(first.read(512) == other.read(512) == PAYLOAD[7:519], "held handles")
                 require(os.listdir(directory) == ["deflated.txt"], "held directory")
+                listing = subprocess.check_output([cli, "mount", "--json", "--list"],
+                                                  env=mount_environment(root), timeout=15)
+                labels = {row["path"]: row["archive"] for row in json.loads(listing)["data"]["folders"]}
+                require(labels.get(str(point)) == renamed.name, "stale mount name after move")
                 require(direct.read_bytes() == decoded.read_bytes() == PAYLOAD, "new handles")
                 busy = subprocess.run([cli, "mount", "--json", "--unmount", point],
                                       env=mount_environment(root), capture_output=True, timeout=15)

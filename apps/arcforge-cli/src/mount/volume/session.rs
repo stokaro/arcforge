@@ -18,6 +18,7 @@ pub(in crate::mount) struct Volume {
 struct Active {
     view: View,
     pin: Option<Pin>,
+    label: Option<crate::mount::Label>,
 }
 
 impl Active {
@@ -37,6 +38,9 @@ impl Active {
         // Keep the inode numbers and cookies, but no cached members or
         // readers opened against the old name.
         self.view = next;
+        if let Some(label) = &self.label {
+            let _ = label.update(&path);
+        }
         Some(())
     }
 }
@@ -53,8 +57,20 @@ impl Volume {
             omitted: view.index.omissions().len(),
             entries: view.entries,
             disk_bytes: view.disk_bytes,
-            active: RwLock::new(Some(Active { view, pin })),
+            active: RwLock::new(Some(Active {
+                view,
+                pin,
+                label: None,
+            })),
         })
+    }
+
+    pub(in crate::mount) fn attach_label(&self, label: crate::mount::Label) {
+        if let Ok(mut active) = self.active.write()
+            && let Some(view) = active.as_mut()
+        {
+            view.label = Some(label);
+        }
     }
 
     pub fn revision(&self) -> &str {
@@ -72,6 +88,9 @@ impl Volume {
     // permanently invalidates the mount, even if a path is restored.
     fn access<T>(&self, mut operation: impl FnMut(&View) -> Result<T, Errno>) -> Result<T, Errno> {
         for attempt in 0..=1 {
+            if self.cancel.is_cancelled() {
+                return Err(Errno::EINTR);
+            }
             let generation = {
                 let read = self.active.read().map_err(|_| Errno::EIO)?;
                 let active = read.as_ref().ok_or(Errno::ESTALE)?;
@@ -89,14 +108,35 @@ impl Volume {
                 && (attempt == 1 || active.follow(&self.cancel).is_none())
             {
                 *write = None;
-                return Err(Errno::ESTALE);
+                return Err(if self.cancel.is_cancelled() {
+                    Errno::EINTR
+                } else {
+                    Errno::ESTALE
+                });
             }
         }
         Err(Errno::ESTALE)
     }
 
     pub fn check_source(&self) -> Result<(), Errno> {
-        self.access(View::check_source)
+        let result = self.access(View::check_source);
+        if self.cancel.is_cancelled() {
+            Err(Errno::EINTR)
+        } else {
+            result
+        }
+    }
+
+    /// The mount token can change during a long reopen. Preserve the
+    /// interruption at startup and in the foreground monitoring loop.
+    pub fn check_mount(&self) -> Result<(), ArchiveError> {
+        self.check_source().map_err(|err| {
+            if err == Errno::EINTR {
+                ArchiveError::Cancelled
+            } else {
+                ArchiveError::SourceChanged
+            }
+        })
     }
 
     #[cfg(test)]

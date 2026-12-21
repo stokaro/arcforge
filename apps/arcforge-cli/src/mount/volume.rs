@@ -6,7 +6,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 
+mod direct;
 mod relocation;
+use direct::{Direct, Readers};
 mod session;
 pub(super) use session::Volume;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -30,6 +32,7 @@ struct View {
     index: FolderIndex,
     interpretation: Option<String>,
     reads: PositionedReads,
+    readers: Arc<Mutex<Readers>>,
     cache: Mutex<DecodedCache>,
     modified: SystemTime,
     uid: u32,
@@ -45,12 +48,12 @@ pub(super) struct File {
     direct: Option<RwLock<Direct>>,
 }
 
-struct Direct {
-    generation: u64,
-    member: Arc<PositionedMember>,
-}
-
 impl File {
+    #[cfg(test)]
+    pub(super) fn reader_probe(&self) -> std::sync::Weak<PositionedMember> {
+        self.direct.as_ref().unwrap().read().unwrap().member.clone()
+    }
+
     pub fn is_direct(&self) -> bool {
         self.direct.is_some()
     }
@@ -112,6 +115,7 @@ impl View {
         let cache = DecodedCache::for_folder(snapshot, CACHE, &limits, cancel)?;
         Ok(Self {
             generation,
+            readers: Arc::default(),
             single,
             index,
             interpretation,
@@ -259,12 +263,10 @@ impl View {
         Ok(File {
             ino,
             entry,
-            direct: direct.map(|reader| {
-                RwLock::new(Direct {
-                    generation: self.generation,
-                    member: Arc::new(reader),
-                })
-            }),
+            direct: direct
+                .map(|member| Direct::register(&self.readers, member))
+                .transpose()?
+                .map(RwLock::new),
             len,
         })
     }
@@ -280,28 +282,23 @@ impl View {
         let Some(slot) = &file.direct else {
             return Ok(None);
         };
-        {
-            let direct = slot.read().map_err(|_| Errno::EIO)?;
-            if direct.generation == self.generation {
-                return Ok(Some(Arc::clone(&direct.member)));
-            }
+        if let Some(member) = slot.read().map_err(|_| Errno::EIO)?.current(&self.readers) {
+            return Ok(Some(member));
         }
         let mut direct = slot.write().map_err(|_| Errno::EIO)?;
-        if direct.generation != self.generation {
-            let member = self
-                .reads
-                .open(file.entry, limits, cancel)
-                .map_err(errno)?
-                .ok_or(Errno::ESTALE)?;
-            if member.size() != file.len {
-                return Err(Errno::ESTALE);
-            }
-            *direct = Direct {
-                generation: self.generation,
-                member: Arc::new(member),
-            };
+        if let Some(member) = direct.current(&self.readers) {
+            return Ok(Some(member));
         }
-        Ok(Some(Arc::clone(&direct.member)))
+        let member = self
+            .reads
+            .open(file.entry, limits, cancel)
+            .map_err(errno)?
+            .ok_or(Errno::ESTALE)?;
+        if member.size() != file.len {
+            return Err(Errno::ESTALE);
+        }
+        *direct = Direct::register(&self.readers, member)?;
+        direct.current(&self.readers).map(Some).ok_or(Errno::EIO)
     }
 
     /// Fill a kernel request even when it spans several core ranges. A

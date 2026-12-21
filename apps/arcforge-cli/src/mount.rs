@@ -60,18 +60,45 @@ impl MountPoint {
 
     // Never store the full archive path or any member name. A missing
     // label only affects presentation, so a failed write cannot stop a mount.
-    fn label(&mut self, archive: &Path) -> io::Result<()> {
-        let Some(name) = archive.file_name() else {
-            return Ok(());
-        };
-        let mut file = fs::OpenOptions::new()
+    fn label(&mut self, archive: &Path) -> io::Result<Label> {
+        let path = label_path(&self.path);
+        let file = fs::OpenOptions::new()
             .create_new(true)
             .write(true)
             .mode(0o600)
-            .open(label_path(&self.path))?;
+            .open(&path)?;
         let metadata = file.metadata()?;
         self.label = Some((metadata.dev(), metadata.ino()));
-        file.write_all(name.to_string_lossy().as_bytes())
+        let label = Label { path, file };
+        label.update(archive)?;
+        Ok(label)
+    }
+}
+
+// A confirmed move may change the display name. Keep the original file
+// open and never write through a path supplied after startup.
+struct Label {
+    path: PathBuf,
+    file: fs::File,
+}
+
+impl Label {
+    fn update(&self, archive: &Path) -> io::Result<()> {
+        use std::os::unix::fs::FileExt as _;
+
+        let Some(name) = archive.file_name() else {
+            return Ok(());
+        };
+        let held = self.file.metadata()?;
+        let named = fs::symlink_metadata(&self.path)?;
+        if (held.dev(), held.ino()) != (named.dev(), named.ino())
+            || held.nlink() != 1
+            || held.mode() & 0o077 != 0
+        {
+            return Ok(());
+        }
+        self.file.set_len(0)?;
+        self.file.write_all_at(name.to_string_lossy().as_bytes(), 0)
     }
 }
 
@@ -235,18 +262,15 @@ fn serve(
         source.interpretation(),
         args.json.json,
     )?;
-    let _ = point.label(archive);
+    if let Ok(label) = point.label(archive) {
+        source.attach_label(label);
+    }
     let session = connection::Connection::start(folder, point).map_err(|error| {
         ArchiveError::Io(format!(
             "Cannot mount this archive. Check that FUSE 3 is installed and /dev/fuse is available. {error}"
         ))
     })?;
-    if cancel.is_cancelled() {
-        return Err(ArchiveError::Cancelled);
-    }
-    source
-        .check_source()
-        .map_err(|_| ArchiveError::SourceChanged)?;
+    source.check_mount()?;
     if let Some(ended) = session.wait(Duration::ZERO) {
         return Err(ArchiveError::Io(ended.err().map_or_else(
             || "The folder was unmounted during startup.".into(),
@@ -273,11 +297,8 @@ fn serve(
         if let Some(result) = session.wait(Duration::from_millis(250)) {
             return result.map_err(|error| ArchiveError::Io(error.to_string()));
         }
-        if cancel.is_cancelled() {
-            break Err(ArchiveError::Cancelled);
-        }
-        if source.check_source().is_err() {
-            break Err(ArchiveError::SourceChanged);
+        if let Err(error) = source.check_mount() {
+            break Err(error);
         }
         if activity.expire_if_idle(Instant::now(), idle) {
             break Ok(());
