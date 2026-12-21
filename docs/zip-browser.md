@@ -1748,6 +1748,19 @@ inputs, `--max-read-bytes` bounds output verification reads and
 `--time-limit-seconds` sets the cooperative write and verification
 deadline; each changes one value of the chosen profile.
 
+When creating a ZIP, ArcForge can compress several files at a time. Files
+still appear in the same order. Only unencrypted Deflate can use multiple
+workers. It uses up to eight, subject to the available CPUs and memory. Set
+`ARCFORGE_ZIP_THREADS=1` for one writer with no compression workers. A
+higher value sets a ceiling. Large individual files stream through the
+writer. Very small jobs also run on one thread.
+
+When creating a TAR, the ordinary text command can move parts of a large
+input list to temporary storage. Leave room both there and beside the
+destination. The command still reads the new archive back before giving it
+the requested name. The [creation design](architecture.md#creating-zip-and-tar-archives)
+describes which options require a full plan and how the writer limits memory.
+
 Each file is reopened and checked against the planned identity, size and
 modification time. A ZIP or TAR create opens each planned folder once, in the
 folder that holds it and without following a link, checks that it is the
