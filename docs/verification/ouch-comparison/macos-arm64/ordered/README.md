@@ -1,6 +1,7 @@
 # Six archive workloads on one Apple silicon Mac
 
 [Comparison](../../../ouch-comparison.md#macos-on-one-apple-silicon-runner) ·
+[Alternating order](alternating.md) ·
 [Measurement job](https://github.com/stokaro/arcforge/actions/runs/50730225725/job/156542182365) ·
 [Observer](https://github.com/stokaro/arcforge/blob/9cee6f45fa0e31105c2f3ed282f886c0502ce354/scripts/observe_macos_comparison.py) ·
 [Builds and commands](https://github.com/stokaro/arcforge/blob/9cee6f45fa0e31105c2f3ed282f886c0502ce354/.github/workflows/probe-quiet-887.yml)
@@ -11,7 +12,9 @@ favor the updated build. Its parallel workers used more CPU time.
 
 Restoring ZIP metadata was still slower than ordinary ouch. ArcForge
 reproduced the times and permitted modes of all 2,487 files and
-directories. Ouch matched their modes and differed on all 2,487 times.
+directories. In these passes ouch matched their modes and differed
+on all 2,487 times. The [alternating experiment](alternating.md)
+used one ZIP for both builds. There ouch differed only on folder times.
 The default ArcForge command uses new timestamps and default permissions.
 The tables distinguish those two workloads.
 

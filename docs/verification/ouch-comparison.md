@@ -1843,9 +1843,17 @@ times. All commands reproduced the contents and link targets.
 [Repeated measurements](ouch-comparison/macos-arm64/ordered/README.md#variability)
 show considerable variation even on this otherwise idle runner. The same
 ouch binary took 132.8 to 201.0 ms to create TAR.GZ across the passes.
-The apparent slowdown in default TAR.GZ extraction from 282.1 to 395.7 ms
-needs a comparison that alternates builds. The evidence includes every
-sample, the raw load readings and quartiles for the variable commands.
+A second job [alternated commands on a single Mac](ouch-comparison/macos-arm64/ordered/alternating.md)
+for 258 more timings. Both builds and ouch matched the first job
+byte for byte. Each extraction used one fixed archive per format.
+The update created ZIP faster in 12 of 12 rounds and restored metadata
+faster in 29 of 30 rounds. TAR.GZ creation still took 1.21 times as
+long as ouch. For default TAR.GZ extraction the paired median ratio
+was 1.033, with four wins in ten rounds. The 40% increase in the first
+passes did not repeat. Ouch matched ZIP file times in this job but
+differed on all 324 directory times. See the
+[four-file check](ouch-comparison/macos-arm64/ordered/alternating.md#a-four-file-timestamp-check)
+for the effect of ZIP timestamps.
 
 ## Reproduce
 
