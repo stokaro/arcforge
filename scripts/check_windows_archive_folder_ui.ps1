@@ -29,6 +29,22 @@ public static class FolderDesktop {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
 
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr handle, uint mode);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    public static bool Click(IntPtr window, int offsetX, int offsetY) {
+        Rect rect;
+        if (!GetWindowRect(window, out rect)) return false;
+        Point pt = new Point { X = offsetX < 0 ? rect.Right + offsetX : rect.Left + offsetX,
+                              Y = rect.Top + offsetY };
+        if (GetAncestor(WindowFromPoint(pt), 2) != window) return false;
+        if (!SetCursorPos(pt.X, pt.Y)) return false;
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(180);
+        return true;
+    }
     public static void Focus(IntPtr window) {
         if (GetForegroundWindow() == window) return;
         // A transient Alt press lets the desktop return focus to the
@@ -36,14 +52,13 @@ public static class FolderDesktop {
         keybd_event(0x12, 0, 0, UIntPtr.Zero);
         keybd_event(0x12, 0, 2, UIntPtr.Zero);
         SetForegroundWindow(window);
+        if (GetForegroundWindow() != window) Click(window, 325, 22);
     }
 
     public static void Search(IntPtr window) {
         if (GetForegroundWindow() != window) throw new InvalidOperationException("Explorer lost focus.");
-        // Ctrl+F on the Explorer frame selects its own scoped search box.
-        keybd_event(0x11, 0, 0, UIntPtr.Zero);
-        Press(0x46);
-        keybd_event(0x11, 0, 2, UIntPtr.Zero);
+        // Both hosted images have a 100% scale Explorer search field.
+        if (!Click(window, -106, 65)) throw new InvalidOperationException("Explorer search box is covered.");
         System.Threading.Thread.Sleep(900);
         foreach (char c in "CHECKLIST") {
             if (GetForegroundWindow() != window) throw new InvalidOperationException("Explorer lost focus.");
@@ -173,7 +188,11 @@ try {
     Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
         Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
     $opened = Wait-For 'Explorer to open the registered directory' { Find-View $path }
-    $explorer = [IntPtr]([long]$opened.HWND)
+    $explorer = Wait-For 'visible Explorer frame' {
+        $frame = [FolderDesktop]::Find(0, $leaf, 'CabinetWClass')
+        if ($frame -ne [IntPtr]::Zero) { $frame }
+    }
+    Write-Host "Explorer frame $explorer, COM handle $($opened.HWND)"
     Set-Frame $explorer
     # Hydrate the selected image through the folder before requesting
     # large thumbnails. A listing alone must not read all the data.

@@ -52,6 +52,42 @@ fn home() -> io::Result<PathBuf> {
     Ok(path)
 }
 
+fn validate_volume(name: &str, flags: u32) -> io::Result<()> {
+    use windows_api::Win32::System::SystemServices::{
+        FILE_PERSISTENT_ACLS, FILE_SUPPORTS_REPARSE_POINTS,
+    };
+    let required = FILE_PERSISTENT_ACLS | FILE_SUPPORTS_REPARSE_POINTS;
+    if name.eq_ignore_ascii_case("NTFS") && flags & required == required {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Open as folder needs local NTFS storage with access controls and placeholders. Use Extract instead.",
+        ))
+    }
+}
+
+fn check_volume(directory: &File) -> io::Result<()> {
+    use windows_api::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+
+    let mut name = [0u16; 64];
+    let mut flags = 0;
+    // SAFETY: the directory stays open for this call. The API writes only
+    // to the borrowed flags and the supplied file system name buffer.
+    unsafe {
+        GetVolumeInformationByHandleW(
+            access::handle(directory),
+            None,
+            None,
+            None,
+            Some(&mut flags),
+            Some(&mut name),
+        )?;
+    }
+    let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+    validate_volume(&String::from_utf16_lossy(&name[..end]), flags)
+}
+
 impl Registration {
     pub(super) fn start() -> io::Result<Self> {
         // SAFETY: load only the system component. The helper keeps it
@@ -66,6 +102,7 @@ impl Registration {
                 "Choose local storage for the ArcForge application folder.",
             ));
         }
+        check_volume(&pin)?;
         let lock = OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -240,5 +277,31 @@ fn owned(file: &File) -> io::Result<bool> {
             && info.SyncRootFileId == access::file_id(file)?.1
             && std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(offset), MARKER.len())
                 == MARKER)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_api::Win32::System::SystemServices::{
+        FILE_PERSISTENT_ACLS, FILE_SUPPORTS_REPARSE_POINTS,
+    };
+
+    #[test]
+    fn only_a_volume_that_can_hold_and_protect_placeholders_can_host_the_root() {
+        let required = FILE_PERSISTENT_ACLS | FILE_SUPPORTS_REPARSE_POINTS;
+        for (name, flags) in [
+            ("exFAT", 0),
+            ("FAT32", 0),
+            ("NTFS", FILE_PERSISTENT_ACLS),
+            ("NTFS", FILE_SUPPORTS_REPARSE_POINTS),
+            ("ReFS", required),
+        ] {
+            let error = validate_volume(name, flags).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+            assert!(error.to_string().contains("NTFS"));
+            assert!(error.to_string().contains("Extract"));
+        }
+        validate_volume("NTFS", required | 0x100).unwrap();
     }
 }

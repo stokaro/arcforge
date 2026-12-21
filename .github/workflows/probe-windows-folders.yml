@@ -41,6 +41,14 @@ jobs:
           rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
           cargo build --locked --target $env:TARGET -p arcforge
           exit $LASTEXITCODE
+      - name: Check Windows Search on the disposable desktop
+        run: |
+          $search = Get-Service WSearch -ErrorAction SilentlyContinue
+          if ($search -and $search.Status -ne 'Running') {
+            "SEARCH_START=$($search.StartType)" >> $env:GITHUB_ENV
+            if ($search.StartType -eq 'Disabled') { Set-Service WSearch -StartupType Manual }
+            Start-Service WSearch
+          }
       - name: Open two archives and check read-only access as a standard user
         shell: powershell
         timeout-minutes: 8
@@ -54,6 +62,11 @@ jobs:
         timeout-minutes: 5
         run: |
           ./scripts/check_windows_archive_folder_ui.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Output "$env:RUNNER_TEMP\folder-ui"
+      - name: Restore the hosted search service
+        if: always() && env.SEARCH_START != ''
+        run: |
+          Stop-Service WSearch
+          if ($env:SEARCH_START -eq 'Disabled') { Set-Service WSearch -StartupType Disabled }
       - name: Save actual desktop observations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -62,6 +75,14 @@ jobs:
           path: ${{ runner.temp }}/folder-ui
           retention-days: 10
           if-no-files-found: warn
+      - name: Build and verify the optional packaged Explorer command
+        if: ${{ !cancelled() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != '' }}
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          cargo rustc --locked --target $env:TARGET -p arcforge-platform-windows --lib --crate-type cdylib -- --cfg arcforge_explorer_dll -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/check_windows_folder_command.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Library "target\$env:TARGET\debug\arcforge_platform_windows.dll"
       - name: Remove the CI-only renderer
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
@@ -70,7 +91,7 @@ jobs:
         run: |
           cargo test --locked --target $env:TARGET -p arcforge --bin arcforge windows_folders
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib -- desktop_open explorer_command
+          cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib -- desktop_open explorer_command archive_folders
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib -- archive_folders tests::commands::
           exit $LASTEXITCODE
