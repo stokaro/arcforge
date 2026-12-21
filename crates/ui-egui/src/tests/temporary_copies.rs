@@ -2647,6 +2647,30 @@ fn the_file_manager_controls_the_copy_after_handoff() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn the_receiver_can_decline_after_reading_the_file_list() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let copies = ((request.plan)().unwrap().write)().unwrap().unwrap();
+    copies.hand_off().unwrap();
+    // An intervening repaint adopts the handed-off copies before XdndFinished.
+    workspace.update_archive_drag();
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    (request.complete)(Ok(false));
+    workspace.update_archive_drag();
+    assert_eq!(
+        workspace.status,
+        "Drop not confirmed. If a file opens empty, use Extract…"
+    );
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert!(workspace.error.is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn stopping_the_linux_writer_before_the_first_copy_is_not_a_write_error() {
     let fixture = Fixture::new(b"notes.txt");
     let context = egui::Context::default();

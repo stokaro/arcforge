@@ -243,6 +243,9 @@ struct Progress {
     handed_off: Vec<TemporaryCopy>,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     handoff_warnings: Vec<String>,
+    // The UI can adopt and drain handed_off before the receiver answers.
+    #[cfg(target_os = "linux")]
+    released_paths: bool,
     /// An app, not a file manager, received copies.
     #[cfg(any(target_os = "macos", windows))]
     to_app: bool,
@@ -295,6 +298,10 @@ impl Progress {
         mut warnings: Vec<String>,
     ) {
         self.drop_status = match result {
+            #[cfg(target_os = "linux")]
+            Ok(DropOutcome::Canceled) if self.released_paths => {
+                Some("Drop not confirmed. If a file opens empty, use Extract…")
+            }
             // A declined gesture has no write to cancel.
             Ok(DropOutcome::Canceled) if self.writing && stopped => Some("Canceled the drop"),
             #[cfg(windows)]
@@ -1185,7 +1192,7 @@ impl ArchiveWorkspace {
             // drain above and its last reference going away.
             Arc::strong_count(&work.state) > 1
                 || work.state.lock().is_ok_and(|state| {
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                     if !state.handed_off.is_empty() {
                         return true;
                     }
@@ -1740,6 +1747,7 @@ impl AppCopies {
         state.handoff_warnings.extend(warnings);
         #[cfg(target_os = "linux")]
         {
+            state.released_paths = true;
             // The receiver now controls the copy. Stop only applies to our write.
             state.writing = false;
             state.current = None;
