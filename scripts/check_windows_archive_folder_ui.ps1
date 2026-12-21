@@ -78,7 +78,7 @@ function Save-View([IntPtr]$Window, [string]$Name) {
 
 function Set-Frame([IntPtr]$Window) {
     $null = [FolderDesktop]::ShowWindow($Window, 9)
-    $null = [FolderDesktop]::SetWindowPos($Window, [IntPtr]::Zero, 12, 12, [Math]::Min(1220, ($width - 24)), [Math]::Min(840, ($height - 24)), 64)
+    $null = [FolderDesktop]::SetWindowPos($Window, [IntPtr]::Zero, 20, 20, [Math]::Min(1220, ($width - 40)), [Math]::Min(840, ($height - 84)), 64)
     Start-Sleep -Seconds 1
 }
 
@@ -133,18 +133,27 @@ try {
         $candidate = [FolderDesktop]::Find($app.Id, $leaf, '')
         if ($candidate -ne [IntPtr]::Zero) { $candidate }
     }
+    # Only on a hosted throwaway desktop. Dismiss its first-run overlay
+    # before capturing any application. Do not select any privacy options.
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+        Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
     $opened = Wait-For 'Explorer to open the registered directory' { Find-View $path }
     $explorer = [IntPtr]([long]$opened.HWND)
     Set-Frame $explorer
+    # Hydrate the selected image through the folder before requesting
+    # large thumbnails. A listing alone must not read all the data.
+    $actual = Get-FileHash -LiteralPath (Join-Path $path 'Pangolin.png')
+    if ($actual.Hash -ne (Get-FileHash -LiteralPath $photo).Hash) { throw 'Image contents changed through Explorer.' }
+    $opened.Refresh()
+    Start-Sleep -Seconds 1
     $opened.Document.CurrentViewMode = 1
     $opened.Document.IconSize = 128
     Start-Sleep -Seconds 3
     Save-View $explorer '01-explorer'
     $report.explorer = @($opened.Document.Folder.Items() | ForEach-Object { $_.Name })
     if ($report.explorer.Count -ne 3) { throw 'Unexpected Explorer listing.' }
-    if ((Get-FileHash -LiteralPath (Join-Path $path 'Pangolin.png')).Hash -ne (Get-FileHash -LiteralPath $photo).Hash) {
-        throw 'Image contents changed through Explorer.'
-    }
+
 
     Set-Frame $main
     Save-View $main '02-arcforge'
@@ -173,15 +182,34 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
     $null = [FolderDesktop]::PostMessage($picker, 0x0111, [IntPtr]1, [IntPtr]::Zero)
     if (-not $dialog.WaitForExit(20000) -or $dialog.ExitCode -ne 0) { throw 'The file dialog did not return the checked contents.' }
     $report.dialog = 'Python/Tk native open dialog read the exact checklist bytes.'
-    $query = 'search-ms:query=Checklist&crumb=location:' + [Uri]::EscapeDataString($path)
-    $opened.Navigate2($query)
-    $null = Wait-For 'Explorer search results' {
-        foreach ($item in @($opened.Document.Folder.Items())) {
-            if ($item.Path -eq (Join-Path $path 'Checklist.txt') -and $opened.Document.Folder.Self.Path -ne $path) { return $true }
+    # Search in the actual Explorer window. Navigate2 with a search-ms
+    # URI can open a different view, leaving the old folder unchanged.
+    $report.service = [string](Get-Service WSearch -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status)
+    $keys = New-Object -ComObject WScript.Shell
+    Set-Frame $explorer
+    $null = [FolderDesktop]::SetForegroundWindow($explorer)
+    $null = Wait-For 'Explorer foreground' { [FolderDesktop]::GetForegroundWindow() -eq $explorer }
+    $keys.SendKeys('^f')
+    Start-Sleep -Milliseconds 500
+    if ([FolderDesktop]::GetForegroundWindow() -ne $explorer) { throw 'Explorer lost focus.' }
+    $keys.SendKeys('Checklist{ENTER}')
+    try {
+        $null = Wait-For 'Explorer search results' {
+            try {
+                $folder = $opened.Document.Folder
+                if ($folder.Self.Path -eq $path) { return }
+                foreach ($item in @($folder.Items())) {
+                    if ($item.Path -eq (Join-Path $path 'Checklist.txt')) { return $true }
+                }
+            } catch { return }
         }
+        $report.search = 'Windows Search found the exact document path.'
+    } finally {
+        Start-Sleep -Seconds 1
+        Save-View $explorer '04-search'
+        Write-Host "Search location $($opened.Document.Folder.Self.Path)"
+        foreach ($item in @($opened.Document.Folder.Items())) { Write-Host "Search member $($item.Path)" }
     }
-    Save-View $explorer '04-search'
-    $report.search = 'Windows Search found the exact document path.'
     $opened.Quit()
     $opened = $null
     $null = [FolderDesktop]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
