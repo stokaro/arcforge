@@ -38,6 +38,9 @@ jobs:
           $install = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /qn /norestart" -PassThru -Wait
           if ($install.ExitCode) { throw "Install failed: $($install.ExitCode)" }
           ./scripts/prepare_windows_capture_driver.ps1 -ApplicationDirectory "$env:LOCALAPPDATA\Programs\ArcForge" -Target $env:TARGET
+      - name: Set the primary screen to 125 percent when Windows allows it
+        shell: pwsh
+        run: ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP\primary.json" -SingleDisplay -PrimaryPercent 125
       - name: Observe the Windows shell and installed app
         shell: pwsh
         run: ./scripts/${{ matrix.script }}

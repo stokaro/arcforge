@@ -7,6 +7,7 @@
 # the same display configuration call that Settings > System > Display uses.
 param(
     [Parameter(Mandatory)][string]$Report,
+    [switch]$SingleDisplay,
     [int]$PrimaryPercent = 100,
     [int]$SecondPercent = 150,
     [int]$Width = 1920,
@@ -225,6 +226,26 @@ function Pick-Mode([string]$Device, [int]$Width, [int]$Height) {
         Sort-Object -Property @{ Expression = { $_.Width * $_.Height } } -Descending)
     if ($smaller.Count) { return @([int]$smaller[0].Width, [int]$smaller[0].Height) }
     throw "$Device offers no mode up to $Width x $Height."
+}
+
+if ($SingleDisplay) {
+    $monitors = @([ArcForgeDisplayPair]::Monitors())
+    $primary = @($monitors | Where-Object { $_['primary'] })[0]['device']
+    $size = Pick-Mode $primary $Width $Height
+    $change=[ArcForgeDisplayPair]::Stage($primary, $size[0], $size[1], 0, 0, $true)
+    $applied=[ArcForgeDisplayPair]::Apply()
+    Start-Sleep -Seconds 2
+    $paths = @([ArcForgeDisplayPair]::Paths() | Where-Object { $_.Device -eq $primary })
+    if ($paths.Count -ne 1) { throw 'Expected the active primary screen' }
+    $p=$paths[0]
+    Write-Host "Primary mode $($size -join 'x') ($change, $applied), $($p.CurrentPercent)% up to $($p.MaximumPercent)%"
+    if ($p.MaximumPercent -ge $PrimaryPercent) {
+        [ArcForgeDisplayPair]::SetPercent($p, $PrimaryPercent)
+        Start-Sleep -Seconds 3
+    }
+    Describe-Paths | Select-Object recommended_percent,current_percent,maximum_percent | ConvertTo-Json | Set-Content $Report
+    Get-Content $Report
+    return
 }
 
 $state = [ordered]@{

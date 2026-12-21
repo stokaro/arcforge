@@ -27,6 +27,35 @@ public static class IconView {
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left,Top,Right,Bottom; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Bounds r);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hwnd, uint what, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] struct ComboInfo {
+        public uint Size;
+        public Bounds Item, Button;
+        public uint State;
+        public IntPtr Combo, Edit, List;
+    }
+    [DllImport("user32.dll")] static extern bool GetComboBoxInfo(IntPtr combo, ref ComboInfo details);
+    public static int[] OpenStyle(IntPtr window, int index) {
+        IntPtr combo=IntPtr.Zero;
+        EnumChildWindows(window, (hwnd,_) => {
+            var name=new System.Text.StringBuilder(256);
+            GetClassName(hwnd,name,256);
+            if (IsWindowVisible(hwnd) && name.ToString().Equals("ComboBox",StringComparison.OrdinalIgnoreCase)
+                && SendMessage(hwnd,0x157,IntPtr.Zero,IntPtr.Zero)!=IntPtr.Zero) {
+                combo=hwnd;
+                return false;
+            }
+            return true;
+        },IntPtr.Zero);
+        var ci=new ComboInfo{ Size=(uint)Marshal.SizeOf<ComboInfo>() };
+        if (combo==IntPtr.Zero || !GetComboBoxInfo(combo,ref ci) || !IsWindowVisible(ci.List)
+            || !GetWindowRect(ci.List,out var r)) throw new InvalidOperationException("The native list is closed");
+        int Query(IntPtr w,uint m) => (int)SendMessage(w,m,IntPtr.Zero,IntPtr.Zero);
+        int height=Query(ci.List,0x1A1), count=Query(ci.List,0x18B);
+        if (count < 2 || count > 3 || index>=count || height<8 || r.Bottom-r.Top<height*count)
+            throw new InvalidOperationException("Unexpected combo list size "+count+" x "+height);
+        return new[]{(r.Left+r.Right)/2, r.Top+height*index+height/2, Query(combo,0x147),
+                     Query(ci.List,0x188),Query(ci.List,0x19F),height,count};
+    }
     public static int[][] Samples(IntPtr window) {
         var items=new System.Collections.Generic.List<int[]>();
         EnumChildWindows(window, (hwnd,_) => {
@@ -53,7 +82,7 @@ function Save-View([string]$name, [int]$ms = 750) {
     if ($name -match '^(25|28|31)-') { Resume-View $script:explorer }
     $hwnd = [ArcForgeDesktop]::GetForegroundWindow()
     $obs.pages[$name] = [ordered]@{ title=[ArcForgeDesktop]::Title($hwnd); class=[ArcForgeDesktop]::ClassOf($hwnd); dpi=[IconView]::GetDpiForWindow($hwnd) }
-    [ArcForgeDesktop]::MovePointer(3,3)
+    if (!$name.EndsWith('-mouse')) { [ArcForgeDesktop]::MovePointer(3,3) }
     Start-Sleep -Milliseconds 180
     $x=0; $y=0; $w=$display[0]; $h=$display[1]
     if ($name -match '^(26|27|29|30)-') {
@@ -279,6 +308,20 @@ function Pick-Style([string]$name,[int]$offset) {
     Press 'Alt+Down'
     Save-View ($name+'-choices') 500
     Test-Samples ($name+'-choices') $before
+    $target = [int]($offset -eq 100)
+    $position=[IconView]::OpenStyle($window,$target)
+    [ArcForgeDesktop]::MovePointer($position[0],$position[1])
+    Save-View ($name+'-mouse') 650
+    Test-Samples ($name+'-mouse') -1
+    $state=[IconView]::OpenStyle($window,$target)
+    $obs.pages[$name+'-mouse'].hover=@{before=$position;after=$state}
+    Write-Host "Pointer $name $($position -join ',') -> $($state -join ',')"
+    if (!(Test-Series $before)) {throw 'Hover changed the installed icon set'}
+    Press 'Escape'
+    Save-View ($name+'-mouse-revert') 450
+    Test-Samples ($name+'-mouse-revert') $before
+    if (!(Test-Series $before)) {throw 'Canceling pointer selection changed installed icons'}
+    Press 'Alt+Down'
     if ($offset -eq 100) {Press 'End'} else {Press 'Home'}
     Save-View ($name+'-highlight') 500
     Test-Samples ($name+'-highlight') $offset
@@ -297,7 +340,7 @@ function Pick-Style([string]$name,[int]$offset) {
     Test-Samples $name $offset
     View-Controls $window $name
     if ($offset -eq 100) {
-        if (![IconView]::MoveWindow($window,48,42,536,618,$true)) {throw "Cannot resize the settings window"}
+        if (![IconView]::MoveWindow($window,48,42,[int](536 * $obs.pages[$name].dpi / 96),[int](578 * $obs.pages[$name].dpi / 96),$true)) {throw "Cannot resize the settings window"}
         Save-View '30-compact' 950
         Test-Samples '30-compact' 100
     }
