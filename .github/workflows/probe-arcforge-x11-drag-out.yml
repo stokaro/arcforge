@@ -23,6 +23,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Install native X11 replay packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
           sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
@@ -32,7 +34,8 @@ jobs:
             xdg-desktop-portal xdg-desktop-portal-gtk xdotool xclip libxtst6 libxfixes3 libxcursor1 \
             adwaita-icon-theme thunar mousepad imagemagick tesseract-ocr tesseract-ocr-eng \
             at-spi2-core python3-pyatspi nautilus dolphin flatpak
-          rustup toolchain install 1.100.1 --profile minimal
+      - name: Prepare the Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
       - name: Build ArcForge and the GTK alert helper
         run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk
       - name: Check the XDND source with a scripted display

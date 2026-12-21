@@ -18,6 +18,8 @@ Run it as `DRIVER APP OUTPUT SOURCE` through run_linux_desktop_replay.sh x11.
    Mousepad asks "Do you want to update “Notes.txt” in “Drag.zip”?"; Update
    stages the change and ArcForge's Save writes it. Quitting keeps the copy
    Mousepad still has open.
+7. Replace a watched file atomically, through both the dragged and the
+   Open in Default App paths. Only Update followed by Save changes Drag.zip.
 """
 
 import ctypes
@@ -153,6 +155,14 @@ class DragOut(base.Replay):
         title = "Text Editor|New Document|Draft" if self.receiver == "flatpak" else "Inbox"
         self.files_window = wait(f"the {self.receiver} window", lambda: self.window(title), 40)
         self.place(self.files_window, 0, 0, 660, 960)
+        if self.receiver == "thunar":
+            # Never change associations outside the disposable replay profile.
+            assert Path(os.environ["XDG_CONFIG_HOME"]).resolve() == (self.output.parent / "config").resolve()
+            association = next(Path("/usr/share/applications").glob("*mousepad*.desktop")).name
+            subprocess.run(["gio", "mime", "text/plain", association], check=True, timeout=5)
+            default = subprocess.check_output(["gio", "mime", "text/plain"], text=True, timeout=5)
+            assert default.splitlines()[0].endswith(association), default
+            self.report["text_handler"] = association
         self.app = self.start(self.archive)
         self.app_window = self.archive_window(self.archive)
         # ArcForge is at least 900 points wide.
@@ -264,11 +274,16 @@ class DragOut(base.Replay):
             subprocess.run(["flatpak", "run", "--user", "--command=sh", "org.gnome.TextEditor",
                             "-c", 'test -f /.flatpak-info && test ! -e "$1"', "sh", str(copy)],
                            check=True, timeout=30)
+        # A missing window or a crashed editor cannot count as a refusal.
+        clients = subprocess.check_output(["flatpak", "ps", "--columns=application"], text=True, timeout=5)
+        assert "org.gnome.TextEditor" in clients.split(), clients
+        title = self.title(self.files_window)
+        assert title, "the editor closed during the drag"
         assert not self.locate("first", (0, 0, 655, 995)), "the sandbox displayed the private file"
         assert sha256(self.archive) == original
         self.quit(self.app, self.app_window)
         return {"cursor": cursor, "host_copy": bool(held != set(copy_folders())),
-                "displayed_contents": False}
+                "displayed_contents": False, "editor_title": title}
 
     def copy_file_to_thunar(self):
         original = sha256(self.archive)
@@ -385,6 +400,47 @@ class DragOut(base.Replay):
                 return b" ".join(arguments).decode(errors="replace")
         return ""
 
+    @staticmethod
+    def replace_in_editor(copy):
+        """Model saving to a sibling file and renaming it over the original."""
+        original = copy.stat()
+        changed = copy.read_bytes() + b"saved through a new file\n"
+        with tempfile.NamedTemporaryFile(dir=copy.parent, delete=False) as sibling:
+            sibling.write(changed)
+        Path(sibling.name).replace(copy)
+        assert original.st_ino != copy.stat().st_ino and copy.read_bytes() == changed
+        return changed
+
+    def compare_menu_copy(self, notes):
+        """Exercise the context command with the real desktop association."""
+        before = set(copy_records())
+        original = sha256(self.archive)
+        self.activate(self.app_window)
+        guide = wait("Guide in ArcForge after Save", lambda: self.locate("Guide", self.right))
+        Pointer().click(guide)
+        subprocess.run(["xdotool", "click", "3"], check=True, timeout=5)
+        command = wait("Open in Default App", lambda: self.locate("Default", self.right), 15)
+        self.frame("x11-open-in-default-app")
+        Pointer().click(command)
+        wait("Mousepad to open the menu copy", lambda: self.window("Guide.*Mousepad"), 20)
+        records = set(copy_records()) - before
+        assert len(records) == 1, "the menu should hand off one copy"
+        copy = payload(records.pop(), "Guide café.txt")
+        assert copy and copy.read_bytes() == b"guide\n"
+        changed = self.replace_in_editor(copy)
+        wait("the update question for the menu copy", lambda: helper_running(self.app), 30)
+        time.sleep(0.8)
+        text = self.helper_question()
+        assert "Do you want to update “Guide café.txt” in “Drag.zip”?" in text, text
+        self.frame("x11-menu-update-question")
+        keys("alt+u")
+        wait("the menu update to be staged", lambda: self.staged(self.app_window), 20)
+        assert sha256(self.archive) == original
+        self.save(self.app_window, "Update from Open in Default App")
+        with zipfile.ZipFile(self.archive) as archive:
+            assert archive.read("Guide café.txt") == changed and archive.read("Notes.txt") == notes
+        return {"same_update_question": True, "replaced_file_saved": True}
+
     def edit_in_mousepad(self):
         self.stop(self.destination)
         log = (self.output / "mousepad.log").open("wb")
@@ -473,17 +529,20 @@ class DragOut(base.Replay):
 
         # Save rewrote Drag.zip, and the copy follows its entry there: the
         # next change updates the saved archive in the same way.
-        third = edit("third edit")
+        saved = sha256(self.archive)
+        third = self.replace_in_editor(copy)
         asked("ArcForge to ask after Save", "Do you want to update “Notes.txt” in “Drag.zip”?")
         keys("alt+u")
         wait("the question to close", lambda: not helper_running(self.app), 15)
         wait("the update to be staged", lambda: self.staged(self.app_window), 20)
         # The last Save wrote the entry's modification time, and this one
         # writes the new time in its place, so there is nothing to review.
+        assert sha256(self.archive) == saved
         self.save(self.app_window, "Update after save")
         assert not helper_running(self.app), "The save after Save asked for a review"
         with zipfile.ZipFile(self.archive) as archive:
             assert archive.read("Notes.txt") == third, "the save did not write the change made after Save"
+        menu = self.compare_menu_copy(third)
         self.quit(self.app, self.app_window)
         assert copy.read_bytes() == third, "quitting changed the copy Mousepad has open"
         return {
@@ -491,6 +550,8 @@ class DragOut(base.Replay):
             "before_closing": before_closing.split(" ", 1)[-1][:200],
             "quitting": quitting.split(" ", 1)[-1][:300],
             "copy_kept_after_quit": True,
+            "replaced_file_saved": True,
+            "menu": menu,
         }
 
     def finish(self):
