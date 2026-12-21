@@ -210,8 +210,8 @@ impl ArchiveWorkspace {
         parent: &W,
         context: &egui::Context,
     ) {
-        // The memory alert asks first: Continue extracts again, and Cancel
-        // closes the sheet, so neither leaves a report to show.
+        // A memory question for another job can be on screen when this
+        // extraction ends. Let the native alert finish before the report.
         if !self.extraction_native_report_pending() || self.memory_prompt_on_screen() {
             return;
         }

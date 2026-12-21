@@ -327,11 +327,16 @@ fn capture_checked(
             "OpenAnyway",
             super::os_case(std::env::consts::OS, "Open Anyway"),
         )),
-        "108-memory-alert" => Some(("Continue", "Continue".to_owned())),
+        "108-memory-alert" | "157-memory-extract-alert" => {
+            Some(("Continue", "Continue".to_owned()))
+        }
         _ => None,
     };
     let extract_metadata = matches!(scene, "98-appledouble-review" | "125-editor-extract-review");
-    let extraction_report = matches!(scene, "99-appledouble-report" | "126-editor-extract-report");
+    let extraction_report = matches!(
+        scene,
+        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted"
+    );
     let buttons = alert_buttons(observed);
     let role = if password {
         "password-prompt"
@@ -504,15 +509,9 @@ fn capture_checked(
             return Err("the observer did not approve the native editor update".into());
         }
     }
-    if turn_on_direct_mode {
-        let expected = if cfg!(windows) {
-            "TaskDialog Turn On"
-        } else {
-            "GTK Turn On"
-        };
-        if report["cancellation"]["method"] != expected {
-            return Err("the observer did not turn Direct Mode on in its native alert".into());
-        }
+    // windows_alert_buttons validates the exact activation method and button IDs.
+    if turn_on_direct_mode && !cfg!(windows) && report["cancellation"]["method"] != "GTK Turn On" {
+        return Err("the observer did not turn Direct Mode on in its native alert".into());
     }
     if let Some((_, label)) = &creation_action {
         let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
@@ -526,6 +525,9 @@ fn capture_checked(
     // window's close request on Linux, never one of its actions.
     if scene == "155-created-links-review" && !canceled_without_action(&report) {
         return Err("the observer did not cancel the native review of the links".into());
+    }
+    if scene == "156-memory-extract-cancel" && !canceled_without_action(&report) {
+        return Err("the observer did not cancel the first extraction memory question".into());
     }
     if let Some((_, label)) = &memory_action {
         let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
@@ -683,8 +685,10 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["appledouble_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    if let Some(actions) = observed["appledouble_report"]["actions"].as_array() {
-        return listed(actions, "Done");
+    for report in ["appledouble_report", "memory_extraction"] {
+        if let Some(actions) = observed[report]["actions"].as_array() {
+            return listed(actions, "Done");
+        }
     }
     if let Some(actions) = observed["editor_extraction"]["actions"].as_array() {
         let dismiss = if observed["editor_extraction"]["question"] == "Extraction complete" {
@@ -746,19 +750,22 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["new_archive_review"]["question"] == title
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title
+                || value["memory_extraction"]["question"] == title
                 || value["editor_update"]["question"] == title
                 || value["editor_extraction"]["question"] == title
                 || value["temporary_alert"]["question"] == title
                 || value["recovery_alert"]["question"] == title))
 }
 
-/// Only an extraction report may close via the actual UI Automation Done
-/// control when an ID is absent. Any numeric IDs must still match.
+/// A missing ID can only use the observed control in one of two verified
+/// dialogs. Never substitute an expected numeric ID for a missing one.
 fn windows_alert_buttons(value: &Value, buttons: &[String], ids: &[u64]) -> bool {
     if value["button_labels"] != json!(buttons) {
         return false;
     }
-    if buttons != ["Copy destination", "Done"] {
+    let report = buttons == ["Copy destination", "Done"];
+    let direct = buttons == ["Turn On", "Cancel"];
+    if !report && !direct {
         return value["button_ids"] == json!(ids);
     }
     let Some(observed) = value["button_ids"].as_array() else {
@@ -767,12 +774,24 @@ fn windows_alert_buttons(value: &Value, buttons: &[String], ids: &[u64]) -> bool
     let Some(automation) = value["button_automation_ids"].as_array() else {
         return false;
     };
-    let method = if observed.iter().any(|id| id == 0) {
-        "UI Automation Invoke (verified Done button)"
-    } else {
-        "TDM_CLICK_BUTTON (verified Done button 2)"
+    let missing = observed.iter().any(|id| id == 0);
+    let method = match (direct, missing) {
+        (true, true) => "UI Automation Invoke (verified Turn On button)",
+        (true, false) => "TaskDialog Turn On",
+        (false, true) => "UI Automation Invoke (verified Done button)",
+        (false, false) => "TDM_CLICK_BUTTON (verified Done button 2)",
     };
-    value["extraction_report_heading"] == "Extraction complete"
+    let heading_verified = if report {
+        value["extraction_report_heading"] == "Extraction complete"
+    } else {
+        !missing
+            || value["direct_mode_heading"]
+                == format!(
+                    "Turn on Direct Mode for “{}”?",
+                    super::workflows::DIRECT_FIXTURE
+                )
+    };
+    heading_verified
         && value["cancellation"]["method"] == method
         && observed.len() == ids.len()
         && automation.len() == ids.len()
@@ -1148,6 +1167,90 @@ mod tests {
             }
             assert!(validate(&wrong_backend).is_err());
         }
+    }
+
+    #[test]
+    fn windows_can_invoke_only_the_expected_direct_mode_choice_when_ids_are_missing() {
+        let buttons = ["Turn On".to_owned(), "Cancel".to_owned()];
+        let validate = |value: &Value| {
+            validate_report(
+                value,
+                41,
+                "ArcForge",
+                [800, 600],
+                "windows",
+                "alert",
+                &buttons,
+            )
+        };
+        let mut alert = report("windows");
+        alert["title"] = json!("ArcForge");
+        alert["window_role"] = json!("alert");
+        alert["dialog_backend"] = json!("TaskDialogIndirect");
+        alert["direct_mode_heading"] = json!("Turn on Direct Mode for “workspace-direct.zip”?");
+        alert["button_labels"] = json!(buttons);
+        alert["button_ids"] = json!([0, 0]);
+        alert["button_automation_ids"] = json!(["", ""]);
+        alert["cancellation"]["method"] = json!("UI Automation Invoke (verified Turn On button)");
+        assert!(validate(&alert).is_ok());
+
+        for (ids, automation) in [
+            (json!([0, 2]), json!(["", "CommandButton_2"])),
+            (json!([100, 0]), json!(["CommandButton_100", ""])),
+        ] {
+            let mut partial = alert.clone();
+            partial["button_ids"] = ids;
+            partial["button_automation_ids"] = automation;
+            assert!(validate(&partial).is_ok());
+        }
+        let mut numeric = alert.clone();
+        numeric["button_ids"] = json!([100, 2]);
+        numeric["button_automation_ids"] = json!(["CommandButton_100", "CommandButton_2"]);
+        assert!(validate(&numeric).is_err());
+        numeric["cancellation"]["method"] = json!("TaskDialog Turn On");
+        assert!(validate(&numeric).is_ok());
+        numeric["button_automation_ids"] = json!(["CommandButton_101", "CommandButton_2"]);
+        assert!(validate(&numeric).is_err());
+
+        for (key, value) in [
+            (
+                "direct_mode_heading",
+                json!("Turn on Direct Mode for “another.zip”?"),
+            ),
+            ("direct_mode_heading", Value::Null),
+            ("button_labels", json!(["Cancel", "Turn On"])),
+            ("button_labels", json!(["Turn On", "Help", "Cancel"])),
+            ("button_ids", json!([101, 0])),
+            ("button_automation_ids", json!(["CommandButton_100", ""])),
+            ("button_automation_ids", json!(["", "CommandButton_1"])),
+            ("parent_process_id", json!(42)),
+            (
+                "cancellation",
+                json!({"method": "TaskDialog Turn On", "window_closed": true}),
+            ),
+            (
+                "cancellation",
+                json!({"method": "UI Automation Invoke (verified Turn On button)", "window_closed": false}),
+            ),
+        ] {
+            let mut bad = alert.clone();
+            bad[key] = value;
+            assert!(validate(&bad).is_err(), "{bad}");
+        }
+        let other = ["Delete".to_owned(), "Cancel".to_owned()];
+        alert["button_labels"] = json!(other);
+        assert!(
+            validate_report(
+                &alert,
+                41,
+                "ArcForge",
+                [800, 600],
+                "windows",
+                "alert",
+                &other
+            )
+            .is_err()
+        );
     }
 
     #[test]

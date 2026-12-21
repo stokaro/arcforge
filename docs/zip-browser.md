@@ -2588,6 +2588,8 @@ Every save writes and flushes a private staging archive in the target's director
 
 A failure before the commit leaves the target unchanged and removes the staging directory. If the final rename fails, the verified archive stays in the hidden `.arcforge-save-*` directory and the error names its path. A late cancel after the commit reports success. Process termination may leave a staging directory. ArcForge does not lock the source, so these checks narrow the race with other applications but do not exclude it. On Windows the rename relies on the platform's replace semantics. ArcForge itself keeps the source open while a document is open; NTFS allows the replacement, but FAT, exFAT and some network shares refuse to replace an open file, so Save there ends with the verified output kept as above. Use Save As to a new name on those volumes. A network file system may report an error for a rename that took effect; ArcForge then checks the name and reports success when it holds the verified archive.
 
+The [interruption tests](verification/interrupted-writes.md) show which files survive a stopped writer, when recovery offers a ZIP and how a retry handles a partial extraction.
+
 Save As is not offered after a real content change: the staged edits refer to bytes that may no longer exist. The headless `create` command writes new ZIP and ZIP64 archives.
 
 The [independent ZIP verifier](../scripts/verify_zip_creation.py) runs a

@@ -372,6 +372,34 @@ fn cancellation_before_commit_leaves_the_source_unchanged() {
 }
 
 #[test]
+fn a_lost_rename_reply_reports_the_committed_replacement() {
+    let fixture = two_entries();
+    let file = TempArchive::new(&fixture.bytes);
+    let check_injection = provider::lose_next_replace_reply();
+    let saved = provider::save_publication_with_hook(
+        &file.path,
+        &BTreeSet::from([1]),
+        &file.path,
+        Publication::ReplaceSource,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        || {},
+    )
+    .unwrap();
+    check_injection();
+    assert_eq!(saved.report.publication, Publication::ReplaceSource);
+    assert_eq!(saved.report.entries_removed, 1);
+    let reopened = file.open();
+    assert_eq!(names(&reopened), ["keep.txt"]);
+    assert_eq!(saved.metadata_revision, reopened.metadata_revision);
+    assert_eq!(preview(&reopened, 0).bytes, b"kept payload");
+    assert_eq!(
+        directory_names(&file.directory),
+        BTreeSet::from(["fixture.zip".to_owned()])
+    );
+}
+
+#[test]
 fn a_failed_replacement_keeps_both_the_original_and_the_verified_output() {
     let fixture = two_entries();
     let file = TempArchive::new(&fixture.bytes);

@@ -68,6 +68,14 @@ checked before anything is allocated for it:
   need of as much or less in the same document is not asked about
   again. Its edits, Revert and the filename review keep the agreement;
   the next file opened starts without it.
+- Continue resumes the same extraction with the chosen destination,
+  selection, metadata policy and conflict choices. Permission to use
+  more memory during a metadata check resumes the check. Writing still
+  needs the separate confirmation. Cancel leaves the destination alone.
+  If the operating system cannot present the question, Activity reports
+  the failure. The [native replay](../native-captures.md) checks both
+  answers against the bytes in the destination. The [desktop and CLI results](../../screenshots/workspace-acceptance/replays.md)
+  record the same stream on five packaged targets (#921).
 - Where a part's need could not be read before the work, as in a stream
   whose structure the walk cannot follow, that part is checked when it
   starts. If the work has written something by then, the desktop does

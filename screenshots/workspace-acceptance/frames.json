@@ -1,0 +1,323 @@
+{
+  "macos": {
+    "commit": "fb377c55294f7cd486f99a645ea2763cf60ae58f",
+    "artifact": 17439483416,
+    "run": 50803109132,
+    "frames": {
+      "01-wide.png": {
+        "png": "01-text-preview-native-window.png",
+        "sha256": "43429c8ac15860d7141b05f729a0f84ef80eefd44fcf55edfd5e7ff36a25db46",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "pane_widths_points": [
+          230.40625,
+          627.1875,
+          422.40625
+        ],
+        "preview_rows_points": [
+          236.0,
+          123.0,
+          852.0,
+          183.0
+        ]
+      },
+      "02-filtered.png": {
+        "png": "159-filtered-workspace-native-window.png",
+        "sha256": "fe01b6d4b7ffe72aec625d9d8fbe7e1c5d849dfc4c616b2b771f57d3877f1ecf",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "pane_widths_points": [
+          230.40625,
+          627.1875,
+          422.40625
+        ],
+        "preview_rows_points": [
+          236.0,
+          123.0,
+          852.0,
+          163.0
+        ]
+      },
+      "03-compact.png": {
+        "png": "61-compact-toolbar-native-window.png",
+        "sha256": "2147295ac190f7ca3168d888e49c5e9694b3196e3c0266d26b1bbf322a78ae54",
+        "pixel_dimensions": [
+          900,
+          800
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -o -l",
+        "pane_widths_points": [
+          230.40625,
+          282.09375,
+          387.5
+        ],
+        "preview_rows_points": null
+      },
+      "04-dark.png": {
+        "png": "41-dark-staged-changes-native-window.png",
+        "sha256": "b9c2df5bea9f23beb4ba529fc86fb1c4b84234de72713bbd8d791cf0c23a2a47",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -o -l"
+      },
+      "05-close.png": {
+        "png": "42-dark-discard-prompt-native-window.png",
+        "sha256": "d545d559fdd633fed5ad8acbd9a56f67ec7187f0a07bfa001f9d26caf75e276d",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -o -l"
+      },
+      "06-memory-cancel.png": {
+        "png": "156-memory-extract-cancel-native-window.png",
+        "sha256": "7d05b4da29ba40ab4c8a5975349266fbc52337f5661a4ce4571128ddae90ef48",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -o -l"
+      },
+      "07-memory-continue.png": {
+        "png": "157-memory-extract-alert-native-window.png",
+        "sha256": "7d05b4da29ba40ab4c8a5975349266fbc52337f5661a4ce4571128ddae90ef48",
+        "pixel_dimensions": [
+          1280,
+          800
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -o -l"
+      },
+      "08-extracted.png": {
+        "png": "158-memory-extracted-native-window.png",
+        "sha256": "5ab2febe7158328777e80adb9116f658a9d6868aacdaf73646f2e439524be5f8",
+        "pixel_dimensions": [
+          260,
+          268
+        ],
+        "capture_api": "/usr/sbin/screencapture -x -R"
+      }
+    }
+  },
+  "windows": {
+    "commit": "e04acb6237c45084835417f38de6d4d11f8a5e9f",
+    "artifact": 17444013914,
+    "run": 50815937333,
+    "frames": {
+      "01-wide.png": {
+        "png": "01-text-preview-native-window.png",
+        "sha256": "c0a3a9486b9801df9196cbab97e925f41121d90b32ded0bc8005d0bb324e6493",
+        "pixel_dimensions": [
+          962,
+          641
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "pane_widths_points": [
+          172.8125,
+          470.375,
+          316.8125
+        ],
+        "preview_rows_points": [
+          179.0,
+          148.0,
+          637.0,
+          220.0
+        ]
+      },
+      "02-filtered.png": {
+        "png": "159-filtered-workspace-native-window.png",
+        "sha256": "a87fcc6fd8450285c01052a4273508646453df8a9a38a141d863e29f9108d11d",
+        "pixel_dimensions": [
+          962,
+          641
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "pane_widths_points": [
+          172.8125,
+          470.375,
+          316.8125
+        ],
+        "preview_rows_points": [
+          179.0,
+          184.0,
+          637.0,
+          232.0
+        ]
+      },
+      "03-compact.png": {
+        "png": "61-compact-toolbar-native-window.png",
+        "sha256": "7b84e9fdd7dd09059392d22514b381ba82cd8642db2f2b4017bc89ec26bda89e",
+        "pixel_dimensions": [
+          902,
+          641
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+        "pane_widths_points": [
+          172.8125,
+          410.375,
+          316.8125
+        ],
+        "preview_rows_points": null
+      },
+      "04-dark.png": {
+        "png": "41-dark-staged-changes-native-window.png",
+        "sha256": "e50f21990d9e59681adf3ff54be9a40dbb0ab21a84e8ba311ca76aeff855ae95",
+        "pixel_dimensions": [
+          962,
+          641
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)"
+      },
+      "05-close.png": {
+        "png": "42-dark-discard-prompt-native-window.png",
+        "sha256": "935b49d8f1f1a052a97de5cad3ff2876e0ad45042149bcda15030b5a9e2f9552",
+        "pixel_dimensions": [
+          352,
+          170
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)"
+      },
+      "06-memory-cancel.png": {
+        "png": "156-memory-extract-cancel-native-window.png",
+        "sha256": "7a8dfd35c08adb1d492d163d44d4671bbce2f6bf8e77bce1a70b66778ebcb16d",
+        "pixel_dimensions": [
+          352,
+          230
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)"
+      },
+      "07-memory-continue.png": {
+        "png": "157-memory-extract-alert-native-window.png",
+        "sha256": "7a8dfd35c08adb1d492d163d44d4671bbce2f6bf8e77bce1a70b66778ebcb16d",
+        "pixel_dimensions": [
+          352,
+          230
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)"
+      },
+      "08-extracted.png": {
+        "png": "158-memory-extracted-native-window.png",
+        "sha256": "f18fa7b6060e673e3843c563cd2e961e7ee4823b035ae2ecda5cc94322c28b2c",
+        "pixel_dimensions": [
+          352,
+          209
+        ],
+        "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)"
+      }
+    }
+  },
+  "linux": {
+    "commit": "19b8f74656c5ed11b9040edc9419c1b8b97c59c9",
+    "artifact": 17447174112,
+    "run": 50822016407,
+    "frames": {
+      "01-wide.png": {
+        "png": "01-text-preview-native-window.png",
+        "sha256": "463ce221d4b5053011d01b49fcbfea62ec529e7f95962031279e55082fb02889",
+        "pixel_dimensions": [
+          1282,
+          825
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds",
+        "pane_widths_points": [
+          230.40625,
+          627.1875,
+          422.40625
+        ],
+        "preview_rows_points": [
+          236.0,
+          141.0,
+          852.0,
+          225.0
+        ]
+      },
+      "02-filtered.png": {
+        "png": "159-filtered-workspace-native-window.png",
+        "sha256": "f5c957b540086cd52c2da72b389811b82d1a47b57cd7673372a15a1ecfcf8671",
+        "pixel_dimensions": [
+          1282,
+          825
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds",
+        "pane_widths_points": [
+          230.40625,
+          627.1875,
+          422.40625
+        ],
+        "preview_rows_points": [
+          236.0,
+          177.0,
+          852.0,
+          233.0
+        ]
+      },
+      "03-compact.png": {
+        "png": "61-compact-toolbar-native-window.png",
+        "sha256": "60b0a8e768f8c0a220f06db8e23d7c60f4a613ad8f27dfa49ecca1b3e82d7511",
+        "pixel_dimensions": [
+          902,
+          825
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds",
+        "pane_widths_points": [
+          230.40625,
+          282.09375,
+          387.5
+        ],
+        "preview_rows_points": null
+      },
+      "04-dark.png": {
+        "png": "41-dark-staged-changes-native-window.png",
+        "sha256": "9c73fc6e9b1c79d2b5c9ef78aacc13710044f9f934e2b3aabf604948efa159b3",
+        "pixel_dimensions": [
+          1282,
+          825
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds"
+      },
+      "05-close.png": {
+        "png": "42-dark-discard-prompt-native-window.png",
+        "sha256": "9fe66b972a97705758c37667f7bbf1b69ddb53be7cb6a1b1f34c5d9138894616",
+        "pixel_dimensions": [
+          385,
+          201
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding"
+      },
+      "06-memory-cancel.png": {
+        "png": "156-memory-extract-cancel-native-window.png",
+        "sha256": "c40891a97301772780f10b91fe8df1d7e32b92148629dc1cba0efda47736c437",
+        "pixel_dimensions": [
+          387,
+          245
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding"
+      },
+      "07-memory-continue.png": {
+        "png": "157-memory-extract-alert-native-window.png",
+        "sha256": "c40891a97301772780f10b91fe8df1d7e32b92148629dc1cba0efda47736c437",
+        "pixel_dimensions": [
+          387,
+          245
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding"
+      },
+      "08-extracted.png": {
+        "png": "158-memory-extracted-native-window.png",
+        "sha256": "a322220f0215589e2b093a22a69f9e66ec6cd9ad50a20ca63161444c9f38dc45",
+        "pixel_dimensions": [
+          390,
+          221
+        ],
+        "capture_api": "X11 XGetImage of visible Openbox frame bounds; Pillow PNG encoding"
+      }
+    }
+  }
+}

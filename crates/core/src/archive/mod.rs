@@ -33,6 +33,8 @@ mod free_space;
 pub mod helper;
 mod inputs;
 mod integrity;
+#[cfg(test)]
+mod interrupted_writer;
 mod inventory;
 mod listing;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

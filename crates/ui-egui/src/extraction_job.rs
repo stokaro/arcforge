@@ -24,7 +24,7 @@ use arcforge_core::jobs::{JobId, JobOutcome, JobState};
 use super::jobs::{Completed, Ticket};
 use super::{
     ArchiveWorkspace, ExtractionRequest, ExtractionState, Placement, bytes_progress, counted,
-    format_bytes, memory_prompt, password_prompt, sentences,
+    format_bytes, sentences,
 };
 
 /// The status line about an extraction's report.
@@ -116,15 +116,18 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn can_detach_extraction(&self) -> bool {
-        self.extraction.job.is_some()
-            && matches!(
-                self.extraction.state,
-                ExtractionState::Running {
-                    cancel_requested: false,
-                    ..
-                }
+        self.extraction.job.is_some_and(|(id, _)| {
+            matches!(
+                self.operations.state(id),
+                Some(JobState::Queued | JobState::Running)
             )
-            && !self.extraction.checking
+        }) && matches!(
+            self.extraction.state,
+            ExtractionState::Running {
+                cancel_requested: false,
+                ..
+            }
+        ) && !self.extraction.checking
             && self.extraction.held.is_none()
     }
 
@@ -158,9 +161,9 @@ impl ArchiveWorkspace {
     }
 
     /// Apply the reply of the presented extraction. Returns whether the
-    /// extraction is over: not when the window asks for a password or more
-    /// memory and then runs it again, and not when the user closed the
-    /// review before anything was written.
+    /// extraction is over. A password question or a dismissed review
+    /// ends this attempt without a report. Memory questions keep their
+    /// job in the queue and reach this function only after a final reply.
     pub(super) fn apply_extraction_result(
         &mut self,
         ticket: Ticket,
@@ -191,12 +194,6 @@ impl ArchiveWorkspace {
         let Some(result) = result else {
             return false;
         };
-        // An extraction that stopped before decoding for memory asks
-        // whether it may take it, after the sheet shows why it stopped.
-        let memory = memory_prompt::needed(&result);
-        if let Some((needed, limit)) = memory {
-            self.ask_memory(needed, limit, password_prompt::Resume::Extract);
-        }
         match result {
             Ok(Completed::Extraction(report)) => {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
@@ -249,7 +246,7 @@ impl ArchiveWorkspace {
             }
             Ok(_) => {}
         }
-        memory.is_none()
+        true
     }
 
     /// The end of an extraction in the background, which only the status

@@ -129,7 +129,7 @@ impl ArchiveWorkspace {
         }
         // The job is an ordinary running extraction again.
         self.extraction.held = None;
-        self.extraction_answered();
+        self.extraction_answered(check);
         self.status = if checking_metadata {
             "Preparing the extraction review…"
         } else if check {
