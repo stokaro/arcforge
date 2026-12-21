@@ -680,8 +680,17 @@ impl<'a> Session<'a> {
                     item: table.selected(),
                 });
             }
-            (Kind::Choice { selected, .. }, ..) => {
-                if let Some(option) = self.chosen(control, code, selected) {
+            (
+                Kind::Choice {
+                    selected, previews, ..
+                },
+                ..,
+            ) => {
+                let chosen = self.chosen(control, code, selected);
+                if let Some(samples) = previews {
+                    samples.follow(control);
+                }
+                if let Some(option) = chosen {
                     self.tell(FormEvent::Choose { row: key, option });
                 }
             }

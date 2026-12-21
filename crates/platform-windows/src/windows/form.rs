@@ -11,6 +11,7 @@ mod contents;
 mod controls;
 pub(super) mod dark;
 pub(super) mod dark_dialog;
+mod icon_previews;
 mod layout;
 mod list;
 mod messages;
