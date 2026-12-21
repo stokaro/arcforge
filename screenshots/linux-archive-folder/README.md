@@ -90,20 +90,44 @@ paths with spaces, leading hyphens and non-UTF-8 bytes.
 
 ## File menu with and without the mount helper
 
-| Ordinary launch | Package environment without the helper |
+![Open as Folder explains that Flatpak has no mount access](18-flatpak-mount-access.png)
+
+The message is visible without hovering over the disabled item.
+The menu still offers **Extract**. A file manager request explains
+how to use the AppImage, DEB or RPM for mounting.
+
+| Ordinary launch | Snap environment |
 | --- | --- |
 | ![Open as Folder and Mounted Archives appear below Open As](16-file-menu.png) | ![Close Archive directly follows Open As](17-package-hints.png) |
 
 These are complete 1400 × 940 X11 frames of
-[`ec44997ba`](https://github.com/stokaro/arcforge/tree/ec44997babb84630e26d4ac5213f2daeeac2f573)
+[`5563419c9`](https://github.com/stokaro/arcforge/tree/5563419c9654e1493beafe732b2587aebff9b635)
 on Ubuntu 26.10 ARM64 in Xvfb with Openbox, light appearance at 1×.
 Open the same four-entry Field Notes ZIP as above in a fresh profile,
 hide the side panes and press Alt+F. Repeat with `FLATPAK_ID` set in
 the child process. Repeat once more with `SNAP` and `SNAP_NAME` set
-instead. The latter two frames were byte-identical. AT-SPI found
-the adjacent **Open As** item in all three sessions and both folder
-commands only in the first. These checks exercise environment detection.
-They do not establish that a Flatpak or Snap package works under confinement.
+instead. AT-SPI found the complete reason on a disabled menu item only
+in the Flatpak case. Only the ordinary launch had **Mounted Archives**.
+The regular and Snap frames match their earlier captures at
+[`ec44997ba`](https://github.com/stokaro/arcforge/tree/ec44997babb84630e26d4ac5213f2daeeac2f573).
+These three captures exercise environment detection outside the sandbox.
+
+## Confined build
+
+![The File menu explains why a confined installation cannot mount Field Notes.zip](19-flatpak-installed.png)
+
+This [test installation](https://github.com/stokaro/arcforge/actions/runs/50774059873/job/156683605914) ran in Flatpak 1.14.6 on
+Ubuntu 24.04 x86-64. The [replay](https://github.com/stokaro/arcforge/blob/e511f4b212dab0f5a57576f2ada92b64353353e6/scripts/check_flatpak_trial.sh)
+builds a disposable bundle from the same application sources as
+`5563419c9`. It uses GNOME Platform 50, a fresh user installation and
+a private four-file ZIP. The only extra permission is the X11 socket on
+the isolated display. The complete 1400 × 940 Xvfb screen includes
+Openbox decoration. The workspace uses the light appearance at 1×.
+
+Launch the installed app on Field Notes.zip and press Alt+F.
+**Open as Folder** is gray with a reason. **Extract** remains available.
+The [package check](../../research/linux-archive-folder/flatpak.md#confined-test-installation)
+also compares extracted bytes and checks the original archive.
 
 ## Prototype in Files and Dolphin
 

@@ -980,3 +980,94 @@ fn decoded_cache_obeys_a_smaller_header_budget_during_preparation() {
     );
     assert_eq!(store.files(), 0);
 }
+
+// 7-Zip 26.06, files a ("first") and b ("second"):
+// 7zz a -mx=1 -mhc=off -mtm=off -mta=off -mtc=off -mqs=off -mf=off -ms=on -mmt=1 sample.7z a b
+fn neighboring_files() -> Vec<u8> {
+    fixture_bytes(
+        "377abcaf271c00040d345ae90f000000000000004600000000000000e436
+         3f1901000a66697273747365636f6e64000104060001090f00070b010001
+         212101000c0b00080d0209050a0157ee719269111fb60000050219040000
+         00001109006100000062000000150a01002080a4812080a4810000",
+    )
+}
+
+fn mounted_pair(source: &TempArchive) -> (crate::archive::folder_index::FolderIndex, DecodedCache) {
+    use crate::archive::folder_index::{FolderIndex, FolderPlatform};
+    let snapshot = source.open();
+    let cancel = CancellationToken::new();
+    let index = FolderIndex::build(
+        &snapshot,
+        FolderPlatform::Linux,
+        &ExtractionLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let cache = DecodedCache::for_folder(
+        snapshot,
+        CacheLimits {
+            max_files: 2,
+            max_bytes: 11,
+        },
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    (index, cache)
+}
+
+#[test]
+fn a_bad_later_solid_crc_does_not_hide_the_requested_member() {
+    let mut bytes = neighboring_files();
+    let offset = next_header(&bytes);
+    let at = bytes[offset..]
+        .windows(4)
+        .position(|part| part == crc32fast::hash(b"second").to_le_bytes())
+        .unwrap();
+    bytes[offset + at] ^= 1;
+    let input = TempArchive::new(&with_start_header_crcs(bytes));
+    let (index, mut cache) = mounted_pair(&input);
+    let cancel = CancellationToken::new();
+    let limits = ArchiveLimits::default();
+    let mut attempted = Vec::new();
+    cache
+        .prepare_folder_read_with_progress(&index, index.for_entry(0).unwrap(), &cancel, &mut |p| {
+            if p.entry_bytes_written > 0 && attempted.last() != Some(&p.entry_id) {
+                attempted.push(p.entry_id);
+            }
+        })
+        .unwrap();
+    assert_eq!(attempted, [0, 1, 0]);
+    assert_eq!((cache.files(), cache.bytes()), (1, 5));
+    assert_eq!(
+        cache.read_at(0, 0, 5, &limits, &cancel).unwrap().unwrap(),
+        b"first"
+    );
+    assert!(cache.member(1, &cancel).unwrap().is_none());
+    assert!(matches!(
+        cache.prepare_folder_read(&index, index.for_entry(1).unwrap(), &cancel),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    assert!(cache.member(1, &cancel).unwrap().is_none());
+}
+
+#[test]
+fn canceling_during_a_solid_neighbor_discards_the_whole_unpublished_group() {
+    let input = TempArchive::new(&neighboring_files());
+    let (index, mut cache) = mounted_pair(&input);
+    let cancel = CancellationToken::new();
+    let first = index.for_entry(0).unwrap();
+    let outcome = cache.prepare_folder_read_with_progress(&index, first, &cancel, &mut |p| {
+        if p.entry_id == 1 && p.entry_bytes_written > 0 {
+            cancel.cancel();
+        }
+    });
+    assert_eq!(outcome, Err(ArchiveError::Cancelled));
+    assert!(cancel.is_cancelled());
+    assert_eq!((cache.files(), cache.bytes()), (0, 0));
+    // A canceled batch must not take the retry path that disables read-ahead.
+    cache
+        .prepare_folder_read(&index, first, &CancellationToken::new())
+        .unwrap();
+    assert_eq!((cache.files(), cache.bytes()), (2, 11));
+}

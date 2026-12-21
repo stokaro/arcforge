@@ -132,10 +132,12 @@ You need a working `/dev/fuse`, FUSE 3 tools and an absolute
 ordinary user. Each new mount creates a separate read-only folder
 under `$XDG_RUNTIME_DIR/arcforge`.
 
-If ArcForge runs in a Flatpak or Snap environment, it omits the two
-folder commands from the File menu. `afc mount`, including `--list` and
-`--unmount`, reports that the feature is unavailable in that environment.
-You can still extract the files.
+In Flatpak, **Open as Folder** stays visible but disabled. The menu
+explains that the package lacks mount access. To mount archives, install
+the AppImage, DEB or RPM. You can still browse archives, edit supported
+formats and extract files in Flatpak. Snap omits the folder commands.
+In both environments, `afc mount`, `--list` and `--unmount` report the
+[package restriction](../research/linux-archive-folder/flatpak.md).
 
 With `--json`, read one line from stdout without waiting for the
 process to exit. For example,
@@ -156,8 +158,12 @@ is no password prompt. The command never writes changes back.
 
 Opening the folder does not unpack the whole archive. An application
 that reads a compressed member, including a thumbnail generator, can
-cause `afc` to decode that file to private temporary storage. The cache
-holds at most 64 files and 1 GiB of payload in total. A single file
+cause `afc` to decode that file to private temporary storage. For solid
+7z and compressed TAR, `afc` can keep adjacent small files in that
+directory from the same pass. [Read-ahead](architecture.md#read-only-archive-folders-on-linux)
+covers up to 16 files of at most 512 KiB each, totaling at most 4 MiB
+including the requested file. The cache holds at most 64 files and
+1 GiB of payload in total. A single file
 requiring more than that to decode fails with `EFBIG`. Stored ZIP and
 ordinary uncompressed TAR files can be read in ranges. Use `afc test`
 for an integrity check.

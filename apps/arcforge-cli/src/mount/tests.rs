@@ -353,3 +353,94 @@ fn a_busy_unmount_does_not_replace_the_reason_for_an_interrupted_mount() {
     ));
     assert!(warnings.is_empty());
 }
+
+fn neighbors(root: &Path, format: arcforge_core::archive::CreateFormat, sizes: &[usize]) -> Volume {
+    let source = root.join("Pictures");
+    fs::create_dir(&source).unwrap();
+    for (i, &size) in sizes.iter().enumerate() {
+        fs::write(source.join(format!("{i:02}.png")), vec![i as u8; size]).unwrap();
+    }
+    let note = root.join("Readme.txt");
+    fs::write(&note, b"outside Pictures").unwrap();
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[source, note], &InputLimits::default(), &cancel).unwrap();
+    let destination = root.join("items");
+    create_archive(
+        &plan,
+        &destination,
+        &CreateOptions {
+            format,
+            ..Default::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    Volume::open(&destination, &cancel).unwrap()
+}
+
+fn seven(solid: bool) -> arcforge_core::archive::CreateFormat {
+    use arcforge_core::archive::sevenz::SevenZipWriteOptions;
+    arcforge_core::archive::CreateFormat::SevenZip(SevenZipWriteOptions {
+        level: 1,
+        solid,
+        self_extracting: false,
+    })
+}
+
+#[test]
+fn a_thumbnail_read_shares_one_pass_only_with_small_siblings_in_the_same_stream() {
+    use arcforge_core::archive::{CreateFormat, tar::TarWriteOptions};
+    let tar = TarWriteOptions::default();
+    for (format, expected) in [
+        (seven(true), 8),
+        (CreateFormat::Tar(tar), 8),
+        (seven(false), 1),
+        (CreateFormat::Zip, 1),
+        (
+            CreateFormat::Tar(TarWriteOptions {
+                compression: None,
+                ..tar
+            }),
+            0,
+        ),
+    ] {
+        let tmp = private();
+        let token = CancellationToken::new();
+        let volume = neighbors(tmp.path(), format, &[2048; 8]);
+        let dir = volume.lookup(INodeNo(1), "Pictures".as_ref()).unwrap();
+        for (i, n) in [5, 6, 3, 0, 7, 2, 1, 4].into_iter().enumerate() {
+            let inode = volume.lookup(dir, format!("{n:02}.png").as_ref()).unwrap();
+            let file = volume.open_file(inode, &token).unwrap();
+            if i == 0 {
+                assert_eq!(volume.cached_files(), 0, "opening is not a read");
+            }
+            assert_eq!(volume.read(&file, 1536, 500, &token).unwrap(), [n; 500]);
+            assert_eq!(
+                volume.cached_files(),
+                if expected == 1 { i + 1 } else { expected },
+                "{format:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_thumbnail_batch_caps_files_and_bytes_and_stops_before_a_large_neighbor() {
+    for (sizes, count) in [
+        (vec![256; 22], 16),
+        (vec![512 * 1024; 11], 8),
+        (vec![12, 24, 512 * 1024 + 1, 8], 2),
+        (vec![512 * 1024 + 1, 8], 1),
+    ] {
+        let tmp = private();
+        let volume = neighbors(tmp.path(), seven(true), &sizes);
+        let token = CancellationToken::new();
+        let dir = volume.lookup(INodeNo(1), "Pictures".as_ref()).unwrap();
+        let inode = volume.lookup(dir, "00.png".as_ref()).unwrap();
+        let file = volume.open_file(inode, &token).unwrap();
+        assert_eq!(volume.read(&file, 0, 7, &token).unwrap(), [0; 7]);
+        assert_eq!(volume.cached_files(), count, "{sizes:?}");
+    }
+}

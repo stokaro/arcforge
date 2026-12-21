@@ -721,6 +721,17 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
+    /// May two consecutive, ordinary files share a bounded decoder pass
+    /// for a mounted folder? Only opt in for a known, shared stream.
+    fn share_folder_decode(
+        &self,
+        _first: EntryId,
+        _second: EntryId,
+        _limits: &StreamLimits,
+    ) -> bool {
+        false
+    }
+
     /// Verify the source once for a group of direct member reads.
     fn start_positioned(
         &self,

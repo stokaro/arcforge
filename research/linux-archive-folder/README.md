@@ -774,9 +774,10 @@ Short titles for the epic. None of them is filed as an issue.
     names it as a prerequisite, the AppImage runs the helper so that it
     outlives the window, and Flatpak and Snap builds report the command as
     unavailable.
-13. **Flatpak decision.** The owner decides whether the Flatpak build may use
-    `--device=all` and a host `fusermount3` wrapper, which Flathub's linter
-    flags, or ships without the folder view.
+13. **Flatpak decision.** Keep the sandbox intact. Without a supported
+    mount channel, disable **Open as Folder** with a reason. Keep browsing,
+    editing and extraction available. The [optional host service study](flatpak.md)
+    is a separate task for a future release.
 14. **Nested archives in a mounted folder.** Show an archive inside the mount
     as a folder when it is opened, following the same-window decision for
     nested archives.
