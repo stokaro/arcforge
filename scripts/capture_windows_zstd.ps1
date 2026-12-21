@@ -5,6 +5,10 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . "$PSScriptRoot/windows_desktop_input.ps1"
 
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'This replay needs a disposable GitHub-hosted desktop.'
+}
+
 $folder = (Resolve-Path -LiteralPath $Stage).Path
 $answers = Join-Path $folder 'answers.jsonl'
 $app = Start-Process -FilePath "$folder/arcforge.exe" -WorkingDirectory $folder -PassThru `
@@ -15,15 +19,20 @@ try {
     $window = Wait-For 'Archive workspace' {
         $app.Refresh()
         if ($app.HasExited) { throw "ArcForge exited with $($app.ExitCode)." }
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'ArcForge', $false)
-        if ($handle -ne [IntPtr]::Zero) {
-            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) {
-                [void][ArcForgeDesktop]::SetForegroundWindow($handle)
-            }
-            if ([ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and
-                [ArcForgeDesktop]::FrameBounds($handle)[2] -gt 640) { $handle }
-        }
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'Workshop.zip - ArcForge', $true)
+        if ($handle -ne [IntPtr]::Zero) { $handle }
     } 40
+    # Dismiss the hosted Windows 11 first-run overlay without choosing any settings.
+    $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+        Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
+    $null = Wait-For 'foreground on Workshop.zip' {
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
+            Send-Chord 0 'Alt'
+            [void][ArcForgeDesktop]::SetForegroundWindow($window)
+        }
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+    }
     [ArcForgeDesktop]::MoveIntoView($window)
     Start-Sleep -Milliseconds 1600
     $bounds = [ArcForgeDesktop]::FrameBounds($window)
@@ -56,6 +65,7 @@ try {
 } catch {
     $errorRecord = $_
     Write-Host ([ArcForgeDesktop]::Describe($app.Id) -join ', ')
+    Write-Host ([ArcForgeDesktop]::ClassOf([ArcForgeDesktop]::GetForegroundWindow()))
     if ($window -ne [IntPtr]::Zero -and -not $app.HasExited) {
         try { $null = [ArcForgeDesktop]::Capture($window,$app.Id,"$folder/failure.png") }
         catch { Write-Warning $_ }
