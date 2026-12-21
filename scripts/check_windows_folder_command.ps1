@@ -104,8 +104,17 @@ try {
     [FolderVerb]::Check("$sample\Read me.txt", $false)
     [FolderVerb]::Check($archive, $true)
     $shell = New-Object -ComObject Shell.Application
+    $seen = @{}
+    $start = Get-Date
     $deadline = (Get-Date).AddSeconds(50)
     while (-not $browser -and (Get-Date) -lt $deadline) {
+        foreach ($proc in @(Get-Process -Name arcforge -ErrorAction SilentlyContinue)) {
+            $key = "$($proc.Id) $($proc.MainWindowTitle)"
+            if (-not $seen.ContainsKey($key)) {
+                $seen[$key] = $true
+                Write-Host "Staged process $key, session $($proc.SessionId), staged path $($proc.Path -eq $exe)."
+            }
+        }
         foreach ($candidate in @($shell.Windows())) {
             try {
                 if ($candidate.Document.Folder.Self.Path -eq $view) {
@@ -116,7 +125,16 @@ try {
         }
         Start-Sleep -Milliseconds 250
     }
-    if (-not $browser) { throw 'No Explorer window opened on the selected folder.' }
+    if (-not $browser) {
+        Write-Host "Root exists $(Test-Path -LiteralPath $root), view exists $(Test-Path -LiteralPath $view)."
+        foreach ($candidate in @($shell.Windows())) {
+            try { Write-Host "Shell window: $($candidate.LocationName)" } catch { continue }
+        }
+        Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start.AddSeconds(-5)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.Id -in 1000,1001 -and $_.Message -match 'arcforge.exe' } |
+            ForEach-Object { Write-Host ($_.Message.Split([char]10)[0..5] -join ' ') }
+        throw 'No Explorer window opened on the selected folder.'
+    }
     if ([IO.File]::ReadAllText("$view\Read me.txt") -cne 'Read-only content.') { throw 'The projected file differs.' }
     if ((Get-FileHash -LiteralPath $archive).Hash -ne $before) { throw 'Archive changed.' }
     Write-Host 'Read the expected member in the folder opened by the registered command.'

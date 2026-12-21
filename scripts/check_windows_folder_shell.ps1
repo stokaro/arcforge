@@ -7,7 +7,7 @@ if ($identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 
     throw 'The shell checks require a standard user.'
 }
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -22,10 +22,51 @@ public static class FolderPhoto {
     interface IProvider {
         void GetThumbnail(uint edge, out IntPtr bitmap, out uint alpha);
     }
-    [ComImport, Guid("70629033-e363-4a28-a567-0db78006e6d7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IItems {
-        [PreserveSig] int Next(uint count, out IItem item, out uint fetched);
+    [ComImport, Guid("dfd3b6b5-c10c-4be9-85f6-a66969f402f6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IBrowser {
+        void Initialize(IntPtr parent, ref Bounds rect, IntPtr settings);
+        void Destroy();
+        void SetRect();
+        void SetPropertyBag();
+        void SetEmptyText();
+        void SetFolderSettings();
+        void Advise();
+        void Unadvise();
+        void SetOptions(uint options);
+        void GetOptions();
+        void BrowseToIDList();
+        void BrowseToObject([MarshalAs(UnmanagedType.IUnknown)] object target, uint flags);
+        void FillFromObject();
+        void RemoveAll();
+        void GetCurrentView(ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IView view);
     }
+    [StructLayout(LayoutKind.Sequential)] struct Bounds { public int left, top, right, bottom; }
+    [ComImport, Guid("cde725b0-ccc9-4519-917e-325d72fab4ce"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IView {
+        void GetCurrentViewMode();
+        void SetCurrentViewMode();
+        void GetFolder();
+        void Item();
+        void ItemCount(uint flags, out int count);
+        void Items(uint flags, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out ISelection items);
+    }
+    [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISelection {
+        void BindToHandler();
+        void GetPropertyStore();
+        void GetPropertyDescriptionList();
+        void GetAttributes();
+        void GetCount(out uint count);
+        void GetItemAt(uint index, out IItem item);
+    }
+    [ComImport, Guid("b824b49d-22ac-4161-ac8a-9916e8fa3f7f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IInitializeWithStream {
+        void Initialize([MarshalAs(UnmanagedType.Interface)] System.Runtime.InteropServices.ComTypes.IStream stream, uint access);
+    }
+    [DllImport("shlwapi.dll", CharSet=CharSet.Unicode, PreserveSig=false)]
+    static extern void SHCreateStreamOnFileW(string path, uint flags, out System.Runtime.InteropServices.ComTypes.IStream stream);
+    [DllImport("shlwapi.dll", CharSet=CharSet.Unicode, PreserveSig=false)]
+    static extern void AssocQueryStringW(uint flags, uint kind, string suffix, string extra, System.Text.StringBuilder clsid, ref uint count);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig=false)]
     static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid,
         [MarshalAs(UnmanagedType.Interface)] out IItem item);
@@ -36,25 +77,20 @@ public static class FolderPhoto {
         SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out item);
         return item;
     }
-    static object Bind(IItem item, string handlerId, Type type) {
-        Guid handler = new Guid(handlerId), iid = type.GUID;
-        object result;
-        item.BindToHandler(IntPtr.Zero, ref handler, ref iid, out result);
-        return result;
-    }
-    public static bool Search(string url, string expected) {
-        // Enumerate the query through BHID_EnumItems. Shell.Application's
-        // automation collection can be empty without a visible view.
-        IItem folder = Parse(url);
-        IItems results = null;
+    static bool Matches(IView view, string expected) {
+        const uint all = 2; // SVGIO_ALLVIEW
+        int total;
+        view.ItemCount(all, out total);
+        if (total <= 0) return false;
+        Guid iid = typeof(ISelection).GUID;
+        ISelection items;
+        view.Items(all, ref iid, out items);
         try {
-            results = (IItems)Bind(folder, "94f60519-2850-4924-aa5a-d15e84868039", typeof(IItems));
-            for (int i = 0; i < 32; ++i) {
+            uint count;
+            items.GetCount(out count);
+            for (uint i = 0; i < count; ++i) {
                 IItem item;
-                uint count;
-                int hr = results.Next(1, out item, out count);
-                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
-                if (count != 1) break;
+                items.GetItemAt(i, out item);
                 try {
                     string name;
                     item.GetDisplayName(0x80058000, out name);
@@ -62,19 +98,58 @@ public static class FolderPhoto {
                 } finally { Marshal.ReleaseComObject(item); }
             }
             return false;
-        } finally {
-            if (results != null) Marshal.ReleaseComObject(results);
-            Marshal.ReleaseComObject(folder);
+        } finally { Marshal.ReleaseComObject(items); }
+    }
+    public static bool Search(string url, string expected) {
+        // A search folder only starts enumerating when a Shell view hosts it.
+        // Use the standard user's own view, never the runner's Explorer process.
+        using (var form = new System.Windows.Forms.Form()) {
+            form.Text = "Archive folder search";
+            form.ClientSize = new Size(720, 440);
+            form.Show();
+            var rect = new Bounds { right = 720, bottom = 440 };
+            var browser = (IBrowser)Activator.CreateInstance(Type.GetTypeFromCLSID(
+                new Guid("71f96385-ddd6-48d3-a0c1-ae06e8b055fb")));
+            IItem folder = Parse(url);
+            IView view = null;
+            bool initialized = false;
+            try {
+                browser.Initialize(form.Handle, ref rect, IntPtr.Zero);
+                initialized = true;
+                browser.SetOptions(0x80); // EBO_NOPERSISTVIEWSTATE
+                browser.BrowseToObject(folder, 0);
+                Guid id = typeof(IView).GUID;
+                browser.GetCurrentView(ref id, out view);
+                Console.WriteLine("Opened the standard account's Windows Search view.");
+                var wait = System.Diagnostics.Stopwatch.StartNew();
+                while (wait.ElapsedMilliseconds < 30000) {
+                    System.Windows.Forms.Application.DoEvents();
+                    if (Matches(view, expected)) return true;
+                    System.Threading.Thread.Sleep(125);
+                }
+                return false;
+            } finally {
+                if (view != null) Marshal.ReleaseComObject(view);
+                if (initialized) browser.Destroy();
+                Marshal.ReleaseComObject(browser);
+                Marshal.ReleaseComObject(folder);
+            }
         }
     }
     public static int Thumbnail(string path) {
-        IItem item = Parse(path);
+        System.Runtime.InteropServices.ComTypes.IStream stream = null;
         IProvider provider = null;
         IntPtr handle = IntPtr.Zero;
         try {
-            // Use the shell's registered photo handler on the hydrated
-            // file. The sync root has no remote thumbnail provider.
-            provider = (IProvider)Bind(item, "7b2e650a-8e20-4f4a-b09e-6597afc72fb0", typeof(IProvider));
+            // Exercise the system's PNG handler with a Shell stream on the
+            // actual placeholder. There is no remote thumbnail provider.
+            uint length = 80;
+            var id = new System.Text.StringBuilder((int)length);
+            AssocQueryStringW(0, 16, ".png", typeof(IProvider).GUID.ToString("B"), id, ref length);
+            Console.WriteLine("PNG thumbnail handler: " + id);
+            provider = (IProvider)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(id.ToString())));
+            SHCreateStreamOnFileW(path, 64, out stream); // read, share deny none
+            ((IInitializeWithStream)provider).Initialize(stream, 0);
             uint alpha;
             provider.GetThumbnail(128, out handle, out alpha);
             using (Bitmap picture = Image.FromHbitmap(handle)) {
@@ -89,7 +164,7 @@ public static class FolderPhoto {
         } finally {
             if (handle != IntPtr.Zero) DeleteObject(handle);
             if (provider != null) Marshal.ReleaseComObject(provider);
-            Marshal.ReleaseComObject(item);
+            if (stream != null) Marshal.ReleaseComObject(stream);
         }
     }
 }
@@ -103,7 +178,7 @@ $photoError = $null
 try {
     $orange = [FolderPhoto]::Thumbnail($picture)
     if ($orange -lt 1000) { throw "Missing the orange photo thumbnail ($orange pixels)." }
-    Write-Host "Explorer shell listing and image thumbnail verified ($orange pixels)."
+    Write-Host "Explorer shell listing and Windows PNG handler thumbnail verified ($orange pixels)."
 } catch {
     $photoError = $_
     Write-Host "Photo thumbnail request failed: $_"
