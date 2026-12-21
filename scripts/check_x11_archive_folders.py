@@ -18,9 +18,16 @@ from check_x11_document_windows import visible_windows
 def run(program, output, source):
     if (os.getenv("ARCFORGE_REPLAY_SESSION") != "x11"
             or Path(os.environ["XDG_RUNTIME_DIR"]) != output.parent / "runtime"
+            or Path(os.environ["XDG_CONFIG_HOME"]) != output.parent / "config"
             or Path(os.environ["XDG_DATA_HOME"]) != output.parent / "data"):
         raise RuntimeError("Run through run_linux_desktop_replay.sh in a disposable X11 session")
     output.mkdir()
+    # The frame check compares every pixel twice. A blinking GTK caret
+    # can alternate between successive captures on the slower runners.
+    gtk = output.parent / "config" / "gtk-4.0"
+    gtk.mkdir(exist_ok=True)
+    with (gtk / "settings.ini").open("x") as settings_file:
+        settings_file.write("[Settings]\ngtk-cursor-blink=false\n")
     settings = output / "settings"
     settings.mkdir()
     (settings / "settings.json").write_text(json.dumps({

@@ -147,13 +147,12 @@ pub(super) fn run(args: Mount, stdout: &mut dyn Write) -> Output {
     }
     let mut warnings = Vec::new();
     let result = if let Some(path) = &args.archive {
-        serve(
-            path,
-            &args,
-            stdout,
-            &interrupt::cancellation(),
-            &mut warnings,
-        )
+        let cancel = interrupt::cancellation();
+        let source = match open_volume(path, &args, &cancel) {
+            Ok(source) => source,
+            Err(error) => return error,
+        };
+        serve(path, source, &args, stdout, &cancel, &mut warnings)
     } else {
         manage(&args, stdout).map_err(|error| ArchiveError::Io(error.to_string()))
     };
@@ -256,54 +255,52 @@ fn check_requested_view(volume: &Volume, input: impl io::Read) -> Result<(), Arc
 
 // The only prompt is requested explicitly, before there is a mount.
 // FUSE lookup, thumbnailing and reads never ask for credentials.
-fn open_volume(
-    archive: &Path,
-    args: &Mount,
-    cancel: &CancellationToken,
-) -> Result<Volume, ArchiveError> {
+fn open_volume(archive: &Path, args: &Mount, cancel: &CancellationToken) -> Result<Volume, Output> {
+    let report = |error| crate::archive_error(error, args.json.json);
     if !args.include_protected {
-        return Volume::open(archive, cancel);
+        return Volume::open(archive, cancel).map_err(report);
     }
     if args.password_stdin {
-        let given = password::read_stdin().map_err(ArchiveError::Io)?;
-        let volume = Volume::open_protected(archive, cancel, &given)?;
+        let given = password::read_stdin().map_err(|error| crate::usage_error(&error))?;
+        let volume = Volume::open_protected(archive, cancel, &given).map_err(report)?;
         if args.workspace_view_stdin {
-            check_requested_view(&volume, io::stdin().lock())?;
+            check_requested_view(&volume, io::stdin().lock()).map_err(report)?;
         }
         return Ok(volume);
     }
     if !args.ask_password {
-        return Err(ArchiveError::PasswordRequired { entry_id: None });
+        return Err(report(ArchiveError::PasswordRequired { entry_id: None }));
     }
     let mut remaining = password::TERMINAL_ATTEMPTS;
     loop {
         if cancel.is_cancelled() {
-            return Err(ArchiveError::Cancelled);
+            return Err(report(ArchiveError::Cancelled));
         }
-        let password::Typed::Password(given) =
-            password::ask("Archive password for this folder: ").map_err(ArchiveError::Io)?
+        let password::Typed::Password(given) = password::ask("Archive password for this folder: ")
+            .map_err(|error| crate::usage_error(&error))?
         else {
-            return Err(ArchiveError::Cancelled);
+            return Err(report(ArchiveError::Cancelled));
         };
         remaining -= 1;
         match Volume::open_protected(archive, cancel, &given) {
             Err(ArchiveError::WrongPassword { .. }) if remaining > 0 => {
                 password::say("That password did not unlock the archive. Try again.")
-                    .map_err(ArchiveError::Io)?;
+                    .map_err(|error| crate::usage_error(&error))?;
             }
-            result => return result,
+            result => return result.map_err(report),
         }
     }
 }
 
 fn serve(
     archive: &Path,
+    source: Volume,
     args: &Mount,
     stdout: &mut dyn Write,
     cancel: &CancellationToken,
     warnings: &mut Vec<String>,
 ) -> Result<(), ArchiveError> {
-    let source = Arc::new(open_volume(archive, args, cancel)?);
+    let source = Arc::new(source);
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| {
         ArchiveError::Io("Set XDG_RUNTIME_DIR to your private session directory.".into())
     })?;

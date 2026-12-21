@@ -354,8 +354,17 @@ fn the_examples_work() {
             }
             let (words, target) = shell(&example, &values);
             assert_eq!(words[0], "afc", "{example}");
+            if example.contains("--ask-") {
+                // It is accepted, and stops only because nobody can be asked.
+                if let Some(output) = run_unasked(&folder, &words[1..]) {
+                    let error = String::from_utf8_lossy(&output.stderr);
+                    assert!(matches!(output.status.code(), Some(2 | 15)), "{example}");
+                    assert!(error.contains("terminal"), "{example}: {error}");
+                }
+                continue;
+            }
             if path == "mount" {
-                // Exercise both commands through opening the real archive,
+                // Exercise the noninteractive commands through opening the real archive,
                 // without ever mounting on the developer's desktop.
                 let output = afc()
                     .args(&words[1..])
@@ -370,15 +379,6 @@ fn the_examples_work() {
                     "{example}"
                 );
                 assert!(error.contains("XDG_RUNTIME_DIR"), "{example}: {error}");
-                continue;
-            }
-            if example.contains("--ask-") {
-                // It is accepted, and stops only because nobody can be asked.
-                if let Some(output) = run_unasked(&folder, &words[1..]) {
-                    let error = String::from_utf8_lossy(&output.stderr);
-                    assert!(matches!(output.status.code(), Some(2 | 15)), "{example}");
-                    assert!(error.contains("terminal"), "{example}: {error}");
-                }
                 continue;
             }
             let output = run(&folder, &words[1..]);
