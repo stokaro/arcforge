@@ -1,0 +1,48 @@
+name: Windows archive folders
+
+on:
+  push:
+    branches: [probe/p2-explorer-folders]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Archive as a folder (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-archive-test-${{ matrix.target }}
+      - name: Build the desktop and folder helper
+        run: |
+          rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
+          cargo build --locked --target $env:TARGET -p arcforge
+          exit $LASTEXITCODE
+      - name: Open two archives and check read-only access as a standard user
+        shell: powershell
+        timeout-minutes: 8
+        run: |
+          ./scripts/check_windows_archive_folders.ps1 -Application "target\$env:TARGET\debug\arcforge.exe"
