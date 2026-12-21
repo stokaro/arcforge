@@ -2353,7 +2353,7 @@ fn streaming_deflate_hint_runs_in_normal_extraction_only() {
         .collect::<Vec<_>>();
     let records = names
         .iter()
-        .map(|name| EntryFixture::deflated(name.as_bytes(), &name.repeat(180).into_bytes()))
+        .map(|name| EntryFixture::deflated(name.as_bytes(), &name.repeat(650).into_bytes()))
         .collect::<Vec<_>>();
     let fixture = zip_fixture(&records, b"");
     let file = TempArchive::new(&fixture.bytes);
@@ -2381,7 +2381,7 @@ fn streaming_deflate_hint_runs_in_normal_extraction_only() {
         for name in &names {
             assert_eq!(
                 fs::read(destination.join(name)).unwrap(),
-                name.repeat(180).as_bytes()
+                name.repeat(650).as_bytes()
             );
         }
         assert_eq!(
