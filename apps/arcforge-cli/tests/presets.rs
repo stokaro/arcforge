@@ -1341,8 +1341,17 @@ fn name_pattern_survives_transfer_and_applies_to_the_preview_and_every_output() 
     ] {
         let args = [&common[..], &items[..]].concat();
         let data = fixture.json(&[&args[..], &["--dry-run", "--json"]].concat());
+        let planned = Path::new(data["data"]["destination"].as_str().unwrap());
+        // A Windows fixture uses a canonical (verbatim) path, while the
+        // CLI reports a display path. Only the parent exists in a dry run.
+        assert!(planned.is_absolute());
         assert_eq!(
-            Path::new(data["data"]["destination"].as_str().unwrap()),
+            planned
+                .parent()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .join(planned.file_name().unwrap()),
             fixture.path(filename)
         );
         assert!(!fixture.path(filename).exists());
