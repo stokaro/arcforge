@@ -110,6 +110,8 @@ pub struct PrivateFolder {
     path: PathBuf,
     dir: Option<Dir>,
     sensitivity: Sensitivity,
+    #[cfg(windows)]
+    transfer_staging: bool,
 }
 
 impl fmt::Debug for PrivateFolder {
@@ -180,6 +182,8 @@ impl Session {
             name,
             dir: Some(dir),
             sensitivity,
+            #[cfg(windows)]
+            transfer_staging: matches!(purpose, "archive-drop" | "virtual-file"),
         })
     }
 }
@@ -237,7 +241,36 @@ impl Drop for PrivateFolder {
             .dir()
             .and_then(|dir| dir.remove_dir_all(&self.name));
         if removed.is_err() {
+            #[cfg(windows)]
+            if self.transfer_staging && retry_transfer_cleanup(&self.session, self.name.clone()) {
+                return;
+            }
             self.session.leave(self.name.clone());
         }
     }
+}
+
+/// The Shell can finish a copy before its last read handle closes. A
+/// worker retries removal for a short time without delaying the window.
+/// The work number is unique in this session. Use only its open parent,
+/// never a reconstructed path. Published folders have already given up
+/// their directory handle and never enter this path.
+#[cfg(windows)]
+fn retry_transfer_cleanup(session: &Arc<Session>, name: String) -> bool {
+    let session = Arc::clone(session);
+    std::thread::Builder::new()
+        .name("archive-transfer-release".into())
+        .spawn(move || {
+            for delay in [25, 50, 100, 200, 400, 800, 1_000] {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                let Ok(parent) = session.dir() else {
+                    return;
+                };
+                if parent.remove_dir_all(&name).is_ok() {
+                    return;
+                }
+            }
+            session.leave(name);
+        })
+        .is_ok()
 }
