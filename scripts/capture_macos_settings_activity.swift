@@ -4913,6 +4913,47 @@ if let path = environment["ARCFORGE_CAPTURE_RUNNING_ACTIVITY"] {
 }
 stage("system appearance") { try setDark(false) }
 stage("archives") { try makeArchives() }
+if environment["ARCFORGE_CAPTURE_CONCURRENCY"] == "1" {
+    try require(environment["RUNNER_ENVIRONMENT"] == "github-hosted", "Use a disposable desktop")
+    defaults("write", "-g", "AppleKeyboardUIMode", "-int", "2")
+    var choices: [Int] = []
+    for (number, wanted) in [1, 3].enumerated() where failures.isEmpty {
+        stage("choose \(wanted) concurrent operations") {
+            try start(photos)
+            pause(1)
+            let window = try openSettings()
+            _ = try select("Advanced", in: window, table: "pages")
+            pause(0.5)
+            let prefix = "0\(number + 1)"
+            try shoot("\(prefix)-advanced", window: window)
+            func onLimit() -> Bool { focused().flatMap { text($0, "AXIdentifier") } == "row.83" }
+            for _ in 0..<12 where !onLimit() { try press(Key.tab) }
+            try require(onLimit(), "Tab did not reach Concurrent operations")
+            audits["\(prefix)-advanced"] = audit(window)
+            record("operation limit", keys: "Command-Comma, Down to Advanced, Tab")
+            try shoot("\(prefix)-focused", window: window)
+            try press(Key.space)
+            pause(0.5)
+            for _ in 0..<(number + 1) { try press(Key.down) }
+            try press(Key.enter)
+            _ = try awaitState("operation count was not saved") { () -> Int? in
+                guard let data = try? Data(contentsOf: settingsFile),
+                      let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let count = dict["job_concurrency"] as? Int, count == wanted else { return nil }
+                return count
+            }
+            choices.append(wanted)
+            record("choose \(wanted)", keys: "Space, Down ×\(number + 1), Return")
+            try shoot("\(prefix)-chosen", window: window)
+            try press(Key.w, .maskCommand)
+        }
+        quit()
+    }
+    defaults("delete", "-g", "AppleKeyboardUIMode")
+    report["concurrency"] = choices
+    write()
+    exit(failures.isEmpty ? 0 : 1)
+}
 if futureSettings {
     let notice = "A newer ArcForge wrote these settings. Changes last until you quit."
     stage("settings from a newer version") {

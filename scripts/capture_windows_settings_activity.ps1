@@ -354,6 +354,40 @@ try {
         Capture-RunningTest $env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY
         return
     }
+    if ($env:ARCFORGE_CAPTURE_CONCURRENCY -eq '1') {
+        $report.stage = 'concurrent operations'
+        $report.concurrency = @()
+        $number = 0
+        foreach ($wanted in 1,3) {
+            $number++
+            Start-Workspace $good
+            Press 'Ctrl+Comma'
+            $window = Wait-Window 'ArcForge Settings'
+            $focus = Open-Page $window 'Advanced'
+            Add-Step 'open Advanced' @('Ctrl+Comma', 'Shift+Tab to Pages', 'Home', 'Down to Advanced') $focus
+            Save-Frame $window "0$number-advanced"
+            $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -like 'Concurrent operations*' }
+            Add-Step 'reach the operation limit' @('Tab') $focus
+            Save-Frame $window "0$number-focused"
+            Press 'Alt+Down'
+            Start-Sleep -Milliseconds 400
+            Press 'Home'
+            foreach ($step in 1..$wanted) { Press 'Down' }
+            Press 'Enter'
+            $null = Wait-For 'the saved operation count' {
+                (Get-Content -Raw -LiteralPath $settingsFile | ConvertFrom-Json).job_concurrency -eq $wanted
+            }
+            $report.concurrency += $wanted
+            Add-Step "choose $wanted" @('Alt+Down', 'Home', "Down x$wanted", 'Enter') (Get-NativeFocus $window)
+            Save-Frame $window "0$number-chosen"
+            Press 'Escape'
+            Wait-Workspace 'Settings closed'
+            Press 'Alt+F4'
+            if (-not $app.WaitForExit(10000)) { throw 'The archive window did not quit.' }
+        }
+        $report.status = 'captured'
+        return
+    }
     if ($futureSettings) {
         $report.stage = 'settings from a newer version'
         $notice = 'A newer ArcForge wrote these settings. Changes last until you quit.'
