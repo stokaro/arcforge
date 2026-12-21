@@ -548,6 +548,10 @@ impl ArchiveSession for Session {
         Ok(bytes)
     }
 
+    fn supports_positioned_reads(&self) -> bool {
+        true
+    }
+
     fn start_positioned(
         &self,
         limits: &ArchiveLimits,

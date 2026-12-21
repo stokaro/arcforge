@@ -716,6 +716,11 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((bytes, self.preview_checks_data()))
     }
 
+    /// A fixed capability for presenting direct-read commands without opening a reader.
+    fn supports_positioned_reads(&self) -> bool {
+        false
+    }
+
     /// Verify the source once for a group of direct member reads.
     fn start_positioned(
         &self,

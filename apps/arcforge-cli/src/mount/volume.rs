@@ -23,6 +23,7 @@ const CACHE: CacheLimits = CacheLimits {
 
 pub(super) struct Volume {
     index: FolderIndex,
+    interpretation: Option<String>,
     reads: PositionedReads,
     cache: Mutex<DecodedCache>,
     modified: SystemTime,
@@ -81,6 +82,11 @@ impl Volume {
         let limits = ArchiveLimits::user_started();
         let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)?;
         let entries = snapshot.entries.len() as u64;
+        let interpretation = snapshot
+            .location
+            .as_ref()
+            .and_then(|location| location.current())
+            .map(|layer| layer.interpretation.id.clone());
         let index = FolderIndex::build(
             &snapshot,
             FolderPlatform::Linux,
@@ -91,6 +97,7 @@ impl Volume {
         let cache = DecodedCache::for_folder(snapshot, CACHE, &limits, cancel)?;
         Ok(Self {
             index,
+            interpretation,
             reads: cache.direct_reads().clone(),
             cache: Mutex::new(cache),
             modified: metadata.modified().unwrap_or(UNIX_EPOCH),
@@ -99,6 +106,14 @@ impl Volume {
             gid: getegid().as_raw(),
             entries,
         })
+    }
+
+    pub fn revision(&self) -> &str {
+        self.index.revision()
+    }
+
+    pub fn interpretation(&self) -> Option<&str> {
+        self.interpretation.as_deref()
     }
 
     pub fn omitted(&self) -> usize {
