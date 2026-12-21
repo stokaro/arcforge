@@ -96,9 +96,10 @@ impl Previews {
         }
     }
 
-    pub(super) fn sync(&self, list: Control, choices: &'static [ArchiveIconStyle]) {
-        self.choices.set(choices);
+    pub(super) fn sync(&self, list: Control, choices: &'static [ArchiveIconStyle]) -> bool {
+        let before = self.choices.replace(choices);
         self.follow(list);
+        before.is_empty() != choices.is_empty()
     }
 
     pub(super) fn size(&self, list: Control, available: i32) -> i32 {
