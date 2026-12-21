@@ -240,6 +240,8 @@ afc create --preset-file weekly.json --preset-destination Reports/notes.txt Repo
 
 For the last row, choose ZIP, turn off name encryption and choose one archive for each item. With no rule, ArcForge keeps the existing numbering for duplicate input names. With a rule, two generated names that would collide on a case-insensitive system stop the plan. A pattern cannot include folders, extra braces or reserved filename characters. Each result must fit a single portable filename of at most 255 bytes including its extension. An existing output stops the operation before writing. Choose another destination or name to proceed.
 
+[See the keyboard edit and both output names on macOS, Windows and Linux](../screenshots/preset-naming/README.md).
+
 Extraction into a new folder uses the archive's name and `-extracted`. An existing folder still stops that operation.
 
 ## Not in a preset yet
