@@ -1239,6 +1239,25 @@ def reselect(fixtures: Path, output: Path, helper: Path | None, options, version
     return result
 
 
+def open_with_files(probe: Path, paths: list[Path]) -> dict:
+    """Ask Launch Services about the files themselves, including the default app."""
+    result = json.loads(run(probe, "files", *paths).stdout)
+    if result.get("status") != "observed" or set(result.get("files", {})) != {p.name for p in paths}:
+        raise RuntimeError("Launch Services did not report both LHA extensions.")
+    return result["files"]
+
+
+def open_with_problems(before: dict, after: dict, installed: Path) -> list:
+    problems = []
+    for name, old in before.items():
+        current = after.get(name, {})
+        if str(installed) not in current.get("handlers", []):
+            problems.append(f"Open With does not offer the installed app for {name}.")
+        if old.get("default") and old["default"] != current.get("default"):
+            problems.append(f"The existing default app changed for {name}.")
+    return problems
+
+
 def corpus_scenes(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> list:
     """One qlmanage preview of each archive of the shared corpus."""
     scenes = []
@@ -1416,6 +1435,11 @@ def check(options, source: Path, output: Path) -> dict:
         shared = fixtures / "Corpus"
         if options.corpus:
             corpus.write(shared)
+            # Check both spellings through NSWorkspace before any explicit registration.
+            probe = scratch / "file-handlers"
+            run("xcrun", "swiftc", ROOT / "scripts/macos_install_probe.swift", "-o", probe, timeout=600)
+            lha_files = [shared / "Japanese Names.lzh", shared / "Damaged Member.lha"]
+            old_handlers = open_with_files(probe, lha_files)
         before = corpus.digests(fixtures)
         helper = build_helper(scratch)
         report["capture_helper"] = "scripts/capture_macos_window.swift" if helper else None
@@ -1427,6 +1451,12 @@ def check(options, source: Path, output: Path) -> dict:
             run("pluginkit", "-a", extension)
             run("pluginkit", "-e", "use", "-i", BUNDLE_ID)
             time.sleep(2)
+            if options.corpus:
+                handlers = open_with_files(probe, lha_files)
+                report["lha_open_with"] = {
+                    "before": old_handlers, "after": handlers,
+                    "problems": open_with_problems(old_handlers, handlers, installed),
+                }
             executable = extension / "Contents/MacOS/arcforge-quicklook"
             types = declared_types(extension)
             info = json.loads(run(
@@ -1617,6 +1647,9 @@ def main() -> int:
         if "passed" in scene.get("finder", {}) and not scene["finder"]["passed"]
     ]
     differing = [scene["fixture"] for scene in report.get("corpus", []) if not scene["passed"]]
+    handler_problems = report.get("lha_open_with", {}).get("problems", [])
+    for problem in handler_problems:
+        print(f"LHA: {problem}", file=sys.stderr)
     for scene in report.get("corpus", []):
         if not scene["passed"]:
             print(
@@ -1689,7 +1722,7 @@ def main() -> int:
     }))
     passed = registered and reselected and bool(warm.get("shown")) and moved_in_panel is not False and not (
         not_served or unexpected or versions or focus or finder_failed
-        or differing or selection.get("problems") or changed or held
+        or differing or handler_problems or selection.get("problems") or changed or held
     ) and (not options.open_in_app or bool(report.get("open_in_app", {}).get("passed"))) and (
         not options.not_archives or bool(report.get("not_archives", {}).get("passed"))
     )
