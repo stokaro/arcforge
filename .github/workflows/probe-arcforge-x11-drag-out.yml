@@ -41,6 +41,7 @@ jobs:
         env:
           XCURSOR_THEME: Adwaita
         run: |
+          mkdir -p "$RUNNER_TEMP/arcforge-x11-drag"
           export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
           dpkg-query -W thunar mousepad openbox nautilus dolphin > "$RUNNER_TEMP/x11-versions.txt"
           status=0
@@ -56,6 +57,7 @@ jobs:
           XCURSOR_THEME: Adwaita
           ARCFORGE_X11_RECEIVER: flatpak
         run: |
+          mkdir -p "$RUNNER_TEMP/arcforge-x11-drag"
           export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
           export FLATPAK_USER_DIR="$RUNNER_TEMP/arcforge-flatpak"
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
