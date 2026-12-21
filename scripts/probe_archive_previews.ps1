@@ -34,6 +34,27 @@ public static class IconView {
         public IntPtr Combo, Edit, List;
     }
     [DllImport("user32.dll")] static extern bool GetComboBoxInfo(IntPtr combo, ref ComboInfo details);
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo {
+        public int Size;
+        public uint Flags;
+        public IntPtr Active,Focus,Capture,MenuOwner,MoveSize,Caret;
+        public Bounds CaretBounds;
+    }
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
+    public static int[] Picker(IntPtr window) {
+        uint t=GetWindowThreadProcessId(window, out uint pid);
+        var info=new GuiThreadInfo{ Size=Marshal.SizeOf<GuiThreadInfo>() };
+        var name=new System.Text.StringBuilder(256);
+        if(t==0 || !GetGUIThreadInfo(t,ref info) || !IsChild(window,info.Focus)
+           || GetWindowThreadProcessId(info.Focus,out uint who)!=t || who!=pid
+           || !IsWindowVisible(info.Focus) || GetClassName(info.Focus,name,256)==0
+           || !name.ToString().Equals("ComboBox",StringComparison.OrdinalIgnoreCase)
+           || !GetWindowRect(info.Focus, out var r)) throw new InvalidOperationException("Expected a visible native combo box with keyboard focus.");
+        return new[]{r.Right-10,(r.Top+r.Bottom)/2};
+    }
     public static int[] OpenStyle(IntPtr window, int index) {
         IntPtr combo=IntPtr.Zero;
         EnumChildWindows(window, (hwnd,_) => {
@@ -321,10 +342,10 @@ function Test-PreviewMatch([string]$a,[string]$b) {
 }
 function Pick-Style([string]$name,[int]$offset) {
     $before=100-$offset
-    $control = [System.Windows.Automation.AutomationElement]::FocusedElement
-    if ($control.Current.ClassName -ne 'ComboBox' -or $control.Current.Name -notlike 'File Explorer icons*') {throw 'Expected icon picker focus'}
-    $area=$control.Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($window,[int]($area.Right - 10),[int]($area.Top+$area.Height/2),$true)
+    $focus = Get-NativeFocus $window
+    if ($focus.class -ne 'ComboBox' -or $focus.name -notlike 'File Explorer icons*') { throw 'Expected native picker focus' }
+    $point=[IconView]::Picker($window)
+    [ArcForgeDesktop]::ClickAt($window,$point[0],$point[1],$true)
     Save-View ($name+'-choices') 500
     Test-Samples ($name+'-choices') $before
     $target = [int]($offset -eq 100)
