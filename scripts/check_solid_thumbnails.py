@@ -32,7 +32,7 @@ with (work / "00.dat").open("wb") as stream:
     for _ in range(128):
         stream.write(bytes(range(256)) * 4096)
 seven = shutil.which("7zz") or shutil.which("7z")
-sp.run([seven, "a", "-mx=1", "-mqs=off", "-mmt=1", "-ms=on", source, "00.dat", "Pictures"], cwd=work, check=True, stdout=sp.DEVNULL)
+sp.run([seven, "a", "-mx=1", "-mqs=off", "-mmt=1", "-ms=1g", "-mf=off", source, "00.dat", "Pictures"], cwd=work, check=True, stdout=sp.DEVNULL)
 items = sp.check_output([seven, "l", "-ba", "-slt", source], text=True)
 members = [dict(x.split(" = ", 1) for x in lines.splitlines() if " = " in x) for lines in items.strip().split("\n\n")]
 members = [i for i in members if i.get("Block")]
