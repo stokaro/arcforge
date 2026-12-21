@@ -90,16 +90,24 @@ def mount_environment(root):
 
 
 @contextlib.contextmanager
-def mounted(cli, root, source, *, idle=30, omitted=0, plain=False, ready_timeout=30):
+def mounted(cli, root, source, *, idle=30, omitted=0, plain=False, ready_timeout=30,
+            password=None):
     runtime, temp = root / "runtime", root / "private"
     args = [cli, "mount", source, "--idle-seconds", str(idle)]
     if not plain:
         args.append("--json")
-    child = subprocess.Popen(args, env=mount_environment(root), stdin=subprocess.DEVNULL,
+    if password is not None:
+        args += ["--include-protected", "--password-stdin"]
+    child = subprocess.Popen(args, env=mount_environment(root),
+                             stdin=subprocess.PIPE if password is not None else subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              start_new_session=True)
     point = None
     try:
+        if password is not None:
+            with child.stdin:
+                child.stdin.write(password + b"\n")
+            child.stdin = None  # communicate() must not try to flush the closed pipe.
         require(select.select([child.stdout], [], [], ready_timeout)[0], "no mount reply")
         line = child.stdout.readline()
         if not line:
@@ -108,6 +116,8 @@ def mounted(cli, root, source, *, idle=30, omitted=0, plain=False, ready_timeout
         if plain:
             point = Path(os.fsdecode(line.removesuffix(b"\n")))
         else:
+            if password is not None:
+                require(password not in line, "password in readiness record")
             report = json.loads(line)
             require(report["kind"] == "mount" and report["schema_version"] == 2, report)
             data = report["data"]
@@ -448,6 +458,81 @@ def check_locked(cli, root):
     print("7z: encrypted file listed, read denied, SIGTERM", flush=True)
 
 
+def check_protected(cli, root):
+    """Authorize a single reader session. Never send credentials in argv."""
+    secret = os.urandom(18).hex().encode()
+    name = "Hidden text.txt"
+    entry = root / name
+    body = b"Inside the mount only.\n" * 8000
+    entry.write_bytes(body)
+    env = mount_environment(root)
+
+    def rejected(source, supplied, code, kind):
+        args = [cli, "mount", "--json", source]
+        if supplied:
+            args += ["--include-protected", "--password-stdin"]
+        result = subprocess.run(args, input=supplied, capture_output=True, timeout=30, env=env)
+        require(result.returncode == code, f"expected {code}, got {result.returncode}")
+        require(json.loads(result.stdout)["data"]["error"]["kind"] == kind, kind)
+        for part in (secret, supplied.strip(), name.encode()):
+            if part:
+                require(part not in result.stderr + result.stdout, "private data in a refusal")
+        require(not any(p.is_mount() for p in (root / "runtime/arcforge").glob("archive-*")),
+                "failed password left a mounted view")
+
+    for suffix in ("zip", "7z"):
+        source = root / ("protected." + suffix)
+        args = [cli, "create", source, entry, "--format", suffix, "--password-stdin"]
+        if suffix == "7z":
+            args.append("--encrypt-names")
+        subprocess.run(args, input=secret + b"\n", env=env, capture_output=True, timeout=45,
+                       check=True)
+        before = digest(source)
+
+        def keep_private():
+            if suffix == "7z":
+                rejected(source, b"", 15, "password_required")
+            else:
+                with mounted(cli, root, source) as (point, _child):
+                    require((point / name).is_file(), "public name missing")
+                    for _ in range(3):
+                        denied(lambda: (point / name).read_bytes(), {errno.EACCES})
+
+        keep_private()
+        rejected(source, b"declined-value\n", 14, "wrong_password")
+        with mounted(cli, root, source, password=secret) as (point, child):
+            proc = Path("/proc") / str(child.pid)
+            for path in ["cmdline", "environ", "mountinfo"]:
+                require(secret not in (proc / path).read_bytes(), "credential visible to system tools")
+            with (point / name).open("rb") as stream:
+                stream.seek(len(body) - 33)
+                require(stream.read() == body[-33:], "wrong tail of encrypted file")
+                stream.seek(0)
+                require(stream.read() == body, "wrong protected file")
+            require(not any(p.is_file() for p in (root / "private").rglob("*")),
+                    "protected bytes were spooled")
+            listing = subprocess.run([cli, "mount", "--list", "--json"], env=env, check=True,
+                                     timeout=15, capture_output=True)
+            data = json.loads(listing.stdout)["data"]["folders"]
+            require(len(data) == 1 and data[0]["path"] == str(point), "missing authorized mount")
+            require(name.encode() not in listing.stdout and secret not in listing.stdout,
+                    "session list disclosed protected data")
+            subprocess.run([cli, "mount", "--unmount", point], env=env, timeout=15,
+                           check=True, capture_output=True)
+            require(secret not in require_exit(child, {0}), "password in output")
+        keep_private()
+        require(digest(source) == before, "mount changed a protected archive")
+        print(f"{suffix}: default privacy, rejected password, retry, reads, unmount and relock",
+              flush=True)
+    source = root / "locked.7z"
+    with mounted(cli, root, source, password="ArcForge-78-пароль".encode()) as (point, _child):
+        require((point / "Blank.txt").read_bytes() == b"", "empty public file")
+        require(digest(point / "Docs/Guide.txt").hex() ==
+                "318477710948919817deead903b09eae1a7c20bcb99f2b8d9cd920dbb67c02e7",
+                "the independent 7z fixture did not unlock")
+    print("7z: protected and ordinary files in one authorized folder", flush=True)
+
+
 def verify(cli, *, stress):
     require(os.geteuid() != 0, "run without sudo")
     require(Path("/dev/fuse").is_char_device(), "a FUSE device is required")
@@ -465,6 +550,7 @@ def verify(cli, *, stress):
             tar_fixture(path)
             check_tar(cli, root, path)
         check_locked(cli, root)
+        check_protected(cli, root)
         check_rename(cli, root, source)
         check_lifetime(cli, root, source)
         check_abandoned_reader(cli, root, source)
