@@ -172,13 +172,19 @@ For `create`:
 | `level` | A number in the range of the format, or `"smallest"` for RAR 5 |
 | `zip64` | ZIP: whether ZIP64 may be written where it is needed |
 | `tar_format` | TAR: `ustar`, `pax` or `gnu` |
-| `solid` | RAR: `true` or `false` |
+| `solid` | `true` or `false` for 7z or RAR |
+| `dictionary_size` | 7z LZMA2 dictionary ceiling in bytes, a power of two from 4,096 to 16,777,216 |
+| `threads` | Maximum LZMA2 workers for a 7z block, 1 through 4 |
+| `solid_block_size` | Group whole files up to this many bytes, 1 through 268,435,456. Requires 7z with `solid` set to `true`. |
 | `volume_size` | RAR: the most bytes of a volume |
 | `recovery_record` | RAR: percent of the archive |
 | `recovery_volumes` | RAR 5 volume sets: `{"count": N}` or `{"percent": N}` |
 | `outputs` | `one` archive, or one for `each` selected item |
 | `gitignore` | Leave out `.git` and what `.gitignore` files name |
-| `encrypt_names` | RAR: encrypt the list of names too. A ZIP archive cannot |
+| `encrypt_names` | Encrypt the listing with a password for 7z or RAR. ZIP keeps names visible. |
+
+See the [ZIP and 7z settings](verification/creation-settings.md) for examples,
+fixed limits and how to read the resource estimate.
 
 For `extract`:
 
@@ -200,6 +206,6 @@ A new archive from one item takes the item's name and the suffix of the format, 
 ## Not in a preset yet
 
 - Rules that rename files. ArcForge renames one item at a time, so there is nothing for a preset to repeat.
-- Passwords of 7z and TAR archives, which ArcForge does not write.
+- Password protection for TAR archives.
 - The compression methods of ZIP beyond Stored and Deflate, which ArcForge reads but does not write.
 - Choices for one path of one extraction, skipping inputs with problems, the limits of a single command and the encoding of names. They depend on the archive or the inputs at hand.

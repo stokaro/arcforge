@@ -1309,6 +1309,12 @@ document stays open until ArcForge publishes a combined ZIP, which opens with
 a clean edit history. Per-input creation leaves the current document open and
 reports all ZIPs it saved.
 
+To set a 7z dictionary limit, compression threads and solid block size,
+edit the **Format** page of a creation preset in **Settings > Presets**.
+Use **File > New Archive with Preset** to review those settings. See
+[ZIP and 7z creation settings](verification/creation-settings.md) for the
+resource estimate and how per-file ZIP compression differs.
+
 The archive type is chosen in the Save panel (#502): the Format pop-up on
 macOS, the file type list on Windows and the file filters on Linux. It offers
 ZIP, 7z, RAR, TAR, and TAR with gzip, XZ, Zstandard, bzip2, lzip, Brotli or

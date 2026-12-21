@@ -1,6 +1,8 @@
 """Capture Settings, Activity, Find a Command and the menus on Linux.
 
 Set ARCFORGE_CAPTURE_CONCURRENCY=1 to choose one worker, restart and choose three.
+Set ARCFORGE_CAPTURE_WRITER to the path of tests/fixtures/7z-writer-settings.json
+to edit a saved 7z preset and verify the saved thread count.
 
 Run it through run_linux_desktop_replay.sh, which starts an Openbox X11,
 GNOME Shell Wayland or Plasma Wayland session:
@@ -272,6 +274,60 @@ def run(application, output, source):
         with trace.open("xb") as log:
             if running := os.environ.get("ARCFORGE_CAPTURE_RUNNING_ACTIVITY"):
                 return running_activity(Path(running).resolve(), log)
+            if fixture := os.environ.get("ARCFORGE_CAPTURE_WRITER"):
+                settings_file.write_bytes(Path(fixture).read_bytes())
+                start(ARCHIVE, log)
+                title = "Preset “Weekly”"
+
+                def reach(name, window_title, key="Tab", role=None):
+                    for _ in range(24):
+                        seen = controls(window_title)
+                        if any((node.get("focused") or key == "Down" and node.get("selected"))
+                               and (role is None or node["role"] == role)
+                               and node["name"].startswith(name) for node in seen):
+                            return
+                        keys(key)
+                        time.sleep(0.2)
+                    raise AssertionError(f"Could not reach {name} via {key} in {seen}")
+
+                keys("ctrl+comma")
+                focused(SETTINGS)
+                time.sleep(0.6)
+                reach("Presets", SETTINGS, "Down")
+                frame("01-presets", SETTINGS)
+                reach("Presets", SETTINGS, role="list box")
+                keys("Down")
+                time.sleep(0.4)
+                if not any(node.get("selected") and node["name"].startswith("Weekly")
+                           for node in controls(SETTINGS)):
+                    keys("space")
+                    time.sleep(0.5)
+                frame("01-selected", SETTINGS)
+                reach("Edit", SETTINGS)
+                keys("space")
+                focused(title)
+                time.sleep(0.6)
+                reach("Format", title, "Down")
+                frame("02-writer", title)
+                reach("Compression threads", title)
+                keys("Return")
+                time.sleep(0.4)
+                frame("03-thread-menu")
+                if not menu_item("3"):
+                    raise AssertionError("The menu did not offer three compression threads")
+                keys("Return")
+                expect("the saved thread count",
+                       lambda: json.loads(settings_file.read_text())["presets"][0]["value"]["threads"] == 3)
+                frame("04-chosen", title)
+                report["writer"] = json.loads(settings_file.read_text())["presets"][0]["value"]
+                keys("Escape")
+                if expect("return from the preset", lambda: titles().get(SETTINGS) or
+                          titles().get(f"{ARCHIVE} — ArcForge")) and titles().get(SETTINGS):
+                    keys("Escape")
+                focused(f"{ARCHIVE} — ArcForge")
+                stop()
+                report["status"] = "failed" if findings else "passed"
+                return 1 if findings else 0
             start(ARCHIVE, log)
             if os.environ.get("ARCFORGE_CAPTURE_CONCURRENCY") == "1":
                 values = []

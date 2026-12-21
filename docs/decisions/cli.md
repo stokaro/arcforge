@@ -207,6 +207,10 @@ possible with `create` and `update`, which use `--dry-run`.
 `--encrypt-names`, `--skip-problems`, `--zip-write-limits`, `--preset`,
 `--preset-file` and `--allow-programs` keep their names.
 
+For 7z, `--dictionary-size` and `--threads` tune LZMA2.
+`--solid-block-size` controls how `--solid` groups files. See the
+[writer settings and dry run](../verification/creation-settings.md).
+
 ### extract
 
 `--into`, `--if-exists`, `--folders`, `--choice`, `--flat`,
