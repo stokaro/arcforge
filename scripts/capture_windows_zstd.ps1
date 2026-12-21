@@ -15,14 +15,21 @@ try {
     $window = Wait-For 'Archive workspace' {
         $app.Refresh()
         if ($app.HasExited) { throw "ArcForge exited with $($app.ExitCode)." }
-        if ($app.MainWindowHandle -ne [IntPtr]::Zero) { $app.MainWindowHandle }
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'Workshop.zip - ArcForge', $true)
+        if ($handle -ne [IntPtr]::Zero) {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) {
+                [void][ArcForgeDesktop]::SetForegroundWindow($handle)
+            }
+            if ([ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and
+                (Find-Row $handle 'Agenda.txt')) { $handle }
+        }
     } 40
-    Start-Sleep -Seconds 2
-    $null = [ArcForgeDesktop]::SetForegroundWindow($window)
-    $bounds = [ArcForgeDesktop]::FrameBounds($window)
+    [ArcForgeDesktop]::MoveIntoView($window)
+    Start-Sleep -Milliseconds 800
+    $row = (Find-Row $window 'Agenda.txt').Current.BoundingRectangle
     $scale = [ArcForgeDesktop]::GetDpiForWindow($window) / 96.0
-    Write-Host "Workspace at $($bounds -join ',') scale $scale"
-    [ArcForgeDesktop]::ClickAt($window, ($bounds[0] + 370 * $scale), ($bounds[1] + 207 * $scale), $true)
+    Write-Host "Workspace at $([ArcForgeDesktop]::FrameBounds($window) -join ',') scale $scale"
+    [ArcForgeDesktop]::ClickAt($window, ($row.Left + 50 * $scale), ($row.Top + $row.Height / 2), $true)
     $count = 0
     foreach ($name in '01-level','02-dictionary') {
         foreach ($key in 'Enter','Escape') {
