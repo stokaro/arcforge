@@ -4,7 +4,13 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, RwLock};
+
+mod direct;
+mod relocation;
+use direct::{Direct, Readers};
+mod session;
+pub(super) use session::Volume;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
@@ -20,10 +26,13 @@ const CACHE: CacheLimits = CacheLimits {
     max_bytes: 1024 * 1024 * 1024,
 };
 
-pub(super) struct Volume {
+struct View {
+    generation: u64,
+    single: bool,
     index: FolderIndex,
     interpretation: Option<String>,
     reads: PositionedReads,
+    readers: Arc<Mutex<Readers>>,
     cache: Mutex<DecodedCache>,
     modified: SystemTime,
     uid: u32,
@@ -36,10 +45,15 @@ pub(super) struct File {
     pub ino: INodeNo,
     entry: EntryId,
     len: u64,
-    direct: Option<PositionedMember>,
+    direct: Option<RwLock<Direct>>,
 }
 
 impl File {
+    #[cfg(test)]
+    pub(super) fn reader_probe(&self) -> std::sync::Weak<PositionedMember> {
+        self.direct.as_ref().unwrap().read().unwrap().member.clone()
+    }
+
     pub fn is_direct(&self) -> bool {
         self.direct.is_some()
     }
@@ -76,11 +90,16 @@ fn timestamp(seconds: i64) -> Option<SystemTime> {
     }
 }
 
-impl Volume {
-    pub fn open(path: &Path, cancel: &CancellationToken) -> Result<Self, ArchiveError> {
+impl View {
+    fn open(
+        path: &Path,
+        cancel: &CancellationToken,
+        generation: u64,
+    ) -> Result<Self, ArchiveError> {
         let limits = ArchiveLimits::user_started();
         let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)?;
         let entries = snapshot.entries.len() as u64;
+        let single = snapshot.source_files().len() == 1;
         let interpretation = snapshot
             .location
             .as_ref()
@@ -95,6 +114,9 @@ impl Volume {
         let metadata = fs::metadata(path).map_err(|_| ArchiveError::SourceChanged)?;
         let cache = DecodedCache::for_folder(snapshot, CACHE, &limits, cancel)?;
         Ok(Self {
+            generation,
+            readers: Arc::default(),
+            single,
             index,
             interpretation,
             reads: cache.direct_reads().clone(),
@@ -105,18 +127,6 @@ impl Volume {
             gid: getegid().as_raw(),
             entries,
         })
-    }
-
-    pub fn revision(&self) -> &str {
-        self.index.revision()
-    }
-
-    pub fn interpretation(&self) -> Option<&str> {
-        self.interpretation.as_deref()
-    }
-
-    pub fn omitted(&self) -> usize {
-        self.index.omissions().len()
     }
 
     pub fn check_source(&self) -> Result<(), Errno> {
@@ -253,9 +263,42 @@ impl Volume {
         Ok(File {
             ino,
             entry,
-            direct,
+            direct: direct
+                .map(|member| Direct::register(&self.readers, member))
+                .transpose()?
+                .map(RwLock::new),
             len,
         })
+    }
+
+    // A held file's offset and entry remain valid, but its provider still
+    // checks the old path. Replace that reader once per move, on demand.
+    fn reader(
+        &self,
+        file: &File,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Arc<PositionedMember>>, Errno> {
+        let Some(slot) = &file.direct else {
+            return Ok(None);
+        };
+        if let Some(member) = slot.read().map_err(|_| Errno::EIO)?.current(&self.readers) {
+            return Ok(Some(member));
+        }
+        let mut direct = slot.write().map_err(|_| Errno::EIO)?;
+        if let Some(member) = direct.current(&self.readers) {
+            return Ok(Some(member));
+        }
+        let member = self
+            .reads
+            .open(file.entry, limits, cancel)
+            .map_err(errno)?
+            .ok_or(Errno::ESTALE)?;
+        if member.size() != file.len {
+            return Err(Errno::ESTALE);
+        }
+        *direct = Direct::register(&self.readers, member)?;
+        direct.current(&self.readers).map(Some).ok_or(Errno::EIO)
     }
 
     /// Fill a kernel request even when it spans several core ranges. A
@@ -280,11 +323,12 @@ impl Volume {
             return Err(Errno::EFBIG);
         }
         let limits = ArchiveLimits::default();
+        let direct = self.reader(file, &limits, cancel)?;
         let mut bytes = Vec::new();
         while bytes.len() < len {
             let at = offset + bytes.len() as u64;
             let left = len - bytes.len();
-            let part = match &file.direct {
+            let part = match &direct {
                 Some(member) => member.read_at(at, left, &limits, cancel).map_err(errno)?,
                 None => self.decoded(file, at, left, &limits, cancel)?,
             };

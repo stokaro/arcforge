@@ -447,16 +447,31 @@ program for one desktop.
 
 ### When the archive changes or moves
 
-The probe opens the archive once. The core then checks the file before each
-decode, and every open after a change fails with `ESTALE` ("Stale file
-handle"). It does the same when the archive is only renamed, because the core
-compares the path; the product should keep reading through its descriptor when
-only the name changed. Nothing watches the file, so the listing stays as it
-was until the next open fails. The product should watch the archive's folder
-with inotify, then refresh the listing and invalidate the kernel's cached names
-(`FUSE_NOTIFY_INVAL_ENTRY`), or unmount and tell the user. A FUSE file system
-gets no inotify events for its own changes, so a file manager does not see a
-refreshed folder until the user reloads it
+The original probe treated a rename as a changed file. The Linux
+[helper](../../apps/arcforge-cli/src/mount/volume/relocation.rs) keeps
+a descriptor to the original file and asks the kernel where that file
+moved. [inotify](https://man7.org/linux/man-pages/man7/inotify.7.html)
+reports a move of the watched inode. Events can coalesce. A move event
+alone cannot establish that the data stayed the same. In particular,
+inotify does not report every change through a memory mapping.
+
+The [mount contract](../../docs/architecture.md#read-only-archive-folders-on-linux)
+also checks the identity and metadata of the held file, the names on
+disk and the new index. The helper accepts neither a matching name nor
+an identical directory as proof of identity. There is no search through
+nearby folders. A move costs another open and index comparison. Regular
+reads do not scan the archive for a move. The helper discards cached
+copies and keeps the existing mount path, open handles and directory
+positions only after a match. It unmounts on a real or ambiguous change.
+
+The [FUSE replay](../../scripts/verify_linux_archive_mount.py) checks
+both original and fresh handles, the mounted folder label, a busy
+unmount, an edit with the old timestamp, removal and reuse of the initial
+name. The large case times a move and two reads in a 100,000-entry ZIP.
+The probe compares the original archive bytes again after unmounting.
+
+A FUSE file system gets no inotify events for its own changes, so a file
+manager does not see a refreshed folder until the user reloads it
 ([dir.c](https://github.com/torvalds/linux/blob/v7.3/fs/fuse/dir.c)).
 
 For comparison: gvfsd-archive has no check and serves a stale tree; the KIO
@@ -824,9 +839,9 @@ includes separate tasks for the optional host service
 6. **Open one member without a pass over the archive.** A private copy of one
    member of a 100,000-entry ZIP costs 0.5 s before any decoding; make the
    cost independent of the entry count.
-7. **Follow a changed or moved archive.** Keep reading through the open
-   descriptor after a rename, and on a real change refresh the listing and
-   the kernel's cached names, or unmount and say why.
+7. **Follow a changed or moved archive.** The helper now
+   [follows verified moves](#when-the-archive-changes-or-moves) and
+   unmounts with a reason when the file changes.
 8. **Passwords for mounts.** Ask for the password in ArcForge before the
    mount, or let the helper ask the running app over D-Bus; until then an
    encrypted member returns EACCES.

@@ -212,8 +212,16 @@ You can also run `fusermount3 -u "$path"` or press Ctrl+C in the original
 terminal. Idle
 folders close after 900 seconds by default. `--idle-seconds` accepts
 1 through 86400. An open file or directory keeps the folder alive.
-A change to the source archive stops the session. Start a new mount
-to read the new version. A successful ready line guarantees neither a
+A local archive in a single regular file can be renamed or moved on
+the same file system while the folder stays open. The folder path stays
+the same. The label in `--list` follows a verified move. The first read
+may wait for ArcForge to check the listing again. Keep the original name
+free while the archive is mounted.
+
+A write, deletion, replacement or a move ArcForge cannot verify stops
+the session with `source_changed`. This includes moves without access
+to inotify or `/proc/self/fd` and moves of volume sets. Start a new
+mount to read the new version. A successful ready line guarantees neither a
 successful read nor a clean exit. Keep checking stderr and the process
 status. The signal exit rules below apply after startup as well.
 

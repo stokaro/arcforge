@@ -753,6 +753,25 @@ and elapsed time against the original request first. This limits work
 independently of which process asked for the file. Large streams and
 cache misses in different groups can still require repeated decoding.
 
+A Linux mount can follow a local rename without changing how other
+clients check their sources. The helper holds the original regular file
+and watches that inode before opening the provider. A move requires an
+unambiguous move event, a single link, the same device, inode, owner,
+group, mode, size and modification time, and an empty previous name.
+A write, attribute event, lost watch or queue overflow disqualifies the
+move. Check the descriptor and both names again after reopening. Keep
+the initial name reserved so a replacement at that name stops the mount.
+
+The new provider must still have one source file, the same interpretation,
+metadata revision and complete folder index (including omissions, names,
+ordinal mapping, attributes and directory cookies). The mount serializes
+a rebuild and retries an interrupted request at most once. Retire the
+previous decoded copies and the table of direct readers together. Open
+handles keep their ordinals and take a fresh reader on the next request.
+Even a handle left idle across several moves cannot keep old generations
+alive. An unverified change permanently invalidates the session. See the
+[limits and native checks](../research/linux-archive-folder/README.md#when-the-archive-changes-or-moves).
+
 The controller checks for cancellation, a changed source or an idle
 session every 250 ms. Source changes invalidate metadata as well as file
 reads. A busy client can delay teardown. The command keeps the original

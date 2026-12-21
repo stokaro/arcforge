@@ -14,6 +14,7 @@ use super::*;
 use std::sync::mpsc;
 
 mod cache_measure;
+mod rename;
 
 fn private() -> TempDir {
     Builder::new()
@@ -90,11 +91,12 @@ fn mount_labels_are_private_and_only_our_own_file_is_removed() {
 
     let mut point = MountPoint::new(tmp.path()).unwrap();
     let label = label_path(&point.path);
-    point.label(Path::new("one.zip")).unwrap();
+    let writer = point.label(Path::new("one.zip")).unwrap();
     let moved = tmp.path().join("moved");
     fs::rename(&label, &moved).unwrap();
     symlink(&moved, &label).unwrap();
     assert!(point.label(Path::new("two.zip")).is_err());
+    writer.update(Path::new("two.zip")).unwrap();
     drop(point);
     assert!(label.is_symlink());
     assert_eq!(fs::read_to_string(label).unwrap(), "one.zip");
