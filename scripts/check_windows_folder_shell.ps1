@@ -103,6 +103,8 @@ public static class FolderPhoto {
     public static bool Search(string url, string expected) {
         // A search folder only starts enumerating when a Shell view hosts it.
         // Use the standard user's own view, never the runner's Explorer process.
+        System.Windows.Forms.Application.SetUnhandledExceptionMode(
+            System.Windows.Forms.UnhandledExceptionMode.ThrowException);
         using (var form = new System.Windows.Forms.Form()) {
             form.Text = "Archive folder search";
             form.ClientSize = new Size(720, 440);
@@ -129,15 +131,29 @@ public static class FolderPhoto {
                 Guid id = typeof(IView).GUID;
                 var wait = System.Diagnostics.Stopwatch.StartNew();
                 bool searching = false;
+                int nextReport = 0;
                 while (wait.ElapsedMilliseconds < 30000) {
                     System.Windows.Forms.Application.DoEvents();
                     browser.GetCurrentView(ref id, out view);
-                    if (searching && Matches(view, expected)) return true;
+                    if (searching) {
+                        if (wait.ElapsedMilliseconds >= nextReport) {
+                            int count;
+                            view.ItemCount(2, out count);
+                            Console.WriteLine("Windows Search view contains " + count + " items.");
+                            nextReport += 5000;
+                        }
+                        if (Matches(view, expected)) return true;
+                    }
                     if (!searching && Matches(view, System.IO.Path.Combine(root, "Pangolin.png"))) {
                         if (Matches(view, expected)) throw new InvalidOperationException("The file was visible before Search.");
                         Console.WriteLine("Saw the image in Explorer. Starting the scoped Windows search.");
+                        // Release the first view before asking the browser to replace it.
+                        Marshal.ReleaseComObject(view);
+                        view = null;
                         browser.BrowseToObject(folder, 0);
+                        Console.WriteLine("Windows Search navigation returned.");
                         searching = true;
+                        continue;
                     }
                     Marshal.ReleaseComObject(view);
                     view = null;
@@ -146,7 +162,9 @@ public static class FolderPhoto {
                 return false;
             } finally {
                 if (view != null) Marshal.ReleaseComObject(view);
+                Console.WriteLine("Closing the Shell browser.");
                 if (initialized) browser.Destroy();
+                Console.WriteLine("Shell browser closed.");
                 Marshal.ReleaseComObject(browser);
                 Marshal.ReleaseComObject(parent);
                 Marshal.ReleaseComObject(folder);
@@ -203,8 +221,8 @@ try {
 
 # A scoped shell search can run without adding the directory to the
 # permanent index. A successful result must be the projected path.
-$scope = Join-Path $Path 'Notes'
-$expected = Join-Path $scope 'Welcome.txt'
+$scope = $Path
+$expected = Join-Path $scope 'Notes\Welcome.txt'
 $url = 'search-ms:query=Welcome&crumb=location:' + [Uri]::EscapeDataString($scope)
 if (-not [FolderPhoto]::Search($url, $expected)) { throw 'Windows Search did not return the projected member.' }
 Write-Host 'Windows Search found the expected path as a standard user.'

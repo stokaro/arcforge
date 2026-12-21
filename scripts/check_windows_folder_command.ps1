@@ -107,21 +107,31 @@ try {
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardInput = $true
     $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
     $staged = [Diagnostics.Process]::Start($startInfo)
+    $diagnostic = $staged.StandardError.ReadToEndAsync()
     try {
-        $staged.StandardInput.WriteLine((@{open=$archive} | ConvertTo-Json -Compress))
+        # Use the same UTF-8 bytes and newline as the desktop client,
+        # independent of the current PowerShell console encoding.
+        $message = [Text.Encoding]::UTF8.GetBytes((@{open=$archive} | ConvertTo-Json -Compress) + [char]10)
+        $staged.StandardInput.BaseStream.Write($message, 0, $message.Length)
+        $staged.StandardInput.BaseStream.Flush()
         $answer = $staged.StandardOutput.ReadLineAsync()
         if (-not $answer.Wait(20000)) { throw 'The packaged helper did not reply.' }
-        $reply = $answer.Result | ConvertFrom-Json
-        if ($reply.PSObject.Properties['error']) {
+        $reply = if ($answer.Result) { $answer.Result | ConvertFrom-Json }
+        if (-not $reply) {
+            Write-Host 'The staged helper closed its output before replying.'
+        } elseif ($reply.PSObject.Properties['error']) {
             Write-Host "Packaged folder helper error: $($reply.error)"
         } else {
             Write-Host "Packaged helper view matches the expected LocalAppData path: $($reply.path -eq $view)"
             if ($reply.path -ne $view) { Write-Host "Helper folder: $($reply.path)" }
         }
     } finally {
-        $staged.StandardInput.Close()
+        if (-not $staged.HasExited) { $staged.StandardInput.Close() }
         if (-not $staged.WaitForExit(20000)) { throw 'The packaged helper did not close.' }
+        Write-Host ("Packaged helper exit code 0x{0:X8}." -f $staged.ExitCode)
+        if ($diagnostic.Wait(2000) -and $diagnostic.Result) { Write-Host $diagnostic.Result }
     }
     [FolderVerb]::Check("$sample\Read me.txt", $false)
     [FolderVerb]::Check($archive, $true)
