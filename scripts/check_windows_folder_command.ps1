@@ -92,7 +92,9 @@ try {
     # A unique, non-exportable key signs only this disposable identity.
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(1) -CertStoreLocation Cert:\CurrentUser\My
     $public = Export-Certificate -Cert $cert -FilePath "$work\test.cer"
-    $trust = Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\CurrentUser\TrustedPeople
+    # On a disposable runner AppX validates the signing leaf against the
+    # machine store. Trust only this short-lived leaf, never a root CA.
+    $trust = Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\LocalMachine\TrustedPeople
     & $build.SignTool sign /fd SHA256 /sha1 $cert.Thumbprint $build.Package
     if ($LASTEXITCODE) { throw 'Test identity signing failed.' }
     Add-AppxPackage -Path $build.Package -ExternalLocation $build.ExternalLocation
@@ -130,11 +132,15 @@ try {
         try {
             if ($package -and $package.Publisher -eq $subject) { Remove-AppxPackage -Package $package.PackageFullName }
         } finally {
-            if ($trust) { Remove-Item -LiteralPath "Cert:\CurrentUser\TrustedPeople\$($cert.Thumbprint)" }
-            if ($cert) { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey }
+            try {
+                if ($trust) { Remove-Item -LiteralPath "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)" }
+            } finally {
+                if ($cert) { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey }
+            }
         }
     }
 }
 if (Get-AppxPackage -Name $build.Name) { throw 'The optional command was not removed.' }
+if (Test-Path -LiteralPath "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)") { throw 'The test certificate remains.' }
 if (Test-Path -LiteralPath $root) { throw 'The folder was not removed.' }
 Write-Host 'Command, temporary identity, trust and registration removed.'

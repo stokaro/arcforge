@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or -not [Environment]::UserInteractive) {
     throw 'This replay needs a dedicated interactive GitHub-hosted desktop.'
 }
-Add-Type -AssemblyName System.Drawing.Common
+. "$PSScriptRoot/windows_desktop_input.ps1"
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -92,15 +92,6 @@ public static class FolderDesktop {
 }
 '@
 
-function Wait-For([string]$Description, [scriptblock]$Probe) {
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 25) {
-        $result = & $Probe
-        if ($result) { return $result }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "Timed out waiting for $Description."
-}
 
 function Save-View([IntPtr]$Window, [string]$Name) {
     if ($Name -ne 'failure-workspace') {
@@ -255,6 +246,9 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
             } catch { return }
         }
         $report.search = 'Windows Search found the exact document path.'
+        # Keep the runner's profile path out of published screenshots.
+        $opened.Document.CurrentViewMode = 1
+        $opened.Document.IconSize = 96
     } finally {
         Start-Sleep -Seconds 1
         Save-View $explorer '04-search'
@@ -263,6 +257,29 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
     }
     $opened.Quit()
     $opened = $null
+    # Verify both the actual menu and the keyboard path. Only target this
+    # process, and require the current folder's exact name in the submenu.
+    Set-Frame $main
+    $null = Wait-For 'archive window focus' {
+        [FolderDesktop]::Focus($main)
+        [FolderDesktop]::GetForegroundWindow() -eq $main
+    }
+    Send-Chord $app.Id 'Alt+F'
+    foreach ($label in 'Archive folders', $leaf, 'Close folder') {
+        $null = Wait-For "the $label menu item" { [ArcForgeDesktop]::PopupContains($app.Id, $label) }
+        Move-MenuTo $app.Id $label
+        if ($label -ne 'Close folder') { Send-Chord $app.Id 'Right' }
+    }
+    if (-not [ArcForgeDesktop]::PopupContains($app.Id, 'Open folder') -or
+        -not [ArcForgeDesktop]::PopupContains($app.Id, 'Open as folder')) {
+        throw 'Missing folder commands in File.'
+    }
+    Save-View $main '05-folder-menu'
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'Close folder to release its directory while the app stays open' {
+        -not $app.HasExited -and -not (Test-Path -LiteralPath $path)
+    }
+    $report.closedByMenu = $true
     $null = [FolderDesktop]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
     if (-not $app.WaitForExit(25000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not close normally.' }
     $null = Wait-For 'the helper to unregister and remove the root' { -not (Test-Path -LiteralPath $root) }

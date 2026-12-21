@@ -13,32 +13,70 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 public static class FolderPhoto {
     [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IItem {}
-    [ComImport, Guid("091162a4-bc96-411f-aae8-c5122cd03363"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ISharedBitmap {
-        void GetSharedBitmap(out IntPtr bitmap);
+    interface IItem {
+        void BindToHandler(IntPtr context, ref Guid handler, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object result);
+        void GetParent(out IItem item);
+        void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name);
     }
-    [ComImport, Guid("f676c15d-596a-4ce2-8234-33996f445db1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ICache {
-        void GetThumbnail(IItem item, uint edge, uint flags, out ISharedBitmap bitmap,
-                          IntPtr cacheFlags, IntPtr thumbnailId);
+    [ComImport, Guid("e357fccd-a995-4576-b01f-234630154e96"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IProvider {
+        void GetThumbnail(uint edge, out IntPtr bitmap, out uint alpha);
+    }
+    [ComImport, Guid("70629033-e363-4a28-a567-0db78006e6d7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IItems {
+        [PreserveSig] int Next(uint count, out IItem item, out uint fetched);
     }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig=false)]
     static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid,
         [MarshalAs(UnmanagedType.Interface)] out IItem item);
-    public static int Thumbnail(string path) {
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr bitmap);
+    static IItem Parse(string path) {
         IItem item;
         Guid id = typeof(IItem).GUID;
         SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out item);
-        Guid clsid = new Guid("50ef4544-ac9f-4a8e-b21b-8a26180db13f");
-        ICache cache = (ICache)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));
-        ISharedBitmap shared = null;
+        return item;
+    }
+    static object Bind(IItem item, string handlerId, Type type) {
+        Guid handler = new Guid(handlerId), iid = type.GUID;
+        object result;
+        item.BindToHandler(IntPtr.Zero, ref handler, ref iid, out result);
+        return result;
+    }
+    public static bool Search(string url, string expected) {
+        // Enumerate the query through BHID_EnumItems. Shell.Application's
+        // automation collection can be empty without a visible view.
+        IItem folder = Parse(url);
+        IItems results = null;
         try {
-            // WTS_FORCEEXTRACTION asks the shell for the hydrated image
-            // itself. A cached type icon cannot satisfy the pixel check.
-            cache.GetThumbnail(item, 128, 4, out shared, IntPtr.Zero, IntPtr.Zero);
-            IntPtr handle;
-            shared.GetSharedBitmap(out handle);
+            results = (IItems)Bind(folder, "94f60519-2850-4924-aa5a-d15e84868039", typeof(IItems));
+            for (int i = 0; i < 32; ++i) {
+                IItem item;
+                uint count;
+                int hr = results.Next(1, out item, out count);
+                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                if (count != 1) break;
+                try {
+                    string name;
+                    item.GetDisplayName(0x80058000, out name);
+                    if (String.Equals(name, expected, StringComparison.OrdinalIgnoreCase)) return true;
+                } finally { Marshal.ReleaseComObject(item); }
+            }
+            return false;
+        } finally {
+            if (results != null) Marshal.ReleaseComObject(results);
+            Marshal.ReleaseComObject(folder);
+        }
+    }
+    public static int Thumbnail(string path) {
+        IItem item = Parse(path);
+        IProvider provider = null;
+        IntPtr handle = IntPtr.Zero;
+        try {
+            // Use the shell's registered photo handler on the hydrated
+            // file. The sync root has no remote thumbnail provider.
+            provider = (IProvider)Bind(item, "7b2e650a-8e20-4f4a-b09e-6597afc72fb0", typeof(IProvider));
+            uint alpha;
+            provider.GetThumbnail(128, out handle, out alpha);
             using (Bitmap picture = Image.FromHbitmap(handle)) {
                 int orange = 0;
                 for (int y = 0; y < picture.Height; y++)
@@ -49,8 +87,8 @@ public static class FolderPhoto {
                 return orange;
             }
         } finally {
-            if (shared != null) Marshal.ReleaseComObject(shared);
-            Marshal.ReleaseComObject(cache);
+            if (handle != IntPtr.Zero) DeleteObject(handle);
+            if (provider != null) Marshal.ReleaseComObject(provider);
             Marshal.ReleaseComObject(item);
         }
     }
@@ -73,19 +111,9 @@ try {
 
 # A scoped shell search can run without adding the directory to the
 # permanent index. A successful result must be the projected path.
-$url = 'search-ms:query=Welcome&crumb=location:' + [Uri]::EscapeDataString($Path)
-$results = $shell.NameSpace($url)
-if (-not $results) { throw 'Cannot create an Explorer search folder.' }
-$deadline = (Get-Date).AddSeconds(30)
-do {
-    $items = @($results.Items())
-    foreach ($item in $items) {
-        if ($item.Path -eq (Join-Path $Path 'Notes\Welcome.txt')) {
-            Write-Host 'Windows Search found the expected path as a standard user.'
-            if ($photoError) { throw $photoError }
-            exit 0
-        }
-    }
-    Start-Sleep -Milliseconds 300
-} while ((Get-Date) -lt $deadline)
-throw "Windows Search returned $($items.Count) results without the projected member."
+$scope = Join-Path $Path 'Notes'
+$expected = Join-Path $scope 'Welcome.txt'
+$url = 'search-ms:query=Welcome&crumb=location:' + [Uri]::EscapeDataString($scope)
+if (-not [FolderPhoto]::Search($url, $expected)) { throw 'Windows Search did not return the projected member.' }
+Write-Host 'Windows Search found the expected path as a standard user.'
+if ($photoError) { throw $photoError }
