@@ -33,7 +33,7 @@ use windows_sys::Win32::Foundation::{HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, IsDialogMessageW, IsWindow, MSG, MWMO_INPUTAVAILABLE,
     MsgWaitForMultipleObjectsEx, PM_NOREMOVE, PM_QS_SENDMESSAGE, PeekMessageW, PostMessageW,
-    QS_SENDMESSAGE, TranslateMessage, WM_APP,
+    QS_SENDMESSAGE, TranslateMessage, WM_APP, WM_MOUSEMOVE,
 };
 
 use super::dialog_template::FONT_POINTS;
@@ -251,6 +251,9 @@ fn run(
             }
         }
         session.follow_focus();
+        if message.message == WM_MOUSEMOVE {
+            session.follow_pointer();
+        }
     }
     session.failure()
 }
