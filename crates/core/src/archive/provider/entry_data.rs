@@ -37,8 +37,24 @@ impl<'a, R: Read + Seek> EntryData<'a, R> {
             );
         }
         reader.seek(SeekFrom::Start(data_start))?;
+        Self::from_payload(
+            reader,
+            record.raw.method(),
+            compressed,
+            record.raw.size,
+            record.raw.crc32(),
+        )
+    }
+
+    pub(super) fn from_payload(
+        reader: &'a mut R,
+        method: u16,
+        compressed: u64,
+        size: u64,
+        crc32: u32,
+    ) -> Result<Self, ArchiveError> {
         let input = reader.take(compressed);
-        let decoder = match record.raw.method() {
+        let decoder = match method {
             0 => Decoder::Stored(input),
             8 => Decoder::Deflated(DeflateDecoder::new(BufReader::new(input))),
             method => {
@@ -50,8 +66,8 @@ impl<'a, R: Read + Seek> EntryData<'a, R> {
         Ok(Self {
             decoder,
             hasher: Hasher::new(),
-            crc32: record.raw.crc32(),
-            size: record.raw.size,
+            crc32,
+            size,
             read: 0,
         })
     }

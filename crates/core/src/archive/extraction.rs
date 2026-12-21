@@ -3252,9 +3252,11 @@ fn extract_selected<'s>(
     // Planning and destination validation already consumed part of this job's
     // deadline. Do not give a single long entry a second full timeout window.
     let mut stream_limits = limits.stream.clone();
-    stream_limits.operation_timeout = stream_limits
-        .operation_timeout
-        .saturating_sub(started.elapsed());
+    if stream_limits.operation_timeout != std::time::Duration::MAX {
+        stream_limits.operation_timeout = stream_limits
+            .operation_timeout
+            .saturating_sub(started.elapsed());
+    }
     // Staged files go into place by rename. Where one would be copied,
     // which needs room for it twice, the read is let go with its stage,
     // and the extraction decodes from the start, as it did before.
@@ -3473,6 +3475,15 @@ fn extract_selected<'s>(
             };
             for (sequence, entry) in plan.entries.iter().enumerate() {
                 output.check()?;
+                if matches!(options.placement, Placement::NewDirectory)
+                    && plan.entries.len() >= 128
+                    && let Some(next) = plan
+                        .entries
+                        .get(sequence + super::registry::STREAM_LOOKAHEAD)
+                    && next.kind == EntryKind::File
+                {
+                    stream.prepare_entry(next.entry_id);
+                }
                 // The macOS metadata stored before this entry's data.
                 let place = places
                     .get(&entry.entry_id)
