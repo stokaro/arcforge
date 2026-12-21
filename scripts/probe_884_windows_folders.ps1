@@ -26,6 +26,8 @@ $display = [ArcForgeDesktop]::Screen()
 $obs = [ordered]@{desktop=(Get-DesktopIdentity); pages=[ordered]@{}; contrasts=[ordered]@{}; errors=@()}
 function Save-View([string]$name, [int]$ms = 750) {
     Start-Sleep -Milliseconds $ms
+    if ($name -match '^(26|27|29|30)-') { Resume-View $script:window }
+    if ($name -match '^(25|28|31)-') { Resume-View $script:explorer }
     $hwnd = [ArcForgeDesktop]::GetForegroundWindow()
     $obs.pages[$name] = [ordered]@{ title=[ArcForgeDesktop]::Title($hwnd); class=[ArcForgeDesktop]::ClassOf($hwnd); dpi=[IconView]::GetDpiForWindow($hwnd) }
     [ArcForgeDesktop]::MovePointer(3,3)
@@ -135,7 +137,27 @@ $start.UseShellExecute=$false
 $start.Environment['ARCFORGE_PORTABLE_HOME']=$settings
 $start.ArgumentList.Add('--')
 $start.ArgumentList.Add("$fixtures\Studio Pack.zip")
-function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+# Windows 11 ARM64 may bring its WSL setup console forward a few
+# minutes after sign-in. Only minimize that exact runner prompt.
+# Never send a key to another app or repeat a delivered key.
+function Resume-View([IntPtr]$expected) {
+    $popup = [ArcForgeDesktop]::GetForegroundWindow()
+    if ([ArcForgeDesktop]::ClassOf($popup) -in @('CASCADIA_HOSTING_WINDOW_CLASS','ConsoleWindowClass') -and
+        [ArcForgeDesktop]::Title($popup) -eq "$env:SystemRoot\System32\wsl.exe" -and
+        $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:ImageOS -match 'win11-') {
+        Write-Host "Restoring the replay after WSL setup took focus."
+        [void][IconView]::ShowWindow($popup,6)
+        Start-Sleep -Milliseconds 500
+        [void][ArcForgeDesktop]::SetForegroundWindow($expected)
+        $null = Wait-For 'previous foreground window' { [ArcForgeDesktop]::GetForegroundWindow() -eq $expected } 6
+        Start-Sleep -Milliseconds 600
+    }
+}
+function Press([string]$Chord) {
+    $currentSettings = [ArcForgeDesktop]::Find($app.Id, 'ArcForge Settings', $true)
+    if ($currentSettings -ne [IntPtr]::Zero) { Resume-View $currentSettings } else { Resume-View $workspace }
+    Send-Chord $app.Id $Chord
+}
 function Wait-Window([string]$Title) {
     $found = Wait-For "the $Title window" {
         $handle = [ArcForgeDesktop]::Find($app.Id, $Title, $true)
@@ -244,6 +266,7 @@ function Pick-Style([string]$name,[int]$offset) {
 }
 function Show-Collection([string]$kind) {
     Focus-Window $explorer
+    [ArcForgeDesktop]::MovePointer(3,3)
     Folder-Mode 1 88
     Save-View "$kind-medium" 1500
     Folder-Mode 1 132
