@@ -88,6 +88,10 @@ pub use transfer::{
 /// is never taken as one of this version's.
 const RECORD_FORMAT: u32 = 1;
 
+// Explorer can report completion shortly before releasing its last handle.
+#[cfg(windows)]
+const TRANSFER_RETRY_MS: [u64; 7] = [25, 50, 100, 200, 400, 800, 1_000];
+
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::new(), |mut text, byte| {

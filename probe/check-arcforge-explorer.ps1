@@ -140,20 +140,12 @@ function Find-DropPoint([IntPtr]$Window) {
     }
 }
 
-function Press-SourceRow([int]$X, [int]$Y) {
-    # Give the first hover its own frame before the button press. The
-    # pointer can still be over Explorer from a previous gesture.
-    if (-not [DropDesktop]::SetCursorPos($X, $Y)) { throw 'Could not move to the archive row.' }
-    Start-Sleep -Milliseconds 120
-    if ([DropDesktop]::GetForegroundWindow() -ne $source -or -not [DropDesktop]::Hits($source, $X, $Y)) {
-        throw 'The ArcForge source lost input immediately before the drag.'
-    }
-    [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-}
-
 # Wait until the source row and an Explorer drop point stay exposed. Close
 # the hosted runner's first-run prompts that can cover them.
-function Wait-DropPoint([int]$x, [int]$y, [string]$trial) {
+function Wait-DropPoint([int]$x, [int]$y, [string]$trial, [switch]$Capture) {
+    # Check exposure with the pointer already hovering over the source.
+    # Moving from Explorer can activate a different window on these hosts.
+    if (-not [DropDesktop]::SetCursorPos($x, $y)) { throw 'Could not move to the archive row.' }
     $exposed = [Diagnostics.Stopwatch]::new()
     $dismissed = [Collections.Generic.HashSet[IntPtr]]::new()
     try {
@@ -192,7 +184,17 @@ function Wait-DropPoint([int]$x, [int]$y, [string]$trial) {
                 return
             }
             if (-not $exposed.IsRunning) { $exposed.Start() }
-            if ($exposed.ElapsedMilliseconds -gt 1200) { $point }
+            if ($exposed.ElapsedMilliseconds -le 1200) { return }
+            if ($Capture) { Capture-Desktop (Join-Path $Output "explorer-ready-$trial.png") }
+            # A popup during capture invalidates readiness, not a gesture.
+            # Mouse down occurs exactly once after this bounded wait.
+            if ([DropDesktop]::GetForegroundWindow() -ne $source -or
+                -not [DropDesktop]::Hits($source, $x, $y) -or
+                -not [DropDesktop]::Hits($explorer, $point.X, $point.Y)) {
+                $exposed.Reset()
+                return
+            }
+            $point
         }
     } catch {
         Capture-Desktop (Join-Path $Output "explorer-obscured-$trial.png")
@@ -296,7 +298,7 @@ try {
             $y = [int]($bounds.Top + $bounds.Height / 2)
             $point = Wait-DropPoint $x $y $Scene
             Write-Output "Dragging $Name from $x,$y to $($point.X),$($point.Y)" | Out-Host
-            Press-SourceRow $x $y
+            [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
             try {
                 Start-Sleep -Milliseconds 170
                 for ($step = 1; $step -le 15; $step++) {
@@ -427,12 +429,11 @@ try {
         $bounds = $row.Current.BoundingRectangle
         $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
         $y = [int]($bounds.Top + $bounds.Height / 2)
-        $dropPoint = Wait-DropPoint $x $y $trial
+        $dropPoint = Wait-DropPoint $x $y $trial -Capture
         $dropX = $dropPoint.X
         $dropY = $dropPoint.Y
         Write-Output "Trial $trial from $x,$y to $dropX,$dropY"
-        Capture-Desktop (Join-Path $Output "explorer-ready-$trial.png")
-        Press-SourceRow $x $y
+        [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
         try {
             Start-Sleep -Milliseconds 170
             for ($step = 1; $step -le 15; $step++) {

@@ -261,7 +261,7 @@ fn retry_transfer_cleanup(session: &Arc<Session>, name: String) -> bool {
     std::thread::Builder::new()
         .name("archive-transfer-release".into())
         .spawn(move || {
-            for delay in [25, 50, 100, 200, 400, 800, 1_000] {
+            for delay in super::TRANSFER_RETRY_MS {
                 std::thread::sleep(std::time::Duration::from_millis(delay));
                 let Ok(parent) = session.dir() else {
                     return;
