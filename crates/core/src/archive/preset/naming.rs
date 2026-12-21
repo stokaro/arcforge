@@ -1,5 +1,7 @@
 //! A preset controls one generated filename, never the enclosing path.
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::archive::escape_display;
 use crate::archive::extraction::{ExtractionLimits, validate_portable_path};
 
@@ -32,7 +34,9 @@ impl NamePattern {
         extension: &str,
     ) -> Result<String, &'static str> {
         // Input can contain braces too. Substitute only in the template.
-        let mut stem = self.0.replacen(TOKEN, name, 1);
+        // Batch inputs use NFC member names. Match that spelling for a
+        // combined archive before checking the final byte budget.
+        let mut stem = self.0.replacen(TOKEN, &name.nfc().collect::<String>(), 1);
         check_leaf(&stem)?;
         stem.push('.');
         stem.push_str(extension);

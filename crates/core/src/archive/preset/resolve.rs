@@ -297,7 +297,10 @@ pub fn resolve_create(request: &CreateRequest<'_>, settings: &Settings) -> Resol
         .then(|| layers.pick(|layer| &layer.name_pattern))
         .flatten();
     let mut suggested_name = None;
+    // Desktop preflight runs before the user chooses the sources. The
+    // fallback stem only applies to a real selection with no common name.
     if outputs.value == CreateOutputs::One
+        && !request.inputs.is_empty()
         && let Some(rule) = &pattern
     {
         let stem = archive_stem(request.inputs);

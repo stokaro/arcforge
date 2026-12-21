@@ -1341,3 +1341,25 @@ fn a_name_pattern_never_writes_a_path_or_exceeds_one_portable_component() {
     assert!(!plan.static_problems().is_empty());
     assert_eq!(plan.destination, Destination::Ask);
 }
+
+#[test]
+fn a_name_pattern_checks_a_real_fallback_stem_only_after_source_selection() {
+    let values = CreatePreset {
+        format: Some(PresetFormat::Zip),
+        name_pattern: Some(NamePattern::parse(&format!("{}{{name}}", "a".repeat(245))).unwrap()),
+        ..Default::default()
+    };
+    let settings = Settings::default();
+    let preflight = resolve_create(&create(&values, &[]), &settings);
+    assert!(preflight.suggested_name.is_none());
+    assert!(preflight.static_problems().is_empty());
+    let sources = [full("One").join("a"), full("Two").join("b")];
+    let cross_folder = resolve_create(&create(&values, &sources), &settings);
+    assert!(
+        cross_folder
+            .static_problems()
+            .iter()
+            .any(|issue| issue.setting == PresetSetting::NamePattern)
+    );
+    assert_eq!(cross_folder.destination, Destination::Ask);
+}

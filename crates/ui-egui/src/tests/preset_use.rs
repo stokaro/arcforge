@@ -1448,3 +1448,111 @@ fn a_name_pattern_covers_a_selection_and_each_output_without_replacing_files() {
     );
     assert!(!conflict.archives().join("Send-debug.log-v1.zip").exists());
 }
+
+fn review_pattern(format: PresetFormat, pattern: String, leaf: &str, ask: bool) -> Stage {
+    use arcforge_core::archive::preset::NamePattern;
+
+    let mut stage = Stage::new(|settings, folder| {
+        add(
+            settings,
+            "Team",
+            Preset::Create(CreatePreset {
+                format: Some(format),
+                name_pattern: Some(NamePattern::parse(&pattern).unwrap()),
+                destination: Some(if ask {
+                    DestinationPolicy::Ask
+                } else {
+                    DestinationPolicy::Folder(folder.join("Archives"))
+                }),
+                ..Default::default()
+            }),
+        );
+    });
+    let source = stage.source().join(leaf);
+    fs::write(&source, b"A short report").unwrap();
+    stage.workspace.dispatch_command(LISTED, &stage.context);
+    assert!(
+        stage.workspace.new_archive.is_some(),
+        "preflight: {:?}",
+        stage.workspace.error
+    );
+    stage.workspace.creation_sources_picked(Some(vec![source]));
+    stage.service();
+    stage.answer("Review Contents…");
+    stage
+}
+
+#[test]
+fn name_pattern_preserves_a_decorated_tar_input_in_a_stream_panel() {
+    use arcforge_core::archive::stream::StreamFormat;
+    let stage = review_pattern(
+        PresetFormat::Stream(StreamFormat::Gzip),
+        "Weekly-{name}".into(),
+        "Notes.tar",
+        true,
+    );
+    let creation = stage.workspace.new_archive.as_ref().unwrap();
+    let (_, suggested, _, formats) = creation.destination_request();
+    assert_eq!(suggested, "Weekly-Notes.tar.gz");
+    let gzip = formats.selected;
+    let compressed_tar = formats
+        .formats
+        .iter()
+        .position(|f| f.extension == "tar.gz")
+        .unwrap();
+    assert_eq!(
+        formats.answer(&suggested, &suggested, gzip),
+        (suggested.clone(), gzip)
+    );
+    assert_eq!(
+        formats.answer(&suggested, &suggested, compressed_tar),
+        ("Weekly-Notes.tar.tar.gz".into(), compressed_tar)
+    );
+    assert_eq!(formats.input.as_deref(), Some("Weekly-Notes.tar"));
+}
+
+#[test]
+fn name_pattern_preflight_does_not_invent_a_seven_letter_input() {
+    let prefix = "A".repeat(245);
+    let stage = review_pattern(PresetFormat::Zip, format!("{prefix}{{name}}"), "a", true);
+    let (_, suggested, _, _) = stage
+        .workspace
+        .new_archive
+        .as_ref()
+        .unwrap()
+        .destination_request();
+    assert_eq!(suggested, format!("{prefix}a.zip"));
+}
+
+#[test]
+fn name_pattern_respects_the_panel_choice_after_a_type_change() {
+    let mut stage = review_pattern(
+        PresetFormat::Zip,
+        "Weekly-{name}".into(),
+        "notes.txt",
+        false,
+    );
+    option(&mut stage, "Choose Destination…");
+    let explicit = stage.folder.path().join("Custom.tar");
+    stage.workspace.native_picker_request = None;
+    let index = stage
+        .workspace
+        .new_archive
+        .as_ref()
+        .unwrap()
+        .panel_formats()
+        .iter()
+        .position(|f| *f == PanelFormat::Tar(None))
+        .unwrap();
+    stage.workspace.creation_destination_picked(
+        Some(explicit.clone()),
+        Some(index),
+        &stage.context,
+    );
+    stage.service();
+    stage.answer("PAX");
+    assert!(stage.detail().contains("Custom.tar"), "{}", stage.detail());
+    stage.answer("Create Archive");
+    assert!(explicit.is_file(), "{:?}", stage.workspace.error);
+    assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 0);
+}

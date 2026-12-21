@@ -762,7 +762,18 @@ impl NewArchive {
     /// the folder of Separate Outputs.
     fn preset_destination(&self) -> Option<PathBuf> {
         match self.preset_plan()?.destination {
-            Destination::Path(path) if !self.asks_destination => Some(path),
+            Destination::Path(path) if !self.asks_destination => {
+                // A format switch returns to review. Respect the name and
+                // directory the user already chose in the Save panel.
+                if !self.separate
+                    && let Some(chosen) = &self.panel_destination
+                {
+                    let (_, name, _, _) = self.destination_request();
+                    Some(chosen.with_file_name(name))
+                } else {
+                    Some(path)
+                }
+            }
             _ => None,
         }
     }
@@ -1135,7 +1146,16 @@ impl NewArchive {
     pub(super) fn destination_request(&self) -> (String, String, Option<PathBuf>, SaveFormats) {
         let current = PanelFormat::of(self.options.format);
         let offered = self.panel_formats();
-        let formats = save_formats(&offered, current, self.input_name());
+        let suggestion = self.preset_plan().and_then(|plan| plan.suggested_name);
+        // Keep the entire patterned stem, even if it ends in a suffix
+        // recognizable by the chooser, such as the .tar of Weekly-Notes.tar.
+        let input = suggestion
+            .as_deref()
+            .and_then(|name| name.strip_suffix(current.extension()))
+            .and_then(|stem| stem.strip_suffix('.'))
+            .map(str::to_owned)
+            .or_else(|| self.input_name());
+        let formats = save_formats(&offered, current, input.clone());
         let (name, directory) = match &self.panel_destination {
             // The suffix of any type is replaced, also of a single-file
             // format the panel no longer offers once more inputs are added.
@@ -1146,7 +1166,7 @@ impl NewArchive {
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 (
-                    save_formats(&every, current, self.input_name()).name_with_suffix(
+                    save_formats(&every, current, input).name_with_suffix(
                         &name,
                         every
                             .iter()
@@ -1159,17 +1179,15 @@ impl NewArchive {
             // The suffix is added, so Notes.tar keeps its .tar in
             // Notes.tar.gz.
             None => (
-                self.preset_plan()
-                    .and_then(|plan| plan.suggested_name)
-                    .unwrap_or_else(|| {
-                        format!(
-                            "{}.{}",
-                            self.single_file()
-                                .and_then(Path::file_name)
-                                .map_or_else(|| "Untitled".into(), |name| name.to_string_lossy()),
-                            current.extension()
-                        )
-                    }),
+                suggestion.unwrap_or_else(|| {
+                    format!(
+                        "{}.{}",
+                        self.single_file()
+                            .and_then(Path::file_name)
+                            .map_or_else(|| "Untitled".into(), |name| name.to_string_lossy()),
+                        current.extension()
+                    )
+                }),
                 None,
             ),
         };
